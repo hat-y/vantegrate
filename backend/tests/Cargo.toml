@@ -1,0 +1,22 @@
+[package]
+name = "vantegrate-integration-tests"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+# Black-box HTTP conformance suite. Tests are `#[ignore]`d: they need a running
+# server (CONTRACT_BASE_URL). See README.md.
+[[test]]
+name = "api_contracts"
+path = "api_contracts/main.rs"
+
+[dev-dependencies]
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

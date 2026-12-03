@@ -1,0 +1,304 @@
+//! Target adapter: the single place that knows about ADR-0001 differences.
+//!
+//! * D1 path mapping: `/api/x` (ts) vs `/api/v1/x` (rust); health endpoints
+//!   are unversioned at the root on rust.
+//! * D2 error envelope: `{statusCode, error, message, code}` (ts) vs RFC 9457
+//!   `application/problem+json` with the TS `code` kept as an extension (rust).
+//! * D3 IDs: any UUID (ts) vs UUIDv7 (rust).
+//! * D5/D6 login identifier: TS logs in with `username`; ADR-0001 says the Rust
+//!   login is email + password.
+//!
+//! Tests call the helpers below and never inspect `Target` themselves.
+
+use base64::Engine;
+use reqwest::Method;
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Target {
+    Ts,
+    Rust,
+}
+
+pub struct Adapter {
+    target: Target,
+    base_url: String,
+    client: reqwest::Client,
+    username: String,
+    password: String,
+}
+
+/// One parsed `Set-Cookie` header.
+#[derive(Debug)]
+pub struct SetCookie {
+    pub name: String,
+    pub value: String,
+    attrs: Vec<String>,
+}
+
+impl SetCookie {
+    fn parse(raw: &str) -> Self {
+        let mut parts = raw.split(';').map(str::trim);
+        let (name, value) = parts
+            .next()
+            .unwrap_or_default()
+            .split_once('=')
+            .unwrap_or_default();
+        Self {
+            name: name.to_string(),
+            value: value.to_string(),
+            attrs: parts.map(str::to_string).collect(),
+        }
+    }
+
+    /// Decoded cookie value (cookies are URL-encoded by the server).
+    pub fn decoded(&self) -> String {
+        percent_decode(&self.value)
+    }
+
+    pub fn has_flag(&self, flag: &str) -> bool {
+        self.attrs.iter().any(|a| a.eq_ignore_ascii_case(flag))
+    }
+
+    pub fn attr(&self, key: &str) -> Option<&str> {
+        self.attrs.iter().find_map(|a| {
+            let (k, v) = a.split_once('=')?;
+            k.eq_ignore_ascii_case(key).then_some(v)
+        })
+    }
+
+    pub fn max_age(&self) -> Option<i64> {
+        self.attr("Max-Age")?.parse().ok()
+    }
+
+    /// Asserts the flags every auth cookie must carry (ADR-0001 "unchanged on purpose").
+    pub fn assert_auth_flags(&self) {
+        let n = &self.name;
+        assert!(self.has_flag("HttpOnly"), "{n}: missing HttpOnly: {self:?}");
+        assert!(self.has_flag("Secure"), "{n}: missing Secure: {self:?}");
+        assert_eq!(
+            self.attr("SameSite"),
+            Some("Lax"),
+            "{n}: SameSite: {self:?}"
+        );
+        assert_eq!(self.attr("Path"), Some("/"), "{n}: Path: {self:?}");
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(b);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+pub struct Response {
+    pub status: u16,
+    pub content_type: String,
+    pub set_cookies: Vec<SetCookie>,
+    /// Parsed JSON body, `Value::Null` when the body is empty or not JSON.
+    pub body: Value,
+}
+
+impl Response {
+    pub fn cookie(&self, name: &str) -> Option<&SetCookie> {
+        self.set_cookies.iter().find(|c| c.name == name)
+    }
+}
+
+/// Request options. `path` is a *logical* path, always written as the TS path
+/// (`/api/auth/login`); the adapter maps it to the target.
+#[derive(Default)]
+pub struct Req<'a> {
+    pub json: Option<Value>,
+    pub cookies: Vec<(&'a str, &'a str)>,
+    pub bearer: Option<&'a str>,
+}
+
+impl Adapter {
+    pub fn from_env() -> Self {
+        let target = match std::env::var("CONTRACT_TARGET").as_deref() {
+            Ok("ts") | Err(_) => Target::Ts,
+            Ok("rust") => Target::Rust,
+            Ok(other) => panic!("CONTRACT_TARGET must be 'ts' or 'rust', got '{other}'"),
+        };
+        let base_url = std::env::var("CONTRACT_BASE_URL")
+            .expect("CONTRACT_BASE_URL is required (e.g. http://127.0.0.1:3001)");
+        let username = std::env::var("CONTRACT_USERNAME").expect("CONTRACT_USERNAME is required");
+        let password = std::env::var("CONTRACT_PASSWORD").expect("CONTRACT_PASSWORD is required");
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            // Cookies are handled explicitly: the server marks them Secure, so a
+            // cookie jar would drop them over plain http.
+            .build()
+            .expect("http client");
+        Self {
+            target,
+            base_url: base_url.trim_end_matches('/').to_string(),
+            client,
+            username,
+            password,
+        }
+    }
+
+    /// D1: map a logical TS path to the target path.
+    pub fn path(&self, logical: &str) -> String {
+        match self.target {
+            Target::Ts => logical.to_string(),
+            Target::Rust => match logical {
+                "/api/health" | "/api/livez" | "/api/readyz" => {
+                    logical.trim_start_matches("/api").to_string()
+                }
+                _ => format!("/api/v1{}", logical.trim_start_matches("/api")),
+            },
+        }
+    }
+
+    pub async fn send(&self, method: Method, logical: &str, req: Req<'_>) -> Response {
+        let url = format!("{}{}", self.base_url, self.path(logical));
+        let mut b = self.client.request(method.clone(), &url);
+        if let Some(j) = &req.json {
+            b = b.json(j);
+        }
+        if !req.cookies.is_empty() {
+            let header = req
+                .cookies
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            b = b.header("cookie", header);
+        }
+        if let Some(t) = req.bearer {
+            b = b.bearer_auth(t);
+        }
+        let res = b
+            .send()
+            .await
+            .unwrap_or_else(|e| panic!("{method} {url}: {e}"));
+        let status = res.status().as_u16();
+        let content_type = res
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        let set_cookies = res
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .map(SetCookie::parse)
+            .collect();
+        let bytes = res.bytes().await.expect("response body");
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Response {
+            status,
+            content_type,
+            set_cookies,
+            body,
+        }
+    }
+
+    pub async fn get(&self, logical: &str) -> Response {
+        self.send(Method::GET, logical, Req::default()).await
+    }
+
+    /// Body for `POST /api/auth/login` with the configured contract user (D5/D6).
+    pub fn login_body(&self, password: &str) -> Value {
+        match self.target {
+            Target::Ts => json!({ "username": self.username, "password": password }),
+            Target::Rust => json!({ "email": self.username, "password": password }),
+        }
+    }
+
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+
+    pub fn password(&self) -> &str {
+        &self.password
+    }
+
+    /// D2: assert an error response has `status` and the stable `code`, and
+    /// (rust only) that it is a well-formed RFC 9457 problem document.
+    pub fn assert_error(&self, res: &Response, status: u16, code: &str) {
+        assert_eq!(res.status, status, "status; body: {}", res.body);
+        assert_eq!(res.body["code"], code, "error code; body: {}", res.body);
+        assert!(res.body["message"].is_string() || res.body["detail"].is_string());
+        match self.target {
+            Target::Ts => {
+                assert_eq!(
+                    res.body["statusCode"], status,
+                    "statusCode; body: {}",
+                    res.body
+                );
+                assert!(
+                    res.body["error"].is_string(),
+                    "error name; body: {}",
+                    res.body
+                );
+            }
+            Target::Rust => {
+                assert!(
+                    res.content_type.starts_with("application/problem+json"),
+                    "content-type: {}",
+                    res.content_type
+                );
+                for k in ["type", "title", "detail", "instance", "traceId"] {
+                    assert!(res.body[k].is_string(), "problem.{k}; body: {}", res.body);
+                }
+                assert_eq!(
+                    res.body["status"], status,
+                    "problem.status; body: {}",
+                    res.body
+                );
+                assert!(
+                    res.body["errors"].is_array(),
+                    "problem.errors; body: {}",
+                    res.body
+                );
+            }
+        }
+    }
+
+    /// D3: assert `id` is an ID of the target's format (UUID; UUIDv7 on rust).
+    pub fn assert_id(&self, id: &str) {
+        let b = id.as_bytes();
+        let shape_ok = b.len() == 36
+            && [8, 13, 18, 23].iter().all(|&i| b[i] == b'-')
+            && b.iter()
+                .enumerate()
+                .all(|(i, c)| [8, 13, 18, 23].contains(&i) || c.is_ascii_hexdigit());
+        assert!(shape_ok, "not a UUID: {id}");
+        assert!(
+            matches!(b[19], b'8' | b'9' | b'a' | b'b' | b'A' | b'B'),
+            "bad UUID variant: {id}"
+        );
+        if self.target == Target::Rust {
+            assert_eq!(b[14], b'7', "not a UUIDv7: {id}");
+        }
+    }
+
+    /// The `sub` claim of a JWT access token (the user ID).
+    pub fn jwt_subject(&self, jwt: &str) -> String {
+        let payload = jwt.split('.').nth(1).expect("JWT has 3 segments");
+        let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(payload)
+            .expect("JWT payload is base64url");
+        let claims: Value = serde_json::from_slice(&raw).expect("JWT payload is JSON");
+        claims["sub"].as_str().expect("JWT sub").to_string()
+    }
+}
