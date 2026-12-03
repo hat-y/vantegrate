@@ -19,8 +19,8 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 | ID | Specs | Task | Route | Commit |
 |---|---|---|---|---|
 | T1 | S1, S5 | F0a: `git init`, commit existing docs baseline | inline | 51fcd60 ✅ |
-| T2 | S5 | F0b: copy frontend tracked files as-is to `apps/web/`, record source commit, run baseline checks (typecheck, lint, test) | inline | 3e500e1 ✅ (L7) |
-| T3 | S3 | F0c: Cargo workspace skeleton (`vantegrate-core-{types,auth,store,metadata,api}`, `vantegrate-custom`) + CI filtered by paths | inline | see git log ✅ (L9) |
+| T2 | S5 | F0b: copy frontend tracked files as-is to `apps/web/`, record source commit, run baseline checks (typecheck, lint, test) | inline | 93c82c9 ✅ (L7) |
+| T3 | S3 | F0c: Cargo workspace skeleton (`vantegrate-core-{types,auth,store,metadata,api}`, `vantegrate-custom`) + CI filtered by paths | inline | d781b30 ✅ (L9) |
 | T4 | S2 | F1a: green TS baseline (2 failing tests in braviktools-back) — ask where the fix lands | ask | |
 | T5 | S2, S3 | F1b: contract scope (endpoints the frontend consumes) + ADR-0001 deliberate diffs (RFC 9457, UUIDv7, `/api/v1`, tenant from JWT) | inline | |
 | T6 | S2 | F1c: conformance suite harness (`backend/tests/api_contracts/`, BASE_URL) green against TS | | |
