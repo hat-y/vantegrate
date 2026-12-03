@@ -9,7 +9,6 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 use vantegrate_core_store::Store;
-use vantegrate_core_types::TenantContext;
 
 fn url() -> String {
     std::env::var("RLS_DATABASE_URL").expect("RLS_DATABASE_URL is required")
@@ -219,10 +218,13 @@ async fn store_begin_tenant_scopes_rows_and_does_not_leak_through_the_pool() {
     let a = tenant_id(&raw, "acme").await;
     drop(raw);
     let store = Store::connect(&url(), 1).await.unwrap();
-    let ctx = TenantContext {
-        id: a,
-        slug: "acme".into(),
-    };
+    // The only way to obtain a TenantContext is tenant resolution (private fields).
+    let ctx = store
+        .find_active_tenant("acme")
+        .await
+        .unwrap()
+        .expect("acme is seeded and active");
+    assert_eq!(ctx.id(), a);
 
     let mut tx = store.begin_tenant(&ctx).await.unwrap();
     let rows = sqlx::query("SELECT tenant_id FROM users")
@@ -246,5 +248,47 @@ async fn store_begin_tenant_scopes_rows_and_does_not_leak_through_the_pool() {
     assert!(
         matches!(leaked.as_deref(), None | Some("")),
         "tenant id leaked: {leaked:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn app_role_cannot_create_temp_tables() {
+    // A temp table named like a real one would shadow it for the rest of the session
+    // (pg_temp is searched first), turning any SQL injection into a tenant-bypass tool.
+    let pool = pool(1).await;
+    let err = sqlx::query("CREATE TEMP TABLE users (id uuid)")
+        .execute(&pool)
+        .await
+        .expect_err("the app role must not be able to create temp tables");
+    assert_eq!(
+        sqlstate(&err).as_deref(),
+        Some("42501"),
+        "insufficient privilege: {err}"
+    );
+    let has: bool =
+        sqlx::query("SELECT has_database_privilege(current_user, current_database(), 'TEMP') AS p")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("p");
+    assert!(
+        !has,
+        "TEMP must be revoked (from PUBLIC too, which the app role inherits)"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn app_role_search_path_is_pinned() {
+    let pool = pool(1).await;
+    let path: String = sqlx::query("SHOW search_path")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(
+        path, "public",
+        "search_path must not be inherited from the cluster default"
     );
 }

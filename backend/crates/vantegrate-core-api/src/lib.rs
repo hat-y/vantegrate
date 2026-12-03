@@ -1,9 +1,11 @@
-//! Axum routers (T7: foundations only — config, problem+json, tenancy, health).
+//! Axum routers (foundations: config, problem+json, tenancy, health, hardening).
 
 pub mod app;
 pub mod config;
 pub mod error;
+pub mod hardening;
 pub mod health;
 pub mod request_context;
+pub mod shutdown;
 pub mod telemetry;
 pub mod tenancy;

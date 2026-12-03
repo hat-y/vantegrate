@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use vantegrate_core_api::app::{AppState, router};
 use vantegrate_core_api::config::{AdminConfig, Config};
-use vantegrate_core_api::telemetry;
+use vantegrate_core_api::{shutdown, telemetry};
 use vantegrate_core_store::{Store, seed};
 
 #[tokio::main]
@@ -34,24 +34,42 @@ async fn serve() -> Result<(), String> {
     telemetry::init(&config.log_filter);
     let store = Store::connect(config.database_url.expose(), config.database_pool_max)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .with_tenant_cache(config.tenant_cache_ttl, config.tenant_cache_max_entries);
     let listener = tokio::net::TcpListener::bind(config.bind_addr)
         .await
         .map_err(|e| format!("bind {}: {e}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, base_domain = %config.base_domain, "listening");
+    let drain = config.shutdown_drain;
     let state = AppState {
         store,
         config: Arc::new(config),
         started: Instant::now(),
     };
-    axum::serve(listener, router(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .map_err(|e| e.to_string())
-}
-
-async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
+    let signalled =
+        shutdown::signal_listener().map_err(|e| format!("install signal handlers: {e}"))?;
+    let outcome = shutdown::serve(
+        listener,
+        router(state),
+        async move {
+            let signal = signalled.await;
+            tracing::info!(
+                signal,
+                drain_secs = drain.as_secs(),
+                "shutdown requested, draining"
+            );
+        },
+        drain,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    match outcome {
+        shutdown::Outcome::Drained => tracing::info!("graceful shutdown complete"),
+        shutdown::Outcome::DrainTimedOut => {
+            tracing::warn!("drain timeout exceeded, abandoning in-flight requests");
+        }
+    }
+    Ok(())
 }
 
 async fn admin_store() -> Result<(Store, AdminConfig), String> {
@@ -75,7 +93,11 @@ async fn seed_dev() -> Result<(), String> {
         .seed_password
         .ok_or("missing required environment variable SEED_PASSWORD")?;
     let hash = vantegrate_core_auth::hash_password(password.expose()).map_err(|e| e.to_string())?;
-    seed::dev(&store, &hash).await.map_err(|e| e.to_string())?;
-    println!("seeded tenants acme, globex");
+    let fixtures = seed::load_fixtures(&cfg.seed_tenants_dir).map_err(|e| e.to_string())?;
+    seed::dev(&store, &hash, &fixtures)
+        .await
+        .map_err(|e| e.to_string())?;
+    let slugs: Vec<_> = fixtures.iter().map(|f| f.slug.as_str()).collect();
+    println!("seeded dev fixture tenants {}", slugs.join(", "));
     Ok(())
 }

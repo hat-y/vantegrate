@@ -16,6 +16,9 @@ pub mod code {
     pub const TENANT_NOT_FOUND: &str = "TENANT_NOT_FOUND";
     pub const NOT_READY: &str = "NOT_READY";
     pub const INTERNAL_ERROR: &str = "INTERNAL_ERROR";
+    pub const REQUEST_TIMEOUT: &str = "REQUEST_TIMEOUT";
+    pub const PAYLOAD_TOO_LARGE: &str = "PAYLOAD_TOO_LARGE";
+    pub const REQUEST_HEADER_FIELDS_TOO_LARGE: &str = "REQUEST_HEADER_FIELDS_TOO_LARGE";
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +70,12 @@ impl ApiError {
         let (code, detail) = match status {
             StatusCode::NOT_FOUND => (code::NOT_FOUND, "resource not found"),
             StatusCode::METHOD_NOT_ALLOWED => (code::METHOD_NOT_ALLOWED, "method not allowed"),
+            StatusCode::REQUEST_TIMEOUT => (code::REQUEST_TIMEOUT, "request took too long"),
+            StatusCode::PAYLOAD_TOO_LARGE => (code::PAYLOAD_TOO_LARGE, "request body is too large"),
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE => (
+                code::REQUEST_HEADER_FIELDS_TOO_LARGE,
+                "request headers are too large",
+            ),
             s if s.is_server_error() => (code::INTERNAL_ERROR, "internal server error"),
             _ => ("BAD_REQUEST", "request could not be processed"),
         };

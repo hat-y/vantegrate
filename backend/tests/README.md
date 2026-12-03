@@ -1,8 +1,9 @@
 # vantegrate-integration-tests
 
-Three ignored-by-default test targets (plain `cargo test --workspace` stays green with no
+Four ignored-by-default test targets (plain `cargo test --workspace` stays green with no
 database or server): `api_contracts` (HTTP conformance, below), `rls_isolation` (SQL as the app
-role) and `tenant_resolution` (HTTP, Host header). `scripts/contracts/run-rust.sh` runs all of
+role), `tenant_resolution` (HTTP, Host header, tenant cache) and `http_hardening` (raw TCP:
+malformed HTTP, body/header limits). `scripts/contracts/run-rust.sh` runs all of
 them against a throwaway database.
 
 ## `api_contracts`
@@ -51,10 +52,13 @@ scripts/contracts/run-rust.sh
 On a throwaway database of the local Postgres 17 (owner/superuser `PGUSER_NAME`, default
 `facundogayoso`, used only for `createdb`/role setup; `PGPASSWORD`, `PGHOST_NAME`, `PGPORT_NAME`,
 `CONTRACT_PORT` override) it: builds, runs `vantegrate-core-api migrate`, gives the app role a
-login, runs `seed-dev` (tenants `acme` and `globex`, one user each with the SAME email
-`admin@example.test`), starts the server **as the app role**, runs `rls_isolation`,
-`tenant_resolution` and the `foundations::` contract tests (`CONTRACT_TARGET=rust`), then kills
-the server's process group and drops the database. Auth contracts (T8) are not run against Rust
+login, runs `seed-dev` (loads every `tenants/*/tenant.toml` of the repo root, `SEED_TENANTS_DIR`:
+dev/test fixtures `acme` and `globex`, one user each with the SAME email `admin@example.test`;
+a file without `dev_fixture = true` is refused), starts the server **as the app role**, runs `rls_isolation`,
+`tenant_resolution`, `http_hardening` and the `foundations::` contract tests
+(`CONTRACT_TARGET=rust`), sends SIGTERM and checks the server drained and exited, then kills
+the server's process group and drops the database. The server runs with
+`TENANT_CACHE_TTL_MS=1000` (the tests read the same value as `TENANCY_CACHE_TTL_MS`). Auth contracts (T8) are not run against Rust
 yet and are not faked.
 
 Manual: `CONTRACT_TARGET=rust CONTRACT_BASE_URL=http://127.0.0.1:3918 CONTRACT_USERNAME=...
@@ -77,14 +81,29 @@ fails the suite if that ever stops being true.
 `RLS_DATABASE_URL` = app-role URL of a migrated + seeded database. Covers: no cross-tenant reads,
 insert with another tenant's id rejected (SQLSTATE 42501), update/delete touch 0 foreign rows, no
 `app.tenant_id` => 0 rows, same email in both tenants but unique per tenant (case-insensitive),
-and `Store::begin_tenant` scoping with no leak through a reused pooled connection.
+`Store::begin_tenant` scoping with no leak through a reused pooled connection (the tenant context
+comes from `Store::find_active_tenant`: `TenantContext` cannot be constructed elsewhere), and the
+role hardening of migration `0004`: `CREATE TEMP TABLE` is denied (42501) and `search_path` is
+pinned to `public` for the app role.
 
 ## `tenant_resolution`
 
 `TENANCY_BASE_URL` = running Rust server (base domain `localhost`), `TENANCY_ADMIN_DATABASE_URL` =
-owner URL (inserts an inactive tenant). Covers known/unknown/inactive tenant, no subdomain,
-foreign domain, health without tenant, and problem+json 404 (`TENANT_NOT_FOUND` / `NOT_FOUND`)
+owner URL (inserts/updates tenants), `TENANCY_CACHE_TTL_MS` = the server's `TENANT_CACHE_TTL_MS`.
+Covers known/unknown/inactive tenant, no subdomain, foreign domain, health without tenant, host
+edge cases (`acme.localhost.:3000` resolves; empty/garbage port and IPv6 never do), absolute-form
+target vs `Host` (disagreement fails closed), a deactivated tenant (or a late-created one after a
+negative lookup) taking effect within the cache TTL, and problem+json 404 (`TENANT_NOT_FOUND` / `NOT_FOUND`)
 with `traceId` equal to the `x-request-id` header.
+
+## `http_hardening`
+
+`TENANCY_BASE_URL` = running Rust server. Raw TCP. Pins hyper's bare `400` for malformed HTTP
+(ADR-0001 D11: it happens below our middleware, so it is not problem+json) and asserts problem+json
+for 413 (declared body over the limit) and 431 (headers over the limit). Timeout (408), streamed
+bodies and panics are covered in process by `vantegrate-core-api/tests/hardening.rs`; graceful
+shutdown by `tests/shutdown.rs` and `tests/signals.rs`, and end to end by the SIGTERM step of
+`run-rust.sh`.
 
 ## Known TS baseline quirks (not asserted)
 

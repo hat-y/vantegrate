@@ -2,13 +2,18 @@
 //! [`Store::begin_tenant`], which opens a transaction and sets `app.tenant_id` (RLS) first.
 
 pub mod seed;
+pub mod tenant;
 
 use std::ops::{Deref, DerefMut};
 
 use sqlx::postgres::{PgConnection, PgPoolOptions};
 use sqlx::{PgPool, Postgres, Transaction};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
-use vantegrate_core_types::TenantContext;
+
+use tenant::TenantCache;
+pub use tenant::TenantContext;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -26,6 +31,7 @@ pub fn new_id() -> Uuid {
 #[derive(Clone)]
 pub struct Store {
     pool: PgPool,
+    tenants: Arc<TenantCache>,
 }
 
 impl Store {
@@ -35,7 +41,20 @@ impl Store {
             .acquire_timeout(std::time::Duration::from_secs(5))
             .connect(database_url)
             .await?;
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            // Off by default: callers opt in with `with_tenant_cache`.
+            tenants: Arc::new(TenantCache::new(Duration::ZERO, 1)),
+        })
+    }
+
+    /// Enables the tenant lookup cache (positive and negative entries live `ttl`; at most
+    /// `max_entries` of each kind). A tenant deactivated in the database stops resolving through
+    /// this store at most `ttl` later. A zero `ttl` disables caching.
+    #[must_use]
+    pub fn with_tenant_cache(mut self, ttl: Duration, max_entries: usize) -> Self {
+        self.tenants = Arc::new(TenantCache::new(ttl, max_entries));
+        self
     }
 
     /// Applies `backend/migrations`. Must run as the owner role, never as the app role.
@@ -50,17 +69,23 @@ impl Store {
         Ok(())
     }
 
-    /// Resolves an *active* tenant by slug. `tenants` is the one table without RLS.
+    /// Tenant resolution: the only source of a [`TenantContext`]. Resolves an *active* tenant by
+    /// slug (`tenants` is the one table without RLS), through the short-TTL cache.
     pub async fn find_active_tenant(
         &self,
         slug: &str,
     ) -> Result<Option<TenantContext>, StoreError> {
+        if let Some(cached) = self.tenants.get(slug, Instant::now()) {
+            return Ok(cached);
+        }
         let row: Option<(Uuid, String)> =
             sqlx::query_as("SELECT id, slug FROM tenants WHERE slug = $1 AND is_active")
                 .bind(slug)
                 .fetch_optional(&self.pool)
                 .await?;
-        Ok(row.map(|(id, slug)| TenantContext { id, slug }))
+        let tenant = row.map(|(id, slug)| TenantContext::new(id, slug));
+        self.tenants.put(slug, tenant.as_ref(), Instant::now());
+        Ok(tenant)
     }
 
     /// The only way to run tenant-scoped SQL: opens a transaction and executes
@@ -70,7 +95,7 @@ impl Store {
     pub async fn begin_tenant(&self, tenant: &TenantContext) -> Result<TenantTx, StoreError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-            .bind(tenant.id.to_string())
+            .bind(tenant.id().to_string())
             .execute(&mut *tx)
             .await?;
         Ok(TenantTx { tx })

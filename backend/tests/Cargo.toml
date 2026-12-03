@@ -23,6 +23,11 @@ path = "rls_isolation/main.rs"
 name = "tenant_resolution"
 path = "tenant_resolution/main.rs"
 
+# Rejections around the router over raw TCP (TENANCY_BASE_URL): malformed HTTP, body/header limits.
+[[test]]
+name = "http_hardening"
+path = "http_hardening/main.rs"
+
 [dev-dependencies]
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
@@ -31,7 +36,7 @@ sqlx.workspace = true
 uuid.workspace = true
 vantegrate-core-store.workspace = true
 vantegrate-core-types.workspace = true
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
 
 [lints]
 workspace = true

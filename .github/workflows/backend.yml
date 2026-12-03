@@ -1,10 +1,10 @@
 name: backend
 on:
   pull_request:
-    paths: ["backend/**", "mise.toml", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "tenants/**", "scripts/contracts/**", "mise.toml", ".github/workflows/backend.yml"]
   push:
     branches: [main]
-    paths: ["backend/**", "mise.toml", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "tenants/**", "scripts/contracts/**", "mise.toml", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read
@@ -37,7 +37,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       # Throwaway DB on the service: migrate, create the NON-superuser app role login, seed,
-      # start the server as that role, run rls_isolation + tenant_resolution + health contracts.
+      # start the server as that role, run rls_isolation + tenant_resolution + http_hardening +
+      # health contracts, then check SIGTERM graceful shutdown. Dev fixtures come from tenants/*/tenant.toml.
       - name: RLS isolation and Rust contract foundations
         working-directory: .
         env:

@@ -1,0 +1,85 @@
+//! Resource limits and failure containment around every route (T18): panic -> 500, handler
+//! timeout -> 408, body size -> 413, header size -> 431. Every rejection is RFC 9457
+//! problem+json because [`request_context`](crate::request_context) is the outermost layer.
+//!
+//! What this cannot cover: malformed HTTP is rejected by hyper's parser before any layer runs
+//! (bare `400`, see ADR-0001 D11), and hyper bounds the header block itself at a size far above
+//! `max_header_bytes` (a bare `431` beyond that).
+
+use std::any::Any;
+
+use axum::Router;
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::{Next, from_fn, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::timeout::TimeoutLayer;
+
+use crate::config::Limits;
+use crate::error::{ApiError, code};
+use crate::request_context;
+
+/// Wraps `router` (outermost last): request context/problem rendering, header+declared-body
+/// limits, streamed-body limit, handler timeout, panic guard.
+pub fn harden<S>(router: Router<S>, limits: &Limits) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    router
+        .layer(CatchPanicLayer::custom(panic_response))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            limits.request_timeout,
+        ))
+        // Bodies without a Content-Length (chunked) are cut off while the handler's extractor
+        // reads them; the 413 it produces is rendered as problem+json by `request_context`.
+        .layer(DefaultBodyLimit::max(limits.max_body_bytes))
+        .layer(from_fn_with_state(limits.clone(), enforce_limits))
+        .layer(from_fn(request_context::request_context))
+}
+
+/// Rejects, before the handler runs, headers over `max_header_bytes` (431) and a declared
+/// `Content-Length` over `max_body_bytes` (413).
+async fn enforce_limits(
+    State(limits): State<Limits>,
+    req: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    let header_bytes: usize = req
+        .headers()
+        .iter()
+        .map(|(name, value)| name.as_str().len() + value.len())
+        .sum();
+    if header_bytes > limits.max_header_bytes {
+        return Err(ApiError::new(
+            StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
+            code::REQUEST_HEADER_FIELDS_TOO_LARGE,
+            format!("request headers exceed {} bytes", limits.max_header_bytes),
+        ));
+    }
+    let declared = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > limits.max_body_bytes as u64) {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            code::PAYLOAD_TOO_LARGE,
+            format!("request body exceeds {} bytes", limits.max_body_bytes),
+        ));
+    }
+    Ok(next.run(req).await)
+}
+
+/// The panic payload is logged, never sent to the client.
+fn panic_response(payload: Box<dyn Any + Send + 'static>) -> Response {
+    let message = payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "non-string panic payload".into());
+    tracing::error!(panic = %message, "handler panicked");
+    ApiError::from_status(StatusCode::INTERNAL_SERVER_ERROR).into_response()
+}

@@ -1,0 +1,15 @@
+# DEV/TEST FIXTURE ONLY. NOT a production tenant and never to be used as one.
+#
+# Loaded by `vantegrate-core-api seed-dev` (every `tenants/*/tenant.toml`, directory set by
+# SEED_TENANTS_DIR) into a local or throwaway database. All dev users get the password given in
+# SEED_PASSWORD. `seed-dev` refuses a file that does not declare `dev_fixture = true`.
+#
+# The same e-mail exists in more than one fixture tenant on purpose: it proves that identity is
+# per tenant (one user, one tenant; e-mail unique per tenant) and that RLS keeps them apart.
+dev_fixture = true
+slug = "globex"
+name = "Globex Corp"
+
+[[users]]
+email = "admin@example.test"
+display_name = "Globex Admin"

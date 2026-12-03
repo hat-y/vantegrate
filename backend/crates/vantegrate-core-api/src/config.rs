@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -30,6 +31,31 @@ impl fmt::Debug for Secret {
 
 const MIN_JWT_SECRET_LEN: usize = 32;
 
+/// Per-request resource limits (T18). Defaults are deliberately conservative for a JSON API;
+/// the file/body-heavy routes of later slices raise `max_body_bytes` per route, not globally.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limits {
+    /// Handler deadline; exceeding it answers 408.
+    pub request_timeout: Duration,
+    /// Largest accepted request body (declared `Content-Length` or streamed); exceeding it
+    /// answers 413.
+    pub max_body_bytes: usize,
+    /// Largest accepted total size of request header names + values; exceeding it answers 431.
+    /// (hyper itself bounds the header block at a much larger size and answers a bare 431;
+    /// see ADR-0001 D11.)
+    pub max_header_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            request_timeout: Duration::from_secs(30),
+            max_body_bytes: 1024 * 1024,
+            max_header_bytes: 16 * 1024,
+        }
+    }
+}
+
 /// Configuration of the HTTP server.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -42,6 +68,13 @@ pub struct Config {
     pub base_domain: String,
     /// `tracing` env-filter directive.
     pub log_filter: String,
+    pub limits: Limits,
+    /// How long graceful shutdown waits for in-flight requests before giving up.
+    pub shutdown_drain: Duration,
+    /// Tenant lookup cache (`0` disables): entries live this long, so a deactivated tenant stops
+    /// resolving at most this much later.
+    pub tenant_cache_ttl: Duration,
+    pub tenant_cache_max_entries: usize,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -51,6 +84,9 @@ pub struct AdminConfig {
     pub migration_database_url: Secret,
     /// Plain password given to seeded dev users (hashed with argon2id before storing).
     pub seed_password: Option<Secret>,
+    /// Directory holding `<slug>/tenant.toml` dev fixtures (`SEED_TENANTS_DIR`, default
+    /// `tenants`, relative to the working directory: run `seed-dev` from the repository root).
+    pub seed_tenants_dir: std::path::PathBuf,
 }
 
 impl Config {
@@ -78,17 +114,22 @@ impl Config {
                 reason: "must be a bare domain such as vantegrate.com (no scheme or port)".into(),
             });
         }
-        let database_pool_max = match get("DATABASE_POOL_MAX") {
-            None => 10,
-            Some(v) => v
-                .parse()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| ConfigError::Invalid {
-                    name: "DATABASE_POOL_MAX",
-                    reason: format!("'{v}' is not a positive integer"),
-                })?,
+        let database_pool_max = number(&get, "DATABASE_POOL_MAX", 10, 1)?;
+        let defaults = Limits::default();
+        let limits = Limits {
+            request_timeout: Duration::from_millis(number(
+                &get,
+                "REQUEST_TIMEOUT_MS",
+                defaults.request_timeout.as_millis() as u64,
+                1,
+            )?),
+            max_body_bytes: number(&get, "MAX_BODY_BYTES", defaults.max_body_bytes, 1)?,
+            max_header_bytes: number(&get, "MAX_HEADER_BYTES", defaults.max_header_bytes, 1)?,
         };
+        let shutdown_drain = Duration::from_secs(number(&get, "SHUTDOWN_DRAIN_SECS", 30, 1)?);
+        let tenant_cache_ttl =
+            Duration::from_millis(number(&get, "TENANT_CACHE_TTL_MS", 5_000, 0)?);
+        let tenant_cache_max_entries = number(&get, "TENANT_CACHE_MAX_ENTRIES", 1024, 1)?;
         Ok(Self {
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
@@ -96,6 +137,10 @@ impl Config {
             jwt_secret: Secret(jwt_secret),
             base_domain,
             log_filter: get("LOG_FILTER").unwrap_or_else(|| "info".into()),
+            limits,
+            shutdown_drain,
+            tenant_cache_ttl,
+            tenant_cache_max_entries,
         })
     }
 }
@@ -109,8 +154,34 @@ impl AdminConfig {
         Ok(Self {
             migration_database_url: Secret(required(&get, "MIGRATION_DATABASE_URL")?),
             seed_password: get("SEED_PASSWORD").map(Secret),
+            seed_tenants_dir: get("SEED_TENANTS_DIR")
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "tenants".into())
+                .into(),
         })
     }
+}
+
+/// Optional unsigned integer variable with a default and a lower bound.
+fn number<T>(
+    get: &impl Fn(&str) -> Option<String>,
+    name: &'static str,
+    default: T,
+    min: T,
+) -> Result<T, ConfigError>
+where
+    T: std::str::FromStr + PartialOrd + fmt::Display + Copy,
+{
+    let Some(v) = get(name) else {
+        return Ok(default);
+    };
+    v.parse::<T>()
+        .ok()
+        .filter(|n| *n >= min)
+        .ok_or_else(|| ConfigError::Invalid {
+            name,
+            reason: format!("'{v}' is not an integer >= {min}"),
+        })
 }
 
 fn required(
@@ -176,6 +247,70 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn hardening_settings_have_sane_defaults_and_can_be_overridden() {
+        let c = Config::from_lookup(env(&OK)).unwrap();
+        assert_eq!(c.limits, Limits::default());
+        assert_eq!(c.shutdown_drain, Duration::from_secs(30));
+        assert_eq!(c.tenant_cache_ttl, Duration::from_secs(5));
+        assert_eq!(c.tenant_cache_max_entries, 1024);
+
+        let mut vars = OK.to_vec();
+        vars.extend([
+            ("REQUEST_TIMEOUT_MS", "250"),
+            ("MAX_BODY_BYTES", "2048"),
+            ("MAX_HEADER_BYTES", "512"),
+            ("SHUTDOWN_DRAIN_SECS", "7"),
+            ("TENANT_CACHE_TTL_MS", "0"),
+            ("TENANT_CACHE_MAX_ENTRIES", "16"),
+        ]);
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert_eq!(c.limits.request_timeout, Duration::from_millis(250));
+        assert_eq!(
+            (c.limits.max_body_bytes, c.limits.max_header_bytes),
+            (2048, 512)
+        );
+        assert_eq!(c.shutdown_drain, Duration::from_secs(7));
+        assert_eq!(c.tenant_cache_ttl, Duration::ZERO, "0 disables the cache");
+        assert_eq!(c.tenant_cache_max_entries, 16);
+    }
+
+    #[test]
+    fn rejects_non_numeric_or_zero_hardening_values() {
+        for (name, bad) in [
+            ("REQUEST_TIMEOUT_MS", "0"),
+            ("MAX_BODY_BYTES", "-1"),
+            ("MAX_HEADER_BYTES", "big"),
+            ("SHUTDOWN_DRAIN_SECS", "0"),
+            ("TENANT_CACHE_MAX_ENTRIES", "0"),
+            ("TENANT_CACHE_TTL_MS", "1s"),
+        ] {
+            let mut vars = OK.to_vec();
+            vars.push((name, bad));
+            assert!(
+                matches!(Config::from_lookup(env(&vars)), Err(ConfigError::Invalid { name: n, .. }) if n == name),
+                "{name}={bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn admin_config_defaults_the_fixture_directory_and_allows_override() {
+        let admin = |pairs: &[(&str, &str)]| {
+            let mut v = vec![("MIGRATION_DATABASE_URL", "postgres://o@localhost/db")];
+            v.extend_from_slice(pairs);
+            AdminConfig::from_lookup(env(&v)).unwrap()
+        };
+        assert_eq!(
+            admin(&[]).seed_tenants_dir,
+            std::path::PathBuf::from("tenants")
+        );
+        assert_eq!(
+            admin(&[("SEED_TENANTS_DIR", "/x/tenants")]).seed_tenants_dir,
+            std::path::PathBuf::from("/x/tenants")
+        );
     }
 
     #[test]
