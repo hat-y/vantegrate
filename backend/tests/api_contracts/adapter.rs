@@ -140,6 +140,7 @@ impl Adapter {
         let password = std::env::var("CONTRACT_PASSWORD").expect("CONTRACT_PASSWORD is required");
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(30))
             // Cookies are handled explicitly: the server marks them Secure, so a
             // cookie jar would drop them over plain http.
             .build()

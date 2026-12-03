@@ -12,10 +12,25 @@ rust-version.workspace = true
 name = "api_contracts"
 path = "api_contracts/main.rs"
 
+# RLS isolation: raw SQL as the NON-superuser app role against a migrated + seeded database
+# (RLS_DATABASE_URL). Superusers bypass RLS, so the tests assert they are not connected as one.
+[[test]]
+name = "rls_isolation"
+path = "rls_isolation/main.rs"
+
+# Tenant resolution over HTTP against a running Rust server (TENANCY_BASE_URL).
+[[test]]
+name = "tenant_resolution"
+path = "tenant_resolution/main.rs"
+
 [dev-dependencies]
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde_json = "1"
+sqlx.workspace = true
+uuid.workspace = true
+vantegrate-core-store.workspace = true
+vantegrate-core-types.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints]

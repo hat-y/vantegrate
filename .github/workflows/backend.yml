@@ -12,6 +12,18 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -24,3 +36,12 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # Throwaway DB on the service: migrate, create the NON-superuser app role login, seed,
+      # start the server as that role, run rls_isolation + tenant_resolution + health contracts.
+      - name: RLS isolation and Rust contract foundations
+        working-directory: .
+        env:
+          PGUSER_NAME: postgres
+          PGPASSWORD: postgres
+          PGHOST_NAME: localhost
+        run: scripts/contracts/run-rust.sh
