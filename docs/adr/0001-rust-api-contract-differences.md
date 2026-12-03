@@ -1,0 +1,33 @@
+# ADR-0001: Deliberate contract differences between the TS baseline and the Rust API
+
+- Status: accepted
+- Date: 2026-12-03
+- Scope: `backend/` (Rust, Axum) vs `braviktools-back@3ab369b` (Fastify). Route scope: `docs/contracts/ts-baseline-routes.md`.
+
+## Context
+
+The Rust backend is a greenfield rewrite with a single cutover and a clean seed (no data migration). The TS baseline is single-tenant, mixes `bigserial` and UUIDv4 IDs, and returns a custom error envelope. `AGENTS.md` requires tenant isolation through RLS, UUIDv7, RFC 9457 errors and generated contracts. A plain 1:1 port is therefore impossible, and the conformance suite (`backend/tests/api_contracts/`) must know which differences are intended so that it does not report them as regressions — or miss real ones.
+
+## Decision
+
+Everything not listed here keeps the TS behavior: paths after the prefix, methods, request bodies, response field names and shapes, status codes on success, pagination and filter semantics.
+
+| # | Area | TS baseline | Rust | How the conformance suite treats it |
+|---|---|---|---|---|
+| D1 | Prefix | `/api/...` | `/api/v1/...` for every business route; `/health`, `/livez`, `/readyz` unversioned at the root | The suite maps `/api/<x>` to `/api/v1/<x>` through one per-target path function |
+| D2 | Errors | `{statusCode, error, message, code, issues?}` | `application/problem+json` (RFC 9457): `type`, `title`, `status`, `detail`, `instance`, `traceId`, `errors[]`, plus the TS `code` kept as an extension member | Assert status and `code` on both targets; assert problem+json shape only on Rust |
+| D3 | IDs | `bigserial` and UUIDv4 | UUIDv7 everywhere | Assert "is an ID of the target's format", never literal values; Rust IDs must be UUID version 7 |
+| D4 | Tenancy | none | Every table has `tenant_id UUID NOT NULL` with `FORCE ROW LEVEL SECURITY`; each request runs in a transaction with `SET LOCAL app.tenant_id` | Rust-only isolation tests (`backend/tests/rls_isolation/`): two tenants, zero cross rows |
+| D5 | Tenant resolution | n/a | The tenant comes from the request host subdomain (`sapsa.vantegrate.com`, `sapsa.localhost:3000`); login stays email + password | Rust-only tests: same credentials on another subdomain fail with 401 |
+| D6 | Users | global `users` | One user belongs to exactly one tenant; email is unique per tenant (`UNIQUE (tenant_id, email)`) | Rust-only |
+| D7 | JWT claims | `sub`, profile/permissions | Adds `tenant_id`, `profile_id`, `org_slug` (doc 04); a token is rejected on a host whose tenant differs from its `tenant_id` | Rust-only |
+| D8 | Timestamps | mixed | `TIMESTAMPTZ`, serialized as ISO-8601 UTC | Assert parseable ISO-8601 with offset on both |
+| D9 | Money | integer cents | integer cents (`BIGINT`) plus ISO-4217 `currency_code` where money appears | Assert cents on both; `currency_code` only on Rust |
+
+Unchanged on purpose: cookie names and flags (`vantegrate_session`, `vantegrate_refresh`, `HttpOnly; Secure; SameSite=Lax; Path=/`), access TTL 15 min, refresh rotation by family, argon2id password hashes (PHC strings), and the n8n provider bearer/HMAC semantics.
+
+## Consequences
+
+- The frontend BFF must change its base path (D1) and error parsing (D2) at cutover — tracked as T13.
+- Every HTTP-level difference is centralized in the suite's target adapter (path mapping, error normalization, ID format), so a test body never branches on the target.
+- Adding a difference requires amending this ADR first.

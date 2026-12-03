@@ -1,0 +1,181 @@
+# TS baseline route inventory
+
+Source: `braviktools-back@3ab369b`, dumped with Fastify `printRoutes()` against a throwaway migrated database (HEAD and the global `OPTIONS *` omitted). 153 routes. This is the contract scope the Rust backend must cover before cutover (S3); deliberate differences live in `docs/adr/0001-rust-api-contract-differences.md`.
+
+## T7 Foundations (3)
+
+| Method | Path |
+|---|---|
+| `GET` | `/api/health` |
+| `GET` | `/api/livez` |
+| `GET` | `/api/readyz` |
+
+## T8 Auth (6)
+
+| Method | Path |
+|---|---|
+| `POST` | `/api/auth/login` |
+| `POST` | `/api/auth/logout` |
+| `POST` | `/api/auth/logout-all` |
+| `POST` | `/api/auth/refresh` |
+| `POST` | `/api/auth/register` |
+| `GET` | `/api/auth/me` |
+
+## T9 RBAC and sharing (35)
+
+| Method | Path |
+|---|---|
+| `GET` | `/api/roles/tree` |
+| `GET` | `/api/roles/:key/permissions` |
+| `PUT` | `/api/roles/:key/permissions` |
+| `PUT` | `/api/roles/:key/parent` |
+| `POST` | `/api/permission-sets` |
+| `GET` | `/api/permission-sets` |
+| `GET` | `/api/permission-sets/:key` |
+| `PUT` | `/api/permission-sets/:key` |
+| `DELETE` | `/api/permission-sets/:key` |
+| `GET` | `/api/permission-sets/:key/assignments` |
+| `POST` | `/api/permission-set-groups` |
+| `GET` | `/api/permission-set-groups` |
+| `GET` | `/api/permission-set-groups/:key` |
+| `PUT` | `/api/permission-set-groups/:key` |
+| `DELETE` | `/api/permission-set-groups/:key` |
+| `POST` | `/api/permission-set-groups/:key/components` |
+| `DELETE` | `/api/permission-set-groups/:key/components` |
+| `GET` | `/api/permission-set-groups/:key/assignments` |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/shares` |
+| `GET` | `/api/objects/:apiName/records/:recordId|:id/shares` |
+| `DELETE` | `/api/objects/:apiName/records/:recordId|:id/shares/:userId` |
+| `POST` | `/api/objects/:apiName/sharing-rules` |
+| `GET` | `/api/objects/:apiName/sharing-rules` |
+| `GET` | `/api/objects/:apiName/sharing-rules/:id` |
+| `PUT` | `/api/objects/:apiName/sharing-rules/:id` |
+| `DELETE` | `/api/objects/:apiName/sharing-rules/:id` |
+| `GET` | `/api/users` |
+| `POST` | `/api/users/:id/permission-sets/:key` |
+| `PATCH` | `/api/users/:id/permission-sets/:key` |
+| `DELETE` | `/api/users/:id/permission-sets/:key` |
+| `POST` | `/api/users/:id/permission-set-groups/:key` |
+| `DELETE` | `/api/users/:id/permission-set-groups/:key` |
+| `POST` | `/api/users/:id/muting-permission-sets/:key` |
+| `DELETE` | `/api/users/:id/muting-permission-sets/:key` |
+| `POST` | `/api/muting-permission-sets` |
+
+## T10 Metadata engine (25)
+
+| Method | Path |
+|---|---|
+| `POST` | `/api/admin/custom-objects/seed-builtin` |
+| `GET` | `/api/admin/custom-objects/objects` |
+| `POST` | `/api/admin/custom-objects/objects` |
+| `GET` | `/api/admin/custom-objects/objects/by-api-name/:apiName` |
+| `GET` | `/api/admin/custom-objects/objects/:id` |
+| `PATCH` | `/api/admin/custom-objects/objects/:id` |
+| `POST` | `/api/admin/custom-objects/objects/:id/disable` |
+| `POST` | `/api/admin/custom-objects/objects/:id/restore` |
+| `GET` | `/api/admin/custom-objects/objects/:id/fields` |
+| `POST` | `/api/admin/custom-objects/objects/:id/fields` |
+| `PATCH` | `/api/admin/custom-objects/objects/:id/fields/:fieldId` |
+| `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/disable` |
+| `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/restore` |
+| `GET` | `/api/objects` |
+| `GET` | `/api/objects/:apiName/records` |
+| `POST` | `/api/objects/:apiName/records` |
+| `GET` | `/api/objects/:apiName/records/:recordId|:id` |
+| `PATCH` | `/api/objects/:apiName/records/:recordId|:id` |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/delete` |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/restore` |
+| `GET` | `/api/objects/:apiName/schema` |
+| `GET` | `/api/objects/:apiName/views` |
+| `POST` | `/api/objects/:apiName/views` |
+| `PATCH` | `/api/objects/:apiName/views/:id` |
+| `DELETE` | `/api/objects/:apiName/views/:id` |
+
+## T12 Client modules (84)
+
+| Method | Path |
+|---|---|
+| `POST` | `/api/admin/products/:productId/media` |
+| `GET` | `/api/admin/products/:productId/media` |
+| `POST` | `/api/arconte/process` |
+| `GET` | `/api/arconte/runs` |
+| `GET` | `/api/arconte/runs/:runId` |
+| `POST` | `/api/assistant-runtime-configs` |
+| `GET` | `/api/assistant-runtime-configs` |
+| `POST` | `/api/assistant-runtime-configs/published/personality` |
+| `GET` | `/api/assistant-runtime-configs/:id|:botId` |
+| `PATCH` | `/api/assistant-runtime-configs/:id|:botId` |
+| `POST` | `/api/assistant-runtime-configs/:id|:botId/preview` |
+| `POST` | `/api/assistant-runtime-configs/:id|:botId/publish` |
+| `GET` | `/api/assistant-runtime-configs/:id|:botId/published` |
+| `POST` | `/api/assistant-runtime-configs/:id|:botId/chat-test` |
+| `POST` | `/api/assistant-runtime-configs/:id|:botId/chat-test-real` |
+| `POST` | `/api/assistant-runtime-configs/:id|:botId/archive` |
+| `POST` | `/api/assistant-runtime-configs/:id|:botId/duplicate` |
+| `GET` | `/api/categories` |
+| `GET` | `/api/core/products` |
+| `POST` | `/api/core/products` |
+| `GET` | `/api/core/products/:id` |
+| `PATCH` | `/api/core/products/:id` |
+| `DELETE` | `/api/core/products/:id` |
+| `GET` | `/api/core/media/:id|:mediaId` |
+| `DELETE` | `/api/core/media/:id|:mediaId` |
+| `GET` | `/api/comparator/models/candidates` |
+| `GET` | `/api/comparator/models/judges` |
+| `POST` | `/api/comparator/models/validate` |
+| `PATCH` | `/api/comparator/models/:modelId/role` |
+| `POST` | `/api/comparator/runs` |
+| `GET` | `/api/comparator/runs` |
+| `GET` | `/api/comparator/runs/:id` |
+| `POST` | `/api/comparator/runs/:id/judge` |
+| `POST` | `/api/comparator/runs/:id/human` |
+| `POST` | `/api/comparator/agent` |
+| `POST` | `/api/comparator/agent/usage` |
+| `POST` | `/api/comparator/judge/multi` |
+| `POST` | `/api/comparator/judge/flow` |
+| `POST` | `/api/chat/send` |
+| `POST` | `/api/chat/messages` |
+| `GET` | `/api/chat/messages` |
+| `POST` | `/api/chat/display-name` |
+| `PATCH` | `/api/chat/display-name` |
+| `POST` | `/api/chat/needs-human` |
+| `PATCH` | `/api/chat/needs-human` |
+| `GET` | `/api/chat/conversations` |
+| `POST` | `/api/chat/conversations/:id/summarize` |
+| `GET` | `/api/chat/conversations/:id/messages` |
+| `POST` | `/api/chat/conversations/:id/messages` |
+| `GET` | `/api/chat/conversations/:id/events` |
+| `GET` | `/api/chat/conversations/:id/escalation-reason` |
+| `PUT` | `/api/chat/conversations/:id/human-in-the-loop` |
+| `PATCH` | `/api/chat/conversations/:id/display-name` |
+| `POST` | `/api/chat/conversations/:id/close-intervention` |
+| `POST` | `/api/chat/conversations/:id/rating` |
+| `PATCH` | `/api/chat/conversations/:id/folder` |
+| `GET` | `/api/chat/folders` |
+| `GET` | `/api/chat/folders/admin` |
+| `POST` | `/api/chat/folders/admin` |
+| `PATCH` | `/api/chat/folders/:id` |
+| `GET` | `/api/chat/folder-rules` |
+| `POST` | `/api/chat/folder-rules` |
+| `PATCH` | `/api/chat/folder-rules/:id` |
+| `DELETE` | `/api/chat/folder-rules/:id` |
+| `GET` | `/api/customers` |
+| `POST` | `/api/customers` |
+| `POST` | `/api/customers/from-agent` |
+| `GET` | `/api/customers/:id` |
+| `PATCH` | `/api/customers/:id` |
+| `DELETE` | `/api/customers/:id` |
+| `GET` | `/api/products` |
+| `GET` | `/api/products/:slug` |
+| `GET` | `/api/orders` |
+| `POST` | `/api/orders` |
+| `POST` | `/api/orders/from-agent` |
+| `POST` | `/api/orders/preview` |
+| `GET` | `/api/orders/:id` |
+| `POST` | `/api/orders/:id/items` |
+| `DELETE` | `/api/orders/:id/items/:itemId` |
+| `POST` | `/api/orders/:id/confirm` |
+| `POST` | `/api/orders/:id/cancel` |
+| `POST` | `/api/orders/:id/ship` |
+| `POST` | `/api/orders/:id/deliver` |
+| `POST` | `/api/orders/:id/rollback` |

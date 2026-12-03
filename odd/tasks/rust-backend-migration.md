@@ -12,6 +12,8 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **S6** Client modules (orders, chat/console/bridge, assistant-runtime, comparator, arconte): "Portarlos a Rust al final"; their location (core crate vs `vantegrate-custom`): "Depende del módulo, lo vemos en cada uno".
 - **S7** Sellium: "Un producto propio que va en core".
 - **S8** Generic components now in `src/custom/` (AppLauncher, Modal, entity, forms, ResponsiveTable, navigation, tabs): "Revisar uno por uno conmigo".
+- **S10** Tenant resolution at login: "Por subdominio (sapsa.vantegrate.com)".
+- **S11** Users: "No: un usuario, un tenant".
 - **S9** Core/custom decisions are asked, never assumed: "Acordate de que esta core y demas, eso anda preguntandome asi lo hacemos bien".
 
 ## Tasks
@@ -21,8 +23,8 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 | T1 | S1, S5 | F0a: `git init`, commit existing docs baseline | inline | 51fcd60 ✅ |
 | T2 | S5 | F0b: copy frontend tracked files as-is to `apps/web/`, record source commit, run baseline checks (typecheck, lint, test) | inline | 93c82c9 ✅ (L7) |
 | T3 | S3 | F0c: Cargo workspace skeleton (`vantegrate-core-{types,auth,store,metadata,api}`, `vantegrate-custom`) + CI filtered by paths | inline | d781b30 ✅ (L9) |
-| T4 | S2 | F1a: green TS baseline (2 failing tests in braviktools-back) — ask where the fix lands | ask | |
-| T5 | S2, S3 | F1b: contract scope (endpoints the frontend consumes) + ADR-0001 deliberate diffs (RFC 9457, UUIDv7, `/api/v1`, tenant from JWT) | inline | |
+| T4 | S2 | F1a: TS baseline — do not touch TS; record known failures (L10) | inline | no commit ✅ (L11) |
+| T5 | S2, S3, S10, S11 | F1b: contract scope (endpoints the frontend consumes) + ADR-0001 deliberate diffs (RFC 9457, UUIDv7, `/api/v1`, tenant from JWT) | inline | see L12 |
 | T6 | S2 | F1c: conformance suite harness (`backend/tests/api_contracts/`, BASE_URL) green against TS | | |
 | T7 | S2, S4 | F2: Rust foundations (config, RFC 9457, TenantContext + `SET LOCAL`, SQLx migrations with RLS, seed with 2 tenants, health) + `rls_isolation` tests first | | |
 | T8 | S2 | F3: auth (login, refresh rotation, logout, me, argon2, same cookies) | | |
@@ -46,3 +48,6 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **L7** (evidence, T2 baseline): `apps/web` = 699 tracked files of VantegrateCoreApp@d41c18c (incl. force-tracked `.impeccable/`, `.codegraph/.gitignore`). `npm ci` 0, `typecheck` 0, `vitest` 172 files passed / 1 skipped (1730 tests passed, 1 skipped), `eslint` exit 1 with 73 problems (35 errors, 38 warnings) — identical count in the source repo, so pre-existing, not caused by the copy. Nested `apps/web/.github/workflows/deploy.yml` will not run from the monorepo (T3).
 - **L8** (user decision, T3): install Rust with "mise, versión fijada en el repo". Environment: no Docker; local Postgres 17 (brew) running on :5432 for test databases.
 - **L9** (evidence, T3): `mise.toml` pins `rust 1.100.1` (clippy, rustfmt). Side effect: bare `mise install` also installed the user's global tools (flutter 3.44.6, java) and failed on `npm:@salesforce/cli` (sigstore TUF fetch "bad protocol version"); use `mise install rust` and `MISE_AUTO_INSTALL=0` from now on. Workspace with 6 crates: `cargo fmt --check` ok, `clippy -D warnings` ok, `cargo test` ok (0 tests), binary runs. CI: `.github/workflows/web.yml` (Node 24, typecheck + test; lint deferred to T16; production Dockerfile uses node 20) and `backend.yml` (mise-action, fmt, clippy, test) filtered by paths; neither has run on GitHub yet (no remote).
+- **L10** (user decisions): failing TS tests "No tocar TS; anotarlos como fallas conocidas"; uncommitted n8n changes in braviktools-back "Hacé stash antes de cada pull y después restauralo". Native review of d781b30..4743336 approved (lineage review-1abb2b900f5efb35); advisory R1-001 (workflow permissions) fixed in 639496d; R3-001 (mise-action discovering root `mise.toml` from `backend/`) stays open until CI first runs. The verbatim import commit 93c82c9 (106k lines) was not natively reviewed: it is byte-identical to VantegrateCoreApp@d41c18c (L7).
+- **L11** (evidence, T4): braviktools-back@3ab369b against a throwaway DB on local Postgres 17 (created, migrated, dropped): migrations ok, `vitest` 177 files passed / 3 skipped, 1776 tests passed / 15 skipped / 1 todo, exit 0. **No failing tests**: the "2 failing tests" in L5 came from a stale explorer claim and are retracted. Skipped: perf/EXPLAIN benches behind env flags, `owner_id` on dropped `customers`, a view-preferences partial unique index, the filter-tree route wiring behind `FEATURE_FILTER_TREE_ENABLED`, an inbound-batcher in-flight case, categories by slug (not implemented), and one bridge `it.todo`. Pull procedure per L10 worked (stash -u, pull, pop; user changes intact).
+- **L12** (evidence + user decisions, T5): route inventory `docs/contracts/ts-baseline-routes.md` = 153 routes (T7 3, T8 6, T9 35, T10 25, T12 84), dumped from a throwaway migrated DB. ADR `docs/adr/0001-rust-api-contract-differences.md` lists D1-D9. Note for T11/T13: `/api/setup/*` and `/api/permissions/:profile` are Next BFF handlers in `apps/web/src/app/api/`, not backend routes. Context backstop reached: next multi-step units are delegated.
