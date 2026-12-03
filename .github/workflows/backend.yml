@@ -1,0 +1,23 @@
+name: backend
+on:
+  pull_request:
+    paths: ["backend/**", "mise.toml", ".github/workflows/backend.yml"]
+  push:
+    branches: [main]
+    paths: ["backend/**", "mise.toml", ".github/workflows/backend.yml"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace

@@ -18,9 +18,9 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 
 | ID | Specs | Task | Route | Commit |
 |---|---|---|---|---|
-| T1 | S1, S5 | F0a: `git init`, commit existing docs baseline | inline | |
-| T2 | S5 | F0b: copy frontend tracked files as-is to `apps/web/`, record source commit, run baseline checks (typecheck, lint, test) | inline | |
-| T3 | S3 | F0c: Cargo workspace skeleton (`vantegrate-core-{types,auth,store,metadata,api}`, `vantegrate-custom`) + CI filtered by paths | inline | |
+| T1 | S1, S5 | F0a: `git init`, commit existing docs baseline | inline | 51fcd60 ✅ |
+| T2 | S5 | F0b: copy frontend tracked files as-is to `apps/web/`, record source commit, run baseline checks (typecheck, lint, test) | inline | 3e500e1 ✅ (L7) |
+| T3 | S3 | F0c: Cargo workspace skeleton (`vantegrate-core-{types,auth,store,metadata,api}`, `vantegrate-custom`) + CI filtered by paths | inline | see git log ✅ (L9) |
 | T4 | S2 | F1a: green TS baseline (2 failing tests in braviktools-back) — ask where the fix lands | ask | |
 | T5 | S2, S3 | F1b: contract scope (endpoints the frontend consumes) + ADR-0001 deliberate diffs (RFC 9457, UUIDv7, `/api/v1`, tenant from JWT) | inline | |
 | T6 | S2 | F1c: conformance suite harness (`backend/tests/api_contracts/`, BASE_URL) green against TS | | |
@@ -32,6 +32,7 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 | T12 | S6, S7, S9 | F7: client modules, core vs custom decided per module with the user | ask | |
 | T13 | S2 | F8: frontend adaptation (typeshare types, problem+json, `/api/v1`, e2e against Rust) | | |
 | T14 | S7, S8, S9 | Frontend core/custom reorganization, reviewed one by one with the user | ask | |
+| T16 | S2 | Fix the 35 pre-existing `apps/web` lint errors, then make lint a CI gate in `.github/workflows/web.yml` | inline | |
 | T15 | S3 | F9: cutover checklist (conformance 100%, RLS, e2e, clippy, cargo test, typeshare --check, staging rehearsal) | | |
 
 ## Log
@@ -42,3 +43,6 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **L4** (user decisions): Sellium "Un producto propio que va en core"; copy "Copia tal cual, reordenar en tareas aparte"; generic components "Revisar uno por uno conmigo"; backend client modules "Depende del módulo, lo vemos en cada uno".
 - **L5** (evidence): braviktools-back `main` == `origin/main` at 3ab369b; `pull` blocked by user's uncommitted `infra/n8n/workflow-sellium.json` + untracked `workflow-preview-vantos.json` (left untouched). VantegrateCoreApp up to date at d41c18c. TS tests failing at HEAD: `tests/unit/modules/orders/orders.test.ts:231`, `tests/unit/roles/hierarchy.test.ts:29`.
 - **L6** (evidence): frontend core/custom mixing — Sellium code in `src/core/` (`navigation/sellium.ts`, `pages/sellium/`, `components/sellium/comparator`, `setup/components/ChatFoldersPage`, `registry/registry.custom.ts`); generic components in `src/custom/`. Frontend uses npm; monorepo docs assume pnpm.
+- **L7** (evidence, T2 baseline): `apps/web` = 699 tracked files of VantegrateCoreApp@d41c18c (incl. force-tracked `.impeccable/`, `.codegraph/.gitignore`). `npm ci` 0, `typecheck` 0, `vitest` 172 files passed / 1 skipped (1730 tests passed, 1 skipped), `eslint` exit 1 with 73 problems (35 errors, 38 warnings) — identical count in the source repo, so pre-existing, not caused by the copy. Nested `apps/web/.github/workflows/deploy.yml` will not run from the monorepo (T3).
+- **L8** (user decision, T3): install Rust with "mise, versión fijada en el repo". Environment: no Docker; local Postgres 17 (brew) running on :5432 for test databases.
+- **L9** (evidence, T3): `mise.toml` pins `rust 1.100.1` (clippy, rustfmt). Side effect: bare `mise install` also installed the user's global tools (flutter 3.44.6, java) and failed on `npm:@salesforce/cli` (sigstore TUF fetch "bad protocol version"); use `mise install rust` and `MISE_AUTO_INSTALL=0` from now on. Workspace with 6 crates: `cargo fmt --check` ok, `clippy -D warnings` ok, `cargo test` ok (0 tests), binary runs. CI: `.github/workflows/web.yml` (Node 24, typecheck + test; lint deferred to T16; production Dockerfile uses node 20) and `backend.yml` (mise-action, fmt, clippy, test) filtered by paths; neither has run on GitHub yet (no remote).
