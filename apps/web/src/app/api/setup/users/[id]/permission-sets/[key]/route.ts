@@ -1,0 +1,32 @@
+import { NextRequest } from 'next/server';
+import { authorizeSetupAdmin, proxyToBack } from '../../../../_shared';
+
+type Ctx = { params: Promise<{ id: string; key: string }> };
+
+/**
+ * BFF: grant / revoke a Permission Set on a user.
+ * Proxies bravik-back /api/users/:id/permission-sets/:key
+ */
+export async function POST(request: NextRequest, context: Ctx) {
+  const auth = await authorizeSetupAdmin();
+  if (!auth.ok) return auth.response;
+  const { id, key } = await context.params;
+  const bodyText = await request.text();
+  return proxyToBack({
+    cookieHeader: auth.cookieHeader,
+    path: `/api/users/${encodeURIComponent(id)}/permission-sets/${encodeURIComponent(key)}`,
+    method: 'POST',
+    bodyText: bodyText || '{}',
+  });
+}
+
+export async function DELETE(_request: NextRequest, context: Ctx) {
+  const auth = await authorizeSetupAdmin();
+  if (!auth.ok) return auth.response;
+  const { id, key } = await context.params;
+  return proxyToBack({
+    cookieHeader: auth.cookieHeader,
+    path: `/api/users/${encodeURIComponent(id)}/permission-sets/${encodeURIComponent(key)}`,
+    method: 'DELETE',
+  });
+}

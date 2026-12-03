@@ -1,0 +1,243 @@
+/* ============================================================================
+   Sellium Design System Tokens
+   ----------------------------------------------------------------------------
+   Source of truth: chat-bot-sellium.html (template provided by Vantegrate).
+   This file is the ONLY src/core/ write in the sellium-product-setup change.
+
+   README §2 says src/core/ is read-only (clients receive core via git pull
+   upstream). The exception documented here is intentional: design tokens
+   must be shareable across client forks, so the smallest possible scope
+   (a new core/design-system/ subfolder containing ONLY static CSS tokens
+   and no runtime behavior) is added. A follow-up change will amend README
+   §2 to mention this subfolder.
+
+   Consumers reference these tokens through Tailwind v4 utilities that
+   Tailwind generates automatically from the @theme inline block:
+     bg-primary, text-primary, border-primary, ring-primary,
+     from-primary, to-primary, outline-primary
+     font-display, font-body
+   …and through the utilities declared in the @layer utilities block:
+     .custom-shadow, .shadow-custom
+
+   Dark mode is deliberately NOT defined here. This change ships light-only;
+   dark mode will be re-added in a follow-up change.
+
+   NOTE on Google Fonts: the import for Inter and Outfit happens in
+   src/app/globals.css (declared there so @import rules precede all
+   other CSS statements, which is required by the CSS spec and by
+   PostCSS-Tailwind v4 build chain).
+   ============================================================================ */
+
+@theme inline {
+  /* --- Brand colors ------------------------------------------------------- */
+  /* Indirection via --palette-* so [data-accent] can remint primary at runtime
+     without rewriting Tailwind utilities (they bake @theme values). */
+  --color-primary: var(--palette-primary);
+  --color-primary-strong: var(--palette-primary-strong);
+  --color-primary-soft: var(--palette-primary-soft);
+  --color-secondary: #f59e0b;        /* amber — rating, priority marker (status accent, not brand primary) */
+  --color-deep-navy: #060A2A;        /* brand-deep, dark-mode-ready highlight */
+
+  /* Sellium Chat Console product accent — original emerald delivery */
+  --color-sellium: #12B886;
+  --color-sellium-strong: #0E8A66;
+  --color-sellium-soft: #D1FAE5;
+
+  /* --- Surface neutrals --------------------------------------------------- */
+  --color-background: #F7F5F1;       /* page canvas — warm wash bridging workspace paper */
+  --color-surface: #FFFFFF;          /* cards, sidebar, thread */
+  --color-surface-alt: #F1F5F9;      /* hover on lists, input bg — cool neutral */
+  --color-surface-workspace: #F5F0E8; /* workspace chrome (secondary tab bar) — warm paper */
+
+  /* --- Typography --------------------------------------------------------- */
+  --color-text-main: #0B1058;         /* primary text = brand navy so bold weight reads harder */
+  /* Muted darkened vs prior #757C89 so body/metadata clears WCAG AA 4.5:1 on white + canvas. */
+  --color-text-muted: #5C6470;
+  --color-text-placeholder: #5C6470;  /* same floor as muted — placeholders must stay readable */
+  --color-border-subtle: #E2E8F0;     /* separators */
+  --color-border-strong: #CBD5E1;     /* stronger chrome edges (search hover, icons) */
+
+  /* --- Type families ------------------------------------------------------ */
+  --font-display: 'Outfit', sans-serif;
+  --font-body: 'Inter', sans-serif;
+
+  /* --- Radius scale (CSS layer; Tailwind rounded-* utilities still work) --- */
+  --radius-default: 0.25rem;
+  --radius-lg-token: 0.5rem;
+  --radius-xl-token: 0.75rem;
+  --radius-2xl-token: 12px;
+
+  /* --- Semantic state colors --------------------------------------------- */
+  /* Foreground hues sized for ≥4.5:1 on their *-soft fills (badge/banner
+     text). Soft fills stay light atmospheric tints; do not pair bright
+     mid-chroma greens (#10B981) as text on soft — fails AA (~2.2:1). */
+  --color-status-success: #047857;       /* emerald-700 — AA on success-soft */
+  --color-status-success-soft: #D1FAE5;
+  --color-status-warning: #B45309;       /* amber-700 — AA on warning-soft */
+  --color-status-warning-soft: #FEF3C7;
+  --color-status-danger:  #B91C1C;       /* red-700 — AA on danger-soft */
+  --color-status-danger-soft: #FEE2E2;
+  --color-status-info:    #1D4ED8;       /* blue-700 — AA on info-soft */
+  --color-status-info-soft: #DBEAFE;
+
+  /* --- Motion scale ------------------------------------------------------- */
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-slow: 300ms;
+  --ease-standard: cubic-bezier(.4,0,.2,1);
+
+  /* --- Modal keyframe contract -------------------------------------------
+     One authored moment for elevated surfaces that interrupt the page.
+     --animate-modal-enter is referenced by .animate-modal-enter in the
+     utilities layer. Global prefers-reduced-motion (globals.css) collapses
+     animation-duration, so this stays a no-op for users who opt out. */
+  --animate-modal-enter: modal-enter var(--duration-base) var(--ease-standard) both;
+
+  /* --- Focus ring --------------------------------------------------------- */
+  --color-focus: var(--color-primary);
+  --ring-focus: 0 0 0 2px var(--color-focus);
+
+  /* --- Z-index scale ------------------------------------------------------ */
+  --z-base: 0;
+  --z-elevated: 10;
+  --z-sticky: 20;
+  --z-dropdown: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+}
+
+/* Runtime palette defaults — OS navy. Chat remaps via [data-accent=sellium]. */
+:root {
+  --palette-primary: #0B1058;
+  --palette-primary-strong: #060A2A;
+  --palette-primary-soft: #E8EAF5;
+}
+
+/*
+  Sellium Chat Console accent scope
+  ----------------------------------------------------------------------------
+  Vantegrate OS keeps navy as the default --palette-primary. Inside Chat
+  Console we remint the palette to the delivered emerald so bg-primary /
+  text-primary / ring-primary recover the original chat design. Shell chrome
+  outside this node stays navy.
+*/
+[data-accent='sellium'] {
+  --palette-primary: var(--color-sellium);
+  --palette-primary-strong: var(--color-sellium-strong);
+  --palette-primary-soft: var(--color-sellium-soft);
+  --color-focus: var(--color-sellium);
+}
+
+@layer utilities {
+  /* ----------------------------------------------------------------------
+     custom-shadow
+     Used for elevated surfaces (sidebar, thread card, topbar).
+     Mirrors the .custom-shadow class from the template.
+     ---------------------------------------------------------------------- */
+  .custom-shadow {
+    box-shadow:
+      0 1px 3px rgba(0, 0, 0, 0.02),
+      0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+
+  /* Tailwind v4-compatible alias so `shadow-custom` also works. */
+  .shadow-custom {
+    box-shadow:
+      0 1px 3px rgba(0, 0, 0, 0.02),
+      0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+
+  /* shadow-card: barely-perceptible elevation for the chat sidebar,
+     thread, and composer panels. Tighter than custom-shadow because
+     we want depth, not weight. */
+  .shadow-card {
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.04),
+      0 1px 1px rgba(15, 23, 42, 0.02);
+  }
+
+  /* shadow-modal: stronger elevation for surfaces that interrupt the page
+     (generic Modal, drawer, command palette). Offset + blur only — no
+     zero-offset colored halo. Three layers: ambient + diffused shadow +
+     1-px border reinforcement so the panel reads against any canvas tone. */
+  .shadow-modal {
+    box-shadow:
+      0 10px 25px -5px rgba(15, 23, 42, 0.12),
+      0 8px 10px -6px rgba(15, 23, 42, 0.08),
+      0 0 0 1px rgba(15, 23, 42, 0.04);
+  }
+
+  /* shadow-inset-primary: 1-px left-rail accent on the active
+     sidebar row. Pairs with border-l-primary on the same row. */
+  .shadow-inset-primary {
+    box-shadow: inset 3px 0 0 0 var(--color-primary);
+  }
+
+  /* ----------------------------------------------------------------------
+     Motion utilities (aliases for the @theme tokens)
+     Tailwind v4 generally autogens `duration-*` and `ease-*` from the
+     @theme tokens, but these alias classes lock the contract for
+     consumers that prefer semantic names like `transition-fast` over
+     the raw token names.
+     ---------------------------------------------------------------------- */
+  .transition-fast {
+    transition-duration: var(--duration-fast);
+    transition-timing-function: var(--ease-standard);
+  }
+  .transition-base {
+    transition-duration: var(--duration-base);
+    transition-timing-function: var(--ease-standard);
+  }
+  .transition-slow {
+    transition-duration: var(--duration-slow);
+    transition-timing-function: var(--ease-standard);
+  }
+
+  /* ----------------------------------------------------------------------
+     modal-enter keyframe
+     One authored motion for floating panels. Fade + subtle scale-up +
+     tiny upward translate — reads as "the surface arrived", not "slide in".
+     `both` keeps the to-state so the panel stays positioned during the
+     focus-management microtask that runs after mount.
+     ---------------------------------------------------------------------- */
+  @keyframes modal-enter {
+    from {
+      opacity: 0;
+      transform: scale(0.96) translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  .animate-modal-enter {
+    animation: var(--animate-modal-enter);
+  }
+
+  /* ----------------------------------------------------------------------
+     Focus ring color (alias for the @theme --color-focus token)
+     Tailwind v4 autogens `ring-focus` from `--color-focus`, but the
+     explicit class is kept as a contract pin so consumers writing
+     `ring-2 focus:ring-focus` get the documented color regardless of
+     any future theme refactor.
+     ---------------------------------------------------------------------- */
+  .ring-focus {
+    --tw-ring-color: var(--color-focus);
+  }
+
+  /* ----------------------------------------------------------------------
+     Z-index utilities (aliases for the @theme tokens)
+     Lock the semantic z-scale names (`z-modal`, `z-toast`, `z-dropdown`)
+     for consumers that want a stable label instead of the raw integer.
+     ---------------------------------------------------------------------- */
+  .z-modal {
+    z-index: var(--z-modal);
+  }
+  .z-toast {
+    z-index: var(--z-toast);
+  }
+  .z-dropdown {
+    z-index: var(--z-dropdown);
+  }
+}

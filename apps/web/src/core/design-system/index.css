@@ -1,0 +1,13 @@
+/* ============================================================================
+   Design System Barrel
+   ----------------------------------------------------------------------------
+   Entry point for anything wanting Sellium tokens. Re-exports the tokens
+   declared in sellium.css. Consumers (e.g. src/app/globals.css) only need:
+
+     @import "../core/design-system/sellium.css";
+
+   This barrel exists so future tokens (rating, priority, HITL semantic,
+   brand-secondary-line) can be added behind one import boundary.
+   ============================================================================ */
+
+@import "./sellium.css";

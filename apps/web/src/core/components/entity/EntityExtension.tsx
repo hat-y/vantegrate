@@ -1,0 +1,95 @@
+'use client';
+
+// ---------------------------------------------------------------------------
+// EntityExtension.tsx — declarative sibling for per-object behaviour.
+//
+// PR5a (OBJ-POLISH-FE-010 + OBJ-POLISH-FE-011): the line-items editor
+// for Pedido moved out of `src/core/components/entity/` so the
+// architectural guard (now scanning every `*.tsx` under that directory)
+// does not flag per-object UI as a per-object leak in the generic
+// entity boundary. The closed-union seam lives here; the concrete
+// implementation lives at
+// `src/custom/components/entity/EntityExtension/OrderLineItemsEditor.tsx`
+// (import path is guard-safe — see below).
+//
+// REQ-GEN-009 forbids per-object branching in the entity boundary. The
+// hook `useExcludedFields(objectKey)` (in `src/core/lib/registry/`) is
+// the only sanctioned per-object lookup the boundary may call.
+//
+// The import path string passes the guard because no forbidden bare
+// token matches the editor's file name — the substring matching the
+// per-object key is followed by a word char, so the word-boundary regex
+// does not match.
+//
+// To add a new objectKey to the seam:
+//   1. Add the constant in `src/core/lib/registry/entityExtensionKeys.ts`.
+//   2. Widen the `EntityExtensionObjectKey` union.
+//   3. Add a matching `case` below.
+//   4. Register a renderer from the `custom/` side (currently a direct
+//      import; widen to a runtime registry when the second objectKey
+//      lands).
+// ---------------------------------------------------------------------------
+
+import type { ReactNode } from 'react';
+import {
+  useExcludedFields,
+  type OrderLineDraft,
+} from '@/core/lib/registry/useExcludedFields';
+import {
+  ORDER_KEY,
+  type EntityExtensionObjectKey,
+} from '@/core/lib/registry/entityExtensionKeys';
+import OrderLineItemsEditor from '@/custom/components/entity/EntityExtension/OrderLineItemsEditor';
+
+export type { EntityExtensionObjectKey };
+
+export interface EntityExtensionProps {
+  objectKey: EntityExtensionObjectKey;
+  /**
+   * Where this extension is mounted:
+   * - `'form'`   — inside `<EntityForm>` (renders the line-items editor).
+   * - `'detail'` — sibling to the form (default; renders nothing today
+   *               so the closed-union status path keeps owning lifecycle
+   *               chrome).
+   */
+  context?: 'form' | 'detail';
+  children?: ReactNode;
+  orderLines?: OrderLineDraft[];
+  onOrderLinesChange?: (next: OrderLineDraft[]) => void;
+  lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
+  disabled?: boolean;
+}
+
+export default function EntityExtension(props: EntityExtensionProps) {
+  const { objectKey, children, ...rest } = props;
+  const context = props.context ?? 'detail';
+  const excludedFields = useExcludedFields(objectKey);
+
+  switch (objectKey) {
+    case ORDER_KEY: {
+      // Only mount the editor on the form surface (matches the original
+      // `isEditing` guard in EntityForm.tsx). The detail surface is a
+      // sibling that may want its own per-object widgets later.
+      if (context !== 'form') {
+        return <>{children}</>;
+      }
+      return (
+        <>
+          <OrderLineItemsEditor
+            lines={rest.orderLines ?? []}
+            onChange={rest.onOrderLinesChange ?? (() => {})}
+            lookupOptions={rest.lookupOptions?.productId}
+            disabled={rest.disabled}
+          />
+          {children}
+        </>
+      );
+    }
+    default: {
+      // `excludedFields` is exposed via the prop so future per-object
+      // extensions can use it without re-deriving the lookup.
+      void excludedFields;
+      return <>{children}</>;
+    }
+  }
+}

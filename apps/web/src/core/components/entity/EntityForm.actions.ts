@@ -1,0 +1,276 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import {
+  createRecord,
+  patchRecord,
+} from '@/custom/lib/customObjectsClient';
+
+import { CustomObjectError } from '@/custom/types/customObjects';
+import { requireCapability } from '@/custom/lib/permissions/requireCapability';
+import {
+  fieldCapabilitiesFromGrants,
+  resourceHasFlsGrants,
+} from '@/custom/lib/permissions/fieldCapabilitiesFromGrants';
+import { permissionResourceFromApiName } from '@/core/setup/permissions/resourceKey';
+import { humanizeErrorCode, humanizeIssue } from '@/custom/lib/errors/errorCopy';
+import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
+import type {
+  FieldDefinition,
+  FieldKind,
+} from '@/custom/types/customObjects';
+
+export type ValidationIssue = { path: string; message: string };
+
+export type ActionState =
+  | { kind: 'idle' }
+  | { kind: 'success'; recordId: string }
+  | { kind: 'error'; error: string; issues?: ValidationIssue[] };
+
+type SubmitMode = 'edit' | 'create';
+
+const SUBMIT_METADATA = new Set(['objectKey', 'slug', 'recordId', 'mode', 'redirect']);
+
+function displayIssue(
+  issue: ValidationIssue,
+  fields: FieldDefinition[],
+): ValidationIssue {
+  const copy = humanizeIssue(issue, fields);
+  if (!issue.path) return { path: '', message: copy };
+
+  const apiName = issue.path.split('.').pop() ?? issue.path;
+  const label = fields.find((field) => field.apiName === apiName)?.label ?? issue.path;
+  return {
+    path: label,
+    message: copy.slice(label.length + 2),
+  };
+}
+
+function errorState(error: unknown, fields?: FieldDefinition[]): ActionState {
+  if (error instanceof CustomObjectError) {
+    const rawIssues = Array.isArray(error.issues)
+      ? (error.issues as ValidationIssue[])
+      : undefined;
+    return {
+      kind: 'error',
+      error: humanizeErrorCode(error.code),
+      issues:
+        rawIssues && fields && fields.length > 0
+          ? rawIssues.map((issue) => displayIssue(issue, fields))
+          : rawIssues,
+    };
+  }
+
+  return {
+    kind: 'error',
+    error: error instanceof Error ? error.message : 'Error desconocido al guardar.',
+  };
+}
+
+/**
+ * Build an apiName -> FieldKind map from a fields list. Missing/duplicate
+ * apiNames are tolerated: last write wins, same as the JS Map contract.
+ */
+function buildKindMap(fields: readonly FieldDefinition[] | undefined): Map<string, FieldKind> {
+  const map = new Map<string, FieldKind>();
+  if (!fields) return map;
+  for (const field of fields) {
+    map.set(field.apiName, field.kind);
+  }
+  return map;
+}
+
+/** Build an apiName -> FieldDefinition label map from the schema metadata. */
+function buildLabelMap(fields: readonly FieldDefinition[] | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!fields) return map;
+  for (const field of fields) {
+    map.set(field.apiName, field.label);
+  }
+  return map;
+}
+
+/**
+ * Add the label-only metadata shipped by EntityForm to the fields used for
+ * issue copy. Existing caller-supplied definitions take precedence.
+ */
+function buildIssueFields(
+  fields: readonly FieldDefinition[] | undefined,
+  labels: Map<string, string>,
+): FieldDefinition[] {
+  const result = fields ? [...fields] : [];
+  const knownApiNames = new Set(result.map((field) => field.apiName));
+  for (const [apiName, label] of labels) {
+    if (knownApiNames.has(apiName)) continue;
+    result.push({ apiName, label } as FieldDefinition);
+  }
+  return result;
+}
+
+/**
+ * Persist an entity form submission and navigate back to its entity surface.
+ * The entity context is carried by hidden form fields so the action can keep
+ * the React 19 useActionState signature.
+ *
+ * The `fields` parameter is the metadata-driven schema used to coerce each
+ * form value to its expected JS shape before the data plane sees it. When
+ * the caller does not pass it (legacy call sites, ad-hoc consumers), every
+ * value is treated as a string.
+ */
+export async function submitEntityAction(
+  prev: ActionState,
+  formData: FormData,
+  fields?: FieldDefinition[],
+): Promise<ActionState> {
+  void prev;
+
+  const rawObjectKey = formData.get('objectKey');
+  const rawRecordId = formData.get('recordId');
+  const rawSlug = formData.get('slug');
+  const rawMode = formData.get('mode');
+  const rawRedirect = formData.get('redirect');
+
+  const objectKey = typeof rawObjectKey === 'string' ? rawObjectKey.trim() : '';
+  const recordId = typeof rawRecordId === 'string' ? rawRecordId.trim() : '';
+  const slug = typeof rawSlug === 'string' ? rawSlug.trim() : '';
+  const mode: SubmitMode | null = rawMode === 'edit' || rawMode === 'create' ? rawMode : null;
+  // The redirect flag defaults to 'true' to preserve the existing
+  // (non-modal) submit-and-navigate behaviour. The modal caller sets
+  // it to 'false' to opt into the success-state path so the form
+  // itself can run onSuccess + onClose in sequence.
+  const shouldRedirect = rawRedirect !== 'false';
+
+  if (!objectKey) {
+    return { kind: 'error', error: 'Missing object key.' };
+  }
+  if (!slug) {
+    return { kind: 'error', error: 'Missing slug.' };
+  }
+  if (!mode) {
+    return { kind: 'error', error: 'Invalid mode for submit.' };
+  }
+  if (mode === 'edit' && !recordId) {
+    return { kind: 'error', error: 'Missing record id for edit.' };
+  }
+
+  // Two sources of kind metadata: (1) the caller-supplied `fields` argument
+  // (preferred, used by tests and any future programmatic caller), and (2) the
+  // form's hidden `kind-{apiName}` inputs (used by the production EntityForm
+  // because useActionState's call signature is fixed at (prev, formData)).
+  const kindByApiName = buildKindMap(fields);
+  const labelByApiName = buildLabelMap(fields);
+  for (const [key, value] of formData.entries()) {
+    if (key.startsWith('kind-')) {
+      const apiName = key.slice('kind-'.length);
+      if (typeof value === 'string' && value.length > 0 && !kindByApiName.has(apiName)) {
+        kindByApiName.set(apiName, value as FieldKind);
+      }
+      continue;
+    }
+    if (key.startsWith('label-')) {
+      const apiName = key.slice('label-'.length);
+      if (typeof value === 'string' && value.length > 0 && !labelByApiName.has(apiName)) {
+        labelByApiName.set(apiName, value);
+      }
+    }
+  }
+  const issueFields = buildIssueFields(fields, labelByApiName);
+
+  const data: Record<string, unknown> = {};
+  for (const [key, value] of formData.entries()) {
+    if (SUBMIT_METADATA.has(key)) continue;
+    if (key.startsWith('kind-') || key.startsWith('label-')) continue;
+    data[key] = valueFromFormData(value, kindByApiName.get(key));
+  }
+
+  let grants: readonly string[] = [];
+  try {
+    const gate = await requireCapability({
+      apiName: objectKey,
+      capability: mode === 'create' ? 'create' : 'edit',
+    });
+    grants = gate.grants;
+  } catch (error: unknown) {
+    return errorState(error, issueFields);
+  }
+
+  const resource = permissionResourceFromApiName(objectKey);
+  if (resourceHasFlsGrants(resource, grants)) {
+    for (const key of Object.keys(data)) {
+      const fls = fieldCapabilitiesFromGrants(objectKey, key, grants);
+      const allowed = mode === 'create' ? fls.canCreate : fls.canEdit;
+      if (!allowed) {
+        return {
+          kind: 'error',
+          error: humanizeErrorCode('FIELD_PERMISSION'),
+          issues: [
+            { path: key, message: 'No tenés permiso para editar este campo.' },
+          ],
+        };
+      }
+    }
+  }
+
+  // Slice 4 of feat/entity-form-prod-readiness: capture the create
+  // response so we can land the user on the NEW record page (with
+  // ?fresh=1) instead of dropping them back on the list. Edit mode
+  // already has the id from the form, so it does not need the response.
+
+  let createdRecordId: string | null = null;
+  try {
+    if (mode === 'edit') {
+      await patchRecord({
+        apiName: objectKey,
+        recordId,
+        data,
+      });
+    } else {
+      const created = await createRecord({
+        apiName: objectKey,
+        data,
+      });
+      // Backend always returns a RecordEnvelope with an id. If it does
+      // not, fall through with null and surface a deterministic error
+      // rather than redirecting to /<slug>/undefined.
+      createdRecordId = created?.id ?? null;
+    }
+  } catch (error: unknown) {
+    return errorState(error, issueFields);
+  }
+
+  if (mode === 'create' && !createdRecordId) {
+    return {
+      kind: 'error',
+      error: 'El registro fue creado pero la respuesta no incluyó un id.',
+    };
+  }
+
+  // ?fresh=1 is consumed by EntitySuccessBanner on the next render —
+  // the banner renders above the form/extension, then calls
+  // router.replace(pathname) so a reload does not re-show it.
+  //
+  // Slide 5 of feat/entity-form-prod-readiness: the modal caller sets
+  // `redirect=false` to opt into the success-state path so it can run
+  // onSuccess(newId) + onClose() in sequence without leaving the page.
+  // For create mode the new id is the createRecord response; for edit
+  // mode it is the existing recordId from the form. The default
+  // (shouldRedirect === true) preserves the legacy redirect flow so
+  // existing tests and the no-modal fallback path are unchanged.
+  const successRecordId =
+    mode === 'create' ? (createdRecordId as string) : recordId;
+
+  if (!shouldRedirect) {
+    return { kind: 'success', recordId: successRecordId };
+  }
+
+  const redirectTo =
+    mode === 'create'
+      ? `/sellium/${slug}/${encodeURIComponent(createdRecordId!)}?fresh=1`
+      : `/sellium/${slug}/${encodeURIComponent(recordId)}?fresh=1`;
+
+  redirect(redirectTo);
+
+  // `redirect` never returns in Next.js. Keeping a tagged fallback makes the
+  // action deterministic when a test double replaces redirect with a no-op.
+  return { kind: 'idle' };
+}

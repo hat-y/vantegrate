@@ -1,0 +1,166 @@
+'use client';
+
+// ---------------------------------------------------------------------------
+// LookupField.tsx — client widget for `kind: 'lookup'` fields.
+//
+// Slice 3 of feat/entity-form-prod-readiness. EntityForm usually passes a
+// server-hydrated option list. When the parent modal omits it (related-list
+// create, Pedido line editor), this widget loads the target object's records
+// so every generic combobox behaves the same.
+//
+// Why a wrapper around ModelCombobox:
+//   The comparator's ModelCombobox is the only in-house combobox with
+//   proper ARIA semantics. We re-export it under forms/ and wrap it here
+//   so the lookup-specific concerns (label-to-id mapping, target lookup,
+//   dev-warning fallback) live in their own file. The wrapper never
+//   modifies the comparator's behaviour; it only translates inputs and
+//   outputs.
+//
+// Target resolution:
+//   - Prefer field.config.targetObjectKey when set.
+//   - Else fall back to the Id-suffix heuristic (e.g. customerId -> related apiName).
+//   - Else render the UnsupportedFieldBadge with a developer warning.
+//   The same rule lives in src/custom/lib/lookupTarget.ts and is shared
+//   with EntityScreen (server-side hydration).
+// ---------------------------------------------------------------------------
+
+import { useMemo } from 'react';
+import ModelCombobox from '@/core/components/forms/ModelCombobox';
+import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
+import { useLookupOptions } from './useLookupOptions';
+import type { FieldDefinition } from '@/custom/types/customObjects';
+
+// ---------------------------------------------------------------------------
+// Props
+// ---------------------------------------------------------------------------
+
+export interface LookupFieldProps {
+  field: FieldDefinition;
+  value: unknown;
+  onChange: (next: string) => void;
+  error?: string;
+  /** Server-hydrated catalogue. Empty/omitted → fetch the lookup target. */
+  options?: Array<{ value: string; label: string }>;
+}
+
+// ---------------------------------------------------------------------------
+// Unsupported-field badge — dev-facing message passed in by the caller.
+// ---------------------------------------------------------------------------
+
+function UnsupportedFieldBadge({ message }: { message: string }) {
+  return (
+    <span
+      data-testid="unsupported-field"
+      className="inline-block bg-surface-alt border border-border-subtle rounded px-3 py-2 text-sm text-text-muted italic"
+      aria-readonly="true"
+    >
+      {message}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+
+export default function LookupField({
+  field,
+  value,
+  onChange,
+  error,
+  options,
+}: LookupFieldProps) {
+  const target = resolveLookupTarget(field);
+  const currentId = typeof value === 'string' ? value : '';
+  const resolvedOptions = useLookupOptions(target, options);
+
+  // Map id -> label so the input can show the resolved label, not the
+  // raw id. The comparator's input is text-bound; we want the user to
+  // see something meaningful.
+  const labelByValue = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const opt of resolvedOptions) {
+      map.set(opt.value, opt.label);
+    }
+    return map;
+  }, [resolvedOptions]);
+
+  const labelByLabel = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const opt of resolvedOptions) {
+      map.set(opt.label, opt.value);
+    }
+    return map;
+  }, [resolvedOptions]);
+
+  const labels = useMemo(
+    () => resolvedOptions.map((o) => o.label),
+    [resolvedOptions],
+  );
+
+  // The value the comparator shows in its input. When the id has a
+  // matching label, prefer the label; otherwise keep the raw id so an
+  // orphan reference remains visible until the user picks a catalogue row.
+  const displayValue = labelByValue.get(currentId) ?? currentId;
+
+  if (!target) {
+    // Dev-facing warning: the field carries no target objectKey and no
+    // Id-suffix heuristic applies. Render the badge with the explicit
+    // message that names the missing config key, so the next developer
+    // who sees this knows exactly what to fix.
+    return (
+      <div className="space-y-1">
+        <UnsupportedFieldBadge message="Falta targetObjectKey u objectApiName en field.config" />
+        <input
+          type="hidden"
+          name={field.apiName}
+          value={currentId}
+          readOnly
+        />
+        {error ? (
+          <p
+            id={`field-error-${field.apiName}`}
+            role="alert"
+            className="text-xs text-status-danger"
+          >
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1">
+      <ModelCombobox
+        value={displayValue}
+        options={labels}
+        allowFreeEntry={false}
+        onChange={(nextLabel) => {
+          // Selection-only: commit a catalogue label → id. Clear when the
+          // user empties the input. Never invent a new related record.
+          if (nextLabel.trim().length === 0) {
+            onChange('');
+            return;
+          }
+          const matchedId = labelByLabel.get(nextLabel);
+          if (matchedId) {
+            onChange(matchedId);
+            return;
+          }
+          // Ignore free-typed strings that are not in the option list.
+        }}
+        placeholder="Buscar…"
+      />
+      {error ? (
+        <p
+          id={`field-error-${field.apiName}`}
+          role="alert"
+          className="text-xs text-status-danger"
+        >
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}

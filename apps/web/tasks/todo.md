@@ -1,0 +1,36 @@
+# Tasks Todo
+
+- [x] Git Scaffolding & Setup
+  - [x] Initialize Git repository (`git init`)
+  - [x] Create `.gitignore` file including `node_modules/`, `.env`, `.next/`, and `wallet/`
+  - [x] Initial Git commit with basic git configuration
+- [x] Next.js Boilerplate Creation
+  - [x] Run `npx create-next-app` in non-interactive mode with App Router, TypeScript, Tailwind, and `src/` directory
+  - [x] Install extra dependencies: `oracledb`, `bcrypt`, `jsonwebtoken`, `@types/bcrypt`, `@types/jsonwebtoken`
+- [x] Database Schema & Setup
+  - [x] Create `src/core/db/schema.sql` containing DDL for `USERS`, `APPS`, `TABS`, `APP_PROFILES`, `TAB_PROFILES`
+  - [x] Create `scripts/init-db.ts` for idempotent execution of schema
+  - [x] Create `scripts/seed.ts` to seed initial apps, tabs, profile permissions, and an admin user (with bcrypt hash)
+  - [x] Create `scripts/create-user.ts` for adding new users from CLI
+- [x] DB Pool & Auth Layer
+  - [x] Create connection pool in `src/core/db/pool.ts` using `oracledb` Thin mode, supporting Wallet connection properties
+  - [x] Create password helper (bcrypt) and JWT helper
+  - [x] Implement Next.js `middleware.ts` for route protection and profile verification
+- [x] Navigation & Page Registry API
+  - [x] Create components in `src/core/pages/DashboardPage.tsx` and `src/core/pages/AccountsPage.tsx`
+  - [x] Implement registry in `src/core/registry/componentRegistry.ts` and customer point in `src/custom/registry.custom.ts`
+  - [x] Implement dynamic merging of registries
+  - [x] Create `GET /api/navigation` to return authorized navigation links (apps and tabs)
+- [x] Shell Navigation & Dynamic Pages
+  - [x] Implement `(app)/layout.tsx` with sidebar/topbar style Salesforce navigation (App Launcher, tab bar)
+  - [x] Implement `(app)/[appName]/[tabKey]/page.tsx` with authorization checks and dynamic page rendering from registry
+- [x] Admin User Management
+  - [x] Implement `(app)/admin/users/page.tsx` for listing and creating users
+  - [x] Implement `GET /api/users` and `POST /api/users` endpoints (only for admins)
+- [x] Login & Logout pages
+  - [x] Implement login form (`src/app/login/page.tsx`) and API routes (`/api/auth/login`, `/api/auth/logout`)
+- [x] Verification & Documentation
+  - [x] Verify connection pool with Oracle Autonomous DB
+  - [x] Test auth flow: login, token expiration, middleware redirect
+  - [x] Test permission checks on backend (e.g. user profile trying to access `/admin` or unauthorized tabs)
+  - [x] Document everything in `README.md`

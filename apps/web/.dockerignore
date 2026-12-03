@@ -1,0 +1,14 @@
+node_modules
+.next
+build
+out
+coverage
+.git
+openspec
+.atl
+.pi
+.pi-subagents
+.DS_Store
+*.log
+.env
+.env.local

@@ -1,0 +1,100 @@
+{
+  "project": "vantegrate-core",
+  "initialized_at": "2026-08-03",
+  "artifact_store": "openspec",
+  "engram_fallback": {
+    "written": true,
+    "topic_key": "sdd-init/vantegrate-core",
+    "observation_id": 435,
+    "note": "Engram was reported unavailable in the task brief but mem_save succeeded; both backends now hold this record."
+  },
+  "next_change": "entity-form-prod-readiness",
+  "stack": {
+    "framework": "nextjs",
+    "framework_version": "16.2.9",
+    "ui": "react",
+    "ui_version": "19.2.4",
+    "language": "typescript",
+    "language_version": "^5",
+    "styling": "tailwindcss",
+    "styling_version": "4",
+    "notable_dependencies": [
+      "jsonwebtoken ^9.0.3",
+      "lucide-react ^1.27.0",
+      "react-markdown ^10.1.0",
+      "rehype-sanitize ^6.0.0",
+      "remark-gfm ^4.0.1",
+      "server-only ^0.0.1"
+    ]
+  },
+  "testing_capabilities": {
+    "test_command": "pnpm test",
+    "test_command_resolved": "vitest run",
+    "typecheck_command": "npx tsc --noEmit",
+    "typecheck_command_resolved": "tsc --noEmit",
+    "e2e_command": "pnpm test:e2e",
+    "e2e_command_resolved": "playwright test",
+    "lint_command": "pnpm lint",
+    "lint_command_resolved": "eslint",
+    "strict_tdd": true,
+    "strict_tdd_source": "<gentle-ai:strict-tdd-mode> session block (authoritative over openspec/config.yaml)",
+    "unit_runner": "vitest ^2.1.5",
+    "unit_config": "vitest.config.ts",
+    "unit_includes": ["src/**/*.test.ts(x)", "tests/unit/**"],
+    "e2e_runner": "@playwright/test ^1.49.0",
+    "e2e_config": "playwright.config.ts",
+    "e2e_browser": "chromium",
+    "e2e_dir": "tests/e2e"
+  },
+  "existing_capabilities": {
+    "entity-form": {
+      "merged_prs": ["#27", "#32"],
+      "summary": "Generic entity create/edit/read flow with metadata-driven field rendering. Foundation extended by the new change."
+    },
+    "dynamic-navigation": {
+      "merged_pr": "#29",
+      "summary": "Launcher hydration from GET /api/objects. Currently listed as `change: dynamic-navigation` in openspec/config.yaml:11 but no archive-report.md exists. STALE-ACTIVE; user will archive as a separate cleanup.",
+      "init_action": "none — observed, not archived"
+    },
+    "routing-id-detail-routes": {
+      "merged_pr": "#31",
+      "summary": "Dynamic /<appName>/<tabKey>/[id]/page.tsx resolution."
+    },
+    "add-public-schema-endpoints": {
+      "summary": "Backend GET /api/objects already exposed; required by dynamic-navigation and reused by entity-form-prod-readiness."
+    }
+  },
+  "architectural_invariants": [
+    "NEVER branch on objectKey in entity components — entity UI must be metadata-driven. The renderer reads field definitions from a registry, not from hard-coded type switches.",
+    "Metadata-driven: field types, validation, labels, lookups, coercions are all declarative metadata. No new component per entity.",
+    "No new dependencies without explicit ask — if a task requires a new npm package, escalate to the user before adding it.",
+    "Core read-only: src/core/ is upstream and immutable. All custom changes land under src/custom/.",
+    "Path alias: @/* -> src/* (per tsconfig.json).",
+    "Server Components default: only mark 'use client' when interactivity is required.",
+    "JWT auth: cookie vantegrate_session (httpOnly), bcrypt password hashes.",
+    "DB: oracledb 7.0.0 (current) -> pg 16 (target, suspended chat-console-migration tracks this)."
+  ],
+  "openspec_state": {
+    "config_project_line": "vantegrate-core",
+    "active_change": "dynamic-navigation",
+    "active_change_status": "stale — PR #29 merged, awaiting user-driven archive",
+    "mode_locked": "interactive",
+    "artifact_store_locked": "openspec",
+    "chained_pr_locked": "auto-forecast",
+    "review_budget_lines": 400,
+    "config_tdd_strict_value": false,
+    "config_tdd_strict_note": "config.yaml:91 says tdd_strict: false, but session-level <gentle-ai:strict-tdd-mode> is enabled. The session block is authoritative for sdd-apply/sdd-verify this run. Next sdd-init should reconcile."
+  },
+  "anomalies": [
+    "dynamic-navigation is stale-active: not yet archived despite PR #29 merge. User handles archival separately; init does not touch it.",
+    "TDD config mismatch between openspec/config.yaml (tdd_strict: false) and session block (strict, enabled). Session block wins this run.",
+    "openspec/config.yaml:56-66 references a driver-migration block belonging to the suspended chat-console-migration change; out of scope for entity-form-prod-readiness.",
+    "openspec/config.yaml:95-103 carries a salesforce_sync block that is a historical carry-over, not active."
+  ],
+  "init_scope_exclusions": [
+    "Does NOT archive dynamic-navigation.",
+    "Does NOT start a new SDD change (sdd-new entity-form-prod-readiness is the orchestrator's next step).",
+    "Does NOT modify any existing openspec/ file.",
+    "Does NOT re-run sdd-init for any other project."
+  ]
+}

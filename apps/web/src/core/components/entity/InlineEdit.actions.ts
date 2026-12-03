@@ -1,0 +1,92 @@
+'use server';
+
+// ---------------------------------------------------------------------------
+// InlineEdit.actions.ts — single-field PATCH for InlineEditableFieldRow.
+// ---------------------------------------------------------------------------
+
+import { patchRecord } from '@/custom/lib/customObjectsClient';
+import { requireCapability } from '@/custom/lib/permissions/requireCapability';
+import { humanizeErrorCode } from '@/custom/lib/errors/errorCopy';
+import { valueFromFormData } from '@/custom/lib/forms/formDataCoercion';
+import {
+  CustomObjectError,
+  type FieldKind,
+} from '@/custom/types/customObjects';
+
+export type InlinePatchResult =
+  | { kind: 'ok'; nextValue: unknown }
+  | { kind: 'error'; code: string; message: string; issues?: unknown };
+
+function coerceInlineValue(value: unknown, kind?: FieldKind): unknown {
+  if (typeof value === 'string') {
+    return valueFromFormData(value, kind);
+  }
+  return value;
+}
+
+export async function inlinePatchRecordAction(input: {
+  apiName: string;
+  recordId: string;
+  fieldApiName: string;
+  value: unknown;
+  fieldKind?: FieldKind;
+}): Promise<InlinePatchResult> {
+  const apiName = input.apiName?.trim() ?? '';
+  const recordId = input.recordId?.trim() ?? '';
+  const fieldApiName = input.fieldApiName?.trim() ?? '';
+
+  if (!apiName || !recordId || !fieldApiName) {
+    return {
+      kind: 'error',
+      code: 'VALIDATION_ERROR',
+      message: humanizeErrorCode('VALIDATION_ERROR'),
+    };
+  }
+
+  try {
+    await requireCapability({
+      apiName,
+      capability: 'edit',
+      fieldApiName,
+    });
+  } catch (error: unknown) {
+    if (error instanceof CustomObjectError) {
+      return {
+        kind: 'error',
+        code: error.code,
+        message: humanizeErrorCode(error.code),
+        issues: error.issues,
+      };
+    }
+    return {
+      kind: 'error',
+      code: 'FORBIDDEN',
+      message: humanizeErrorCode('FORBIDDEN'),
+    };
+  }
+
+  const nextValue = coerceInlineValue(input.value, input.fieldKind);
+
+  try {
+    await patchRecord({
+      apiName,
+      recordId,
+      data: { [fieldApiName]: nextValue },
+    });
+    return { kind: 'ok', nextValue };
+  } catch (error: unknown) {
+    if (error instanceof CustomObjectError) {
+      return {
+        kind: 'error',
+        code: error.code,
+        message: humanizeErrorCode(error.code),
+        issues: error.issues,
+      };
+    }
+    return {
+      kind: 'error',
+      code: 'UNKNOWN',
+      message: 'No se pudo guardar el cambio.',
+    };
+  }
+}

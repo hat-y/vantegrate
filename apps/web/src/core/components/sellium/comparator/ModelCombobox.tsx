@@ -1,0 +1,311 @@
+'use client';
+
+/**
+ * ModelCombobox — searchable single-select for OpenRouter model ids.
+ *
+ * Why a custom component:
+ *   The page receives a model catalog (list of string ids) from
+ *   `GET /api/comparator/models/candidates`. With ~27 entries today
+ *   and the catalog likely to grow, a plain `<select>` becomes
+ *   unwieldy. GitHub/Linear/Notion solve this with a
+ *   *combobox-with-typeahead*: a text input that filters a dropdown
+ *   as you type. Building one in-house keeps the bundle thin and
+ *   preserves the product's Tailwind v4 design tokens.
+ *
+ * Behavior:
+ *   - Click or focus the input — dropdown opens with all options.
+ *   - Typing filters the dropdown (case-insensitive substring match).
+ *   - ArrowDown / ArrowUp navigate the visible options.
+ *   - Enter selects the highlighted option; Escape closes without
+ *     committing. Tab moves focus out and closes.
+ *   - The current `value` is preserved verbatim even if it is not in
+ *     `options` (the LWC legacy lets users type a model id by hand);
+ *     when that happens the dropdown shows a single "Usar: <value>"
+ *     pill so the value is never lost from view.
+ *   - Click outside closes the dropdown.
+ *
+ * Trailing control per row:
+ *   - Optional `renderOptionExtra(modelId)` lets callers inject a
+ *     secondary control (e.g. "Agregar a jueces") without affecting
+ *     the candidate-commits logic. The container around the trailing
+ *     control absorbs `mousedown` to keep the row's commit handler
+ *     from firing. Arrow keys / Enter / Escape semantics are unchanged.
+ *
+ * Accessibility:
+ *   - role="combobox" on the input wrapper with aria-expanded +
+ *     aria-controls.
+ *   - role="listbox" on the dropdown + role="option" per row with
+ *     aria-selected for the highlighted one.
+ *   - The input has aria-autocomplete="list" so screen readers
+ *     announce the typeahead semantics.
+ *
+ * No external deps. No new colors. Tailwind tokens only.
+ */
+
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+
+interface ModelComboboxProps {
+  value: string;
+  options: string[];
+  onChange: (next: string) => void;
+  placeholder?: string;
+  /** When true, the picked option commits and the dropdown closes. */
+  disabled?: boolean;
+  /**
+   * When false, only catalogue options can be committed (no free-typed
+   * value, no "valor actual" orphan pill). Lookup fields use this so the
+   * user must pick an existing related record.
+   */
+  allowFreeEntry?: boolean;
+  /** Optional id used by aria-controls; auto-generated when omitted. */
+  id?: string;
+  /**
+   * Optional trailing control rendered at the end of each option row
+   * (e.g. an "Agregar a jueces" button on the candidates dropdown).
+   * Click handlers on the rendered control should `stopPropagation()`
+   * to avoid triggering the row's commit; the row wrapping also
+   * absorbs `mousedown` as a belt-and-braces guarantee.
+   */
+  renderOptionExtra?: (modelId: string) => ReactNode;
+}
+
+export default function ModelCombobox({
+  value,
+  options,
+  onChange,
+  placeholder = 'Buscar o escribir modelo…',
+  disabled = false,
+  allowFreeEntry = true,
+  id,
+  renderOptionExtra,
+}: ModelComboboxProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState(value);
+  const [highlight, setHighlight] = useState(0);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const autoId = useId();
+  const listId = autoId;
+  const inputId = id ?? `model-combobox-${autoId}`;
+
+      // Position for the portal'd dropdown — measured off the input rect so
+      // the listbox escapes any parent overflow:hidden (modal panel) and
+      // border-radius clipping (sub-cards). Recomputed on open and on
+      // resize/scroll while open.
+      const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+      useLayoutEffect(() => {
+        if (!open) return;
+        const measure = () => {
+          const r = inputRef.current?.getBoundingClientRect();
+          if (!r) return;
+          // Prefer below the input; flip above if it would overflow the viewport.
+          const LISTBOX_H = 240; // matches max-h-60
+          const spaceBelow = window.innerHeight - r.bottom;
+          const top =
+            spaceBelow >= LISTBOX_H + 8
+              ? r.bottom + 4
+              : Math.max(8, r.top - LISTBOX_H - 4);
+          setPos({ top, left: r.left, width: r.width });
+        };
+        measure();
+        window.addEventListener('resize', measure);
+        window.addEventListener('scroll', measure, true);
+        return () => {
+          window.removeEventListener('resize', measure);
+          window.removeEventListener('scroll', measure, true);
+        };
+      }, [open]);
+  // Keep the input text in sync with the controlled value, but only
+  // when the value actually changes from outside (e.g. parent reset).
+  // While the user types locally, we do NOT clobber their text.
+  useEffect(() => {
+    if (document.activeElement !== inputRef.current) {
+      setQuery(value);
+    }
+  }, [value]);
+
+  // Click outside — close.
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) {
+        setOpen(false);
+        // Restore the controlled value text on blur.
+        setQuery(value);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open, value]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((o) => o.toLowerCase().includes(q));
+  }, [query, options]);
+
+  const visible = useMemo(() => {
+    const items = filtered.map((m) => ({ modelId: m, isFree: false }));
+    // When the controlled value is not in `options`, surface it as a
+    // synthetic "use as typed" pill so it can't be lost from view. Only
+    // append it when the user is not currently typing a query that
+    // already filters out the controlled value (otherwise the pill is
+    // redundant noise). Lookups disable this — pick from the catalogue.
+    const valueIsFree =
+      allowFreeEntry && value.length > 0 && !options.includes(value);
+    if (valueIsFree && query.trim().length === 0) {
+      return items.concat([{ modelId: value, isFree: true }]);
+    }
+    return items;
+  }, [filtered, value, options, query, allowFreeEntry]);
+
+  function commit(next: string) {
+    onChange(next);
+    setQuery(next);
+    setOpen(false);
+    inputRef.current?.focus();
+  }
+
+  /**
+   * Absorb mousedown on the trailing-control container so the row's own
+   * `onMouseDown` (which commits the candidate selection) never runs
+   * when the user is interacting with the extra button. The trailing
+   * control's own `onClick` should also call `stopPropagation()` as
+   * a belt-and-braces guarantee.
+   */
+  function swallowRowEvent(e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) setOpen(true);
+      setHighlight((h) => (visible.length === 0 ? 0 : (h + 1) % visible.length));
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!open) setOpen(true);
+      setHighlight((h) =>
+        visible.length === 0 ? 0 : (h - 1 + visible.length) % visible.length,
+      );
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const pick = visible[highlight];
+      if (pick) commit(pick.modelId);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setOpen(false);
+      setQuery(value);
+      inputRef.current?.blur();
+      return;
+    }
+  }
+
+  return (
+    <div ref={wrapRef} className="relative flex-grow">
+      <input
+        ref={inputRef}
+        id={inputId}
+        type="text"
+        role="combobox"
+        aria-expanded={open && visible.length > 0}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        autoComplete="off"
+        spellCheck={false}
+        value={query}
+        disabled={disabled}
+        placeholder={placeholder}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+          setHighlight(0);
+        }}
+        onFocus={() => {
+          setOpen(true);
+          setHighlight(0);
+        }}
+        onKeyDown={onKeyDown}
+        className="w-full bg-surface border border-border-subtle rounded-lg px-3 py-2 text-sm focus:ring-1 focus:ring-primary focus:border-primary outline-none text-text-main placeholder:text-text-muted disabled:opacity-50"
+      />
+      {open && pos && (visible.length > 0 || (query.trim().length > 0 && filtered.length === 0)) ? createPortal(
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Modelos disponibles"
+          style={{
+                position: 'fixed',
+                top: pos.top,
+                left: pos.left,
+                width: pos.width,
+                // Above the Modal dialog (z-[100] in Modal.tsx) and below
+                // Toast (z-[9999] in Toast.tsx). Defined tokens top out at
+                // --z-toast: 60; this matches the existing codebase
+                // convention for elements above the modal but below toast.
+                zIndex: 110,
+              }}
+              className="max-h-60 overflow-y-auto bg-surface border border-border-subtle rounded-lg shadow-card py-1 text-sm"
+        >
+          {visible.map((item, idx) => {
+            const selected = item.modelId === value;
+            const highlighted = idx === highlight;
+            return (
+              <li
+                key={`${item.modelId}-${item.isFree ? 'free' : 'opt'}`}
+                role="option"
+                aria-selected={highlighted}
+                onMouseEnter={() => setHighlight(idx)}
+                onMouseDown={(e) => {
+                  // mousedown to beat the input's blur.
+                  e.preventDefault();
+                  commit(item.modelId);
+                }}
+                className={
+                  'flex items-center gap-2 px-3 py-1.5 cursor-pointer ' +
+                  (highlighted ? 'bg-surface-alt' : 'bg-transparent') +
+                  ' ' +
+                  (selected ? 'text-primary font-semibold' : 'text-text-main')
+                }
+              >
+                <span className="truncate flex-grow">{item.modelId}</span>
+                {item.isFree ? (
+                  <span className="text-xs text-text-muted">(valor actual)</span>
+                ) : selected ? (
+                  <span className="text-xs text-primary">✓</span>
+                ) : null}
+                {renderOptionExtra ? (
+                  <span
+                    // Absorb mousedown so the row's commit handler never
+                    // fires while the user is interacting with the extra
+                    // control. The control's own onClick should also
+                    // stopPropagation() as a belt-and-braces safety net.
+                    onMouseDown={swallowRowEvent}
+                    className="flex items-center justify-end"
+                  >
+                    {renderOptionExtra(item.modelId)}
+                  </span>
+                ) : null}
+              </li>
+            );
+          })}
+          {filtered.length === 0 && query.trim().length > 0 ? (
+            <li className="px-3 py-2 text-text-muted text-xs italic">
+              {allowFreeEntry
+                ? <>Sin coincidencias — Enter para usar &quot;{query}&quot; literal.</>
+                : 'Sin coincidencias'}
+            </li>
+          ) : null}
+        </ul>,
+        document.body,
+      ) : null}
+    </div>
+  );
+}

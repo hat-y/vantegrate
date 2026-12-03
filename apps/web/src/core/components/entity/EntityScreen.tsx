@@ -1,0 +1,179 @@
+// ---------------------------------------------------------------------------
+// EntityScreen.tsx — composable screen surface.
+//
+// Owns the <Suspense> boundary around an async body so navigations to a
+// record show EntityDetailSkeleton / ScreenSkeleton instead of blocking
+// silently. Parallelizes listFields + getRecord; hydrates lookup options
+// only when lookup fields exist.
+// ---------------------------------------------------------------------------
+
+import React, { Suspense } from 'react';
+import type { JSX } from 'react';
+import {
+  getRecord,
+  hydrateLookupFieldOptions,
+  listFields,
+} from '@/custom/lib/customObjectsClient';
+import { loadRelatedListsForRecord } from '@/core/lib/registry/loadRelatedLists';
+import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
+import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
+import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
+import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
+import { resolveTablePermissions } from '@/custom/lib/permissions/resolveTablePermissions';
+import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import EntityList from './EntityList';
+import EntityDetailView from './EntityDetailView';
+import EntityExtension from './EntityExtension';
+import { ORDER_KEY } from '@/core/lib/registry/entityExtensionKeys';
+import EntitySuccessBanner from './EntitySuccessBanner';
+import EntityDetailSkeleton from './EntityDetailSkeleton';
+import EntityListSkeleton from './EntityListSkeleton';
+import { PermissionProvider } from './PermissionProvider';
+import PermissionBoundary from './PermissionBoundary';
+
+export interface EntityScreenProps {
+  objectKey: string;
+  slug: string;
+  recordId?: string;
+  searchParams?: Promise<Record<string, string | undefined>>;
+}
+
+const EXTENSION_REGISTRY: Record<
+  string,
+  React.ComponentType<{
+    objectKey: string;
+    context?: 'form' | 'detail';
+  }>
+> = {
+  [ORDER_KEY]: EntityExtension as React.ComponentType<{
+    objectKey: string;
+    context?: 'form' | 'detail';
+  }>,
+};
+
+function isExtensionKey(key: string): boolean {
+  return key in EXTENSION_REGISTRY;
+}
+
+function ScreenSkeleton({ detail }: { detail?: boolean }) {
+  if (detail) return <EntityDetailSkeleton />;
+  return <EntityListSkeleton />;
+}
+
+async function EntityScreenBody({
+  objectKey,
+  slug,
+  recordId,
+  searchParams,
+}: EntityScreenProps): Promise<JSX.Element> {
+  const sp = (await (searchParams ?? Promise.resolve({}))) as {
+    page?: string;
+    fresh?: string;
+  };
+  const page = parseInt(sp.page ?? '1', 10) || 1;
+  const shouldRenderForm = Boolean(recordId);
+  const fresh = sp.fresh === '1';
+
+  let fields: FieldDefinition[] = [];
+  let record: RecordEnvelope | null = null;
+  let relatedLists: RelatedListPayload[] = [];
+  let objectLabels: ObjectLabelInfo = {};
+  let lookupOptions: Record<string, Array<{ value: string; label: string }>> =
+    {};
+
+  if (shouldRenderForm) {
+    // Parallelize schema + record + related lists — related discovery walks
+    // other object schemas but must not serialize behind the parent fetch.
+    const [fieldsResult, recordResult, relatedResult, labelsResult] =
+      await Promise.all([
+        listFields(objectKey),
+        recordId
+          ? getRecord({ apiName: objectKey, recordId })
+          : Promise.resolve(null),
+        recordId
+          ? loadRelatedListsForRecord(objectKey, recordId)
+          : Promise.resolve([] as RelatedListPayload[]),
+        resolveObjectLabelInfo(objectKey),
+      ]);
+    fields = fieldsResult;
+    record = recordResult;
+    relatedLists = relatedResult;
+    objectLabels = labelsResult;
+
+    lookupOptions = await hydrateLookupFieldOptions(
+      fields,
+      record ? [record] : [],
+    );
+  }
+
+  const showSuccessBanner = fresh && record !== null;
+
+  const permissions = await resolveTablePermissions({ apiName: objectKey });
+
+  const recordSurface = shouldRenderForm ? (
+    <PermissionBoundary
+      capability="read"
+      table={objectKey}
+      permissions={permissions}
+    >
+      <EntityDetailView
+        objectKey={objectKey}
+        slug={slug}
+        recordId={recordId!}
+        record={record}
+        fields={fields}
+        lookupOptions={lookupOptions}
+        relatedLists={relatedLists}
+        objectLabels={objectLabels}
+      />
+    </PermissionBoundary>
+  ) : (
+    <EntityList
+      objectKey={objectKey}
+      slug={slug}
+      page={page}
+      searchParams={searchParams as
+        | Promise<Record<string, string | string[] | undefined>>
+        | undefined}
+      canRead={permissions.canRead}
+      grants={permissions.grants}
+    />
+  );
+
+  const ExtensionComponent =
+    recordId && isExtensionKey(objectKey)
+      ? EXTENSION_REGISTRY[objectKey]
+      : null;
+
+  return (
+    <PermissionProvider value={permissions}>
+      <div data-testid="entity-screen">
+        {showSuccessBanner && record ? (
+          <EntitySuccessBanner label={recordDisplayLabel(record)} />
+        ) : null}
+        {recordSurface}
+        {ExtensionComponent ? (
+          <ExtensionComponent
+            objectKey={objectKey}
+            context="detail"
+          />
+        ) : null}
+      </div>
+    </PermissionProvider>
+  );
+}
+
+/**
+ * Sync shell so Suspense can show a skeleton while EntityScreenBody
+ * fetches. Tests that previously `await EntityScreen(...)` should call
+ * `await EntityScreenBody(...)` instead.
+ */
+export default function EntityScreen(props: EntityScreenProps): JSX.Element {
+  return (
+    <Suspense fallback={<ScreenSkeleton detail={Boolean(props.recordId)} />}>
+      <EntityScreenBody {...props} />
+    </Suspense>
+  );
+}
+
+export { EntityScreenBody };

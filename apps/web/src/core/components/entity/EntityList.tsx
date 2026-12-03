@@ -1,0 +1,835 @@
+// ---------------------------------------------------------------------------
+// EntityList.tsx — metadata-driven paginated listing surface.
+//
+// Columns derive from listFields(objectKey) (sorted by displayOrder), capped
+// to a primary set so the registry stays scannable. Rows come from
+// listRecords. The Name (or first) column links to detail; Acciones is an
+// overflow menu (edit modal + delete).
+//
+// PR3a wiring (design #747 §4.1):
+//   • TableHeader renders <SortableHeader> for every primary column.
+//   • <Pagination> sits below the table; the parent EntityList computes the
+//     prev/next hrefs from the URL state and the response envelope.
+//   • The client-side `?q` needle loop (the page-scoped "coincidencias en
+//     esta página" filter) is REMOVED. PR3a threads `q` to listRecords so
+//     the toolbar's `?q=` write goes to the backend (D9 Option A).
+//   • `?limit` and `?cursor` from PR2b are passed through.
+//
+// PR3b wiring (design #748 §4, §5):
+//   • Server-side GET /api/objects/:apiName/views on mount resolves the
+//     signed-in user's default view preference.
+//   • The toolbar receives `renderColumnTrigger` + `renderViewIndicator`
+//     callbacks so the popover + indicator live as siblings of the toolbar
+//     (REQ-FE-COL-001, REQ-FE-VIEW-004).
+//   • URL-vs-view merge precedence (carry-forward #7): server-resolved view
+//     is the baseline; URL overrides apply LAST per field.
+//
+// URL state: page, limit, cursor, sort, filter[<apiName>__<op>], q.
+// NEVER branches on objectKey for behavior — only plural labels for chrome.
+// ---------------------------------------------------------------------------
+
+// arch-guard-exempt-file: pre-existing JSX prop `apiName={objectKey}` forwards to EntityListToolbar; PR5a does not own this debt.
+import React, { Suspense, type ReactNode } from 'react';
+import Link from 'next/link';
+import {
+  hydrateLookupFieldOptions,
+  listFields,
+  listRecords,
+} from '@/custom/lib/customObjectsClient';
+import {
+  type FieldDefinition,
+  type RecordEnvelope,
+  type RecordListCursorEnvelope,
+  type RecordListOffsetEnvelope,
+  isCursorEnvelope,
+  isCursorUnstableSort,
+  isInvalidSortKey,
+} from '@/custom/types/customObjects';
+import StatusBadge from '@/core/components/ui/StatusBadge';
+import CreateEntityButton from './CreateEntityButton';
+import EntityListRowActions from './EntityListRowActions';
+import FieldView from './FieldView';
+import SortableHeader from './SortableHeader';
+import Pagination from './Pagination';
+import EntityListClient from './EntityListClient';
+import EntityListBulkTable from './EntityListBulkTable';
+import EntityListHotkeys from './EntityListHotkeys';
+import {
+  displayFieldLabel,
+  pluralLabelEs,
+  type ObjectLabelInfo,
+} from '@/core/lib/registry/entityLabels';
+import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
+import { statusVariant } from '@/core/components/ui/statusVariant';
+import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
+import { listViewPreferences } from '@/custom/lib/viewPreferencesClient';
+import { looksLikeOrderReference } from '@/core/lib/registry/looksLikeOrderReference';
+import { clauseToListFilterEntry } from '@/custom/lib/filterOperators';
+import { fromViewFilters } from '@/custom/lib/filterLogic';
+import { fieldCapabilitiesFromGrants } from '@/custom/lib/permissions/fieldCapabilitiesFromGrants';
+import { scalarCellValue, lineQtyByLookupId } from '@/core/lib/registry/relatedListValues';
+import SortFeedback from './SortFeedback';
+
+export interface EntityListProps {
+  objectKey: string;
+  slug: string;
+  page?: number;
+  pageSize?: number;
+  sort?: string[];
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+  /** When false, rows render aria-disabled with no pointer events. */
+  canRead?: boolean;
+  /** Effective `/me` grants for FLS column hiding. */
+  grants?: readonly string[];
+}
+
+const MAX_PRIMARY_COLUMNS = 10;
+const DEFAULT_PAGE_SIZE = 20;
+const PAGE_SIZE_CAP = 100;
+const UNREADABLE_ROW_TITLE = 'No tenés permiso para ver este registro';
+
+function firstString(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? '';
+}
+
+interface ParsedUrlState {
+  activeSearch: string;
+  activeFilter: Record<string, string>;
+  listFilter: Record<string, unknown>;
+  /** Lisp filterLogic from URL; null when absent. */
+  filterLogic: string | null;
+  /** Effective mode: 'cursor' (default) or 'legacy'. */
+  mode: 'cursor' | 'legacy';
+  /** Effective page (legacy only). */
+  page: number;
+  /** Effective page size. */
+  pageSize: number;
+  /** Effective cursor (cursor only). */
+  cursor: string | undefined;
+  /** Effective sort (string[]). */
+  sortKeys: string[];
+  /** Effective fields (CSV). */
+  fields: string[];
+  /** Raw searchParams as flat keys for downstream propagation. */
+  flatParams: URLSearchParams;
+}
+
+async function readUrlState(
+  searchParams: Promise<Record<string, string | string[] | undefined>> | undefined,
+): Promise<ParsedUrlState> {
+  const empty: ParsedUrlState = {
+    activeSearch: '',
+    activeFilter: {},
+    listFilter: {},
+    filterLogic: null,
+    mode: 'cursor',
+    page: 1,
+    pageSize: DEFAULT_PAGE_SIZE,
+    cursor: undefined,
+    sortKeys: [],
+    fields: [],
+    flatParams: new URLSearchParams(),
+  };
+  if (!searchParams) return empty;
+  const sp = await searchParams;
+  const flat = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp)) {
+    if (typeof v === 'string') flat.set(k, v);
+    else if (Array.isArray(v)) flat.set(k, v.join(','));
+  }
+  const mode: 'cursor' | 'legacy' = firstString(sp.legacy) === 'offset' ? 'legacy' : 'cursor';
+  const limitRaw = firstString(sp.limit);
+  const pageSizeRaw = firstString(sp.pageSize);
+  const pageRaw = firstString(sp.page);
+  const pageSize = clampPageSize(parseInt(limitRaw || pageSizeRaw, 10) || DEFAULT_PAGE_SIZE);
+  const page = parseInt(pageRaw, 10) || 1;
+  const cursor = firstString(sp.cursor) || undefined;
+  const activeSearch = firstString(sp.q);
+  const activeFilter: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(sp)) {
+    if (!key.startsWith('filter[') || !key.endsWith(']')) continue;
+    const inner = key.slice('filter['.length, -1);
+    // The backend rejects `__eq` as a suffix operator (eq is implicit).
+    // Old URLs in the wild still carry `filter[status__eq]=value`; strip
+    // the suffix so the custom-objects client rebuilds the URL as
+    // `filter[status]=value` (the form the backend accepts).
+    const apiName = inner.endsWith('__eq') ? inner.slice(0, -4) : inner;
+    const value = firstString(raw);
+    if (apiName && value) activeFilter[apiName] = value;
+  }
+  const sortRaw = firstString(sp.sort);
+  const sortKeys = sortRaw
+    ? sortRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const fieldsRaw = firstString(sp.fields);
+  const fields = fieldsRaw
+    ? fieldsRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  const filterLogicRaw = firstString(sp.filterLogic).trim();
+  return {
+    activeSearch,
+    activeFilter,
+    listFilter: activeFilter,
+    filterLogic: filterLogicRaw.length > 0 ? filterLogicRaw : null,
+    mode,
+    page,
+    pageSize,
+    cursor,
+    sortKeys,
+    fields,
+    flatParams: flat,
+  };
+}
+
+function clampPageSize(n: number): number {
+  if (!Number.isFinite(n) || n < 1) return DEFAULT_PAGE_SIZE;
+  if (n > PAGE_SIZE_CAP) return PAGE_SIZE_CAP;
+  return n;
+}
+
+function sortedFields(fields: FieldDefinition[]): FieldDefinition[] {
+  return [...fields].sort((a, b) => a.displayOrder - b.displayOrder);
+}
+
+/** Prefer Name + status, then remaining fields up to MAX_PRIMARY_COLUMNS. */
+function primaryListFields(fields: FieldDefinition[]): FieldDefinition[] {
+  const ordered = sortedFields(fields);
+  const name =
+    ordered.find((f) => f.apiName === 'Name' || f.apiName === 'name') ?? null;
+  const status = ordered.find((f) => f.apiName === 'status') ?? null;
+  const rest = ordered.filter((f) => f !== name && f !== status);
+  return [name, status, ...rest].filter((f): f is FieldDefinition => f != null).slice(
+    0,
+    MAX_PRIMARY_COLUMNS,
+  );
+}
+
+function isNameField(field: FieldDefinition): boolean {
+  return field.apiName === 'Name' || field.apiName === 'name';
+}
+
+/**
+ * Columns actually drawn in the table. An empty `requested` list means
+ * "no explicit projection" → the primary default set. An explicit list
+ * (from `?fields=` or a saved view) is honored, with Name always first.
+ */
+function resolveVisibleColumns(
+  allFields: FieldDefinition[],
+  requested: string[],
+): FieldDefinition[] {
+  if (requested.length === 0) return primaryListFields(allFields);
+
+  const byApi = new Map(allFields.map((f) => [f.apiName, f]));
+  const out: FieldDefinition[] = [];
+  const seen = new Set<string>();
+
+  const nameField = allFields.find(isNameField);
+  if (nameField) {
+    out.push(nameField);
+    seen.add(nameField.apiName);
+  }
+
+  for (const apiName of requested) {
+    const field = byApi.get(apiName);
+    if (!field || seen.has(field.apiName)) continue;
+    out.push(field);
+    seen.add(field.apiName);
+  }
+  return out.length > 0 ? out : primaryListFields(allFields);
+}
+
+function renderCellValue(
+  record: RecordEnvelope,
+  field: FieldDefinition,
+  lookupOptions?: Record<string, Array<{ value: string; label: string }>>,
+): ReactNode {
+  const value = scalarCellValue(record, field.apiName, field.kind);
+  if (value == null || value === '') return '—';
+  if (field.kind === 'lookup' || lookupOptions?.[field.apiName] != null) {
+    return (
+      <FieldView
+        field={field}
+        value={value}
+        lookupOptions={lookupOptions}
+        lookupQty={lineQtyByLookupId(record, field.apiName)}
+      />
+    );
+  }
+  if (field.kind === 'number') {
+    return <FieldView field={field} value={value} />;
+  }
+  if (field.apiName === 'status' || field.apiName === 'Status') {
+    const status = String(value);
+    return (
+      <StatusBadge status={statusVariant(status)}>
+        {labelForPicklistValue(field, value)}
+      </StatusBadge>
+    );
+  }
+  if (field.kind === 'picklist') {
+    return labelForPicklistValue(field, value);
+  }
+  if (typeof value === 'boolean') return value ? 'Sí' : 'No';
+  const text = String(value);
+  return (
+    <span className="block max-w-[18rem] truncate" title={text.length > 40 ? text : undefined}>
+      {text}
+    </span>
+  );
+}
+
+function ListChrome({
+  objectKey,
+  slug,
+  fields,
+  ordered,
+  defaultColumns,
+  viewId,
+  viewUpdatedAt,
+  baselineView,
+  objectLabels,
+  lookupOptions,
+  children,
+}: {
+  objectKey: string;
+  slug: string;
+  fields: FieldDefinition[];
+  ordered: FieldDefinition[];
+  /** apiNames of the columns shown when the URL has no `?fields=`. */
+  defaultColumns: string[];
+  viewId: string | null;
+  viewUpdatedAt: string | null;
+  baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null;
+  objectLabels?: ObjectLabelInfo;
+  lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-5" data-testid="entity-list">
+      <EntityListHotkeys />
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-bold text-text-main tracking-tight">
+          {pluralLabelEs(objectKey, objectLabels)}
+        </h1>
+        <div className="shrink-0">
+          <CreateEntityButton
+            objectKey={objectKey}
+            slug={slug}
+            fields={fields}
+            lookupOptions={lookupOptions}
+            objectLabels={objectLabels}
+          />
+        </div>
+      </header>
+      <p className="sr-only" aria-live="polite">
+        Atajos: barra diagonal enfoca la búsqueda; N abre Nuevo.
+      </p>
+
+      {/* Find strip lives alone on workspace paper so search + filters
+          stay secondary to title/Nuevo. Overflow menus use fixed portals. */}
+      <div className="rounded-xl border border-border-subtle bg-surface shadow-card overflow-hidden">
+        <div className="relative z-10 border-b border-border-subtle bg-surface-workspace px-4 py-3">
+          <Suspense fallback={null}>
+            <EntityListClient
+              objectKey={objectKey}
+              fields={ordered}
+              defaultColumns={defaultColumns}
+              viewId={viewId}
+              viewUpdatedAt={viewUpdatedAt}
+              baselineView={baselineView}
+            />
+          </Suspense>
+        </div>
+        <div className="relative z-0 bg-surface">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function EmptyState({
+  objectKey,
+  slug,
+  fields,
+  ordered,
+  defaultColumns,
+  viewId,
+  viewUpdatedAt,
+  baselineView,
+  objectLabels,
+  lookupOptions,
+}: {
+  objectKey: string;
+  slug: string;
+  fields: FieldDefinition[];
+  ordered: FieldDefinition[];
+  defaultColumns: string[];
+  viewId: string | null;
+  viewUpdatedAt: string | null;
+  baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null;
+  objectLabels?: ObjectLabelInfo;
+  lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
+}) {
+  return (
+    <ListChrome
+      objectKey={objectKey}
+      slug={slug}
+      fields={fields}
+      ordered={ordered}
+      defaultColumns={defaultColumns}
+      viewId={viewId}
+      viewUpdatedAt={viewUpdatedAt}
+      baselineView={baselineView}
+      objectLabels={objectLabels}
+      lookupOptions={lookupOptions}
+    >
+      <div
+        data-testid="entity-list-empty"
+        className="flex flex-col items-center justify-center px-4 py-16 text-center"
+      >
+        <p className="text-lg text-text-muted">
+          Todavía no hay {pluralLabelEs(objectKey, objectLabels).toLowerCase()}
+        </p>
+        <p className="mt-1 text-sm text-text-subtle">
+          Creá el primero con + Nuevo.
+        </p>
+      </div>
+    </ListChrome>
+  );
+}
+
+/**
+ * Build the next-page href in cursor mode. The response carries the next
+ * cursor in `nextCursor`; we keep every other URL param (filters, q, fields,
+ * sort, limit) so paging does not wipe the active view.
+ */
+function buildCursorHref(
+  nextCursor: string,
+  pageSize: number,
+  otherParams: URLSearchParams,
+): string {
+  const params = new URLSearchParams(otherParams);
+  params.delete('page'); // cursor mode does not use page=
+  params.set('cursor', nextCursor);
+  if (pageSize !== DEFAULT_PAGE_SIZE) params.set('limit', String(pageSize));
+  else params.delete('limit');
+  return `?${params.toString()}`;
+}
+
+/**
+ * First-page href in cursor mode: same view params, no cursor.
+ * Cursor lists are forward-only from the API, so "Anterior" from page 2+
+ * returns to the start of the result set (the only previous page we can
+ * address without a cursor stack).
+ */
+function buildCursorFirstPageHref(
+  pageSize: number,
+  otherParams: URLSearchParams,
+): string {
+  const params = new URLSearchParams(otherParams);
+  params.delete('cursor');
+  params.delete('page');
+  if (pageSize !== DEFAULT_PAGE_SIZE) params.set('limit', String(pageSize));
+  else params.delete('limit');
+  const qs = params.toString();
+  return qs ? `?${qs}` : '?';
+}
+
+/**
+ * Build a legacy page href (`?page=N` + `?pageSize=N` + `?legacy=offset`).
+ */
+function buildLegacyHref(
+  otherParams: URLSearchParams,
+  page: number,
+  pageSize: number,
+): string {
+  const params = new URLSearchParams(otherParams);
+  params.delete('cursor');
+  params.set('legacy', 'offset');
+  if (page > 1) params.set('page', String(page));
+  else params.delete('page');
+  if (pageSize !== DEFAULT_PAGE_SIZE) params.set('pageSize', String(pageSize));
+  else params.delete('pageSize');
+  params.delete('limit');
+  return `?${params.toString()}`;
+}
+
+/**
+ * Resolve the user's saved view + URL overrides into the effective list
+ * state. Precedence (locked — design #748 §5 + spec #744 §5.7 OQ-4):
+ *   1. Server-resolved view is the baseline.
+ *   2. URL searchParams are explicit overrides applied LAST per field.
+ *
+ * When the URL carries no view-related keys (the default share-URL case),
+ * the resolved state is identical to the view. When the URL does carry
+ * keys, those keys win.
+ */
+function resolveViewState(
+  url: ParsedUrlState,
+  baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null,
+): {
+  fields: string[];
+  sortKeys: string[];
+  pageSize: number;
+  filters: Record<string, unknown>;
+  filterLogic: string | null;
+  activeSearch: string;
+} {
+  // Filters: union of view + URL, with URL keys winning for shared fields.
+  // View clauses may arrive as a tree or flat array; flatten for listRecords.
+  const filterMap: Record<string, unknown> = {};
+  let viewLogic: string | null = null;
+  if (baselineView) {
+    const fromView = fromViewFilters(baselineView.filters);
+    viewLogic = fromView.filterLogic;
+    for (const f of fromView.clauses) {
+      const entry = clauseToListFilterEntry(f);
+      if (entry) filterMap[entry.key] = entry.value;
+    }
+  }
+  for (const [key, value] of Object.entries(url.listFilter)) {
+    filterMap[key] = value;
+  }
+
+  // Sort: URL wins if present.
+  const sortKeys =
+    url.sortKeys.length > 0
+      ? url.sortKeys
+      : baselineView
+        ? baselineView.sort.map((k) => (k.direction === 'desc' ? `-${k.field}` : k.field))
+        : [];
+
+  // Page size: URL wins if non-default.
+  const pageSize =
+    url.pageSize !== DEFAULT_PAGE_SIZE
+      ? url.pageSize
+      : baselineView?.pageSize ?? DEFAULT_PAGE_SIZE;
+
+  // Fields: URL wins if present, otherwise view's columns (with Name forced).
+  const fields =
+    url.fields.length > 0
+      ? url.fields
+      : baselineView && baselineView.columns.length > 0
+        ? baselineView.columns
+        : [];
+
+  // filterLogic: URL wins when present; else view-derived (only if URL has no
+  // filter overrides that would invalidate ordinals — URL filters alone use
+  // URL logic).
+  const urlHasFilters = Object.keys(url.listFilter).length > 0;
+  const filterLogic = url.filterLogic
+    ? url.filterLogic
+    : urlHasFilters
+      ? null
+      : viewLogic;
+
+  return {
+    fields,
+    sortKeys,
+    pageSize,
+    filters: filterMap,
+    filterLogic,
+    activeSearch: url.activeSearch,
+  };
+}
+
+export default async function EntityList({
+  objectKey,
+  slug,
+  searchParams,
+  canRead = true,
+  grants = [],
+}: EntityListProps) {
+  // Parse URL state (cheap), then schema + records + view preferences in
+  // parallel. listViewPreferences tolerates 404 (returns []) — the toolbar's
+  // auto-save flow will POST a fresh view on the user's first action.
+  const url = await readUrlState(searchParams);
+
+  // Surface the requested sort keys so the SortFeedback client component
+  // can toast a clear error if the backend rejects them. The implicit
+  // default `-createdAt` counts as a user-visible request.
+  const requestedSort = url.sortKeys.length > 0 ? url.sortKeys : ['-createdAt'];
+
+  // Track any backend rejection of the requested sort. If both the
+  // primary and the legacy-offset attempts reject, the page still
+  // renders with an unsorted fallback AND a non-modal toast surfaces
+  // the failure to the user.
+  let sortRejection: { message: string; requestedSort: string[] } | null = null as { message: string; requestedSort: string[] } | null;
+
+  const [fields, result, views, objectLabels] = await Promise.all([
+    listFields(objectKey),
+    listRecords({
+      apiName: objectKey,
+      // Cursor mode (default): limit + cursor. Legacy mode: page + pageSize.
+      ...(url.mode === 'legacy'
+        ? { page: url.page, pageSize: url.pageSize, legacy: 'offset' as const }
+        : { limit: url.pageSize, cursor: url.cursor }),
+      q: url.activeSearch || undefined,
+      sort: requestedSort,
+      filter: url.listFilter,
+      filterLogic: url.filterLogic ?? undefined,
+    }).catch((err: unknown) => {
+      // Fallback when the backend rejects the sort key. Other errors
+      // propagate so the error boundary can handle them. The fallback
+      // strips the sort keys so the table still renders and we surface
+      // the rejection via the SortFeedback client toast.
+      if (isInvalidSortKey(err)) {
+        sortRejection = {
+          message: (err as { message?: string })?.message ?? 'Unknown sort key',
+          requestedSort: [...requestedSort],
+        } satisfies { message: string; requestedSort: string[] };
+        return listRecords({
+          apiName: objectKey,
+          ...(url.mode === 'legacy'
+            ? { page: url.page, pageSize: url.pageSize, legacy: 'offset' as const }
+            : { limit: url.pageSize, cursor: url.cursor }),
+          q: url.activeSearch || undefined,
+          filter: url.listFilter,
+          filterLogic: url.filterLogic ?? undefined,
+        }).catch(() => {
+          const placeholder =
+            url.mode === 'legacy'
+              ? { items: [] as never[], page: url.page, pageSize: url.pageSize, total: 0 }
+              : { items: [] as never[], page: 1, pageSize: url.pageSize, total: 0 };
+          return placeholder;
+        });
+      }
+      // Non-indexed columns (e.g. Product.shortDescription) cannot be cursor
+      // sort keys. Retry in legacy offset mode so the sort still applies.
+      // If the legacy retry ALSO rejects, drop the sort entirely AND
+      // surface a toast.
+      if (isCursorUnstableSort(err) && url.mode !== 'legacy') {
+        return listRecords({
+          apiName: objectKey,
+          page: url.page,
+          pageSize: url.pageSize,
+          legacy: 'offset' as const,
+          q: url.activeSearch || undefined,
+          sort: requestedSort,
+          filter: url.listFilter,
+          filterLogic: url.filterLogic ?? undefined,
+        }).catch((err2: unknown) => {
+          sortRejection = {
+            message: (err2 as { message?: string })?.message
+              ?? (err as { message?: string })?.message
+              ?? 'Sort key not supported',
+            requestedSort: [...requestedSort],
+          } satisfies { message: string; requestedSort: string[] };
+          return listRecords({
+            apiName: objectKey,
+            page: url.page,
+            pageSize: url.pageSize,
+            legacy: 'offset' as const,
+            q: url.activeSearch || undefined,
+            filter: url.listFilter,
+            filterLogic: url.filterLogic ?? undefined,
+          });
+        });
+      }
+      throw err;
+    }),
+    listViewPreferences(objectKey).catch(() => []),
+    resolveObjectLabelInfo(objectKey),
+  ]);
+
+  const baselineView = views.find((v) => v.isDefault) ?? null;
+  const viewId = baselineView?.id ?? null;
+  const viewUpdatedAt = baselineView?.updatedAt ?? null;
+  const resolved = resolveViewState(url, baselineView);
+
+  const readableFields =
+    grants.length > 0
+      ? fields.filter((f) =>
+          fieldCapabilitiesFromGrants(objectKey, f.apiName, grants).canRead,
+        )
+      : fields;
+  const ordered = sortedFields(readableFields);
+  const defaultColumnFields = primaryListFields(readableFields);
+  const defaultColumns = defaultColumnFields.map((f) => f.apiName);
+  const columns = resolveVisibleColumns(readableFields, resolved.fields);
+  const rowDisabled = !canRead;
+
+  // Hydrate lookup options only for the visible columns (not the
+  // full field set). Passing the full set would force a waterfall
+  // of N lookup-target fetches even when most fields are hidden by
+  // the current ?fields= selection (dominant first-paint cost on
+  // objects with many lookup fields). Columns toggled on later stay
+  // cold until the next render. The skeleton (EntityListSkeleton)
+  // paints a representative header + 3 rows in the meantime.
+  const lookupOptions = await hydrateLookupFieldOptions(columns, result.items);
+
+  // SortFeedback client toast (mounted as a sibling). The RSC cannot call
+  // useToast itself, so we route the rejection detail through this client
+  // child. Render is null when there is no rejection — layout stays put.
+  const sortBanner = sortRejection ? (
+    <SortFeedback
+      requestedSort={sortRejection.requestedSort}
+      errorMessage={sortRejection.message}
+    />
+  ) : null;
+
+  if (result.items.length === 0) {
+    return (
+      <>
+        {sortBanner}
+        <EmptyState
+          objectKey={objectKey}
+          slug={slug}
+          fields={fields}
+          ordered={ordered}
+          defaultColumns={defaultColumns}
+          viewId={viewId}
+          viewUpdatedAt={viewUpdatedAt}
+          baselineView={baselineView}
+          objectLabels={objectLabels}
+          lookupOptions={lookupOptions}
+        />
+      </>
+    );
+  }
+
+  const nameColumn = columns.find(isNameField) ?? columns[0];
+  const itemCount = result.items.length;
+  // Prefer the response envelope over the URL mode: cursor→legacy fallback
+  // for CURSOR_UNSTABLE_SORT must render offset pagination (and write
+  // legacy=offset into next/prev hrefs) even when the URL still says cursor.
+  const paginationMode: 'cursor' | 'legacy' = isCursorEnvelope(result)
+    ? 'cursor'
+    : 'legacy';
+  const legacyPage =
+    paginationMode === 'legacy' && !isCursorEnvelope(result)
+      ? (result as RecordListOffsetEnvelope).page
+      : url.page;
+
+  // Pagination wiring — build the prev/next hrefs from the envelope.
+  // Carry the active view (filters / q / fields / sort) so paging never
+  // resets what the operator already narrowed.
+  let prevHref: string | null;
+  let nextHref: string | null;
+  let totalPages: number | undefined;
+  if (isCursorEnvelope(result)) {
+    const cursorEnv: RecordListCursorEnvelope = result;
+    const viewParams = url.flatParams;
+    prevHref = url.cursor
+      ? buildCursorFirstPageHref(url.pageSize, viewParams)
+      : null;
+    nextHref = cursorEnv.nextCursor
+      ? buildCursorHref(cursorEnv.nextCursor, url.pageSize, viewParams)
+      : null;
+  } else {
+    const offsetEnv: RecordListOffsetEnvelope = result;
+    totalPages = Math.max(1, Math.ceil(offsetEnv.total / offsetEnv.pageSize));
+    const viewParams = url.flatParams;
+    prevHref =
+      legacyPage > 1
+        ? buildLegacyHref(viewParams, legacyPage - 1, url.pageSize)
+        : null;
+    nextHref =
+      legacyPage < totalPages
+        ? buildLegacyHref(viewParams, legacyPage + 1, url.pageSize)
+        : null;
+  }
+
+  return (
+    <>
+      {sortBanner}
+      <ListChrome
+        objectKey={objectKey}
+        slug={slug}
+        fields={fields}
+        ordered={ordered}
+        defaultColumns={defaultColumns}
+        viewId={viewId}
+        viewUpdatedAt={viewUpdatedAt}
+        baselineView={baselineView}
+        objectLabels={objectLabels}
+        lookupOptions={lookupOptions}
+      >
+        <EntityListBulkTable
+          objectKey={objectKey}
+          columnCount={columns.length + 1}
+          headerCells={
+            <>
+              {columns.map((field) => (
+                <SortableHeader
+                  key={field.id}
+                  fieldApiName={field.apiName}
+                  label={displayFieldLabel(field)}
+                  fieldId={field.id}
+                  objectApiName={objectKey}
+                />
+              ))}
+              <th key="actions" className="px-4 py-3 font-semibold w-14" scope="col">
+                <span className="sr-only">Acciones</span>
+              </th>
+            </>
+          }
+          rows={result.items.map((record) => ({
+            record,
+            disabled: rowDisabled,
+            disabledTitle: rowDisabled ? UNREADABLE_ROW_TITLE : undefined,
+            cells: columns.map((field) => {
+              const content = renderCellValue(
+                record,
+                field,
+                lookupOptions,
+              );
+              const isPrimary = nameColumn?.id === field.id;
+              const primaryValue = isPrimary
+                ? String(
+                    record?.data?.[nameColumn?.apiName ?? ''] ?? '',
+                  )
+                : '';
+              const isRefPrimary = looksLikeOrderReference(primaryValue);
+              return (
+                <td key={field.id} className="px-4 py-3.5 text-text-main">
+                  {isPrimary ? (
+                    <Link
+                      href={`/sellium/${slug}/${record.id}`}
+                      className={
+                        isRefPrimary
+                          ? 'font-mono text-xs text-primary hover:underline block max-w-[18rem]'
+                          : 'font-semibold text-primary hover:underline block max-w-[18rem]'
+                      }
+                    >
+                      {content}
+                    </Link>
+                  ) : (
+                    content
+                  )}
+                </td>
+              );
+            }),
+            actions: (
+              <td key="actions" className="px-4 py-3.5 text-right">
+                <EntityListRowActions
+                  objectKey={objectKey}
+                  slug={slug}
+                  fields={fields}
+                  record={record}
+                  lookupOptions={lookupOptions}
+                />
+              </td>
+            ),
+          }))}
+        />
+        <Pagination
+          apiName={objectKey}
+          prevHref={prevHref}
+          nextHref={nextHref}
+          itemCount={itemCount}
+          pageSize={url.pageSize}
+          mode={paginationMode}
+          currentPage={legacyPage}
+          totalPages={totalPages}
+        />
+    </ListChrome>
+    </>
+  );
+}

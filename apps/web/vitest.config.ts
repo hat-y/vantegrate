@@ -1,0 +1,20 @@
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    environment: 'node',
+    include: [
+      'src/**/*.test.ts',
+      'src/**/*.test.tsx',
+      'tests/unit/**/*.test.ts',
+      'eslint-plugin-local/**/*.test.js',
+    ],
+    exclude: ['node_modules', '.next', 'dist', 'tests/e2e/**'],
+    testTimeout: 15000,
+  },
+  resolve: {
+    alias: {
+      '@': new URL('./src/', import.meta.url).pathname,
+    },
+  },
+});

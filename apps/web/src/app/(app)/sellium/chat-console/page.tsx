@@ -1,0 +1,26 @@
+/**
+ * Sellium Chat Console — literal route `/sellium/chat-console`.
+ *
+ * Layout provides ChatConsoleShell; this page is the empty right pane.
+ */
+
+import { chatClient } from '@/custom/lib/chatClient';
+import ChatInboxEmptyPane from '@/custom/pages/chat/ChatInboxEmptyPane';
+
+export default async function SelliumChatConsoleRoute() {
+  let conversationCount = 0;
+  let error: string | null = null;
+  try {
+    const list = await chatClient.listConversations({ limit: 50 });
+    conversationCount = list.conversations.length;
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+  }
+
+  return (
+    <ChatInboxEmptyPane
+      conversationCount={conversationCount}
+      error={error}
+    />
+  );
+}

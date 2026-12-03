@@ -1,0 +1,21 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`ARCONTE_NAV > matches the expected NavApp shape 1`] = `
+{
+  "ICON": "arconte",
+  "ID": "app-arconte",
+  "LABEL": "Arconte",
+  "NAME": "arconte",
+  "SORT_ORDER": 0,
+  "tabs": [
+    {
+      "APP_ID": "app-arconte",
+      "COMPONENT_KEY": "ArconteProcessPage",
+      "ID": "tab-arconte-process",
+      "LABEL": "Procesar",
+      "SLUG": "process",
+      "SORT_ORDER": 1,
+    },
+  ],
+}
+`;

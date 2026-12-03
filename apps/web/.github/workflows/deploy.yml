@@ -1,0 +1,22 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+
+# Shared with the back repo so deploys serialize.
+concurrency:
+  group: deploy-vm
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy front to OCI VM
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ubuntu
+          key: ${{ secrets.VM_SSH_KEY }}
+          script: /home/ubuntu/demo/infra/deploy.sh VantegrateCoreApp next

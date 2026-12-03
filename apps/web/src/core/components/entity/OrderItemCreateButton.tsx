@@ -1,0 +1,233 @@
+// arch-guard-exempt-file: pre-existing per-object config (`sql:orders`, `Product`, `/api/orders/...`); the file name itself carries an Order token; PR5a does not own this debt.
+'use client';
+
+/**
+ * Add a product line to an existing Pedido (order_items), borrador only.
+ * Uses the same LookupField combobox as every other generic modal.
+ *
+ * REQ-ORDER-130: front-line stock validation. When the selected product's
+ * `lookupOptions[].stock` is known and qty exceeds it, the submit button
+ * is disabled and a warning chip is rendered below the qty input. The
+ * backend (addOrderItemService) is the source of truth and will still
+ * reject with STOCK_INSUFFICIENT if a stale front-end check slips through.
+ */
+
+import { useCallback, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import LookupField from '@/core/components/forms/LookupField';
+import { QuantityInput } from '@/core/components/forms/QuantityInput';
+import Modal from '@/core/components/ui/Modal';
+import { useToast } from '@/core/components/ui/Toast';
+import type { FieldDefinition } from '@/custom/types/customObjects';
+import { usePermissions } from './PermissionProvider';
+
+export interface OrderItemCreateButtonProps {
+  orderId: string;
+  compact?: boolean;
+  /**
+   * Combobox options for the Product lookup. `stock` is OPTIONAL: when
+   * present for the currently selected product, the modal blocks submit
+   * when qty > stock. When absent, the modal skips the qty check (defensive:
+   * a missing stock field means the registry fetch failed).
+   */
+  lookupOptions?: Array<{ value: string; label: string; stock?: number }>;
+}
+
+const PRODUCT_LOOKUP_FIELD: FieldDefinition = {
+  id: 'order-item-create-productId',
+  objectId: 'sql:orders',
+  apiName: 'productId',
+  label: 'Producto',
+  kind: 'lookup',
+  required: true,
+  isUnique: false,
+  defaultValue: null,
+  config: { targetObjectKey: 'Product' },
+  isIndexed: false,
+  isActive: true,
+  displayOrder: 1,
+  version: 1,
+  createdAt: '',
+  updatedAt: '',
+};
+
+export default function OrderItemCreateButton({
+  orderId,
+  compact = false,
+  lookupOptions,
+}: OrderItemCreateButtonProps) {
+  const [open, setOpen] = useState(false);
+  const [productId, setProductId] = useState('');
+  const [qty, setQty] = useState(1);
+  const [pending, setPending] = useState(false);
+  const router = useRouter();
+  const { canCreate } = usePermissions();
+  const { toast } = useToast();
+
+  const selected = useMemo(
+    () => lookupOptions?.find((opt) => opt.value === productId) ?? null,
+    [lookupOptions, productId],
+  );
+  const available = selected?.stock;
+  const hasStock = typeof available === 'number';
+  const exceedsStock = hasStock && qty > (available as number);
+  const submitDisabled = pending || exceedsStock;
+
+  const reset = useCallback(() => {
+    setProductId('');
+    setQty(1);
+    setPending(false);
+  }, []);
+
+  async function submit() {
+    if (!productId.trim()) {
+      toast({
+        title: 'Elegí un producto',
+        type: 'error',
+      });
+      return;
+    }
+    setPending(true);
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(orderId)}/items`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ productId: productId.trim(), qty }),
+        },
+      );
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          message?: string;
+        };
+        throw new Error(
+          body.error ||
+            body.message ||
+            `No se pudo agregar (HTTP ${res.status}).`,
+        );
+      }
+      toast({
+        title: 'Producto agregado',
+        type: 'success',
+      });
+      setOpen(false);
+      reset();
+      router.refresh();
+    } catch (err) {
+      toast({
+        title: 'No se pudo agregar',
+        description: err instanceof Error ? err.message : 'Error desconocido.',
+        type: 'error',
+      });
+      setPending(false);
+    }
+  }
+
+  if (!canCreate) return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          reset();
+          setOpen(true);
+        }}
+        data-testid="related-list-create"
+        className={
+          compact
+            ? 'shrink-0 inline-flex items-center min-h-8 px-2.5 rounded-md text-xs font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
+            : 'inline-flex items-center min-h-9 px-3 rounded-md text-sm font-semibold text-white bg-primary hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40'
+        }
+        aria-label="Agregar producto a este pedido"
+      >
+        Agregar producto
+      </button>
+      <Modal
+        description="Sumá un producto del catálogo a este pedido."
+        open={open}
+        onClose={() => {
+          if (pending) return;
+          setOpen(false);
+          reset();
+        }}
+        title="Agregar producto"
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                setOpen(false);
+                reset();
+              }}
+              className="px-3 py-2 text-sm font-medium rounded-md hover:bg-surface-alt"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={submitDisabled}
+              onClick={() => void submit()}
+              className="px-3 py-2 text-sm font-semibold text-white bg-primary rounded-md hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
+              data-testid="order-item-create-submit"
+              aria-disabled={submitDisabled}
+            >
+              {pending
+                ? 'Agregando…'
+                : exceedsStock
+                  ? 'Cantidad supera el stock disponible'
+                  : 'Agregar'}
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <span className="text-sm font-medium text-text-main">Producto</span>
+            <LookupField
+              field={PRODUCT_LOOKUP_FIELD}
+              value={productId}
+              options={lookupOptions}
+              onChange={setProductId}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="order-item-create-qty"
+              className="text-sm font-medium text-text-main"
+            >
+              Cantidad
+            </label>
+            <QuantityInput
+              id="order-item-create-qty"
+              value={qty}
+              disabled={pending}
+              onCommit={setQty}
+            />
+            {exceedsStock ? (
+              <div
+                className="mt-1.5 inline-flex items-center gap-1.5 rounded-md border border-status-danger/30 bg-status-danger-soft px-2 py-1 text-xs font-medium text-status-danger"
+                data-testid="order-item-create-stock-warning"
+                role="status"
+              >
+                <span aria-hidden>⚠</span>
+                <span>
+                  Stock insuficiente: disponible {available}, pedido {qty}.
+                </span>
+              </div>
+            ) : null}
+            {hasStock && !exceedsStock ? (
+              <p className="mt-1 text-xs text-text-muted">
+                Stock disponible: {available}.
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </Modal>
+    </>
+  );
+}

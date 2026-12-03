@@ -1,0 +1,81 @@
+import { NextResponse } from 'next/server';
+import type { NextRequest } from 'next/server';
+
+export function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+  const sessionToken = req.cookies.get('vantegrate_session')?.value;
+
+  // ---------------------------------------------------------------------------
+  // Legacy URL migration (sellium-product-setup, PR-3 + runtime fix).
+  // The canonical URL for the *inbox list* is /sellium/chat-console.
+  // /chat/inbox (the legacy inbox URL) redirects 308 to it.
+  // /chat/inbox/<id> redirects to /sellium/chat-console/<id> so the
+  // shared layout can keep the sidebar mounted across opens.
+  // ---------------------------------------------------------------------------
+  if (pathname === '/chat/inbox') {
+    const url = req.nextUrl.clone();
+    url.pathname = '/sellium/chat-console';
+    return NextResponse.redirect(url, 308);
+  }
+
+  const legacyThread = pathname.match(/^\/chat\/inbox\/([^/]+)$/);
+  if (legacyThread) {
+    const url = req.nextUrl.clone();
+    url.pathname = `/sellium/chat-console/${legacyThread[1]}`;
+    return NextResponse.redirect(url, 308);
+  }
+
+  if (pathname === '/sellium/comparator' || pathname === '/agentes/comparator') {
+    const url = req.nextUrl.clone();
+    url.pathname = '/setup/agentes/comparator';
+    return NextResponse.redirect(url, 308);
+  }
+
+  // Define public paths
+  const isPublicPath =
+    pathname === '/login' ||
+    pathname === '/health' ||                 // deploy smoke (see deploy.sh on the VM)
+    pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/api/health') ||     // Docker HEALTHCHECK inside the container
+    pathname.startsWith('/chat/') ||          // kept during migration window
+    pathname.startsWith('/sellium/') ||       // Sellium routes (dev bypass)
+    pathname.startsWith('/api/core/');         // BFF proxy to the backend
+
+  // Define asset paths to ignore
+  const isAsset =
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/favicon.ico') ||
+    pathname.includes('.');
+
+  if (isAsset) {
+    return NextResponse.next();
+  }
+
+  // If no session token is present and trying to access private path, redirect to login
+  if (!sessionToken && !isPublicPath) {
+    const url = req.nextUrl.clone();
+    url.pathname = '/login';
+    return NextResponse.redirect(url);
+  }
+
+  // Logged-in users land on Dashboard (not Sellium) so a hidden-app
+  // profile is not bounced into /sellium/chat-console.
+  if (sessionToken && pathname === '/login') {
+    const url = req.nextUrl.clone();
+    url.pathname = '/dashboard';
+    return NextResponse.redirect(url);
+  }
+
+  if (pathname === '/') {
+    const url = req.nextUrl.clone();
+    url.pathname = '/dashboard';
+    return NextResponse.redirect(url);
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  // Apply middleware to protect all paths except api endpoints that are public
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+};

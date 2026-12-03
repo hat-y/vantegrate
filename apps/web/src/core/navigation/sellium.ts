@@ -1,0 +1,51 @@
+import { createNavApp } from '@/core/navigation/createNavApp';
+
+/**
+ * Sellium navigation data.
+ *
+ * Sellium owns CRM + Chat Console: Chat Console, customers, products,
+ * categories, and orders. CRM object routes live under `/sellium/<slug>`
+ * (EntityScreen). A/B Benchmark lives under Setup → Agentes.
+ */
+export const SELLIUM_NAV = createNavApp({
+  id: 'sellium',
+  label: 'Sellium',
+  icon: 'chat_bubble',
+  tabs: [
+    {
+      id: 'chat-console',
+      label: 'Chat Console',
+      slug: 'chat-console',
+      componentKey: 'SelliumChatConsolePage',
+      requiredPermission: 'chat:read',
+    },
+    {
+      id: 'customers',
+      label: 'Clientes',
+      slug: 'customers',
+      componentKey: 'CustomerPage',
+      requiredPermission: 'customers:read',
+    },
+    {
+      id: 'products',
+      label: 'Productos',
+      slug: 'products',
+      componentKey: 'ProductPage',
+      requiredPermission: 'products:read',
+    },
+    {
+      id: 'categories',
+      label: 'Categorías',
+      slug: 'categories',
+      componentKey: 'CategoryPage',
+      requiredPermission: 'categories:read',
+    },
+    {
+      id: 'orders',
+      label: 'Pedidos',
+      slug: 'orders',
+      componentKey: 'OrderPage',
+      requiredPermission: 'orders:read',
+    },
+  ],
+});

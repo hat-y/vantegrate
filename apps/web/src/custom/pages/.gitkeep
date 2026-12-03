@@ -1,0 +1,2 @@
+# This directory is for client-specific page components.
+# Add your custom page components here and register them in src/custom/registry.custom.ts.

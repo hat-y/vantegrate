@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CONSOLE_FEATURE_CATALOG,
+  featureGrantKey,
+  featureMatrixToGrants,
+  findFeatureForTabSlug,
+  grantsToFeatureMatrix,
+  isConsoleFeatureGrantKey,
+} from '@/core/setup/permissions/featureCatalog';
+import { tabMatrixToGrants } from '@/core/setup/permissions/tabCatalog';
+
+describe('featureCatalog', () => {
+  it('maps tab slugs to feature defs', () => {
+    expect(findFeatureForTabSlug('comparator')).toBeUndefined();
+    expect(findFeatureForTabSlug('chat-console')?.resource).toBe('chat');
+    expect(findFeatureForTabSlug('process')?.resource).toBe('process');
+  });
+
+  it('round-trips feature grants without wiping unrelated keys', () => {
+    const existing = [
+      'customers:read',
+      'comparator:read',
+      'tab.sellium.chat-console:available',
+    ];
+    const matrix = grantsToFeatureMatrix(existing).map((row) =>
+      row.resource === 'comparator'
+        ? { ...row, enabled: { ...row.enabled, read: true, run: true } }
+        : row,
+    );
+    const withFeatures = featureMatrixToGrants(matrix, existing);
+    expect(withFeatures).toContain('customers:read');
+    expect(withFeatures).toContain('comparator:read');
+    expect(withFeatures).toContain('comparator:run');
+    expect(withFeatures).toContain('tab.sellium.chat-console:available');
+    expect(isConsoleFeatureGrantKey('comparator:run')).toBe(true);
+    expect(isConsoleFeatureGrantKey('customers:read')).toBe(false);
+  });
+
+  it('save path preserves tabs + objects when applying features', () => {
+    const featureRows = grantsToFeatureMatrix([
+      'chat:send',
+      'customers:read',
+    ]).map((row) =>
+      row.resource === 'chat'
+        ? {
+            ...row,
+            enabled: {
+              ...row.enabled,
+              read: true,
+              send: true,
+              take_control: true,
+              return_control: true,
+              manage_folders: true,
+              configure_agent: true,
+            },
+          }
+        : row,
+    );
+    const withFeatures = featureMatrixToGrants(featureRows, [
+      'customers:read',
+      'chat:send',
+      'tab.sellium.chat_console:visible',
+    ]);
+    const grants = tabMatrixToGrants(
+      [
+        {
+          appName: 'sellium',
+          appLabel: 'Sellium',
+          tabSlug: 'chat-console',
+          tabLabel: 'Chat',
+          tabId: 'tab-sellium-chat',
+          permApp: 'sellium',
+          permTab: 'chat_console',
+          available: true,
+          visible: true,
+        },
+      ],
+      withFeatures,
+    );
+    expect(grants).toContain('customers:read');
+    expect(grants).toContain(featureGrantKey('chat', 'read'));
+    expect(grants).toContain(featureGrantKey('chat', 'send'));
+    expect(grants).toContain(featureGrantKey('chat', 'take_control'));
+    expect(grants).toContain(featureGrantKey('chat', 'return_control'));
+    expect(grants).toContain(featureGrantKey('chat', 'manage_folders'));
+    expect(grants).toContain(featureGrantKey('chat', 'configure_agent'));
+    expect(grants).toContain('tab.sellium.chat_console:available');
+    expect(grants).toContain('tab.sellium.chat_console:visible');
+    expect(CONSOLE_FEATURE_CATALOG.some((f) => f.resource === 'process')).toBe(
+      true,
+    );
+  });
+
+  it('lists chat HITL actions in the console catalog', () => {
+    const chat = CONSOLE_FEATURE_CATALOG.find((f) => f.resource === 'chat');
+    expect(chat?.actions.map((a) => a.action)).toEqual([
+      'read',
+      'send',
+      'take_control',
+      'return_control',
+      'manage_folders',
+      'configure_agent',
+    ]);
+  });
+});

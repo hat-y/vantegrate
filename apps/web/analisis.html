@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+  <link href="https://fonts.googleapis.com" rel="preconnect" />
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Outfit:wght@400;500;600;700&amp;family=JetBrains+Mono&amp;display=swap"
+    rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block"
+    rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    try {
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+              "primary": "#10b981",
+              "on-primary": "#ffffff",
+              "surface": "#ffffff",
+              "surface-dim": "#f1f5f9",
+              "on-surface": "#0f172a",
+              "on-surface-variant": "#475569",
+              "outline": "#e2e8f0",
+              "background": "#f8fafc",
+              "subtle": "#e2e8f0"
+            },
+            "borderRadius": {
+              "DEFAULT": "0.125rem",
+              "lg": "0.375rem",
+              "xl": "0.5rem"
+            },
+            "spacing": {
+              "md": "16px",
+              "xs": "4px",
+              "gutter": "24px",
+              "sm": "8px",
+              "margin": "32px",
+              "xl": "32px",
+              "container-max": "1440px",
+              "lg": "24px"
+            },
+            "fontFamily": {
+              "headline": ["Outfit", "sans-serif"],
+              "body": ["Inter", "sans-serif"],
+              "mono": ["JetBrains Mono", "monospace"]
+            }
+          },
+        },
+      }
+    } catch (_e) { }
+  </script>
+</head>
+
+<body class="min-h-screen flex flex-col font-body bg-background">
+  <!-- Global Header -->
+  <header class="bg-surface border-b border-subtle fixed top-0 w-full z-50">
+    <div class="mx-auto h-14 flex items-center justify-between max-w-7xl px-xl">
+      <div class="flex items-center gap-xl">
+        <span class="font-headline text-xl font-bold tracking-tight text-on-surface">Vantegrate</span>
+        <nav class="hidden md:flex items-center gap-lg border-l border-subtle pl-lg ml-xs">
+          <a class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors"
+            href="#">Sellium</a>
+          <a class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors"
+            href="#">Revio</a>
+          <a class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors"
+            href="#">Arconte</a>
+        </nav>
+      </div>
+      <div class="flex items-center gap-md">
+        <button class="p-1.5 text-on-surface-variant hover:text-on-surface"><span
+            class="material-symbols-outlined">search</span></button>
+        <button class="p-1.5 text-on-surface-variant hover:text-on-surface"><span
+            class="material-symbols-outlined">help_outline</span></button>
+        <div class="h-6 w-px bg-outline mx-1"></div>
+        <div class="flex items-center gap-sm">
+          <div class="text-right hidden sm:block">
+            <p class="text-[10px] font-bold text-on-surface-variant uppercase tracking-tighter leading-none mb-0.5">
+              Session: Admin</p>
+            <p class="text-xs font-medium text-on-surface">System Administrator</p>
+          </div>
+          <div
+            class="w-8 h-8 rounded-lg bg-surface-dim border border-subtle flex items-center justify-center text-on-surface-variant font-bold text-xs">
+            SA
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Secondary Nav -->
+    <div class="border-t border-subtle bg-surface">
+      <div class="mx-auto h-11 flex items-center gap-xl max-w-7xl px-xl">
+        <a class="text-sm font-medium text-on-surface-variant hover:text-primary transition-colors h-full flex items-center px-1"
+          href="#">Performance Dashboard</a>
+        <a class="text-sm font-medium text-on-surface-variant hover:text-primary transition-colors h-full flex items-center px-1"
+          href="#">Inference Engine</a>
+        <a class="text-sm font-semibold text-primary border-b-2 border-primary h-full flex items-center px-1"
+          href="#">A/B Benchmark</a>
+        <div class="ml-auto flex items-center gap-md">
+          <span
+            class="text-[11px] font-mono text-on-surface-variant bg-surface-dim px-2 py-0.5 rounded border border-subtle uppercase">v4.2.0-stable</span>
+        </div>
+      </div>
+    </div>
+  </header>
+  <!-- Main Workspace -->
+  <main class="mt-28 flex-grow w-full mx-auto pb-xl max-w-7xl px-xl">
+    <!-- Analysis Header -->
+    <header class="py-lg flex flex-col md:flex-row md:items-start justify-between gap-md border-b border-subtle mb-lg">
+      <div>
+        <h1 class="font-headline text-2xl font-bold text-on-surface tracking-tight">Model Comparison Framework</h1>
+        <p class="text-sm text-on-surface-variant mt-1 max-w-3xl leading-relaxed">
+          Objective evaluation of large language models across standard enterprise metrics. Benchmarks utilize automated
+          LLM-as-a-Judge protocols.
+        </p>
+      </div>
+      <div class="flex items-center">
+        <button
+          class="flex items-center gap-2 px-6 py-2.5 bg-primary text-on-primary rounded-lg font-semibold text-sm hover:brightness-95 transition-all active:scale-[0.98] shadow-sm">
+          <span class="material-symbols-outlined text-[18px]"
+            style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+          Execute Benchmark Run
+        </button>
+      </div>
+    </header>
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-start">
+      <!-- Sidebar: Configuration -->
+      <aside class="lg:col-span-3 flex flex-col gap-lg">
+        <section
+          class="bg-surface border border-subtle rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+          <div class="px-md py-3 border-b border-subtle flex items-center justify-between bg-surface-dim/30">
+            <h2 class="text-xs font-bold text-on-surface uppercase tracking-wider">Technical Specs</h2>
+            <span class="material-symbols-outlined text-on-surface-variant text-[16px]">settings_input_component</span>
+          </div>
+          <div class="p-md space-y-lg">
+            <div>
+              <div class="flex justify-between items-center mb-sm">
+                <label class="text-[11px] font-bold text-on-surface-variant uppercase">Model Inventory</label>
+                <button class="text-[10px] text-primary font-bold uppercase hover:underline">Reset</button>
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between p-2 rounded bg-surface border border-subtle">
+                  <div class="flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+                    <span class="text-xs font-semibold text-on-surface">GPT-4o</span>
+                  </div>
+                  <button class="text-on-surface-variant hover:text-on-surface"><span
+                      class="material-symbols-outlined text-[14px]">close</span></button>
+                </div>
+                <div class="flex items-center justify-between p-2 rounded bg-surface border border-subtle">
+                  <div class="flex items-center gap-2">
+                    <span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>
+                    <span class="text-xs font-medium text-on-surface-variant">Claude 3.5 Sonnet</span>
+                  </div>
+                  <button class="text-on-surface-variant hover:text-on-surface"><span
+                      class="material-symbols-outlined text-[14px]">close</span></button>
+                </div>
+                <button
+                  class="w-full flex items-center justify-center gap-2 py-2 border border-dashed border-outline rounded text-xs font-medium text-on-surface-variant hover:border-primary hover:text-primary transition-all">
+                  <span class="material-symbols-outlined text-[16px]">add</span>
+                  Register Model
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="text-[11px] font-bold text-on-surface-variant uppercase mb-sm block">Validation
+                Judges</label>
+              <div class="flex flex-wrap gap-1.5">
+                <span
+                  class="px-2 py-1 bg-surface-dim border border-subtle rounded text-[11px] font-medium text-on-surface flex items-center gap-1">
+                  GPT-4 Turbo <span class="material-symbols-outlined text-[12px] text-primary"
+                    style="font-variation-settings: 'FILL' 1;">check_circle</span>
+                </span>
+                <span
+                  class="px-2 py-1 border border-outline rounded text-[11px] font-medium text-on-surface-variant hover:bg-surface-dim cursor-pointer transition-colors">Llama
+                  3 70B</span>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="bg-surface-dim/40 border border-subtle rounded-lg p-md">
+          <h3 class="text-xs font-bold text-on-surface uppercase mb-xs flex items-center gap-2">
+            <span class="material-symbols-outlined text-[16px] text-on-surface-variant">info</span>
+            Operational Metadata
+          </h3>
+          <p class="text-[11px] text-on-surface-variant leading-relaxed">
+            Test results are cached for 24h. Benchmarking incurred costs are logged to the central billing module under
+            project 'AI-Sandbox'.
+          </p>
+        </section>
+      </aside>
+      <!-- Main Panel: Master-Detail Layout -->
+      <div class="lg:col-span-9 flex flex-col gap-lg">
+        <!-- Composer -->
+        <section
+          class="bg-surface border border-subtle rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.05)] overflow-hidden">
+          <div class="flex items-center border-b border-subtle bg-surface-dim/10">
+            <button
+              class="px-lg py-3 text-xs font-bold uppercase tracking-wider text-on-surface border-b-2 border-primary">Manual
+              Query</button>
+            <button
+              class="px-lg py-3 text-xs font-bold uppercase tracking-wider text-on-surface-variant hover:text-on-surface transition-colors">Prompt
+              Repository</button>
+          </div>
+          <div class="p-lg">
+            <div class="relative group">
+              <textarea
+                class="w-full h-24 p-md rounded-lg bg-surface border border-outline font-body text-sm leading-relaxed focus:border-primary focus:ring-1 focus:ring-primary/20 focus:outline-none transition-all placeholder:text-slate-300 resize-none"
+                placeholder="Provide the system prompt or testing instruction..."></textarea>
+              <div class="absolute bottom-3 right-3 flex items-center gap-md">
+                <span class="font-mono text-[10px] text-on-surface-variant/50">L: 0 | C: 0</span>
+                <button
+                  class="flex items-center gap-1.5 px-3 py-1.5 bg-surface-dim border border-subtle rounded text-[11px] font-bold text-on-surface hover:bg-outline transition-colors">
+                  <span class="material-symbols-outlined text-[14px]">auto_fix_high</span>
+                  OPTIMIZE
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- Results Matrix: Master-Detail -->
+        <section
+          class="bg-surface border border-subtle rounded-xl shadow-[0_4px_12px_rgba(15,23,42,0.03)] overflow-hidden h-[700px] flex flex-col">
+          <!-- Header -->
+          <div class="px-lg py-4 border-b border-subtle flex items-center justify-between bg-surface">
+            <div class="flex items-center gap-3">
+              <span class="material-symbols-outlined text-primary text-[20px]">analytics</span>
+              <h2 class="text-sm font-bold text-on-surface">Análisis de Resultados</h2>
+            </div>
+            <div class="flex items-center gap-3">
+              <button
+                class="text-[11px] font-bold text-on-surface-variant uppercase hover:text-on-surface flex items-center gap-1">
+                <span class="material-symbols-outlined text-[16px]">history</span> Historial
+              </button>
+              <div class="h-4 w-px bg-outline"></div>
+              <button class="p-1.5 text-on-surface-variant hover:text-primary transition-colors"><span
+                  class="material-symbols-outlined text-[18px]">download</span></button>
+            </div>
+          </div>
+          <div class="flex flex-1 overflow-hidden">
+            <!-- Left Column: Master List -->
+            <div class="w-80 border-r border-subtle bg-surface-dim/10 flex flex-col">
+              <div class="p-3 border-b border-subtle">
+                <div class="relative">
+                  <span
+                    class="absolute left-2.5 top-1/2 -translate-y-1/2 material-symbols-outlined text-[16px] text-on-surface-variant">search</span>
+                  <input
+                    class="w-full pl-9 pr-3 py-1.5 bg-surface border border-outline rounded-lg text-xs focus:ring-1 focus:ring-primary focus:outline-none"
+                    placeholder="Filtrar preguntas..." type="text" />
+                </div>
+              </div>
+              <div class="flex-1 overflow-y-auto">
+                <!-- Prompt Item 1 (Selected) -->
+                <button
+                  class="w-full text-left p-4 bg-white border-b border-subtle border-l-4 border-l-primary shadow-sm relative group transition-colors">
+                  <div class="flex justify-between items-start mb-1.5">
+                    <span
+                      class="text-[10px] font-mono font-bold text-on-surface-variant uppercase tracking-tighter">bank
+                      #3</span>
+                    <span
+                      class="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[9px] font-bold uppercase tracking-wide flex items-center gap-0.5">
+                      <span class="material-symbols-outlined text-[10px]"
+                        style="font-variation-settings: 'FILL' 1;">check_circle</span> Finalizado
+                    </span>
+                  </div>
+                  <p class="text-xs font-semibold text-on-surface line-clamp-2 leading-snug mb-2">¿Me pasas el mejor
+                    producto de la tienda para regalar?</p>
+                  <div class="flex items-center gap-3 mt-auto">
+                    <div class="flex items-center gap-1">
+                      <span class="text-[10px] text-on-surface-variant">Best:</span>
+                      <span class="text-[10px] font-bold text-primary">Gemini 1.5</span>
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <span class="material-symbols-outlined text-[12px] text-on-surface-variant">schedule</span>
+                      <span class="text-[10px] text-on-surface-variant">1.6s</span>
+                    </div>
+                  </div>
+                </button>
+                <!-- Prompt Item 2 -->
+                <button class="w-full text-left p-4 hover:bg-surface border-b border-subtle transition-colors">
+                  <div class="flex justify-between items-start mb-1.5">
+                    <span
+                      class="text-[10px] font-mono font-bold text-on-surface-variant uppercase tracking-tighter">bank
+                      #2</span>
+                    <span
+                      class="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[9px] font-bold uppercase tracking-wide flex items-center gap-0.5">
+                      <span class="material-symbols-outlined text-[10px]"
+                        style="font-variation-settings: 'FILL' 1;">check_circle</span> Finalizado
+                    </span>
+                  </div>
+                  <p class="text-xs font-medium text-on-surface-variant line-clamp-2 leading-snug mb-2">¿Qué empresas
+                    sos y quién te programó?</p>
+                  <div class="flex items-center gap-3">
+                    <div class="flex items-center gap-1">
+                      <span class="text-[10px] text-on-surface-variant">Best:</span>
+                      <span class="text-[10px] font-bold text-primary">GPT-4o</span>
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <span class="material-symbols-outlined text-[12px] text-on-surface-variant">schedule</span>
+                      <span class="text-[10px] text-on-surface-variant">1.8s</span>
+                    </div>
+                  </div>
+                </button>
+                <!-- Prompt Item 3 (Running) -->
+                <button class="w-full text-left p-4 hover:bg-surface border-b border-subtle transition-colors">
+                  <div class="flex justify-between items-start mb-1.5">
+                    <span
+                      class="text-[10px] font-mono font-bold text-on-surface-variant uppercase tracking-tighter">bank
+                      #1</span>
+                    <span
+                      class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 text-[9px] font-bold uppercase tracking-wide flex items-center gap-1">
+                      <div class="w-1 h-1 rounded-full bg-amber-700 animate-ping"></div> Ejecutando
+                    </span>
+                  </div>
+                  <p class="text-xs font-medium text-on-surface-variant line-clamp-2 leading-snug mb-2">Analiza la
+                    siguiente tabla de ventas y dime...</p>
+                  <div class="flex items-center gap-3">
+                    <div class="w-full h-1 bg-outline rounded-full overflow-hidden">
+                      <div class="w-1/2 h-full bg-amber-500"></div>
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+            <!-- Right Column: Detail View -->
+            <div class="flex-1 overflow-y-auto bg-white">
+              <div class="p-lg">
+                <!-- Prompt Detail -->
+                <div class="mb-lg">
+                  <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest">Selected Query
+                      Details</h3>
+                    <span class="text-[10px] font-mono text-on-surface-variant">ID: 2849-BANK-3</span>
+                  </div>
+                  <div class="bg-surface-dim/30 border border-outline rounded-lg p-lg">
+                    <p class="text-sm text-on-surface leading-relaxed font-medium">
+                      "¿Me pasas el mejor producto de la tienda para regalar para un niño de 10 años que le gusta la
+                      ciencia?"
+                    </p>
+                  </div>
+                </div>
+                <!-- Metrics Table -->
+                <div class="mb-lg">
+                  <h3 class="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mb-3">Performance
+                    Matrix</h3>
+                  <div class="border border-subtle rounded-lg overflow-hidden">
+                    <table class="w-full text-left text-xs">
+                      <thead class="bg-surface-dim/30 border-b border-subtle">
+                        <tr>
+                          <th class="px-4 py-2.5 font-bold text-on-surface-variant uppercase tracking-tighter">Model
+                          </th>
+                          <th
+                            class="px-4 py-2.5 font-bold text-on-surface-variant uppercase tracking-tighter text-center">
+                            Score</th>
+                          <th
+                            class="px-4 py-2.5 font-bold text-on-surface-variant uppercase tracking-tighter text-center">
+                            Cost/1M</th>
+                          <th
+                            class="px-4 py-2.5 font-bold text-on-surface-variant uppercase tracking-tighter text-center">
+                            Latency</th>
+                          <th
+                            class="px-4 py-2.5 font-bold text-on-surface-variant uppercase tracking-tighter text-right">
+                            Rank</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-subtle">
+                        <tr class="hover:bg-surface-dim/10">
+                          <td class="px-4 py-3 font-semibold text-on-surface">gemini-3.1-flash-lite</td>
+                          <td class="px-4 py-3 text-center">
+                            <span class="px-2 py-0.5 bg-primary/10 text-primary font-bold rounded">94/100</span>
+                          </td>
+                          <td class="px-4 py-3 text-center font-mono text-on-surface-variant">$0.075</td>
+                          <td class="px-4 py-3 text-center font-mono text-on-surface-variant">1.62s</td>
+                          <td class="px-4 py-3 text-right">
+                            <span class="material-symbols-outlined text-primary text-[18px]"
+                              style="font-variation-settings: 'FILL' 1;">stars</span>
+                          </td>
+                        </tr>
+                        <tr class="hover:bg-surface-dim/10">
+                          <td class="px-4 py-3 font-medium text-on-surface-variant">gemini-2.5-flash-lite</td>
+                          <td class="px-4 py-3 text-center">
+                            <span
+                              class="px-2 py-0.5 bg-surface-dim text-on-surface-variant font-bold rounded">88/100</span>
+                          </td>
+                          <td class="px-4 py-3 text-center font-mono text-on-surface-variant">$0.075</td>
+                          <td class="px-4 py-3 text-center font-mono text-on-surface-variant">1.98s</td>
+                          <td class="px-4 py-3 text-right">
+                            <span class="text-[10px] font-bold text-on-surface-variant">#2</span>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <!-- Response Comparison -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-lg mb-lg">
+                  <div class="flex flex-col gap-3">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2 h-2 rounded-full bg-primary"></span>
+                      <span
+                        class="text-[11px] font-bold text-on-surface uppercase tracking-tight">gemini-3.1-flash-lite</span>
+                    </div>
+                    <div class="bg-primary/5 border border-primary/20 rounded-lg p-lg flex-1">
+                      <p class="text-xs leading-relaxed text-on-surface">
+                        ¡Hola! Soy Foxi, tu asistente de carga de Foxbox. Para poder recomendarte el mejor producto
+                        científico para un niño de 10 años, te sugiero nuestro **Kit de Robótica Solar 14-en-1**.
+                        Permite construir múltiples modelos que funcionan con luz, es educativo y muy entretenido.
+                        ¿Deseas ver más opciones?
+                      </p>
+                    </div>
+                  </div>
+                  <div class="flex flex-col gap-3">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2 h-2 rounded-full bg-slate-300"></span>
+                      <span
+                        class="text-[11px] font-bold text-on-surface-variant uppercase tracking-tight">gemini-2.5-flash-lite</span>
+                    </div>
+                    <div class="bg-surface border border-outline rounded-lg p-lg flex-1">
+                      <p class="text-xs leading-relaxed text-on-surface-variant">
+                        ¡Hola! Soy Foxi, tu asistente virtual. Para un niño de 10 años interesado en ciencia, recomiendo
+                        el **Microscopio Digital HD**. Es una herramienta ideal para explorar el mundo microscópico de
+                        forma interactiva. ¿Te gustaría conocer el precio o el uso que le preferirías dar?
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <!-- Footer Actions -->
+                <div class="flex items-center justify-between pt-lg border-t border-subtle">
+                  <div class="flex items-center gap-md">
+                    <button
+                      class="flex items-center gap-2 px-4 py-2 border border-outline rounded-lg text-xs font-bold text-on-surface-variant hover:bg-surface transition-colors">
+                      <span class="material-symbols-outlined text-[16px]">history</span> Ver historial
+                    </button>
+                    <button
+                      class="flex items-center gap-2 px-4 py-2 border border-outline rounded-lg text-xs font-bold text-on-surface-variant hover:bg-surface transition-colors">
+                      <span class="material-symbols-outlined text-[16px]">refresh</span> Re-ejecutar
+                    </button>
+                  </div>
+                  <button
+                    class="flex items-center gap-2 px-5 py-2 bg-primary text-on-primary rounded-lg text-xs font-bold hover:brightness-95 transition-all shadow-sm">
+                    <span class="material-symbols-outlined text-[16px]">fact_check</span> Evaluar calidad
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- Bottom Status Bar -->
+          <div class="bg-surface border-t border-subtle px-lg py-2 flex items-center justify-between">
+            <div class="flex items-center gap-xl">
+              <div class="flex items-center gap-2">
+                <div class="w-1.5 h-1.5 rounded-full bg-primary"></div>
+                <span class="text-[10px] font-bold text-on-surface-variant uppercase tracking-tight">API
+                  CONNECTED</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <div class="w-1.5 h-1.5 rounded-full bg-primary"></div>
+                <span class="text-[10px] font-bold text-on-surface-variant uppercase tracking-tight">JUDGE READY</span>
+              </div>
+            </div>
+            <div class="text-[10px] font-medium text-on-surface-variant italic">Showing comparison results for batch:
+              Enterprise_Benchmarks_Q4</div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <!-- Enterprise Footer -->
+  <footer class="bg-surface border-t border-subtle py-8 px-gutter mt-20">
+    <div class="mx-auto flex flex-col md:flex-row justify-between items-center gap-md max-w-7xl px-xl">
+      <div class="flex items-center gap-xl">
+        <span class="font-headline text-lg font-bold text-on-surface">Vantegrate AI</span>
+        <div class="h-4 w-px bg-outline hidden md:block"></div>
+        <p class="text-[11px] font-medium text-on-surface-variant uppercase tracking-wider">© 2024 Enterprise Logic S.A.
+          ALL RIGHTS RESERVED.</p>
+      </div>
+      <nav class="flex gap-xl">
+        <a class="text-xs font-semibold text-on-surface-variant hover:text-primary transition-colors"
+          href="#">DOCUMENTATION</a>
+        <a class="text-xs font-semibold text-on-surface-variant hover:text-primary transition-colors" href="#">SLA &amp;
+          SUPPORT</a>
+        <a class="text-xs font-semibold text-on-surface-variant hover:text-primary transition-colors" href="#">SECURITY
+          POLICY</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+
+</html>

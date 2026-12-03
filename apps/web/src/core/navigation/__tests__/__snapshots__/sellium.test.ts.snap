@@ -1,0 +1,58 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`SELLIUM_NAV > matches the expected NavApp shape 1`] = `
+{
+  "ICON": "chat_bubble",
+  "ID": "app-sellium",
+  "LABEL": "Sellium",
+  "NAME": "sellium",
+  "SORT_ORDER": 0,
+  "tabs": [
+    {
+      "APP_ID": "app-sellium",
+      "COMPONENT_KEY": "SelliumChatConsolePage",
+      "ID": "tab-sellium-chat-console",
+      "LABEL": "Chat Console",
+      "REQUIRED_PERMISSION": "chat:read",
+      "SLUG": "chat-console",
+      "SORT_ORDER": 1,
+    },
+    {
+      "APP_ID": "app-sellium",
+      "COMPONENT_KEY": "CustomerPage",
+      "ID": "tab-sellium-customers",
+      "LABEL": "Clientes",
+      "REQUIRED_PERMISSION": "customers:read",
+      "SLUG": "customers",
+      "SORT_ORDER": 2,
+    },
+    {
+      "APP_ID": "app-sellium",
+      "COMPONENT_KEY": "ProductPage",
+      "ID": "tab-sellium-products",
+      "LABEL": "Productos",
+      "REQUIRED_PERMISSION": "products:read",
+      "SLUG": "products",
+      "SORT_ORDER": 3,
+    },
+    {
+      "APP_ID": "app-sellium",
+      "COMPONENT_KEY": "CategoryPage",
+      "ID": "tab-sellium-categories",
+      "LABEL": "Categorías",
+      "REQUIRED_PERMISSION": "categories:read",
+      "SLUG": "categories",
+      "SORT_ORDER": 4,
+    },
+    {
+      "APP_ID": "app-sellium",
+      "COMPONENT_KEY": "OrderPage",
+      "ID": "tab-sellium-orders",
+      "LABEL": "Pedidos",
+      "REQUIRED_PERMISSION": "orders:read",
+      "SLUG": "orders",
+      "SORT_ORDER": 5,
+    },
+  ],
+}
+`;
