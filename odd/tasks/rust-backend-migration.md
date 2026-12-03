@@ -17,6 +17,9 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **S12** Login: "Email + password".
 - **S13** Refresh reuse: "Revocar toda la familia (correcto)".
 - **S14** Dev/test tenants acme and globex: "Moverlos a tenants/<slug>/".
+- **S15** `TenantContext`: "Sí, queda en core-store".
+- **S16** `seed-dev` with a `tenant.toml` without `dev_fixture = true`: "Lo saltea y sigue".
+- **S17** `/me` in Rust: "Igual a TS, con email en vez de username" (`{user:{email, role_key, displayName, permissions[]}}`; role_key/permissions filled in T9).
 - **S9** Core/custom decisions are asked, never assumed: "Acordate de que esta core y demas, eso anda preguntandome asi lo hacemos bien".
 
 ## Tasks
@@ -30,7 +33,7 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 | T5 | S2, S3, S10, S11 | F1b: contract scope (endpoints the frontend consumes) + ADR-0001 deliberate diffs (RFC 9457, UUIDv7, `/api/v1`, tenant from JWT) | inline | 03d45ca ✅ (L12) |
 | T6 | S2 | F1c: conformance suite harness (`backend/tests/api_contracts/`, BASE_URL) green against TS | worker | 459183f ✅ (L13, L14) |
 | T7 | S2, S4, S10, S11, S12 | F2: Rust foundations (config, RFC 9457, TenantContext + `SET LOCAL`, SQLx migrations with RLS, seed with 2 tenants, health) + `rls_isolation` tests first | | 920d467 ✅ (L16, L17) |
-| T8 | S2 | F3: auth (login, refresh rotation, logout, me, argon2, same cookies) | | |
+| T8 | S2, S10, S11, S12, S13, S16, S17 | F3: auth (login, refresh rotation, logout, me, argon2, same cookies) | | |
 | T9 | S2 | F4: RBAC (roles, permission sets, groups, muting, sharing, `/permissions/:profile`, `/setup/*`) | | |
 | T10 | S2 | F5: metadata engine slices (definitions → records CRUD → filters/cursor → views → audit) | | |
 | T11 | S2 | F6: navigation from DB (`meta_apps`, `meta_tabs`) | | |
@@ -64,3 +67,4 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **L18** (user decisions): doc 03 RLS snippet "Sí, corregilo en este mismo branch" (done: permissive base + restrictive guard, non-superuser role note); seed fixtures "Moverlos a tenants/<slug>/" (S14, part of T18); order "Sí: T18 y después T8".
 - **L19** (evidence, T18): worker hardened foundations: ADR D11 (hyper rejects malformed requests before middleware -> bare 400, pinned by raw-TCP tests), D12 (408/413/431 problem+json limits), D5 Host rules (trailing dot + port ok; empty/non-numeric port, IPv6, Host vs absolute-form mismatch fail closed); migration 0004 revokes TEMP and pins `search_path` for `vantegrate_app`; `TenantContext` moved to core-store with `pub(crate)` constructor (compile_fail doctests); SIGINT/SIGTERM drain; panic -> problem+json 500; bounded positive/negative tenant cache (TTL 5s); fixtures moved to `tenants/{acme,globex}/tenant.toml` (`dev_fixture = true` required, password from `SEED_PASSWORD`). Parent re-ran: run-rust.sh exit 0 (rls 9/9, tenant_resolution 11/11, http_hardening 5/5, foundations 3/3, SIGTERM drain ok); fmt/clippy ok; cargo test 36 passed / 0 failed / 41 ignored. Open: slowloris header-read timeout; 408 only tested in-process; prod role provisioning.
 - **L20** (review, T18): native review 269e434..8c58222 approved with escalate item 2 (lineage review-56fa76f633ba9ff4). Advisories: R1-001/R4-001 no header/body read timeout (slowloris, already open); R1-002 role hardening is per-database, prod provisioning open; R3-001 streamed-body 413 only when a handler reads the body (no body routes yet — cover in T8); R3-002 SIGTERM check runs last in run-rust.sh; R4-002 O(n) eviction under mutex at 1024 entries.
+- **L21** (user decisions, before T8): S15 TenantContext stays in core-store; S16 seed-dev skips non-fixture tenant files; S17 /me keeps the TS shape with `email` instead of `username`.
