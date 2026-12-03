@@ -16,6 +16,7 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **S11** Users: "No: un usuario, un tenant".
 - **S12** Login: "Email + password".
 - **S13** Refresh reuse: "Revocar toda la familia (correcto)".
+- **S14** Dev/test tenants acme and globex: "Moverlos a tenants/<slug>/".
 - **S9** Core/custom decisions are asked, never assumed: "Acordate de que esta core y demas, eso anda preguntandome asi lo hacemos bien".
 
 ## Tasks
@@ -38,7 +39,7 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 | T14 | S7, S8, S9 | Frontend core/custom reorganization, reviewed one by one with the user | ask | |
 | T16 | S2 | Fix the 35 pre-existing `apps/web` lint errors, then make lint a CI gate in `.github/workflows/web.yml` | inline | |
 | T17 | S2 | Harden the conformance harness per review advisories L14 (client timeout, process-group kill, percent-decode edge, named TTL constants, problem+json strictness vs ADR D2) | inline | |
-| T18 | S2, S10 | Harden foundations before T8 (L17): problem+json for hyper-level 400s, host edge cases (`acme.localhost.:3000`, empty port, IPv6, absolute-form URI), `REVOKE TEMP` + pinned `search_path` for `vantegrate_app`, non-public `TenantContext` constructor, SIGTERM + drain timeout, request timeout/body/header limits, tenant lookup cache | inline | |
+| T18 | S2, S10, S14 | Harden foundations before T8 (L17): problem+json for hyper-level 400s, host edge cases (`acme.localhost.:3000`, empty port, IPv6, absolute-form URI), `REVOKE TEMP` + pinned `search_path` for `vantegrate_app`, non-public `TenantContext` constructor, SIGTERM + drain timeout, request timeout/body/header limits, tenant lookup cache | inline | |
 | T15 | S3 | F9: cutover checklist (conformance 100%, RLS, e2e, clippy, cargo test, typeshare --check, staging rehearsal) | | |
 
 ## Log
@@ -60,3 +61,4 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **L15** (user decisions, T7/T8): login "Email + password" (ADR D5 amended: body `{email, password}`); refresh reuse "Revocar toda la familia (correcto)" (ADR D10 added).
 - **L16** (evidence, T7): worker delivered core-api (typed config, JSON logs + request_id, RFC 9457 for every error incl. router 404/405, Host-subdomain tenancy -> `TENANT_NOT_FOUND` 404, `/health` `/livez` `/readyz`), core-store (`Store::begin_tenant` with parameterized `set_config(..., true)`, UUIDv7 in Rust), migrations 0001-0003 (`tenants`, `users` with `UNIQUE (tenant_id, lower(email))`, ENABLE+FORCE RLS), non-superuser role `vantegrate_app`, seed acme/globex with the same email. RED: 6/7 RLS tests failed before policies; second RED: doc 03's RESTRICTIVE-only policy denies every row, fixed with a PERMISSIVE `allow_all` base + RESTRICTIVE `tenant_isolation`. Parent re-ran `run-rust.sh`: rls_isolation 7/7, tenant_resolution 4/4, contract foundations 3/3; fmt/clippy/test green; no leftover DBs. Open: doc 03 snippet is wrong (owned by core-leads); seed fixtures location; role provisioning for prod; CI unverified (no remote).
 - **L17** (verification, T7): independent verify (Risk item 2) PASS for S2, S4, S10, S11, S12, no blocking defects; adversarial probes as `vantegrate_app` (role attrs, ownership, policy bypass, RESET/empty/malformed tenant, pooled leakage, cross-tenant UPDATE, Host spoofing incl. X-Forwarded-Host) all failed closed. Native review 77d9677..920d467 approved with escalate item 2 (lineage review-ad0d4e7e0e0139b4). Follow-ups (T18): hyper 400s not problem+json (`app.rs:30-35`); `acme.localhost.:3000` unresolved and `acme.localhost:` resolves (`tenancy.rs:14-19`); Host wins over absolute-form URI; app role has TEMP (temp-table shadowing under injection); `TenantContext` public fields; panic->500 path untested; only SIGINT handled, no drain timeout; no request timeout/body/header limits; uncached tenant lookup per request.
+- **L18** (user decisions): doc 03 RLS snippet "Sí, corregilo en este mismo branch" (done: permissive base + restrictive guard, non-superuser role note); seed fixtures "Moverlos a tenants/<slug>/" (S14, part of T18); order "Sí: T18 y después T8".

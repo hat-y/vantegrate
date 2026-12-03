@@ -23,12 +23,20 @@ Siguiendo [Postgres RLS for Multi-Tenant SaaS](https://medium.com/@wsx5031060310
 ALTER TABLE custom_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE custom_records FORCE ROW LEVEL SECURITY;
 
+-- A RESTRICTIVE policy only narrows rows already allowed by a PERMISSIVE one;
+-- on its own it denies everything. The permissive base allows all rows and
+-- tenant_isolation is the actual guard.
+CREATE POLICY allow_all ON custom_records
+  AS PERMISSIVE
+  USING (true)
+  WITH CHECK (true);
+
 CREATE POLICY tenant_isolation ON custom_records
   AS RESTRICTIVE
   USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 ```
-En cada transacción el middleware ejecuta `SET LOCAL app.tenant_id = '<uuid>'`.
+En cada transacción el middleware ejecuta `SET LOCAL app.tenant_id = '<uuid>'`. La aplicación se conecta con un rol sin `SUPERUSER` ni `BYPASSRLS` (los superusuarios ignoran RLS aunque esté forzado).
 
 ## Modo Offline (Desktop Tauri 2.0 / Mobile UniFFI)
 SQLite/libSQL embebido replicando exclusivamente los datos del `tenant_id` autenticado con protocolo bidireccional `push()`/`pull()` ([Turso Sync](https://turso.tech/blog/turso-sync-local-first-sqlite-with-push-and-pull)) o cola *outbox* local con resolución determinista y *tombstones*.
