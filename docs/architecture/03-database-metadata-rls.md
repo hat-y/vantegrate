@@ -1,0 +1,34 @@
+# 03. Base de Datos Orientada a Metadata, RLS y Sincronización Offline
+
+## Modelo Híbrido sobre PostgreSQL (Inspirado en Salesforce)
+Adaptación moderna del Universal Data Dictionary ([Salesforce Architects](https://architect.salesforce.com/docs/architect/fundamentals/guide/platform-multitenant-architecture.html)) evitando tablas EAV puras ([PostgreSQL JSONB vs EAV](https://www.reddit.com/r/PostgreSQL/comments/47fbl6/replacing_eav_with_jsonb_in_postgresql/)). Todas las tablas llevan `tenant_id UUID NOT NULL` e IDs **UUIDv7 (RFC 9562)** ([Fresha Data Engineering](https://medium.com/fresha-data-engineering/uuidv7-in-postgresql-the-really-dense-story-766799f34447)):
+
+1. **Navegación y Permisos:**
+   - `meta_apps (id, tenant_id, slug, label, icon, sort_order, is_active)`
+   - `meta_tabs (id, tenant_id, app_id, label, icon, component_key, route_path, config_json, sort_order)`
+   - `meta_profiles (id, tenant_id, name, default_app_id, session_policy_json)` — perfil mínimo base.
+   - `meta_permission_sets (id, tenant_id, slug, label)`
+   - `meta_permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)`
+   - `meta_permission_set_groups (id, tenant_id, name)` y `user_permission_sets (tenant_id, user_id, permission_set_id)`.
+2. **Diccionario de Objetos y Campos:**
+   - `meta_objects (id, tenant_id, api_name, label, is_custom)`
+   - `meta_fields (id, tenant_id, object_id, api_name, data_type, is_required, validation_rules_json, ui_widget)`
+3. **Almacenamiento de Registros:**
+   - Entidades universales en tablas SQL tipadas con columna de extensión `custom_fields JSONB DEFAULT '{}'`.
+   - Objetos custom en `custom_records (id, tenant_id, object_id, data JSONB, created_at, updated_at)` con índice GIN (`USING GIN (data jsonb_path_ops)`) y columnas generadas B-Tree para filtros frecuentes. Validación estricta de esquema en `vantegrate-core-metadata` antes de persistir.
+
+## Aislamiento con Row-Level Security (RLS)
+Siguiendo [Postgres RLS for Multi-Tenant SaaS](https://medium.com/@wsx5031060310guy/postgres-row-level-security-for-multi-tenant-saas-explained-b334200e0834):
+```sql
+ALTER TABLE custom_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE custom_records FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY tenant_isolation ON custom_records
+  AS RESTRICTIVE
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+```
+En cada transacción el middleware ejecuta `SET LOCAL app.tenant_id = '<uuid>'`.
+
+## Modo Offline (Desktop Tauri 2.0 / Mobile UniFFI)
+SQLite/libSQL embebido replicando exclusivamente los datos del `tenant_id` autenticado con protocolo bidireccional `push()`/`pull()` ([Turso Sync](https://turso.tech/blog/turso-sync-local-first-sqlite-with-push-and-pull)) o cola *outbox* local con resolución determinista y *tombstones*.

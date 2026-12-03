@@ -1,0 +1,44 @@
+# Rust backend migration + Vantegrate monorepo bootstrap
+
+Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside this monorepo, bring `~/projects/VantegrateCoreApp` into `apps/web`, and verify every slice with a black-box conformance suite. Rules: `AGENTS.md`, `DESIGN.md`, `docs/architecture/01-05`.
+
+## Specs
+
+- **S1** Sync sources before touching them: "antes de tocar cada cosa hacete un git pull de ambos por las dudas."
+- **S2** Verifiable progress: "la idea es poder ir probando y teniendo una manera de verificar lo que realmente funciona y demas." Every slice is done only when its black-box HTTP conformance tests (BASE_URL) pass against Rust, plus RLS isolation tests, plus the frontend e2e for that area.
+- **S3** Backend strategy: "Greenfield: Rust nuevo, cutover único".
+- **S4** Data: "No, se puede arrancar con seed limpio". Schema designed from scratch with `tenant_id`, UUIDv7, RLS; no ID mapping.
+- **S5** Frontend import: "Copia limpia" and "Copia tal cual, reordenar en tareas aparte". The copy is identical to the source and its checks are the baseline before any reorganization.
+- **S6** Client modules (orders, chat/console/bridge, assistant-runtime, comparator, arconte): "Portarlos a Rust al final"; their location (core crate vs `vantegrate-custom`): "Depende del módulo, lo vemos en cada uno".
+- **S7** Sellium: "Un producto propio que va en core".
+- **S8** Generic components now in `src/custom/` (AppLauncher, Modal, entity, forms, ResponsiveTable, navigation, tabs): "Revisar uno por uno conmigo".
+- **S9** Core/custom decisions are asked, never assumed: "Acordate de que esta core y demas, eso anda preguntandome asi lo hacemos bien".
+
+## Tasks
+
+| ID | Specs | Task | Route | Commit |
+|---|---|---|---|---|
+| T1 | S1, S5 | F0a: `git init`, commit existing docs baseline | inline | |
+| T2 | S5 | F0b: copy frontend tracked files as-is to `apps/web/`, record source commit, run baseline checks (typecheck, lint, test) | inline | |
+| T3 | S3 | F0c: Cargo workspace skeleton (`vantegrate-core-{types,auth,store,metadata,api}`, `vantegrate-custom`) + CI filtered by paths | inline | |
+| T4 | S2 | F1a: green TS baseline (2 failing tests in braviktools-back) — ask where the fix lands | ask | |
+| T5 | S2, S3 | F1b: contract scope (endpoints the frontend consumes) + ADR-0001 deliberate diffs (RFC 9457, UUIDv7, `/api/v1`, tenant from JWT) | inline | |
+| T6 | S2 | F1c: conformance suite harness (`backend/tests/api_contracts/`, BASE_URL) green against TS | | |
+| T7 | S2, S4 | F2: Rust foundations (config, RFC 9457, TenantContext + `SET LOCAL`, SQLx migrations with RLS, seed with 2 tenants, health) + `rls_isolation` tests first | | |
+| T8 | S2 | F3: auth (login, refresh rotation, logout, me, argon2, same cookies) | | |
+| T9 | S2 | F4: RBAC (roles, permission sets, groups, muting, sharing, `/permissions/:profile`, `/setup/*`) | | |
+| T10 | S2 | F5: metadata engine slices (definitions → records CRUD → filters/cursor → views → audit) | | |
+| T11 | S2 | F6: navigation from DB (`meta_apps`, `meta_tabs`) | | |
+| T12 | S6, S7, S9 | F7: client modules, core vs custom decided per module with the user | ask | |
+| T13 | S2 | F8: frontend adaptation (typeshare types, problem+json, `/api/v1`, e2e against Rust) | | |
+| T14 | S7, S8, S9 | Frontend core/custom reorganization, reviewed one by one with the user | ask | |
+| T15 | S3 | F9: cutover checklist (conformance 100%, RLS, e2e, clippy, cargo test, typeshare --check, staging rehearsal) | | |
+
+## Log
+
+- **L1** (user, original request): "Necesito que hagamos una lectura de lo que tenemos en este proyecto asi sabemos como vamos a trabajar. Lo necesario es armar un plan. Ahora que backend tenemos pensado ir agarrando para rust es basicamente ~/projects/braviktools-back/ si no me equivoco, pero ahora vayamos planeando lo que agarramos y como lo transformos, ya que la idea es poder ir probando y teniendo una manera de verificar lo que realmente funciona y demas. El frontend es ~/projects/VantegrateCoreApp/ por cierto antes de tocar cada cosa hacete un git pull de ambos por las dudas."
+- **L2** (user decisions): strategy "Greenfield: Rust nuevo, cutover único"; data "No, se puede arrancar con seed limpio"; frontend "Copia limpia"; client modules "Portarlos a Rust al final".
+- **L3** (user): "Dale si me gusta como lo planteamos. Acordate de que esta core y demas, eso anda preguntandome asi lo hacemos bien te parece? asi hacemos bien el plan?"
+- **L4** (user decisions): Sellium "Un producto propio que va en core"; copy "Copia tal cual, reordenar en tareas aparte"; generic components "Revisar uno por uno conmigo"; backend client modules "Depende del módulo, lo vemos en cada uno".
+- **L5** (evidence): braviktools-back `main` == `origin/main` at 3ab369b; `pull` blocked by user's uncommitted `infra/n8n/workflow-sellium.json` + untracked `workflow-preview-vantos.json` (left untouched). VantegrateCoreApp up to date at d41c18c. TS tests failing at HEAD: `tests/unit/modules/orders/orders.test.ts:231`, `tests/unit/roles/hierarchy.test.ts:29`.
+- **L6** (evidence): frontend core/custom mixing — Sellium code in `src/core/` (`navigation/sellium.ts`, `pages/sellium/`, `components/sellium/comparator`, `setup/components/ChatFoldersPage`, `registry/registry.custom.ts`); generic components in `src/custom/`. Frontend uses npm; monorepo docs assume pnpm.

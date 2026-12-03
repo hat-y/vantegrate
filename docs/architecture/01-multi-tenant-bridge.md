@@ -1,0 +1,20 @@
+# 01. Multi-Tenancy Bridge, Flujo Multi-Equipo, Feature Flags e i18n
+
+## Modelo Bridge (AWS SaaS Lens)
+Basado en [AWS Well-Architected SaaS Lens](https://docs.aws.amazon.com/es_es/wellarchitected/latest/saas-lens/silo-pool-and-bridge-models.html) y [Storm Reply](https://cloud-isv.de/en/insights/saas-auf-aws-multi-tenant-architekturmuster.html):
+- **Pool por defecto (90% de clientes):** un único plano de cómputo compartido (Next.js + Axum) con aislamiento estricto por `tenant_id` y PostgreSQL RLS.
+- **Silo selectivo (Enterprise / regulados):** misma imagen de aplicación apuntando a una base de datos dedicada cuando un contrato exige aislamiento físico.
+
+## Flujo Multi-Equipo (Ejemplo: Sapsa y Porala)
+- **80% Metadata (`tenants/<slug>/`):** cada cliente tiene sus definiciones declarativas de `meta_apps`, `meta_tabs`, `meta_objects`, `meta_fields`, permisos y `theme.override.css`. Los equipos de Sapsa y Porala nunca se pisan en Git.
+- **20% Código Custom (`src/custom/tenants/<slug>/` y `crates/vantegrate-custom/src/tenants/<slug>/`):** las claves en el registry llevan prefijo (`"sapsa:SapsaDashboard"`) y se cargan con `next/dynamic` / `React.lazy` para que un cliente jamás descargue código de otro.
+- **Local:** se prueba por subdominio (`sapsa.localhost:3000` vs `porala.localhost:3000`) contra el mismo backend.
+
+## Feature Flags por Tenant
+Dado que múltiples clientes comparten el mismo binario en modo Pool:
+- Toda funcionalidad nueva se despliega detrás de un flag evaluado por `(tenant_id, flag_key)` almacenado en metadata/caché.
+- Permite lanzamientos progresivos (interno -> Sapsa -> Porala -> general) y apagado instantáneo sin rollback de código.
+
+## Internacionalización (i18n) y Zonas Horarias
+- Las etiquetas de `meta_tabs`, `meta_fields` y mensajes de error RFC 9457 soportan claves de traducción (`i18n_key`) con fallback al texto base.
+- Las fechas viajan siempre en UTC (`ISO-8601`) y las monedas incluyen `currency_code` ISO-4217; el formateo local ocurre exclusivamente en la UI vía `Intl.DateTimeFormat` / `Intl.NumberFormat`.

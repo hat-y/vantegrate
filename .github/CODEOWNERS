@@ -1,0 +1,14 @@
+# Propiedad estricta de Vantegrate Core (Monorepo equipo de 8)
+/AGENTS.md                          @vantegrate/core-leads
+/DESIGN.md                          @vantegrate/core-leads
+/docs/architecture/                 @vantegrate/core-leads
+/packages/design-tokens/            @vantegrate/core-leads
+/apps/web/src/core/                 @vantegrate/core-leads
+/backend/crates/vantegrate-core-*   @vantegrate/core-leads
+/backend/tests/rls_isolation/       @vantegrate/core-leads
+
+# Carpetas aisladas por cliente
+/tenants/sapsa/                     @vantegrate/sapsa-team
+/apps/web/src/custom/tenants/sapsa/ @vantegrate/sapsa-team
+/tenants/porala/                    @vantegrate/porala-team
+/apps/web/src/custom/tenants/porala/ @vantegrate/porala-team

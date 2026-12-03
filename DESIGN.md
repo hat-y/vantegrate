@@ -1,0 +1,41 @@
+# DESIGN.md — Sistema Visual, Tipografía, CLS y Responsive de Vantegrate Core
+
+## 1. Arquitectura de Design Tokens (W3C DTCG)
+Basada en [W3C Design Tokens v1](https://www.w3.org/community/design-tokens/2025/10/28/design-tokens-specification-reaches-first-stable-version/) y compilada con [Style Dictionary](https://styledictionary.com/info/tokens/):
+- **Primitivos (`core/`, inmutables):** escalas de color, espaciado en base `4px` (`4, 8, 12, 16, 24, 32, 48px`) y radios.
+- **Semánticos (`theme.override.css`, única capa editable por cliente):** `--color-surface-canvas`, `--color-surface-card`, `--color-brand-accent`, `--color-status-danger`.
+- **De Componente (`core/`):** consumen únicamente tokens semánticos (`--button-primary-bg`, `--sidebar-width`).
+
+**Regla de Linting:** ESLint/Stylelint rechaza cualquier PR con colores hex/RGB hardcodeados o etiquetas nativas (`<button>`, `<input>`) fuera de las primitivas de `src/core/design-system/`.
+
+## 2. Escala Tipográfica Oficial (Modular 1.2 Minor Third)
+Fuentes: `Inter` o `Plus Jakarta Sans` (glifos `I/l/1` distinguibles) + `JetBrains Mono` para datos/código. Basado en [W3C WCAG 2.2](https://www.w3.org/TR/WCAG22/) y [Accessibility.build](https://accessibility.build/guides/accessible-typography-wcag):
+
+| Rol | Tamaño | Line-height | Peso | Tracking | Uso |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Display / KPI | 36px (2.25rem) | 1.15 (41px) | 700 | -0.025em | Métricas principales (`tabular-nums`) |
+| H1 — Página / Tab | 28px (1.75rem) | 1.20 (34px) | 700 | -0.02em | Único H1 por vista |
+| H2 — Sección | 20px (1.25rem) | 1.30 (26px) | 600 | -0.015em | Bloques y paneles |
+| H3 — Subsección | 16px (1.00rem) | 1.40 (22px) | 600 | -0.01em | Formularios y drawers |
+| Body | 15–16px | 1.55 (24px) | 400 | 0 | Texto base (siempre >= 1.5x) |
+| Body Small | 14px (0.875rem) | 1.45 (20px) | 400 | 0 | Celdas de tabla y ayudas |
+| Caption / Header | 12px (piso mínimo) | 1.35 (16px) | 500 | +0.02em | Encabezados de tabla y metadatos |
+| Monospace | 13–14px | 1.40 | 400/500 | 0 | IDs, `COMPONENT_KEY`, montos (`tabular-nums`) |
+
+## 3. Medidas Fijas, Contraste y Estabilidad Visual (CLS <= 0.1)
+- **Ancho de lectura:** `max-width: 65ch` (alineado a la izquierda, prohibido justificar).
+- **Contenedor:** máx. `1280px` (`1440px` en tablas densas), grid de 12 columnas con gutters de `24px`.
+- **AppShell:** Sidebar `248px` (`64px` colapsada), Topbar `56px`, Drawers `480px`/`640px`.
+- **Controles y Contraste ([WCAG 2.2](https://www.a11yflow.dev/blog/color-contrast-wcag-developer-guide)):** altura `36–40px` en desktop, mínimo `44×44px` en mobile ([Apple UI Tips](https://developer.apple.com/design/tips/)). Contraste `>= 4.5:1` en texto normal (objetivo `7:1`), `>= 3:1` en bordes, íconos y `:focus-visible`.
+- **Cero Layout Shift ([web.dev](https://web.dev/articles/optimize-cls)):** presupuesto **CLS <= 0.1** (objetivo `0.00` en AppShell). Skeletons con `min-height` fijo antes de cargar metadata, `width`/`height` o `aspect-ratio` en toda imagen/gráfico, fuentes vía `next/font` con métricas ajustadas, animaciones solo con `transform`/`opacity` y overlays en `position: fixed`.
+- **CSS Scroll-Driven Animations ([MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Scroll-driven_animations)):** permitidas solo para sombras en `DetailHeader`/Topbar, indicadores de scroll horizontal en `DataTable` y progreso de lectura en docs. Prohibidas para parallax o fade-ins en tablas/formularios. Siempre envueltas en `@supports (animation-timeline: scroll())` y desactivadas bajo `@media (prefers-reduced-motion: reduce)`.
+
+## 4. Diseño Responsive, Container Queries y Safe Areas
+Inspirado en [Material Design 3](https://m3.material.io/foundations/layout/layout-overview/adaptive-design), [Apple HIG](https://developer.apple.com/design/human-interface-guidelines/layout), [GitHub Primer](https://primer.style/product/getting-started/) (no empobrecer desktop) y [Shopify Polaris](https://www.elsner.com/the-future-of-e-commerce-with-shopify-polaris/):
+- **Breakpoints:** Mobile `< 640px` (1 col, padding `16px`), Tablet `640–1023px` (2 cols, `20px`), Desktop `1024–1439px` (12 cols, `24px`), Ultrawide `>= 1440px` (centrado máx `1440px`).
+- **Container Queries (`@container`):** obligatorias en primitivas `core/` ([MDN](https://developer.mozilla.org/es/docs/Web/CSS/Guides/Containment/Container_queries)).
+- **Adaptación Core:**
+  - `AppShell`: Sidebar fija (Desktop) -> colapsada (Tablet) -> Bottom Nav de 4–5 tabs + Drawer de Apps (Mobile).
+  - `DataTable`: tabla completa (Desktop) -> lista de tarjetas compactas con 3–4 campos prioritarios de `meta_fields` (Mobile).
+  - `FormDrawer` / `FilterBar`: drawer lateral / inline (Desktop) -> Bottom Sheet en `100dvh` (Mobile).
+- **Preparación iOS/Android/Tauri ([WebKit Safe Areas](https://webkit.org/blog/7929/designing-websites-for-iphone-x/), [Safari 27.1](https://webkit.org/blog/18486/webkit-features-for-safari-27-1/)):** `viewport-fit=cover`, `env(safe-area-inset-*)` en los 4 bordes, `100dvh` (nunca `100vh`) y `overscroll-behavior: contain`.
