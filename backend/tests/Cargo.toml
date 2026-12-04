@@ -77,8 +77,9 @@ path = "muting_rust/main.rs"
 name = "custom_objects_rust"
 path = "custom_objects_rust/main.rs"
 
-# Records (T10b): capabilities per action, owner-only visibility stub, tenant isolation, value rules,
-# unique/lookup under concurrency, soft delete/restore, audit, Order, malformed input.
+# Records (T10b, T9d): capabilities per action, visibility (OWD, role hierarchy, shares, sharing rules),
+# tenant isolation, value rules, unique/lookup under concurrency, soft delete/restore, audit, Order,
+# malformed input.
 [[test]]
 name = "records_rust"
 path = "records_rust/main.rs"

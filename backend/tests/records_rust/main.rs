@@ -1,4 +1,4 @@
-//! Rust-only record behavior (T10b, ADR-0001 D29, S21, S24, S27) that has no TS equivalent or goes
+//! Rust-only record behavior (T10b, T9d, ADR-0001 D29/D30, S21, S24, S27) that has no TS equivalent or goes
 //! beyond the shared `api_contracts::records` tests: the `object/<resource>` capability of every
 //! action, the owner-only visibility stub with its `view_all`/`modify_all` bypass, tenant
 //! isolation, every value rule per field kind, unique/lookup checks under concurrency, soft delete
@@ -9,6 +9,9 @@
 mod access;
 mod lifecycle;
 mod rules;
+mod sharing;
+mod sharing_rules;
+mod visibility;
 
 use base64::Engine;
 use reqwest::{Method, StatusCode};

@@ -158,7 +158,7 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test custom_objects_rust -- --ignored
 
-echo "[rust] records_rust (records: capability per action, owner-only visibility stub, tenant isolation, value rules, unique/lookup races, audit, Order)"
+echo "[rust] records_rust (records: capability per action, visibility (OWD, hierarchy, shares, rules), tenant isolation, value rules, unique/lookup races, audit, Order)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test records_rust -- --ignored
