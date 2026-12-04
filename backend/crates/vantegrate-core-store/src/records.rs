@@ -100,34 +100,41 @@ impl Visibility {
     /// It is built only from the placeholder numbers `user`, `write` and `owd` (bind
     /// [`Visibility::args`] there): no value or key is ever concatenated, sharing-rule criteria
     /// are compared as JSONB data (`jsonb_array_elements` over the stored criteria), so there is
-    /// nothing to inject. Branches, any of which grants access (a write needs the write form):
-    /// no filter, OWD, owner, owner's role strictly below the user's role (`role_ancestors`;
-    /// the same role grants nothing), a manual share, an active rule whose target is the user
-    /// (`user`), the user's role (`role`) or the user's role or any below it
-    /// (`role_and_subordinates`) and whose criteria ALL equal the record's data.
+    /// nothing to inject. Salesforce "Grant Access Using Hierarchies" (odd L68): the user acts as
+    /// itself AND as every user whose role is strictly below the user's (`role_ancestors` with
+    /// depth over 0; the same role grants nothing) - the "actors". Branches, any of which grants access (a
+    /// write needs the write form): no filter, OWD, a record owned by an actor, a manual share
+    /// with an actor, an active rule that reaches an actor. A rule reaches a user (`user`), the
+    /// users in its role and in the roles ABOVE it (`role`), or those plus the roles BELOW it
+    /// (`role_and_subordinates`); its criteria must ALL equal the record's data.
     pub fn sql(user: usize, write: usize, owd: usize) -> String {
         let (u, w, o) = (format!("${user}"), format!("${write}"), format!("${owd}"));
+        let actors = format!(
+            "SELECT act.id, act.role_id FROM users me \
+             JOIN users act ON act.tenant_id = me.tenant_id AND (act.id = me.id OR EXISTS ( \
+                 SELECT 1 FROM role_ancestors ra WHERE ra.role_id = act.role_id \
+                   AND ra.ancestor_id = me.role_id AND ra.depth > 0)) \
+             WHERE me.id = {u}"
+        );
+        let ids = format!("SELECT a.id FROM ({actors}) a");
         format!(
             "({u}::uuid IS NULL \
              OR {o}::text = 'public_read_write' \
              OR (NOT {w}::bool AND {o}::text = 'public_read') \
              OR r.owner_id = {u} \
-             OR EXISTS (SELECT 1 FROM users me \
-                 JOIN users own ON own.id = r.owner_id \
-                 JOIN role_ancestors ra ON ra.role_id = own.role_id \
-                  AND ra.ancestor_id = me.role_id AND ra.depth > 0 \
-                 WHERE me.id = {u}) \
+             OR r.owner_id IN ({ids}) \
              OR EXISTS (SELECT 1 FROM record_shares s \
-                 WHERE s.record_id = r.id AND s.user_id = {u} \
+                 WHERE s.record_id = r.id AND s.user_id IN ({ids}) \
                    AND (NOT {w} OR s.access_level = 'edit')) \
              OR EXISTS (SELECT 1 FROM sharing_rules sr \
                  WHERE sr.object_id = r.object_id AND sr.active \
                    AND (NOT {w} OR sr.access_level = 'edit') \
-                   AND ((sr.target_type = 'user' AND sr.target_user_id = {u}) \
+                   AND ((sr.target_type = 'user' AND sr.target_user_id IN ({ids})) \
                      OR (sr.target_type IN ('role', 'role_and_subordinates') AND EXISTS ( \
-                         SELECT 1 FROM users me JOIN role_ancestors ra ON ra.role_id = me.role_id \
-                         WHERE me.id = {u} AND ra.ancestor_id = sr.target_role_id \
-                           AND (ra.depth = 0 OR sr.target_type = 'role_and_subordinates')))) \
+                         SELECT 1 FROM ({actors}) a JOIN role_ancestors ra \
+                           ON (ra.role_id = sr.target_role_id AND ra.ancestor_id = a.role_id) \
+                           OR (sr.target_type = 'role_and_subordinates' \
+                               AND ra.role_id = a.role_id AND ra.ancestor_id = sr.target_role_id)))) \
                    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(sr.criteria) c \
                        WHERE (r.data -> (c ->> 'field')) IS DISTINCT FROM (c -> 'value'))))"
         )
@@ -336,21 +343,31 @@ impl TenantTx {
         .await?)
     }
 
-    /// Is `id` a live record of the ACTIVE object `target_api_name`? Takes `FOR SHARE` on it, so
-    /// a concurrent soft delete waits until the referencing write commits.
-    pub async fn lookup_target_is_live(
+    /// Is `id` a live record of the ACTIVE object `target` that `visibility` (the caller's READ
+    /// visibility of that object) reaches? Takes `FOR SHARE` on it, so a concurrent soft delete
+    /// waits until the referencing write commits. An invisible record is "not found" (no leak).
+    pub async fn lookup_target_is_readable(
         &mut self,
-        target_api_name: &str,
+        target: &ObjectRow,
         id: Uuid,
+        visibility: Visibility,
     ) -> Result<bool, StoreError> {
-        let found: Option<Uuid> = sqlx::query_scalar(
+        let visible = Visibility::sql(3, 4, 5);
+        let (user, write, owd) = visibility.args();
+        let found: Option<Uuid> = sqlx::query_scalar(&format!(
             "SELECT r.id FROM custom_object_records r \
-             JOIN object_definitions o ON o.id = r.object_id AND o.tenant_id = r.tenant_id \
-             WHERE r.id = $1 AND o.api_name = $2 AND o.is_active AND r.deleted_at IS NULL \
-             FOR SHARE OF r",
-        )
+             WHERE r.id = $1 AND r.object_id = $2 AND r.deleted_at IS NULL AND {visible} \
+             FOR SHARE OF r"
+        ))
         .bind(id)
-        .bind(target_api_name)
+        .bind(if target.is_active {
+            Some(target.id)
+        } else {
+            None
+        })
+        .bind(user)
+        .bind(write)
+        .bind(owd)
         .fetch_optional(&mut **self)
         .await?;
         Ok(found.is_some())

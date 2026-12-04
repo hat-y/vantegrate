@@ -4,12 +4,13 @@
 -- policy pair, minimal grants).
 --
 -- Expected plan of the predicate (one SQL expression in `custom_object_records` queries):
---   * hierarchy: the owner's role is looked up by PK (users) and probed in `role_ancestors` by its
---     PK (role_id, ancestor_id);
+--   * hierarchy: the user plus every user strictly below (their "actors", Salesforce Grant Access
+--     Using Hierarchies) is ONE uncorrelated subquery over `users` x `role_ancestors` (PK
+--     probes), evaluated once per query; owners, shares and rule targets are matched against it;
 --   * shares: `record_shares_unique` (tenant_id, record_id, user_id) answers "is this record shared
 --     with me" with one index probe per candidate row;
 --   * rules: `sharing_rules_active_idx` (tenant_id, object_id) WHERE active returns the few active
---     rules of the object (capped at 100 per object by the API); the criteria are evaluated per
+--     rules of the object (capped at 300 per object by the API); the criteria are evaluated per
 --     candidate record against its JSONB `data`, never as one scan per rule.
 
 CREATE TABLE record_shares (
@@ -84,6 +85,11 @@ BEGIN
             'WITH CHECK (tenant_id = NULLIF(current_setting(''app.tenant_id'', true), '''')::uuid)', t);
     END LOOP;
 END $$;
+
+-- Rule changes are audited into the definitions' audit table (T23): a new `target_type`.
+ALTER TABLE custom_object_record_audit DROP CONSTRAINT custom_object_record_audit_target_type_check;
+ALTER TABLE custom_object_record_audit ADD CONSTRAINT custom_object_record_audit_target_type_check
+    CHECK (target_type IN ('record', 'object', 'field', 'order_virtual', 'sharing_rule'));
 
 -- Minimum grants (S19). A share is created and revoked (a changed level is revoke + share again),
 -- never updated. A rule may change its editable members; nothing else is ever updated.

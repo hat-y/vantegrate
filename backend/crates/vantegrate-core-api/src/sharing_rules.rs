@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_metadata::sharing::parse_criteria;
 use vantegrate_core_store::TenantTx;
-use vantegrate_core_store::custom_objects::ObjectRow;
+use vantegrate_core_store::custom_objects::{AuditEntry, ObjectRow};
 use vantegrate_core_store::sharing::{NewRule, RuleRow};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::roles::is_valid_role_key;
@@ -31,8 +31,9 @@ use crate::permission_sets::{begin, internal};
 use crate::sharing::LEVELS;
 use crate::validation::Fields;
 
-/// Rules per object. Bounds what the visibility predicate evaluates for each candidate record.
-pub const MAX_RULES_PER_OBJECT: i64 = 100;
+/// Rules per object (Salesforce: 300 criteria-based sharing rules per object). Bounds what the
+/// visibility predicate evaluates for each candidate record.
+pub const MAX_RULES_PER_OBJECT: i64 = 300;
 const TARGET_TYPES: [&str; 3] = ["user", "role", "role_and_subordinates"];
 const MAX_NAME_CHARS: usize = 200;
 const MAX_TARGET_CHARS: usize = 100;
@@ -206,6 +207,32 @@ fn criteria_error(issues: Vec<vantegrate_core_metadata::records::Issue>) -> ApiE
     )
 }
 
+/// One audit row of a rule change (`target_type` `sharing_rule`, `record_id` = the rule id): the
+/// actor and the full wire snapshots before and after (`None` on the missing side).
+async fn audit(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    rule_id: Uuid,
+    operation: &'static str,
+    old: Option<&RuleRow>,
+    new: Option<&RuleRow>,
+    actor: Uuid,
+) -> Result<(), ApiError> {
+    let snapshot = |row: &RuleRow| serde_json::to_value(row.dto(&object.api_name)).ok();
+    tx.insert_audit(&AuditEntry {
+        record_id: rule_id,
+        object_id: object.id,
+        target_type: "sharing_rule",
+        operation,
+        old_value: old.and_then(snapshot),
+        new_value: new.and_then(snapshot),
+        actor: Some(actor),
+        object_version: object.version,
+    })
+    .await
+    .map_err(|e| internal(&e))
+}
+
 /// The transaction and the ACTIVE object of the path.
 async fn open(
     state: &AppState,
@@ -296,6 +323,17 @@ async fn create(
         })
         .await
         .map_err(|e| internal(&e))?;
+    let actor = guard.principal.user.id;
+    audit(
+        &mut tx,
+        &object,
+        stored.id,
+        "create",
+        None,
+        Some(&stored),
+        actor,
+    )
+    .await?;
     let dto = stored.dto(&object.api_name);
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok((StatusCode::CREATED, Json(RuleResponse { rule: dto })))
@@ -357,6 +395,17 @@ async fn update(
         .await
         .map_err(|e| internal(&e))?;
     let fresh = find(&mut tx, &object, &raw_id, false).await?;
+    let actor = guard.principal.user.id;
+    audit(
+        &mut tx,
+        &object,
+        rule.id,
+        "update",
+        Some(&rule),
+        Some(&fresh),
+        actor,
+    )
+    .await?;
     let dto = fresh.dto(&object.api_name);
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(RuleResponse { rule: dto }))
@@ -371,6 +420,17 @@ async fn remove(
     let (mut tx, object) = open(&state, &guard, &api_name).await?;
     let rule = find(&mut tx, &object, &raw_id, true).await?;
     tx.delete_rule(rule.id).await.map_err(|e| internal(&e))?;
+    let actor = guard.principal.user.id;
+    audit(
+        &mut tx,
+        &object,
+        rule.id,
+        "delete",
+        Some(&rule),
+        None,
+        actor,
+    )
+    .await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT)
 }

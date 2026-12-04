@@ -41,6 +41,12 @@ label = "System Administrator"
 description = "setup:manage plus every action on every fixture object"
 grants = [
     "setup:manage",
+    "categories:read",
+    "categories:create",
+    "categories:edit",
+    "categories:delete",
+    "categories:view_all",
+    "categories:modify_all",
     "customers:read",
     "customers:create",
     "customers:edit",

@@ -1039,8 +1039,8 @@ async fn me_reports_the_role_node_and_the_effective_capabilities_per_user() {
         );
         assert_eq!(
             perms.len(),
-            1 + 3 * 6,
-            "setup:manage + every action on 3 objects"
+            1 + 4 * 6,
+            "setup:manage + every action on 4 builtin objects (T23: categories included)"
         );
         let mut sorted = perms.clone();
         sorted.sort();

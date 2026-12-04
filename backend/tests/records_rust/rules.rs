@@ -298,7 +298,7 @@ async fn concurrent_unique_writes_never_duplicate_or_fail_with_a_server_error() 
     assert_eq!(dupes, 0);
 }
 
-async fn futures_join(
+pub(crate) async fn futures_join(
     handles: impl Iterator<Item = tokio::task::JoinHandle<StatusCode>>,
 ) -> Vec<u16> {
     let mut out = vec![];

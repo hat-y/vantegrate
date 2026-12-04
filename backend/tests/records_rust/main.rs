@@ -7,6 +7,7 @@
 //! bypasses RLS: every query filters the tenant) and `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`.
 
 mod access;
+mod hierarchy;
 mod lifecycle;
 mod rules;
 mod sharing;

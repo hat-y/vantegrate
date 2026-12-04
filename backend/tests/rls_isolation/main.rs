@@ -978,8 +978,8 @@ async fn the_seeded_effective_capabilities_of_the_fixture_users_are_what_adr_000
         assert!(admin_caps.contains(&"setup:manage".to_string()), "{slug}");
         assert_eq!(
             admin_caps.len(),
-            1 + 3 * 6,
-            "setup:manage + 6 actions on 3 objects"
+            1 + 4 * 6,
+            "setup:manage + 6 actions on 4 builtin objects (T23: categories included)"
         );
         let agent_caps = tx
             .effective_capabilities(agent.id)

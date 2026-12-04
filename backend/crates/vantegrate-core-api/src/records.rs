@@ -209,9 +209,12 @@ fn pointed(status: StatusCode, code: &'static str, key: &str, detail: String) ->
 }
 
 /// Every lookup among `keys` must name a LIVE record of its target object of this tenant (422
-/// `LOOKUP_TARGET_MISSING`, TS code); the target row is share-locked until commit.
+/// `LOOKUP_TARGET_MISSING`, TS code) that the caller can READ (the same visibility predicate as
+/// a read: an invisible record answers like a missing one, no existence leak); the target row is
+/// share-locked until commit.
 async fn check_lookups(
     tx: &mut TenantTx,
+    principal: &Principal,
     fields: &[RecordField],
     data: &Map<String, Value>,
     keys: &[String],
@@ -226,12 +229,23 @@ async fn check_lookups(
         ) else {
             continue;
         };
-        let live = match parse_id(raw) {
-            Some(id) => tx
-                .lookup_target_is_live(target, id)
-                .await
-                .map_err(|e| internal(&e))?,
-            None => false,
+        let target_object = tx
+            .find_object_by_api_name(target)
+            .await
+            .map_err(|e| internal(&e))?;
+        let live = match (parse_id(raw), target_object) {
+            (Some(id), Some(target_object)) => {
+                let visibility = record_visibility_predicate(
+                    principal.user.id,
+                    &principal.capabilities,
+                    &target_object,
+                    AccessMode::Read,
+                );
+                tx.lookup_target_is_readable(&target_object, id, visibility)
+                    .await
+                    .map_err(|e| internal(&e))?
+            }
+            _ => false,
         };
         if !live {
             return Err(pointed(
@@ -301,7 +315,7 @@ async fn create(
     let data = records::prepare_create(&fields, &input).map_err(record_error)?;
     let keys: Vec<String> = data.keys().cloned().collect();
     check_writable(&principal, &object, keys.iter().cloned())?;
-    check_lookups(&mut tx, &fields, &data, &keys).await?;
+    check_lookups(&mut tx, &principal, &fields, &data, &keys).await?;
     check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
     let user = principal.user.id;
     let row = match tx.insert_record(object.id, &data, user).await {
@@ -381,7 +395,7 @@ async fn update(
     if changed.is_empty() {
         return Ok(Json(shape(&principal, &object, &row, None)));
     }
-    check_lookups(&mut tx, &fields, &after, &changed).await?;
+    check_lookups(&mut tx, &principal, &fields, &after, &changed).await?;
     check_unique(&mut tx, &object, &fields, &after, &changed, Some(row.id)).await?;
     let updated = tx
         .update_record_data(row.id, &after, user)
