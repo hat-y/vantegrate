@@ -11,7 +11,7 @@ use crate::auth::{login, login_as_user, registered_user};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-async fn admin_token(a: &Adapter) -> String {
+pub(crate) async fn admin_token(a: &Adapter) -> String {
     let res = login(a).await;
     res.body["accessToken"]
         .as_str()
@@ -19,7 +19,7 @@ async fn admin_token(a: &Adapter) -> String {
         .to_string()
 }
 
-async fn call(
+pub(crate) async fn call(
     a: &Adapter,
     method: Method,
     path: &str,
@@ -34,20 +34,20 @@ async fn call(
     a.send(method, path, req).await
 }
 
-fn fresh_key(prefix: &str) -> String {
+pub(crate) fn fresh_key(prefix: &str) -> String {
     format!(
         "{prefix}-{}",
         &uuid::Uuid::now_v7().simple().to_string()[16..]
     )
 }
 
-async fn create_set(a: &Adapter, t: &str, key: &str) {
+pub(crate) async fn create_set(a: &Adapter, t: &str, key: &str) {
     let body = json!({ "key": key, "label": "Group component", "grants": ["customers:read"] });
     let res = call(a, Method::POST, "/api/permission-sets", t, Some(body)).await;
     assert_eq!(res.status, 201, "{}", res.body);
 }
 
-async fn create_group(a: &Adapter, t: &str, key: &str, extra: Value) -> Response {
+pub(crate) async fn create_group(a: &Adapter, t: &str, key: &str, extra: Value) -> Response {
     let mut body = json!({ "key": key, "label": "Contract group", "description": "d" });
     body.as_object_mut()
         .unwrap()

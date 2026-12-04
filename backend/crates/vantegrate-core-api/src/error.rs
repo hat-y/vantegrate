@@ -50,6 +50,14 @@ pub mod code {
     pub const SET_NOT_FOUND: &str = "SET_NOT_FOUND";
     /// A group with that key already exists (TS `DUPLICATE_GROUP`).
     pub const DUPLICATE_GROUP: &str = "DUPLICATE_GROUP";
+    /// A muting set key names no muting set of the tenant (TS `MUTING_SET_NOT_FOUND`).
+    pub const MUTING_SET_NOT_FOUND: &str = "MUTING_SET_NOT_FOUND";
+    /// A muting set with that key already exists (TS `DUPLICATE_MUTING_SET`).
+    pub const DUPLICATE_MUTING_SET: &str = "DUPLICATE_MUTING_SET";
+    /// The group already has its one muting set (S25, ADR-0001 D27).
+    pub const GROUP_HAS_MUTING_SET: &str = "GROUP_HAS_MUTING_SET";
+    /// A muted permission is not granted by the group's component sets (TS `MUTED_KEY_NOT_IN_GROUP`).
+    pub const MUTED_KEY_NOT_IN_GROUP: &str = "MUTED_KEY_NOT_IN_GROUP";
     /// Too many login attempts (ADR-0001 D15); the response carries `Retry-After`.
     pub const RATE_LIMITED: &str = "RATE_LIMITED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
@@ -123,6 +131,15 @@ impl ApiError {
             StatusCode::NOT_FOUND,
             code::GROUP_NOT_FOUND,
             format!("Permission set group '{shown}' not found"),
+        )
+    }
+
+    pub fn muting_set_not_found(key: &str) -> Self {
+        let shown: String = key.chars().filter(|c| !c.is_control()).take(80).collect();
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::MUTING_SET_NOT_FOUND,
+            format!("Muting permission set '{shown}' not found"),
         )
     }
 

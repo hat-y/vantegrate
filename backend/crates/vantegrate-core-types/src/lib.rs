@@ -4,6 +4,7 @@ pub mod auth;
 pub mod email;
 pub mod grants;
 pub mod groups;
+pub mod muting;
 pub mod permission_sets;
 pub mod problem;
 pub mod roles;

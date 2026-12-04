@@ -788,7 +788,7 @@ async fn rbac_tables_have_tenant_id_forced_rls_and_the_policy_pair() {
 
 /// Table-level write privileges of the app role on the RBAC tables (`UPDATE` of `permission_sets`
 /// and `user_permission_sets` is column-level and checked separately in the same test).
-const WRITABLE: [(&str, &str); 17] = [
+const WRITABLE: [(&str, &str); 21] = [
     ("roles", "INSERT"),
     ("roles", "UPDATE"),
     ("roles", "DELETE"),
@@ -806,6 +806,10 @@ const WRITABLE: [(&str, &str); 17] = [
     ("permission_set_group_components", "DELETE"),
     ("user_permission_set_groups", "INSERT"),
     ("user_permission_set_groups", "DELETE"),
+    ("muting_permission_sets", "INSERT"),
+    ("muting_permission_sets", "DELETE"),
+    ("muting_permission_set_grants", "INSERT"),
+    ("muting_permission_set_grants", "DELETE"),
 ];
 
 #[tokio::test]
@@ -845,7 +849,7 @@ async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
         ("user_permission_sets", "user_id", false),
         ("user_permission_sets", "permission_set_id", false),
         ("permission_set_grants", "actions_mask", false),
-        // T9c1 (migration 0009): groups, components and group assignments (muting sets stay read-only).
+        // T9c1 (migration 0009): groups, components and group assignments.
         ("permission_set_groups", "label", true),
         ("permission_set_groups", "description", true),
         ("permission_set_groups", "last_modified_by", true),
@@ -862,6 +866,20 @@ async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
         (
             "permission_set_group_components",
             "permission_set_id",
+            false,
+        ),
+        // T9c2 (migration 0010): a muting set edits label/description only; its group, key and
+        // tenant never change, and its mutes are replaced by delete + insert (no UPDATE).
+        ("muting_permission_sets", "label", true),
+        ("muting_permission_sets", "description", true),
+        ("muting_permission_sets", "updated_at", true),
+        ("muting_permission_sets", "key", false),
+        ("muting_permission_sets", "permission_set_group_id", false),
+        ("muting_permission_sets", "tenant_id", false),
+        ("muting_permission_set_grants", "actions_mask", false),
+        (
+            "muting_permission_set_grants",
+            "muting_permission_set_id",
             false,
         ),
     ] {

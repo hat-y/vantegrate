@@ -9,6 +9,7 @@ pub mod error;
 pub mod groups;
 pub mod hardening;
 pub mod health;
+pub mod muting;
 pub mod permission_sets;
 pub mod request_context;
 pub mod roles;

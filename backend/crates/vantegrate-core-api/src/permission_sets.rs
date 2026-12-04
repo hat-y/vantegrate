@@ -117,11 +117,11 @@ fn render(row: PermissionSetRow) -> PermissionSet {
 /// Parses every grant string. A string that is not `resource:action` is a `VALIDATION_ERROR`
 /// (the TS Zod regex); a well-formed one that names no valid resource or action is
 /// `UNKNOWN_PERMISSION` (the TS catalog miss). Both name the offending index.
-fn parse_grants(grants: &[String]) -> Result<Vec<Grant>, ApiError> {
+pub(crate) fn parse_grants(grants: &[String], field: &str) -> Result<Vec<Grant>, ApiError> {
     if grants.len() > MAX_GRANTS {
         return Err(ApiError::validation(vec![FieldError {
-            pointer: "/grants".into(),
-            detail: format!("at most {MAX_GRANTS} grants per request"),
+            pointer: format!("/{field}"),
+            detail: format!("at most {MAX_GRANTS} entries per request"),
         }]));
     }
     let mut parsed = Vec::with_capacity(grants.len());
@@ -130,7 +130,7 @@ fn parse_grants(grants: &[String]) -> Result<Vec<Grant>, ApiError> {
             Ok(grant) => parsed.push(grant),
             Err(e) => {
                 let field = FieldError {
-                    pointer: format!("/grants/{i}"),
+                    pointer: format!("/{field}/{i}"),
                     detail: e.to_string(),
                 };
                 return Err(match e {
@@ -215,7 +215,7 @@ async fn create(
     check_label(&mut fields, &req.label);
     check_description(&mut fields, req.description.as_deref().unwrap_or_default());
     fields.finish()?;
-    let grants = parse_grants(&req.grants)?;
+    let grants = parse_grants(&req.grants, "grants")?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let created = tx
         .create_permission_set(&NewPermissionSet {
@@ -258,7 +258,11 @@ async fn update(
         check_description(&mut fields, description);
     }
     fields.finish()?;
-    let grants = req.grants.as_deref().map(parse_grants).transpose()?;
+    let grants = req
+        .grants
+        .as_deref()
+        .map(|g| parse_grants(g, "grants"))
+        .transpose()?;
     existing_key(&key)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     // Only a grants replacement can remove `setup:manage`; a label edit takes no lock.
@@ -353,18 +357,23 @@ mod tests {
 
     #[test]
     fn grammar_failures_are_validation_errors_and_bad_resources_unknown_permissions() {
-        let malformed = parse_grants(&strings(&["orders:read", "orders"])).unwrap_err();
+        let malformed = parse_grants(&strings(&["orders:read", "orders"]), "grants").unwrap_err();
         assert_eq!(malformed.code, code::VALIDATION_ERROR);
         assert_eq!(malformed.errors[0].pointer, "/grants/1");
         for bad in ["orders:fly", "tab:available", "customers:manage"] {
-            let e = parse_grants(&strings(&[bad])).unwrap_err();
+            let e = parse_grants(&strings(&[bad]), "grants").unwrap_err();
             assert_eq!(e.code, code::UNKNOWN_PERMISSION, "{bad}");
             assert_eq!(e.errors[0].pointer, "/grants/0");
         }
-        assert_eq!(parse_grants(&strings(&["orders:write"])).unwrap().len(), 1);
+        assert_eq!(
+            parse_grants(&strings(&["orders:write"]), "grants")
+                .unwrap()
+                .len(),
+            1
+        );
         let many = vec!["orders:read".to_string(); MAX_GRANTS + 1];
         assert_eq!(
-            parse_grants(&many).unwrap_err().code,
+            parse_grants(&many, "grants").unwrap_err().code,
             code::VALIDATION_ERROR
         );
     }

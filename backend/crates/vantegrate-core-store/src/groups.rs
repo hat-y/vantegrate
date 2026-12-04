@@ -2,7 +2,7 @@
 //! behind `/api/v1/permission-set-groups` and `/api/v1/users/:id/permission-set-groups`. Runs only
 //! on a [`TenantTx`] (RLS scopes every statement). Assigning reuses
 //! `assign_permission_set_group` of the RBAC module (one place owns that row). Migration 0009
-//! grants the app role exactly these writes; muting sets are read here, never written (T9c2).
+//! grants the app role exactly these writes; muting sets are written in `muting.rs` (T9c2).
 
 use std::collections::BTreeMap;
 

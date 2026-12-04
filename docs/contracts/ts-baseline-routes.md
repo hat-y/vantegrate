@@ -60,7 +60,11 @@ Source: `braviktools-back@3ab369b`, dumped with Fastify `printRoutes()` against 
 | `PATCH` | `/api/users/:id/permission-set-groups/:key` | T9c1: **additive** Rust-only route (no TS counterpart; ADR-0001 D26): group membership expiration |
 | `POST` | `/api/users/:id/muting-permission-sets/:key` | **dropped** (ADR-0001 D22: muting is group-scoped) → router 404 |
 | `DELETE` | `/api/users/:id/muting-permission-sets/:key` | **dropped** (ADR-0001 D22: muting is group-scoped) → router 404 |
-| `POST` | `/api/muting-permission-sets` |  |
+| `POST` | `/api/muting-permission-sets` | T9c2: kept (ADR-0001 D27): the group is named by key in `permissionSetGroupKey` (TS: `permissionSetGroupId` holding the key); one muting set per group |
+| `GET` | `/api/muting-permission-sets` | T9c2: **additive** Rust-only route (ADR-0001 D27); optional `?permissionSetGroupKey=` |
+| `GET` | `/api/muting-permission-sets/:key` | T9c2: **additive** Rust-only route (ADR-0001 D27) |
+| `PUT` | `/api/muting-permission-sets/:key` | T9c2: **additive** Rust-only route (ADR-0001 D27): replaces label/description/mutes |
+| `DELETE` | `/api/muting-permission-sets/:key` | T9c2: **additive** Rust-only route (ADR-0001 D27) |
 
 Routes marked T9b2 use `email` instead of `username` and validate grants against the grant grammar, not a catalog (D24).
 

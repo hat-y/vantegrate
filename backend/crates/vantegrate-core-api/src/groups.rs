@@ -1,7 +1,7 @@
 //! `/api/v1/permission-set-groups` (T9c1, TS routes 11-18): CRUD of groups, their component
 //! sets and the assignments listing. Every route needs `setup:manage` (S23): 401 without a
 //! session, 403 without the capability. A group renders its muting set key read-only
-//! (`mutingSetKey`, muting sets are T9c2).
+//! (`mutingSetKey`; muting sets: `muting.rs`, T9c2).
 //!
 //! Differences from TS (ADR-0001 D26): a key that cannot be a group or set key is 404
 //! (`GROUP_NOT_FOUND` / `SET_NOT_FOUND`), not 400; `initialSets` is all-or-nothing (TS left the

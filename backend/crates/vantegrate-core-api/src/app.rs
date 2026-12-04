@@ -9,7 +9,7 @@ use vantegrate_core_store::Store;
 
 use crate::config::Config;
 use crate::error::ApiError;
-use crate::{auth, groups, hardening, health, permission_sets, roles, tenancy, users};
+use crate::{auth, groups, hardening, health, muting, permission_sets, roles, tenancy, users};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -27,6 +27,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/roles", roles::routes())
         .nest("/permission-sets", permission_sets::routes())
         .nest("/permission-set-groups", groups::routes())
+        .nest("/muting-permission-sets", muting::routes())
         .nest("/users", users::routes())
         .fallback(|| async { ApiError::not_found() })
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));

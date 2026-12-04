@@ -65,6 +65,12 @@ path = "permission_sets_rust/main.rs"
 name = "groups_rust"
 path = "groups_rust/main.rs"
 
+# Muting permission sets (T9c2): gate, tenant isolation, one per group, group-scoped effects over
+# `/me`, last-administrator guard, malformed input (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL).
+[[test]]
+name = "muting_rust"
+path = "muting_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-auth.workspace = true

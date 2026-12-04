@@ -3,6 +3,7 @@
 
 pub mod auth;
 pub mod groups;
+pub mod muting;
 pub mod permission_sets;
 pub mod rbac;
 pub mod seed;

@@ -100,7 +100,7 @@ fn set_of(r: SetRecord, grants: Vec<Grant>) -> PermissionSetRow {
     }
 }
 
-fn grant_of(
+pub(crate) fn grant_of(
     (resource_type, resource_key, mask): (String, String, i32),
 ) -> Result<Grant, StoreError> {
     let invalid = || StoreError::InvalidGrant(format!("{resource_type}/{resource_key}/{mask}"));

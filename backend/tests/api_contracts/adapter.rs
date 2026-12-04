@@ -400,6 +400,18 @@ impl Adapter {
         }
     }
 
+    /// D27: the body of `POST /api/muting-permission-sets`. TS names the group by KEY in
+    /// `permissionSetGroupId`; Rust uses `permissionSetGroupKey` (the id name would suggest a UUID).
+    pub fn muting_body(&self, key: &str, group_key: &str, mutes: &[&str]) -> Value {
+        let group_member = match self.target {
+            Target::Ts => "permissionSetGroupId",
+            Target::Rust => "permissionSetGroupKey",
+        };
+        let mut body = json!({ "key": key, "label": "Contract muting", "mutes": mutes });
+        body[group_member] = json!(group_key);
+        body
+    }
+
     /// D2: assert an error response has `status` and the stable `code`, and
     /// (rust only) that it is a well-formed RFC 9457 problem document.
     pub fn assert_error(&self, res: &Response, status: u16, code: &str) {
