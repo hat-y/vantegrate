@@ -121,7 +121,7 @@ pub(crate) fn parse_grants(grants: &[String], field: &str) -> Result<Vec<Grant>,
     if grants.len() > MAX_GRANTS {
         return Err(ApiError::validation(vec![FieldError {
             pointer: format!("/{field}"),
-            detail: format!("at most {MAX_GRANTS} entries per request"),
+            detail: format!("at most {MAX_GRANTS} {field} per request"),
         }]));
     }
     let mut parsed = Vec::with_capacity(grants.len());

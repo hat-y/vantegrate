@@ -1154,3 +1154,21 @@ async fn a_future_expiration_on_the_last_manager_is_refused_until_another_perman
     assert_eq!(res.status, 200, "{}", res.body);
     fx.drop_tenant().await;
 }
+
+/// L58: the size limit names the field it limits (pinned after a refactor shared the parser
+/// with muting sets and briefly changed this message).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL (run-rust.sh)"]
+async fn too_many_grants_names_the_grants_field() {
+    let h = host("acme");
+    let t = admin(&h).await;
+    let many: Vec<String> = (0..501).map(|i| format!("obj{i}:read")).collect();
+    let res = set(&h, &t, &key("big"), json!(many)).await;
+    res.assert_problem(400, "VALIDATION_ERROR");
+    assert_eq!(res.body["errors"][0]["pointer"], "/grants", "{}", res.body);
+    assert_eq!(
+        res.body["errors"][0]["detail"], "at most 500 grants per request",
+        "{}",
+        res.body
+    );
+}
