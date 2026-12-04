@@ -755,3 +755,47 @@ async fn grant_table_checks_accept_exactly_what_the_rust_encoding_allows() {
 async fn is_ok(env: &Env, t: &TenantContext, table: &str, ty: &str, key: &str, mask: i32) -> bool {
     try_grant(env, t, table, ty, key, mask).await.is_ok()
 }
+
+/// L41 verify defect: `insert_role` copies the parent's closure rows, so a move of that parent
+/// committing while the insert is still open used to leave the child with stale ancestors. Both
+/// now take the same per-tenant lock, so the move waits for the insert and then sees the child.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
+async fn a_child_inserted_while_its_parent_moves_keeps_a_consistent_closure() {
+    let (env, pool) = (env_().await, owner_pool().await);
+    let t = new_tenant(&pool, "rbac-closure-race").await;
+    let mut setup = env.owner.begin_tenant(&t).await.unwrap();
+    let p = setup
+        .insert_role("race_p", "P", None)
+        .await
+        .unwrap()
+        .unwrap();
+    let q = setup
+        .insert_role("race_q", "Q", None)
+        .await
+        .unwrap()
+        .unwrap();
+    setup.commit().await.unwrap();
+
+    let mut inserting = env.owner.begin_tenant(&t).await.unwrap();
+    inserting
+        .insert_role("race_c", "C", Some(p))
+        .await
+        .unwrap()
+        .unwrap();
+    let (owner, tenant) = (env.owner.clone(), t.clone());
+    let mover = tokio::spawn(async move {
+        let mut moving = owner.begin_tenant(&tenant).await.unwrap();
+        let moved = moving.move_role(p, Some(q)).await.unwrap();
+        moving.commit().await.unwrap();
+        moved
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !mover.is_finished(),
+        "the move waits for the still-open insert (same per-tenant lock)"
+    );
+    inserting.commit().await.unwrap();
+    assert!(matches!(mover.await.unwrap(), MoveRole::Moved));
+    closure_matches_parents(&env, &t).await;
+}

@@ -138,6 +138,14 @@ impl TenantTx {
         parent: Option<Uuid>,
     ) -> Result<Option<Uuid>, StoreError> {
         let tenant_id = self.tenant_id;
+        // Same per-tenant lock as `move_role`: the new role copies its parent's closure rows, so a
+        // concurrent move of an ancestor must not commit in between (the move could not see the
+        // uncommitted child and the child would keep stale ancestors). Each statement after the lock
+        // runs with a fresh READ COMMITTED snapshot, so it sees every move committed before it.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('role-move:' || $1::text, 0))")
+            .bind(tenant_id.to_string())
+            .execute(&mut **self)
+            .await?;
         let id = new_id();
         let inserted: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO roles (id, tenant_id, key, label, parent_role_id) \
