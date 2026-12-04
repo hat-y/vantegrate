@@ -14,7 +14,7 @@ use serde_json::json;
 const SESSION: &str = "vantegrate_session";
 const REFRESH: &str = "vantegrate_refresh";
 
-async fn login(a: &Adapter) -> Response {
+pub(crate) async fn login(a: &Adapter) -> Response {
     let res = a
         .send(
             Method::POST,
@@ -425,7 +425,7 @@ async fn refresh_cookie_wins_over_the_body_token() {
 }
 
 /// Registers a fresh user through the contract admin and returns `(identifier, password)`.
-async fn registered_user(a: &Adapter, prefix: &str) -> (String, String) {
+pub(crate) async fn registered_user(a: &Adapter, prefix: &str) -> (String, String) {
     let admin = login(a).await;
     let token = admin.body["accessToken"].as_str().expect("accessToken");
     let identifier = a.unique_identifier(prefix);
@@ -445,7 +445,7 @@ async fn registered_user(a: &Adapter, prefix: &str) -> (String, String) {
     (identifier, password.to_string())
 }
 
-async fn login_as_user(a: &Adapter, identifier: &str, password: &str) -> Response {
+pub(crate) async fn login_as_user(a: &Adapter, identifier: &str, password: &str) -> Response {
     let res = a
         .send(
             Method::POST,

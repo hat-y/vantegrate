@@ -118,14 +118,14 @@ fn refresh_expiry(now: u64) -> Result<DateTime<Utc>, ApiError> {
         .ok_or_else(|| ApiError::internal(&std::fmt::Error))
 }
 
-fn not_json(e: &serde_json::Error) -> ApiError {
+pub(crate) fn not_json(e: &serde_json::Error) -> ApiError {
     ApiError::validation(vec![FieldError {
         pointer: String::new(),
         detail: format!("request body is not valid JSON for this route: {e}"),
     }])
 }
 
-fn parse_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, ApiError> {
+pub(crate) fn parse_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, ApiError> {
     serde_json::from_slice(body).map_err(|e| not_json(&e))
 }
 

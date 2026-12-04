@@ -3,8 +3,9 @@
 //! every other module here it only runs on a [`TenantTx`], so RLS scopes each statement to the
 //! request's tenant.
 //!
-//! Writes: the application role has only SELECT on these tables for now; the write helpers work
-//! as the owner role (seed, tests) and become the building blocks of the CRUD routes (T9b/T9c),
+//! Writes: the application role may write only the role tree (`roles`, `role_ancestors`: migration
+//! 0007, T9b1); every other RBAC table is SELECT only for it. The remaining write helpers work as
+//! the owner role (seed, tests) and become the building blocks of the CRUD routes (T9b2/T9c),
 //! which add the DML grants they need.
 
 use chrono::{DateTime, Utc};
@@ -21,6 +22,27 @@ pub enum MoveRole {
     NotFound,
     /// The new parent is the role itself or one of its descendants; nothing was changed.
     WouldCycle,
+}
+
+/// Result of [`TenantTx::delete_role`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteRole {
+    Deleted,
+    NotFound,
+    /// Other roles have it as their parent: deleting it would orphan them.
+    HasChildren,
+    /// Users are assigned to it: deleting it would silently clear their role.
+    HasUsers,
+}
+
+/// One role node with the key of its parent, as listed by [`TenantTx::list_roles`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleRow {
+    pub key: String,
+    pub label: String,
+    pub parent_key: Option<String>,
+    /// Distance to the root of its tree (0 = root), from the closure table.
+    pub depth: i32,
 }
 
 type GrantRow = (String, String, i32);
@@ -111,6 +133,106 @@ impl TenantTx {
         .await?)
     }
 
+    /// Every role of the tenant ordered by `(depth, key)`, so parents come before children and
+    /// siblings are sorted by key.
+    pub async fn list_roles(&mut self) -> Result<Vec<RoleRow>, StoreError> {
+        let rows: Vec<(String, String, Option<String>, i32)> = sqlx::query_as(
+            "SELECT r.key, r.label, p.key, \
+                    COALESCE((SELECT max(a.depth) FROM role_ancestors a WHERE a.role_id = r.id), 0) AS depth \
+             FROM roles r LEFT JOIN roles p ON p.id = r.parent_role_id AND p.tenant_id = r.tenant_id \
+             ORDER BY depth, r.key",
+        )
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(key, label, parent_key, depth)| RoleRow {
+                key,
+                label,
+                parent_key,
+                depth,
+            })
+            .collect())
+    }
+
+    /// One role with its parent's key.
+    pub async fn find_role(&mut self, key: &str) -> Result<Option<RoleRow>, StoreError> {
+        let row: Option<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT r.key, r.label, p.key FROM roles r \
+             LEFT JOIN roles p ON p.id = r.parent_role_id AND p.tenant_id = r.tenant_id \
+             WHERE r.key = $1",
+        )
+        .bind(key)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(row.map(|(key, label, parent_key)| RoleRow {
+            key,
+            label,
+            parent_key,
+            depth: 0,
+        }))
+    }
+
+    /// Changes the display label. `false` when the role does not exist here.
+    pub async fn rename_role(&mut self, key: &str, label: &str) -> Result<bool, StoreError> {
+        Ok(
+            sqlx::query("UPDATE roles SET label = $2, updated_at = now() WHERE key = $1")
+                .bind(key)
+                .bind(label)
+                .execute(&mut **self)
+                .await?
+                .rows_affected()
+                == 1,
+        )
+    }
+
+    /// Deletes a leaf role nobody is assigned to; the closure rows go with it (`ON DELETE
+    /// CASCADE`). Refuses (nothing changed) when it has child roles or users: the hierarchy is
+    /// never orphaned and no user silently loses a role. Takes the per-tenant role lock like
+    /// `insert_role`/`move_role`, and locks the role row before the user check, so a concurrent
+    /// assignment (whose foreign-key check needs a share lock on that row) either committed
+    /// before the check or fails after the delete.
+    pub async fn delete_role(&mut self, key: &str) -> Result<DeleteRole, StoreError> {
+        self.lock_roles().await?;
+        let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM roles WHERE key = $1 FOR UPDATE")
+            .bind(key)
+            .fetch_optional(&mut **self)
+            .await?;
+        let Some(id) = id else {
+            return Ok(DeleteRole::NotFound);
+        };
+        let has_children: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM roles WHERE parent_role_id = $1)")
+                .bind(id)
+                .fetch_one(&mut **self)
+                .await?;
+        if has_children {
+            return Ok(DeleteRole::HasChildren);
+        }
+        let has_users: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE role_id = $1)")
+                .bind(id)
+                .fetch_one(&mut **self)
+                .await?;
+        if has_users {
+            return Ok(DeleteRole::HasUsers);
+        }
+        sqlx::query("DELETE FROM roles WHERE id = $1")
+            .bind(id)
+            .execute(&mut **self)
+            .await?;
+        Ok(DeleteRole::Deleted)
+    }
+
+    /// The per-tenant lock every writer of the role tree takes first.
+    async fn lock_roles(&mut self) -> Result<(), StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('role-move:' || $1::text, 0))")
+            .bind(self.tenant_id.to_string())
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
     pub async fn find_role_id_by_key(&mut self, key: &str) -> Result<Option<Uuid>, StoreError> {
         Ok(sqlx::query_scalar("SELECT id FROM roles WHERE key = $1")
             .bind(key)
@@ -142,10 +264,7 @@ impl TenantTx {
         // concurrent move of an ancestor must not commit in between (the move could not see the
         // uncommitted child and the child would keep stale ancestors). Each statement after the lock
         // runs with a fresh READ COMMITTED snapshot, so it sees every move committed before it.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('role-move:' || $1::text, 0))")
-            .bind(tenant_id.to_string())
-            .execute(&mut **self)
-            .await?;
+        self.lock_roles().await?;
         let id = new_id();
         let inserted: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO roles (id, tenant_id, key, label, parent_role_id) \
@@ -184,10 +303,7 @@ impl TenantTx {
         new_parent: Option<Uuid>,
     ) -> Result<MoveRole, StoreError> {
         let tenant_id = self.tenant_id;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('role-move:' || $1::text, 0))")
-            .bind(tenant_id.to_string())
-            .execute(&mut **self)
-            .await?;
+        self.lock_roles().await?;
         let role_exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM roles WHERE id = $1")
             .bind(role_id)
             .fetch_optional(&mut **self)

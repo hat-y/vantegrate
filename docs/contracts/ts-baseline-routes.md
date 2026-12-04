@@ -23,43 +23,45 @@ Source: `braviktools-back@3ab369b`, dumped with Fastify `printRoutes()` against 
 
 ## T9 RBAC and sharing (35)
 
-| Method | Path |
-|---|---|
-| `GET` | `/api/roles/tree` |
-| `GET` | `/api/roles/:key/permissions` |
-| `PUT` | `/api/roles/:key/permissions` |
-| `PUT` | `/api/roles/:key/parent` |
-| `POST` | `/api/permission-sets` |
-| `GET` | `/api/permission-sets` |
-| `GET` | `/api/permission-sets/:key` |
-| `PUT` | `/api/permission-sets/:key` |
-| `DELETE` | `/api/permission-sets/:key` |
-| `GET` | `/api/permission-sets/:key/assignments` |
-| `POST` | `/api/permission-set-groups` |
-| `GET` | `/api/permission-set-groups` |
-| `GET` | `/api/permission-set-groups/:key` |
-| `PUT` | `/api/permission-set-groups/:key` |
-| `DELETE` | `/api/permission-set-groups/:key` |
-| `POST` | `/api/permission-set-groups/:key/components` |
-| `DELETE` | `/api/permission-set-groups/:key/components` |
-| `GET` | `/api/permission-set-groups/:key/assignments` |
-| `POST` | `/api/objects/:apiName/records/:recordId|:id/shares` |
-| `GET` | `/api/objects/:apiName/records/:recordId|:id/shares` |
-| `DELETE` | `/api/objects/:apiName/records/:recordId|:id/shares/:userId` |
-| `POST` | `/api/objects/:apiName/sharing-rules` |
-| `GET` | `/api/objects/:apiName/sharing-rules` |
-| `GET` | `/api/objects/:apiName/sharing-rules/:id` |
-| `PUT` | `/api/objects/:apiName/sharing-rules/:id` |
-| `DELETE` | `/api/objects/:apiName/sharing-rules/:id` |
-| `GET` | `/api/users` |
-| `POST` | `/api/users/:id/permission-sets/:key` |
-| `PATCH` | `/api/users/:id/permission-sets/:key` |
-| `DELETE` | `/api/users/:id/permission-sets/:key` |
-| `POST` | `/api/users/:id/permission-set-groups/:key` |
-| `DELETE` | `/api/users/:id/permission-set-groups/:key` |
-| `POST` | `/api/users/:id/muting-permission-sets/:key` |
-| `DELETE` | `/api/users/:id/muting-permission-sets/:key` |
-| `POST` | `/api/muting-permission-sets` |
+| Method | Path | Rust |
+|---|---|---|
+| `GET` | `/api/roles/tree` | T9b1: kept (`/api/v1/roles/tree`) |
+| `GET` | `/api/roles/:key/permissions` | **dropped** (ADR-0001 D23: roles grant nothing) → router 404 |
+| `PUT` | `/api/roles/:key/permissions` | **dropped** (ADR-0001 D23: roles grant nothing) → router 404 |
+| `PUT` | `/api/roles/:key/parent` | T9b1: kept (D23: no `ADMIN_HAS_NO_PARENT`) |
+| `POST` | `/api/permission-sets` |  |
+| `GET` | `/api/permission-sets` |  |
+| `GET` | `/api/permission-sets/:key` |  |
+| `PUT` | `/api/permission-sets/:key` |  |
+| `DELETE` | `/api/permission-sets/:key` |  |
+| `GET` | `/api/permission-sets/:key/assignments` |  |
+| `POST` | `/api/permission-set-groups` |  |
+| `GET` | `/api/permission-set-groups` |  |
+| `GET` | `/api/permission-set-groups/:key` |  |
+| `PUT` | `/api/permission-set-groups/:key` |  |
+| `DELETE` | `/api/permission-set-groups/:key` |  |
+| `POST` | `/api/permission-set-groups/:key/components` |  |
+| `DELETE` | `/api/permission-set-groups/:key/components` |  |
+| `GET` | `/api/permission-set-groups/:key/assignments` |  |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/shares` |  |
+| `GET` | `/api/objects/:apiName/records/:recordId|:id/shares` |  |
+| `DELETE` | `/api/objects/:apiName/records/:recordId|:id/shares/:userId` |  |
+| `POST` | `/api/objects/:apiName/sharing-rules` |  |
+| `GET` | `/api/objects/:apiName/sharing-rules` |  |
+| `GET` | `/api/objects/:apiName/sharing-rules/:id` |  |
+| `PUT` | `/api/objects/:apiName/sharing-rules/:id` |  |
+| `DELETE` | `/api/objects/:apiName/sharing-rules/:id` |  |
+| `GET` | `/api/users` |  |
+| `POST` | `/api/users/:id/permission-sets/:key` |  |
+| `PATCH` | `/api/users/:id/permission-sets/:key` |  |
+| `DELETE` | `/api/users/:id/permission-sets/:key` |  |
+| `POST` | `/api/users/:id/permission-set-groups/:key` |  |
+| `DELETE` | `/api/users/:id/permission-set-groups/:key` |  |
+| `POST` | `/api/users/:id/muting-permission-sets/:key` | **dropped** (ADR-0001 D22: muting is group-scoped) → router 404 |
+| `DELETE` | `/api/users/:id/muting-permission-sets/:key` | **dropped** (ADR-0001 D22: muting is group-scoped) → router 404 |
+| `POST` | `/api/muting-permission-sets` |  |
+
+Additive Rust routes with no TS equivalent (T9b1, ADR-0001 D23): `POST /api/v1/roles`, `PATCH /api/v1/roles/:key`, `DELETE /api/v1/roles/:key`.
 
 ## T10 Metadata engine (25)
 

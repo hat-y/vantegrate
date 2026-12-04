@@ -110,6 +110,14 @@ impl Fields {
         self
     }
 
+    /// A rule the other helpers do not cover: records `detail` at `pointer` when `ok` is false.
+    pub fn check(&mut self, ok: bool, pointer: &str, detail: &str) -> &mut Self {
+        if !ok {
+            self.push(pointer, detail.to_string());
+        }
+        self
+    }
+
     pub fn finish(self) -> Result<(), ApiError> {
         if self.errors.is_empty() {
             Ok(())

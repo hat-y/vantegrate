@@ -10,6 +10,10 @@
 //! * D16 register: TS requires an admin role and a `roleKey`; Rust gates on the `setup:manage`
 //!   capability and `roleKey` is optional. A duplicate identifier is a
 //!   409 on Rust (the TS service does not map the unique violation and answers 500).
+//! * D23 roles (T9b1): TS `PUT /api/roles/:key/parent` validates the path key against the three
+//!   seeded roles (an unknown one is a 400 Zod error) and refuses `admin` as a child
+//!   (`ADMIN_HAS_NO_PARENT`); Rust answers 404 `ROLE_NOT_FOUND` for an unknown key and has no admin
+//!   role. The roles the tests may move are the two non-admin roles of each target's seed.
 //!
 //! Tests call the helpers below and never inspect `Target` themselves.
 
@@ -303,6 +307,23 @@ impl Adapter {
         match self.target {
             Target::Ts => assert!(res.status >= 400, "duplicate must fail: {}", res.body),
             Target::Rust => self.assert_error(res, 409, "CONFLICT"),
+        }
+    }
+
+    /// Two seeded roles that may be moved around (neither is the admin): `(upper, lower)`.
+    pub fn movable_roles(&self) -> (&'static str, &'static str) {
+        match self.target {
+            Target::Ts => ("operator", "viewer"),
+            Target::Rust => ("sales_manager", "sales_agent"),
+        }
+    }
+
+    /// `PUT /api/roles/<unknown>/parent` (D23): TS rejects the key in its Zod path schema (400
+    /// `VALIDATION_ERROR`), Rust answers 404 `ROLE_NOT_FOUND`.
+    pub fn assert_unknown_role_in_path(&self, res: &Response) {
+        match self.target {
+            Target::Ts => self.assert_error(res, 400, "VALIDATION_ERROR"),
+            Target::Rust => self.assert_error(res, 404, "ROLE_NOT_FOUND"),
         }
     }
 

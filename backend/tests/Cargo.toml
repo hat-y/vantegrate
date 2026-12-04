@@ -46,6 +46,12 @@ path = "auth_limits/main.rs"
 name = "rbac_engine"
 path = "rbac_engine/main.rs"
 
+# Role hierarchy (T9b1): create/rename/delete, setup:manage gate, tenant isolation, closure
+# consistency, dropped routes (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL).
+[[test]]
+name = "roles_rust"
+path = "roles_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-auth.workspace = true

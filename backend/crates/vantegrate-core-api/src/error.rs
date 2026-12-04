@@ -20,6 +20,16 @@ pub mod code {
     pub const CONFLICT: &str = "CONFLICT";
     /// `register` named a role that does not exist (TS `UNKNOWN_ROLE`).
     pub const UNKNOWN_ROLE: &str = "UNKNOWN_ROLE";
+    /// A role key (path or body) names no role of the tenant (TS `ROLE_NOT_FOUND`).
+    pub const ROLE_NOT_FOUND: &str = "ROLE_NOT_FOUND";
+    /// A role cannot be its own parent (TS `SELF_PARENT`).
+    pub const SELF_PARENT: &str = "SELF_PARENT";
+    /// The new parent is a descendant of the role (TS `CYCLE_DETECTED`).
+    pub const CYCLE_DETECTED: &str = "CYCLE_DETECTED";
+    /// The role still has child roles; move or delete them first.
+    pub const ROLE_HAS_CHILDREN: &str = "ROLE_HAS_CHILDREN";
+    /// Users are still assigned to the role.
+    pub const ROLE_HAS_USERS: &str = "ROLE_HAS_USERS";
     /// Too many login attempts (ADR-0001 D15); the response carries `Retry-After`.
     pub const RATE_LIMITED: &str = "RATE_LIMITED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
@@ -63,6 +73,18 @@ impl ApiError {
             StatusCode::NOT_FOUND,
             code::TENANT_NOT_FOUND,
             "no active tenant for this host",
+        )
+    }
+
+    pub fn bad_request(code: &'static str, detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, code, detail)
+    }
+
+    pub fn role_not_found(key: &str) -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::ROLE_NOT_FOUND,
+            format!("Role '{key}' not found"),
         )
     }
 

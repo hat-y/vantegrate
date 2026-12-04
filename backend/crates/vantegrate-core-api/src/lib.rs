@@ -9,6 +9,7 @@ pub mod error;
 pub mod hardening;
 pub mod health;
 pub mod request_context;
+pub mod roles;
 pub mod shutdown;
 pub mod telemetry;
 pub mod tenancy;

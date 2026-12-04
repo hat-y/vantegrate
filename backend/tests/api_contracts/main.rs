@@ -10,3 +10,4 @@
 mod adapter;
 mod auth;
 mod foundations;
+mod roles;

@@ -793,9 +793,11 @@ async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
     for table in RBAC_TABLES {
         for (privilege, expected) in [
             ("SELECT", table != "profiles"),
-            ("INSERT", false),
-            ("UPDATE", false),
-            ("DELETE", false),
+            // T9b1 (migration 0007): the app role writes the role tree and nothing else; the
+            // closure is rewritten by delete + insert, so it has no UPDATE.
+            ("INSERT", table == "roles" || table == "role_ancestors"),
+            ("UPDATE", table == "roles"),
+            ("DELETE", table == "roles" || table == "role_ancestors"),
             ("TRUNCATE", false),
         ] {
             let has: bool = sqlx::query_scalar("SELECT has_table_privilege(current_user, $1, $2)")
@@ -1178,7 +1180,11 @@ async fn a_user_can_only_get_a_role_or_profile_of_its_own_tenant() {
 async fn the_app_role_cannot_write_rbac_tables() {
     let app = pool(2).await;
     let a = tenant_id(&app, "acme").await;
-    for (table, kinds, sql) in INSERTS {
+    // `roles` and `role_ancestors` are writable by design (T9b1): see the next test.
+    for (table, kinds, sql) in INSERTS
+        .into_iter()
+        .filter(|(t, ..)| !matches!(*t, "roles" | "role_ancestors"))
+    {
         let mut tx = tx_as(&app, a).await;
         let err = sqlx::query(sql)
             .bind(a)
@@ -1194,4 +1200,81 @@ async fn the_app_role_cannot_write_rbac_tables() {
             "{table} {kinds:?}: {err}"
         );
     }
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_app_role_writes_roles_only_inside_its_tenant_and_never_updates_the_closure() {
+    let app = pool(2).await;
+    let (a, g) = (
+        tenant_id(&app, "acme").await,
+        tenant_id(&app, "globex").await,
+    );
+    let role = Uuid::now_v7();
+    let insert =
+        "INSERT INTO roles (id, tenant_id, key, label) VALUES ($2, $1, 'w-' || $2::text, 'W')";
+
+    // Own tenant: insert, update, delete (and the closure row of the new role) all work.
+    let mut tx = tx_as(&app, a).await;
+    sqlx::query(insert)
+        .bind(a)
+        .bind(role)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO role_ancestors (tenant_id, role_id, ancestor_id, depth) VALUES ($1, $2, $2, 0)")
+        .bind(a)
+        .bind(role)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let err = sqlx::query("UPDATE role_ancestors SET depth = depth WHERE role_id = $1")
+        .bind(role)
+        .execute(&mut *tx)
+        .await
+        .expect_err("no UPDATE on the closure");
+    assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
+    tx.rollback().await.unwrap();
+
+    let mut tx = tx_as(&app, a).await;
+    sqlx::query(insert)
+        .bind(a)
+        .bind(role)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let updated = sqlx::query("UPDATE roles SET label = 'W2' WHERE id = $1")
+        .bind(role)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(updated.rows_affected(), 1);
+    let deleted = sqlx::query("DELETE FROM roles WHERE id = $1")
+        .bind(role)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(deleted.rows_affected(), 1);
+    tx.rollback().await.unwrap();
+
+    // Another tenant's id is refused by the RLS WITH CHECK, and another tenant's rows are
+    // invisible to UPDATE and DELETE (0 rows) from this tenant's context.
+    let mut tx = tx_as(&app, a).await;
+    let err = sqlx::query(insert)
+        .bind(g)
+        .bind(role)
+        .execute(&mut *tx)
+        .await
+        .expect_err("foreign tenant_id");
+    assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
+    tx.rollback().await.unwrap();
+    let mut tx = tx_as(&app, a).await;
+    for sql in [
+        "UPDATE roles SET label = 'Hacked' WHERE tenant_id = $1",
+        "DELETE FROM roles WHERE tenant_id = $1",
+    ] {
+        let res = sqlx::query(sql).bind(g).execute(&mut *tx).await.unwrap();
+        assert_eq!(res.rows_affected(), 0, "{sql}");
+    }
+    tx.rollback().await.unwrap();
 }

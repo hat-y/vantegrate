@@ -4,6 +4,7 @@ pub mod auth;
 pub mod email;
 pub mod grants;
 pub mod problem;
+pub mod roles;
 
 pub use email::canonical_email;
 pub use problem::{FieldError, PROBLEM_CONTENT_TYPE, Problem};

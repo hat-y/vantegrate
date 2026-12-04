@@ -1,9 +1,9 @@
 # vantegrate-integration-tests
 
-Seven ignored-by-default test targets (plain `cargo test --workspace` stays green with no
+Eight ignored-by-default test targets (plain `cargo test --workspace` stays green with no
 database or server): `api_contracts` (HTTP conformance, below), `rls_isolation` (SQL as the app
 role), `rbac_engine` (RBAC engine, below), `tenant_resolution` (HTTP, Host header, tenant cache), `http_hardening` (raw TCP:
-malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
+malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below), `roles_rust` (Rust-only role hierarchy checks, below) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
 them against a throwaway database of the compose Postgres (see "Local Postgres").
 
 ## Local Postgres (Docker / OrbStack, S20)
@@ -72,7 +72,7 @@ as `vantegrate_migrator` (loads every `tenants/*/tenant.toml` of the repo root, 
 dev/test fixtures `acme` and `globex`, each with the SAME two users `admin@example.test` (role `ceo`, set `System Administrator` = `setup:manage` + every action on `customers`/`orders`/`products`) and `agent@example.test` (non-admin: role `sales_agent`, capabilities only through the group `sales_team` minus the muting set `no_order_delete`), a role tree `ceo` > `sales_manager` > `sales_agent` and a `default` profile (T9a);
 a `tenant.toml` without `dev_fixture = true` is skipped with a log line, S16), starts the server **as `vantegrate_app`**, runs `rls_isolation`, `rbac_engine`,
 `tenant_resolution` `http_hardening`, the WHOLE shared contract suite (`CONTRACT_TARGET=rust`,
-the same tests the TS baseline passes), `auth_rust` and `auth_limits`, sends SIGTERM and checks
+the same tests the TS baseline passes, incl. the role tree and parent moves), `auth_rust`, `roles_rust` and `auth_limits`, sends SIGTERM and checks
 the main server drained and exited, then kills both servers' process groups and drops the database.
 Two servers run on the same database: the main one (`CONTRACT_PORT`) with the login rate limits
 effectively off (`LOGIN_RATE_*=1000000`, the suites log in dozens of times from one address) and
@@ -142,8 +142,8 @@ Access); the `role_ancestors` closure after inserts and moves compared with a re
 `vantegrate_core_types::grants` allows (every action bit per resource type, empty/unknown/negative
 masks, key shapes). `rls_isolation` additionally pins, for every RBAC table (migrations `0005`/`0006`):
 ENABLE+FORCE RLS with the `allow_all` + `tenant_isolation` pair, `tenant_id NOT NULL`, per-tenant
-visibility and none without context, no write privilege for the app role (SELECT only, nothing at
-all on `profiles`), cross-tenant `tenant_id` rejected by RLS and cross-tenant parents rejected by
+visibility and none without context, no write privilege for the app role except the role tree (SELECT only, nothing at
+all on `profiles`; `roles` also INSERT/UPDATE/DELETE and `role_ancestors` INSERT/DELETE, migration `0007`, T9b1, exercised by `the_app_role_writes_roles_only_inside_its_tenant_and_never_updates_the_closure`), cross-tenant `tenant_id` rejected by RLS and cross-tenant parents rejected by
 the composite foreign keys. The pure encoding is unit tested in `vantegrate-core-types` (`grants`).
 
 ## `tenant_resolution`
@@ -180,6 +180,26 @@ actions) and agent (10 capabilities, `orders:delete` muted), `null`/`[]` for a u
 sets; `register` is 403 `missing capability setup:manage` for the agent and 201 for a user that is
 given `setup:manage` (loaded per request, no new token), 403 again when the assignment expires or is
 removed; `roleKey` assigns an existing role of the tenant and an unknown one is 409 `UNKNOWN_ROLE`.
+
+## `roles_rust`
+
+`TENANCY_BASE_URL`, `TENANCY_ADMIN_DATABASE_URL` (superuser, test-side only: closure comparison, so
+its queries filter `tenant_id`), `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`; runs against the MAIN
+server. Every test creates roles with fresh keys, so tests are independent and run in parallel.
+Covers (T9b1, ADR-0001 D23, ADR-0002, S23, S24; the shared `api_contracts::roles` tests cover the
+routes that also exist on TS: `GET /roles/tree`, `PUT /roles/:key/parent` with `SELF_PARENT`,
+`CYCLE_DETECTED`, unknown parent/role, validation, 401/403): `POST /roles` (201 with the role,
+409 `CONFLICT` for a duplicate key, 404 for an unknown parent, 400 `VALIDATION_ERROR` with
+pointers for a bad key or blank name, nothing created), `PATCH /roles/:key` (rename only, 404,
+400), `DELETE /roles/:key` (204; 409 `ROLE_HAS_CHILDREN` and 409 `ROLE_HAS_USERS` leave the
+child attached and the user's role intact; 404 the second time); every role route is 401
+without a session and 403 `missing capability setup:manage` for the fixture agent, and the denied
+writes had no effect; tenant isolation (acme cannot see, move, rename, delete or use as parent a
+globex role, a globex token is 401 on acme's host, the same key exists independently in both);
+the `role_ancestors` closure equals a recursive walk of `parent_role_id` (one REPEATABLE READ
+snapshot) after creates, subtree moves, refused cycles/self/unknown parents and deletes; and the
+dropped routes (`GET/PUT /roles/:key/permissions`, the two user muting routes of D22, the
+unversioned `/api/roles/tree`) answer the router's 404 problem+json, `GET /roles` is 405.
 
 ## `auth_limits`
 

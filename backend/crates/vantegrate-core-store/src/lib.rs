@@ -29,6 +29,13 @@ pub enum StoreError {
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
 
+impl StoreError {
+    /// A foreign key rejected the write (SQLSTATE 23503), e.g. a parent deleted concurrently.
+    pub fn is_foreign_key_violation(&self) -> bool {
+        matches!(self, StoreError::Db(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503"))
+    }
+}
+
 /// New primary key. IDs are UUIDv7 generated in Rust (Postgres 17 has no `uuidv7()`).
 pub fn new_id() -> Uuid {
     Uuid::now_v7()
