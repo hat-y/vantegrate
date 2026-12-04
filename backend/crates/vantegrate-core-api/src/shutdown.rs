@@ -38,12 +38,16 @@ pub async fn serve(
     drain: Duration,
 ) -> io::Result<Outcome> {
     let (signalled_tx, signalled_rx) = tokio::sync::oneshot::channel::<()>();
-    let server = axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            shutdown.await;
-            let _ = signalled_tx.send(());
-        })
-        .into_future();
+    // `ConnectInfo` gives handlers the socket peer (rate limiting keys on the client address).
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown.await;
+        let _ = signalled_tx.send(());
+    })
+    .into_future();
     tokio::select! {
         result = server => result.map(|()| Outcome::Drained),
         () = async {

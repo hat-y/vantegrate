@@ -14,6 +14,14 @@ pub mod code {
     pub const UNAUTHORIZED: &str = "UNAUTHORIZED";
     /// Body failed validation (TS `VALIDATION_ERROR`).
     pub const VALIDATION_ERROR: &str = "VALIDATION_ERROR";
+    /// Authenticated, but not allowed (TS `FORBIDDEN`).
+    pub const FORBIDDEN: &str = "FORBIDDEN";
+    /// The resource already exists (TS `CONFLICT`).
+    pub const CONFLICT: &str = "CONFLICT";
+    /// `register` named a role that does not exist (TS `UNKNOWN_ROLE`).
+    pub const UNKNOWN_ROLE: &str = "UNKNOWN_ROLE";
+    /// Too many login attempts (ADR-0001 D15); the response carries `Retry-After`.
+    pub const RATE_LIMITED: &str = "RATE_LIMITED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
     /// Host has no known, active tenant subdomain (unknown, inactive, or no subdomain at all —
     /// deliberately indistinguishable to the caller).
@@ -31,6 +39,8 @@ pub struct ApiError {
     pub code: &'static str,
     pub detail: String,
     pub errors: Vec<FieldError>,
+    /// Seconds for the `Retry-After` header (429 only).
+    pub retry_after: Option<u64>,
 }
 
 impl ApiError {
@@ -40,6 +50,7 @@ impl ApiError {
             code,
             detail: detail.into(),
             errors: Vec::new(),
+            retry_after: None,
         }
     }
 
@@ -57,6 +68,25 @@ impl ApiError {
 
     pub fn unauthorized(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::UNAUTHORIZED, code::UNAUTHORIZED, detail)
+    }
+
+    pub fn forbidden(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, code::FORBIDDEN, detail)
+    }
+
+    pub fn conflict(code: &'static str, detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, code, detail)
+    }
+
+    /// 429 `RATE_LIMITED` with `Retry-After: <secs>`.
+    pub fn rate_limited(retry_after_secs: u64) -> Self {
+        let mut e = Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            code::RATE_LIMITED,
+            "too many login attempts, retry later",
+        );
+        e.retry_after = Some(retry_after_secs);
+        e
     }
 
     /// 400 `VALIDATION_ERROR` with one entry per offending member.
@@ -106,6 +136,10 @@ impl IntoResponse for ApiError {
     /// An empty response carrying the error as an extension; `request_context` renders it.
     fn into_response(self) -> Response {
         let mut res = self.status.into_response();
+        if let Some(secs) = self.retry_after {
+            res.headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, secs.into());
+        }
         res.extensions_mut().insert(self);
         res
     }

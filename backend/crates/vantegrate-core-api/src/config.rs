@@ -5,6 +5,10 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use vantegrate_core_auth::RateLimitConfig;
+
+use crate::client_ip::TrustedProxies;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("missing required environment variable {0}")]
@@ -75,6 +79,15 @@ pub struct Config {
     /// resolving at most this much later.
     pub tenant_cache_ttl: Duration,
     pub tenant_cache_max_entries: usize,
+    /// Login rate limits (S18, ADR-0001 D15); the defaults are the S18 numbers.
+    pub rate_limit: RateLimitConfig,
+    /// Proxies whose `X-Forwarded-For` is believed (`TRUSTED_PROXIES`, comma-separated addresses
+    /// or CIDR ranges). Empty: the socket peer is always the client.
+    pub trusted_proxies: TrustedProxies,
+    /// Lowercased emails allowed to call `POST /auth/register` in their own tenant
+    /// (`REGISTER_ADMIN_EMAILS`, comma-separated). Temporary stand-in for the admin role until
+    /// RBAC (T9); empty means nobody may register users (ADR-0001 D16).
+    pub register_admin_emails: Vec<String>,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -130,6 +143,40 @@ impl Config {
         let tenant_cache_ttl =
             Duration::from_millis(number(&get, "TENANT_CACHE_TTL_MS", 5_000, 0)?);
         let tenant_cache_max_entries = number(&get, "TENANT_CACHE_MAX_ENTRIES", 1024, 1)?;
+        let rl = RateLimitConfig::default();
+        let rate_limit = RateLimitConfig {
+            ip_max_attempts: number(&get, "LOGIN_RATE_IP_MAX_ATTEMPTS", rl.ip_max_attempts, 1)?,
+            ip_window: Duration::from_secs(number(
+                &get,
+                "LOGIN_RATE_IP_WINDOW_SECS",
+                rl.ip_window.as_secs(),
+                1,
+            )?),
+            email_max_failures: number(
+                &get,
+                "LOGIN_RATE_EMAIL_MAX_FAILURES",
+                rl.email_max_failures,
+                1,
+            )?,
+            email_window: Duration::from_secs(number(
+                &get,
+                "LOGIN_RATE_EMAIL_WINDOW_SECS",
+                rl.email_window.as_secs(),
+                1,
+            )?),
+            max_entries: number(&get, "LOGIN_RATE_MAX_ENTRIES", rl.max_entries, 1)?,
+        };
+        let trusted_proxies = TrustedProxies::parse(&get("TRUSTED_PROXIES").unwrap_or_default())
+            .map_err(|reason| ConfigError::Invalid {
+                name: "TRUSTED_PROXIES",
+                reason,
+            })?;
+        let register_admin_emails = get("REGISTER_ADMIN_EMAILS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect();
         Ok(Self {
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
@@ -141,6 +188,9 @@ impl Config {
             shutdown_drain,
             tenant_cache_ttl,
             tenant_cache_max_entries,
+            rate_limit,
+            trusted_proxies,
+            register_admin_emails,
         })
     }
 }
@@ -275,6 +325,69 @@ mod tests {
         assert_eq!(c.shutdown_drain, Duration::from_secs(7));
         assert_eq!(c.tenant_cache_ttl, Duration::ZERO, "0 disables the cache");
         assert_eq!(c.tenant_cache_max_entries, 16);
+    }
+
+    #[test]
+    fn auth_settings_default_to_s18_and_deny_register() {
+        let c = Config::from_lookup(env(&OK)).unwrap();
+        assert_eq!(c.rate_limit, RateLimitConfig::default());
+        assert!(c.trusted_proxies.is_empty(), "nobody is trusted by default");
+        assert!(
+            c.register_admin_emails.is_empty(),
+            "register denies by default"
+        );
+    }
+
+    #[test]
+    fn auth_settings_can_be_overridden() {
+        let mut vars = OK.to_vec();
+        vars.extend([
+            ("LOGIN_RATE_IP_MAX_ATTEMPTS", "3"),
+            ("LOGIN_RATE_IP_WINDOW_SECS", "30"),
+            ("LOGIN_RATE_EMAIL_MAX_FAILURES", "2"),
+            ("LOGIN_RATE_EMAIL_WINDOW_SECS", "120"),
+            ("LOGIN_RATE_MAX_ENTRIES", "50"),
+            ("TRUSTED_PROXIES", "10.0.0.0/8, ::1"),
+            (
+                "REGISTER_ADMIN_EMAILS",
+                " Admin@Example.test ,, boss@example.test",
+            ),
+        ]);
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert_eq!(
+            c.rate_limit,
+            RateLimitConfig {
+                ip_max_attempts: 3,
+                ip_window: Duration::from_secs(30),
+                email_max_failures: 2,
+                email_window: Duration::from_secs(120),
+                max_entries: 50,
+            }
+        );
+        assert!(!c.trusted_proxies.is_empty());
+        assert_eq!(
+            c.register_admin_emails,
+            ["admin@example.test", "boss@example.test"]
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_auth_settings() {
+        for (name, bad) in [
+            ("LOGIN_RATE_IP_MAX_ATTEMPTS", "0"),
+            ("LOGIN_RATE_IP_WINDOW_SECS", "soon"),
+            ("LOGIN_RATE_EMAIL_MAX_FAILURES", "-1"),
+            ("LOGIN_RATE_EMAIL_WINDOW_SECS", "0"),
+            ("LOGIN_RATE_MAX_ENTRIES", "0"),
+            ("TRUSTED_PROXIES", "10.0.0.0/99"),
+        ] {
+            let mut vars = OK.to_vec();
+            vars.push((name, bad));
+            assert!(
+                matches!(Config::from_lookup(env(&vars)), Err(ConfigError::Invalid { name: n, .. }) if n == name),
+                "{name}={bad}"
+            );
+        }
     }
 
     #[test]

@@ -4,6 +4,7 @@ use std::time::Instant;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
 use axum::routing::get;
+use vantegrate_core_auth::LoginLimiter;
 use vantegrate_core_store::Store;
 
 use crate::config::Config;
@@ -14,6 +15,8 @@ use crate::{auth, hardening, health, tenancy};
 pub struct AppState {
     pub store: Store,
     pub config: Arc<Config>,
+    /// Login rate limiter (S18), shared by every request of this process.
+    pub limiter: Arc<LoginLimiter>,
     pub started: Instant,
 }
 

@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod auth;
+pub mod client_ip;
 pub mod config;
 pub mod error;
 pub mod hardening;
@@ -10,3 +11,4 @@ pub mod request_context;
 pub mod shutdown;
 pub mod telemetry;
 pub mod tenancy;
+pub mod validation;

@@ -39,6 +39,56 @@ pub struct LogoutResponse {
     pub ok: bool,
 }
 
+/// `POST /api/v1/auth/refresh` request body, used only when the refresh cookie is absent.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RefreshRequest {
+    #[serde(default, rename = "refreshToken")]
+    pub refresh_token: String,
+}
+
+/// `POST /api/v1/auth/refresh` response: the rotated pair (no legacy `token` alias, like TS).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefreshResponse {
+    #[serde(rename = "accessToken")]
+    pub access_token: String,
+    #[serde(rename = "refreshToken")]
+    pub refresh_token: String,
+    #[serde(rename = "expiresIn")]
+    pub expires_in: u64,
+}
+
+/// `POST /api/v1/auth/logout-all` response: how many live refresh tokens were revoked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogoutAllResponse {
+    pub revoked: u64,
+}
+
+/// `POST /api/v1/auth/register` request (TS `{username, password, displayName, roleKey}` with
+/// `email`; `roleKey` is optional and, until roles exist in T9, must be absent: ADR-0001 D16).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct RegisterRequest {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default, rename = "displayName")]
+    pub display_name: String,
+    #[serde(default, rename = "roleKey")]
+    pub role_key: Option<String>,
+}
+
+/// `POST /api/v1/auth/register` response (`201`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegisterResponse {
+    pub id: String,
+    pub email: String,
+    #[serde(rename = "displayName")]
+    pub display_name: String,
+    /// `null` until RBAC lands (T9).
+    #[serde(rename = "roleKey")]
+    pub role_key: Option<String>,
+}
+
 /// `GET /api/v1/auth/me` response (S17).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeResponse {
@@ -89,6 +139,46 @@ mod tests {
             serde_json::to_value(LogoutResponse { ok: true }).unwrap(),
             json!({"ok": true})
         );
+    }
+
+    #[test]
+    fn t8b_dtos_use_the_ts_member_names() {
+        assert_eq!(
+            serde_json::to_value(RefreshResponse {
+                access_token: "a".into(),
+                refresh_token: "r".into(),
+                expires_in: 900,
+            })
+            .unwrap(),
+            json!({"accessToken":"a","refreshToken":"r","expiresIn":900})
+        );
+        assert_eq!(
+            serde_json::to_value(LogoutAllResponse { revoked: 3 }).unwrap(),
+            json!({"revoked": 3})
+        );
+        assert_eq!(
+            serde_json::to_value(RegisterResponse {
+                id: "i".into(),
+                email: "a@x.test".into(),
+                display_name: "A".into(),
+                role_key: None,
+            })
+            .unwrap(),
+            json!({"id":"i","email":"a@x.test","displayName":"A","roleKey":null})
+        );
+        let r: RegisterRequest =
+            serde_json::from_value(json!({"email":"a@x.test","displayName":"A","roleKey":"admin"}))
+                .unwrap();
+        assert_eq!(
+            (
+                r.password.as_str(),
+                r.display_name.as_str(),
+                r.role_key.as_deref()
+            ),
+            ("", "A", Some("admin"))
+        );
+        let f: RefreshRequest = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(f.refresh_token, "");
     }
 
     #[test]

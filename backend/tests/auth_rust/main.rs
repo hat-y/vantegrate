@@ -1,5 +1,6 @@
-//! Rust-only auth behavior (ADR-0001 D5-D7, S10-S12, S17) that has no TS equivalent: tenant
-//! isolation of logins and tokens, JWT claims, refresh-token storage. HTTP against a running
+//! Rust-only auth behavior (ADR-0001 D5-D7, D10, D13-D17, S10-S13, S17) that has no TS
+//! equivalent: tenant isolation of logins and tokens, JWT claims, refresh-token storage and
+//! family revocation, register/logout-all tenant scoping, problem+json validation shapes. HTTP against a running
 //! server (`TENANCY_BASE_URL`, tenants `acme` and `globex` seeded with the same user) plus
 //! owner-role SQL (`TENANCY_ADMIN_DATABASE_URL`) for fixtures and inspection. Also needs
 //! `CONTRACT_USERNAME`, `CONTRACT_PASSWORD` and the server's `JWT_SECRET`.
@@ -11,7 +12,12 @@ use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
+use vantegrate_core_auth::REFRESH_TTL_SECS;
 use vantegrate_core_auth::jwt::{self, Claims};
+
+/// The stored refresh token must live (almost) the whole TTL; this much slack absorbs the time
+/// between the login and the query.
+const REFRESH_TTL_SLACK_SECS: u64 = 60;
 
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))
@@ -31,6 +37,7 @@ fn password() -> String {
 
 struct Res {
     status: StatusCode,
+    content_type: String,
     body: Value,
     set_cookies: Vec<String>,
 }
@@ -57,6 +64,12 @@ async fn call(
     }
     let res = b.send().await.expect("request");
     let status = res.status();
+    let content_type = res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
     let set_cookies = res
         .headers()
         .get_all("set-cookie")
@@ -66,6 +79,7 @@ async fn call(
     let body = serde_json::from_slice(&res.bytes().await.unwrap()).unwrap_or(Value::Null);
     Res {
         status,
+        content_type,
         body,
         set_cookies,
     }
@@ -352,11 +366,12 @@ async fn refresh_token_is_stored_hashed_in_a_new_family_and_logout_revokes_it() 
             let mut tx = tenant_tx(&pool, acme).await;
             sqlx::query(
                 "SELECT tenant_id, user_id, family_id, token_hash, revoked_at IS NOT NULL AS revoked, \
-                 replaced_by, expires_at > now() + interval '29 days' AS long_lived \
+                 replaced_by, expires_at > now() + make_interval(secs => $3) AS long_lived \
                  FROM refresh_tokens WHERE token_hash = $1 AND tenant_id = $2",
             )
             .bind(token_hash)
             .bind(acme)
+            .bind((REFRESH_TTL_SECS - REFRESH_TTL_SLACK_SECS) as f64)
             .fetch_optional(&mut *tx)
             .await
             .unwrap()
@@ -417,4 +432,481 @@ async fn refresh_token_is_stored_hashed_in_a_new_family_and_logout_revokes_it() 
             .get::<bool, _>("revoked"),
         "other families are untouched"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// T8b: refresh rotation and family revocation (D10, S13), logout-all, register, validation shapes.
+
+const ACME: &str = "acme.localhost";
+const GLOBEX: &str = "globex.localhost";
+const NEW_USER_PASSWORD: &str = "Registered-Pass-1!";
+
+fn refresh_cookie(token: &str) -> (&'static str, String) {
+    ("cookie", format!("vantegrate_refresh={token}"))
+}
+
+async fn refresh_via_cookie(host: &str, token: &str) -> Res {
+    call(
+        Method::POST,
+        host,
+        "/api/v1/auth/refresh",
+        None,
+        &[refresh_cookie(token)],
+    )
+    .await
+}
+
+async fn login_token(host: &str) -> String {
+    let res = login_as(host, &email(), &password()).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    res.body["accessToken"].as_str().unwrap().to_string()
+}
+
+/// POST with a raw (possibly invalid) JSON body.
+async fn post_raw(host: &str, path: &str, raw: &str, headers: &[(&str, String)]) -> Res {
+    let mut b = reqwest::Client::new()
+        .post(format!("{}{path}", base()))
+        .header("host", host)
+        .header("content-type", "application/json")
+        .body(raw.to_string());
+    for (k, v) in headers {
+        b = b.header(*k, v);
+    }
+    let res = b.send().await.expect("request");
+    let status = res.status();
+    let content_type = res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let body = serde_json::from_slice(&res.bytes().await.unwrap()).unwrap_or(Value::Null);
+    Res {
+        status,
+        content_type,
+        body,
+        set_cookies: Vec::new(),
+    }
+}
+
+async fn register(host: &str, token: &str, body: Value) -> Res {
+    call(
+        Method::POST,
+        host,
+        "/api/v1/auth/register",
+        Some(body),
+        &[bearer(token)],
+    )
+    .await
+}
+
+fn new_user_body(email: &str) -> Value {
+    json!({ "email": email, "password": NEW_USER_PASSWORD, "displayName": "Registered User" })
+}
+
+fn unique_email(prefix: &str) -> String {
+    format!("{prefix}-{}@example.test", Uuid::now_v7().simple())
+}
+
+/// 400 `VALIDATION_ERROR` problem+json whose `errors[].pointer` set is exactly `pointers`.
+fn assert_validation(res: &Res, pointers: &[&str]) {
+    assert_eq!(res.status, 400, "{}", res.body);
+    assert!(
+        res.content_type.starts_with("application/problem+json"),
+        "content-type: {}",
+        res.content_type
+    );
+    assert_eq!(res.body["code"], "VALIDATION_ERROR", "{}", res.body);
+    assert_eq!(res.body["status"], 400);
+    let mut got: Vec<&str> = res.body["errors"]
+        .as_array()
+        .expect("errors[]")
+        .iter()
+        .map(|e| e["pointer"].as_str().expect("pointer"))
+        .collect();
+    got.sort_unstable();
+    let mut want = pointers.to_vec();
+    want.sort_unstable();
+    assert_eq!(got, want, "{}", res.body);
+}
+
+/// Owner-role helper: (family_id, revoked, replaced) of a refresh token by plaintext.
+async fn token_row(pool: &PgPool, tenant: Uuid, token: &str) -> (Uuid, bool, bool) {
+    let mut tx = tenant_tx(pool, tenant).await;
+    let row = sqlx::query(
+        "SELECT family_id, revoked_at IS NOT NULL AS revoked, replaced_by IS NOT NULL AS replaced \
+         FROM refresh_tokens WHERE token_hash = $1 AND tenant_id = $2",
+    )
+    .bind(vantegrate_core_auth::hash_refresh_token(token))
+    .bind(tenant)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("token row");
+    (row.get(0), row.get(1), row.get(2))
+}
+
+async fn insert_user(pool: &PgPool, tenant: Uuid, email: &str, password: &str, active: bool) {
+    let hash = vantegrate_core_auth::hash_password(password).unwrap();
+    let mut tx = tenant_tx(pool, tenant).await;
+    sqlx::query(
+        "INSERT INTO users (id, tenant_id, email, password_hash, display_name, is_active) \
+         VALUES ($1,$2,$3,$4,'Fixture User',$5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(email)
+    .bind(hash)
+    .bind(active)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn refresh_reuse_is_401_and_revokes_the_whole_family_in_a_committed_write() {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let login = login_as(ACME, &email(), &password()).await;
+    let original = login.body["refreshToken"].as_str().unwrap().to_string();
+
+    let rotated = refresh_via_cookie(ACME, &original).await;
+    assert_eq!(rotated.status, 200, "{}", rotated.body);
+    let newest = rotated.body["refreshToken"].as_str().unwrap().to_string();
+    let (family, revoked, replaced) = token_row(&pool, acme, &original).await;
+    assert!(
+        revoked && replaced,
+        "rotation revokes and chains the old token"
+    );
+    let (new_family, new_revoked, _) = token_row(&pool, acme, &newest).await;
+    assert_eq!(new_family, family, "rotation stays inside the family");
+    assert!(!new_revoked);
+
+    // Reuse of the rotated-out token: 401 AND the family dies (S13, D10).
+    let reuse = refresh_via_cookie(ACME, &original).await;
+    assert_eq!(reuse.status, 401, "{}", reuse.body);
+    assert_eq!(reuse.body["code"], "UNAUTHORIZED");
+    assert!(reuse.set_cookies.is_empty());
+    assert!(
+        token_row(&pool, acme, &newest).await.1,
+        "the write was committed, not rolled back with the failing request"
+    );
+    let after = refresh_via_cookie(ACME, &newest).await;
+    assert_eq!(
+        after.status, 401,
+        "the newest token is rejected: {}",
+        after.body
+    );
+
+    // Another family of the same user is unaffected.
+    let other = login_as(ACME, &email(), &password()).await;
+    let other_token = other.body["refreshToken"].as_str().unwrap();
+    assert!(!token_row(&pool, acme, other_token).await.1);
+    assert_eq!(refresh_via_cookie(ACME, other_token).await.status, 200);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn refresh_rejects_expired_foreign_tenant_and_inactive_user_tokens() {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+
+    // Expired: 401, and nothing is rotated.
+    let login = login_as(ACME, &email(), &password()).await;
+    let expired = login.body["refreshToken"].as_str().unwrap().to_string();
+    let mut tx = tenant_tx(&pool, acme).await;
+    sqlx::query(
+        "UPDATE refresh_tokens SET expires_at = now() - make_interval(secs => 1) \
+         WHERE token_hash = $1 AND tenant_id = $2",
+    )
+    .bind(vantegrate_core_auth::hash_refresh_token(&expired))
+    .bind(acme)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let res = refresh_via_cookie(ACME, &expired).await;
+    assert_eq!(res.status, 401, "{}", res.body);
+    assert_eq!(res.body["code"], "UNAUTHORIZED");
+    let (_, revoked, replaced) = token_row(&pool, acme, &expired).await;
+    assert!(!revoked && !replaced, "an expired token is inert");
+
+    // Another tenant's host cannot use (or burn) the token.
+    let live = login_as(ACME, &email(), &password()).await;
+    let live_token = live.body["refreshToken"].as_str().unwrap().to_string();
+    let foreign = refresh_via_cookie(GLOBEX, &live_token).await;
+    assert_eq!(foreign.status, 401, "{}", foreign.body);
+    assert!(!token_row(&pool, acme, &live_token).await.1);
+    assert_eq!(refresh_via_cookie(ACME, &live_token).await.status, 200);
+
+    // Deactivated user: the token is refused.
+    let inactive = unique_email("inactive-refresh");
+    insert_user(&pool, acme, &inactive, NEW_USER_PASSWORD, true).await;
+    let session = login_as(ACME, &inactive, NEW_USER_PASSWORD).await;
+    let token = session.body["refreshToken"].as_str().unwrap().to_string();
+    let mut tx = tenant_tx(&pool, acme).await;
+    sqlx::query("UPDATE users SET is_active = false WHERE tenant_id = $2 AND email = $1")
+        .bind(&inactive)
+        .bind(acme)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(refresh_via_cookie(ACME, &token).await.status, 401);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn inactive_user_login_answers_exactly_like_an_unknown_email() {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let inactive = unique_email("inactive-login");
+    insert_user(&pool, acme, &inactive, NEW_USER_PASSWORD, false).await;
+
+    let as_inactive = login_as(ACME, &inactive, NEW_USER_PASSWORD).await;
+    let unknown = login_as(ACME, &unique_email("ghost"), NEW_USER_PASSWORD).await;
+    assert_eq!(as_inactive.status, 401);
+    assert_eq!(as_inactive.status, unknown.status);
+    assert!(as_inactive.set_cookies.is_empty() && unknown.set_cookies.is_empty());
+    // Same problem document apart from the per-request members.
+    for key in ["type", "title", "status", "detail", "code", "errors"] {
+        assert_eq!(as_inactive.body[key], unknown.body[key], "{key}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn bad_bodies_are_400_validation_error_problems_with_pointers() {
+    let token = login_token(ACME).await;
+    let login = "/api/v1/auth/login";
+    let post = |path: &'static str, raw: &'static str, headers: Vec<(&'static str, String)>| async move {
+        post_raw(ACME, path, raw, &headers).await
+    };
+
+    assert_validation(&post(login, "{}", vec![]).await, &["/email", "/password"]);
+    assert_validation(
+        &post(login, r#"{"email":"","password":""}"#, vec![]).await,
+        &["/email", "/password"],
+    );
+    assert_validation(&post(login, "not json", vec![]).await, &[""]);
+    assert_validation(
+        &post("/api/v1/auth/logout", "{}", vec![]).await,
+        &["/refreshToken"],
+    );
+    assert_validation(&post("/api/v1/auth/logout", "[", vec![]).await, &[""]);
+    // Refresh with neither cookie nor body token, and with an empty/garbage body.
+    assert_validation(
+        &call(Method::POST, ACME, "/api/v1/auth/refresh", None, &[]).await,
+        &["/refreshToken"],
+    );
+    assert_validation(
+        &post("/api/v1/auth/refresh", "{}", vec![]).await,
+        &["/refreshToken"],
+    );
+    assert_validation(&post("/api/v1/auth/refresh", "nope", vec![]).await, &[""]);
+    // Register: everything missing, then individually invalid members.
+    let auth = vec![bearer(&token)];
+    assert_validation(
+        &post("/api/v1/auth/register", "{}", auth.clone()).await,
+        &["/email", "/password", "/displayName"],
+    );
+    assert_validation(
+        &post(
+            "/api/v1/auth/register",
+            r#"{"email":"not-an-email","password":"short","displayName":" "}"#,
+            auth.clone(),
+        )
+        .await,
+        &["/email", "/password", "/displayName"],
+    );
+    assert_validation(&post("/api/v1/auth/register", "{", auth).await, &[""]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn nul_in_user_text_is_a_400_validation_error_never_a_500() {
+    let token = login_token(ACME).await;
+    let nul_email = "a\u{0}b@example.test";
+    let res = login_as(ACME, nul_email, &password()).await;
+    assert_validation(&res, &["/email"]);
+    let res = login_as(ACME, &email(), "pass\u{0}word").await;
+    assert_validation(&res, &["/password"]);
+
+    let res = register(ACME, &token, new_user_body(nul_email)).await;
+    assert_validation(&res, &["/email"]);
+    let mut body = new_user_body(&unique_email("nul"));
+    body["password"] = json!("Good-Pass-1!\u{0}");
+    assert_validation(&register(ACME, &token, body).await, &["/password"]);
+    let mut body = new_user_body(&unique_email("nul"));
+    body["displayName"] = json!("Display\u{0}Name");
+    assert_validation(&register(ACME, &token, body).await, &["/displayName"]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn empty_bearer_expired_at_now_and_foreign_tenant_subject_are_401() {
+    let pool = admin().await;
+    let (acme, globex) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let secret = env("JWT_SECRET");
+
+    // `Authorization: Bearer ` with nothing after the scheme.
+    let empty = [("authorization", "Bearer ".to_string())];
+    assert_unauthorized(&me(ACME, &empty).await);
+
+    // exp == now: expired (no leeway).
+    let acme_user = user_id(&pool, acme, &email()).await;
+    let t = now();
+    let at_now = jwt::sign(&claims(acme_user, acme, "acme", t - 10, t), &secret);
+    assert_unauthorized(&me(ACME, &[bearer(&at_now)]).await);
+
+    // `sub` is a user of ANOTHER tenant while the tenant claim matches the Host: no such user
+    // here, so every authenticated route refuses it.
+    let foreign_sub = jwt::sign(&claims(acme_user, globex, "globex", t, t + 600), &secret);
+    assert_unauthorized(&me(GLOBEX, &[bearer(&foreign_sub)]).await);
+    let logout_all = call(
+        Method::POST,
+        GLOBEX,
+        "/api/v1/auth/logout-all",
+        None,
+        &[bearer(&foreign_sub)],
+    )
+    .await;
+    assert_unauthorized(&logout_all);
+    let reg = register(GLOBEX, &foreign_sub, new_user_body(&unique_email("x"))).await;
+    assert_unauthorized(&reg);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn logout_all_is_scoped_to_the_user_and_the_tenant() {
+    let pool = admin().await;
+    let (acme, globex) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let (acme_admin, globex_admin) = (login_token(ACME).await, login_token(GLOBEX).await);
+    // The SAME email in both tenants, plus a bystander in acme.
+    let shared = unique_email("shared");
+    let bystander = unique_email("bystander");
+    for (host, token, who) in [
+        (ACME, &acme_admin, &shared),
+        (GLOBEX, &globex_admin, &shared),
+        (ACME, &acme_admin, &bystander),
+    ] {
+        let res = register(host, token, new_user_body(who)).await;
+        assert_eq!(res.status, 201, "{host} {who}: {}", res.body);
+    }
+    let session = |host: &'static str, who: String| async move {
+        login_as(host, &who, NEW_USER_PASSWORD).await
+    };
+    let a1 = session(ACME, shared.clone()).await;
+    let a2 = session(ACME, shared.clone()).await;
+    let g = session(GLOBEX, shared.clone()).await;
+    let b = session(ACME, bystander.clone()).await;
+    let token_of = |r: &Res| r.body["refreshToken"].as_str().unwrap().to_string();
+
+    let out = call(
+        Method::POST,
+        ACME,
+        "/api/v1/auth/logout-all",
+        None,
+        &[bearer(a1.body["accessToken"].as_str().unwrap())],
+    )
+    .await;
+    assert_eq!(out.status, 200, "{}", out.body);
+    assert_eq!(out.body, json!({ "revoked": 2 }));
+    assert_eq!(out.set_cookies.len(), 2, "both cookies are cleared");
+
+    // The DB agrees (checked before the refreshes below rotate, and so revoke, these tokens).
+    assert!(token_row(&pool, acme, &token_of(&a1)).await.1);
+    assert!(!token_row(&pool, globex, &token_of(&g)).await.1);
+    assert!(!token_row(&pool, acme, &token_of(&b)).await.1);
+    assert_eq!(refresh_via_cookie(ACME, &token_of(&a1)).await.status, 401);
+    assert_eq!(refresh_via_cookie(ACME, &token_of(&a2)).await.status, 401);
+    assert_eq!(
+        refresh_via_cookie(GLOBEX, &token_of(&g)).await.status,
+        200,
+        "same email in another tenant is another user"
+    );
+    assert_eq!(
+        refresh_via_cookie(ACME, &token_of(&b)).await.status,
+        200,
+        "another user of the same tenant is untouched"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn register_is_per_tenant_case_insensitive_and_stores_an_argon2id_hash() {
+    let pool = admin().await;
+    let (acme, globex) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let (acme_admin, globex_admin) = (login_token(ACME).await, login_token(GLOBEX).await);
+    let who = unique_email("tenant-scope");
+
+    let created = register(ACME, &acme_admin, new_user_body(&who)).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(created.body["email"], who);
+    assert_eq!(created.body["displayName"], "Registered User");
+    assert!(created.body["roleKey"].is_null());
+    assert!(created.body.get("password").is_none() && created.body.get("password_hash").is_none());
+    let id: Uuid = created.body["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(id.get_version_num(), 7, "UUIDv7 (AGENTS.md rule 4)");
+
+    // Stored under the Host's tenant with an argon2id PHC hash, never the plaintext.
+    let mut tx = tenant_tx(&pool, acme).await;
+    let row = sqlx::query("SELECT tenant_id, password_hash, is_active FROM users WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    drop(tx);
+    assert_eq!(row.get::<Uuid, _>("tenant_id"), acme);
+    let hash: String = row.get("password_hash");
+    assert!(hash.starts_with("$argon2id$") && !hash.contains(NEW_USER_PASSWORD));
+    assert!(row.get::<bool, _>("is_active"));
+
+    // Same tenant, different case: conflict. The first user is untouched.
+    let dup = register(ACME, &acme_admin, new_user_body(&who.to_uppercase())).await;
+    assert_eq!(dup.status, 409, "{}", dup.body);
+    assert_eq!(dup.body["code"], "CONFLICT");
+    assert!(dup.content_type.starts_with("application/problem+json"));
+    // Other tenant: the same email is a different user.
+    let other = register(GLOBEX, &globex_admin, new_user_body(&who)).await;
+    assert_eq!(other.status, 201, "{}", other.body);
+    assert_ne!(other.body["id"], created.body["id"]);
+    let mut tx = tenant_tx(&pool, globex).await;
+    let n: i64 = sqlx::query(
+        "SELECT count(*) AS n FROM users WHERE tenant_id = $2 AND lower(email) = lower($1)",
+    )
+    .bind(&who)
+    .bind(globex)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap()
+    .get("n");
+    assert_eq!(n, 1);
+
+    // The tenant comes from the Host: an acme token cannot register users on globex's host.
+    let cross = register(GLOBEX, &acme_admin, new_user_body(&unique_email("cross"))).await;
+    assert_unauthorized(&cross);
+    // A role cannot be assigned before RBAC exists (T9): 409 UNKNOWN_ROLE, nothing created.
+    let mut with_role = new_user_body(&unique_email("role"));
+    with_role["roleKey"] = json!("admin");
+    let res = register(ACME, &acme_admin, with_role.clone()).await;
+    assert_eq!(res.status, 409, "{}", res.body);
+    assert_eq!(res.body["code"], "UNKNOWN_ROLE");
+    let attempt = login_as(
+        ACME,
+        with_role["email"].as_str().unwrap(),
+        NEW_USER_PASSWORD,
+    )
+    .await;
+    assert_unauthorized(&attempt);
 }

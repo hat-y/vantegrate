@@ -35,7 +35,7 @@ cleanup() {
   if [[ $rc -ne 0 ]]; then echo "[contracts] server log kept at $SERVER_LOG" >&2; fi
   exit $rc
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT INT TERM ALRM
 
 [[ -d "$TS_REPO/node_modules" ]] || { echo "[contracts] $TS_REPO/node_modules missing (run npm ci there)" >&2; exit 1; }
 

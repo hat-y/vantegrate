@@ -34,6 +34,12 @@ path = "http_hardening/main.rs"
 name = "auth_rust"
 path = "auth_rust/main.rs"
 
+# Login rate limiting (S18) and register default-deny against a second server with the default
+# limits (LIMITS_BASE_URL, run-rust.sh).
+[[test]]
+name = "auth_limits"
+path = "auth_limits/main.rs"
+
 [dev-dependencies]
 vantegrate-core-auth.workspace = true
 base64 = "0.22"

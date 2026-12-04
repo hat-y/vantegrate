@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Runs the Rust backend checks against a throwaway Postgres database:
 #   migrate (owner role) -> create app-role login -> seed -> start the Rust server as the
-#   NON-superuser app role -> rls_isolation + tenant_resolution + http_hardening + contract
-#   foundations/auth tests + Rust-only auth tests -> SIGTERM graceful-shutdown check.
-# Always stops the server (whole process group) and drops the database.
+#   NON-superuser app role (login rate limits effectively off, the contract user may register)
+#   plus a second server with the default limits -> rls_isolation + tenant_resolution +
+#   http_hardening + the whole shared contract suite + Rust-only auth tests + rate-limit tests
+#   -> SIGTERM graceful-shutdown check.
+# Always stops both servers (whole process groups) and drops the database.
 # Env overrides: PGUSER_NAME (owner/superuser, only for createdb/role setup), PGPASSWORD,
 # PGHOST_NAME, PGPORT_NAME, CONTRACT_PORT, APP_ROLE_PASSWORD. Dev fixtures: <repo>/tenants.
 set -euo pipefail
@@ -13,13 +15,14 @@ PGUSER_NAME="${PGUSER_NAME:-facundogayoso}"
 PGHOST_NAME="${PGHOST_NAME:-localhost}"
 PGPORT_NAME="${PGPORT_NAME:-5432}"
 PORT="${CONTRACT_PORT:-3918}"
+LIMITS_PORT=$((PORT + 1)) # second server with the default login rate limits (auth_limits)
 HOST=127.0.0.1
 APP_ROLE="vantegrate_app"
 APP_ROLE_PASSWORD="${APP_ROLE_PASSWORD:-vantegrate_app_dev}"
 DB_NAME="contract_rust_$(date +%s)_$$"
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/contract-rust.XXXXXX")"
-SERVER_LOG="$LOG_DIR/server.log"
 SERVER_PID=""
+LIMITS_PID=""
 
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.100.1}"
@@ -35,18 +38,19 @@ CONTRACT_PASSWORD="Contract-Pass-1!"
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
-  if [[ -n "$SERVER_PID" ]]; then
-    # The server runs in its own process group (setpgrp below): signal the whole group.
-    kill -- "-$SERVER_PID" 2>/dev/null || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 0.5; done
-    kill -9 -- "-$SERVER_PID" 2>/dev/null || true
-  fi
+  # Each server runs in its own process group (setpgrp below): signal the whole group.
+  for pid in "$SERVER_PID" "$LIMITS_PID"; do
+    [[ -n "$pid" ]] || continue
+    kill -- "-$pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    kill -9 -- "-$pid" 2>/dev/null || true
+  done
   dropdb -h "$PGHOST_NAME" -p "$PGPORT_NAME" -U "$PGUSER_NAME" --if-exists --force "$DB_NAME" >/dev/null 2>&1 \
     && echo "[rust] dropped database $DB_NAME" || echo "[rust] WARNING: could not drop $DB_NAME" >&2
   if [[ $rc -ne 0 ]]; then echo "[rust] logs kept at $LOG_DIR" >&2; else rm -rf "$LOG_DIR"; fi
   exit $rc
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT INT TERM ALRM
 
 OWNER_URL="postgres://$PGUSER_NAME${PGPASSWORD:+:$PGPASSWORD}@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
 APP_URL="postgres://$APP_ROLE:$APP_ROLE_PASSWORD@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
@@ -70,21 +74,36 @@ echo "[rust] seeding"
 MIGRATION_DATABASE_URL="$OWNER_URL" SEED_PASSWORD="$CONTRACT_PASSWORD" \
 SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
 
-echo "[rust] starting server on $HOST:$PORT as $APP_ROLE"
-DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$PORT" BASE_DOMAIN=localhost LOG_FILTER=info \
-JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
-TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 \
-  perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$SERVER_LOG" 2>&1 &
-SERVER_PID=$!
-disown "$SERVER_PID" # no job-control "Terminated" noise at cleanup; we kill the group ourselves
+# Starts a server in its own process group; sets STARTED_PID. Extra "VAR=value" arguments are the
+# server's environment on top of the common one.
+start_server() {
+  local name="$1" port="$2" log="$LOG_DIR/$1.log"; shift 2
+  echo "[rust] starting $name server on $HOST:$port as $APP_ROLE"
+  env DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
+    JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
+    TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
+    perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$log" 2>&1 &
+  STARTED_PID=$!
+  disown "$STARTED_PID" # no job-control "Terminated" noise at cleanup; we kill the group ourselves
+  local ready=0
+  for _ in $(seq 1 60); do
+    if ! kill -0 "$STARTED_PID" 2>/dev/null; then echo "[rust] $name server exited early:" >&2; cat "$log" >&2; exit 1; fi
+    if curl -fsS --max-time 5 "http://$HOST:$port/readyz" >/dev/null 2>&1; then ready=1; break; fi
+    sleep 0.5
+  done
+  [[ $ready -eq 1 ]] || { echo "[rust] $name server not ready in 30s" >&2; cat "$log" >&2; exit 1; }
+}
 
-ready=0
-for _ in $(seq 1 60); do
-  if ! kill -0 "$SERVER_PID" 2>/dev/null; then echo "[rust] server exited early:" >&2; cat "$SERVER_LOG" >&2; exit 1; fi
-  if curl -fsS "http://$HOST:$PORT/readyz" >/dev/null 2>&1; then ready=1; break; fi
-  sleep 0.5
-done
-[[ $ready -eq 1 ]] || { echo "[rust] server not ready in 30s" >&2; cat "$SERVER_LOG" >&2; exit 1; }
+# Main server: the contract and auth suites log in dozens of times from one address, so the
+# login limits are effectively off; the contract user is the register admin (D16).
+start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
+  REGISTER_ADMIN_EMAILS="$CONTRACT_USERNAME"
+SERVER_PID=$STARTED_PID
+SERVER_LOG="$LOG_DIR/main.log"
+# Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
+# client IP through X-Forwarded-For) and no register admin (default-deny).
+start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1
+LIMITS_PID=$STARTED_PID
 
 echo "[rust] rls_isolation (as $APP_ROLE)"
 RLS_DATABASE_URL="$APP_URL" \
@@ -99,19 +118,22 @@ echo "[rust] http_hardening (malformed HTTP, 413 incl. streamed login body, 431)
 TENANCY_BASE_URL="http://$HOST:$PORT" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test http_hardening -- --ignored
 
-# Shared contract tests that exist on Rust so far: foundations (health) and the T8a auth slice
-# (login, me, logout). refresh/logout-all/register are T8b: filtered out here, never faked. The
-# adapter sends `Host: $CONTRACT_TENANT_HOST` because the server is reached by IP (D5).
-echo "[rust] contract foundations + auth login/me/logout (target=rust)"
+# The whole shared contract suite (the same tests run against the TS baseline). The adapter
+# sends `Host: $CONTRACT_TENANT_HOST` because the server is reached by IP (D5).
+echo "[rust] contract suite (target=rust)"
 CONTRACT_TARGET=rust CONTRACT_BASE_URL="http://$HOST:$PORT" CONTRACT_TENANT_HOST=acme.localhost \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored \
-  foundations:: auth::login auth::me_ auth::logout_
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored
 
-echo "[rust] auth_rust (tenant isolation of logins/tokens, JWT claims, refresh-token storage)"
+echo "[rust] auth_rust (tenant isolation, JWT claims, refresh family revocation, logout-all, register)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$OWNER_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" JWT_SECRET="$JWT_SECRET" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_rust -- --ignored
+
+echo "[rust] auth_limits (login rate limits, trusted proxy, register default-deny)"
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_limits -- --ignored
 
 # Last: SIGTERM must stop the server gracefully (the log line proves the drain path ran).
 echo "[rust] graceful shutdown on SIGTERM"

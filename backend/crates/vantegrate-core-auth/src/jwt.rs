@@ -1,17 +1,15 @@
-//! HS256 access tokens. Claims follow ADR-0001 D7: `sub` (user id), `tenant_id`, `profile_id`
-//! (null until profiles exist, T9), `org_slug`, `iat`, `exp`.
+//! HS256 access tokens on top of the `jsonwebtoken` crate. Claims follow ADR-0001 D7: `sub`
+//! (user id), `tenant_id`, `profile_id` (null until profiles exist, T9), `org_slug`, `iat`, `exp`.
 //!
-//! Verification is strict: the header must say `alg: HS256` (so `none` and other algorithms are
-//! refused), the MAC is compared in constant time, and the token is expired once `now >= exp`
-//! (the `jsonwebtoken` rule the TS baseline uses).
+//! Verification is strict: only `HS256` is accepted (`none`, `HS512`, `RS256`, ... are refused,
+//! so there is no algorithm confusion), the signature is checked by the library, `exp` is a
+//! required claim and there is no leeway: the token is expired once `now >= exp`. The expiry
+//! comparison against the caller-supplied `now` is done here (not by the library, which reads the
+//! system clock and treats `exp == now` as still valid), so it is deterministic in tests.
 
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
-use hmac::{Hmac, Mac};
+use jsonwebtoken::errors::ErrorKind;
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
-
-type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claims {
@@ -35,60 +33,44 @@ pub enum JwtError {
     Expired,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Header {
-    alg: String,
-    typ: Option<String>,
+fn validation() -> Validation {
+    let mut v = Validation::new(Algorithm::HS256);
+    v.leeway = 0;
+    v.required_spec_claims = std::iter::once("exp".to_string()).collect();
+    // Expiry is compared against the caller's `now` in `verify`.
+    v.validate_exp = false;
+    v.validate_aud = false;
+    v
 }
 
-fn mac(secret: &str) -> HmacSha256 {
-    HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts keys of any length")
-}
-
+/// Signs `claims`. Panics on an empty `secret` (the library refuses empty HMAC keys; the API
+/// config requires at least 32 characters, so this is a programming error, not a runtime one).
 pub fn sign(claims: &Claims, secret: &str) -> String {
-    let header = Header {
-        alg: "HS256".into(),
-        typ: Some("JWT".into()),
-    };
-    let signing_input = format!(
-        "{}.{}",
-        B64.encode(serde_json::to_vec(&header).expect("header serializes")),
-        B64.encode(serde_json::to_vec(claims).expect("claims serialize")),
-    );
-    let mut m = mac(secret);
-    m.update(signing_input.as_bytes());
-    format!("{signing_input}.{}", B64.encode(m.finalize().into_bytes()))
+    let key = EncodingKey::from_secret(secret.as_bytes()).expect("JWT secret is not empty");
+    encode(&Header::new(Algorithm::HS256), claims, &key)
+        .expect("HS256 signing of serializable claims cannot fail")
 }
 
 /// Verifies signature, algorithm and expiry against `now` (unix seconds).
 pub fn verify(token: &str, secret: &str, now: u64) -> Result<Claims, JwtError> {
-    let mut parts = token.split('.');
-    let (Some(h), Some(p), Some(s), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(JwtError::Malformed);
-    };
-    let header: Header = serde_json::from_slice(&B64.decode(h).map_err(|_| JwtError::Malformed)?)
-        .map_err(|_| JwtError::Malformed)?;
-    if header.alg != "HS256" {
-        return Err(JwtError::UnsupportedAlgorithm);
-    }
-    let signature = B64.decode(s).map_err(|_| JwtError::Malformed)?;
-    let mut m = mac(secret);
-    m.update(format!("{h}.{p}").as_bytes());
-    m.verify_slice(&signature)
-        .map_err(|_| JwtError::BadSignature)?;
-    let claims: Claims = serde_json::from_slice(&B64.decode(p).map_err(|_| JwtError::Malformed)?)
-        .map_err(|_| JwtError::Malformed)?;
-    if now >= claims.exp {
+    let key = DecodingKey::from_secret(secret.as_bytes()).map_err(|_| JwtError::Malformed)?;
+    let data = decode::<Claims>(token, &key, &validation()).map_err(|e| match e.kind() {
+        ErrorKind::InvalidAlgorithm => JwtError::UnsupportedAlgorithm,
+        ErrorKind::InvalidSignature => JwtError::BadSignature,
+        ErrorKind::ExpiredSignature => JwtError::Expired,
+        _ => JwtError::Malformed,
+    })?;
+    if now >= data.claims.exp {
         return Err(JwtError::Expired);
     }
-    Ok(claims)
+    Ok(data.claims)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 
     const SECRET: &str = "0123456789abcdef0123456789abcdef";
 
@@ -101,6 +83,10 @@ mod tests {
             iat: 1000,
             exp,
         }
+    }
+
+    fn unsigned(header: &str, payload: &[u8], signature: &str) -> String {
+        format!("{}.{}.{signature}", B64.encode(header), B64.encode(payload))
     }
 
     #[test]
@@ -147,14 +133,50 @@ mod tests {
 
     #[test]
     fn refuses_tokens_that_do_not_declare_hs256() {
-        let none = format!(
-            "{}.{}.",
-            B64.encode(br#"{"alg":"none"}"#),
-            B64.encode(serde_json::to_vec(&claims(2000)).unwrap())
-        );
+        let payload = serde_json::to_vec(&claims(2000)).unwrap();
+        // `alg: none` is not a known algorithm for the library: refused (as malformed).
         assert_eq!(
-            verify(&none, SECRET, 1500),
+            verify(&unsigned(r#"{"alg":"none"}"#, &payload, ""), SECRET, 1500),
+            Err(JwtError::Malformed)
+        );
+    }
+
+    #[test]
+    fn refuses_a_validly_signed_hs512_token() {
+        let token = encode(
+            &Header::new(Algorithm::HS512),
+            &claims(2000),
+            &EncodingKey::from_secret(SECRET.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            verify(&token, SECRET, 1500),
             Err(JwtError::UnsupportedAlgorithm)
         );
+    }
+
+    #[test]
+    fn refuses_an_rs256_header_even_with_an_hmac_signature_over_it() {
+        // Classic algorithm confusion: the header claims RS256 while the signature is an HMAC
+        // under the shared secret.
+        let payload = serde_json::to_vec(&claims(2000)).unwrap();
+        let hs256 = sign(&claims(2000), SECRET);
+        let signature = hs256.rsplit('.').next().unwrap();
+        let token = unsigned(r#"{"alg":"RS256","typ":"JWT"}"#, &payload, signature);
+        assert_eq!(
+            verify(&token, SECRET, 1500),
+            Err(JwtError::UnsupportedAlgorithm)
+        );
+    }
+
+    #[test]
+    fn a_token_without_exp_is_refused() {
+        let token = encode(
+            &Header::new(Algorithm::HS256),
+            &serde_json::json!({"sub":"u","tenant_id":"t","profile_id":null,"org_slug":"a","iat":1}),
+            &EncodingKey::from_secret(SECRET.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verify(&token, SECRET, 1500), Err(JwtError::Malformed));
     }
 }

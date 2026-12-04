@@ -8,6 +8,7 @@
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
+use vantegrate_core_auth::REFRESH_TTL_SECS;
 use vantegrate_core_store::Store;
 
 fn url() -> String {
@@ -318,13 +319,14 @@ async fn insert_refresh(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO refresh_tokens (id, tenant_id, user_id, family_id, token_hash, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, now() + interval '30 days')",
+         VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
     )
     .bind(Uuid::now_v7())
     .bind(tenant)
     .bind(user)
     .bind(Uuid::now_v7())
     .bind(hash)
+    .bind(REFRESH_TTL_SECS as f64)
     .execute(&mut **tx)
     .await
     .map(|_| ())
@@ -367,7 +369,8 @@ async fn refresh_tokens_are_invisible_to_other_tenants_and_without_context() {
         0,
         "other tenant sees nothing"
     );
-    let touched = sqlx::query("UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'")
+    let touched = sqlx::query("UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1")
+        .bind(HASH_A)
         .execute(&mut *tx)
         .await
         .unwrap()

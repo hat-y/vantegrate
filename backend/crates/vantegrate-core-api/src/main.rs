@@ -7,6 +7,7 @@ use std::time::Instant;
 use vantegrate_core_api::app::{AppState, router};
 use vantegrate_core_api::config::{AdminConfig, Config};
 use vantegrate_core_api::{shutdown, telemetry};
+use vantegrate_core_auth::LoginLimiter;
 use vantegrate_core_store::{Store, seed};
 
 #[tokio::main]
@@ -43,6 +44,7 @@ async fn serve() -> Result<(), String> {
     let drain = config.shutdown_drain;
     let state = AppState {
         store,
+        limiter: Arc::new(LoginLimiter::new(config.rate_limit.clone())),
         config: Arc::new(config),
         started: Instant::now(),
     };

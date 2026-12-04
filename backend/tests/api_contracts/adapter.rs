@@ -6,7 +6,10 @@
 //!   `application/problem+json` with the TS `code` kept as an extension (rust).
 //! * D3 IDs: any UUID (ts) vs UUIDv7 (rust).
 //! * D5/D6 login identifier: TS logs in with `username`; ADR-0001 says the Rust
-//!   login is email + password.
+//!   login is email + password. The same goes for `register` (D5, D16) and its response.
+//! * D16 register: TS requires an admin role and a `roleKey`; Rust (until T9) gates on a
+//!   configured admin allowlist and creates users without a role. A duplicate identifier is a
+//!   409 on Rust (the TS service does not map the unique violation and answers 500).
 //!
 //! Tests call the helpers below and never inspect `Target` themselves.
 
@@ -232,6 +235,73 @@ impl Adapter {
         match self.target {
             Target::Ts => json!({ "username": self.username, "password": password }),
             Target::Rust => json!({ "email": self.username, "password": password }),
+        }
+    }
+
+    /// Login body for any identifier (the contract user, or one created through `register`).
+    pub fn login_body_for(&self, identifier: &str, password: &str) -> Value {
+        match self.target {
+            Target::Ts => json!({ "username": identifier, "password": password }),
+            Target::Rust => json!({ "email": identifier, "password": password }),
+        }
+    }
+
+    /// A fresh, never used login identifier (a username on TS, an email on Rust).
+    pub fn unique_identifier(&self, prefix: &str) -> String {
+        let id = uuid::Uuid::now_v7().simple();
+        match self.target {
+            Target::Ts => format!("{prefix}-{id}"),
+            Target::Rust => format!("{prefix}-{id}@example.test"),
+        }
+    }
+
+    /// Body for `POST /api/auth/register` with a role that exists on the target. TS needs a
+    /// `roleKey` (the seeded `viewer`); Rust has no roles until T9 and omits it (D16).
+    pub fn register_body(&self, identifier: &str, password: &str, display_name: &str) -> Value {
+        let mut body = self.login_body_for(identifier, password);
+        body["displayName"] = json!(display_name);
+        if self.target == Target::Ts {
+            body["roleKey"] = json!("viewer");
+        }
+        body
+    }
+
+    /// Like [`Self::register_body`] but naming a role that does not exist anywhere.
+    pub fn register_body_unknown_role(&self, identifier: &str, password: &str) -> Value {
+        let mut body = self.register_body(identifier, password, "Unknown Role");
+        body["roleKey"] = json!("no-such-role");
+        body
+    }
+
+    /// The identifier member of a `register` response (`username` on TS, `email` on Rust) must
+    /// echo what was sent; the response also carries `id`, `displayName` and `roleKey`.
+    pub fn assert_registered(&self, body: &Value, identifier: &str, display_name: &str) {
+        self.assert_id(body["id"].as_str().expect("id"));
+        assert_eq!(body["displayName"], display_name, "{body}");
+        match self.target {
+            Target::Ts => {
+                assert_eq!(body["username"], identifier, "{body}");
+                assert_eq!(body["roleKey"], "viewer", "{body}");
+            }
+            Target::Rust => {
+                assert_eq!(body["email"], identifier, "{body}");
+                assert!(body.get("username").is_none(), "{body}");
+                assert!(
+                    body["roleKey"].is_null(),
+                    "roleKey is null until T9: {body}"
+                );
+            }
+        }
+        assert!(body.get("password").is_none() && body.get("passwordHash").is_none());
+    }
+
+    /// Registering an identifier that already exists. Rust: 409 `CONFLICT`. TS: the unique
+    /// violation is not mapped and surfaces as a server error, so only "not a success" is
+    /// asserted there (D16).
+    pub fn assert_duplicate_identifier(&self, res: &Response) {
+        match self.target {
+            Target::Ts => assert!(res.status >= 400, "duplicate must fail: {}", res.body),
+            Target::Rust => self.assert_error(res, 409, "CONFLICT"),
         }
     }
 

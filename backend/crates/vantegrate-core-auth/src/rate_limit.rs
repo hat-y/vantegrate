@@ -1,0 +1,343 @@
+//! In-memory login rate limiting (S18). No HTTP, no SQL; the clock is passed in, so every rule is
+//! deterministic under test.
+//!
+//! * Per client IP: at most `ip_max_attempts` login attempts per `ip_window`, counting every
+//!   attempt (successful or not). A successful login does NOT reset this window.
+//! * Per email + tenant: at most `email_max_failures` failed logins per `email_window`. Once the
+//!   budget is spent, further attempts are refused **before** the password is checked (so the
+//!   correct password does not get through either) until the window ends. A successful login
+//!   clears the failure counter of that email+tenant: the legitimate owner who mistyped a few
+//!   times is not locked out by their own earlier typos. An attacker cannot abuse this, because
+//!   a success needs the right password. The trade-off is that anybody can lock an account for
+//!   one window by failing on purpose (documented in ADR-0001 D15).
+//!
+//! Both windows are fixed windows that start at the first event of a key. State is process-local
+//! and bounded: a map never holds more than `max_entries` keys (expired entries go first, then the
+//! oldest window). With several instances, move the counters to Redis.
+
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::net::IpAddr;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RateLimitConfig {
+    pub ip_max_attempts: u32,
+    pub ip_window: Duration,
+    pub email_max_failures: u32,
+    pub email_window: Duration,
+    /// Upper bound of tracked keys per map (IPs, and email+tenant pairs).
+    pub max_entries: usize,
+}
+
+impl Default for RateLimitConfig {
+    /// S18: 10 attempts/min per IP, 5 failures/15 min per email+tenant.
+    fn default() -> Self {
+        Self {
+            ip_max_attempts: 10,
+            ip_window: Duration::from_secs(60),
+            email_max_failures: 5,
+            email_window: Duration::from_secs(15 * 60),
+            max_entries: 10_000,
+        }
+    }
+}
+
+/// The attempt was refused; the caller may retry after this long (always at least one second).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limited {
+    pub retry_after_secs: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Window {
+    start: Instant,
+    count: u32,
+}
+
+/// A bounded map of fixed windows.
+struct Windows<K> {
+    map: HashMap<K, Window>,
+    max_entries: usize,
+}
+
+impl<K: Hash + Eq + Clone> Windows<K> {
+    fn new(max_entries: usize) -> Self {
+        Self {
+            map: HashMap::new(),
+            max_entries: max_entries.max(1),
+        }
+    }
+
+    /// The live window of `key`, if any (an expired one counts as absent).
+    fn live(&self, key: &K, window: Duration, now: Instant) -> Option<Window> {
+        self.map
+            .get(key)
+            .copied()
+            .filter(|w| now.saturating_duration_since(w.start) < window)
+    }
+
+    /// Adds one event to the key's window (starting a new one if needed); returns it.
+    fn bump(&mut self, key: &K, window: Duration, now: Instant) -> Window {
+        if let Some(w) = self.live(key, window, now) {
+            let w = Window {
+                count: w.count.saturating_add(1),
+                ..w
+            };
+            self.map.insert(key.clone(), w);
+            return w;
+        }
+        if !self.map.contains_key(key) && self.map.len() >= self.max_entries {
+            self.map
+                .retain(|_, w| now.saturating_duration_since(w.start) < window);
+            if self.map.len() >= self.max_entries
+                && let Some(oldest) = self
+                    .map
+                    .iter()
+                    .min_by_key(|(_, w)| w.start)
+                    .map(|(k, _)| k.clone())
+            {
+                self.map.remove(&oldest);
+            }
+        }
+        let w = Window {
+            start: now,
+            count: 1,
+        };
+        self.map.insert(key.clone(), w);
+        w
+    }
+}
+
+fn retry_after(window: Window, length: Duration, now: Instant) -> Limited {
+    let left = length.saturating_sub(now.saturating_duration_since(window.start));
+    // Round up to whole seconds, never below one.
+    let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+    Limited {
+        retry_after_secs: secs.max(1),
+    }
+}
+
+struct State {
+    ips: Windows<IpAddr>,
+    accounts: Windows<(String, String)>,
+}
+
+pub struct LoginLimiter {
+    config: RateLimitConfig,
+    state: Mutex<State>,
+}
+
+impl LoginLimiter {
+    pub fn new(config: RateLimitConfig) -> Self {
+        let state = State {
+            ips: Windows::new(config.max_entries),
+            accounts: Windows::new(config.max_entries),
+        };
+        Self {
+            config,
+            state: Mutex::new(state),
+        }
+    }
+
+    pub fn config(&self) -> &RateLimitConfig {
+        &self.config
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        // Counters stay consistent even if a holder panicked: keep serving.
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Counts one login attempt of `ip`; `Err` when the IP is over its budget.
+    pub fn check_ip(&self, ip: IpAddr, now: Instant) -> Result<(), Limited> {
+        let w = self.state().ips.bump(&ip, self.config.ip_window, now);
+        if w.count > self.config.ip_max_attempts {
+            return Err(retry_after(w, self.config.ip_window, now));
+        }
+        Ok(())
+    }
+
+    /// `Err` when the email+tenant has spent its failure budget in the current window.
+    pub fn check_account(&self, tenant: &str, email: &str, now: Instant) -> Result<(), Limited> {
+        let key = account_key(tenant, email);
+        let state = self.state();
+        match state.accounts.live(&key, self.config.email_window, now) {
+            Some(w) if w.count >= self.config.email_max_failures => {
+                Err(retry_after(w, self.config.email_window, now))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn record_failure(&self, tenant: &str, email: &str, now: Instant) {
+        let key = account_key(tenant, email);
+        self.state()
+            .accounts
+            .bump(&key, self.config.email_window, now);
+    }
+
+    /// A successful login clears the failure counter of the email+tenant (not the IP window).
+    pub fn record_success(&self, tenant: &str, email: &str) {
+        self.state()
+            .accounts
+            .map
+            .remove(&account_key(tenant, email));
+    }
+}
+
+/// Emails are case-insensitive per tenant (ADR-0001 D6), so `A@x` and `a@x` share one counter.
+fn account_key(tenant: &str, email: &str) -> (String, String) {
+    (tenant.to_string(), email.trim().to_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TENANT_A: &str = "tenant-a";
+    const TENANT_B: &str = "tenant-b";
+    const EMAIL: &str = "admin@example.test";
+
+    fn ip(last: u8) -> IpAddr {
+        IpAddr::from([192, 0, 2, last])
+    }
+
+    fn limiter() -> LoginLimiter {
+        LoginLimiter::new(RateLimitConfig::default())
+    }
+
+    #[test]
+    fn defaults_are_the_s18_numbers() {
+        let c = RateLimitConfig::default();
+        assert_eq!(
+            (c.ip_max_attempts, c.ip_window),
+            (10, Duration::from_secs(60))
+        );
+        assert_eq!(
+            (c.email_max_failures, c.email_window),
+            (5, Duration::from_secs(15 * 60))
+        );
+    }
+
+    #[test]
+    fn the_eleventh_attempt_per_ip_in_a_minute_is_refused_with_retry_after() {
+        let (l, t0) = (limiter(), Instant::now());
+        for i in 0..10 {
+            assert!(
+                l.check_ip(ip(1), t0 + Duration::from_secs(i)).is_ok(),
+                "{i}"
+            );
+        }
+        let err = l.check_ip(ip(1), t0 + Duration::from_secs(20)).unwrap_err();
+        assert_eq!(err.retry_after_secs, 40, "window started at t0, now t0+20s");
+        assert!(
+            l.check_ip(ip(2), t0 + Duration::from_secs(20)).is_ok(),
+            "other IP unaffected"
+        );
+        assert!(
+            l.check_ip(ip(1), t0 + Duration::from_secs(60)).is_ok(),
+            "a fresh window starts after 60 s"
+        );
+    }
+
+    #[test]
+    fn retry_after_is_at_least_one_second_and_rounds_up() {
+        let (l, t0) = (limiter(), Instant::now());
+        for _ in 0..10 {
+            l.check_ip(ip(1), t0).unwrap();
+        }
+        let almost = t0 + Duration::from_millis(59_900);
+        assert_eq!(l.check_ip(ip(1), almost).unwrap_err().retry_after_secs, 1);
+        let half = t0 + Duration::from_millis(30_500);
+        assert_eq!(l.check_ip(ip(1), half).unwrap_err().retry_after_secs, 30);
+    }
+
+    #[test]
+    fn a_successful_login_does_not_reset_the_ip_window() {
+        let (l, t0) = (limiter(), Instant::now());
+        for _ in 0..10 {
+            l.check_ip(ip(1), t0).unwrap();
+            l.record_success(TENANT_A, EMAIL);
+        }
+        assert!(l.check_ip(ip(1), t0).is_err());
+    }
+
+    #[test]
+    fn the_fifth_failure_locks_the_account_until_the_window_ends() {
+        let (l, t0) = (limiter(), Instant::now());
+        for _ in 0..4 {
+            assert!(l.check_account(TENANT_A, EMAIL, t0).is_ok());
+            l.record_failure(TENANT_A, EMAIL, t0);
+        }
+        assert!(
+            l.check_account(TENANT_A, EMAIL, t0).is_ok(),
+            "4 failures: still open"
+        );
+        l.record_failure(TENANT_A, EMAIL, t0);
+        let locked = l
+            .check_account(TENANT_A, EMAIL, t0 + Duration::from_secs(60))
+            .unwrap_err();
+        assert_eq!(locked.retry_after_secs, 14 * 60);
+        assert!(
+            l.check_account(TENANT_A, EMAIL, t0 + Duration::from_secs(15 * 60))
+                .is_ok(),
+            "the window is over"
+        );
+    }
+
+    #[test]
+    fn failures_are_per_tenant_and_case_insensitive_email() {
+        let (l, t0) = (limiter(), Instant::now());
+        l.record_failure(TENANT_A, "Admin@Example.test", t0);
+        for _ in 0..4 {
+            l.record_failure(TENANT_A, " admin@EXAMPLE.test ", t0);
+        }
+        assert!(l.check_account(TENANT_A, EMAIL, t0).is_err());
+        assert!(
+            l.check_account(TENANT_B, EMAIL, t0).is_ok(),
+            "same email, other tenant"
+        );
+        assert!(l.check_account(TENANT_A, "other@example.test", t0).is_ok());
+    }
+
+    #[test]
+    fn a_successful_login_clears_the_account_failures_only() {
+        let (l, t0) = (limiter(), Instant::now());
+        for _ in 0..4 {
+            l.record_failure(TENANT_A, EMAIL, t0);
+            l.record_failure(TENANT_B, EMAIL, t0);
+        }
+        l.record_success(TENANT_A, EMAIL);
+        l.record_failure(TENANT_A, EMAIL, t0);
+        l.record_failure(TENANT_B, EMAIL, t0);
+        assert!(
+            l.check_account(TENANT_A, EMAIL, t0).is_ok(),
+            "counter restarted at 1"
+        );
+        assert!(
+            l.check_account(TENANT_B, EMAIL, t0).is_err(),
+            "other tenant untouched"
+        );
+    }
+
+    #[test]
+    fn memory_is_bounded_and_prefers_dropping_expired_then_oldest_entries() {
+        let l = LoginLimiter::new(RateLimitConfig {
+            max_entries: 3,
+            ..RateLimitConfig::default()
+        });
+        let t0 = Instant::now();
+        for i in 0..50u8 {
+            l.check_ip(ip(i), t0 + Duration::from_millis(u64::from(i)))
+                .unwrap();
+            l.record_failure(TENANT_A, &format!("u{i}@example.test"), t0);
+            let s = l.state();
+            assert!(s.ips.map.len() <= 3 && s.accounts.map.len() <= 3);
+        }
+        // The newest entries survive; the oldest were evicted.
+        let s = l.state();
+        assert!(s.ips.map.contains_key(&ip(49)) && !s.ips.map.contains_key(&ip(0)));
+    }
+}

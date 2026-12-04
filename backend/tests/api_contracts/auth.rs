@@ -1,5 +1,8 @@
-//! Auth contract (T8 scope): login, me, refresh rotation, logout.
-//! Login, me and logout run on Rust since T8a; refresh/logout-all/register arrive with T8b.
+//! Auth contract (T8 scope): login, me, refresh rotation, logout, logout-all, register.
+//!
+//! The tests that change server state for a whole user (logout-all) or that need to be a
+//! different user (register's 403) create their own user through `register`, so they never
+//! interfere with the other tests, which share the seeded contract user and run in parallel.
 //!
 //! Expectations come from braviktools-back `src/modules/auth/*` and
 //! `tests/unit/auth/{cookie-session,refresh}.test.ts`.
@@ -253,11 +256,10 @@ async fn refresh_rotates_tokens_and_reuse_of_old_token_fails() {
     a.assert_error(&reuse, 401, "UNAUTHORIZED");
     assert!(reuse.set_cookies.is_empty(), "no cookies on failed refresh");
 
-    // NOT asserted: family revocation on reuse. The TS service revokes the family
+    // NOT asserted here: family revocation on reuse. The TS service revokes the family
     // inside the transaction that then throws, so the revocation rolls back and the
-    // rotated-in token keeps working (TS bug; see backend/tests/README.md). Rust
-    // should revoke the family (ADR-0001: rotation by family); pin it in a Rust-only
-    // test once T8 lands.
+    // rotated-in token keeps working (TS bug, ADR-0001 D10). The Rust-only `auth_rust`
+    // tests assert that the newest token is rejected after a reuse.
 }
 
 #[tokio::test]
@@ -376,4 +378,283 @@ async fn logout_with_unknown_token_still_succeeds_and_without_token_is_400() {
         )
         .await;
     a.assert_error(&res, 400, "VALIDATION_ERROR");
+}
+
+#[tokio::test]
+#[ignore = "requires CONTRACT_BASE_URL"]
+async fn refresh_cookie_wins_over_the_body_token() {
+    let a = Adapter::from_env();
+    let x = login(&a).await.body["refreshToken"]
+        .as_str()
+        .expect("refreshToken")
+        .to_string();
+    let y = login(&a).await.body["refreshToken"]
+        .as_str()
+        .expect("refreshToken")
+        .to_string();
+
+    // Cookie names X, body names Y: X is rotated, Y is left alone.
+    let res = a
+        .send(
+            Method::POST,
+            "/api/auth/refresh",
+            Req {
+                cookies: vec![(REFRESH, &x)],
+                json: Some(json!({ "refreshToken": y })),
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(res.status, 200, "body: {}", res.body);
+    assert_ne!(res.body["refreshToken"], x);
+    assert_ne!(res.body["refreshToken"], y);
+
+    let again_x = refresh_with_cookie(&a, &x).await;
+    a.assert_error(&again_x, 401, "UNAUTHORIZED");
+    let body_y = a
+        .send(
+            Method::POST,
+            "/api/auth/refresh",
+            Req {
+                json: Some(json!({ "refreshToken": y })),
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(body_y.status, 200, "Y was untouched: {}", body_y.body);
+}
+
+/// Registers a fresh user through the contract admin and returns `(identifier, password)`.
+async fn registered_user(a: &Adapter, prefix: &str) -> (String, String) {
+    let admin = login(a).await;
+    let token = admin.body["accessToken"].as_str().expect("accessToken");
+    let identifier = a.unique_identifier(prefix);
+    let password = "Fresh-User-Pass-1!";
+    let res = a
+        .send(
+            Method::POST,
+            "/api/auth/register",
+            Req {
+                json: Some(a.register_body(&identifier, password, "Fresh User")),
+                bearer: Some(token),
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(res.status, 201, "register failed: {}", res.body);
+    (identifier, password.to_string())
+}
+
+async fn login_as_user(a: &Adapter, identifier: &str, password: &str) -> Response {
+    let res = a
+        .send(
+            Method::POST,
+            "/api/auth/login",
+            Req {
+                json: Some(a.login_body_for(identifier, password)),
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(
+        res.status, 200,
+        "login of {identifier} failed: {}",
+        res.body
+    );
+    res
+}
+
+#[tokio::test]
+#[ignore = "requires CONTRACT_BASE_URL"]
+async fn logout_all_revokes_every_session_of_the_user_and_clears_cookies() {
+    let a = Adapter::from_env();
+    let (id, pw) = registered_user(&a, "logoutall").await;
+    let first = login_as_user(&a, &id, &pw).await;
+    let second = login_as_user(&a, &id, &pw).await;
+    let (r1, r2) = (
+        first.body["refreshToken"].as_str().expect("refreshToken"),
+        second.body["refreshToken"].as_str().expect("refreshToken"),
+    );
+    let access = first.body["accessToken"].as_str().expect("accessToken");
+
+    let res = a
+        .send(
+            Method::POST,
+            "/api/auth/logout-all",
+            Req {
+                bearer: Some(access),
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(res.status, 200, "body: {}", res.body);
+    assert_eq!(
+        res.body["revoked"], 2,
+        "one live token per login: {}",
+        res.body
+    );
+    for name in [SESSION, REFRESH] {
+        let c = res.cookie(name).unwrap_or_else(|| panic!("{name} cleared"));
+        c.assert_auth_flags();
+        assert_eq!(c.value, "", "{name} value is emptied");
+        assert_eq!(c.max_age(), Some(0), "{name} expires immediately");
+    }
+    for token in [r1, r2] {
+        let after = refresh_with_cookie(&a, token).await;
+        a.assert_error(&after, 401, "UNAUTHORIZED");
+    }
+
+    // Nothing is left to revoke the second time.
+    let again = a
+        .send(
+            Method::POST,
+            "/api/auth/logout-all",
+            Req {
+                bearer: Some(access),
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(again.status, 200, "body: {}", again.body);
+    assert_eq!(again.body["revoked"], 0);
+}
+
+#[tokio::test]
+#[ignore = "requires CONTRACT_BASE_URL"]
+async fn logout_all_works_with_the_session_cookie_and_requires_authentication() {
+    let a = Adapter::from_env();
+    let (id, pw) = registered_user(&a, "logoutall-cookie").await;
+    let session = login_as_user(&a, &id, &pw).await;
+    let access = session.body["accessToken"].as_str().expect("accessToken");
+    let res = a
+        .send(
+            Method::POST,
+            "/api/auth/logout-all",
+            Req {
+                cookies: vec![(SESSION, access)],
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(res.status, 200, "body: {}", res.body);
+    assert_eq!(res.body["revoked"], 1);
+
+    let anonymous = a
+        .send(Method::POST, "/api/auth/logout-all", Req::default())
+        .await;
+    a.assert_error(&anonymous, 401, "UNAUTHORIZED");
+    assert!(anonymous.set_cookies.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires CONTRACT_BASE_URL"]
+async fn register_creates_a_user_who_can_log_in() {
+    let a = Adapter::from_env();
+    let admin = login(&a).await;
+    let token = admin.body["accessToken"].as_str().expect("accessToken");
+    let identifier = a.unique_identifier("newuser");
+    let res = a
+        .send(
+            Method::POST,
+            "/api/auth/register",
+            Req {
+                json: Some(a.register_body(&identifier, "Brand-New-Pass-1!", "New User")),
+                bearer: Some(token),
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(res.status, 201, "body: {}", res.body);
+    a.assert_registered(&res.body, &identifier, "New User");
+
+    let session = login_as_user(&a, &identifier, "Brand-New-Pass-1!").await;
+    let me = me_with_session(
+        &a,
+        session.body["accessToken"].as_str().expect("accessToken"),
+    )
+    .await;
+    assert_eq!(me.status, 200, "body: {}", me.body);
+    assert_eq!(me.body["user"]["displayName"], "New User");
+}
+
+#[tokio::test]
+#[ignore = "requires CONTRACT_BASE_URL"]
+async fn register_requires_authentication_and_an_admin() {
+    let a = Adapter::from_env();
+    let identifier = a.unique_identifier("denied");
+    let body = a.register_body(&identifier, "Whatever-Pass-1!", "Denied");
+
+    let anonymous = a
+        .send(
+            Method::POST,
+            "/api/auth/register",
+            Req {
+                json: Some(body.clone()),
+                ..Req::default()
+            },
+        )
+        .await;
+    a.assert_error(&anonymous, 401, "UNAUTHORIZED");
+
+    let (id, pw) = registered_user(&a, "plain").await;
+    let plain = login_as_user(&a, &id, &pw).await;
+    let token = plain.body["accessToken"].as_str().expect("accessToken");
+    let forbidden = a
+        .send(
+            Method::POST,
+            "/api/auth/register",
+            Req {
+                json: Some(body),
+                bearer: Some(token),
+                ..Req::default()
+            },
+        )
+        .await;
+    a.assert_error(&forbidden, 403, "FORBIDDEN");
+    // The denied user was not created.
+    let attempt = a
+        .send(
+            Method::POST,
+            "/api/auth/login",
+            Req {
+                json: Some(a.login_body_for(&identifier, "Whatever-Pass-1!")),
+                ..Req::default()
+            },
+        )
+        .await;
+    a.assert_error(&attempt, 401, "UNAUTHORIZED");
+}
+
+#[tokio::test]
+#[ignore = "requires CONTRACT_BASE_URL"]
+async fn register_rejects_duplicates_short_passwords_and_unknown_roles() {
+    let a = Adapter::from_env();
+    let admin = login(&a).await;
+    let token = admin.body["accessToken"].as_str().expect("accessToken");
+    let post = |body: serde_json::Value| {
+        a.send(
+            Method::POST,
+            "/api/auth/register",
+            Req {
+                json: Some(body),
+                bearer: Some(token),
+                ..Req::default()
+            },
+        )
+    };
+
+    let identifier = a.unique_identifier("dup");
+    let first = post(a.register_body(&identifier, "First-Pass-1!", "First")).await;
+    assert_eq!(first.status, 201, "body: {}", first.body);
+    let second = post(a.register_body(&identifier, "Second-Pass-1!", "Second")).await;
+    a.assert_duplicate_identifier(&second);
+    // The first registration is intact: its password still works, the second one's does not.
+    login_as_user(&a, &identifier, "First-Pass-1!").await;
+
+    let short = post(a.register_body(&a.unique_identifier("short"), "short", "Short")).await;
+    a.assert_error(&short, 400, "VALIDATION_ERROR");
+
+    let unknown =
+        post(a.register_body_unknown_role(&a.unique_identifier("norole"), "Role-Pass-1!")).await;
+    a.assert_error(&unknown, 409, "UNKNOWN_ROLE");
 }

@@ -26,6 +26,39 @@ pub struct NewRefreshToken {
     pub expires_at: DateTime<Utc>,
 }
 
+/// A user to create: `password_hash` is an argon2id PHC string, never a plaintext password.
+#[derive(Debug, Clone)]
+pub struct NewUser {
+    pub email: String,
+    pub password_hash: String,
+    pub display_name: String,
+}
+
+/// What [`TenantTx::rotate_refresh_token`] did with the presented token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RotateOutcome {
+    /// The token was live: it is now revoked and chained to a new token of the same family.
+    Rotated { user_id: Uuid },
+    /// No such token in this tenant (RLS hides other tenants' rows).
+    Unknown,
+    /// Past `expires_at`; nothing was changed.
+    Expired,
+    /// The token was already rotated or revoked (theft signal, ADR-0001 D10): the whole family
+    /// is now revoked. **The caller must commit** the transaction for the revocation to stick,
+    /// and only then answer 401.
+    Reused,
+}
+
+#[derive(Debug, FromRow)]
+struct RefreshRow {
+    id: Uuid,
+    user_id: Uuid,
+    family_id: Uuid,
+    revoked: bool,
+    replaced: bool,
+    expired: bool,
+}
+
 impl TenantTx {
     /// Case-insensitive lookup within this tenant (ADR-0001 D6).
     pub async fn find_user_by_email(
@@ -84,5 +117,91 @@ impl TenantTx {
         .execute(&mut **self)
         .await?
         .rows_affected())
+    }
+
+    /// Consumes `presented_hash` and stores `next` (same user, same family) in its place; see
+    /// [`RotateOutcome`]. The row is locked (`FOR UPDATE`), so two concurrent refreshes of the
+    /// same token serialize: the second one sees a rotated token and is treated as reuse.
+    pub async fn rotate_refresh_token(
+        &mut self,
+        presented_hash: &str,
+        next_hash: &str,
+        next_expires_at: DateTime<Utc>,
+    ) -> Result<RotateOutcome, StoreError> {
+        let row: Option<RefreshRow> = sqlx::query_as(
+            "SELECT id, user_id, family_id, revoked_at IS NOT NULL AS revoked, \
+                    replaced_by IS NOT NULL AS replaced, expires_at <= now() AS expired \
+             FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE",
+        )
+        .bind(presented_hash)
+        .fetch_optional(&mut **self)
+        .await?;
+        let Some(old) = row else {
+            return Ok(RotateOutcome::Unknown);
+        };
+        if old.revoked || old.replaced {
+            sqlx::query(
+                "UPDATE refresh_tokens SET revoked_at = now() \
+                 WHERE family_id = $1 AND revoked_at IS NULL",
+            )
+            .bind(old.family_id)
+            .execute(&mut **self)
+            .await?;
+            return Ok(RotateOutcome::Reused);
+        }
+        if old.expired {
+            return Ok(RotateOutcome::Expired);
+        }
+        let next_id = self
+            .insert_refresh_token(&NewRefreshToken {
+                user_id: old.user_id,
+                family_id: old.family_id,
+                token_hash: next_hash.to_string(),
+                expires_at: next_expires_at,
+            })
+            .await?;
+        sqlx::query("UPDATE refresh_tokens SET revoked_at = now(), replaced_by = $2 WHERE id = $1")
+            .bind(old.id)
+            .bind(next_id)
+            .execute(&mut **self)
+            .await?;
+        Ok(RotateOutcome::Rotated {
+            user_id: old.user_id,
+        })
+    }
+
+    /// Revokes every live refresh token of the user (TS `logout-all`). Returns how many rows
+    /// were revoked.
+    pub async fn revoke_all_refresh_tokens_of_user(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<u64, StoreError> {
+        Ok(sqlx::query(
+            "UPDATE refresh_tokens SET revoked_at = now() \
+             WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut **self)
+        .await?
+        .rows_affected())
+    }
+
+    /// Creates an active user in this tenant. `None` when the email already exists in the
+    /// tenant (case-insensitively, `users_tenant_email_key`); nothing is written then. Safe under
+    /// concurrency: the unique index decides, not a prior lookup.
+    pub async fn insert_user(&mut self, user: &NewUser) -> Result<Option<AuthUser>, StoreError> {
+        let tenant_id = self.tenant_id;
+        Ok(sqlx::query_as(
+            "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING \
+             RETURNING id, email, password_hash, display_name, is_active",
+        )
+        .bind(new_id())
+        .bind(tenant_id)
+        .bind(&user.email)
+        .bind(&user.password_hash)
+        .bind(&user.display_name)
+        .fetch_optional(&mut **self)
+        .await?)
     }
 }
