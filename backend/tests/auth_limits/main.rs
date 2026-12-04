@@ -267,3 +267,93 @@ async fn register_is_denied_by_default_when_no_admin_is_configured() {
     let attempt = login(ACME, &email, "Whatever-Pass-1!", &fresh_ip()).await;
     assert_eq!(attempt.status, 401, "the user was not created");
 }
+
+/// Fires `n` logins at once (one task each), the i-th with `ip(i)` as its client address.
+async fn parallel_logins(
+    n: usize,
+    host: &'static str,
+    email: String,
+    password: &'static str,
+    ip: impl Fn(usize) -> String,
+) -> Vec<Res> {
+    let tasks: Vec<_> = (0..n)
+        .map(|i| {
+            let (email, ip) = (email.clone(), ip(i));
+            tokio::spawn(async move { login(host, &email, password, &ip).await })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for t in tasks {
+        out.push(t.await.expect("task"));
+    }
+    out
+}
+
+#[tokio::test]
+#[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
+async fn parallel_wrong_password_logins_for_one_email_cannot_exceed_the_failure_budget() {
+    // 30 simultaneous attempts, each from its own client IP, so only the email+tenant limit can
+    // stop them: the check must reserve the slot before the (slow) password verification.
+    let email = unique_email("acct-parallel");
+    let results = parallel_logins(30, ACME, email.clone(), WRONG_PASSWORD, |_| fresh_ip()).await;
+    let unauthorized = results.iter().filter(|r| r.status == 401).count();
+    assert!(
+        unauthorized <= EMAIL_MAX_FAILURES,
+        "{unauthorized} wrong-password attempts got through, budget is {EMAIL_MAX_FAILURES}"
+    );
+    for r in results.iter().filter(|r| r.status != 401) {
+        assert_limited(r, EMAIL_WINDOW_SECS);
+    }
+    assert_eq!(
+        unauthorized, EMAIL_MAX_FAILURES,
+        "exactly the budget is spent"
+    );
+    let after = login(ACME, &email, WRONG_PASSWORD, &fresh_ip()).await;
+    assert_limited(&after, EMAIL_WINDOW_SECS);
+}
+
+#[tokio::test]
+#[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
+async fn parallel_logins_from_one_ip_cannot_exceed_the_ip_budget() {
+    let ip = fresh_ip();
+    let tasks: Vec<_> = (0..30)
+        .map(|_| {
+            let (email, ip) = (unique_email("ip-parallel"), ip.clone());
+            tokio::spawn(async move { login(ACME, &email, WRONG_PASSWORD, &ip).await })
+        })
+        .collect();
+    let mut unauthorized = 0;
+    for t in tasks {
+        let r = t.await.expect("task");
+        if r.status == 401 {
+            unauthorized += 1;
+        } else {
+            assert_limited(&r, IP_WINDOW_SECS);
+        }
+    }
+    assert_eq!(unauthorized, IP_MAX_ATTEMPTS);
+}
+
+#[tokio::test]
+#[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
+async fn oversized_login_fields_are_400_before_they_reach_the_account_limiter() {
+    // A 300-byte email is refused by validation and never becomes a limiter key: more than the
+    // failure budget of such attempts still answers 400, never 429.
+    let long_email = format!("{}@example.test", "a".repeat(300));
+    for i in 0..=EMAIL_MAX_FAILURES + 1 {
+        let res = login(ACME, &long_email, WRONG_PASSWORD, &fresh_ip()).await;
+        assert_eq!(res.status, 400, "attempt {i}: {}", res.body);
+        assert_eq!(res.body["code"], "VALIDATION_ERROR");
+        assert_eq!(res.body["errors"][0]["pointer"], "/email");
+    }
+    let long_password = "p".repeat(1025);
+    let res = login(
+        ACME,
+        &unique_email("long-pass"),
+        &long_password,
+        &fresh_ip(),
+    )
+    .await;
+    assert_eq!(res.status, 400, "{}", res.body);
+    assert_eq!(res.body["errors"][0]["pointer"], "/password");
+}

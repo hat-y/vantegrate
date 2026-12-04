@@ -35,7 +35,9 @@ use vantegrate_core_types::auth::{
 use crate::app::AppState;
 use crate::client_ip::{bucket, client_ip};
 use crate::error::{ApiError, code};
-use crate::validation::{Fields, MIN_PASSWORD_LEN};
+use crate::validation::{
+    Fields, MAX_DISPLAY_NAME_CHARS, MAX_EMAIL_LEN, MAX_PASSWORD_LEN, MIN_PASSWORD_LEN,
+};
 
 pub const SESSION_COOKIE: &str = "vantegrate_session";
 pub const REFRESH_COOKIE: &str = "vantegrate_refresh";
@@ -171,13 +173,18 @@ async fn login(
     fields
         .required(&req.email, "/email", "email")
         .required(&req.password, "/password", "password");
+    fields
+        .max_bytes(&req.email, MAX_EMAIL_LEN, "/email", "email")
+        .max_bytes(&req.password, MAX_PASSWORD_LEN, "/password", "password");
     fields.finish()?;
 
-    // Once an email+tenant has spent its failure budget even the right password is refused,
-    // without touching the database or argon2.
+    // Reserve one failure slot of the email+tenant NOW, atomically, before the (slow) password
+    // check: parallel attempts cannot all pass a read-only check. Once the budget is spent even
+    // the right password is refused, without touching the database or argon2. Only validated,
+    // bounded emails become limiter keys.
     let tenant_key = tenant.id().to_string();
     limiter
-        .check_account(&tenant_key, &req.email, Instant::now())
+        .reserve_account(&tenant_key, &req.email, Instant::now())
         .map_err(|l| ApiError::rate_limited(l.retry_after_secs))?;
 
     // Short read-only transaction: the (slow) password check below does not hold a connection.
@@ -204,12 +211,10 @@ async fn login(
     .map_err(|e| ApiError::internal(&e))?;
     let user = match user {
         Some(u) if verified => u,
-        _ => {
-            limiter.record_failure(&tenant_key, &req.email, Instant::now());
-            return Err(ApiError::unauthorized("Invalid credentials"));
-        }
+        // The reserved slot stays spent: it is the recorded failure.
+        _ => return Err(ApiError::unauthorized("Invalid credentials")),
     };
-    // A success clears the email+tenant failures, never the IP window (ADR-0001 D15).
+    // A success clears the email+tenant slots, never the IP window (ADR-0001 D15).
     limiter.record_success(&tenant_key, &req.email);
 
     let now = unix_now();
@@ -400,7 +405,14 @@ async fn register(
         .email(&req.email, "/email")
         .required(&req.password, "/password", "password")
         .min_chars(&req.password, MIN_PASSWORD_LEN, "/password", "password")
-        .required_text(&req.display_name, "/displayName", "displayName");
+        .max_bytes(&req.password, MAX_PASSWORD_LEN, "/password", "password")
+        .required_text(&req.display_name, "/displayName", "displayName")
+        .max_chars(
+            &req.display_name,
+            MAX_DISPLAY_NAME_CHARS,
+            "/displayName",
+            "displayName",
+        );
     fields.finish()?;
     if let Some(role) = req.role_key.as_deref().filter(|r| !r.is_empty()) {
         return Err(ApiError::conflict(

@@ -109,6 +109,8 @@ psql -w -X -v ON_ERROR_STOP=1 -h HOST -U SUPERUSER -d vantegrate \
   -f backend/db/bootstrap.sql
 ```
 
+`backend/tests/bootstrap_sql.sh` checks on a scratch database that `bootstrap.sql` exits non-zero (3) when `migrator_password` or `app_password` is missing and 0 when both are given (not part of `run-rust.sh`; run it by hand).
+
 `connection_is_not_a_superuser_and_cannot_bypass_rls` fails the suite if the app connection is
 ever privileged. The migrator checks need `RLS_MIGRATOR_DATABASE_URL`.
 
@@ -143,7 +145,7 @@ inside the family; reuse -> 401 with the whole family (also the newest token) re
 write; expired / foreign-tenant / inactive-user refresh tokens; inactive-user login identical to an
 unknown email; 400 `VALIDATION_ERROR` problem+json with `errors[].pointer` on
 login/logout/refresh/register; NUL in email/password/display name -> 400; empty `Bearer `;
-`exp == now`; a token whose `sub` belongs to another tenant -> 401; `logout-all` scoped to the user
+`exp == now`; over-long email (> 254 bytes), password (> 1024 bytes) and displayName (> 200 chars) -> 400 with pointers, values at the limit accepted (D18); a token whose `sub` belongs to another tenant -> 401; `logout-all` scoped to the user
 and the tenant; `register` per tenant (same email in two tenants, case-insensitive duplicate -> 409,
 argon2id hash, UUIDv7, tenant from the Host). And (T8a): credentials of a user that exists in one tenant fail with 401 on the other
 tenant's host; the same email logs in per tenant to different users, case-insensitively; JWT
@@ -162,7 +164,7 @@ IP through `X-Forwarded-For`, so they do not share a per-IP window. Covers (ADR-
 11th attempt per IP in a minute -> 429 problem+json `RATE_LIMITED` with `Retry-After`; successes
 count and do not reset the IP window; the 6th attempt after 5 failures per email+tenant -> 429 (also
 for unknown emails, case-insensitive, other tenant/email independent); a locked account refuses the
-correct password; a success clears the email failure counter; rightmost-untrusted `X-Forwarded-For`
+correct password; a success clears the email failure counter; 30 parallel wrong-password logins for one email (distinct forwarded IPs) give exactly 5 x 401 and the rest 429 (the slot is reserved before the password check), and 30 parallel logins from one IP give 10 x 401 and the rest 429; over-long login email/password -> 400 and never a limiter key (D18); rightmost-untrusted `X-Forwarded-For`
 (a forged leftmost value does not change the bucket); register is 403 when no admin is configured.
 Pure rules (windows, bounds, trusted-proxy parsing, config) are unit tests in `vantegrate-core-auth`
 and `vantegrate-core-api`.

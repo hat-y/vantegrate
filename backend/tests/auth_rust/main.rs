@@ -745,6 +745,35 @@ async fn nul_in_user_text_is_a_400_validation_error_never_a_500() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn over_long_email_password_and_display_name_are_400_validation_errors() {
+    let token = login_token(ACME).await;
+    // Limits (ADR-0001 D18): email 254 bytes, password 1024 bytes, displayName 200 characters.
+    let long_email = format!("{}@example.test", "a".repeat(250));
+    let long_password = "p".repeat(1025);
+    assert_validation(&login_as(ACME, &long_email, &password()).await, &["/email"]);
+    assert_validation(
+        &login_as(ACME, &email(), &long_password).await,
+        &["/password"],
+    );
+    let mut body = new_user_body(&long_email);
+    body["password"] = json!(long_password);
+    body["displayName"] = json!("d".repeat(201));
+    assert_validation(
+        &register(ACME, &token, body).await,
+        &["/email", "/password", "/displayName"],
+    );
+    // The limits themselves are accepted: 254-byte email, 1024-byte password, 200-char name.
+    let edge_email = format!("{}@example.test", "b".repeat(254 - "@example.test".len()));
+    assert_eq!(edge_email.len(), 254);
+    let mut body = new_user_body(&edge_email);
+    body["password"] = json!("p".repeat(1024));
+    body["displayName"] = json!("ñ".repeat(200));
+    let created = register(ACME, &token, body).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
 async fn empty_bearer_expired_at_now_and_foreign_tenant_subject_are_401() {
     let pool = admin().await;
     let (acme, globex) = (

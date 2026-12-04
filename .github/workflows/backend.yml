@@ -18,6 +18,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vantegrate
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres"
@@ -43,7 +44,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: >-
-          psql -w -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres
+          psql -w -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d vantegrate
           -v migrator_password=vantegrate_migrator_ci -v app_password=vantegrate_app_ci
           -f backend/db/bootstrap.sql
       # Throwaway DB owned by vantegrate_migrator: migrate + seed as the migrator, start the server

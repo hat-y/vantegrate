@@ -9,7 +9,9 @@
 //!   clears the failure counter of that email+tenant: the legitimate owner who mistyped a few
 //!   times is not locked out by their own earlier typos. An attacker cannot abuse this, because
 //!   a success needs the right password. The trade-off is that anybody can lock an account for
-//!   one window by failing on purpose (documented in ADR-0001 D15).
+//!   one window by failing on purpose (documented in ADR-0001 D15). The slot is reserved under
+//!   the lock before the password is verified (`reserve_account`), so N parallel wrong-password
+//!   attempts spend at most `email_max_failures` slots.
 //!
 //! Both windows are fixed windows that start at the first event of a key. State is process-local
 //! and bounded: a map never holds more than `max_entries` keys (expired entries go first, then the
@@ -159,23 +161,22 @@ impl LoginLimiter {
         Ok(())
     }
 
-    /// `Err` when the email+tenant has spent its failure budget in the current window.
-    pub fn check_account(&self, tenant: &str, email: &str, now: Instant) -> Result<(), Limited> {
+    /// Atomically reserves one failure slot of the email+tenant BEFORE the password is verified:
+    /// the check and the increment happen under one lock, so parallel attempts cannot all pass
+    /// the check before any failure is recorded. `Err` when the budget is already spent. A
+    /// reserved slot is the failure itself: nothing else is recorded when verification fails, and
+    /// [`Self::record_success`] clears it when the password was right.
+    pub fn reserve_account(&self, tenant: &str, email: &str, now: Instant) -> Result<(), Limited> {
         let key = account_key(tenant, email);
-        let state = self.state();
-        match state.accounts.live(&key, self.config.email_window, now) {
-            Some(w) if w.count >= self.config.email_max_failures => {
-                Err(retry_after(w, self.config.email_window, now))
-            }
-            _ => Ok(()),
+        let window = self.config.email_window;
+        let mut state = self.state();
+        if let Some(w) = state.accounts.live(&key, window, now)
+            && w.count >= self.config.email_max_failures
+        {
+            return Err(retry_after(w, window, now));
         }
-    }
-
-    pub fn record_failure(&self, tenant: &str, email: &str, now: Instant) {
-        let key = account_key(tenant, email);
-        self.state()
-            .accounts
-            .bump(&key, self.config.email_window, now);
+        state.accounts.bump(&key, window, now);
+        Ok(())
     }
 
     /// A successful login clears the failure counter of the email+tenant (not the IP window).
@@ -265,59 +266,76 @@ mod tests {
     }
 
     #[test]
-    fn the_fifth_failure_locks_the_account_until_the_window_ends() {
+    fn the_fifth_reserved_failure_locks_the_account_until_the_window_ends() {
         let (l, t0) = (limiter(), Instant::now());
-        for _ in 0..4 {
-            assert!(l.check_account(TENANT_A, EMAIL, t0).is_ok());
-            l.record_failure(TENANT_A, EMAIL, t0);
+        for i in 0..5 {
+            assert!(l.reserve_account(TENANT_A, EMAIL, t0).is_ok(), "{i}");
         }
-        assert!(
-            l.check_account(TENANT_A, EMAIL, t0).is_ok(),
-            "4 failures: still open"
-        );
-        l.record_failure(TENANT_A, EMAIL, t0);
         let locked = l
-            .check_account(TENANT_A, EMAIL, t0 + Duration::from_secs(60))
+            .reserve_account(TENANT_A, EMAIL, t0 + Duration::from_secs(60))
             .unwrap_err();
         assert_eq!(locked.retry_after_secs, 14 * 60);
         assert!(
-            l.check_account(TENANT_A, EMAIL, t0 + Duration::from_secs(15 * 60))
+            l.reserve_account(TENANT_A, EMAIL, t0 + Duration::from_secs(15 * 60))
                 .is_ok(),
             "the window is over"
         );
     }
 
     #[test]
-    fn failures_are_per_tenant_and_case_insensitive_email() {
-        let (l, t0) = (limiter(), Instant::now());
-        l.record_failure(TENANT_A, "Admin@Example.test", t0);
-        for _ in 0..4 {
-            l.record_failure(TENANT_A, " admin@EXAMPLE.test ", t0);
-        }
-        assert!(l.check_account(TENANT_A, EMAIL, t0).is_err());
-        assert!(
-            l.check_account(TENANT_B, EMAIL, t0).is_ok(),
-            "same email, other tenant"
-        );
-        assert!(l.check_account(TENANT_A, "other@example.test", t0).is_ok());
+    fn parallel_reservations_never_exceed_the_budget() {
+        let l = std::sync::Arc::new(limiter());
+        let t0 = Instant::now();
+        let handles: Vec<_> = (0..64)
+            .map(|_| {
+                let l = l.clone();
+                std::thread::spawn(move || l.reserve_account(TENANT_A, EMAIL, t0).is_ok())
+            })
+            .collect();
+        let granted = handles
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .filter(|ok| *ok)
+            .count();
+        assert_eq!(granted, 5);
     }
 
     #[test]
-    fn a_successful_login_clears_the_account_failures_only() {
+    fn reservations_are_per_tenant_and_case_insensitive_email() {
+        let (l, t0) = (limiter(), Instant::now());
+        l.reserve_account(TENANT_A, "Admin@Example.test", t0)
+            .unwrap();
+        for _ in 0..4 {
+            l.reserve_account(TENANT_A, " admin@EXAMPLE.test ", t0)
+                .unwrap();
+        }
+        assert!(l.reserve_account(TENANT_A, EMAIL, t0).is_err());
+        assert!(
+            l.reserve_account(TENANT_B, EMAIL, t0).is_ok(),
+            "same email, other tenant"
+        );
+        assert!(
+            l.reserve_account(TENANT_A, "other@example.test", t0)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_successful_login_clears_the_account_reservations_only() {
         let (l, t0) = (limiter(), Instant::now());
         for _ in 0..4 {
-            l.record_failure(TENANT_A, EMAIL, t0);
-            l.record_failure(TENANT_B, EMAIL, t0);
+            l.reserve_account(TENANT_A, EMAIL, t0).unwrap();
+            l.reserve_account(TENANT_B, EMAIL, t0).unwrap();
         }
         l.record_success(TENANT_A, EMAIL);
-        l.record_failure(TENANT_A, EMAIL, t0);
-        l.record_failure(TENANT_B, EMAIL, t0);
+        l.reserve_account(TENANT_A, EMAIL, t0).unwrap();
+        l.reserve_account(TENANT_B, EMAIL, t0).unwrap();
         assert!(
-            l.check_account(TENANT_A, EMAIL, t0).is_ok(),
+            l.reserve_account(TENANT_A, EMAIL, t0).is_ok(),
             "counter restarted at 1"
         );
         assert!(
-            l.check_account(TENANT_B, EMAIL, t0).is_err(),
+            l.reserve_account(TENANT_B, EMAIL, t0).is_err(),
             "other tenant untouched"
         );
     }
@@ -332,7 +350,8 @@ mod tests {
         for i in 0..50u8 {
             l.check_ip(ip(i), t0 + Duration::from_millis(u64::from(i)))
                 .unwrap();
-            l.record_failure(TENANT_A, &format!("u{i}@example.test"), t0);
+            l.reserve_account(TENANT_A, &format!("u{i}@example.test"), t0)
+                .unwrap();
             let s = l.state();
             assert!(s.ips.map.len() <= 3 && s.accounts.map.len() <= 3);
         }

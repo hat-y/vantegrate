@@ -5,8 +5,12 @@ use vantegrate_core_types::FieldError;
 
 use crate::error::ApiError;
 
-/// Longest accepted email address (RFC 5321 path limit).
-const MAX_EMAIL_LEN: usize = 254;
+/// Longest accepted email address, in bytes (RFC 5321 path limit). ADR-0001 D18.
+pub const MAX_EMAIL_LEN: usize = 254;
+/// Longest accepted password, in bytes (bounds argon2 work and memory). ADR-0001 D18.
+pub const MAX_PASSWORD_LEN: usize = 1024;
+/// Longest accepted display name, in characters. ADR-0001 D18.
+pub const MAX_DISPLAY_NAME_CHARS: usize = 200;
 /// Shortest accepted password on `register` (TS `min(8)`).
 pub const MIN_PASSWORD_LEN: usize = 8;
 
@@ -69,6 +73,22 @@ impl Fields {
     pub fn min_chars(&mut self, value: &str, min: usize, pointer: &str, name: &str) -> &mut Self {
         if !value.is_empty() && value.chars().count() < min {
             self.push(pointer, format!("{name} must be at least {min} characters"));
+        }
+        self
+    }
+
+    /// At most `max` bytes.
+    pub fn max_bytes(&mut self, value: &str, max: usize, pointer: &str, name: &str) -> &mut Self {
+        if value.len() > max {
+            self.push(pointer, format!("{name} must be at most {max} bytes"));
+        }
+        self
+    }
+
+    /// At most `max` characters.
+    pub fn max_chars(&mut self, value: &str, max: usize, pointer: &str, name: &str) -> &mut Self {
+        if value.chars().count() > max {
+            self.push(pointer, format!("{name} must be at most {max} characters"));
         }
         self
     }
@@ -147,6 +167,17 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn max_bytes_and_max_chars_enforce_their_unit() {
+        let mut f = Fields::new();
+        f.max_bytes(&"a".repeat(1024), MAX_PASSWORD_LEN, "/a", "a")
+            .max_bytes(&"a".repeat(1025), MAX_PASSWORD_LEN, "/b", "b")
+            .max_bytes(&"ñ".repeat(513), MAX_PASSWORD_LEN, "/c", "c") // 1026 bytes
+            .max_chars(&"ñ".repeat(200), MAX_DISPLAY_NAME_CHARS, "/d", "d")
+            .max_chars(&"ñ".repeat(201), MAX_DISPLAY_NAME_CHARS, "/e", "e");
+        assert_eq!(pointers(f), ["/b", "/c", "/e"]);
     }
 
     #[test]

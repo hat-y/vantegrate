@@ -12,15 +12,18 @@
 --   by CI/CD and tooling. No SUPERUSER / CREATEROLE / CREATEDB / BYPASSRLS.
 -- vantegrate_app: the backend's runtime login. NOINHERIT, NOBYPASSRLS, DML only through the
 --   per-table GRANTs of the migrations.
+-- A missing variable must FAIL (non-zero exit), never end quietly with 0: ON_ERROR_STOP makes the
+-- raised error abort psql with exit status 3, whatever flags the caller passed.
+\set ON_ERROR_STOP on
 \if :{?migrator_password}
 \else
   \echo 'bootstrap.sql: psql variable migrator_password is required'
-  \quit
+  DO $$ BEGIN RAISE EXCEPTION 'bootstrap.sql: psql variable migrator_password is required'; END $$;
 \endif
 \if :{?app_password}
 \else
   \echo 'bootstrap.sql: psql variable app_password is required'
-  \quit
+  DO $$ BEGIN RAISE EXCEPTION 'bootstrap.sql: psql variable app_password is required'; END $$;
 \endif
 
 SELECT 'CREATE ROLE vantegrate_migrator LOGIN'
