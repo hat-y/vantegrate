@@ -13,6 +13,7 @@ use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::grants::{ActionMask, Grant, parse_permission};
 
+use crate::custom_objects::SeedOutcome;
 use crate::tenant::TenantContext;
 use crate::{Store, StoreError, new_id};
 
@@ -357,6 +358,10 @@ pub async fn dev(
                 tx.assign_permission_set_group(user_id, group_ids[g.as_str()], None)
                     .await?;
             }
+        }
+        // S27: the core system objects exist in every tenant.
+        if let SeedOutcome::Conflict(api) = tx.seed_builtin_objects(None).await? {
+            return Err(StoreError::SeedConflict(api));
         }
         tx.commit().await?;
     }

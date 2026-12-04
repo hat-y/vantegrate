@@ -5,6 +5,8 @@
 //! Run: `scripts/contracts/run-rust.sh` (creates the database) or
 //! `RLS_DATABASE_URL=... cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored`
 
+mod definitions;
+
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -636,8 +638,11 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
+            "custom_object_record_audit",
+            "field_definitions",
             "muting_permission_set_grants",
             "muting_permission_sets",
+            "object_definitions",
             "permission_set_grants",
             "permission_set_group_components",
             "permission_set_groups",

@@ -2,6 +2,7 @@
 //! [`Store::begin_tenant`], which opens a transaction and sets `app.tenant_id` (RLS) first.
 
 pub mod auth;
+pub mod custom_objects;
 pub mod groups;
 pub mod muting;
 pub mod permission_sets;
@@ -28,6 +29,8 @@ pub enum StoreError {
     InvalidEmail,
     #[error("stored grant is not a valid capability: {0}")]
     InvalidGrant(String),
+    #[error("system object {0} cannot be seeded: a custom object already owns its capability key")]
+    SeedConflict(&'static str),
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
