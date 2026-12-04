@@ -14,7 +14,7 @@ use vantegrate_core_types::custom_objects::{FieldDefinition, ObjectDefinition, S
 
 use crate::{StoreError, TenantTx, new_id};
 
-fn iso(at: DateTime<Utc>) -> String {
+pub(crate) fn iso(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 

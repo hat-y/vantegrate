@@ -107,3 +107,23 @@ pub struct SeedReport {
     #[serde(rename = "productRecordsSeeded")]
     pub product_records_seeded: i64,
 }
+
+/// A record (TS `RecordDTO`, T10b): `data` keyed by payload key (the field api name without `__c`).
+/// `ownerId` / `lastModifiedBy` are `null` only when that user no longer exists.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordDto {
+    pub id: String,
+    #[serde(rename = "objectId")]
+    pub object_id: String,
+    pub data: Value,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+    #[serde(rename = "deletedAt")]
+    pub deleted_at: Option<String>,
+    #[serde(rename = "ownerId")]
+    pub owner_id: Option<String>,
+    #[serde(rename = "lastModifiedBy")]
+    pub last_modified_by: Option<String>,
+}

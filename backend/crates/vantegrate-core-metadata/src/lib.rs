@@ -4,10 +4,13 @@
 //!   the capability resource a custom object gets (S21 `object/<resource>`).
 //! * [`field_types`]: one strategy per field kind (TS `FieldTypeStrategy`): config validation
 //!   (`validateConfigShape`) and value validation (`compileZod`). T10b reuses the value rules.
+//! * [`records`]: record data rules (T10b): payload keys, defaults, value validation, patch merge,
+//!   `fields=` projection.
 //! * [`builtin`]: the core system objects every tenant has (S27).
 
 pub mod builtin;
 pub mod field_types;
 pub mod names;
+pub mod records;
 
 pub use field_types::{FieldKind, validate_config, validate_value};
