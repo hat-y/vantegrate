@@ -19,6 +19,7 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 vantegrate-core-auth.workspace = true
 vantegrate-core-store.workspace = true
+vantegrate-core-metadata.workspace = true
 vantegrate-core-types.workspace = true
 
 [dev-dependencies]

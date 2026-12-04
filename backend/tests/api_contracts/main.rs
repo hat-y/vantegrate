@@ -9,6 +9,7 @@
 
 mod adapter;
 mod auth;
+mod custom_objects;
 mod foundations;
 mod groups;
 mod muting;

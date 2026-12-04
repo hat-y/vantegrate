@@ -72,33 +72,35 @@ Additive Rust routes with no TS equivalent (T9b1, ADR-0001 D23): `POST /api/v1/r
 
 ## T10 Metadata engine (25)
 
-| Method | Path |
-|---|---|
-| `POST` | `/api/admin/custom-objects/seed-builtin` |
-| `GET` | `/api/admin/custom-objects/objects` |
-| `POST` | `/api/admin/custom-objects/objects` |
-| `GET` | `/api/admin/custom-objects/objects/by-api-name/:apiName` |
-| `GET` | `/api/admin/custom-objects/objects/:id` |
-| `PATCH` | `/api/admin/custom-objects/objects/:id` |
-| `POST` | `/api/admin/custom-objects/objects/:id/disable` |
-| `POST` | `/api/admin/custom-objects/objects/:id/restore` |
-| `GET` | `/api/admin/custom-objects/objects/:id/fields` |
-| `POST` | `/api/admin/custom-objects/objects/:id/fields` |
-| `PATCH` | `/api/admin/custom-objects/objects/:id/fields/:fieldId` |
-| `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/disable` |
-| `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/restore` |
-| `GET` | `/api/objects` |
-| `GET` | `/api/objects/:apiName/records` |
-| `POST` | `/api/objects/:apiName/records` |
-| `GET` | `/api/objects/:apiName/records/:recordId|:id` |
-| `PATCH` | `/api/objects/:apiName/records/:recordId|:id` |
-| `POST` | `/api/objects/:apiName/records/:recordId|:id/delete` |
-| `POST` | `/api/objects/:apiName/records/:recordId|:id/restore` |
-| `GET` | `/api/objects/:apiName/schema` |
-| `GET` | `/api/objects/:apiName/views` |
-| `POST` | `/api/objects/:apiName/views` |
-| `PATCH` | `/api/objects/:apiName/views/:id` |
-| `DELETE` | `/api/objects/:apiName/views/:id` |
+| Method | Path | Rust |
+|---|---|---|
+| `POST` | `/api/admin/custom-objects/seed-builtin` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `GET` | `/api/admin/custom-objects/objects` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `POST` | `/api/admin/custom-objects/objects` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `GET` | `/api/admin/custom-objects/objects/by-api-name/:apiName` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `GET` | `/api/admin/custom-objects/objects/:id` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `PATCH` | `/api/admin/custom-objects/objects/:id` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `POST` | `/api/admin/custom-objects/objects/:id/disable` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `POST` | `/api/admin/custom-objects/objects/:id/restore` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `GET` | `/api/admin/custom-objects/objects/:id/fields` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `POST` | `/api/admin/custom-objects/objects/:id/fields` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `PATCH` | `/api/admin/custom-objects/objects/:id/fields/:fieldId` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/disable` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/restore` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
+| `GET` | `/api/objects` | T10a: kept (any session, ADR-0001 D28) |
+| `GET` | `/api/objects/:apiName/records` | |
+| `POST` | `/api/objects/:apiName/records` | |
+| `GET` | `/api/objects/:apiName/records/:recordId|:id` | |
+| `PATCH` | `/api/objects/:apiName/records/:recordId|:id` | |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/delete` | |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/restore` | |
+| `GET` | `/api/objects/:apiName/schema` | T10a: kept (any session, ADR-0001 D28) |
+| `GET` | `/api/objects/:apiName/views` | |
+| `POST` | `/api/objects/:apiName/views` | |
+| `PATCH` | `/api/objects/:apiName/views/:id` | |
+| `DELETE` | `/api/objects/:apiName/views/:id` | |
+
+Routes 1-15 (T10a) are implemented: the system objects Category, Customer, Product and Order exist in every tenant (S27); records (T10b), views (T10d) and the query engine (T10c) are still open.
 
 ## T12 Client modules (84)
 
