@@ -1,9 +1,9 @@
 # vantegrate-integration-tests
 
-Eight ignored-by-default test targets (plain `cargo test --workspace` stays green with no
+Nine ignored-by-default test targets (plain `cargo test --workspace` stays green with no
 database or server): `api_contracts` (HTTP conformance, below), `rls_isolation` (SQL as the app
 role), `rbac_engine` (RBAC engine, below), `tenant_resolution` (HTTP, Host header, tenant cache), `http_hardening` (raw TCP:
-malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below), `roles_rust` (Rust-only role hierarchy checks, below) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
+malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below), `roles_rust` (Rust-only role hierarchy checks, below), `permission_sets_rust` (Rust-only permission set checks, below) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
 them against a throwaway database of the compose Postgres (see "Local Postgres").
 
 ## Local Postgres (Docker / OrbStack, S20)
@@ -72,7 +72,7 @@ as `vantegrate_migrator` (loads every `tenants/*/tenant.toml` of the repo root, 
 dev/test fixtures `acme` and `globex`, each with the SAME two users `admin@example.test` (role `ceo`, set `System Administrator` = `setup:manage` + every action on `customers`/`orders`/`products`) and `agent@example.test` (non-admin: role `sales_agent`, capabilities only through the group `sales_team` minus the muting set `no_order_delete`), a role tree `ceo` > `sales_manager` > `sales_agent` and a `default` profile (T9a);
 a `tenant.toml` without `dev_fixture = true` is skipped with a log line, S16), starts the server **as `vantegrate_app`**, runs `rls_isolation`, `rbac_engine`,
 `tenant_resolution` `http_hardening`, the WHOLE shared contract suite (`CONTRACT_TARGET=rust`,
-the same tests the TS baseline passes, incl. the role tree and parent moves), `auth_rust`, `roles_rust` and `auth_limits`, sends SIGTERM and checks
+the same tests the TS baseline passes, incl. the role tree and parent moves, permission sets, user assignments), `auth_rust`, `roles_rust`, `permission_sets_rust` and `auth_limits`, sends SIGTERM and checks
 the main server drained and exited, then kills both servers' process groups and drops the database.
 Two servers run on the same database: the main one (`CONTRACT_PORT`) with the login rate limits
 effectively off (`LOGIN_RATE_*=1000000`, the suites log in dozens of times from one address) and
@@ -142,7 +142,7 @@ Access); the `role_ancestors` closure after inserts and moves compared with a re
 `vantegrate_core_types::grants` allows (every action bit per resource type, empty/unknown/negative
 masks, key shapes). `rls_isolation` additionally pins, for every RBAC table (migrations `0005`/`0006`):
 ENABLE+FORCE RLS with the `allow_all` + `tenant_isolation` pair, `tenant_id NOT NULL`, per-tenant
-visibility and none without context, no write privilege for the app role except the role tree (SELECT only, nothing at
+visibility and none without context, no write privilege for the app role except the role tree and (T9b2, migration `0008`) permission sets, their grants and user set assignments (SELECT only elsewhere, nothing at
 all on `profiles`; `roles` also INSERT/UPDATE/DELETE and `role_ancestors` INSERT/DELETE, migration `0007`, T9b1, exercised by `the_app_role_writes_roles_only_inside_its_tenant_and_never_updates_the_closure`), cross-tenant `tenant_id` rejected by RLS and cross-tenant parents rejected by
 the composite foreign keys. The pure encoding is unit tested in `vantegrate-core-types` (`grants`).
 
@@ -200,6 +200,10 @@ the `role_ancestors` closure equals a recursive walk of `parent_role_id` (one RE
 snapshot) after creates, subtree moves, refused cycles/self/unknown parents and deletes; and the
 dropped routes (`GET/PUT /roles/:key/permissions`, the two user muting routes of D22, the
 unversioned `/api/roles/tree`) answer the router's 404 problem+json, `GET /roles` is 405.
+
+## `permission_sets_rust`
+
+`TENANCY_BASE_URL`, `TENANCY_ADMIN_DATABASE_URL` (superuser, test-side only: grant storage and group fixtures, so its queries filter `tenant_id`), `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`; runs against the MAIN server. Every test uses fresh keys and users. Covers (T9b2, ADR-0001 D24, ADR-0002, S21, S23; the shared `api_contracts::permission_sets` tests cover the routes that also exist on TS: set CRUD, 409/404/400 paths, assignments with expiration, `GET /users`, 401/403 on all ten routes): grants stored as `(resource_type, resource_key, actions_mask)` (merged per resource, `orders:write` = create + edit) and rendered back sorted, PUT semantics (`description: null`, `grants: []`, blank label); invalid grants (`UNKNOWN_PERMISSION` vs `VALIDATION_ERROR`, reserved names, NUL, wrong JSON type, over 500 grants) and over-long/NUL text create nothing; the fixture agent is 403 `missing capability setup:manage` (and anonymous 401) on every route and cannot grant itself `setup:manage` (no set, no assignment, `/me` unchanged); tenant isolation (globex cannot read, edit, delete or list acme's sets and users, cannot assign across tenants, the same key is free in both); `/me` of the affected user reflecting an assignment, a grant edit, an expiration (1.5 s ahead, then gone; the row stays listed), a PATCH that revives it, a revoke and a set delete on the next request with the same token; malformed keys (NUL, upper case, dots, non-ASCII, 5000 characters) are 404 `PERMISSION_SET_NOT_FOUND` and malformed ids (NUL, not a UUID, nil, 5000 characters) 404 `USER_NOT_FOUND` on every route that takes them, never 5xx; deleting a set removes its grants, assignments and its group component while the group and its other sets stay in force; the user catalog shape, sort order and null role. `rls_isolation` pins the exact write grants of migration `0008` (`INSERT/DELETE` on sets, grants and assignments, column-level `UPDATE`) and that they work only inside the tenant.
 
 ## `auth_limits`
 

@@ -29,12 +29,12 @@ Source: `braviktools-back@3ab369b`, dumped with Fastify `printRoutes()` against 
 | `GET` | `/api/roles/:key/permissions` | **dropped** (ADR-0001 D23: roles grant nothing) → router 404 |
 | `PUT` | `/api/roles/:key/permissions` | **dropped** (ADR-0001 D23: roles grant nothing) → router 404 |
 | `PUT` | `/api/roles/:key/parent` | T9b1: kept (D23: no `ADMIN_HAS_NO_PARENT`) |
-| `POST` | `/api/permission-sets` |  |
-| `GET` | `/api/permission-sets` |  |
-| `GET` | `/api/permission-sets/:key` |  |
-| `PUT` | `/api/permission-sets/:key` |  |
-| `DELETE` | `/api/permission-sets/:key` |  |
-| `GET` | `/api/permission-sets/:key/assignments` |  |
+| `POST` | `/api/permission-sets` | T9b2: kept (ADR-0001 D24) |
+| `GET` | `/api/permission-sets` | T9b2: kept (ADR-0001 D24) |
+| `GET` | `/api/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
+| `PUT` | `/api/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
+| `DELETE` | `/api/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
+| `GET` | `/api/permission-sets/:key/assignments` | T9b2: kept (ADR-0001 D24) |
 | `POST` | `/api/permission-set-groups` |  |
 | `GET` | `/api/permission-set-groups` |  |
 | `GET` | `/api/permission-set-groups/:key` |  |
@@ -51,15 +51,17 @@ Source: `braviktools-back@3ab369b`, dumped with Fastify `printRoutes()` against 
 | `GET` | `/api/objects/:apiName/sharing-rules/:id` |  |
 | `PUT` | `/api/objects/:apiName/sharing-rules/:id` |  |
 | `DELETE` | `/api/objects/:apiName/sharing-rules/:id` |  |
-| `GET` | `/api/users` |  |
-| `POST` | `/api/users/:id/permission-sets/:key` |  |
-| `PATCH` | `/api/users/:id/permission-sets/:key` |  |
-| `DELETE` | `/api/users/:id/permission-sets/:key` |  |
+| `GET` | `/api/users` | T9b2: kept (ADR-0001 D24) |
+| `POST` | `/api/users/:id/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
+| `PATCH` | `/api/users/:id/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
+| `DELETE` | `/api/users/:id/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
 | `POST` | `/api/users/:id/permission-set-groups/:key` |  |
 | `DELETE` | `/api/users/:id/permission-set-groups/:key` |  |
 | `POST` | `/api/users/:id/muting-permission-sets/:key` | **dropped** (ADR-0001 D22: muting is group-scoped) → router 404 |
 | `DELETE` | `/api/users/:id/muting-permission-sets/:key` | **dropped** (ADR-0001 D22: muting is group-scoped) → router 404 |
 | `POST` | `/api/muting-permission-sets` |  |
+
+Routes marked T9b2 use `email` instead of `username` and validate grants against the grant grammar, not a catalog (D24).
 
 Additive Rust routes with no TS equivalent (T9b1, ADR-0001 D23): `POST /api/v1/roles`, `PATCH /api/v1/roles/:key`, `DELETE /api/v1/roles/:key`.
 

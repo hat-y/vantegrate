@@ -30,6 +30,18 @@ pub mod code {
     pub const ROLE_HAS_CHILDREN: &str = "ROLE_HAS_CHILDREN";
     /// Users are still assigned to the role.
     pub const ROLE_HAS_USERS: &str = "ROLE_HAS_USERS";
+    /// A permission set key (path or body) names no set of the tenant (TS `PERMISSION_SET_NOT_FOUND`).
+    pub const PERMISSION_SET_NOT_FOUND: &str = "PERMISSION_SET_NOT_FOUND";
+    /// A set with that key already exists (TS `DUPLICATE_PERMISSION_SET`).
+    pub const DUPLICATE_PERMISSION_SET: &str = "DUPLICATE_PERMISSION_SET";
+    /// A grant string is well formed but names no valid resource/action (TS `UNKNOWN_PERMISSION`).
+    pub const UNKNOWN_PERMISSION: &str = "UNKNOWN_PERMISSION";
+    /// An assignment expiration at or before now (TS `EXPIRATION_IN_PAST`).
+    pub const EXPIRATION_IN_PAST: &str = "EXPIRATION_IN_PAST";
+    /// The user does not hold that set (TS `GRANT_NOT_FOUND`).
+    pub const GRANT_NOT_FOUND: &str = "GRANT_NOT_FOUND";
+    /// A user id names no user of the tenant.
+    pub const USER_NOT_FOUND: &str = "USER_NOT_FOUND";
     /// Too many login attempts (ADR-0001 D15); the response carries `Retry-After`.
     pub const RATE_LIMITED: &str = "RATE_LIMITED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
@@ -85,6 +97,23 @@ impl ApiError {
             StatusCode::NOT_FOUND,
             code::ROLE_NOT_FOUND,
             format!("Role '{key}' not found"),
+        )
+    }
+
+    pub fn permission_set_not_found(key: &str) -> Self {
+        let shown: String = key.chars().filter(|c| !c.is_control()).take(80).collect();
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::PERMISSION_SET_NOT_FOUND,
+            format!("Permission set '{shown}' not found"),
+        )
+    }
+
+    pub fn user_not_found() -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::USER_NOT_FOUND,
+            "user not found",
         )
     }
 

@@ -15,6 +15,10 @@
 //!   (`ADMIN_HAS_NO_PARENT`); Rust answers 404 `ROLE_NOT_FOUND` for an unknown key and has no admin
 //!   role. The roles the tests may move are the two non-admin roles of each target's seed.
 //!
+//! * D24 permission sets (T9b2): rows that name a user (`/api/users`, set assignments) carry
+//!   `username` on TS and `email` on Rust; a freshly registered user has the `viewer` role on TS and
+//!   no role (`null`) on Rust. Everything else in routes 5-10 and 27-30 is the same on both.
+//!
 //! Tests call the helpers below and never inspect `Target` themselves.
 
 use base64::Engine;
@@ -324,6 +328,30 @@ impl Adapter {
         match self.target {
             Target::Ts => self.assert_error(res, 400, "VALIDATION_ERROR"),
             Target::Rust => self.assert_error(res, 404, "ROLE_NOT_FOUND"),
+        }
+    }
+
+    /// The member naming a user in `/api/users` and permission-set assignment rows (D24).
+    pub fn identifier_member(&self) -> &'static str {
+        match self.target {
+            Target::Ts => "username",
+            Target::Rust => "email",
+        }
+    }
+
+    /// One row of `GET /api/users` for a user created through `register` (D24).
+    pub fn assert_listed_user(&self, row: &Value, identifier: &str, display_name: &str) {
+        self.assert_id(row["id"].as_str().expect("id"));
+        assert_eq!(row[self.identifier_member()], identifier, "{row}");
+        assert_eq!(row["displayName"], display_name, "{row}");
+        assert_eq!(row["isActive"], true, "{row}");
+        assert!(row["createdAt"].as_str().is_some_and(|d| d.contains('T')));
+        match self.target {
+            Target::Ts => assert_eq!(row["roleKey"], "viewer", "{row}"),
+            Target::Rust => assert!(
+                row["roleKey"].is_null() && row["roleLabel"].is_null(),
+                "{row}"
+            ),
         }
     }
 

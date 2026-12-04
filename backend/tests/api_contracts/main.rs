@@ -10,4 +10,5 @@
 mod adapter;
 mod auth;
 mod foundations;
+mod permission_sets;
 mod roles;

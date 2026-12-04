@@ -786,6 +786,22 @@ async fn rbac_tables_have_tenant_id_forced_rls_and_the_policy_pair() {
     }
 }
 
+/// Table-level write privileges of the app role on the RBAC tables (`UPDATE` of `permission_sets`
+/// and `user_permission_sets` is column-level and checked separately in the same test).
+const WRITABLE: [(&str, &str); 11] = [
+    ("roles", "INSERT"),
+    ("roles", "UPDATE"),
+    ("roles", "DELETE"),
+    ("role_ancestors", "INSERT"),
+    ("role_ancestors", "DELETE"),
+    ("permission_sets", "INSERT"),
+    ("permission_sets", "DELETE"),
+    ("permission_set_grants", "INSERT"),
+    ("permission_set_grants", "DELETE"),
+    ("user_permission_sets", "INSERT"),
+    ("user_permission_sets", "DELETE"),
+];
+
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
@@ -793,11 +809,12 @@ async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
     for table in RBAC_TABLES {
         for (privilege, expected) in [
             ("SELECT", table != "profiles"),
-            // T9b1 (migration 0007): the app role writes the role tree and nothing else; the
-            // closure is rewritten by delete + insert, so it has no UPDATE.
-            ("INSERT", table == "roles" || table == "role_ancestors"),
-            ("UPDATE", table == "roles"),
-            ("DELETE", table == "roles" || table == "role_ancestors"),
+            // T9b1 (migration 0007): the role tree; the closure is rewritten by delete + insert,
+            // so it has no UPDATE. T9b2 (migration 0008): sets, their grants and assignments;
+            // grants are replaced by delete + insert, so no UPDATE on `permission_set_grants`.
+            ("INSERT", WRITABLE.contains(&(table, "INSERT"))),
+            ("UPDATE", WRITABLE.contains(&(table, "UPDATE"))),
+            ("DELETE", WRITABLE.contains(&(table, "DELETE"))),
             ("TRUNCATE", false),
         ] {
             let has: bool = sqlx::query_scalar("SELECT has_table_privilege(current_user, $1, $2)")
@@ -808,6 +825,29 @@ async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
                 .unwrap();
             assert_eq!(has, expected, "{table}: {privilege}");
         }
+    }
+    // Column-level UPDATE (T9b2): exactly the editable columns, nothing that moves a row to
+    // another tenant, set or user.
+    for (table, column, expected) in [
+        ("permission_sets", "label", true),
+        ("permission_sets", "description", true),
+        ("permission_sets", "last_modified_by", true),
+        ("permission_sets", "key", false),
+        ("permission_sets", "tenant_id", false),
+        ("permission_sets", "created_by", false),
+        ("user_permission_sets", "expiration_date", true),
+        ("user_permission_sets", "user_id", false),
+        ("user_permission_sets", "permission_set_id", false),
+        ("permission_set_grants", "actions_mask", false),
+    ] {
+        let has: bool =
+            sqlx::query_scalar("SELECT has_column_privilege(current_user, $1, $2, 'UPDATE')")
+                .bind(format!("public.{table}"))
+                .bind(column)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(has, expected, "{table}.{column}: UPDATE");
     }
     // S24: no access to profiles at all, not even through RLS-visible rows.
     let a = tenant_id(&pool, "acme").await;
@@ -1180,10 +1220,11 @@ async fn a_user_can_only_get_a_role_or_profile_of_its_own_tenant() {
 async fn the_app_role_cannot_write_rbac_tables() {
     let app = pool(2).await;
     let a = tenant_id(&app, "acme").await;
-    // `roles` and `role_ancestors` are writable by design (T9b1): see the next test.
+    // The tables in `WRITABLE` are writable by design (roles: T9b1, see the next test; sets,
+    // grants and assignments: T9b2, see the one after).
     for (table, kinds, sql) in INSERTS
         .into_iter()
-        .filter(|(t, ..)| !matches!(*t, "roles" | "role_ancestors"))
+        .filter(|(t, ..)| !WRITABLE.iter().any(|(w, _)| w == t))
     {
         let mut tx = tx_as(&app, a).await;
         let err = sqlx::query(sql)
@@ -1277,4 +1318,88 @@ async fn the_app_role_writes_roles_only_inside_its_tenant_and_never_updates_the_
         assert_eq!(res.rows_affected(), 0, "{sql}");
     }
     tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
+async fn the_app_role_writes_permission_sets_only_inside_its_tenant() {
+    let (app, owner) = (pool(2).await, migrator_pool(2).await);
+    let (a, g) = (ids_of(&owner, "acme").await, ids_of(&owner, "globex").await);
+    let own = Uuid::now_v7();
+    let insert = "INSERT INTO permission_sets (id, tenant_id, key, label) VALUES ($2, $1, 'w-' || $2::text, 'W')";
+    let grant = "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
+                 VALUES ($1, $2, $3, 'object', 'probe', 1)";
+    let assign = "INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id) VALUES ($1, $2, $3, $4)";
+
+    // Own tenant: a set with a grant and an assignment, an expiration update, then delete.
+    let mut tx = tx_as(&app, a.tenant).await;
+    sqlx::query(insert)
+        .bind(a.tenant)
+        .bind(own)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(grant)
+        .bind(Uuid::now_v7())
+        .bind(a.tenant)
+        .bind(own)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(assign)
+        .bind(Uuid::now_v7())
+        .bind(a.tenant)
+        .bind(a.user)
+        .bind(own)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let n = sqlx::query("UPDATE user_permission_sets SET expiration_date = now() + interval '1 day' WHERE permission_set_id = $1")
+        .bind(own).execute(&mut *tx).await.unwrap().rows_affected();
+    assert_eq!(n, 1);
+    let n = sqlx::query("DELETE FROM permission_sets WHERE id = $1")
+        .bind(own)
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(n, 1);
+    let left: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM permission_set_grants WHERE permission_set_id = $1) + (SELECT count(*) FROM user_permission_sets WHERE permission_set_id = $1)")
+        .bind(own).fetch_one(&mut *tx).await.unwrap();
+    assert_eq!(left, 0, "the cascade removed grants and assignments");
+    tx.rollback().await.unwrap();
+
+    // A row of another tenant cannot be written (RLS 42501) and foreign rows are invisible to
+    // UPDATE and DELETE; a grant cannot attach to a set of another tenant (composite FK 23503).
+    let mut tx = tx_as(&app, a.tenant).await;
+    let err = sqlx::query(insert)
+        .bind(g.tenant)
+        .bind(own)
+        .execute(&mut *tx)
+        .await
+        .expect_err("foreign insert");
+    assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
+    let foreign_set = g.set;
+    for sql in [
+        "DELETE FROM permission_sets WHERE id = $1",
+        "UPDATE permission_sets SET label = 'x' WHERE id = $1",
+    ] {
+        let mut tx = tx_as(&app, a.tenant).await;
+        let n = sqlx::query(sql)
+            .bind(foreign_set)
+            .execute(&mut *tx)
+            .await
+            .unwrap()
+            .rows_affected();
+        assert_eq!(n, 0, "{sql}");
+    }
+    let mut tx = tx_as(&app, a.tenant).await;
+    let err = sqlx::query(grant)
+        .bind(Uuid::now_v7())
+        .bind(a.tenant)
+        .bind(foreign_set)
+        .execute(&mut *tx)
+        .await
+        .expect_err("foreign set");
+    assert_eq!(sqlstate(&err).as_deref(), Some("23503"), "{err}");
 }
