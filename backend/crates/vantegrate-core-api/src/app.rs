@@ -8,7 +8,7 @@ use vantegrate_core_store::Store;
 
 use crate::config::Config;
 use crate::error::ApiError;
-use crate::{hardening, health, tenancy};
+use crate::{auth, hardening, health, tenancy};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -18,8 +18,9 @@ pub struct AppState {
 }
 
 pub fn router(state: AppState) -> Router {
-    // Business routes (T8+) are added here; everything under /api/v1 is tenant-scoped.
+    // Business routes are added here; everything under /api/v1 is tenant-scoped.
     let v1 = Router::new()
+        .nest("/auth", auth::routes())
         .fallback(|| async { ApiError::not_found() })
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 

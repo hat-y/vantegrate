@@ -1,0 +1,101 @@
+//! Auth DTOs (`/api/v1/auth/*`). Field names follow the TS baseline (ADR-0001: unchanged),
+//! except the login identifier, which is `email` (D5, S12).
+
+use serde::{Deserialize, Serialize};
+
+/// `POST /api/v1/auth/login`. Missing members deserialize to empty strings so the handler can
+/// report them as validation errors, like the TS Zod schema (`min(1)`).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LoginRequest {
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub password: String,
+}
+
+/// `POST /api/v1/auth/login` response. `token` is the legacy alias of `accessToken`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoginResponse {
+    pub token: String,
+    #[serde(rename = "accessToken")]
+    pub access_token: String,
+    #[serde(rename = "refreshToken")]
+    pub refresh_token: String,
+    /// Access token lifetime in seconds.
+    #[serde(rename = "expiresIn")]
+    pub expires_in: u64,
+}
+
+/// `POST /api/v1/auth/logout` request.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LogoutRequest {
+    #[serde(default, rename = "refreshToken")]
+    pub refresh_token: String,
+}
+
+/// `POST /api/v1/auth/logout` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogoutResponse {
+    pub ok: bool,
+}
+
+/// `GET /api/v1/auth/me` response (S17).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MeResponse {
+    pub user: MeUser,
+}
+
+/// TS `{username, role_key, displayName, permissions[]}` with `email` instead of `username`.
+/// `role_key` is `null` and `permissions` empty until RBAC lands (T9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MeUser {
+    pub email: String,
+    pub role_key: Option<String>,
+    #[serde(rename = "displayName")]
+    pub display_name: String,
+    pub permissions: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn responses_use_the_ts_member_names() {
+        let login = LoginResponse {
+            token: "a".into(),
+            access_token: "a".into(),
+            refresh_token: "r".into(),
+            expires_in: 900,
+        };
+        assert_eq!(
+            serde_json::to_value(login).unwrap(),
+            json!({"token":"a","accessToken":"a","refreshToken":"r","expiresIn":900})
+        );
+        let me = MeResponse {
+            user: MeUser {
+                email: "a@x.test".into(),
+                role_key: None,
+                display_name: "A".into(),
+                permissions: vec![],
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(me).unwrap(),
+            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissions":[]}})
+        );
+        assert_eq!(
+            serde_json::to_value(LogoutResponse { ok: true }).unwrap(),
+            json!({"ok": true})
+        );
+    }
+
+    #[test]
+    fn requests_tolerate_missing_members() {
+        let l: LoginRequest = serde_json::from_value(json!({"email": "a"})).unwrap();
+        assert_eq!((l.email.as_str(), l.password.as_str()), ("a", ""));
+        let o: LogoutRequest = serde_json::from_value(json!({"refreshToken": "t"})).unwrap();
+        assert_eq!(o.refresh_token, "t");
+    }
+}

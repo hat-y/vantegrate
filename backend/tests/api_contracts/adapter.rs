@@ -26,6 +26,10 @@ pub struct Adapter {
     client: reqwest::Client,
     username: String,
     password: String,
+    /// `Host` header sent on every request when `CONTRACT_TENANT_HOST` is set. The Rust
+    /// backend resolves the tenant from the Host subdomain (D5), while the server is
+    /// reached by IP; the TS baseline has no tenants and ignores it.
+    host: Option<String>,
 }
 
 /// One parsed `Set-Cookie` header.
@@ -151,6 +155,9 @@ impl Adapter {
             client,
             username,
             password,
+            host: std::env::var("CONTRACT_TENANT_HOST")
+                .ok()
+                .filter(|h| !h.is_empty()),
         }
     }
 
@@ -170,6 +177,9 @@ impl Adapter {
     pub async fn send(&self, method: Method, logical: &str, req: Req<'_>) -> Response {
         let url = format!("{}{}", self.base_url, self.path(logical));
         let mut b = self.client.request(method.clone(), &url);
+        if let Some(h) = &self.host {
+            b = b.header("host", h);
+        }
         if let Some(j) = &req.json {
             b = b.json(j);
         }
@@ -225,12 +235,43 @@ impl Adapter {
         }
     }
 
-    pub fn username(&self) -> &str {
-        &self.username
-    }
-
     pub fn password(&self) -> &str {
         &self.password
+    }
+
+    /// S17 / ADR-0001 D5: assert the `user` object of `GET /api/auth/me` for the contract
+    /// user. TS identifies the user by `username` and fills `role_key`/`permissions` from
+    /// RBAC; Rust uses `email` and returns `role_key: null` / `permissions: []` until
+    /// RBAC lands (T9).
+    pub fn assert_me_user(&self, user: &Value) {
+        assert!(
+            user["displayName"].as_str().is_some_and(|r| !r.is_empty()),
+            "displayName: {user}"
+        );
+        let perms: Vec<&str> = user["permissions"]
+            .as_array()
+            .expect("permissions array")
+            .iter()
+            .map(|p| p.as_str().expect("string"))
+            .collect();
+        let mut sorted = perms.clone();
+        sorted.sort_unstable();
+        assert_eq!(perms, sorted, "permissions are sorted");
+        match self.target {
+            Target::Ts => {
+                assert_eq!(user["username"], self.username, "{user}");
+                assert!(
+                    user["role_key"].as_str().is_some_and(|r| !r.is_empty()),
+                    "role_key: {user}"
+                );
+            }
+            Target::Rust => {
+                assert_eq!(user["email"], self.username, "{user}");
+                assert!(user.get("username").is_none(), "{user}");
+                assert!(user["role_key"].is_null(), "role_key until T9: {user}");
+                assert!(perms.is_empty(), "permissions until T9: {user}");
+            }
+        }
     }
 
     /// D2: assert an error response has `status` and the stable `code`, and

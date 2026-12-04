@@ -1,6 +1,7 @@
 //! Axum routers (foundations: config, problem+json, tenancy, health, hardening).
 
 pub mod app;
+pub mod auth;
 pub mod config;
 pub mod error;
 pub mod hardening;

@@ -99,3 +99,23 @@ async fn requests_within_the_limits_are_unaffected() {
     .await;
     assert_problem(&res, 404, "NOT_FOUND");
 }
+
+// R3-001 (L20): a streamed (chunked, no Content-Length) body is cut off while the handler's
+// extractor reads it, so this needs a route that reads a body: the login route.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn streamed_login_body_over_the_limit_gets_problem_413() {
+    const CHUNK: usize = 64 * 1024;
+    let mut req = b"POST /api/v1/auth/login HTTP/1.1\r\nHost: acme.localhost\r\n\
+        Content-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+        .to_vec();
+    // 2 MiB of chunks against the default 1 MiB limit; the body is never valid JSON.
+    for _ in 0..32 {
+        req.extend_from_slice(format!("{CHUNK:x}\r\n").as_bytes());
+        req.extend(std::iter::repeat_n(b'a', CHUNK));
+        req.extend_from_slice(b"\r\n");
+    }
+    req.extend_from_slice(b"0\r\n\r\n");
+    let res = exchange(&req).await;
+    assert_problem(&res, 413, "PAYLOAD_TOO_LARGE");
+}

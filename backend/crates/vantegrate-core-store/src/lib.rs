@@ -1,6 +1,7 @@
 //! Postgres access layer. Handlers never run SQL: every tenant-scoped query goes through
 //! [`Store::begin_tenant`], which opens a transaction and sets `app.tenant_id` (RLS) first.
 
+pub mod auth;
 pub mod seed;
 pub mod tenant;
 
@@ -98,13 +99,17 @@ impl Store {
             .bind(tenant.id().to_string())
             .execute(&mut *tx)
             .await?;
-        Ok(TenantTx { tx })
+        Ok(TenantTx {
+            tx,
+            tenant_id: tenant.id(),
+        })
     }
 }
 
 /// A transaction already bound to one tenant. Use it as a `&mut PgConnection` executor.
 pub struct TenantTx {
     tx: Transaction<'static, Postgres>,
+    tenant_id: Uuid,
 }
 
 impl TenantTx {

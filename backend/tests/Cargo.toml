@@ -28,7 +28,14 @@ path = "tenant_resolution/main.rs"
 name = "http_hardening"
 path = "http_hardening/main.rs"
 
+# Rust-only auth checks over HTTP (TENANCY_BASE_URL) with owner-role SQL for fixtures
+# (TENANCY_ADMIN_DATABASE_URL): tenant isolation of tokens, JWT claims, refresh-token storage.
+[[test]]
+name = "auth_rust"
+path = "auth_rust/main.rs"
+
 [dev-dependencies]
+vantegrate-core-auth.workspace = true
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 serde_json = "1"

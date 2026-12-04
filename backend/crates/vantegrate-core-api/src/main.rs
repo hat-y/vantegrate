@@ -93,7 +93,14 @@ async fn seed_dev() -> Result<(), String> {
         .seed_password
         .ok_or("missing required environment variable SEED_PASSWORD")?;
     let hash = vantegrate_core_auth::hash_password(password.expose()).map_err(|e| e.to_string())?;
-    let fixtures = seed::load_fixtures(&cfg.seed_tenants_dir).map_err(|e| e.to_string())?;
+    let loaded = seed::load_fixtures(&cfg.seed_tenants_dir).map_err(|e| e.to_string())?;
+    for path in &loaded.skipped {
+        println!(
+            "skipping {}: dev_fixture is not true (not a dev fixture)",
+            path.display()
+        );
+    }
+    let fixtures = loaded.fixtures;
     seed::dev(&store, &hash, &fixtures)
         .await
         .map_err(|e| e.to_string())?;

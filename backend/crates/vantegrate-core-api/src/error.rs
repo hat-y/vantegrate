@@ -10,6 +10,10 @@ use vantegrate_core_types::FieldError;
 /// Stable machine-readable codes (ADR-0001 D2 `code` extension).
 pub mod code {
     pub const NOT_FOUND: &str = "NOT_FOUND";
+    /// Missing, malformed, expired or foreign-tenant credentials (TS `UNAUTHORIZED`).
+    pub const UNAUTHORIZED: &str = "UNAUTHORIZED";
+    /// Body failed validation (TS `VALIDATION_ERROR`).
+    pub const VALIDATION_ERROR: &str = "VALIDATION_ERROR";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
     /// Host has no known, active tenant subdomain (unknown, inactive, or no subdomain at all —
     /// deliberately indistinguishable to the caller).
@@ -49,6 +53,21 @@ impl ApiError {
             code::TENANT_NOT_FOUND,
             "no active tenant for this host",
         )
+    }
+
+    pub fn unauthorized(detail: impl Into<String>) -> Self {
+        Self::new(StatusCode::UNAUTHORIZED, code::UNAUTHORIZED, detail)
+    }
+
+    /// 400 `VALIDATION_ERROR` with one entry per offending member.
+    pub fn validation(errors: Vec<FieldError>) -> Self {
+        let mut e = Self::new(
+            StatusCode::BAD_REQUEST,
+            code::VALIDATION_ERROR,
+            "validation failed",
+        );
+        e.errors = errors;
+        e
     }
 
     pub fn not_ready(detail: impl Into<String>) -> Self {

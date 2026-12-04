@@ -1,9 +1,9 @@
 # vantegrate-integration-tests
 
-Four ignored-by-default test targets (plain `cargo test --workspace` stays green with no
+Five ignored-by-default test targets (plain `cargo test --workspace` stays green with no
 database or server): `api_contracts` (HTTP conformance, below), `rls_isolation` (SQL as the app
-role), `tenant_resolution` (HTTP, Host header, tenant cache) and `http_hardening` (raw TCP:
-malformed HTTP, body/header limits). `scripts/contracts/run-rust.sh` runs all of
+role), `tenant_resolution` (HTTP, Host header, tenant cache), `http_hardening` (raw TCP:
+malformed HTTP, body/header limits) and `auth_rust` (Rust-only auth checks, below). `scripts/contracts/run-rust.sh` runs all of
 them against a throwaway database.
 
 ## `api_contracts`
@@ -54,15 +54,17 @@ On a throwaway database of the local Postgres 17 (owner/superuser `PGUSER_NAME`,
 `CONTRACT_PORT` override) it: builds, runs `vantegrate-core-api migrate`, gives the app role a
 login, runs `seed-dev` (loads every `tenants/*/tenant.toml` of the repo root, `SEED_TENANTS_DIR`:
 dev/test fixtures `acme` and `globex`, one user each with the SAME email `admin@example.test`;
-a file without `dev_fixture = true` is refused), starts the server **as the app role**, runs `rls_isolation`,
-`tenant_resolution`, `http_hardening` and the `foundations::` contract tests
-(`CONTRACT_TARGET=rust`), sends SIGTERM and checks the server drained and exited, then kills
+a `tenant.toml` without `dev_fixture = true` is skipped with a log line, S16), starts the server **as the app role**, runs `rls_isolation`,
+`tenant_resolution`, `http_hardening`, the shared contract tests that exist on Rust
+(`foundations::` and the auth `login`/`me`/`logout` tests, `CONTRACT_TARGET=rust`) and `auth_rust`, sends SIGTERM and checks the server drained and exited, then kills
 the server's process group and drops the database. The server runs with
-`TENANT_CACHE_TTL_MS=1000` (the tests read the same value as `TENANCY_CACHE_TTL_MS`). Auth contracts (T8) are not run against Rust
-yet and are not faked.
+`TENANT_CACHE_TTL_MS=1000` (the tests read the same value as `TENANCY_CACHE_TTL_MS`). The
+refresh/logout-all/register contract tests (T8b) are filtered out of the Rust run until those
+routes exist, never faked. The adapter reaches the tenant through `Host: $CONTRACT_TENANT_HOST`
+(the runner uses `acme.localhost`) because the server is addressed by IP (D5).
 
-Manual: `CONTRACT_TARGET=rust CONTRACT_BASE_URL=http://127.0.0.1:3918 CONTRACT_USERNAME=...
-CONTRACT_PASSWORD=... cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored foundations::`.
+Manual: `CONTRACT_TARGET=rust CONTRACT_BASE_URL=http://127.0.0.1:3918 CONTRACT_TENANT_HOST=acme.localhost
+CONTRACT_USERNAME=... CONTRACT_PASSWORD=... cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored foundations::`.
 Rust-only checks (RFC 9457 shape, UUIDv7) run inside the adapter.
 
 ## Database roles (why RLS tests must not run as a superuser)
@@ -96,11 +98,25 @@ target vs `Host` (disagreement fails closed), a deactivated tenant (or a late-cr
 negative lookup) taking effect within the cache TTL, and problem+json 404 (`TENANT_NOT_FOUND` / `NOT_FOUND`)
 with `traceId` equal to the `x-request-id` header.
 
+## `auth_rust`
+
+`TENANCY_BASE_URL`, `TENANCY_ADMIN_DATABASE_URL` (owner; a superuser bypasses RLS, so its queries
+filter `tenant_id` explicitly), `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` and the server's
+`JWT_SECRET`. Covers: credentials of a user that exists in one tenant fail with 401 on the other
+tenant's host; the same email logs in per tenant to different users, case-insensitively; JWT
+claims (`tenant_id`, `org_slug`, `profile_id: null`, 900 s, HS256); a token of one tenant is 401
+on another tenant's host (and a token naming the wrong tenant is rejected even though its `sub`
+exists there; expired and wrong-secret tokens too); `Authorization` wins over the cookie and needs
+the `Bearer` scheme; refresh tokens are stored as sha256 in a new family per login, never in
+plaintext, and logout revokes the family only within the Host's tenant. `rls_isolation` also
+covers `refresh_tokens` (migration `0005`).
+
 ## `http_hardening`
 
 `TENANCY_BASE_URL` = running Rust server. Raw TCP. Pins hyper's bare `400` for malformed HTTP
 (ADR-0001 D11: it happens below our middleware, so it is not problem+json) and asserts problem+json
-for 413 (declared body over the limit) and 431 (headers over the limit). Timeout (408), streamed
+for 413 (declared body over the limit, and a streamed chunked login body over the limit) and 431
+(headers over the limit). Timeout (408), streamed
 bodies and panics are covered in process by `vantegrate-core-api/tests/hardening.rs`; graceful
 shutdown by `tests/shutdown.rs` and `tests/signals.rs`, and end to end by the SIGTERM step of
 `run-rust.sh`.

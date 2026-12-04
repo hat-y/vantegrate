@@ -292,3 +292,170 @@ async fn app_role_search_path_is_pinned() {
         "search_path must not be inherited from the cluster default"
     );
 }
+
+// ---- refresh_tokens (migration 0005): same permissive-base + restrictive-guard pair as users.
+// Every test works inside a transaction it never commits, so the seeded database is unchanged.
+
+// token_hash must look like a sha256 hex digest (CHECK constraint).
+const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const HASH_X: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const HASH_Y: &str = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+const HASH_DUP: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+
+async fn user_of(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>) -> Uuid {
+    sqlx::query("SELECT id FROM users WHERE lower(email) = 'admin@example.test'")
+        .fetch_one(&mut **tx)
+        .await
+        .unwrap()
+        .get("id")
+}
+
+async fn insert_refresh(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    tenant: Uuid,
+    user: Uuid,
+    hash: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO refresh_tokens (id, tenant_id, user_id, family_id, token_hash, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, now() + interval '30 days')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(user)
+    .bind(Uuid::now_v7())
+    .bind(hash)
+    .execute(&mut **tx)
+    .await
+    .map(|_| ())
+}
+
+async fn count_refresh(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, hash: &str) -> i64 {
+    sqlx::query("SELECT count(*) AS n FROM refresh_tokens WHERE token_hash = $1")
+        .bind(hash)
+        .fetch_one(&mut **tx)
+        .await
+        .unwrap()
+        .get("n")
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn refresh_tokens_are_invisible_to_other_tenants_and_without_context() {
+    let pool = pool(2).await;
+    let (a, b) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let mut tx = tx_as(&pool, a).await;
+    let user = user_of(&mut tx).await;
+    insert_refresh(&mut tx, a, user, HASH_A).await.unwrap();
+    assert_eq!(
+        count_refresh(&mut tx, HASH_A).await,
+        1,
+        "owner tenant sees it"
+    );
+
+    // Same transaction, switch the tenant setting: the row disappears.
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(b.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        count_refresh(&mut tx, HASH_A).await,
+        0,
+        "other tenant sees nothing"
+    );
+    let touched = sqlx::query("UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'")
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(touched, 0, "other tenant cannot revoke it");
+
+    sqlx::query("SELECT set_config('app.tenant_id', '', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        count_refresh(&mut tx, HASH_A).await,
+        0,
+        "no tenant context, no rows"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn refresh_token_insert_for_another_tenant_or_with_a_foreign_user_is_rejected() {
+    let pool = pool(2).await;
+    let (a, b) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let mut tx = tx_as(&pool, a).await;
+    let user = user_of(&mut tx).await;
+    let err = insert_refresh(&mut tx, b, user, HASH_X)
+        .await
+        .expect_err("tenant_id of another tenant must be refused");
+    assert_eq!(
+        sqlstate(&err).as_deref(),
+        Some("42501"),
+        "RLS violation: {err}"
+    );
+    drop(tx);
+
+    // The user belongs to acme: a row for (globex, acme's user) violates the composite FK even
+    // when written under globex's own context.
+    let mut tx = tx_as(&pool, a).await;
+    let acme_user = user_of(&mut tx).await;
+    drop(tx);
+    let mut tx = tx_as(&pool, b).await;
+    let err = insert_refresh(&mut tx, b, acme_user, HASH_Y)
+        .await
+        .expect_err("a user of another tenant must be refused");
+    assert_eq!(
+        sqlstate(&err).as_deref(),
+        Some("23503"),
+        "FK violation: {err}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn refresh_tokens_force_rls_with_the_users_policy_pair_and_hash_is_unique() {
+    let pool = pool(1).await;
+    let row = sqlx::query(
+        "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'refresh_tokens'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(row.get::<bool, _>("relrowsecurity") && row.get::<bool, _>("relforcerowsecurity"));
+    let policies: Vec<(String, bool)> = sqlx::query(
+        "SELECT policyname, permissive = 'PERMISSIVE' AS permissive FROM pg_policies \
+         WHERE tablename = 'refresh_tokens' ORDER BY policyname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+    .iter()
+    .map(|r| (r.get("policyname"), r.get("permissive")))
+    .collect();
+    assert_eq!(
+        policies,
+        vec![
+            ("allow_all".to_string(), true),
+            ("tenant_isolation".to_string(), false)
+        ]
+    );
+
+    let a = tenant_id(&pool, "acme").await;
+    let mut tx = tx_as(&pool, a).await;
+    let user = user_of(&mut tx).await;
+    insert_refresh(&mut tx, a, user, HASH_DUP).await.unwrap();
+    let err = insert_refresh(&mut tx, a, user, HASH_DUP)
+        .await
+        .expect_err("token_hash is unique");
+    assert_eq!(sqlstate(&err).as_deref(), Some("23505"), "{err}");
+}

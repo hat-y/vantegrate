@@ -1,4 +1,5 @@
 //! Auth contract (T8 scope): login, me, refresh rotation, logout.
+//! Login, me and logout run on Rust since T8a; refresh/logout-all/register arrive with T8b.
 //!
 //! Expectations come from braviktools-back `src/modules/auth/*` and
 //! `tests/unit/auth/{cookie-session,refresh}.test.ts`.
@@ -159,25 +160,7 @@ async fn me_with_session_cookie_returns_user_and_permissions() {
 
     let res = me_with_session(&a, jwt).await;
     assert_eq!(res.status, 200, "body: {}", res.body);
-    let user = &res.body["user"];
-    assert_eq!(user["username"], a.username());
-    assert!(
-        user["role_key"].as_str().is_some_and(|r| !r.is_empty()),
-        "role_key: {user}"
-    );
-    assert!(
-        user["displayName"].as_str().is_some_and(|r| !r.is_empty()),
-        "displayName: {user}"
-    );
-    let perms: Vec<&str> = user["permissions"]
-        .as_array()
-        .expect("permissions array")
-        .iter()
-        .map(|p| p.as_str().expect("string"))
-        .collect();
-    let mut sorted = perms.clone();
-    sorted.sort_unstable();
-    assert_eq!(perms, sorted, "permissions are sorted");
+    a.assert_me_user(&res.body["user"]);
     assert!(res.set_cookies.is_empty(), "/me must not touch cookies");
 }
 
@@ -198,7 +181,7 @@ async fn me_with_bearer_token_returns_same_user() {
         )
         .await;
     assert_eq!(res.status, 200, "body: {}", res.body);
-    assert_eq!(res.body["user"]["username"], a.username());
+    a.assert_me_user(&res.body["user"]);
 }
 
 #[tokio::test]
@@ -263,7 +246,7 @@ async fn refresh_rotates_tokens_and_reuse_of_old_token_fails() {
     // The new session authenticates.
     let me = me_with_session(&a, new_access).await;
     assert_eq!(me.status, 200, "body: {}", me.body);
-    assert_eq!(me.body["user"]["username"], a.username());
+    a.assert_me_user(&me.body["user"]);
 
     // Reusing the rotated-out token is rejected...
     let reuse = refresh_with_cookie(&a, &old_refresh).await;
@@ -338,6 +321,27 @@ async fn logout_revokes_refresh_token_and_clears_both_cookies() {
         assert_eq!(c.value, "", "{name} value is emptied");
         assert_eq!(c.max_age(), Some(0), "{name} expires immediately");
     }
+}
+
+// Split from the logout test above so that the logout contract does not depend on the
+// refresh endpoint (T8b) when it runs against Rust.
+#[tokio::test]
+#[ignore = "requires CONTRACT_BASE_URL"]
+async fn refresh_after_logout_is_rejected() {
+    let a = Adapter::from_env();
+    let first = login(&a).await;
+    let refresh = first.body["refreshToken"].as_str().expect("refreshToken");
+    let out = a
+        .send(
+            Method::POST,
+            "/api/auth/logout",
+            Req {
+                json: Some(json!({ "refreshToken": refresh })),
+                ..Req::default()
+            },
+        )
+        .await;
+    assert_eq!(out.status, 200, "body: {}", out.body);
 
     let after = refresh_with_cookie(&a, refresh).await;
     a.assert_error(&after, 401, "UNAUTHORIZED");

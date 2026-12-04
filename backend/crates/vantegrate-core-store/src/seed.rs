@@ -1,7 +1,8 @@
 //! Dev/test seed. Tenants and their users are declared in `tenants/<slug>/tenant.toml` files at
-//! the repository root (S14) and are DEV/TEST FIXTURES ONLY: every file must declare
-//! `dev_fixture = true`, so a production tenant definition can never be seeded with a dev
-//! password by accident. Run as the owner role (the app role cannot write `tenants`). Idempotent.
+//! the repository root (S14) and are DEV/TEST FIXTURES ONLY: only files that declare
+//! `dev_fixture = true` are seeded; any other `tenant.toml` (a real tenant definition) is skipped
+//! and reported (S16), so it can never be seeded with a dev password by accident. Run as the
+//! owner role (the app role cannot write `tenants`). Idempotent.
 
 use std::path::{Path, PathBuf};
 
@@ -46,14 +47,33 @@ pub struct UserFixture {
     pub display_name: String,
 }
 
-/// Loads `<dir>/*/tenant.toml`, sorted by slug. Subdirectories without a `tenant.toml` are
-/// ignored; any file that is present must be valid, a dev fixture, and named after its directory.
-pub fn load_fixtures(dir: &Path) -> Result<Vec<TenantFixture>, FixtureError> {
+/// Result of [`load_fixtures`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadedFixtures {
+    /// Dev fixtures to seed, sorted by slug.
+    pub fixtures: Vec<TenantFixture>,
+    /// `tenant.toml` files that do not declare `dev_fixture = true` (S16: skipped, not an error),
+    /// sorted by path.
+    pub skipped: Vec<PathBuf>,
+}
+
+/// Only the marker, read first so a non-fixture file is skipped without being validated as one.
+#[derive(Deserialize)]
+struct FixtureMarker {
+    #[serde(default)]
+    dev_fixture: bool,
+}
+
+/// Loads `<dir>/*/tenant.toml`. Subdirectories without a `tenant.toml` are ignored; a file
+/// without `dev_fixture = true` is skipped (S16); a file that declares itself a dev fixture must
+/// be valid and named after its directory. Syntactically broken TOML is still an error.
+pub fn load_fixtures(dir: &Path) -> Result<LoadedFixtures, FixtureError> {
     let io = |path: &Path, source| FixtureError::Io {
         path: path.to_path_buf(),
         source,
     };
     let mut fixtures = Vec::new();
+    let mut skipped = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|e| io(dir, e))? {
         let entry = entry.map_err(|e| io(dir, e))?;
         let file = entry.path().join(FIXTURE_FILE);
@@ -65,12 +85,12 @@ pub fn load_fixtures(dir: &Path) -> Result<Vec<TenantFixture>, FixtureError> {
             path: file.clone(),
             reason,
         };
-        let fixture: TenantFixture = toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
-        if !fixture.dev_fixture {
-            return Err(invalid(
-                "dev_fixture must be true (only dev/test fixtures can be seeded)".into(),
-            ));
+        let marker: FixtureMarker = toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+        if !marker.dev_fixture {
+            skipped.push(file);
+            continue;
         }
+        let fixture: TenantFixture = toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
         if !is_valid_slug(&fixture.slug) {
             return Err(invalid(format!("'{}' is not a valid slug", fixture.slug)));
         }
@@ -90,10 +110,12 @@ pub fn load_fixtures(dir: &Path) -> Result<Vec<TenantFixture>, FixtureError> {
         fixtures.push(fixture);
     }
     if fixtures.is_empty() {
+        // Nothing to seed: either no tenant.toml at all or none is a dev fixture.
         return Err(FixtureError::Empty(dir.to_path_buf()));
     }
     fixtures.sort_by(|a, b| a.slug.cmp(&b.slug));
-    Ok(fixtures)
+    skipped.sort();
+    Ok(LoadedFixtures { fixtures, skipped })
 }
 
 /// Same rule as the `tenants.slug` CHECK constraint (migration 0001).
@@ -162,7 +184,9 @@ mod tests {
     #[test]
     fn repository_fixtures_declare_acme_and_globex_with_a_shared_email() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
-        let all = load_fixtures(&root).unwrap();
+        let loaded = load_fixtures(&root).unwrap();
+        assert!(loaded.skipped.is_empty(), "{:?}", loaded.skipped);
+        let all = loaded.fixtures;
         let slugs: Vec<_> = all.iter().map(|f| f.slug.as_str()).collect();
         assert_eq!(slugs, ["acme", "globex"]);
         let emails: Vec<_> = all.iter().map(|f| f.users[0].email.as_str()).collect();
@@ -182,6 +206,7 @@ mod tests {
         std::fs::write(d.path().join("README.md"), "x").unwrap();
         let slugs: Vec<_> = load_fixtures(d.path())
             .unwrap()
+            .fixtures
             .into_iter()
             .map(|f| f.slug)
             .collect();
@@ -189,20 +214,66 @@ mod tests {
     }
 
     #[test]
-    fn refuses_files_that_are_not_marked_as_dev_fixtures() {
+    fn skips_files_without_dev_fixture_true_and_keeps_loading_the_rest() {
         let d = tempfile::tempdir().unwrap();
+        write(d.path(), "acme", OK);
+        // A production-style definition: no marker, and fields a fixture would reject.
+        write(
+            d.path(),
+            "sapsa",
+            "slug = \"sapsa\"\nname = \"Sapsa\"\nbase_domain = \"sapsa.example\"\n",
+        );
+        write(
+            d.path(),
+            "porala",
+            &OK.replace("dev_fixture = true", "dev_fixture = false")
+                .replace("acme", "porala"),
+        );
+        let loaded = load_fixtures(d.path()).unwrap();
+        let slugs: Vec<_> = loaded.fixtures.iter().map(|f| f.slug.as_str()).collect();
+        assert_eq!(slugs, ["acme"]);
+        let skipped: Vec<_> = loaded
+            .skipped
+            .iter()
+            .map(|p| {
+                p.parent()
+                    .unwrap()
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        assert_eq!(skipped, ["porala", "sapsa"], "reported, sorted by path");
+    }
+
+    #[test]
+    fn with_only_skipped_files_there_is_nothing_to_seed() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "sapsa", "slug = \"sapsa\"\nname = \"Sapsa\"\n");
+        assert!(matches!(
+            load_fixtures(d.path()),
+            Err(FixtureError::Empty(_))
+        ));
+    }
+
+    #[test]
+    fn broken_toml_or_a_non_boolean_marker_is_still_an_error() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "acme", "dev_fixture = [");
+        assert!(matches!(
+            load_fixtures(d.path()),
+            Err(FixtureError::Invalid { .. })
+        ));
         write(
             d.path(),
             "acme",
-            &OK.replace("dev_fixture = true", "dev_fixture = false"),
+            &OK.replace("dev_fixture = true", "dev_fixture = \"yes\""),
         );
-        assert!(
-            err(d.path()).contains("dev_fixture must be true"),
-            "{}",
-            err(d.path())
-        );
-        write(d.path(), "acme", &OK.replace("dev_fixture = true\n", ""));
-        assert!(err(d.path()).contains("dev_fixture"), "{}", err(d.path()));
+        assert!(matches!(
+            load_fixtures(d.path()),
+            Err(FixtureError::Invalid { .. })
+        ));
     }
 
     #[test]

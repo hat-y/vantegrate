@@ -2,7 +2,7 @@
 # Runs the Rust backend checks against a throwaway Postgres database:
 #   migrate (owner role) -> create app-role login -> seed -> start the Rust server as the
 #   NON-superuser app role -> rls_isolation + tenant_resolution + http_hardening + contract
-#   foundations tests -> SIGTERM graceful-shutdown check.
+#   foundations/auth tests + Rust-only auth tests -> SIGTERM graceful-shutdown check.
 # Always stops the server (whole process group) and drops the database.
 # Env overrides: PGUSER_NAME (owner/superuser, only for createdb/role setup), PGPASSWORD,
 # PGHOST_NAME, PGPORT_NAME, CONTRACT_PORT, APP_ROLE_PASSWORD. Dev fixtures: <repo>/tenants.
@@ -28,6 +28,7 @@ export MISE_AUTO_INSTALL=0
 # Short, so the tenant-cache expiry tests stay fast; the server and the tests read the same value.
 TENANT_CACHE_TTL_MS=1000
 
+JWT_SECRET="contract-secret-that-is-at-least-32-chars-long"
 CONTRACT_USERNAME="admin@example.test"
 CONTRACT_PASSWORD="Contract-Pass-1!"
 
@@ -71,7 +72,7 @@ SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
 
 echo "[rust] starting server on $HOST:$PORT as $APP_ROLE"
 DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$PORT" BASE_DOMAIN=localhost LOG_FILTER=info \
-JWT_SECRET="contract-secret-that-is-at-least-32-chars-long" DATABASE_POOL_MAX=4 \
+JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
 TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 \
   perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
@@ -94,15 +95,23 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$OWNER_URL" \
 TENANCY_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test tenant_resolution -- --ignored
 
-echo "[rust] http_hardening (malformed HTTP, 413, 431)"
+echo "[rust] http_hardening (malformed HTTP, 413 incl. streamed login body, 431)"
 TENANCY_BASE_URL="http://$HOST:$PORT" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test http_hardening -- --ignored
 
-# Only the foundations (health) contracts exist in Rust so far; auth contracts arrive with T8.
-echo "[rust] contract foundations (target=rust)"
-CONTRACT_TARGET=rust CONTRACT_BASE_URL="http://$HOST:$PORT" \
+# Shared contract tests that exist on Rust so far: foundations (health) and the T8a auth slice
+# (login, me, logout). refresh/logout-all/register are T8b: filtered out here, never faked. The
+# adapter sends `Host: $CONTRACT_TENANT_HOST` because the server is reached by IP (D5).
+echo "[rust] contract foundations + auth login/me/logout (target=rust)"
+CONTRACT_TARGET=rust CONTRACT_BASE_URL="http://$HOST:$PORT" CONTRACT_TENANT_HOST=acme.localhost \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored foundations::
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored \
+  foundations:: auth::login auth::me_ auth::logout_
+
+echo "[rust] auth_rust (tenant isolation of logins/tokens, JWT claims, refresh-token storage)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$OWNER_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" JWT_SECRET="$JWT_SECRET" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_rust -- --ignored
 
 # Last: SIGTERM must stop the server gracefully (the log line proves the drain path ran).
 echo "[rust] graceful shutdown on SIGTERM"

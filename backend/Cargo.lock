@@ -2285,6 +2285,11 @@ name = "vantegrate-core-auth"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "base64 0.22.1",
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2",
  "thiserror",
 ]
 
@@ -2327,6 +2332,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "uuid",
+ "vantegrate-core-auth",
  "vantegrate-core-store",
  "vantegrate-core-types",
 ]
