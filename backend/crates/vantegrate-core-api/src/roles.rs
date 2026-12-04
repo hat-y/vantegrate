@@ -79,6 +79,16 @@ pub fn build_tree(mut rows: Vec<RoleRow>) -> Vec<RoleNode> {
     roots
 }
 
+/// A key that is not a valid role key (including any NUL or other control byte) can never name a
+/// stored role, so it is answered as not found before it reaches the database.
+fn existing_key(key: &str) -> Result<(), ApiError> {
+    if is_valid_role_key(key) {
+        Ok(())
+    } else {
+        Err(ApiError::role_not_found(key))
+    }
+}
+
 async fn tree(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
@@ -99,6 +109,7 @@ async fn set_parent(
     body: Bytes,
 ) -> Result<Json<SetParentResponse>, ApiError> {
     let req: SetParentRequest = parse_json(&body)?;
+    existing_key(&key)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let role_id = tx
         .find_role_id_by_key(&key)
@@ -113,12 +124,13 @@ async fn set_parent(
     }
     let parent_id = match req.parent_key.as_deref() {
         None => None,
-        Some(parent) => Some(
+        Some(parent) => Some({
+            existing_key(parent)?;
             tx.find_role_id_by_key(parent)
                 .await
                 .map_err(|e| internal(&e))?
-                .ok_or_else(|| ApiError::role_not_found(parent))?,
-        ),
+                .ok_or_else(|| ApiError::role_not_found(parent))?
+        }),
     };
     match tx
         .move_role(role_id, parent_id)
@@ -166,6 +178,9 @@ async fn create(
         );
     fields.finish()?;
     let parent_key = req.parent_key.as_deref();
+    if let Some(parent) = parent_key {
+        existing_key(parent)?;
+    }
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let parent_id = match parent_key {
         None => None,
@@ -216,6 +231,7 @@ async fn rename(
             "displayName",
         );
     fields.finish()?;
+    existing_key(&key)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     if !tx
         .rename_role(&key, &req.display_name)
@@ -240,6 +256,7 @@ async fn delete(
     guard: RequireCapability<SetupManage>,
     Path(key): Path<String>,
 ) -> Result<Response, ApiError> {
+    existing_key(&key)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     match tx.delete_role(&key).await.map_err(|e| internal(&e))? {
         DeleteRole::Deleted => {}

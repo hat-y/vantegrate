@@ -570,3 +570,55 @@ async fn the_ts_role_permission_and_user_muting_routes_do_not_exist() {
     let res = call(Method::GET, &host, "/api/v1/roles", Some(&t), None).await;
     res.assert_problem(405, "METHOD_NOT_ALLOWED");
 }
+
+/// L46 verify defect: keys that cannot name a role (here a NUL byte, which Postgres rejects as text)
+/// must be answered from the API as 404 `ROLE_NOT_FOUND` (or 409 `UNKNOWN_ROLE` on register),
+/// never as a 500 from the database.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL (run-rust.sh)"]
+async fn keys_with_nul_bytes_are_never_a_server_error() {
+    let h = host("acme");
+    let t = admin(&h).await;
+    let fresh = key("nulp");
+    let cases: Vec<(Method, String, Option<Value>)> = vec![
+        (
+            Method::PUT,
+            "/api/v1/roles/ceo/parent".into(),
+            Some(json!({ "parentKey": "a\u{0}b" })),
+        ),
+        (
+            Method::PUT,
+            "/api/v1/roles/a%00b/parent".into(),
+            Some(json!({ "parentKey": null })),
+        ),
+        (
+            Method::PATCH,
+            "/api/v1/roles/a%00b".into(),
+            Some(json!({ "displayName": "x" })),
+        ),
+        (Method::DELETE, "/api/v1/roles/a%00b".into(), None),
+        (
+            Method::POST,
+            "/api/v1/roles".into(),
+            Some(json!({ "key": fresh, "displayName": "x", "parentKey": "a\u{0}" })),
+        ),
+    ];
+    for (method, path, body) in cases {
+        let res = call(method.clone(), &h, &path, Some(&t), body).await;
+        res.assert_problem(404, "ROLE_NOT_FOUND");
+    }
+    let res = call(
+        Method::POST,
+        &h,
+        "/api/v1/auth/register",
+        Some(&t),
+        Some(json!({
+            "email": format!("{}@example.test", key("nulreg")),
+            "password": "Register-Pass-1!",
+            "displayName": "Nul Role",
+            "roleKey": "a\u{0}b",
+        })),
+    )
+    .await;
+    res.assert_problem(409, "UNKNOWN_ROLE");
+}

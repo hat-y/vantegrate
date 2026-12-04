@@ -466,6 +466,14 @@ async fn register(
     let role_key = req.role_key.as_deref().filter(|r| !r.is_empty());
     let role_id = match role_key {
         None => None,
+        // A key that is not a valid role key cannot name a stored role (and a NUL byte would
+        // otherwise reach Postgres as a 500).
+        Some(key) if !vantegrate_core_types::roles::is_valid_role_key(key) => {
+            return Err(ApiError::conflict(
+                code::UNKNOWN_ROLE,
+                format!("Unknown role: {key}"),
+            ));
+        }
         Some(key) => {
             let mut tx = state
                 .store
@@ -504,11 +512,21 @@ async fn register(
             ApiError::conflict(code::CONFLICT, "a user with this email already exists")
         })?;
     if let Some(role_id) = role_id {
-        // Same transaction as the insert: the user never exists half-configured. (A role deleted
-        // since the lookup above is a foreign-key error: 500, nothing created.)
+        // Same transaction as the insert: the user never exists half-configured. A role deleted
+        // since the lookup above is a foreign-key violation: nothing is created and the caller
+        // gets the same 409 UNKNOWN_ROLE as for a role that never existed.
         tx.set_user_role(created.id, Some(role_id))
             .await
-            .map_err(|e| internal(&e))?;
+            .map_err(|e| {
+                if e.is_foreign_key_violation() {
+                    ApiError::conflict(
+                        code::UNKNOWN_ROLE,
+                        format!("Unknown role: {}", role_key.unwrap_or_default()),
+                    )
+                } else {
+                    internal(&e)
+                }
+            })?;
     }
     tx.commit().await.map_err(|e| internal(&e))?;
 
