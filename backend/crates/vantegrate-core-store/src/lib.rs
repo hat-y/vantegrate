@@ -2,6 +2,7 @@
 //! [`Store::begin_tenant`], which opens a transaction and sets `app.tenant_id` (RLS) first.
 
 pub mod auth;
+pub mod rbac;
 pub mod seed;
 pub mod tenant;
 
@@ -22,6 +23,8 @@ pub enum StoreError {
     Db(#[from] sqlx::Error),
     #[error("email has no canonical form (printable ASCII required)")]
     InvalidEmail,
+    #[error("stored grant is not a valid capability: {0}")]
+    InvalidGrant(String),
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }

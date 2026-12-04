@@ -40,7 +40,14 @@ path = "auth_rust/main.rs"
 name = "auth_limits"
 path = "auth_limits/main.rs"
 
+# RBAC engine (T9a): effective capabilities, role closure and the grant CHECKs against a real
+# database (RLS_DATABASE_URL app role + RLS_MIGRATOR_DATABASE_URL owner role).
+[[test]]
+name = "rbac_engine"
+path = "rbac_engine/main.rs"
+
 [dev-dependencies]
+chrono.workspace = true
 vantegrate-core-auth.workspace = true
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }

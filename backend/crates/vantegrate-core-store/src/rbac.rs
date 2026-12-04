@@ -1,0 +1,493 @@
+//! RBAC storage (T9a, ADR-0002): the effective-capability query, role nodes with their closure
+//! table, and the small write helpers the dev seed and the tests use to build fixtures. Like
+//! every other module here it only runs on a [`TenantTx`], so RLS scopes each statement to the
+//! request's tenant.
+//!
+//! Writes: the application role has only SELECT on these tables for now; the write helpers work
+//! as the owner role (seed, tests) and become the building blocks of the CRUD routes (T9b/T9c),
+//! which add the DML grants they need.
+
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+use vantegrate_core_types::grants::{ActionMask, CapabilitySet, Grant, ResourceType};
+
+use crate::{StoreError, TenantTx, new_id};
+
+/// Result of [`TenantTx::move_role`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveRole {
+    Moved,
+    /// The role or the new parent does not exist in this tenant.
+    NotFound,
+    /// The new parent is the role itself or one of its descendants; nothing was changed.
+    WouldCycle,
+}
+
+type GrantRow = (String, String, i32);
+
+fn grant_from_row((resource_type, resource_key, mask): GrantRow) -> Result<Grant, StoreError> {
+    let invalid = || StoreError::InvalidGrant(format!("{resource_type}/{resource_key}/{mask}"));
+    Ok(Grant {
+        resource_type: ResourceType::from_db(&resource_type).ok_or_else(invalid)?,
+        actions: ActionMask::from_db(mask).ok_or_else(invalid)?,
+        resource_key,
+    })
+}
+
+impl TenantTx {
+    /// Effective capabilities of a user (S22, S23, ADR-0002):
+    ///
+    /// `(direct sets not expired + sets of the user's groups) - muting sets assigned to the user`,
+    /// as one OR-ed `actions_mask` per `(resource_type, resource_key)`; resources whose mask
+    /// ends up empty are absent. Roles and profiles contribute nothing (no Management Access).
+    ///
+    /// Cost: ONE statement, one round trip. Two index-driven joins (user -> set -> grants and
+    /// user -> group -> components -> grants), one for muting, and a `GROUP BY` over the user's
+    /// own grants: work is proportional to the user's grants, not to the tenant's size, using the
+    /// `(user_id, ...)` unique indexes and the `permission_set_id` grant indexes.
+    pub async fn effective_capabilities(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<CapabilitySet, StoreError> {
+        let rows: Vec<GrantRow> = sqlx::query_as(
+            "WITH granted AS ( \
+                 SELECT g.resource_type, g.resource_key, g.actions_mask \
+                 FROM user_permission_sets ups \
+                 JOIN permission_set_grants g ON g.permission_set_id = ups.permission_set_id \
+                 WHERE ups.user_id = $1 \
+                   AND (ups.expiration_date IS NULL OR ups.expiration_date > now()) \
+                 UNION ALL \
+                 SELECT g.resource_type, g.resource_key, g.actions_mask \
+                 FROM user_permission_set_groups upg \
+                 JOIN permission_set_group_components c \
+                   ON c.permission_set_group_id = upg.permission_set_group_id \
+                 JOIN permission_set_grants g ON g.permission_set_id = c.permission_set_id \
+                 WHERE upg.user_id = $1 \
+             ), added AS ( \
+                 SELECT resource_type, resource_key, bit_or(actions_mask) AS mask \
+                 FROM granted GROUP BY resource_type, resource_key \
+             ), muted AS ( \
+                 SELECT mg.resource_type, mg.resource_key, bit_or(mg.actions_mask) AS mask \
+                 FROM user_muting_permission_sets ump \
+                 JOIN muting_permission_set_grants mg \
+                   ON mg.muting_permission_set_id = ump.muting_permission_set_id \
+                 WHERE ump.user_id = $1 \
+                 GROUP BY mg.resource_type, mg.resource_key \
+             ) \
+             SELECT a.resource_type, a.resource_key, \
+                    (a.mask & ~COALESCE(m.mask, 0))::int4 AS actions_mask \
+             FROM added a \
+             LEFT JOIN muted m USING (resource_type, resource_key) \
+             WHERE (a.mask & ~COALESCE(m.mask, 0)) <> 0",
+        )
+        .bind(user_id)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(CapabilitySet::from_grants(
+            rows.into_iter()
+                .map(grant_from_row)
+                .collect::<Result<Vec<_>, _>>()?,
+        ))
+    }
+
+    /// The key of the user's role node, `None` without a role (or without such a user).
+    pub async fn find_user_role_key(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT r.key FROM users u \
+             JOIN roles r ON r.id = u.role_id AND r.tenant_id = u.tenant_id WHERE u.id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    pub async fn find_role_id_by_key(&mut self, key: &str) -> Result<Option<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar("SELECT id FROM roles WHERE key = $1")
+            .bind(key)
+            .fetch_optional(&mut **self)
+            .await?)
+    }
+
+    /// Creates a role node under `parent` (a root when `None`) and its closure rows. `None` when
+    /// the key already exists in the tenant (nothing written). A parent that is not a role of
+    /// this tenant is a foreign-key error.
+    ///
+    /// The closure is maintained here, in the same transaction as the `roles` change, rather
+    /// than by a trigger: the rule (new node = its own row at depth 0 plus the parent's ancestors
+    /// at depth + 1; a move rewrites the subtree) is plain SQL that is unit-testable and visible
+    /// at the call site, no `SECURITY DEFINER` function is needed (a trigger running as the app
+    /// role would need write grants on the closure table, one running as the owner needs
+    /// `SECURITY DEFINER` hardening), and the schema itself still rejects malformed rows
+    /// (same-tenant composite FKs, `depth = 0 <=> role = ancestor`). The price: every writer must
+    /// go through these two functions; the `rbac_engine` test compares the closure with a
+    /// recursive walk of `parent_role_id` to catch drift.
+    pub async fn insert_role(
+        &mut self,
+        key: &str,
+        label: &str,
+        parent: Option<Uuid>,
+    ) -> Result<Option<Uuid>, StoreError> {
+        let tenant_id = self.tenant_id;
+        let id = new_id();
+        let inserted: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO roles (id, tenant_id, key, label, parent_role_id) \
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, key) DO NOTHING RETURNING id",
+        )
+        .bind(id)
+        .bind(tenant_id)
+        .bind(key)
+        .bind(label)
+        .bind(parent)
+        .fetch_optional(&mut **self)
+        .await?;
+        let Some(id) = inserted else {
+            return Ok(None);
+        };
+        sqlx::query(
+            "INSERT INTO role_ancestors (tenant_id, role_id, ancestor_id, depth) \
+             VALUES ($1, $2, $2, 0) \
+             UNION ALL \
+             SELECT $1, $2, ancestor_id, depth + 1 FROM role_ancestors WHERE role_id = $3",
+        )
+        .bind(tenant_id)
+        .bind(id)
+        .bind(parent)
+        .execute(&mut **self)
+        .await?;
+        Ok(Some(id))
+    }
+
+    /// Re-parents a role (and with it its whole subtree) and rewrites the affected closure rows.
+    /// Role moves of one tenant are serialized with a transaction-scoped advisory lock so two
+    /// concurrent moves cannot each pass the cycle check and together create a cycle.
+    pub async fn move_role(
+        &mut self,
+        role_id: Uuid,
+        new_parent: Option<Uuid>,
+    ) -> Result<MoveRole, StoreError> {
+        let tenant_id = self.tenant_id;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('role-move:' || $1::text, 0))")
+            .bind(tenant_id.to_string())
+            .execute(&mut **self)
+            .await?;
+        let role_exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM roles WHERE id = $1")
+            .bind(role_id)
+            .fetch_optional(&mut **self)
+            .await?;
+        if role_exists.is_none() {
+            return Ok(MoveRole::NotFound);
+        }
+        if let Some(parent) = new_parent {
+            let parent_exists: Option<Uuid> =
+                sqlx::query_scalar("SELECT id FROM roles WHERE id = $1")
+                    .bind(parent)
+                    .fetch_optional(&mut **self)
+                    .await?;
+            if parent_exists.is_none() {
+                return Ok(MoveRole::NotFound);
+            }
+            let cycle: Option<i32> = sqlx::query_scalar(
+                "SELECT 1 FROM role_ancestors WHERE role_id = $1 AND ancestor_id = $2",
+            )
+            .bind(parent)
+            .bind(role_id)
+            .fetch_optional(&mut **self)
+            .await?;
+            if cycle.is_some() {
+                return Ok(MoveRole::WouldCycle);
+            }
+        }
+        sqlx::query("UPDATE roles SET parent_role_id = $2, updated_at = now() WHERE id = $1")
+            .bind(role_id)
+            .bind(new_parent)
+            .execute(&mut **self)
+            .await?;
+        // Drop every (descendant, ancestor-above-the-moved-role) pair, then add the new ones.
+        sqlx::query(
+            "DELETE FROM role_ancestors \
+             WHERE role_id IN (SELECT role_id FROM role_ancestors WHERE ancestor_id = $1) \
+               AND ancestor_id NOT IN (SELECT role_id FROM role_ancestors WHERE ancestor_id = $1)",
+        )
+        .bind(role_id)
+        .execute(&mut **self)
+        .await?;
+        if let Some(parent) = new_parent {
+            sqlx::query(
+                "INSERT INTO role_ancestors (tenant_id, role_id, ancestor_id, depth) \
+                 SELECT $3, sub.role_id, anc.ancestor_id, anc.depth + sub.depth + 1 \
+                 FROM role_ancestors anc CROSS JOIN role_ancestors sub \
+                 WHERE anc.role_id = $2 AND sub.ancestor_id = $1",
+            )
+            .bind(role_id)
+            .bind(parent)
+            .bind(tenant_id)
+            .execute(&mut **self)
+            .await?;
+        }
+        Ok(MoveRole::Moved)
+    }
+
+    /// Sets (or clears) the user's role node. `false` when the user does not exist here.
+    pub async fn set_user_role(
+        &mut self,
+        user_id: Uuid,
+        role_id: Option<Uuid>,
+    ) -> Result<bool, StoreError> {
+        Ok(
+            sqlx::query("UPDATE users SET role_id = $2, updated_at = now() WHERE id = $1")
+                .bind(user_id)
+                .bind(role_id)
+                .execute(&mut **self)
+                .await?
+                .rows_affected()
+                == 1,
+        )
+    }
+
+    /// Creates the profile (default app + session policy only, S24) or updates it by slug.
+    pub async fn upsert_profile(
+        &mut self,
+        slug: &str,
+        label: &str,
+        default_app_slug: Option<&str>,
+    ) -> Result<Uuid, StoreError> {
+        let tenant_id = self.tenant_id;
+        Ok(sqlx::query_scalar(
+            "INSERT INTO profiles (id, tenant_id, slug, label, default_app_slug) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (tenant_id, slug) DO UPDATE \
+               SET label = EXCLUDED.label, default_app_slug = EXCLUDED.default_app_slug, updated_at = now() \
+             RETURNING id",
+        )
+        .bind(new_id())
+        .bind(tenant_id)
+        .bind(slug)
+        .bind(label)
+        .bind(default_app_slug)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// Sets (or clears) the user's profile. `false` when the user does not exist here.
+    pub async fn set_user_profile(
+        &mut self,
+        user_id: Uuid,
+        profile_id: Option<Uuid>,
+    ) -> Result<bool, StoreError> {
+        Ok(
+            sqlx::query("UPDATE users SET profile_id = $2, updated_at = now() WHERE id = $1")
+                .bind(user_id)
+                .bind(profile_id)
+                .execute(&mut **self)
+                .await?
+                .rows_affected()
+                == 1,
+        )
+    }
+
+    /// Creates the permission set or, when the key exists, updates its label/description.
+    pub async fn upsert_permission_set(
+        &mut self,
+        key: &str,
+        label: &str,
+        description: &str,
+    ) -> Result<Uuid, StoreError> {
+        self.upsert_named("permission_sets", key, label, description, None)
+            .await
+    }
+
+    pub async fn upsert_permission_set_group(
+        &mut self,
+        key: &str,
+        label: &str,
+        description: &str,
+    ) -> Result<Uuid, StoreError> {
+        self.upsert_named("permission_set_groups", key, label, description, None)
+            .await
+    }
+
+    /// A muting set always belongs to one group (S22).
+    pub async fn upsert_muting_permission_set(
+        &mut self,
+        group_id: Uuid,
+        key: &str,
+        label: &str,
+    ) -> Result<Uuid, StoreError> {
+        self.upsert_named("muting_permission_sets", key, label, "", Some(group_id))
+            .await
+    }
+
+    async fn upsert_named(
+        &mut self,
+        table: &'static str,
+        key: &str,
+        label: &str,
+        description: &str,
+        group_id: Option<Uuid>,
+    ) -> Result<Uuid, StoreError> {
+        let tenant_id = self.tenant_id;
+        // `table` is one of this module's own literals, never user input.
+        let sql = if group_id.is_some() {
+            format!(
+                "INSERT INTO {table} (id, tenant_id, key, label, description, permission_set_group_id) \
+                 VALUES ($1, $2, $3, $4, $5, $6) \
+                 ON CONFLICT (tenant_id, key) DO UPDATE SET label = EXCLUDED.label, updated_at = now() \
+                 RETURNING id"
+            )
+        } else {
+            format!(
+                "INSERT INTO {table} (id, tenant_id, key, label, description) \
+                 VALUES ($1, $2, $3, $4, $5) \
+                 ON CONFLICT (tenant_id, key) DO UPDATE \
+                   SET label = EXCLUDED.label, description = EXCLUDED.description, updated_at = now() \
+                 RETURNING id"
+            )
+        };
+        let q = sqlx::query_scalar(&sql)
+            .bind(new_id())
+            .bind(tenant_id)
+            .bind(key)
+            .bind(label)
+            .bind(description);
+        let q = if let Some(g) = group_id { q.bind(g) } else { q };
+        Ok(q.fetch_one(&mut **self).await?)
+    }
+
+    /// Sets the actions of one resource in a permission set (replaces the previous mask).
+    pub async fn upsert_permission_set_grant(
+        &mut self,
+        permission_set_id: Uuid,
+        grant: &Grant,
+    ) -> Result<(), StoreError> {
+        self.upsert_grant(
+            "permission_set_grants",
+            "permission_set_id",
+            permission_set_id,
+            grant,
+        )
+        .await
+    }
+
+    pub async fn upsert_muting_grant(
+        &mut self,
+        muting_set_id: Uuid,
+        grant: &Grant,
+    ) -> Result<(), StoreError> {
+        self.upsert_grant(
+            "muting_permission_set_grants",
+            "muting_permission_set_id",
+            muting_set_id,
+            grant,
+        )
+        .await
+    }
+
+    async fn upsert_grant(
+        &mut self,
+        table: &'static str,
+        parent_column: &'static str,
+        parent_id: Uuid,
+        grant: &Grant,
+    ) -> Result<(), StoreError> {
+        let tenant_id = self.tenant_id;
+        sqlx::query(&format!(
+            "INSERT INTO {table} (id, tenant_id, {parent_column}, resource_type, resource_key, actions_mask) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
+             ON CONFLICT ({parent_column}, resource_type, resource_key) \
+             DO UPDATE SET actions_mask = EXCLUDED.actions_mask"
+        ))
+        .bind(new_id())
+        .bind(tenant_id)
+        .bind(parent_id)
+        .bind(grant.resource_type.as_str())
+        .bind(&grant.resource_key)
+        .bind(grant.actions.to_db())
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn add_group_component(
+        &mut self,
+        group_id: Uuid,
+        permission_set_id: Uuid,
+    ) -> Result<(), StoreError> {
+        let tenant_id = self.tenant_id;
+        sqlx::query(
+            "INSERT INTO permission_set_group_components \
+               (id, tenant_id, permission_set_group_id, permission_set_id) \
+             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+        )
+        .bind(new_id())
+        .bind(tenant_id)
+        .bind(group_id)
+        .bind(permission_set_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Assigns a set to a user (re-assigning updates the expiration).
+    pub async fn assign_permission_set(
+        &mut self,
+        user_id: Uuid,
+        permission_set_id: Uuid,
+        expiration_date: Option<DateTime<Utc>>,
+    ) -> Result<(), StoreError> {
+        let tenant_id = self.tenant_id;
+        sqlx::query(
+            "INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id, expiration_date) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (user_id, permission_set_id) DO UPDATE SET expiration_date = EXCLUDED.expiration_date",
+        )
+        .bind(new_id())
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(permission_set_id)
+        .bind(expiration_date)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn assign_permission_set_group(
+        &mut self,
+        user_id: Uuid,
+        group_id: Uuid,
+    ) -> Result<(), StoreError> {
+        let tenant_id = self.tenant_id;
+        sqlx::query(
+            "INSERT INTO user_permission_set_groups (id, tenant_id, user_id, permission_set_group_id) \
+             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+        )
+        .bind(new_id())
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(group_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn assign_muting_permission_set(
+        &mut self,
+        user_id: Uuid,
+        muting_set_id: Uuid,
+    ) -> Result<(), StoreError> {
+        let tenant_id = self.tenant_id;
+        sqlx::query(
+            "INSERT INTO user_muting_permission_sets (id, tenant_id, user_id, muting_permission_set_id) \
+             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+        )
+        .bind(new_id())
+        .bind(tenant_id)
+        .bind(user_id)
+        .bind(muting_set_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+}

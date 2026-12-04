@@ -2,6 +2,7 @@
 
 pub mod auth;
 pub mod email;
+pub mod grants;
 pub mod problem;
 
 pub use email::canonical_email;

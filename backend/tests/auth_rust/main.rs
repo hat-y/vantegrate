@@ -934,7 +934,7 @@ async fn register_is_per_tenant_case_insensitive_and_stores_an_argon2id_hash() {
     // The tenant comes from the Host: an acme token cannot register users on globex's host.
     let cross = register(GLOBEX, &acme_admin, new_user_body(&unique_email("cross"))).await;
     assert_unauthorized(&cross);
-    // A role cannot be assigned before RBAC exists (T9): 409 UNKNOWN_ROLE, nothing created.
+    // A role that does not exist in this tenant: 409 UNKNOWN_ROLE, nothing created.
     let mut with_role = new_user_body(&unique_email("role"));
     with_role["roleKey"] = json!("admin");
     let res = register(ACME, &acme_admin, with_role.clone()).await;
@@ -990,4 +990,180 @@ async fn emails_are_canonical_ascii_lowercase_and_non_ascii_is_rejected() {
     assert_eq!(dup.status, 409, "{}", dup.body);
     let ok = login_as(ACME, &who.to_uppercase(), NEW_USER_PASSWORD).await;
     assert_eq!(ok.status, 200, "{}", ok.body);
+}
+
+// --- RBAC (T9a, ADR-0002, ADR-0001 D13/D16) ------------------------------------------------------
+
+const AGENT: &str = "agent@example.test";
+
+/// Capabilities of the `sales_agent` set minus the muted `orders:delete` (tenants/*/tenant.toml).
+const AGENT_PERMISSIONS: [&str; 10] = [
+    "app.sellium:visible",
+    "customers.phone:edit",
+    "customers.phone:read",
+    "customers:edit",
+    "customers:read",
+    "orders:create",
+    "orders:edit",
+    "orders:read",
+    "products:read",
+    "tab.sellium.orders:visible",
+];
+
+async fn token_for(host: &str, email: &str) -> String {
+    token_for_password(host, email, &password()).await
+}
+
+async fn token_for_password(host: &str, email: &str, password: &str) -> String {
+    let res = login_as(host, email, password).await;
+    assert_eq!(res.status, 200, "{email}: {}", res.body);
+    res.body["accessToken"].as_str().unwrap().to_string()
+}
+
+async fn me_of(host: &str, token: &str) -> Value {
+    let res = me(host, &[bearer(token)]).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    res.body["user"].clone()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn me_reports_the_role_node_and_the_effective_capabilities_per_user() {
+    for host in [ACME, GLOBEX] {
+        let admin = me_of(host, &token_for(host, &email()).await).await;
+        assert_eq!(admin["role_key"], "ceo", "{host}");
+        let perms: Vec<String> = serde_json::from_value(admin["permissions"].clone()).unwrap();
+        assert!(
+            perms.contains(&"setup:manage".to_string()),
+            "{host}: {perms:?}"
+        );
+        assert_eq!(
+            perms.len(),
+            1 + 3 * 6,
+            "setup:manage + every action on 3 objects"
+        );
+        let mut sorted = perms.clone();
+        sorted.sort();
+        assert_eq!(perms, sorted, "sorted");
+
+        let agent = me_of(host, &token_for(host, AGENT).await).await;
+        assert_eq!(agent["role_key"], "sales_agent");
+        assert_eq!(agent["email"], AGENT);
+        assert_eq!(
+            agent["permissions"],
+            json!(AGENT_PERMISSIONS),
+            "group set minus the muting set; never setup:manage; roles add nothing"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_user_without_a_role_or_sets_has_a_null_role_and_no_permissions() {
+    let token = login_token(ACME).await;
+    let who = unique_email("bare");
+    assert_eq!(
+        register(ACME, &token, new_user_body(&who)).await.status,
+        201
+    );
+    let session = login_as(ACME, &who, NEW_USER_PASSWORD).await;
+    let user = me_of(ACME, session.body["accessToken"].as_str().unwrap()).await;
+    assert!(user["role_key"].is_null(), "{user}");
+    assert_eq!(user["permissions"], json!([]));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn register_requires_the_setup_manage_capability_not_a_role_or_an_email() {
+    let agent = token_for(ACME, AGENT).await;
+    let who = unique_email("by-agent");
+    let denied = register(ACME, &agent, new_user_body(&who)).await;
+    assert_eq!(denied.status, 403, "{}", denied.body);
+    assert_eq!(denied.body["code"], "FORBIDDEN");
+    assert_eq!(denied.body["detail"], "missing capability setup:manage");
+    assert!(denied.content_type.starts_with("application/problem+json"));
+    assert_eq!(
+        login_as(ACME, &who, NEW_USER_PASSWORD).await.status,
+        401,
+        "nothing was created"
+    );
+    // 401 comes before 403: no token at all.
+    let anonymous = call(
+        Method::POST,
+        ACME,
+        "/api/v1/auth/register",
+        Some(new_user_body(&who)),
+        &[],
+    )
+    .await;
+    assert_unauthorized(&anonymous);
+
+    // The admin capability is data: the same endpoint accepts a user the moment `setup:manage`
+    // is assigned (the capability is loaded per request, not baked into the token) and refuses
+    // again when the assignment expires or is removed.
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let helper = unique_email("helper");
+    insert_user(&pool, acme, &helper, NEW_USER_PASSWORD, true).await;
+    let token = token_for_password(ACME, &helper, NEW_USER_PASSWORD).await;
+    let attempt = |n: &str| register(ACME, &token, new_user_body(&unique_email(n)));
+    assert_eq!(attempt("before").await.status, 403);
+
+    let assign = |expiry: &'static str| {
+        let (pool, helper) = (pool.clone(), helper.clone());
+        async move {
+            let mut tx = tenant_tx(&pool, acme).await;
+            sqlx::query("DELETE FROM user_permission_sets WHERE tenant_id = $1 AND user_id = (SELECT id FROM users WHERE tenant_id = $1 AND email = $2)")
+                .bind(acme).bind(&helper).execute(&mut *tx).await.unwrap();
+            if expiry != "removed" {
+                sqlx::query(&format!(
+                    "INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id, expiration_date) \
+                     SELECT $3, $1, u.id, s.id, {expiry} \
+                     FROM users u, permission_sets s \
+                     WHERE u.tenant_id = $1 AND u.email = $2 AND s.tenant_id = $1 AND s.key = 'system_administrator'"
+                ))
+                .bind(acme).bind(&helper).bind(Uuid::now_v7()).execute(&mut *tx).await.unwrap();
+            }
+            tx.commit().await.unwrap();
+        }
+    };
+    assign("NULL").await;
+    let created = attempt("after-grant").await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assign("now() - interval '1 minute'").await;
+    assert_eq!(
+        attempt("expired").await.status,
+        403,
+        "expired set no longer counts"
+    );
+    assign("now() + interval '1 day'").await;
+    assert_eq!(attempt("future").await.status, 201);
+    assign("removed").await;
+    assert_eq!(attempt("removed").await.status, 403);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn register_assigns_an_existing_role_of_the_tenant_and_refuses_unknown_ones() {
+    let token = login_token(ACME).await;
+    let who = unique_email("with-role");
+    let mut body = new_user_body(&who);
+    body["roleKey"] = json!("sales_manager");
+    let created = register(ACME, &token, body).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(created.body["roleKey"], "sales_manager");
+    let session = login_as(ACME, &who, NEW_USER_PASSWORD).await;
+    let user = me_of(ACME, session.body["accessToken"].as_str().unwrap()).await;
+    assert_eq!(user["role_key"], "sales_manager");
+    assert_eq!(
+        user["permissions"],
+        json!([]),
+        "a role carries no capabilities"
+    );
+
+    let mut unknown = new_user_body(&unique_email("bad-role"));
+    unknown["roleKey"] = json!("no-such-role");
+    let res = register(ACME, &token, unknown).await;
+    assert_eq!(res.status, 409, "{}", res.body);
+    assert_eq!(res.body["code"], "UNKNOWN_ROLE");
 }

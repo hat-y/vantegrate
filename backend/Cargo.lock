@@ -2773,6 +2773,7 @@ name = "vantegrate-integration-tests"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
  "reqwest",
  "serde_json",
  "sqlx",

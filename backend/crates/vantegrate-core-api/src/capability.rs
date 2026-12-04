@@ -1,0 +1,195 @@
+//! Capability checks (T9a, ADR-0002, S23). [`Principal`] is the authenticated user together with
+//! their role key and effective capabilities; it is loaded ONCE per request (the first extractor
+//! that needs it queries, the result is kept in the request extensions) and everything else
+//! asks it. [`RequireCapability`] turns one capability into a route guard: `setup:manage` is the
+//! admin capability, there is no admin role (D16).
+//!
+//! Order of failures, like the TS `authenticate` + `requirePermission` pair: no/invalid token or
+//! unknown/inactive user = 401, authenticated without the capability = 403.
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use vantegrate_core_store::TenantContext;
+use vantegrate_core_types::grants::{
+    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_KEY,
+};
+
+use crate::app::AppState;
+use crate::auth::AuthUser;
+use crate::error::ApiError;
+
+/// The authenticated, active user of the Host's tenant with everything authorization needs.
+#[derive(Debug, Clone)]
+pub struct Principal {
+    pub user: vantegrate_core_store::auth::AuthUser,
+    pub tenant: TenantContext,
+    /// Key of the user's role node (record visibility only), if any.
+    pub role_key: Option<String>,
+    pub capabilities: Arc<CapabilitySet>,
+}
+
+impl Principal {
+    /// `Ok` when the user has `action` on the resource; `403 FORBIDDEN` naming the missing
+    /// capability otherwise.
+    pub fn require(
+        &self,
+        resource_type: ResourceType,
+        key: &str,
+        action: Action,
+    ) -> Result<(), ApiError> {
+        require(&self.capabilities, resource_type, key, action)
+    }
+}
+
+fn require(
+    capabilities: &CapabilitySet,
+    resource_type: ResourceType,
+    key: &str,
+    action: Action,
+) -> Result<(), ApiError> {
+    if capabilities.allows(resource_type, key, action) {
+        return Ok(());
+    }
+    let missing = Grant {
+        resource_type,
+        resource_key: key.to_string(),
+        actions: ActionMask::of(&[action]),
+    };
+    Err(ApiError::forbidden(format!(
+        "missing capability {}",
+        missing.render().join("")
+    )))
+}
+
+impl FromRequestParts<AppState> for Principal {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        if let Some(loaded) = parts.extensions.get::<Principal>() {
+            return Ok(loaded.clone());
+        }
+        let auth = AuthUser::from_request_parts(parts, state).await?;
+        let internal = |e: &vantegrate_core_store::StoreError| ApiError::internal(e);
+        let mut tx = state
+            .store
+            .begin_tenant(&auth.tenant)
+            .await
+            .map_err(|e| internal(&e))?;
+        let user = tx
+            .find_user_by_id(auth.user_id)
+            .await
+            .map_err(|e| internal(&e))?
+            .filter(|u| u.is_active)
+            .ok_or_else(|| ApiError::unauthorized("User not found"))?;
+        let role_key = tx
+            .find_user_role_key(user.id)
+            .await
+            .map_err(|e| internal(&e))?;
+        let capabilities = tx
+            .effective_capabilities(user.id)
+            .await
+            .map_err(|e| internal(&e))?;
+        drop(tx); // read-only: nothing to commit
+        let principal = Principal {
+            user,
+            tenant: auth.tenant,
+            role_key,
+            capabilities: Arc::new(capabilities),
+        };
+        parts.extensions.insert(principal.clone());
+        Ok(principal)
+    }
+}
+
+/// A capability a route demands, as a type (extractors cannot take values).
+pub trait Requirement {
+    const RESOURCE_TYPE: ResourceType;
+    const KEY: &'static str;
+    const ACTION: Action;
+}
+
+/// `setup:manage`: the admin capability (S23).
+pub struct SetupManage;
+
+impl Requirement for SetupManage {
+    const RESOURCE_TYPE: ResourceType = ResourceType::Setup;
+    const KEY: &'static str = SETUP_KEY;
+    const ACTION: Action = Action::Manage;
+}
+
+/// Route guard: extracts only when the [`Principal`] has the capability `R` (else 401/403).
+/// Reuses the principal already loaded for this request.
+pub struct RequireCapability<R: Requirement> {
+    pub principal: Principal,
+    _requirement: PhantomData<R>,
+}
+
+impl<R: Requirement + Send + Sync> FromRequestParts<AppState> for RequireCapability<R> {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let principal = Principal::from_request_parts(parts, state).await?;
+        principal.require(R::RESOURCE_TYPE, R::KEY, R::ACTION)?;
+        Ok(Self {
+            principal,
+            _requirement: PhantomData,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::StatusCode;
+    use vantegrate_core_types::grants::parse_permission;
+
+    fn caps(keys: &[&str]) -> CapabilitySet {
+        CapabilitySet::from_grants(keys.iter().map(|k| parse_permission(k).unwrap()))
+    }
+
+    #[test]
+    fn setup_manage_is_the_admin_capability() {
+        let check = |c: &CapabilitySet| {
+            require(
+                c,
+                SetupManage::RESOURCE_TYPE,
+                SetupManage::KEY,
+                SetupManage::ACTION,
+            )
+        };
+        check(&caps(&["setup:manage"])).unwrap();
+        let err = check(&caps(&["orders:modify_all", "tool.x:execute"])).unwrap_err();
+        assert_eq!(err.status, StatusCode::FORBIDDEN);
+        assert_eq!(err.code, "FORBIDDEN");
+        assert_eq!(err.detail, "missing capability setup:manage");
+        assert!(check(&caps(&[])).is_err());
+    }
+
+    #[test]
+    fn require_checks_the_exact_resource_type_and_action() {
+        let c = caps(&["orders:read", "customers.phone:edit"]);
+        require(&c, ResourceType::Object, "orders", Action::Read).unwrap();
+        require(&c, ResourceType::Field, "customers.phone", Action::Edit).unwrap();
+        for (t, k, a) in [
+            (ResourceType::Object, "orders", Action::Edit),
+            (ResourceType::Object, "customers", Action::Read),
+            (ResourceType::Field, "orders", Action::Read),
+        ] {
+            assert_eq!(
+                require(&c, t, k, a).unwrap_err().status,
+                StatusCode::FORBIDDEN
+            );
+        }
+        let err = require(&c, ResourceType::Tab, "sellium.chat", Action::Visible).unwrap_err();
+        assert_eq!(err.detail, "missing capability tab.sellium.chat:visible");
+    }
+}

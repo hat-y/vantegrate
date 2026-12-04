@@ -7,8 +7,8 @@
 //! * D3 IDs: any UUID (ts) vs UUIDv7 (rust).
 //! * D5/D6 login identifier: TS logs in with `username`; ADR-0001 says the Rust
 //!   login is email + password. The same goes for `register` (D5, D16) and its response.
-//! * D16 register: TS requires an admin role and a `roleKey`; Rust (until T9) gates on a
-//!   configured admin allowlist and creates users without a role. A duplicate identifier is a
+//! * D16 register: TS requires an admin role and a `roleKey`; Rust gates on the `setup:manage`
+//!   capability and `roleKey` is optional. A duplicate identifier is a
 //!   409 on Rust (the TS service does not map the unique violation and answers 500).
 //!
 //! Tests call the helpers below and never inspect `Target` themselves.
@@ -256,7 +256,8 @@ impl Adapter {
     }
 
     /// Body for `POST /api/auth/register` with a role that exists on the target. TS needs a
-    /// `roleKey` (the seeded `viewer`); Rust has no roles until T9 and omits it (D16).
+    /// `roleKey` (the seeded `viewer`); on Rust it is optional (a role node is only a position in the
+    /// visibility tree, ADR-0002) and the shared body omits it (D16).
     pub fn register_body(&self, identifier: &str, password: &str, display_name: &str) -> Value {
         let mut body = self.login_body_for(identifier, password);
         body["displayName"] = json!(display_name);
@@ -288,7 +289,7 @@ impl Adapter {
                 assert!(body.get("username").is_none(), "{body}");
                 assert!(
                     body["roleKey"].is_null(),
-                    "roleKey is null until T9: {body}"
+                    "roleKey is null when none was sent: {body}"
                 );
             }
         }
@@ -310,9 +311,10 @@ impl Adapter {
     }
 
     /// S17 / ADR-0001 D5: assert the `user` object of `GET /api/auth/me` for the contract
-    /// user. TS identifies the user by `username` and fills `role_key`/`permissions` from
-    /// RBAC; Rust uses `email` and returns `role_key: null` / `permissions: []` until
-    /// RBAC lands (T9).
+    /// user. TS identifies the user by `username` and always has a role (its `role_key` is a
+    /// non-empty string); Rust uses `email`, and `role_key` is the role node, which is optional
+    /// (null for a user without one: ADR-0002), while `permissions` are the effective capabilities
+    /// (sorted `resource:action` strings; any content, it depends on the user).
     pub fn assert_me_user(&self, user: &Value) {
         assert!(
             user["displayName"].as_str().is_some_and(|r| !r.is_empty()),
@@ -338,8 +340,13 @@ impl Adapter {
             Target::Rust => {
                 assert_eq!(user["email"], self.username, "{user}");
                 assert!(user.get("username").is_none(), "{user}");
-                assert!(user["role_key"].is_null(), "role_key until T9: {user}");
-                assert!(perms.is_empty(), "permissions until T9: {user}");
+                // role_key is the user's role node (record visibility; null without one) and
+                // permissions the effective capabilities, never derived from the role (D13).
+                assert!(
+                    user["role_key"].is_null()
+                        || user["role_key"].as_str().is_some_and(|r| !r.is_empty()),
+                    "role_key is a non-empty string or null: {user}"
+                );
             }
         }
     }

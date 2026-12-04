@@ -33,6 +33,7 @@ use vantegrate_core_types::auth::{
 use vantegrate_core_types::{FieldError, canonical_email};
 
 use crate::app::AppState;
+use crate::capability::{Principal, RequireCapability, SetupManage};
 use crate::client_ip::{TrustedProxies, bucket, client_ip};
 use crate::error::{ApiError, code};
 use crate::validation::{
@@ -100,7 +101,7 @@ fn access_token(state: &AppState, user_id: Uuid, tenant: &TenantContext, now: u6
         &Claims {
             sub: user_id.to_string(),
             tenant_id: tenant.id().to_string(),
-            profile_id: None, // until profiles exist (T9)
+            profile_id: None, // the profile claim is filled by the task that reads profiles
             org_slug: tenant.slug().to_string(),
             iat: now,
             exp: now + ACCESS_TTL_SECS,
@@ -434,26 +435,18 @@ async fn logout_all(State(state): State<AppState>, auth: AuthUser) -> Result<Res
 
 /// Creates a user in the caller's tenant (the Host's tenant: the token must belong to it).
 ///
-/// TS gates this route on the `admin` role and requires an existing `roleKey`. Roles arrive
-/// with RBAC (T9), so until then the gate is the `REGISTER_ADMIN_EMAILS` allowlist (empty =
-/// nobody, 403) and a `roleKey` can only be refused (`409 UNKNOWN_ROLE`, like TS for an unknown
-/// role): ADR-0001 D16. Order like TS: authentication (401), authorization (403), validation
-/// (400), role (409), creation (409 on a duplicate email, 201).
+/// TS gates this route on the `admin` role; here the gate is the `setup:manage` capability
+/// (S23, ADR-0002, ADR-0001 D16). `roleKey` is optional (a role node is only a position in the
+/// visibility tree): when present it must name a role of this tenant (`409 UNKNOWN_ROLE`
+/// otherwise, like TS for an unknown role) and the user is created under it. Order like TS:
+/// authentication (401), authorization (403), validation (400), role (409), creation (409 on a
+/// duplicate email, 201).
 async fn register(
     State(state): State<AppState>,
-    auth: AuthUser,
+    guard: RequireCapability<SetupManage>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let mut tx = state
-        .store
-        .begin_tenant(&auth.tenant)
-        .await
-        .map_err(|e| internal(&e))?;
-    let actor = active_user(&mut tx, &auth).await?;
-    drop(tx);
-    if !state.config.register_admin_emails.contains(&actor.email) {
-        return Err(ApiError::forbidden("admin role required"));
-    }
+    let tenant = guard.principal.tenant;
 
     let req: RegisterRequest = parse_json(&body)?;
     let mut fields = Fields::new();
@@ -470,12 +463,24 @@ async fn register(
             "displayName",
         );
     fields.finish()?;
-    if let Some(role) = req.role_key.as_deref().filter(|r| !r.is_empty()) {
-        return Err(ApiError::conflict(
-            code::UNKNOWN_ROLE,
-            format!("Unknown role: {role}"),
-        ));
-    }
+    let role_key = req.role_key.as_deref().filter(|r| !r.is_empty());
+    let role_id = match role_key {
+        None => None,
+        Some(key) => {
+            let mut tx = state
+                .store
+                .begin_tenant(&tenant)
+                .await
+                .map_err(|e| internal(&e))?;
+            let id = tx
+                .find_role_id_by_key(key)
+                .await
+                .map_err(|e| internal(&e))?;
+            Some(id.ok_or_else(|| {
+                ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {key}"))
+            })?)
+        }
+    };
 
     let password = req.password;
     let password_hash = tokio::task::spawn_blocking(move || hash_password(&password))
@@ -484,7 +489,7 @@ async fn register(
         .map_err(|e| ApiError::internal(&e))?;
     let mut tx = state
         .store
-        .begin_tenant(&auth.tenant)
+        .begin_tenant(&tenant)
         .await
         .map_err(|e| internal(&e))?;
     let created = tx
@@ -498,13 +503,20 @@ async fn register(
         .ok_or_else(|| {
             ApiError::conflict(code::CONFLICT, "a user with this email already exists")
         })?;
+    if let Some(role_id) = role_id {
+        // Same transaction as the insert: the user never exists half-configured. (A role deleted
+        // since the lookup above is a foreign-key error: 500, nothing created.)
+        tx.set_user_role(created.id, Some(role_id))
+            .await
+            .map_err(|e| internal(&e))?;
+    }
     tx.commit().await.map_err(|e| internal(&e))?;
 
     let body = RegisterResponse {
         id: created.id.to_string(),
         email: created.email,
         display_name: created.display_name,
-        role_key: None, // RBAC: T9
+        role_key: role_key.map(str::to_string),
     };
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }
@@ -522,21 +534,18 @@ async fn active_user(
         .ok_or_else(|| ApiError::unauthorized("User not found"))
 }
 
-async fn me(State(state): State<AppState>, auth: AuthUser) -> Result<Json<MeResponse>, ApiError> {
-    let mut tx = state
-        .store
-        .begin_tenant(&auth.tenant)
-        .await
-        .map_err(|e| internal(&e))?;
-    let user = active_user(&mut tx, &auth).await?;
-    Ok(Json(MeResponse {
+/// `role_key` is the user's role node (or `null`), `permissions` the effective capabilities
+/// (permission sets + groups - muting, never roles) as sorted `resource:action` strings
+/// (ADR-0001 D13). The principal, capabilities included, is loaded once for the request.
+async fn me(principal: Principal) -> Json<MeResponse> {
+    Json(MeResponse {
         user: MeUser {
-            email: user.email,
-            role_key: None, // RBAC: T9
-            display_name: user.display_name,
-            permissions: Vec::new(), // RBAC: T9
+            email: principal.user.email.clone(),
+            role_key: principal.role_key.clone(),
+            display_name: principal.user.display_name.clone(),
+            permissions: principal.capabilities.permissions(),
         },
-    }))
+    })
 }
 
 /// An authenticated request: a valid access token (`Authorization: Bearer` or the session

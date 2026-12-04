@@ -2,8 +2,9 @@
 # Runs the Rust backend checks against a throwaway Postgres database:
 #   (compose Postgres, roles from backend/db/bootstrap.sql) throwaway database owned by
 #   vantegrate_migrator + harden_database.sql -> migrate + seed as vantegrate_migrator -> start the
-#   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off, the contract user may register)
-#   plus a second server with the default limits -> rls_isolation + tenant_resolution +
+#   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off; the
+#   contract user is the fixture admin and holds `setup:manage`, so it may register)
+#   plus a second server with the default limits -> rls_isolation + rbac_engine + tenant_resolution +
 #   http_hardening + the whole shared contract suite + Rust-only auth tests + rate-limit tests
 #   -> SIGTERM graceful-shutdown check.
 # Always stops both servers (whole process groups) and drops the database.
@@ -94,19 +95,22 @@ start_server() {
 }
 
 # Main server: the contract and auth suites log in dozens of times from one address, so the
-# login limits are effectively off; the contract user is the register admin (D16).
-start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
-  REGISTER_ADMIN_EMAILS="$CONTRACT_USERNAME"
+# login limits are effectively off; the contract user is the fixture admin (`setup:manage`, D16).
+start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000
 SERVER_PID=$STARTED_PID
 SERVER_LOG="$LOG_DIR/main.log"
 # Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
-# client IP through X-Forwarded-For) and no register admin (default-deny).
+# client IP through X-Forwarded-For); its register test uses the non-admin fixture user.
 start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1
 LIMITS_PID=$STARTED_PID
 
 echo "[rust] rls_isolation (as $APP_ROLE)"
 RLS_DATABASE_URL="$APP_URL" RLS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored
+
+echo "[rust] rbac_engine (effective capabilities, role closure, grant CHECKs; app role + migrator)"
+RLS_DATABASE_URL="$APP_URL" RLS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test rbac_engine -- --ignored
 
 echo "[rust] tenant_resolution (host parsing, absolute-form, tenant cache TTL)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
@@ -124,12 +128,12 @@ CONTRACT_TARGET=rust CONTRACT_BASE_URL="http://$HOST:$PORT" CONTRACT_TENANT_HOST
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored
 
-echo "[rust] auth_rust (tenant isolation, JWT claims, refresh family revocation, logout-all, register)"
+echo "[rust] auth_rust (tenant isolation, JWT claims, refresh family revocation, logout-all, register, /me RBAC)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" JWT_SECRET="$JWT_SECRET" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_rust -- --ignored
 
-echo "[rust] auth_limits (login rate limits, trusted proxy, register default-deny)"
+echo "[rust] auth_limits (login rate limits, trusted proxy, register without setup:manage)"
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_limits -- --ignored

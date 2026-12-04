@@ -4,12 +4,14 @@
 //! and reported (S16), so it can never be seeded with a dev password by accident. Run as the
 //! owner role (the app role cannot write `tenants`). Idempotent.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
+use vantegrate_core_types::grants::{ActionMask, Grant, parse_permission};
 
 use crate::tenant::TenantContext;
 use crate::{Store, StoreError, new_id};
@@ -39,6 +41,67 @@ pub struct TenantFixture {
     pub name: String,
     #[serde(default)]
     pub users: Vec<UserFixture>,
+    #[serde(default)]
+    pub profiles: Vec<ProfileFixture>,
+    /// Role nodes; a parent must be declared before its children.
+    #[serde(default)]
+    pub roles: Vec<RoleFixture>,
+    #[serde(default)]
+    pub permission_sets: Vec<PermissionSetFixture>,
+    #[serde(default)]
+    pub permission_set_groups: Vec<GroupFixture>,
+    #[serde(default)]
+    pub muting_permission_sets: Vec<MutingSetFixture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileFixture {
+    pub slug: String,
+    pub label: String,
+    pub default_app_slug: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleFixture {
+    pub key: String,
+    pub label: String,
+    pub parent: Option<String>,
+}
+
+/// `grants` are `resource:action` strings (the TS key grammar, parsed by
+/// `vantegrate_core_types::grants::parse_permission`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionSetFixture {
+    pub key: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub grants: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupFixture {
+    pub key: String,
+    pub label: String,
+    /// Keys of the permission sets that make up the group.
+    #[serde(default)]
+    pub permission_sets: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MutingSetFixture {
+    pub key: String,
+    pub label: String,
+    /// Key of the group it belongs to.
+    pub group: String,
+    #[serde(default)]
+    pub grants: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -46,6 +109,16 @@ pub struct TenantFixture {
 pub struct UserFixture {
     pub email: String,
     pub display_name: String,
+    /// Key of a declared profile.
+    pub profile: Option<String>,
+    /// Key of a declared role node.
+    pub role: Option<String>,
+    #[serde(default)]
+    pub permission_sets: Vec<String>,
+    #[serde(default)]
+    pub permission_set_groups: Vec<String>,
+    #[serde(default)]
+    pub muting_permission_sets: Vec<String>,
 }
 
 /// Result of [`load_fixtures`].
@@ -108,6 +181,7 @@ pub fn load_fixtures(dir: &Path) -> Result<LoadedFixtures, FixtureError> {
         {
             return Err(invalid(format!("user {u:?} has an empty field")));
         }
+        check_references(&fixture).map_err(invalid)?;
         fixtures.push(fixture);
     }
     if fixtures.is_empty() {
@@ -117,6 +191,76 @@ pub fn load_fixtures(dir: &Path) -> Result<LoadedFixtures, FixtureError> {
     fixtures.sort_by(|a, b| a.slug.cmp(&b.slug));
     skipped.sort();
     Ok(LoadedFixtures { fixtures, skipped })
+}
+
+/// Every reference between the entities of one fixture resolves, and every grant string parses.
+fn check_references(f: &TenantFixture) -> Result<(), String> {
+    let keys = |it: Vec<&str>| it.into_iter().map(str::to_string).collect::<Vec<_>>();
+    let profiles = keys(f.profiles.iter().map(|p| p.slug.as_str()).collect());
+    let sets = keys(f.permission_sets.iter().map(|p| p.key.as_str()).collect());
+    let groups = keys(
+        f.permission_set_groups
+            .iter()
+            .map(|p| p.key.as_str())
+            .collect(),
+    );
+    let mutings = keys(
+        f.muting_permission_sets
+            .iter()
+            .map(|p| p.key.as_str())
+            .collect(),
+    );
+    let must = |known: &[String], key: &str, what: &str| {
+        if known.iter().any(|k| k == key) {
+            Ok(())
+        } else {
+            Err(format!("unknown {what} '{key}'"))
+        }
+    };
+    for (i, role) in f.roles.iter().enumerate() {
+        if let Some(parent) = &role.parent {
+            // Declared earlier: parents come first, so a cycle is impossible.
+            let before: Vec<String> = f.roles[..i].iter().map(|r| r.key.clone()).collect();
+            must(&before, parent, "parent role (declare parents first)")?;
+        }
+    }
+    for set in &f.permission_sets {
+        check_grants(&set.grants)?;
+    }
+    for group in &f.permission_set_groups {
+        for set in &group.permission_sets {
+            must(&sets, set, "permission set")?;
+        }
+    }
+    for muting in &f.muting_permission_sets {
+        must(&groups, &muting.group, "permission set group")?;
+        check_grants(&muting.grants)?;
+    }
+    for user in &f.users {
+        if let Some(p) = &user.profile {
+            must(&profiles, p, "profile")?;
+        }
+        if let Some(r) = &user.role {
+            let roles = keys(f.roles.iter().map(|r| r.key.as_str()).collect());
+            must(&roles, r, "role")?;
+        }
+        for s in &user.permission_sets {
+            must(&sets, s, "permission set")?;
+        }
+        for g in &user.permission_set_groups {
+            must(&groups, g, "permission set group")?;
+        }
+        for m in &user.muting_permission_sets {
+            must(&mutings, m, "muting permission set")?;
+        }
+    }
+    Ok(())
+}
+
+fn check_grants(grants: &[String]) -> Result<(), String> {
+    grants
+        .iter()
+        .try_for_each(|g| parse_permission(g).map(|_| ()).map_err(|e| e.to_string()))
 }
 
 /// Same rule as the `tenants.slug` CHECK constraint (migration 0001).
@@ -148,22 +292,108 @@ pub async fn dev(
 
         let tenant = TenantContext::new(tenant_id, fixture.slug.clone());
         let mut tx = store.begin_tenant(&tenant).await?;
+        let mut profile_ids = HashMap::new();
+        for p in &fixture.profiles {
+            let id = tx
+                .upsert_profile(&p.slug, &p.label, p.default_app_slug.as_deref())
+                .await?;
+            profile_ids.insert(p.slug.as_str(), id);
+        }
+        // Parents are declared first (checked by `load_fixtures`). Existing roles keep their place.
+        let mut role_ids = HashMap::new();
+        for r in &fixture.roles {
+            let parent = r.parent.as_deref().map(|k| role_ids[k]);
+            let id = match tx.insert_role(&r.key, &r.label, parent).await? {
+                Some(id) => id,
+                None => tx
+                    .find_role_id_by_key(&r.key)
+                    .await?
+                    .ok_or(StoreError::Db(sqlx::Error::RowNotFound))?,
+            };
+            role_ids.insert(r.key.as_str(), id);
+        }
+        let mut set_ids = HashMap::new();
+        for s in &fixture.permission_sets {
+            let id = tx
+                .upsert_permission_set(&s.key, &s.label, &s.description)
+                .await?;
+            for g in grants_of(&s.grants) {
+                tx.upsert_permission_set_grant(id, &g).await?;
+            }
+            set_ids.insert(s.key.as_str(), id);
+        }
+        let mut group_ids = HashMap::new();
+        for g in &fixture.permission_set_groups {
+            let id = tx.upsert_permission_set_group(&g.key, &g.label, "").await?;
+            for s in &g.permission_sets {
+                tx.add_group_component(id, set_ids[s.as_str()]).await?;
+            }
+            group_ids.insert(g.key.as_str(), id);
+        }
+        let mut muting_ids = HashMap::new();
+        for m in &fixture.muting_permission_sets {
+            let id = tx
+                .upsert_muting_permission_set(group_ids[m.group.as_str()], &m.key, &m.label)
+                .await?;
+            for g in grants_of(&m.grants) {
+                tx.upsert_muting_grant(id, &g).await?;
+            }
+            muting_ids.insert(m.key.as_str(), id);
+        }
         for user in &fixture.users {
+            let email = canonical_email(&user.email).ok_or(StoreError::InvalidEmail)?;
             sqlx::query(
                 "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
                  VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, email) DO NOTHING",
             )
             .bind(new_id())
             .bind(tenant_id)
-            .bind(canonical_email(&user.email).ok_or(StoreError::InvalidEmail)?)
+            .bind(&email)
             .bind(password_hash)
             .bind(&user.display_name)
             .execute(&mut *tx)
             .await?;
+            let user_id = tx
+                .find_user_by_email(&email)
+                .await?
+                .ok_or(StoreError::Db(sqlx::Error::RowNotFound))?
+                .id;
+            tx.set_user_profile(user_id, user.profile.as_deref().map(|k| profile_ids[k]))
+                .await?;
+            tx.set_user_role(user_id, user.role.as_deref().map(|k| role_ids[k]))
+                .await?;
+            for s in &user.permission_sets {
+                tx.assign_permission_set(user_id, set_ids[s.as_str()], None)
+                    .await?;
+            }
+            for g in &user.permission_set_groups {
+                tx.assign_permission_set_group(user_id, group_ids[g.as_str()])
+                    .await?;
+            }
+            for m in &user.muting_permission_sets {
+                tx.assign_muting_permission_set(user_id, muting_ids[m.as_str()])
+                    .await?;
+            }
         }
         tx.commit().await?;
     }
     Ok(())
+}
+
+/// Grants of a fixture list, merged per resource (`orders:read` + `orders:edit` = one row).
+/// Strings were validated by `load_fixtures`.
+fn grants_of(strings: &[String]) -> Vec<Grant> {
+    let mut merged: Vec<Grant> = Vec::new();
+    for g in strings.iter().filter_map(|s| parse_permission(s).ok()) {
+        match merged
+            .iter_mut()
+            .find(|m| m.resource_type == g.resource_type && m.resource_key == g.resource_key)
+        {
+            Some(m) => m.actions = ActionMask::union(m.actions, g.actions),
+            None => merged.push(g),
+        }
+    }
+    merged
 }
 
 #[cfg(test)]
@@ -196,6 +426,76 @@ mod tests {
             "same email in both tenants (S11/S12 check)"
         );
         assert!(all.iter().all(|f| f.dev_fixture));
+    }
+
+    #[test]
+    fn repository_fixtures_have_an_admin_with_setup_manage_and_a_non_admin_with_a_role_tree() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
+        for f in load_fixtures(&root).unwrap().fixtures {
+            let admin_set = f
+                .permission_sets
+                .iter()
+                .find(|s| s.key == "system_administrator")
+                .unwrap_or_else(|| panic!("{}: System Administrator set", f.slug));
+            assert_eq!(admin_set.label, "System Administrator");
+            assert!(admin_set.grants.iter().any(|g| g == "setup:manage"));
+            let [admin, agent] = &f.users[..] else {
+                panic!("{}: expected exactly admin + agent", f.slug)
+            };
+            assert_eq!(admin.email, "admin@example.test");
+            assert_eq!(admin.permission_sets, ["system_administrator"]);
+            assert_eq!(
+                agent.email, "agent@example.test",
+                "same email in both tenants"
+            );
+            assert!(
+                agent.permission_sets.is_empty() && !agent.permission_set_groups.is_empty(),
+                "the agent gets capabilities only through a group, never setup:manage"
+            );
+            let chain: Vec<_> = f
+                .roles
+                .iter()
+                .map(|r| (r.key.as_str(), r.parent.as_deref()))
+                .collect();
+            assert_eq!(
+                chain,
+                [
+                    ("ceo", None),
+                    ("sales_manager", Some("ceo")),
+                    ("sales_agent", Some("sales_manager"))
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn dangling_references_and_bad_grants_are_refused() {
+        let with = |extra: &str| format!("{OK}{extra}");
+        for (extra, expect) in [
+            (
+                "[[roles]]\nkey=\"b\"\nlabel=\"B\"\nparent=\"a\"\n[[roles]]\nkey=\"a\"\nlabel=\"A\"\n",
+                "parent role",
+            ),
+            (
+                "[[permission_sets]]\nkey=\"s\"\nlabel=\"S\"\ngrants=[\"orders:fly\"]\n",
+                "action",
+            ),
+            (
+                "[[permission_set_groups]]\nkey=\"g\"\nlabel=\"G\"\npermission_sets=[\"nope\"]\n",
+                "permission set",
+            ),
+            (
+                "[[muting_permission_sets]]\nkey=\"m\"\nlabel=\"M\"\ngroup=\"nope\"\n",
+                "permission set group",
+            ),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            write(d.path(), "acme", &with(extra));
+            assert!(err(d.path()).contains(expect), "{extra}: {}", err(d.path()));
+        }
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "acme", &format!("{OK}role = \"ghost\"\n"));
+        assert!(err(d.path()).contains("unknown role"));
     }
 
     #[test]

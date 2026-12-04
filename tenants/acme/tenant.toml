@@ -10,6 +10,95 @@ dev_fixture = true
 slug = "acme"
 name = "Acme Corp"
 
+# --- RBAC fixtures (T9a, ADR-0002) ----------------------------------------------------------
+# Capabilities come ONLY from permission sets / groups minus muting sets; roles are a visibility
+# tree and carry no capabilities; a profile is just a default app + session policy.
+
+[[profiles]]
+slug = "default"
+label = "Default"
+default_app_slug = "sellium"
+
+# Role tree (record visibility only): ceo > sales_manager > sales_agent.
+[[roles]]
+key = "ceo"
+label = "CEO"
+
+[[roles]]
+key = "sales_manager"
+label = "Sales Manager"
+parent = "ceo"
+
+[[roles]]
+key = "sales_agent"
+label = "Sales Agent"
+parent = "sales_manager"
+
+# The admin capability is `setup:manage` (S23); full access to every object.
+[[permission_sets]]
+key = "system_administrator"
+label = "System Administrator"
+description = "setup:manage plus every action on every fixture object"
+grants = [
+    "setup:manage",
+    "customers:read",
+    "customers:create",
+    "customers:edit",
+    "customers:delete",
+    "customers:view_all",
+    "customers:modify_all",
+    "orders:read",
+    "orders:create",
+    "orders:edit",
+    "orders:delete",
+    "orders:view_all",
+    "orders:modify_all",
+    "products:read",
+    "products:create",
+    "products:edit",
+    "products:delete",
+    "products:view_all",
+    "products:modify_all",
+]
+
+[[permission_sets]]
+key = "sales_agent"
+label = "Sales Agent"
+description = "Day-to-day sales work"
+grants = [
+    "customers:read", "customers:edit",
+    "customers.phone:read", "customers.phone:edit",
+    "orders:read", "orders:create", "orders:edit", "orders:delete",
+    "products:read",
+    "app.sellium:visible",
+    "tab.sellium.orders:visible",
+]
+
+# A group whose muting set takes `orders:delete` back from whoever it is assigned to (S22).
+[[permission_set_groups]]
+key = "sales_team"
+label = "Sales Team"
+permission_sets = ["sales_agent"]
+
+[[muting_permission_sets]]
+key = "no_order_delete"
+label = "No order delete"
+group = "sales_team"
+grants = ["orders:delete"]
+
 [[users]]
 email = "admin@example.test"
 display_name = "Acme Admin"
+profile = "default"
+role = "ceo"
+permission_sets = ["system_administrator"]
+
+# Non-admin fixture user: no `setup:manage`; effective capabilities = sales_agent set minus
+# orders:delete. Same e-mail in both tenants, like the admin.
+[[users]]
+email = "agent@example.test"
+display_name = "Acme Agent"
+profile = "default"
+role = "sales_agent"
+permission_set_groups = ["sales_team"]
+muting_permission_sets = ["no_order_delete"]

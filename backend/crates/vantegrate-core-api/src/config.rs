@@ -84,10 +84,6 @@ pub struct Config {
     /// Proxies whose `X-Forwarded-For` is believed (`TRUSTED_PROXIES`, comma-separated addresses
     /// or CIDR ranges). Empty: the socket peer is always the client.
     pub trusted_proxies: TrustedProxies,
-    /// Lowercased emails allowed to call `POST /auth/register` in their own tenant
-    /// (`REGISTER_ADMIN_EMAILS`, comma-separated). Temporary stand-in for the admin role until
-    /// RBAC (T9); empty means nobody may register users (ADR-0001 D16).
-    pub register_admin_emails: Vec<String>,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -183,11 +179,6 @@ impl Config {
                 name: "TRUSTED_PROXIES",
                 reason,
             })?;
-        let register_admin_emails = get("REGISTER_ADMIN_EMAILS")
-            .unwrap_or_default()
-            .split(',')
-            .filter_map(vantegrate_core_types::canonical_email)
-            .collect();
         Ok(Self {
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
@@ -201,7 +192,6 @@ impl Config {
             tenant_cache_max_entries,
             rate_limit,
             trusted_proxies,
-            register_admin_emails,
         })
     }
 }
@@ -339,14 +329,10 @@ mod tests {
     }
 
     #[test]
-    fn auth_settings_default_to_s18_and_deny_register() {
+    fn auth_settings_default_to_s18() {
         let c = Config::from_lookup(env(&OK)).unwrap();
         assert_eq!(c.rate_limit, RateLimitConfig::default());
         assert!(c.trusted_proxies.is_empty(), "nobody is trusted by default");
-        assert!(
-            c.register_admin_emails.is_empty(),
-            "register denies by default"
-        );
     }
 
     #[test]
@@ -361,10 +347,6 @@ mod tests {
             ("REFRESH_RATE_IP_WINDOW_SECS", "45"),
             ("LOGIN_RATE_MAX_ENTRIES", "50"),
             ("TRUSTED_PROXIES", "10.0.0.0/8, ::1"),
-            (
-                "REGISTER_ADMIN_EMAILS",
-                " Admin@Example.test ,, boss@example.test",
-            ),
         ]);
         let c = Config::from_lookup(env(&vars)).unwrap();
         assert_eq!(
@@ -380,10 +362,6 @@ mod tests {
             }
         );
         assert!(!c.trusted_proxies.is_empty());
-        assert_eq!(
-            c.register_admin_emails,
-            ["admin@example.test", "boss@example.test"]
-        );
     }
 
     #[test]

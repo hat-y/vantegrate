@@ -1,8 +1,8 @@
 # vantegrate-integration-tests
 
-Six ignored-by-default test targets (plain `cargo test --workspace` stays green with no
+Seven ignored-by-default test targets (plain `cargo test --workspace` stays green with no
 database or server): `api_contracts` (HTTP conformance, below), `rls_isolation` (SQL as the app
-role), `tenant_resolution` (HTTP, Host header, tenant cache), `http_hardening` (raw TCP:
+role), `rbac_engine` (RBAC engine, below), `tenant_resolution` (HTTP, Host header, tenant cache), `http_hardening` (raw TCP:
 malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
 them against a throwaway database of the compose Postgres (see "Local Postgres").
 
@@ -69,15 +69,15 @@ On a throwaway database of the compose Postgres (created by the superuser, OWNED
 `vantegrate_migrator` and hardened with `backend/db/harden_database.sql`, the same file
 `bootstrap.sql` includes) it: builds, runs `vantegrate-core-api migrate` as `vantegrate_migrator`, runs `seed-dev`
 as `vantegrate_migrator` (loads every `tenants/*/tenant.toml` of the repo root, `SEED_TENANTS_DIR`:
-dev/test fixtures `acme` and `globex`, one user each with the SAME email `admin@example.test`;
-a `tenant.toml` without `dev_fixture = true` is skipped with a log line, S16), starts the server **as `vantegrate_app`**, runs `rls_isolation`,
-`tenant_resolution`, `http_hardening`, the WHOLE shared contract suite (`CONTRACT_TARGET=rust`,
+dev/test fixtures `acme` and `globex`, each with the SAME two users `admin@example.test` (role `ceo`, set `System Administrator` = `setup:manage` + every action on `customers`/`orders`/`products`) and `agent@example.test` (non-admin: role `sales_agent`, capabilities only through the group `sales_team` minus the muting set `no_order_delete`), a role tree `ceo` > `sales_manager` > `sales_agent` and a `default` profile (T9a);
+a `tenant.toml` without `dev_fixture = true` is skipped with a log line, S16), starts the server **as `vantegrate_app`**, runs `rls_isolation`, `rbac_engine`,
+`tenant_resolution` `http_hardening`, the WHOLE shared contract suite (`CONTRACT_TARGET=rust`,
 the same tests the TS baseline passes), `auth_rust` and `auth_limits`, sends SIGTERM and checks
 the main server drained and exited, then kills both servers' process groups and drops the database.
 Two servers run on the same database: the main one (`CONTRACT_PORT`) with the login rate limits
 effectively off (`LOGIN_RATE_*=1000000`, the suites log in dozens of times from one address) and
-`REGISTER_ADMIN_EMAILS` = the contract user; a second one (`CONTRACT_PORT+1`) with the default S18
-limits, `TRUSTED_PROXIES=127.0.0.1` and no register admin. Both run with
+the contract user is the fixture admin (`setup:manage`, so it may register: D16); a second one (`CONTRACT_PORT+1`) with the default S18
+limits and `TRUSTED_PROXIES=127.0.0.1`. Both run with
 `TENANT_CACHE_TTL_MS=1000` (the tests read the same value as `TENANCY_CACHE_TTL_MS`). The adapter reaches the tenant through `Host: $CONTRACT_TENANT_HOST`
 (the runner uses `acme.localhost`) because the server is addressed by IP (D5).
 
@@ -126,6 +126,24 @@ no DDL for the app role (CREATE/ALTER/DROP/TRUNCATE/CREATE POLICY, all 42501), n
 `refresh_tokens`, `tenants` read-only, migrator without SUPERUSER/CREATEROLE/BYPASSRLS/CREATEDB
 but owning the tables and schema, and the migrator under FORCE RLS via `begin_tenant`.
 
+## `rbac_engine`
+
+`RLS_DATABASE_URL` (app role) and `RLS_MIGRATOR_DATABASE_URL` (owner; FORCE RLS applies to it, so
+fixtures go through `Store::begin_tenant` like production code). Every test creates its own tenants,
+so they are independent. Covers (T9a, ADR-0002, S21-S23): the effective-capability query for a
+direct set, OR-ing of overlapping sets, an expired set (excluded) and a future one (included), a set
+reached through a group, muting (per assigned user only; mutes single actions, whole resources and
+`setup:manage`; a group's muting set that is not assigned does nothing), two tenants with the same
+email/set key isolated, roles adding no capabilities and nothing flowing up the tree (no Management
+Access); the `role_ancestors` closure after inserts and moves compared with a recursive walk of
+`parent_role_id`, cycles and unknown ids refused; and the grant-table CHECKs accepting exactly what
+`vantegrate_core_types::grants` allows (every action bit per resource type, empty/unknown/negative
+masks, key shapes). `rls_isolation` additionally pins, for every RBAC table (migrations `0005`/`0006`):
+ENABLE+FORCE RLS with the `allow_all` + `tenant_isolation` pair, `tenant_id NOT NULL`, per-tenant
+visibility and none without context, no write privilege for the app role (SELECT only, nothing at
+all on `profiles`), cross-tenant `tenant_id` rejected by RLS and cross-tenant parents rejected by
+the composite foreign keys. The pure encoding is unit tested in `vantegrate-core-types` (`grants`).
+
 ## `tenant_resolution`
 
 `TENANCY_BASE_URL` = running Rust server (base domain `localhost`), `TENANCY_ADMIN_DATABASE_URL` =
@@ -154,18 +172,23 @@ on another tenant's host (and a token naming the wrong tenant is rejected even t
 exists there; expired and wrong-secret tokens too); `Authorization` wins over the cookie and needs
 the `Bearer` scheme; refresh tokens are stored as sha256 in a new family per login, never in
 plaintext, and logout revokes the family only within the Host's tenant. `rls_isolation` also
-covers `refresh_tokens` (migration `0004`).
+covers `refresh_tokens` (migration `0004`). And (T9a, ADR-0001 D13/D16/D20/D21): `/me` returns the
+role node key and the exact effective capabilities of the fixture admin (setup:manage + 18 object
+actions) and agent (10 capabilities, `orders:delete` muted), `null`/`[]` for a user without role or
+sets; `register` is 403 `missing capability setup:manage` for the agent and 201 for a user that is
+given `setup:manage` (loaded per request, no new token), 403 again when the assignment expires or is
+removed; `roleKey` assigns an existing role of the tenant and an unknown one is 409 `UNKNOWN_ROLE`.
 
 ## `auth_limits`
 
-`LIMITS_BASE_URL` = the second server (default S18 limits, `TRUSTED_PROXIES=127.0.0.1`, no
-`REGISTER_ADMIN_EMAILS`), `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`. Every test picks its own client
+`LIMITS_BASE_URL` = the second server (default S18 limits, `TRUSTED_PROXIES=127.0.0.1`),
+`CONTRACT_USERNAME`/`CONTRACT_PASSWORD`. Every test picks its own client
 IP through `X-Forwarded-For`, so they do not share a per-IP window. Covers (ADR-0001 D15/D16): the
 11th attempt per IP in a minute -> 429 problem+json `RATE_LIMITED` with `Retry-After`; successes
 count and do not reset the IP window; the 6th attempt after 5 failures per email+tenant -> 429 (also
 for unknown emails, case-insensitive, other tenant/email independent); a locked account refuses the
 correct password; a success clears the email failure counter; 30 parallel wrong-password logins for one email (distinct forwarded IPs) give exactly 5 x 401 and the rest 429 (the slot is reserved before the password check), and 30 parallel logins from one IP give 10 x 401 and the rest 429; over-long login email/password -> 400 and never a limiter key (D18); rightmost-untrusted `X-Forwarded-For`
-(a forged leftmost value does not change the bucket); register is 403 when no admin is configured.
+(a forged leftmost value does not change the bucket); register is 403 for a valid login without `setup:manage` (the fixture agent; D16).
 The 31st `POST /auth/refresh` per IP in a minute -> 429 `RATE_LIMITED` + `Retry-After` (valid or not, before the token is touched; separate from the login budget; ADR-0001 D15/D17). In-process unit tests (no database, no server) pin the slot refund when a login ends in a 5xx after reserving it (`vantegrate-core-api` `auth`, `vantegrate-core-auth` `rate_limit`), the fail-closed 500 problem+json when `ConnectInfo` is missing (never a shared `0.0.0.0` bucket), and JWT `nbf` (`jwt`).
 Pure rules (windows, bounds, trusted-proxy parsing, config) are unit tests in `vantegrate-core-auth`
 and `vantegrate-core-api`.

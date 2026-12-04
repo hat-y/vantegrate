@@ -184,13 +184,18 @@ async fn same_email_exists_in_both_tenants_but_not_twice_in_one() {
             .fetch_all(&mut *tx)
             .await
             .unwrap();
-        assert_eq!(rows.len(), 1, "one seeded user per tenant");
-        emails.push(rows[0].get::<String, _>("email"));
+        // Two fixture users per tenant (admin + a non-admin agent, T9a).
+        let mut got: Vec<String> = rows.iter().map(|r| r.get("email")).collect();
+        got.sort();
+        assert_eq!(got.len(), 2, "two seeded users per tenant");
+        emails.push(got);
     }
     assert_eq!(
         emails[0], emails[1],
-        "the same email is used in both tenants"
+        "the same emails are used in both tenants"
     );
+    assert_eq!(emails[0], ["admin@example.test", "agent@example.test"]);
+    let first = emails[0][0].clone();
 
     // Unique per tenant on the canonical email (T21).
     let mut tx = tx_as(&pool, a).await;
@@ -200,7 +205,7 @@ async fn same_email_exists_in_both_tenants_but_not_twice_in_one() {
     )
     .bind(Uuid::now_v7())
     .bind(a)
-    .bind(&emails[0])
+    .bind(&first)
     .execute(&mut *tx)
     .await
     .expect_err("duplicate email within a tenant must fail");
@@ -212,9 +217,9 @@ async fn same_email_exists_in_both_tenants_but_not_twice_in_one() {
 
     // The database itself refuses a non-canonical email (upper case, non-ASCII, padding).
     for bad in [
-        emails[0].to_uppercase(),
+        first.to_uppercase(),
         "adm\u{0130}n@x.test".into(),
-        format!(" {} ", emails[0]),
+        format!(" {first} "),
     ] {
         let mut tx = tx_as(&pool, a).await;
         let err = sqlx::query(
@@ -630,7 +635,23 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     .collect();
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
-        ["refresh_tokens", "tenants", "users"]
+        [
+            "muting_permission_set_grants",
+            "muting_permission_sets",
+            "permission_set_grants",
+            "permission_set_group_components",
+            "permission_set_groups",
+            "permission_sets",
+            "profiles",
+            "refresh_tokens",
+            "role_ancestors",
+            "roles",
+            "tenants",
+            "user_muting_permission_sets",
+            "user_permission_set_groups",
+            "user_permission_sets",
+            "users"
+        ]
     );
     assert!(owners.iter().all(|o| o.1 == "vantegrate_migrator"));
     let schema_owner: String = sqlx::query(
@@ -679,9 +700,490 @@ async fn migrator_is_subject_to_force_rls_and_works_through_begin_tenant() {
         .fetch_all(&mut *tx)
         .await
         .unwrap();
-    assert_eq!(rows.len(), 1, "seeded one user for acme");
+    assert_eq!(rows.len(), 2, "seeded admin + agent for acme");
     assert!(
         rows.iter()
             .all(|r| r.get::<Uuid, _>("tenant_id") == ctx.id())
     );
+}
+
+// --- RBAC tables (T9a, ADR-0002) ------------------------------------------------------------------
+
+/// Every table added by migrations 0005/0006.
+const RBAC_TABLES: [&str; 12] = [
+    "profiles",
+    "roles",
+    "role_ancestors",
+    "permission_sets",
+    "permission_set_grants",
+    "permission_set_groups",
+    "permission_set_group_components",
+    "muting_permission_sets",
+    "muting_permission_set_grants",
+    "user_permission_sets",
+    "user_permission_set_groups",
+    "user_muting_permission_sets",
+];
+
+/// The RBAC tables the app role may read (everything but `profiles`, S24).
+fn readable_rbac_tables() -> impl Iterator<Item = &'static str> {
+    RBAC_TABLES.into_iter().filter(|t| *t != "profiles")
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn rbac_tables_have_tenant_id_forced_rls_and_the_policy_pair() {
+    let pool = pool(1).await;
+    for table in RBAC_TABLES {
+        let row = sqlx::query(
+            "SELECT relrowsecurity AS on_, relforcerowsecurity AS forced FROM pg_class \
+             WHERE oid = ('public.' || $1)::regclass",
+        )
+        .bind(table)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(
+            row.get::<bool, _>("on_") && row.get::<bool, _>("forced"),
+            "{table}: ENABLE+FORCE RLS"
+        );
+
+        // pg_attribute, not information_schema: the latter hides columns of tables the role has no
+        // privilege on (profiles).
+        let col = sqlx::query(
+            "SELECT CASE WHEN attnotnull THEN 'NO' ELSE 'YES' END AS is_nullable, \
+                    atttypid::regtype::text AS data_type \
+             FROM pg_attribute WHERE attrelid = ('public.' || $1)::regclass AND attname = 'tenant_id'",
+        )
+        .bind(table)
+        .fetch_one(&pool)
+        .await
+        .unwrap_or_else(|e| panic!("{table}.tenant_id: {e}"));
+        assert_eq!(
+            col.get::<String, _>("is_nullable"),
+            "NO",
+            "{table}.tenant_id NOT NULL"
+        );
+        assert_eq!(col.get::<String, _>("data_type"), "uuid");
+
+        let policies = sqlx::query(
+            "SELECT policyname, permissive, qual, with_check FROM pg_policies \
+             WHERE schemaname = 'public' AND tablename = $1 ORDER BY policyname",
+        )
+        .bind(table)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let names: Vec<String> = policies.iter().map(|p| p.get("policyname")).collect();
+        assert_eq!(names, ["allow_all", "tenant_isolation"], "{table}");
+        let permissive: Vec<String> = policies.iter().map(|p| p.get("permissive")).collect();
+        assert_eq!(permissive, ["PERMISSIVE", "RESTRICTIVE"], "{table}");
+        for col in ["qual", "with_check"] {
+            let guard: String = policies[1].get(col);
+            assert!(
+                guard.contains("tenant_id") && guard.contains("app.tenant_id"),
+                "{table} {col}: {guard}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
+    let pool = pool(1).await;
+    for table in RBAC_TABLES {
+        for (privilege, expected) in [
+            ("SELECT", table != "profiles"),
+            ("INSERT", false),
+            ("UPDATE", false),
+            ("DELETE", false),
+            ("TRUNCATE", false),
+        ] {
+            let has: bool = sqlx::query_scalar("SELECT has_table_privilege(current_user, $1, $2)")
+                .bind(format!("public.{table}"))
+                .bind(privilege)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(has, expected, "{table}: {privilege}");
+        }
+    }
+    // S24: no access to profiles at all, not even through RLS-visible rows.
+    let a = tenant_id(&pool, "acme").await;
+    let mut tx = tx_as(&pool, a).await;
+    let err = sqlx::query("SELECT id FROM profiles")
+        .fetch_all(&mut *tx)
+        .await
+        .expect_err("profiles are not readable by the app role");
+    assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn each_tenant_sees_only_its_own_rbac_rows_and_none_without_context() {
+    let pool = pool(2).await;
+    for slug in ["acme", "globex"] {
+        let me = tenant_id(&pool, slug).await;
+        let mut tx = tx_as(&pool, me).await;
+        for table in readable_rbac_tables() {
+            let rows: Vec<Uuid> =
+                sqlx::query_scalar(&format!("SELECT DISTINCT tenant_id FROM {table}"))
+                    .fetch_all(&mut *tx)
+                    .await
+                    .unwrap();
+            assert_eq!(
+                rows,
+                vec![me],
+                "{slug}/{table}: seeded rows of this tenant only"
+            );
+        }
+    }
+    // No `app.tenant_id` at all: nothing, in every table.
+    let mut bare = pool.begin().await.unwrap();
+    for table in readable_rbac_tables() {
+        let n: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(&mut *bare)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{table} without a tenant context");
+    }
+    // A tenant id that matches nothing: nothing either.
+    let mut stranger = tx_as(&pool, Uuid::now_v7()).await;
+    for table in readable_rbac_tables() {
+        let n: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(&mut *stranger)
+            .await
+            .unwrap();
+        assert_eq!(n, 0, "{table} for an unknown tenant");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_seeded_effective_capabilities_of_the_fixture_users_are_what_adr_0002_says() {
+    let pool = pool(2).await;
+    let store = Store::connect(&url(), 2).await.unwrap();
+    for slug in ["acme", "globex"] {
+        let tenant = store.find_active_tenant(slug).await.unwrap().unwrap();
+        let mut tx = store.begin_tenant(&tenant).await.unwrap();
+        let admin = tx
+            .find_user_by_email("admin@example.test")
+            .await
+            .unwrap()
+            .unwrap();
+        let agent = tx
+            .find_user_by_email("agent@example.test")
+            .await
+            .unwrap()
+            .unwrap();
+        let admin_caps = tx
+            .effective_capabilities(admin.id)
+            .await
+            .unwrap()
+            .permissions();
+        assert!(admin_caps.contains(&"setup:manage".to_string()), "{slug}");
+        assert_eq!(
+            admin_caps.len(),
+            1 + 3 * 6,
+            "setup:manage + 6 actions on 3 objects"
+        );
+        let agent_caps = tx
+            .effective_capabilities(agent.id)
+            .await
+            .unwrap()
+            .permissions();
+        assert!(!agent_caps.contains(&"setup:manage".to_string()), "{slug}");
+        assert!(agent_caps.contains(&"orders:edit".to_string()));
+        assert!(
+            !agent_caps.contains(&"orders:delete".to_string()),
+            "muted by no_order_delete"
+        );
+        assert_eq!(
+            tx.find_user_role_key(admin.id).await.unwrap().as_deref(),
+            Some("ceo")
+        );
+        assert_eq!(
+            tx.find_user_role_key(agent.id).await.unwrap().as_deref(),
+            Some("sales_agent")
+        );
+    }
+    drop(pool);
+}
+
+/// Ids of one tenant's seeded rows, fetched as the owner inside that tenant's context.
+struct Ids {
+    tenant: Uuid,
+    user: Uuid,
+    /// The non-admin fixture user (has no direct permission set).
+    agent: Uuid,
+    role: Uuid,
+    role2: Uuid,
+    profile: Uuid,
+    set: Uuid,
+    group: Uuid,
+    muting: Uuid,
+}
+
+async fn ids_of(owner: &PgPool, slug: &str) -> Ids {
+    let tenant = tenant_id(owner, slug).await;
+    let mut tx = tx_as(owner, tenant).await;
+    let get = |sql: &'static str| sqlx::query_scalar::<_, Uuid>(sql);
+    let user = get("SELECT id FROM users WHERE email = 'admin@example.test'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let agent = get("SELECT id FROM users WHERE email = 'agent@example.test'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let role = get("SELECT id FROM roles WHERE key = 'ceo'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let role2 = get("SELECT id FROM roles WHERE key = 'sales_agent'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let profile = get("SELECT id FROM profiles WHERE slug = 'default'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let set = get("SELECT id FROM permission_sets WHERE key = 'system_administrator'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let group = get("SELECT id FROM permission_set_groups WHERE key = 'sales_team'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let muting = get("SELECT id FROM muting_permission_sets WHERE key = 'no_order_delete'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    Ids {
+        tenant,
+        user,
+        agent,
+        role,
+        role2,
+        profile,
+        set,
+        group,
+        muting,
+    }
+}
+
+/// One INSERT per RBAC table. `$1` tenant_id, `$2` the new row id, `$3`/`$4` the parents the
+/// row points at (see the second column). Keys are unique per call through `$2`.
+const INSERTS: [(&str, &[&str], &str); 12] = [
+    (
+        "profiles",
+        &[],
+        "INSERT INTO profiles (id, tenant_id, slug, label) VALUES ($2, $1, 'p-' || $2::text, 'P')",
+    ),
+    (
+        "roles",
+        &["role"],
+        "INSERT INTO roles (id, tenant_id, key, label, parent_role_id) \
+         VALUES ($2, $1, 'r-' || $2::text, 'R', $3)",
+    ),
+    (
+        "role_ancestors",
+        &["role", "role2"],
+        "INSERT INTO role_ancestors (tenant_id, role_id, ancestor_id, depth) VALUES ($1, $3, $4, 1)",
+    ),
+    (
+        "permission_sets",
+        &[],
+        "INSERT INTO permission_sets (id, tenant_id, key, label) VALUES ($2, $1, 's-' || $2::text, 'S')",
+    ),
+    (
+        "permission_set_groups",
+        &[],
+        "INSERT INTO permission_set_groups (id, tenant_id, key, label) VALUES ($2, $1, 'g-' || $2::text, 'G')",
+    ),
+    (
+        "muting_permission_sets",
+        &["group"],
+        "INSERT INTO muting_permission_sets (id, tenant_id, permission_set_group_id, key, label) \
+         VALUES ($2, $1, $3, 'm-' || $2::text, 'M')",
+    ),
+    (
+        "permission_set_grants",
+        &["set"],
+        "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
+         VALUES ($2, $1, $3, 'object', 'widgets', 1)",
+    ),
+    (
+        "muting_permission_set_grants",
+        &["muting"],
+        "INSERT INTO muting_permission_set_grants (id, tenant_id, muting_permission_set_id, resource_type, resource_key, actions_mask) \
+         VALUES ($2, $1, $3, 'object', 'widgets', 1)",
+    ),
+    (
+        "permission_set_group_components",
+        &["group", "set"],
+        "INSERT INTO permission_set_group_components (id, tenant_id, permission_set_group_id, permission_set_id) \
+         VALUES ($2, $1, $3, $4)",
+    ),
+    (
+        "user_permission_sets",
+        &["agent", "set"],
+        "INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id) VALUES ($2, $1, $3, $4)",
+    ),
+    (
+        "user_permission_set_groups",
+        &["user", "group"],
+        "INSERT INTO user_permission_set_groups (id, tenant_id, user_id, permission_set_group_id) VALUES ($2, $1, $3, $4)",
+    ),
+    (
+        "user_muting_permission_sets",
+        &["user", "muting"],
+        "INSERT INTO user_muting_permission_sets (id, tenant_id, user_id, muting_permission_set_id) VALUES ($2, $1, $3, $4)",
+    ),
+];
+
+impl Ids {
+    fn parent(&self, kind: &str) -> Uuid {
+        match kind {
+            "user" => self.user,
+            "agent" => self.agent,
+            "role" => self.role,
+            "role2" => self.role2,
+            "profile" => self.profile,
+            "set" => self.set,
+            "group" => self.group,
+            "muting" => self.muting,
+            other => panic!("{other}"),
+        }
+    }
+}
+
+/// Runs `sql` as the owner in `ctx`'s tenant context inside a transaction that is always
+/// rolled back, so these probes never leave rows behind.
+async fn probe(
+    owner: &PgPool,
+    ctx: Uuid,
+    sql: &str,
+    row_tenant: Uuid,
+    parents: [Uuid; 2],
+) -> Result<(), sqlx::Error> {
+    let mut tx = tx_as(owner, ctx).await;
+    let res = sqlx::query(sql)
+        .bind(row_tenant)
+        .bind(Uuid::now_v7())
+        .bind(parents[0])
+        .bind(parents[1])
+        .execute(&mut *tx)
+        .await
+        .map(|_| ());
+    tx.rollback().await.unwrap();
+    res
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
+async fn an_rbac_row_cannot_be_written_for_another_tenant_or_point_at_one() {
+    let owner = migrator_pool(2).await;
+    let (a, b) = (ids_of(&owner, "acme").await, ids_of(&owner, "globex").await);
+    for (table, kinds, sql) in INSERTS {
+        let own = |i: usize| kinds.get(i).map_or(Uuid::nil(), |k| a.parent(k));
+        let foreign = |i: usize| kinds.get(i).map_or(Uuid::nil(), |k| b.parent(k));
+
+        // Sanity: the statement is valid for the tenant's own data (the probe is rolled back).
+        probe(&owner, a.tenant, sql, a.tenant, [own(0), own(1)])
+            .await
+            .unwrap_or_else(|e| panic!("{table}: own-tenant insert must work: {e}"));
+
+        // tenant_id of another tenant: the RLS WITH CHECK refuses it.
+        let err = probe(&owner, a.tenant, sql, b.tenant, [own(0), own(1)])
+            .await
+            .expect_err(table);
+        assert_eq!(
+            sqlstate(&err).as_deref(),
+            Some("42501"),
+            "{table} cross-tenant tenant_id: {err}"
+        );
+
+        // A parent of another tenant: the composite foreign key refuses it, per parent column.
+        for i in 0..kinds.len() {
+            let mut parents = [own(0), own(1)];
+            parents[i] = foreign(i);
+            let err = probe(&owner, a.tenant, sql, a.tenant, parents)
+                .await
+                .expect_err(table);
+            assert_eq!(
+                sqlstate(&err).as_deref(),
+                Some("23503"),
+                "{table}: parent #{i} of another tenant: {err}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
+async fn a_user_can_only_get_a_role_or_profile_of_its_own_tenant() {
+    let owner = migrator_pool(2).await;
+    let app = pool(2).await;
+    let (a, b) = (ids_of(&owner, "acme").await, ids_of(&owner, "globex").await);
+    // As the APP role, which has no privilege on `profiles` but still can reference one: the
+    // foreign-key check does not need it. Own-tenant references work, foreign ones do not.
+    for (column, own, foreign) in [
+        ("role_id", a.role, b.role),
+        ("profile_id", a.profile, b.profile),
+    ] {
+        let sql = format!("UPDATE users SET {column} = $1 WHERE id = $2");
+        let mut tx = tx_as(&app, a.tenant).await;
+        sqlx::query(&sql)
+            .bind(own)
+            .bind(a.user)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        let mut tx = tx_as(&app, a.tenant).await;
+        let err = sqlx::query(&sql)
+            .bind(foreign)
+            .bind(a.user)
+            .execute(&mut *tx)
+            .await
+            .expect_err(column);
+        assert_eq!(sqlstate(&err).as_deref(), Some("23503"), "{column}: {err}");
+    }
+    // A role cannot have a parent of another tenant either (roles.parent_role_id).
+    let err = probe(
+        &owner,
+        a.tenant,
+        "INSERT INTO roles (id, tenant_id, key, label, parent_role_id) VALUES ($2, $1, 'x' || $2::text, 'X', $3)",
+        a.tenant,
+        [b.role, Uuid::nil()],
+    )
+    .await
+    .expect_err("foreign parent role");
+    assert_eq!(sqlstate(&err).as_deref(), Some("23503"), "{err}");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_app_role_cannot_write_rbac_tables() {
+    let app = pool(2).await;
+    let a = tenant_id(&app, "acme").await;
+    for (table, kinds, sql) in INSERTS {
+        let mut tx = tx_as(&app, a).await;
+        let err = sqlx::query(sql)
+            .bind(a)
+            .bind(Uuid::now_v7())
+            .bind(Uuid::now_v7())
+            .bind(Uuid::now_v7())
+            .execute(&mut *tx)
+            .await
+            .expect_err(table);
+        assert_eq!(
+            sqlstate(&err).as_deref(),
+            Some("42501"),
+            "{table} {kinds:?}: {err}"
+        );
+    }
 }

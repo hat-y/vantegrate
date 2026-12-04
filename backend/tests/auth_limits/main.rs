@@ -1,7 +1,7 @@
-//! Login and refresh rate limiting (S18, ADR-0001 D15) and the register default-deny (D16) against a
+//! Login and refresh rate limiting (S18, ADR-0001 D15) and register without `setup:manage` (D16) against a
 //! SECOND Rust server started by `scripts/contracts/run-rust.sh` with the default limits
-//! (10 attempts/min per IP, 5 failures/15 min per email+tenant), `TRUSTED_PROXIES=127.0.0.1` and
-//! no `REGISTER_ADMIN_EMAILS`. The main server runs with the limits effectively off, so the
+//! (10 attempts/min per IP, 5 failures/15 min per email+tenant) and `TRUSTED_PROXIES=127.0.0.1`.
+//! The main server runs with the limits effectively off, so the
 //! other suites (which log in dozens of times from one address) are not throttled.
 //!
 //! Every test picks its own client IP through `X-Forwarded-For` (the test client is a trusted
@@ -84,6 +84,9 @@ async fn login(host: &str, email: &str, password: &str, ip: &str) -> Res {
     )
     .await
 }
+
+/// Non-admin fixture user of `tenants/*/tenant.toml` (no `setup:manage`).
+const AGENT_EMAIL: &str = "agent@example.test";
 
 fn contract_email() -> String {
     env("CONTRACT_USERNAME")
@@ -249,9 +252,10 @@ async fn behind_a_trusted_proxy_the_rightmost_untrusted_forwarded_address_is_the
 
 #[tokio::test]
 #[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
-async fn register_is_denied_by_default_when_no_admin_is_configured() {
+async fn register_is_denied_without_setup_manage_even_with_a_valid_login() {
+    // The fixture agent has no `setup:manage` (the fixture admin does): default deny (D16).
     let ip = fresh_ip();
-    let session = login(ACME, &contract_email(), &contract_password(), &ip).await;
+    let session = login(ACME, AGENT_EMAIL, &contract_password(), &ip).await;
     assert_eq!(session.status, 200, "{}", session.body);
     let token = session.body["accessToken"].as_str().unwrap();
     let mut headers = from_ip(&ip);
