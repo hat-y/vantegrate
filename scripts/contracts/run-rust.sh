@@ -5,7 +5,7 @@
 #   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off; the
 #   contract user is the fixture admin and holds `setup:manage`, so it may register)
 #   plus a second server with the default limits -> rls_isolation + rbac_engine + tenant_resolution +
-#   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group and muting tests + rate-limit tests
+#   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting and object-definition tests + rate-limit tests
 #   -> SIGTERM graceful-shutdown check.
 # Always stops both servers (whole process groups) and drops the database.
 # Env overrides: see lib-db.sh (PGUSER_NAME is the superuser used only to create/drop the database
@@ -152,6 +152,11 @@ echo "[rust] muting_rust (muting sets: one per group, setup:manage gate, tenant 
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test muting_rust -- --ignored
+
+echo "[rust] custom_objects_rust (object/field definitions: setup:manage gate, tenant isolation, system objects, validation, audit)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test custom_objects_rust -- --ignored
 
 echo "[rust] auth_limits (login rate limits, trusted proxy, register without setup:manage)"
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
