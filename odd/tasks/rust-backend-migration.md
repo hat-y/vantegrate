@@ -26,7 +26,7 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **S21** Permission storage: "resource_type / resource_key / actions_mask".
 - **S22** Muting sets: "Sí, mantenerlos".
 - **S23** Admin: "Por permiso (ej. setup:manage)".
-- **S24** Base permission model: open — user: "Esto hay que pensarlo un pocom as me parece, porque es importantisimo".
+- **S24** Base permission model: option C of `docs/adr/0002-permission-model.md` — "Sí → opción C (jerarquía para visibilidad)"; Profile: "No: solo app por defecto y política de sesión"; Management Access: "Sí, eliminarlo"; OWD: "Configurable por objeto, default Private".
 - **S9** Core/custom decisions are asked, never assumed: "Acordate de que esta core y demas, eso anda preguntandome asi lo hacemos bien".
 
 ## Tasks
@@ -42,7 +42,10 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 | T7 | S2, S4, S10, S11, S12 | F2: Rust foundations (config, RFC 9457, TenantContext + `SET LOCAL`, SQLx migrations with RLS, seed with 2 tenants, health) + `rls_isolation` tests first | | 920d467 ✅ (L16, L17) |
 | T8a | S2, S10, S11, S12, S16, S17 | F3a: auth part 1 — `refresh_tokens` migration + RLS, `POST /api/v1/auth/login` (email, tenant from Host, cookies), `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`, JWT claims D7, seed-dev skip (S16), streamed-body 413 | worker | 0b2b1b8 ✅ (L23, L24) |
 | T8b | S2, S13, S18 | F3b: auth part 2 — `POST /api/v1/auth/refresh` with family revocation (D10), `POST /api/v1/auth/logout-all`, `POST /api/v1/auth/register`; plus T8a follow-ups (L24): swap hand-rolled JWT for `jsonwebtoken` (HS256, leeway 0), NUL in user text -> 400/401 not 500, tests for inactive user, login/logout 400 `VALIDATION_ERROR` shape, empty Bearer, adversarial JWT cases | worker | 37d118b, c7ce823 ✅ (L26, L29-L31) |
-| T9 | S2 | F4: RBAC (roles, permission sets, groups, muting, sharing, `/permissions/:profile`, `/setup/*`) | | |
+| T9a | S2, S17, S21, S22, S23, S24 | RBAC model + engine: tenant-scoped migrations (profiles, permission sets + grants as resource_type/resource_key/actions_mask, groups + components, muting sets, user assignments with expiration, role nodes + `role_ancestors` closure), effective-capability query (sets + groups − muting, no Management Access), capability extractor (`setup:manage` admin), `/me` filled (role_key, permissions[] as `resource:action`), replace register allowlist by `setup:manage` | worker | |
+| T9b | S2, S21, S23, S24 | Roles (hierarchy CRUD for visibility, routes 1-4 adapted per ADR-0002), permission sets CRUD + assignments, users list + user set grants (routes 5-10, 27-30) | worker | |
+| T9c | S2, S22 | Permission set groups + components + assignments, muting sets, user group/muting memberships (routes 11-18, 31-35) | worker | |
+| T9d | S2, S24 | Visibility: OWD per object (default Private), manual record shares, sharing rules (routes 19-26) as a reusable filter for T10 | worker | |
 | T10 | S2 | F5: metadata engine slices (definitions → records CRUD → filters/cursor → views → audit) | | |
 | T11 | S2 | F6: navigation from DB (`meta_apps`, `meta_tabs`) | | |
 | T12 | S6, S7, S9 | F7: client modules, core vs custom decided per module with the user | ask | |
@@ -95,3 +98,4 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **L35** (user decisions, T9): S21 storage as resource_type/resource_key/actions_mask; S22 keep muting; S23 admin by permission; S24 base model (roles/hierarchy vs profile+sets vs mixed) left open for deeper analysis (ADR-0002 draft).
 - **L36** (evidence, T21): `canonical_email` in core-types (trim + ASCII-lowercase; non-printable-ASCII rejected -> 400 `/email`) used by login, register, limiter key, store lookup/insert, seed and the register allowlist; `users.email` CHECK (printable ASCII, = lower, trimmed) and unique `(tenant_id, email)` (0002 rewritten). RED: padded mixed-case login 401 while limiter trimmed. Parent re-ran: run-rust.sh exit 0 (rls 17, tenant 11, hardening 6, contracts 23, auth_rust 17, auth_limits 13); TS 23/23; fmt/clippy ok; cargo test 93 passed / 87 ignored.
 - **L37** (verification + review, T21): independent verify PASS S12/S18 (Unicode confusables, control chars, Unicode padding, plus-addressing, 40 parallel variants -> 5x401; CHECK not bypassable by app role); native review cff300a..2f9a089 approved (lineage review-9fafdee7f0028433). Advisories: 0002 edited in place (fine: nothing deployed); seed error message misleading for non-ASCII; register rejects Unicode-padded emails that login trims; 400s consume the per-IP login budget.
+- **L38** (user decisions, T9): S24 resolved as ADR-0002 option C (capabilities from Profile-less permission sets/groups − muting; role hierarchy only for record visibility; Management Access dropped; OWD per object default Private). T9 split into T9a-T9d.

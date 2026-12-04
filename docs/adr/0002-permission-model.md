@@ -1,6 +1,6 @@
 # ADR-0002: Permission model (capabilities vs record visibility)
 
-- Status: **proposed** — open decision S24 in `odd/tasks/rust-backend-migration.md`
+- Status: **accepted** — option C (S24 in `odd/tasks/rust-backend-migration.md`)
 - Already decided: grants stored as `resource_type / resource_key / actions_mask` (S21), muting sets kept (S22), admin is a permission such as `setup:manage` (S23).
 
 ## The question behind the question
@@ -76,3 +76,14 @@ Capabilities from 1 minimal profile + additive sets/groups (− muting). Visibil
 2. Should the **Profile carry grants** (a baseline everyone with that profile gets) or only defaults (app, session policy), with every grant coming from sets?
 3. Confirm dropping **Management Access**.
 4. OWD defaults per object for new tenants (Private vs Public Read).
+
+## Decision
+
+Option **C**, with these answers to the open questions:
+
+1. Managers must see their team's records → role hierarchy for visibility: "Sí → opción C (jerarquía para visibilidad)".
+2. The Profile carries no grants, only the default app and session policy: "No: solo app por defecto y política de sesión".
+3. Management Access is dropped: "Sí, eliminarlo".
+4. OWD is configurable per object and defaults to Private: "Configurable por objeto, default Private".
+
+Consequences for the TS contract (recorded in ADR-0001 when T9 lands): `GET/PUT /api/roles/:key/permissions` no longer grant capabilities through roles — capabilities are only assigned through permission sets and groups; `/me.role_key` reports the user's role node (visibility) and `permissions[]` the effective capability keys rendered back to `resource:action` strings.
