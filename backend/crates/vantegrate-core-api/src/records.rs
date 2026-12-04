@@ -1,0 +1,468 @@
+//! `/api/v1/objects/:apiName/records` (T10b, TS routes 17-21): create, read, patch, soft delete and
+//! restore of the records of an object. Capabilities (S21): `object/<permission_resource>` `read`
+//! (GET), `create` (POST), `edit` (PATCH), `delete` (delete AND restore, ADR-0001 D29); 401 without
+//! a session, 403 problem+json without the capability. Which records a user reaches is decided by
+//! ONE function, `record_visibility_predicate` (S24, T9d replaces its body): an invisible record
+//! is the same 404 as a missing one. Field-level security (T10d) will be checked in
+//! [`field_allowed`] only. Values are validated by `vantegrate_core_metadata::records` before any
+//! write; every write appends one audit row inside its transaction. Order records are not stored
+//! here until T12 (422 `ORDER_BRIDGE_PENDING`).
+
+use std::collections::HashMap;
+
+use axum::Json;
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use serde_json::{Map, Value};
+use uuid::Uuid;
+use vantegrate_core_metadata::records::{self, RecordError, RecordField};
+use vantegrate_core_store::TenantTx;
+use vantegrate_core_store::custom_objects::{AuditEntry, ObjectRow};
+use vantegrate_core_store::records::{AccessMode, RecordRow, record_visibility_predicate};
+use vantegrate_core_types::FieldError;
+use vantegrate_core_types::custom_objects::RecordDto;
+use vantegrate_core_types::grants::{Action, ResourceType};
+
+use crate::app::AppState;
+use crate::capability::Principal;
+use crate::custom_objects::{contains_nul, load_by_api_name, not_found, object_body, parse_id};
+use crate::custom_objects::{object_not_found, reject_unknown};
+use crate::error::ApiError;
+use crate::permission_sets::{begin, internal};
+use crate::validation::Fields;
+
+/// The api name of the system object whose records live in the orders tables (T12).
+const ORDER: &str = "Order";
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/{api_name}/records", post(create))
+        .route("/{api_name}/records/{record_id}", get(read).patch(update))
+        .route("/{api_name}/records/{record_id}/delete", post(delete))
+        .route("/{api_name}/records/{record_id}/restore", post(restore))
+}
+
+// ── Shared helpers ─────────────────────────────────────────────────────────────────────────────
+
+fn record_not_found() -> ApiError {
+    not_found("RECORD_NOT_FOUND", "Record not found")
+}
+
+/// A record id from the path: anything that is not a UUID cannot exist (404, never a 500).
+fn record_id(raw: &str) -> Result<Uuid, ApiError> {
+    parse_id(raw).ok_or_else(record_not_found)
+}
+
+/// FLS (T10d, S28) will decide here whether the principal may `action` (`Read` or `Edit`) the
+/// field `key` of the object; THE only place field access is checked. Until then every field of
+/// an object the user has the object capability for is allowed.
+fn field_allowed(_principal: &Principal, _object: &ObjectRow, _key: &str, _action: Action) -> bool {
+    true
+}
+
+/// The wire form of a record for this principal: only the readable fields, narrowed to
+/// `projection` when given.
+fn shape(
+    principal: &Principal,
+    object: &ObjectRow,
+    row: &RecordRow,
+    projection: Option<&[String]>,
+) -> RecordDto {
+    let mut data = row.data();
+    data.retain(|key, _| {
+        field_allowed(principal, object, key, Action::Read)
+            && projection.is_none_or(|keys| keys.contains(key))
+    });
+    row.dto(data)
+}
+
+/// 400 for the keys of a write the principal may not edit (T10d: always allowed today).
+fn check_writable(
+    principal: &Principal,
+    object: &ObjectRow,
+    keys: impl Iterator<Item = String>,
+) -> Result<(), ApiError> {
+    let denied: Vec<FieldError> = keys
+        .filter(|k| !field_allowed(principal, object, k, Action::Edit))
+        .map(|k| FieldError {
+            pointer: format!("/data/{k}"),
+            detail: format!("missing capability to edit {k}"),
+        })
+        .collect();
+    if denied.is_empty() {
+        Ok(())
+    } else {
+        let mut err = ApiError::forbidden("missing field capability");
+        err.errors = denied;
+        Err(err)
+    }
+}
+
+fn record_error(e: RecordError) -> ApiError {
+    let detail = e
+        .issues
+        .first()
+        .map(|i| i.message.clone())
+        .unwrap_or_default();
+    let mut err = ApiError::new(StatusCode::BAD_REQUEST, e.code, detail);
+    err.errors = e
+        .issues
+        .into_iter()
+        .map(|i| FieldError {
+            pointer: i.pointer,
+            detail: i.message,
+        })
+        .collect();
+    err
+}
+
+/// `{ "data": { ... } }` and nothing else (TS `.strict()`); NUL anywhere is a 400 (jsonb cannot
+/// hold it).
+fn data_body(body: &[u8]) -> Result<Map<String, Value>, ApiError> {
+    let map = object_body(body)?;
+    let mut f = Fields::new();
+    reject_unknown(&mut f, &map, &["data"]);
+    match map.get("data") {
+        Some(Value::Object(data)) => {
+            let nul = contains_nul(&Value::Object(data.clone()));
+            f.check(!nul, "/data", "data must not contain NUL characters");
+        }
+        Some(_) => {
+            f.check(false, "/data", "data must be an object");
+        }
+        None => {
+            f.check(false, "/data", "data is required");
+        }
+    }
+    f.finish()?;
+    match map.get("data") {
+        Some(Value::Object(data)) => Ok(data.clone()),
+        _ => Ok(Map::new()),
+    }
+}
+
+/// The transaction, the ACTIVE object and the proof that the principal holds `action` on it.
+/// Order: unknown or disabled object 404, capability 403, Order 422.
+async fn open(
+    state: &AppState,
+    principal: &Principal,
+    api_name: &str,
+    action: Action,
+) -> Result<(TenantTx, ObjectRow), ApiError> {
+    let mut tx = begin(state, &principal.tenant).await?;
+    let object = load_by_api_name(&mut tx, api_name).await?;
+    if !object.is_active {
+        return Err(object_not_found());
+    }
+    principal.require(ResourceType::Object, &object.permission_resource, action)?;
+    if object.is_system && object.api_name == ORDER {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "ORDER_BRIDGE_PENDING",
+            "Order records are not stored by this API yet (client modules, T12)",
+        ));
+    }
+    Ok((tx, object))
+}
+
+fn audit(
+    object: &ObjectRow,
+    record: &RecordRow,
+    operation: &'static str,
+    old: Option<Map<String, Value>>,
+    new: Option<Map<String, Value>>,
+    actor: Uuid,
+) -> AuditEntry<'static> {
+    AuditEntry {
+        record_id: record.id,
+        object_id: object.id,
+        target_type: "record",
+        operation,
+        old_value: old.map(Value::Object),
+        new_value: new.map(Value::Object),
+        actor: Some(actor),
+        object_version: object.version,
+    }
+}
+
+async fn commit(tx: TenantTx) -> Result<(), ApiError> {
+    tx.commit().await.map_err(|e| internal(&e))
+}
+
+// ── Checks that need the database ──────────────────────────────────────────────────────────────
+
+fn field_by_key<'a>(fields: &'a [RecordField], key: &str) -> Option<&'a RecordField> {
+    fields.iter().find(|f| f.key() == key)
+}
+
+fn pointed(status: StatusCode, code: &'static str, key: &str, detail: String) -> ApiError {
+    let mut err = ApiError::new(status, code, detail.clone());
+    err.errors = vec![FieldError {
+        pointer: format!("/data/{}", key.replace('~', "~0").replace('/', "~1")),
+        detail,
+    }];
+    err
+}
+
+/// Every lookup among `keys` must name a LIVE record of its target object of this tenant (422
+/// `LOOKUP_TARGET_MISSING`, TS code); the target row is share-locked until commit.
+async fn check_lookups(
+    tx: &mut TenantTx,
+    fields: &[RecordField],
+    data: &Map<String, Value>,
+    keys: &[String],
+) -> Result<(), ApiError> {
+    for key in keys {
+        let Some(field) = field_by_key(fields, key) else {
+            continue;
+        };
+        let (Some(Value::String(raw)), Some(target)) = (
+            data.get(key),
+            field.config.get("objectApiName").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        let live = match parse_id(raw) {
+            Some(id) => tx
+                .lookup_target_is_live(target, id)
+                .await
+                .map_err(|e| internal(&e))?,
+            None => false,
+        };
+        if !live {
+            return Err(pointed(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "LOOKUP_TARGET_MISSING",
+                key,
+                format!("Lookup target for field \"{key}\" not found or inactive"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Unique fields among `keys` must not collide with another LIVE record (409 `DUPLICATE_VALUE`).
+/// Each value is locked first (fixed key order), so concurrent writers of the same value are
+/// serialized and the loser sees the winner's committed row.
+async fn check_unique(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    fields: &[RecordField],
+    data: &Map<String, Value>,
+    keys: &[String],
+    except: Option<Uuid>,
+) -> Result<(), ApiError> {
+    let mut keys: Vec<&String> = keys.iter().collect();
+    keys.sort();
+    for key in keys {
+        let unique = field_by_key(fields, key).is_some_and(|f| f.is_unique);
+        let Some(value) = data.get(key).filter(|_| unique) else {
+            continue;
+        };
+        tx.lock_unique_value(object.id, key, value)
+            .await
+            .map_err(|e| internal(&e))?;
+        let taken = tx
+            .unique_value_taken(object.id, key, value, except)
+            .await
+            .map_err(|e| internal(&e))?;
+        if taken {
+            return Err(pointed(
+                StatusCode::CONFLICT,
+                "DUPLICATE_VALUE",
+                key,
+                format!("Another record already has this value for {key}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+// ── Routes ─────────────────────────────────────────────────────────────────────────────────────
+
+/// 201 with the record. Order: body 400, object 404, capability 403, Order 422, value rules 400,
+/// lookups 422, unique 409.
+async fn create(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(api_name): Path<String>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let input = data_body(&body)?;
+    let (mut tx, object) = open(&state, &principal, &api_name, Action::Create).await?;
+    let fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let data = records::prepare_create(&fields, &input).map_err(record_error)?;
+    let keys: Vec<String> = data.keys().cloned().collect();
+    check_writable(&principal, &object, keys.iter().cloned())?;
+    check_lookups(&mut tx, &fields, &data, &keys).await?;
+    check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
+    let user = principal.user.id;
+    let row = match tx.insert_record(object.id, &data, user).await {
+        Ok(row) => row,
+        Err(e) if e.is_foreign_key_violation() => return Err(object_not_found()),
+        Err(e) => return Err(internal(&e)),
+    };
+    let entry = audit(&object, &row, "create", None, Some(row.data()), user);
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    let dto = shape(&principal, &object, &row, None);
+    commit(tx).await?;
+    Ok((StatusCode::CREATED, Json(dto)).into_response())
+}
+
+/// 200 with the record (`?fields=a,b` narrows `data`, `Name` is always kept: 422 `INVALID_FIELD` /
+/// `INVALID_FIELDS_LIMIT`); 404 for a missing, deleted or invisible record.
+async fn read(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path((api_name, raw_id)): Path<(String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<RecordDto>, ApiError> {
+    let id = record_id(&raw_id)?;
+    let (mut tx, object) = open(&state, &principal, &api_name, Action::Read).await?;
+    let fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let projection = records::projection(&fields, query.get("fields").map(String::as_str))
+        .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e.code, e.message))?;
+    let visibility = record_visibility_predicate(
+        principal.user.id,
+        &principal.capabilities,
+        &object,
+        AccessMode::Read,
+    );
+    let row = tx
+        .find_record(object.id, id, visibility, false, false)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(record_not_found)?;
+    Ok(Json(shape(
+        &principal,
+        &object,
+        &row,
+        projection.as_deref(),
+    )))
+}
+
+/// 200 with the record after merging the named fields; equal values change nothing (no write, no
+/// audit row, no timestamp).
+async fn update(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path((api_name, raw_id)): Path<(String, String)>,
+    body: Bytes,
+) -> Result<Json<RecordDto>, ApiError> {
+    let id = record_id(&raw_id)?;
+    let input = data_body(&body)?;
+    let (mut tx, object) = open(&state, &principal, &api_name, Action::Edit).await?;
+    let fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let patch = records::prepare_patch(&fields, &input).map_err(record_error)?;
+    check_writable(&principal, &object, patch.keys().cloned())?;
+    let user = principal.user.id;
+    let visibility =
+        record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);
+    let row = tx
+        .find_record(object.id, id, visibility, false, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(record_not_found)?;
+    let before = row.data();
+    let (after, changed) = records::apply_patch(&before, &patch);
+    if changed.is_empty() {
+        return Ok(Json(shape(&principal, &object, &row, None)));
+    }
+    check_lookups(&mut tx, &fields, &after, &changed).await?;
+    check_unique(&mut tx, &object, &fields, &after, &changed, Some(row.id)).await?;
+    let updated = tx
+        .update_record_data(row.id, &after, user)
+        .await
+        .map_err(|e| internal(&e))?;
+    let entry = audit(&object, &updated, "update", Some(before), Some(after), user);
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    let dto = shape(&principal, &object, &updated, None);
+    commit(tx).await?;
+    Ok(Json(dto))
+}
+
+/// 204; 409 `RECORD_ALREADY_DELETED`. The row is kept (`deleted_at`), its audit row holds the
+/// full snapshot.
+async fn delete(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path((api_name, raw_id)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    soft_delete_or_restore(&state, &principal, &api_name, &raw_id, true).await
+}
+
+/// 204; 409 `RECORD_NOT_ACTIVE_DELETED`, 409 `DUPLICATE_VALUE` when a unique value was taken
+/// meanwhile. Needs `delete` like the delete route (an undo of it, D29).
+async fn restore(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path((api_name, raw_id)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    soft_delete_or_restore(&state, &principal, &api_name, &raw_id, false).await
+}
+
+async fn soft_delete_or_restore(
+    state: &AppState,
+    principal: &Principal,
+    api_name: &str,
+    raw_id: &str,
+    deleting: bool,
+) -> Result<StatusCode, ApiError> {
+    let id = record_id(raw_id)?;
+    let (mut tx, object) = open(state, principal, api_name, Action::Delete).await?;
+    let user = principal.user.id;
+    let visibility =
+        record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);
+    let row = tx
+        .find_record(object.id, id, visibility, true, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(record_not_found)?;
+    let data = row.data();
+    let is_deleted = row.deleted_at.is_some();
+    if deleting && is_deleted {
+        return Err(ApiError::conflict(
+            "RECORD_ALREADY_DELETED",
+            "Record is already deleted",
+        ));
+    }
+    if !deleting && !is_deleted {
+        return Err(ApiError::conflict(
+            "RECORD_NOT_ACTIVE_DELETED",
+            "Record is not deleted",
+        ));
+    }
+    if !deleting {
+        let fields = tx
+            .record_fields(object.id)
+            .await
+            .map_err(|e| internal(&e))?;
+        let keys: Vec<String> = data.keys().cloned().collect();
+        check_unique(&mut tx, &object, &fields, &data, &keys, Some(row.id)).await?;
+    }
+    let updated = tx
+        .set_record_deleted(row.id, deleting, user)
+        .await
+        .map_err(|e| internal(&e))?;
+    let entry = if deleting {
+        audit(&object, &updated, "delete", Some(data), None, user)
+    } else {
+        audit(&object, &updated, "restore", None, Some(data), user)
+    };
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    commit(tx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

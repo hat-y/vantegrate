@@ -21,6 +21,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list))
         .route("/{api_name}/schema", get(schema))
+        .merge(crate::records::routes())
 }
 
 async fn list(

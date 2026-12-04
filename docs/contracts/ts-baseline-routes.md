@@ -89,18 +89,18 @@ Additive Rust routes with no TS equivalent (T9b1, ADR-0001 D23): `POST /api/v1/r
 | `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/restore` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
 | `GET` | `/api/objects` | T10a: kept (any session, ADR-0001 D28) |
 | `GET` | `/api/objects/:apiName/records` | |
-| `POST` | `/api/objects/:apiName/records` | |
-| `GET` | `/api/objects/:apiName/records/:recordId|:id` | |
-| `PATCH` | `/api/objects/:apiName/records/:recordId|:id` | |
-| `POST` | `/api/objects/:apiName/records/:recordId|:id/delete` | |
-| `POST` | `/api/objects/:apiName/records/:recordId|:id/restore` | |
+| `POST` | `/api/objects/:apiName/records` | T10b: kept (`/api/v1/...`, `object/<resource>` create, owner-only visibility stub, ADR-0001 D29) |
+| `GET` | `/api/objects/:apiName/records/:recordId|:id` | T10b: kept (`/api/v1/...`, `object/<resource>` read (+ `?fields=`), owner-only visibility stub, ADR-0001 D29) |
+| `PATCH` | `/api/objects/:apiName/records/:recordId|:id` | T10b: kept (`/api/v1/...`, `object/<resource>` edit, owner-only visibility stub, ADR-0001 D29) |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/delete` | T10b: kept (`/api/v1/...`, `object/<resource>` delete, owner-only visibility stub, ADR-0001 D29) |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/restore` | T10b: kept (`/api/v1/...`, `object/<resource>` delete, owner-only visibility stub, ADR-0001 D29) |
 | `GET` | `/api/objects/:apiName/schema` | T10a: kept (any session, ADR-0001 D28) |
 | `GET` | `/api/objects/:apiName/views` | |
 | `POST` | `/api/objects/:apiName/views` | |
 | `PATCH` | `/api/objects/:apiName/views/:id` | |
 | `DELETE` | `/api/objects/:apiName/views/:id` | |
 
-Routes 1-15 (T10a) are implemented: the system objects Category, Customer, Product and Order exist in every tenant (S27); records (T10b), views (T10d) and the query engine (T10c) are still open.
+Routes 1-15 (T10a) and 17-21 (T10b) are implemented: the system objects Category, Customer, Product and Order exist in every tenant (S27); the list route 16 (query engine, T10c), full record visibility (T9d), field-level security and views (T10d) and Order records (T12) are still open.
 
 ## T12 Client modules (84)
 

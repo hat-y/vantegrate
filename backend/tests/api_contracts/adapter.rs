@@ -412,6 +412,69 @@ impl Adapter {
         body
     }
 
+    /// T10b (D29): the token that works on the records of `object` (the JSON the create route
+    /// answered). TS: the admin role may, so the admin token itself. Rust: capabilities come only
+    /// from permission sets (S21), so a fresh user gets a set with the four record actions on the
+    /// object's `permissionResource` (the fixture admin is left untouched: other suites count its
+    /// permissions).
+    pub async fn records_actor(&self, admin_token: &str, object: &Value) -> String {
+        if self.target == Target::Ts {
+            return admin_token.to_string();
+        }
+        let call = |method: Method, path: String, body: Value, bearer: Option<String>| async move {
+            let req = Req {
+                json: Some(body),
+                bearer: bearer.as_deref(),
+                ..Req::default()
+            };
+            self.send(method, &path, req).await
+        };
+        let identifier = self.unique_identifier("rec");
+        let password = "Records-Pass-1!";
+        let body = self.register_body(&identifier, password, "Records actor");
+        let admin = Some(admin_token.to_string());
+        let registered = call(
+            Method::POST,
+            "/api/auth/register".into(),
+            body,
+            admin.clone(),
+        )
+        .await;
+        assert_eq!(registered.status, 201, "{}", registered.body);
+        let body = self.login_body_for(&identifier, password);
+        let login = call(Method::POST, "/api/auth/login".into(), body, None).await;
+        assert_eq!(login.status, 200, "{}", login.body);
+        let actor = login.body["accessToken"]
+            .as_str()
+            .expect("accessToken")
+            .to_string();
+
+        let resource = object["permissionResource"]
+            .as_str()
+            .expect("permissionResource");
+        let key = format!("rec-{}", &uuid::Uuid::now_v7().simple().to_string()[12..]);
+        let grants: Vec<String> = ["read", "create", "edit", "delete"]
+            .iter()
+            .map(|action| format!("{resource}:{action}"))
+            .collect();
+        let body = json!({ "key": key, "label": "Records access", "grants": grants });
+        let set = call(
+            Method::POST,
+            "/api/permission-sets".into(),
+            body,
+            admin.clone(),
+        )
+        .await;
+        assert_eq!(set.status, 201, "{}", set.body);
+        let path = format!(
+            "/api/users/{}/permission-sets/{key}",
+            self.jwt_subject(&actor)
+        );
+        let assigned = call(Method::POST, path, json!({}), admin).await;
+        assert_eq!(assigned.status, 201, "{}", assigned.body);
+        actor
+    }
+
     /// D2: assert an error response has `status` and the stable `code`, and
     /// (rust only) that it is a well-formed RFC 9457 problem document.
     pub fn assert_error(&self, res: &Response, status: u16, code: &str) {

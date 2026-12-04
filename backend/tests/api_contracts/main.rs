@@ -14,4 +14,5 @@ mod foundations;
 mod groups;
 mod muting;
 mod permission_sets;
+mod records;
 mod roles;
