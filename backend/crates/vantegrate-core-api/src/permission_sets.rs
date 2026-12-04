@@ -56,6 +56,23 @@ pub(crate) fn internal(e: &StoreError) -> ApiError {
     ApiError::internal(e)
 }
 
+/// Last-administrator guard (S26): call after a write that can remove `setup:manage`, before
+/// committing; 409 `LAST_SETUP_MANAGER` when nobody active would keep it (the caller's
+/// transaction is then dropped = rolled back).
+pub(crate) async fn keep_a_setup_manager(tx: &mut TenantTx) -> Result<(), ApiError> {
+    if tx
+        .ensure_setup_manager_remains()
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Ok(());
+    }
+    Err(ApiError::conflict(
+        code::LAST_SETUP_MANAGER,
+        "This change would leave the tenant without an active user holding setup:manage",
+    ))
+}
+
 /// A key that is not a valid set key (NUL and other control bytes included) can never name a
 /// stored set: it is answered as not found before it reaches the database.
 pub(crate) fn existing_key(key: &str) -> Result<(), ApiError> {
@@ -245,6 +262,9 @@ async fn update(
     {
         return Err(ApiError::permission_set_not_found(&key));
     }
+    if changes.grants.is_some() {
+        keep_a_setup_manager(&mut tx).await?;
+    }
     let row = tx
         .find_permission_set(&key)
         .await
@@ -254,7 +274,7 @@ async fn update(
     Ok(Json(render(row)))
 }
 
-/// Answers 204. Removes the set's grants and its user assignments, and takes it out of every group that
+/// Answers 204; 409 `LAST_SETUP_MANAGER` when it would leave no `setup:manage` holder (S26). Removes the set's grants and its user assignments, and takes it out of every group that
 /// contains it (the groups stay: ADR-0001 D24).
 async fn remove(
     State(state): State<AppState>,
@@ -270,6 +290,7 @@ async fn remove(
     {
         return Err(ApiError::permission_set_not_found(&key));
     }
+    keep_a_setup_manager(&mut tx).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

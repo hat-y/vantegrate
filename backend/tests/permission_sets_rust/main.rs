@@ -857,3 +857,280 @@ async fn the_user_catalog_lists_email_role_and_state_sorted_by_email() {
     );
     assert!(fresh.get("passwordHash").is_none() && fresh.get("password_hash").is_none());
 }
+
+// ---- Last-administrator guard (T22, S26) --------------------------------------------------
+// Every test works in its OWN tenant (acme and globex keep their admins, so a 409 here also proves
+// the guard is tenant-scoped: other tenants' administrators do not count). Users, sets and
+// assignments are built with superuser SQL; the writes under test go through HTTP.
+
+const ADMIN_SET: &str = "system_administrator";
+
+struct Fx {
+    host: String,
+    pool: sqlx::PgPool,
+    tid: Uuid,
+    /// `(user id, token)`; every user holds `system_administrator`.
+    admins: Vec<(Uuid, String)>,
+}
+
+impl Fx {
+    async fn new(n: usize) -> Fx {
+        let pool = sql().await;
+        let (tid, slug) = (Uuid::now_v7(), key("t22").replace('-', ""));
+        sqlx::query("INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'T22 fixture')")
+            .bind(tid)
+            .bind(&slug)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let set_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO permission_sets (id, tenant_id, key, label) VALUES ($1, $2, $3, 'Admin')",
+        )
+        .bind(set_id)
+        .bind(tid)
+        .bind(ADMIN_SET)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) VALUES ($1, $2, $3, 'setup', 'setup', 512)")
+            .bind(Uuid::now_v7()).bind(tid).bind(set_id).execute(&pool).await.unwrap();
+        let mut fx = Fx {
+            host: host(&slug),
+            pool,
+            tid,
+            admins: vec![],
+        };
+        for _ in 0..n {
+            let (id, email) = fx.insert_user(true).await;
+            fx.hold(id, ADMIN_SET, "NULL").await;
+            let token = login(&fx.host, &email, &env("CONTRACT_PASSWORD")).await;
+            fx.admins.push((id, token));
+        }
+        fx
+    }
+
+    /// A user with the fixture admin's password hash; `(id, email)`.
+    async fn insert_user(&self, active: bool) -> (Uuid, String) {
+        let (id, email) = (Uuid::now_v7(), format!("{}@example.test", key("u")));
+        sqlx::query("INSERT INTO users (id, tenant_id, email, password_hash, display_name, is_active) SELECT $1, $2, $3, password_hash, 'T22 User', $4 FROM users WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'acme') AND email = $5")
+            .bind(id).bind(self.tid).bind(&email).bind(active).bind(env("CONTRACT_USERNAME"))
+            .execute(&self.pool).await.unwrap();
+        (id, email)
+    }
+
+    /// Replaces the user's assignment of `set` with one expiring at the SQL expression `exp`.
+    async fn hold(&self, user: Uuid, set: &str, exp: &str) {
+        sqlx::query("DELETE FROM user_permission_sets WHERE user_id = $1 AND permission_set_id = (SELECT id FROM permission_sets WHERE tenant_id = $2 AND key = $3)")
+            .bind(user).bind(self.tid).bind(set).execute(&self.pool).await.unwrap();
+        sqlx::query(&format!("INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id, expiration_date) SELECT $1, $2, $3, id, {exp} FROM permission_sets WHERE tenant_id = $2 AND key = $4"))
+            .bind(Uuid::now_v7()).bind(self.tid).bind(user).bind(set).execute(&self.pool).await.unwrap();
+    }
+
+    /// Active users that hold `setup:manage` directly right now (superuser view, ignores expiry
+    /// only through the same predicate the guard uses: not expired).
+    async fn holders(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM user_permission_sets ups JOIN users u ON u.id = ups.user_id WHERE ups.tenant_id = $1 AND u.is_active AND (ups.expiration_date IS NULL OR ups.expiration_date > now()) AND ups.permission_set_id IN (SELECT permission_set_id FROM permission_set_grants WHERE tenant_id = $1 AND resource_type = 'setup')")
+            .bind(self.tid).fetch_one(&self.pool).await.unwrap()
+    }
+
+    async fn call(&self, m: Method, path: &str, t: &str, body: Option<Value>) -> Res {
+        call(m, &self.host, path, Some(t), body).await
+    }
+
+    async fn drop_tenant(self) {
+        for t in [
+            "refresh_tokens",
+            "user_permission_sets",
+            "permission_set_grants",
+            "permission_sets",
+            "users",
+        ] {
+            sqlx::query(&format!("DELETE FROM {t} WHERE tenant_id = $1"))
+                .bind(self.tid)
+                .execute(&self.pool)
+                .await
+                .unwrap();
+        }
+        sqlx::query("DELETE FROM tenants WHERE id = $1")
+            .bind(self.tid)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_only_setup_manager_cannot_be_removed_by_delete_revoke_or_grants_edit() {
+    let fx = Fx::new(1).await;
+    let (a, ta) = (fx.admins[0].0, fx.admins[0].1.clone());
+    // Inactive holders and expired assignments do not count as managers.
+    let (inactive, _) = fx.insert_user(false).await;
+    fx.hold(inactive, ADMIN_SET, "NULL").await;
+    let (lapsed, _) = fx.insert_user(true).await;
+    fx.hold(lapsed, ADMIN_SET, "now() - interval '1 minute'")
+        .await;
+    let set_path = format!("/api/v1/permission-sets/{ADMIN_SET}");
+    let held = format!("/api/v1/users/{a}/permission-sets/{ADMIN_SET}");
+    let before = fx.call(Method::GET, &set_path, &ta, None).await.body;
+
+    let attempts = [
+        (Method::DELETE, set_path.clone(), None),
+        (Method::DELETE, held.clone(), None),
+        (
+            Method::PUT,
+            set_path.clone(),
+            Some(json!({ "grants": ["orders:read"] })),
+        ),
+        (
+            Method::PUT,
+            set_path.clone(),
+            Some(json!({ "label": "x", "grants": [] })),
+        ),
+    ];
+    for (m, path, body) in attempts {
+        let res = fx.call(m.clone(), &path, &ta, body).await;
+        res.assert_problem(409, "LAST_SETUP_MANAGER");
+        assert_eq!(res.body["status"], 409);
+    }
+    // Nothing changed: same set (grants, label, updated_at), same single working holder.
+    assert_eq!(
+        fx.call(Method::GET, &set_path, &ta, None).await.body,
+        before
+    );
+    assert!(
+        me(&fx.host, &ta)
+            .await
+            .contains(&"setup:manage".to_string())
+    );
+    let rows = fx
+        .call(Method::GET, &format!("{set_path}/assignments"), &ta, None)
+        .await;
+    assert_eq!(rows.body["assignments"].as_array().unwrap().len(), 3);
+
+    // Allowed: other edits, a near-future expiration (checked at write time only), and an
+    // expiration in the past is the existing 400, not the guard.
+    let res = fx
+        .call(
+            Method::PUT,
+            &set_path,
+            &ta,
+            Some(json!({ "label": "Renamed" })),
+        )
+        .await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let soon = json!({ "expirationDate": iso(3_600_000) });
+    assert_eq!(
+        fx.call(Method::PATCH, &held, &ta, Some(soon.clone()))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        assign(
+            &fx.host,
+            &ta,
+            &a.to_string(),
+            ADMIN_SET,
+            soon["expirationDate"].clone()
+        )
+        .await
+        .status,
+        201
+    );
+    fx.call(
+        Method::PATCH,
+        &held,
+        &ta,
+        Some(json!({ "expirationDate": iso(-1) })),
+    )
+    .await
+    .assert_problem(400, "EXPIRATION_IN_PAST");
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn with_another_active_manager_the_same_writes_succeed() {
+    let fx = Fx::new(2).await;
+    let a = fx.admins[0].0;
+    let tb = fx.admins[1].1.clone();
+    // B keeps setup:manage through a second set, so the admin set is no longer the only source.
+    let backup = key("backup");
+    assert_eq!(
+        set(&fx.host, &tb, &backup, json!(["setup:manage"]))
+            .await
+            .status,
+        201
+    );
+    let b = fx.admins[1].0.to_string();
+    assert_eq!(
+        assign(&fx.host, &tb, &b, &backup, Value::Null).await.status,
+        201
+    );
+    let held = format!("/api/v1/users/{a}/permission-sets/{ADMIN_SET}");
+    let set_path = format!("/api/v1/permission-sets/{ADMIN_SET}");
+
+    let res = fx.call(Method::DELETE, &held, &tb, None).await;
+    assert_eq!(res.status, 204, "{}", res.body);
+    let res = fx
+        .call(
+            Method::PUT,
+            &set_path,
+            &tb,
+            Some(json!({ "grants": ["orders:read"] })),
+        )
+        .await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let res = fx.call(Method::DELETE, &set_path, &tb, None).await;
+    assert_eq!(res.status, 204, "{}", res.body);
+    // Now `backup` is the last source: deleting it, or revoking its only holder, is refused.
+    let own = format!("/api/v1/users/{b}/permission-sets/{backup}");
+    fx.call(Method::DELETE, &own, &tb, None)
+        .await
+        .assert_problem(409, "LAST_SETUP_MANAGER");
+    fx.call(
+        Method::DELETE,
+        &format!("/api/v1/permission-sets/{backup}"),
+        &tb,
+        None,
+    )
+    .await
+    .assert_problem(409, "LAST_SETUP_MANAGER");
+    assert!(
+        me(&fx.host, &tb)
+            .await
+            .contains(&"setup:manage".to_string())
+    );
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn two_managers_revoking_each_other_at_once_leave_exactly_one() {
+    let fx = Fx::new(2).await;
+    let ((a, ta), (b, tb)) = (fx.admins[0].clone(), fx.admins[1].clone());
+    for round in 0..12 {
+        let (pa, pb) = (
+            format!("/api/v1/users/{a}/permission-sets/{ADMIN_SET}"),
+            format!("/api/v1/users/{b}/permission-sets/{ADMIN_SET}"),
+        );
+        let (ra, rb) = tokio::join!(
+            fx.call(Method::DELETE, &pb, &ta, None),
+            fx.call(Method::DELETE, &pa, &tb, None)
+        );
+        // One revocation wins; the other is refused (409), or arrives after the loser lost its
+        // capability (403). Never two successes, never zero holders.
+        let mut statuses = [ra.status.as_u16(), rb.status.as_u16()];
+        statuses.sort_unstable();
+        assert!(
+            statuses == [204, 409] || statuses == [204, 403],
+            "round {round}: {statuses:?}"
+        );
+        assert_eq!(fx.holders().await, 1, "round {round}");
+        fx.hold(a, ADMIN_SET, "NULL").await;
+        fx.hold(b, ADMIN_SET, "NULL").await;
+    }
+    fx.drop_tenant().await;
+}

@@ -10,7 +10,9 @@
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
-use vantegrate_core_types::grants::{ActionMask, CapabilitySet, Grant, ResourceType};
+use vantegrate_core_types::grants::{
+    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_KEY,
+};
 
 use crate::{StoreError, TenantTx, new_id};
 
@@ -117,6 +119,66 @@ impl TenantTx {
                 .map(grant_from_row)
                 .collect::<Result<Vec<_>, _>>()?,
         ))
+    }
+
+    /// Last-administrator guard (S26, T22): `true` when at least one ACTIVE user of the tenant
+    /// still has `setup:manage`. Call it AFTER applying a write that can remove the capability
+    /// (set delete or grants edit, assignment revoke or expiration change, group/component/
+    /// muting changes, user deactivation) inside the same [`TenantTx`]; on `false` the caller
+    /// drops the transaction (rollback) and answers 409 `LAST_SETUP_MANAGER`.
+    ///
+    /// Same rules as [`Self::effective_capabilities`]: direct sets not expired, plus each
+    /// unexpired group's components minus that group's muting set (bitwise per group, so a
+    /// muted bit in one group does not hide it from a direct set or another group).
+    ///
+    /// Concurrency: takes the per-tenant advisory lock `setup-manager:<tenant>` first, then
+    /// checks in a NEW statement (READ COMMITTED), so it sees every commit that released the lock
+    /// before; two removals can never both pass. Lock order: take it LAST, after every row lock
+    /// and after [`Self::lock_roles`] (`role-move:<tenant>`), never before them; it is released
+    /// at commit/rollback, so a writer holding it never waits for a row lock.
+    ///
+    /// Limit: checked at write time only; an assignment whose future expiration later lapses is
+    /// not prevented.
+    pub async fn ensure_setup_manager_remains(&mut self) -> Result<bool, StoreError> {
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('setup-manager:' || $1::text, 0))",
+        )
+        .bind(self.tenant_id.to_string())
+        .execute(&mut **self)
+        .await?;
+        let remains: bool = sqlx::query_scalar(
+            "SELECT EXISTS ( \
+                 SELECT 1 FROM users u WHERE u.tenant_id = $4 AND u.is_active AND ( \
+                     EXISTS ( \
+                         SELECT 1 FROM user_permission_sets ups \
+                         JOIN permission_set_grants g ON g.permission_set_id = ups.permission_set_id \
+                         WHERE ups.user_id = u.id \
+                           AND (ups.expiration_date IS NULL OR ups.expiration_date > now()) \
+                           AND g.resource_type = $1 AND g.resource_key = $2 \
+                           AND (g.actions_mask & $3) <> 0) \
+                     OR EXISTS ( \
+                         SELECT 1 FROM user_permission_set_groups ug \
+                         WHERE ug.user_id = u.id \
+                           AND (ug.expiration_date IS NULL OR ug.expiration_date > now()) \
+                           AND ((COALESCE((SELECT bit_or(g.actions_mask) \
+                                   FROM permission_set_group_components c \
+                                   JOIN permission_set_grants g ON g.permission_set_id = c.permission_set_id \
+                                   WHERE c.permission_set_group_id = ug.permission_set_group_id \
+                                     AND g.resource_type = $1 AND g.resource_key = $2), 0) \
+                                & ~COALESCE((SELECT bit_or(mg.actions_mask) \
+                                   FROM muting_permission_sets m \
+                                   JOIN muting_permission_set_grants mg ON mg.muting_permission_set_id = m.id \
+                                   WHERE m.permission_set_group_id = ug.permission_set_group_id \
+                                     AND mg.resource_type = $1 AND mg.resource_key = $2), 0)) \
+                                & $3) <> 0)))",
+        )
+        .bind(ResourceType::Setup.as_str())
+        .bind(SETUP_KEY)
+        .bind(ActionMask::of(&[Action::Manage]).to_db())
+        .bind(self.tenant_id)
+        .fetch_one(&mut **self)
+        .await?;
+        Ok(remains)
     }
 
     /// The key of the user's role node, `None` without a role (or without such a user).

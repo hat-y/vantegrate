@@ -32,6 +32,8 @@ pub mod code {
     pub const ROLE_HAS_USERS: &str = "ROLE_HAS_USERS";
     /// A permission set key (path or body) names no set of the tenant (TS `PERMISSION_SET_NOT_FOUND`).
     pub const PERMISSION_SET_NOT_FOUND: &str = "PERMISSION_SET_NOT_FOUND";
+    /// The write would leave the tenant without an active user holding `setup:manage` (S26).
+    pub const LAST_SETUP_MANAGER: &str = "LAST_SETUP_MANAGER";
     /// A set with that key already exists (TS `DUPLICATE_PERMISSION_SET`).
     pub const DUPLICATE_PERMISSION_SET: &str = "DUPLICATE_PERMISSION_SET";
     /// A grant string is well formed but names no valid resource/action (TS `UNKNOWN_PERMISSION`).

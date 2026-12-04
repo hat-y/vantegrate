@@ -25,7 +25,7 @@ use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
-use crate::permission_sets::{begin, existing_key, internal, iso};
+use crate::permission_sets::{begin, existing_key, internal, iso, keep_a_setup_manager};
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/", get(list)).route(
@@ -122,6 +122,8 @@ async fn assign(
                 internal(&e)
             }
         })?;
+    // A re-assign can move the expiration earlier (S26).
+    keep_a_setup_manager(&mut tx).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     let res = AssignResponse {
         user_id: user_id.to_string(),
@@ -152,11 +154,12 @@ async fn set_expiration(
             format!("No grant found for user {user_id} and set {key}"),
         ));
     }
+    keep_a_setup_manager(&mut tx).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
-/// 204, also when the user did not hold the set (TS parity).
+/// 204, also when the user did not hold the set (TS parity); 409 `LAST_SETUP_MANAGER` (S26).
 async fn revoke(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
@@ -167,6 +170,7 @@ async fn revoke(
     tx.revoke_permission_set(user_id, set_id)
         .await
         .map_err(|e| internal(&e))?;
+    keep_a_setup_manager(&mut tx).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
