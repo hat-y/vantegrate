@@ -6,11 +6,13 @@
 //!   (`validateConfigShape`) and value validation (`compileZod`). T10b reuses the value rules.
 //! * [`records`]: record data rules (T10b): payload keys, defaults, value validation, patch merge,
 //!   `fields=` projection.
+//! * [`sharing`]: sharing-rule criteria validation (T9d).
 //! * [`builtin`]: the core system objects every tenant has (S27).
 
 pub mod builtin;
 pub mod field_types;
 pub mod names;
 pub mod records;
+pub mod sharing;
 
 pub use field_types::{FieldKind, validate_config, validate_value};

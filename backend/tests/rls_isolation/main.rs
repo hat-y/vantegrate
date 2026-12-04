@@ -7,6 +7,7 @@
 
 mod definitions;
 mod records;
+mod sharing;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -650,9 +651,11 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "permission_set_groups",
             "permission_sets",
             "profiles",
+            "record_shares",
             "refresh_tokens",
             "role_ancestors",
             "roles",
+            "sharing_rules",
             "tenants",
             "user_permission_set_groups",
             "user_permission_sets",

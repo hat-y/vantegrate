@@ -9,6 +9,7 @@ pub mod muting;
 pub mod permission_sets;
 pub mod problem;
 pub mod roles;
+pub mod sharing;
 
 pub use email::canonical_email;
 pub use problem::{FieldError, PROBLEM_CONTENT_TYPE, Problem};

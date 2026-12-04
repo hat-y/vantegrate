@@ -9,6 +9,7 @@ pub mod permission_sets;
 pub mod rbac;
 pub mod records;
 pub mod seed;
+pub mod sharing;
 pub mod tenant;
 
 use std::ops::{Deref, DerefMut};

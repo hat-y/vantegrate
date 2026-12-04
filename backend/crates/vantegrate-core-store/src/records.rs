@@ -21,23 +21,48 @@ pub enum AccessMode {
     Write,
 }
 
+/// The object's org-wide default (`object_definitions.owd`, ADR-0002). An unknown stored value
+/// reads as `Private` (fail closed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owd {
+    Private,
+    PublicRead,
+    PublicReadWrite,
+}
+
+impl Owd {
+    pub fn parse(stored: &str) -> Self {
+        match stored {
+            "public_read" => Owd::PublicRead,
+            "public_read_write" => Owd::PublicReadWrite,
+            _ => Owd::Private,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Owd::Private => "private",
+            Owd::PublicRead => "public_read",
+            Owd::PublicReadWrite => "public_read_write",
+        }
+    }
+}
+
 /// Which records of an object a user may reach (S24).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
-    /// Every record of the object.
+    /// Every record of the object (`view_all` / `modify_all` bypass).
     All,
-    /// Only the records this user owns.
-    OwnedBy(Uuid),
+    /// The records `user` reaches through the OWD, ownership, the role hierarchy, manual shares
+    /// or sharing rules (`write` = the access needed is edit, not just read).
+    Filtered { user: Uuid, write: bool, owd: Owd },
 }
 
-/// THE record-visibility function (S24, ADR-0001 D29): every record read or write goes through
-/// it, so T9d (OWD per object, role hierarchy, shares, sharing rules) replaces this body and
-/// the call sites stay as they are.
-///
-/// Stub until T9d: the default is private (owner only); `view_all` on the object reads every
-/// record, `modify_all` reads and writes every record (Salesforce: `modify_all` implies
-/// `view_all`); `view_all` alone never writes. The capabilities are checked by the caller before
-/// (`read`, `edit`, ...): this only decides WHICH records.
+/// THE record-visibility function (S24, ADR-0001 D29/D30): every record read or write goes through
+/// it. The capabilities are checked by the caller before (`read`, `edit`, ...): this only decides
+/// WHICH records. `view_all` on the object reads every record, `modify_all` reads and writes every
+/// record (Salesforce: `modify_all` implies `view_all`); `view_all` alone never writes. Everybody
+/// else gets [`Visibility::Filtered`], evaluated by [`Visibility::sql`].
 pub fn record_visibility_predicate(
     user_id: Uuid,
     capabilities: &CapabilitySet,
@@ -53,17 +78,59 @@ pub fn record_visibility_predicate(
     if bypass {
         Visibility::All
     } else {
-        Visibility::OwnedBy(user_id)
+        Visibility::Filtered {
+            user: user_id,
+            write: mode == AccessMode::Write,
+            owd: Owd::parse(&object.owd),
+        }
     }
 }
 
 impl Visibility {
-    /// The owner filter to bind (`$n::uuid IS NULL OR owner_id = $n`): `None` = no filter.
-    fn owner(self) -> Option<Uuid> {
+    /// The three values to bind, in the order of the placeholders [`Visibility::sql`] was built
+    /// with: the acting user (`None` = no filter), whether the access is a write, the OWD text.
+    pub fn args(self) -> (Option<Uuid>, bool, &'static str) {
         match self {
-            Visibility::All => None,
-            Visibility::OwnedBy(user) => Some(user),
+            Visibility::All => (None, false, Owd::Private.as_str()),
+            Visibility::Filtered { user, write, owd } => (Some(user), write, owd.as_str()),
         }
+    }
+
+    /// The visibility condition as ONE SQL expression over `custom_object_records` aliased `r`.
+    /// It is built only from the placeholder numbers `user`, `write` and `owd` (bind
+    /// [`Visibility::args`] there): no value or key is ever concatenated, sharing-rule criteria
+    /// are compared as JSONB data (`jsonb_array_elements` over the stored criteria), so there is
+    /// nothing to inject. Branches, any of which grants access (a write needs the write form):
+    /// no filter, OWD, owner, owner's role strictly below the user's role (`role_ancestors`;
+    /// the same role grants nothing), a manual share, an active rule whose target is the user
+    /// (`user`), the user's role (`role`) or the user's role or any below it
+    /// (`role_and_subordinates`) and whose criteria ALL equal the record's data.
+    pub fn sql(user: usize, write: usize, owd: usize) -> String {
+        let (u, w, o) = (format!("${user}"), format!("${write}"), format!("${owd}"));
+        format!(
+            "({u}::uuid IS NULL \
+             OR {o}::text = 'public_read_write' \
+             OR (NOT {w}::bool AND {o}::text = 'public_read') \
+             OR r.owner_id = {u} \
+             OR EXISTS (SELECT 1 FROM users me \
+                 JOIN users own ON own.id = r.owner_id \
+                 JOIN role_ancestors ra ON ra.role_id = own.role_id \
+                  AND ra.ancestor_id = me.role_id AND ra.depth > 0 \
+                 WHERE me.id = {u}) \
+             OR EXISTS (SELECT 1 FROM record_shares s \
+                 WHERE s.record_id = r.id AND s.user_id = {u} \
+                   AND (NOT {w} OR s.access_level = 'edit')) \
+             OR EXISTS (SELECT 1 FROM sharing_rules sr \
+                 WHERE sr.object_id = r.object_id AND sr.active \
+                   AND (NOT {w} OR sr.access_level = 'edit') \
+                   AND ((sr.target_type = 'user' AND sr.target_user_id = {u}) \
+                     OR (sr.target_type IN ('role', 'role_and_subordinates') AND EXISTS ( \
+                         SELECT 1 FROM users me JOIN role_ancestors ra ON ra.role_id = me.role_id \
+                         WHERE me.id = {u} AND ra.ancestor_id = sr.target_role_id \
+                           AND (ra.depth = 0 OR sr.target_type = 'role_and_subordinates')))) \
+                   AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(sr.criteria) c \
+                       WHERE (r.data -> (c ->> 'field')) IS DISTINCT FROM (c -> 'value'))))"
+        )
     }
 }
 
@@ -141,16 +208,20 @@ impl TenantTx {
         include_deleted: bool,
         lock: bool,
     ) -> Result<Option<RecordRow>, StoreError> {
-        let lock = if lock { " FOR UPDATE" } else { "" };
+        let lock = if lock { " FOR UPDATE OF r" } else { "" };
+        let visible = Visibility::sql(4, 5, 6);
+        let (user, write, owd) = visibility.args();
         Ok(sqlx::query_as(&format!(
-            "SELECT {RECORD_COLS} FROM custom_object_records \
-             WHERE object_id = $1 AND id = $2 AND ($3 OR deleted_at IS NULL) \
-             AND ($4::uuid IS NULL OR owner_id = $4){lock}"
+            "SELECT {RECORD_COLS} FROM custom_object_records r \
+             WHERE r.object_id = $1 AND r.id = $2 AND ($3 OR r.deleted_at IS NULL) \
+             AND {visible}{lock}"
         ))
         .bind(object_id)
         .bind(id)
         .bind(include_deleted)
-        .bind(visibility.owner())
+        .bind(user)
+        .bind(write)
+        .bind(owd)
         .fetch_optional(&mut **self)
         .await?)
     }
