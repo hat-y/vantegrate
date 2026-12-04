@@ -224,7 +224,19 @@ impl TenantTx {
         key: &str,
         value: &Value,
     ) -> Result<(), StoreError> {
-        let name = format!("record-unique:{}:{object_id}:{key}:{value}", self.tenant_id);
+        // The lock must be the same for every spelling the uniqueness probe treats as equal:
+        // jsonb compares numbers numerically (`1` = `1.0` = `1e0`), so numbers lock on their f64
+        // value (distinct numbers that round together only share a lock, which is safe).
+        let canonical = match value {
+            Value::Number(n) => n
+                .as_f64()
+                .map_or_else(|| value.to_string(), |f| format!("n:{f:?}")),
+            other => other.to_string(),
+        };
+        let name = format!(
+            "record-unique:{}:{object_id}:{key}:{canonical}",
+            self.tenant_id
+        );
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(name)
             .execute(&mut **self)

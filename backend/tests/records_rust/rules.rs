@@ -457,3 +457,71 @@ async fn malformed_bodies_ids_and_names_are_client_errors_never_500() {
         .await
         .assert_status(200);
 }
+
+/// L64 verify defect: equal numbers spelled differently (`1` vs `1.0`) took different unique locks
+/// while the probe treats them as equal, so concurrent writers could store both. The lock now
+/// uses the numeric value.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn equal_numbers_in_different_spellings_never_race_into_duplicates() {
+    let (host, t, obj) = setup().await;
+    let path = format!(
+        "{ADMIN_PATH}/objects/{}/fields",
+        obj["id"].as_str().unwrap()
+    );
+    call(
+        Method::POST,
+        &host,
+        &path,
+        Some(&t),
+        Some(json!({ "apiName": "Num", "label": "Num", "kind": "number",
+                      "isUnique": true, "isIndexed": true })),
+    )
+    .await
+    .assert_status(201);
+    for round in 0..3u64 {
+        let base = 1000 + round * 10;
+        // u64 serializes as `1000`, f64 as `1000.0`: the same jsonb number.
+        let spellings = [
+            json!(base),
+            json!(base as f64),
+            json!(base),
+            json!(base as f64),
+        ];
+        let writes = (0..12).map(|i| {
+            let (host, t, obj) = (host.clone(), t.clone(), obj.clone());
+            let value = spellings[i % spellings.len()].clone();
+            tokio::spawn(async move {
+                create(
+                    &host,
+                    &t,
+                    &obj,
+                    json!({ "Name": format!("N{round}-{i}"), "Num": value }),
+                )
+                .await
+                .status
+            })
+        });
+        let statuses: Vec<u16> = futures_join(writes).await;
+        assert_eq!(
+            statuses.iter().filter(|s| **s == 201).count(),
+            1,
+            "round {round}: {statuses:?}"
+        );
+        assert!(
+            statuses.iter().all(|s| matches!(s, 201 | 409)),
+            "{statuses:?}"
+        );
+    }
+    let obj_id: Uuid = obj["id"].as_str().unwrap().parse().unwrap();
+    let dupes: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM (SELECT (data->'Num')::numeric FROM custom_object_records \
+         WHERE object_id = $1 AND deleted_at IS NULL AND data ? 'Num' \
+         GROUP BY 1 HAVING count(*) > 1) d",
+    )
+    .bind(obj_id)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(dupes, 0);
+}
