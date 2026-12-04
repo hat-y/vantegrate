@@ -6,10 +6,14 @@ Adaptación moderna del Universal Data Dictionary ([Salesforce Architects](https
 1. **Navegación y Permisos:**
    - `meta_apps (id, tenant_id, slug, label, icon, sort_order, is_active)`
    - `meta_tabs (id, tenant_id, app_id, label, icon, component_key, route_path, config_json, sort_order)`
-   - `meta_profiles (id, tenant_id, name, default_app_id, session_policy_json)` — perfil mínimo base.
-   - `meta_permission_sets (id, tenant_id, slug, label)`
-   - `meta_permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)`
-   - `meta_permission_set_groups (id, tenant_id, name)` y `user_permission_sets (tenant_id, user_id, permission_set_id)`.
+   - `meta_profiles (id, tenant_id, name, default_app_id, session_policy_json)` — perfil mínimo base: **sin grants** (solo app por defecto y política de sesión).
+   - `meta_permission_sets (id, tenant_id, slug, label)` y `meta_permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)`.
+   - `meta_permission_set_groups (id, tenant_id, key, label)` + `..._group_components (group_id, permission_set_id)`.
+   - `meta_muting_permission_sets (id, tenant_id, permission_set_group_id, key, label)` + sus grants (`resource_type`, `resource_key`, `actions_mask`): un muting set **pertenece a exactamente un grupo** y solo resta permisos dentro de ese grupo.
+   - Asignaciones a usuarios: `user_permission_sets (user_id, permission_set_id, expiration_date)` y `user_permission_set_groups (user_id, permission_set_group_id, expiration_date)`; `expiration_date` es `TIMESTAMPTZ` nullable y una asignación vencida no aporta nada. **No existe asignación usuario↔muting set**: se aplica a todo usuario que tenga el grupo.
+   - Visibilidad (no capacidades): `roles (parent_role_id)` + `role_ancestors (role_id, ancestor_id, depth)` (cierre transitivo por tenant, para no recorrer el árbol con una CTE recursiva en cada lectura) y OWD por objeto (`Private`, `Public Read`, `Public Read-Write`; default `Private`).
+   - En el backend Rust estas tablas RBAC se llaman sin el prefijo `meta_` (`permission_sets`, `permission_set_groups`, `muting_permission_sets`, `roles`, etc.); todas con `tenant_id`, RLS forzada y FKs compuestas `(id, tenant_id)`.
+   - **Capacidades efectivas** de un usuario (una sola consulta): sets directos vigentes + por cada grupo vigente (unión de los grants de sus sets − grants de su muting set), combinados con OR sobre `actions_mask`. Un permiso muteado en el grupo A sigue concedido si llega de un set directo o del grupo B. Roles y perfiles nunca aportan capacidades (sin Management Access); la capacidad de administración es `setup:manage`.
 2. **Diccionario de Objetos y Campos:**
    - `meta_objects (id, tenant_id, api_name, label, is_custom)`
    - `meta_fields (id, tenant_id, object_id, api_name, data_type, is_required, validation_rules_json, ui_widget)`

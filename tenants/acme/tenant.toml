@@ -74,7 +74,8 @@ grants = [
     "tab.sellium.orders:visible",
 ]
 
-# A group whose muting set takes `orders:delete` back from whoever it is assigned to (S22).
+# A group whose muting set takes `orders:delete` back from every member of the group (S22, S25):
+# muting lives inside the group, there is no user<->muting assignment.
 [[permission_set_groups]]
 key = "sales_team"
 label = "Sales Team"
@@ -101,4 +102,3 @@ display_name = "Acme Agent"
 profile = "default"
 role = "sales_agent"
 permission_set_groups = ["sales_team"]
-muting_permission_sets = ["no_order_delete"]

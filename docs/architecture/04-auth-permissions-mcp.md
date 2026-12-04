@@ -8,8 +8,12 @@
 
 ## 2. Roles y Permisos (Minimal Profile + Permission Sets)
 Basado en [Salesforce Admins Blog (2026)](https://admin.salesforce.com/blog/2026/the-salesforce-admins-guide-to-profiles-and-permissions):
-- 1 `Profile` mínimo por usuario (solo defaults de app/layout/sesión).
-- N `Permission Sets` aditivos reutilizables agrupables en `Permission Set Groups`.
+- 1 `Profile` mínimo por usuario: solo app por defecto y política de sesión, **sin grants**.
+- N `Permission Sets` aditivos reutilizables (grants `resource_type/resource_key/actions_mask`) agrupables en `Permission Set Groups`. Las asignaciones de sets y de grupos pueden **vencer** (`expiration_date`); una asignación vencida no aporta nada.
+- **Muting Permission Sets (como Salesforce):** viven dentro de un grupo y quitan permisos de ese grupo a todos sus miembros. Aporte de un grupo = unión de los grants de sus sets − grants de su muting set. No existe asignación directa usuario↔muting set, y el muting de un grupo nunca afecta sets directos ni otros grupos (un permiso muteado en el grupo A sigue concedido si llega de un set directo o del grupo B).
+- **Capacidades solo desde sets y grupos.** El administrador no es un rol: es la capacidad `setup:manage` (p. ej. el endpoint de registro la exige). `/me` devuelve `role_key` (nodo de visibilidad) y `permissions[]` como `resource:action`.
+- **Rol = solo visibilidad.** Los roles forman una jerarquía por tenant (`parent_role_id` + cierre `role_ancestors`) que determina qué registros ve cada usuario (el superior ve lo de sus subordinados); jamás otorgan capacidades y no existe Management Access (los permisos no suben por el árbol).
+- **Visibilidad de registros:** OWD configurable por objeto (default `Private`) + dueño + jerarquía de roles + shares manuales + sharing rules; `view_all`/`modify_all` en un objeto saltan el filtro.
 - Defensa en 4 capas: PostgreSQL RLS -> visibilidad de Apps/Tabs -> CRUD/Field-Level Security -> permisos de ejecución de *tools* de IA (el agente nunca corre con privilegios elevados).
 
 ## 3. Versionado de API, Compatibilidad y Errores

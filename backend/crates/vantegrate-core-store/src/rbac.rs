@@ -35,50 +35,57 @@ fn grant_from_row((resource_type, resource_key, mask): GrantRow) -> Result<Grant
 }
 
 impl TenantTx {
-    /// Effective capabilities of a user (S22, S23, ADR-0002):
+    /// Effective capabilities of a user (S22, S23, S25, ADR-0002):
     ///
-    /// `(direct sets not expired + sets of the user's groups) - muting sets assigned to the user`,
-    /// as one OR-ed `actions_mask` per `(resource_type, resource_key)`; resources whose mask
-    /// ends up empty are absent. Roles and profiles contribute nothing (no Management Access).
+    /// `unexpired direct sets + sum over the user's unexpired groups of
+    /// (union(grants of the group's sets) - grants of the group's muting sets)`, as one OR-ed
+    /// `actions_mask` per `(resource_type, resource_key)`; resources whose mask ends up empty are
+    /// absent. A muting set only subtracts inside its own group, so a permission muted in group A
+    /// is still granted when it also comes from a direct set or from group B. Roles and profiles
+    /// contribute nothing (no Management Access).
     ///
-    /// Cost: ONE statement, one round trip. Two index-driven joins (user -> set -> grants and
-    /// user -> group -> components -> grants), one for muting, and a `GROUP BY` over the user's
-    /// own grants: work is proportional to the user's grants, not to the tenant's size, using the
-    /// `(user_id, ...)` unique indexes and the `permission_set_id` grant indexes.
+    /// Cost: ONE statement, one round trip. The user's unexpired groups are read through the
+    /// `(user_id, ...)` unique index; from them index-driven joins reach components, grants and
+    /// the group's single muting set (unique `(tenant_id, permission_set_group_id)` index), and a final `GROUP BY` runs
+    /// over the user's own grants: work is proportional to the user's grants, not to the
+    /// tenant's size.
     pub async fn effective_capabilities(
         &mut self,
         user_id: Uuid,
     ) -> Result<CapabilitySet, StoreError> {
         let rows: Vec<GrantRow> = sqlx::query_as(
-            "WITH granted AS ( \
-                 SELECT g.resource_type, g.resource_key, g.actions_mask \
+            "WITH user_groups AS ( \
+                 SELECT permission_set_group_id AS group_id \
+                 FROM user_permission_set_groups \
+                 WHERE user_id = $1 AND (expiration_date IS NULL OR expiration_date > now()) \
+             ), group_added AS ( \
+                 SELECT ug.group_id, g.resource_type, g.resource_key, \
+                        bit_or(g.actions_mask) AS mask \
+                 FROM user_groups ug \
+                 JOIN permission_set_group_components c ON c.permission_set_group_id = ug.group_id \
+                 JOIN permission_set_grants g ON g.permission_set_id = c.permission_set_id \
+                 GROUP BY ug.group_id, g.resource_type, g.resource_key \
+             ), group_muted AS ( \
+                 SELECT ug.group_id, mg.resource_type, mg.resource_key, \
+                        bit_or(mg.actions_mask) AS mask \
+                 FROM user_groups ug \
+                 JOIN muting_permission_sets m ON m.permission_set_group_id = ug.group_id \
+                 JOIN muting_permission_set_grants mg ON mg.muting_permission_set_id = m.id \
+                 GROUP BY ug.group_id, mg.resource_type, mg.resource_key \
+             ), granted AS ( \
+                 SELECT g.resource_type, g.resource_key, g.actions_mask AS mask \
                  FROM user_permission_sets ups \
                  JOIN permission_set_grants g ON g.permission_set_id = ups.permission_set_id \
                  WHERE ups.user_id = $1 \
                    AND (ups.expiration_date IS NULL OR ups.expiration_date > now()) \
                  UNION ALL \
-                 SELECT g.resource_type, g.resource_key, g.actions_mask \
-                 FROM user_permission_set_groups upg \
-                 JOIN permission_set_group_components c \
-                   ON c.permission_set_group_id = upg.permission_set_group_id \
-                 JOIN permission_set_grants g ON g.permission_set_id = c.permission_set_id \
-                 WHERE upg.user_id = $1 \
-             ), added AS ( \
-                 SELECT resource_type, resource_key, bit_or(actions_mask) AS mask \
-                 FROM granted GROUP BY resource_type, resource_key \
-             ), muted AS ( \
-                 SELECT mg.resource_type, mg.resource_key, bit_or(mg.actions_mask) AS mask \
-                 FROM user_muting_permission_sets ump \
-                 JOIN muting_permission_set_grants mg \
-                   ON mg.muting_permission_set_id = ump.muting_permission_set_id \
-                 WHERE ump.user_id = $1 \
-                 GROUP BY mg.resource_type, mg.resource_key \
+                 SELECT a.resource_type, a.resource_key, (a.mask & ~COALESCE(m.mask, 0)) AS mask \
+                 FROM group_added a \
+                 LEFT JOIN group_muted m USING (group_id, resource_type, resource_key) \
              ) \
-             SELECT a.resource_type, a.resource_key, \
-                    (a.mask & ~COALESCE(m.mask, 0))::int4 AS actions_mask \
-             FROM added a \
-             LEFT JOIN muted m USING (resource_type, resource_key) \
-             WHERE (a.mask & ~COALESCE(m.mask, 0)) <> 0",
+             SELECT resource_type, resource_key, bit_or(mask)::int4 AS actions_mask \
+             FROM granted GROUP BY resource_type, resource_key \
+             HAVING bit_or(mask) <> 0",
         )
         .bind(user_id)
         .fetch_all(&mut **self)
@@ -453,39 +460,26 @@ impl TenantTx {
         Ok(())
     }
 
+    /// Assigns a group to a user (re-assigning updates the expiration, like direct sets).
     pub async fn assign_permission_set_group(
         &mut self,
         user_id: Uuid,
         group_id: Uuid,
+        expiration_date: Option<DateTime<Utc>>,
     ) -> Result<(), StoreError> {
         let tenant_id = self.tenant_id;
         sqlx::query(
-            "INSERT INTO user_permission_set_groups (id, tenant_id, user_id, permission_set_group_id) \
-             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+            "INSERT INTO user_permission_set_groups \
+               (id, tenant_id, user_id, permission_set_group_id, expiration_date) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (user_id, permission_set_group_id) \
+             DO UPDATE SET expiration_date = EXCLUDED.expiration_date",
         )
         .bind(new_id())
         .bind(tenant_id)
         .bind(user_id)
         .bind(group_id)
-        .execute(&mut **self)
-        .await?;
-        Ok(())
-    }
-
-    pub async fn assign_muting_permission_set(
-        &mut self,
-        user_id: Uuid,
-        muting_set_id: Uuid,
-    ) -> Result<(), StoreError> {
-        let tenant_id = self.tenant_id;
-        sqlx::query(
-            "INSERT INTO user_muting_permission_sets (id, tenant_id, user_id, muting_permission_set_id) \
-             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-        )
-        .bind(new_id())
-        .bind(tenant_id)
-        .bind(user_id)
-        .bind(muting_set_id)
+        .bind(expiration_date)
         .execute(&mut **self)
         .await?;
         Ok(())

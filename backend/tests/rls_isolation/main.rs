@@ -647,7 +647,6 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "role_ancestors",
             "roles",
             "tenants",
-            "user_muting_permission_sets",
             "user_permission_set_groups",
             "user_permission_sets",
             "users"
@@ -710,7 +709,7 @@ async fn migrator_is_subject_to_force_rls_and_works_through_begin_tenant() {
 // --- RBAC tables (T9a, ADR-0002) ------------------------------------------------------------------
 
 /// Every table added by migrations 0005/0006.
-const RBAC_TABLES: [&str; 12] = [
+const RBAC_TABLES: [&str; 11] = [
     "profiles",
     "roles",
     "role_ancestors",
@@ -722,7 +721,6 @@ const RBAC_TABLES: [&str; 12] = [
     "muting_permission_set_grants",
     "user_permission_sets",
     "user_permission_set_groups",
-    "user_muting_permission_sets",
 ];
 
 /// The RBAC tables the app role may read (everything but `profiles`, S24).
@@ -922,6 +920,8 @@ struct Ids {
     profile: Uuid,
     set: Uuid,
     group: Uuid,
+    /// A group without a muting set (a group may hold at most one muting set, S25).
+    bare_group: Uuid,
     muting: Uuid,
 }
 
@@ -961,6 +961,17 @@ async fn ids_of(owner: &PgPool, slug: &str) -> Ids {
         .fetch_one(&mut *tx)
         .await
         .unwrap();
+    let bare_group: Uuid = sqlx::query_scalar(
+        "INSERT INTO permission_set_groups (id, tenant_id, key, label) \
+         VALUES ($1, $2, 'rls_bare_group', 'RLS bare group') \
+         ON CONFLICT (tenant_id, key) DO UPDATE SET label = EXCLUDED.label RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     Ids {
         tenant,
         user,
@@ -970,13 +981,14 @@ async fn ids_of(owner: &PgPool, slug: &str) -> Ids {
         profile,
         set,
         group,
+        bare_group,
         muting,
     }
 }
 
 /// One INSERT per RBAC table. `$1` tenant_id, `$2` the new row id, `$3`/`$4` the parents the
 /// row points at (see the second column). Keys are unique per call through `$2`.
-const INSERTS: [(&str, &[&str], &str); 12] = [
+const INSERTS: [(&str, &[&str], &str); 11] = [
     (
         "profiles",
         &[],
@@ -1005,7 +1017,7 @@ const INSERTS: [(&str, &[&str], &str); 12] = [
     ),
     (
         "muting_permission_sets",
-        &["group"],
+        &["bare_group"],
         "INSERT INTO muting_permission_sets (id, tenant_id, permission_set_group_id, key, label) \
          VALUES ($2, $1, $3, 'm-' || $2::text, 'M')",
     ),
@@ -1037,11 +1049,6 @@ const INSERTS: [(&str, &[&str], &str); 12] = [
         &["user", "group"],
         "INSERT INTO user_permission_set_groups (id, tenant_id, user_id, permission_set_group_id) VALUES ($2, $1, $3, $4)",
     ),
-    (
-        "user_muting_permission_sets",
-        &["user", "muting"],
-        "INSERT INTO user_muting_permission_sets (id, tenant_id, user_id, muting_permission_set_id) VALUES ($2, $1, $3, $4)",
-    ),
 ];
 
 impl Ids {
@@ -1054,6 +1061,7 @@ impl Ids {
             "profile" => self.profile,
             "set" => self.set,
             "group" => self.group,
+            "bare_group" => self.bare_group,
             "muting" => self.muting,
             other => panic!("{other}"),
         }

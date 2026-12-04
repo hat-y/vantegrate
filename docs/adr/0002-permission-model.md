@@ -1,7 +1,7 @@
 # ADR-0002: Permission model (capabilities vs record visibility)
 
 - Status: **accepted** — option C (S24 in `odd/tasks/rust-backend-migration.md`)
-- Already decided: grants stored as `resource_type / resource_key / actions_mask` (S21), muting sets kept (S22), admin is a permission such as `setup:manage` (S23).
+- Already decided: grants stored as `resource_type / resource_key / actions_mask` (S21), muting sets kept (S22) with group-scoped Salesforce semantics and expiring group assignments (S25), admin is a permission such as `setup:manage` (S23).
 
 ## The question behind the question
 
@@ -16,7 +16,7 @@ A capability without visibility is useless (`orders:read` but zero visible order
 
 | Concern | Mechanism |
 |---|---|
-| Capability | 1 role per user (`role_permissions`) + permission sets (with expiration) + groups − muting sets |
+| Capability | 1 role per user (`role_permissions`) + permission sets (with expiration) + groups − muting sets (global: a muting key is subtracted from everything the user has) |
 | Capability, odd part | **Management Access**: a user also inherits the permission sets granted to users in *descendant* roles (permissions flow **up** the tree) |
 | Visibility | Org-wide default per object (OWD) + owner + owners in descendant roles + manual record shares + sharing rules (criteria → user or role) |
 | Admin | hard-coded `role_key = 'admin'` bypasses everything |
@@ -45,7 +45,7 @@ Capabilities from 1 minimal profile + additive sets/groups (− muting). Visibil
 ### C. Salesforce split — capabilities from Profile + Sets, visibility from the role hierarchy (recommended)
 
 - **Profile** (exactly 1 per user, minimal): default app, session policy, nothing else — or, optionally, a baseline of grants.
-- **Capabilities** = permission sets + groups − muting (S22), stored as `resource_type/resource_key/actions_mask` (S21). Admin is just a capability (`setup:manage`, S23).
+- **Capabilities** = permission sets + groups − muting (S22, S25), stored as `resource_type/resource_key/actions_mask` (S21). Admin is just a capability (`setup:manage`, S23). Muting follows Salesforce: a muting set belongs to exactly one group and mutes permissions only inside that group, for every user who has the group (a group's contribution = union of its sets' grants − its muting set's grants); it never affects direct sets or other groups, and there is no user↔muting assignment. Assignments of both direct sets and groups may carry an expiration date.
 - **Role** (0 or 1 per user) = a node in a per-tenant hierarchy used **only for visibility**: managers see records owned by users below them; sharing rules may target a role (and optionally its subordinates).
 - **Visibility** = OWD per object (Private / Public Read / Public Read-Write) + owner + role hierarchy + manual shares + sharing rules. Users with `view_all` / `modify_all` on an object skip the filter.
 - **Management Access is dropped**: permissions never flow up the tree.
@@ -62,8 +62,8 @@ Capabilities from 1 minimal profile + additive sets/groups (− muting). Visibil
 |---|---|
 | Sales agent may create orders but not delete them | Set `Sales Agent`: `object/orders` = read + create + edit |
 | Supervisor may also delete | Set `Supervisor` adds delete, or a group `Supervisor` = `Sales Agent` + `Supervisor` |
-| A temporary auditor until month end | Set `Auditor` assigned with an expiration date |
-| A group grants delete but one team must not have it | Muting set inside that group mutes `object/orders:delete` |
+| A temporary auditor until month end | Set `Auditor` (or a group) assigned with an expiration date |
+| A group grants delete but its members must not have it | Muting set inside that group mutes `object/orders:delete` for every member; a user who also gets delete from a direct set or from another group keeps it |
 | A manager sees all orders of their team | Role `Sales Manager` above `Sales Agent`; OWD of orders = Private |
 | Everyone sees all products but only admins edit them | OWD products = Public Read; edit only through a set |
 | Chat operators see one specific conversation of another team | Manual record share |
@@ -87,3 +87,5 @@ Option **C**, with these answers to the open questions:
 4. OWD is configurable per object and defaults to Private: "Configurable por objeto, default Private".
 
 Consequences for the TS contract (recorded in ADR-0001 when T9 lands): `GET/PUT /api/roles/:key/permissions` no longer grant capabilities through roles — capabilities are only assigned through permission sets and groups; `/me.role_key` reports the user's role node (visibility) and `permissions[]` the effective capability keys rendered back to `resource:action` strings.
+
+Muting and expiration (S25, recorded in ADR-0001 D20/D21/D22): muting sets are group-scoped as in Salesforce (the TS user↔muting assignment and its routes disappear) and group assignments expire like direct set assignments (`user_permission_set_groups.expiration_date`).

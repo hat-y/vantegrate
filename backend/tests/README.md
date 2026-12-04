@@ -132,8 +132,10 @@ but owning the tables and schema, and the migrator under FORCE RLS via `begin_te
 fixtures go through `Store::begin_tenant` like production code). Every test creates its own tenants,
 so they are independent. Covers (T9a, ADR-0002, S21-S23): the effective-capability query for a
 direct set, OR-ing of overlapping sets, an expired set (excluded) and a future one (included), a set
-reached through a group, muting (per assigned user only; mutes single actions, whole resources and
-`setup:manage`; a group's muting set that is not assigned does nothing), two tenants with the same
+reached through a group, group-scoped muting (S25: a group's muting set removes actions, whole
+resources and `setup:manage` for every member of that group and nobody else; the same permission
+from a direct set or from another group survives), expired vs unexpired group assignments (an
+expired group contributes neither grants nor muting; re-assigning renews), two tenants with the same
 email/set key isolated, roles adding no capabilities and nothing flowing up the tree (no Management
 Access); the `role_ancestors` closure after inserts and moves compared with a recursive walk of
 `parent_role_id`, cycles and unknown ids refused; and the grant-table CHECKs accepting exactly what

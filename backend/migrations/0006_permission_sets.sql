@@ -1,7 +1,9 @@
 -- RBAC part 2 (T9a, ADR-0002, S21, S22): capabilities. Permission sets hold grants stored as
--- (resource_type, resource_key, actions_mask); groups combine sets; muting sets subtract; users
--- are assigned sets (optionally expiring), groups and muting sets. There is NO table that links
--- a role or a profile to a grant: capabilities only come from these tables.
+-- (resource_type, resource_key, actions_mask); groups combine sets; a muting set lives inside ONE
+-- group and subtracts only within it (Salesforce semantics, S22/S25); users are assigned sets and
+-- groups, both optionally expiring. There is NO user<->muting-set table (a user is muted by being
+-- in the group) and NO table that links a role or a profile to a grant: capabilities only come
+-- from these tables.
 --
 -- Encoding lives in vantegrate_core_types::grants (bit values, key grammar); the CHECKs below
 -- repeat the per-type bit sets and the key shape and are pinned to the Rust constants by the
@@ -32,7 +34,8 @@ CREATE TABLE permission_set_groups (
     UNIQUE (id, tenant_id)
 );
 
--- A muting set belongs to exactly one group (S22).
+-- A muting set belongs to exactly one group (S22, S25) and only mutes what that group
+-- contributes to the users who have the group; it never touches direct sets or other groups.
 CREATE TABLE muting_permission_sets (
     id                      UUID PRIMARY KEY,
     tenant_id               UUID NOT NULL REFERENCES tenants (id),
@@ -44,10 +47,11 @@ CREATE TABLE muting_permission_sets (
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, key),
     UNIQUE (id, tenant_id),
+    -- Salesforce: at most one muting permission set per permission set group (S25).
+    UNIQUE (tenant_id, permission_set_group_id),
     FOREIGN KEY (permission_set_group_id, tenant_id)
         REFERENCES permission_set_groups (id, tenant_id) ON DELETE CASCADE
 );
-CREATE INDEX muting_permission_sets_group_idx ON muting_permission_sets (tenant_id, permission_set_group_id);
 
 -- Grants (S21): one row per resource of a set, the actions OR-ed in `actions_mask`. Same two
 -- checks on both grant tables; see the module doc of core-types `grants` for the table of types.
@@ -133,8 +137,8 @@ CREATE TABLE permission_set_group_components (
 );
 CREATE INDEX permission_set_group_components_set_idx ON permission_set_group_components (tenant_id, permission_set_id);
 
--- User assignments. Only direct sets expire (TS parity: `expiration_date`); groups and muting
--- sets are assigned until removed.
+-- User assignments. Direct sets and groups both expire through `expiration_date` (NULL = until
+-- removed); the engine treats an expired row as absent.
 CREATE TABLE user_permission_sets (
     id                UUID PRIMARY KEY,
     tenant_id         UUID NOT NULL REFERENCES tenants (id),
@@ -154,6 +158,7 @@ CREATE TABLE user_permission_set_groups (
     tenant_id               UUID NOT NULL REFERENCES tenants (id),
     user_id                 UUID NOT NULL,
     permission_set_group_id UUID NOT NULL,
+    expiration_date         TIMESTAMPTZ,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (user_id, permission_set_group_id),
     FOREIGN KEY (user_id, tenant_id) REFERENCES users (id, tenant_id) ON DELETE CASCADE,
@@ -162,26 +167,13 @@ CREATE TABLE user_permission_set_groups (
 );
 CREATE INDEX user_permission_set_groups_group_idx ON user_permission_set_groups (tenant_id, permission_set_group_id);
 
-CREATE TABLE user_muting_permission_sets (
-    id                       UUID PRIMARY KEY,
-    tenant_id                UUID NOT NULL REFERENCES tenants (id),
-    user_id                  UUID NOT NULL,
-    muting_permission_set_id UUID NOT NULL,
-    created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (user_id, muting_permission_set_id),
-    FOREIGN KEY (user_id, tenant_id) REFERENCES users (id, tenant_id) ON DELETE CASCADE,
-    FOREIGN KEY (muting_permission_set_id, tenant_id)
-        REFERENCES muting_permission_sets (id, tenant_id) ON DELETE CASCADE
-);
-CREATE INDEX user_muting_permission_sets_set_idx ON user_muting_permission_sets (tenant_id, muting_permission_set_id);
-
 DO $$
 DECLARE t TEXT;
 BEGIN
     FOREACH t IN ARRAY ARRAY[
         'permission_sets', 'permission_set_groups', 'muting_permission_sets',
         'permission_set_grants', 'muting_permission_set_grants', 'permission_set_group_components',
-        'user_permission_sets', 'user_permission_set_groups', 'user_muting_permission_sets'
+        'user_permission_sets', 'user_permission_set_groups'
     ] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
@@ -198,5 +190,5 @@ END $$;
 GRANT SELECT ON
     permission_sets, permission_set_groups, muting_permission_sets,
     permission_set_grants, muting_permission_set_grants, permission_set_group_components,
-    user_permission_sets, user_permission_set_groups, user_muting_permission_sets
+    user_permission_sets, user_permission_set_groups
 TO vantegrate_app;

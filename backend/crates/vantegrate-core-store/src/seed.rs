@@ -117,8 +117,6 @@ pub struct UserFixture {
     pub permission_sets: Vec<String>,
     #[serde(default)]
     pub permission_set_groups: Vec<String>,
-    #[serde(default)]
-    pub muting_permission_sets: Vec<String>,
 }
 
 /// Result of [`load_fixtures`].
@@ -204,12 +202,6 @@ fn check_references(f: &TenantFixture) -> Result<(), String> {
             .map(|p| p.key.as_str())
             .collect(),
     );
-    let mutings = keys(
-        f.muting_permission_sets
-            .iter()
-            .map(|p| p.key.as_str())
-            .collect(),
-    );
     let must = |known: &[String], key: &str, what: &str| {
         if known.iter().any(|k| k == key) {
             Ok(())
@@ -249,9 +241,6 @@ fn check_references(f: &TenantFixture) -> Result<(), String> {
         }
         for g in &user.permission_set_groups {
             must(&groups, g, "permission set group")?;
-        }
-        for m in &user.muting_permission_sets {
-            must(&mutings, m, "muting permission set")?;
         }
     }
     Ok(())
@@ -330,7 +319,6 @@ pub async fn dev(
             }
             group_ids.insert(g.key.as_str(), id);
         }
-        let mut muting_ids = HashMap::new();
         for m in &fixture.muting_permission_sets {
             let id = tx
                 .upsert_muting_permission_set(group_ids[m.group.as_str()], &m.key, &m.label)
@@ -338,7 +326,6 @@ pub async fn dev(
             for g in grants_of(&m.grants) {
                 tx.upsert_muting_grant(id, &g).await?;
             }
-            muting_ids.insert(m.key.as_str(), id);
         }
         for user in &fixture.users {
             let email = canonical_email(&user.email).ok_or(StoreError::InvalidEmail)?;
@@ -367,11 +354,7 @@ pub async fn dev(
                     .await?;
             }
             for g in &user.permission_set_groups {
-                tx.assign_permission_set_group(user_id, group_ids[g.as_str()])
-                    .await?;
-            }
-            for m in &user.muting_permission_sets {
-                tx.assign_muting_permission_set(user_id, muting_ids[m.as_str()])
+                tx.assign_permission_set_group(user_id, group_ids[g.as_str()], None)
                     .await?;
             }
         }

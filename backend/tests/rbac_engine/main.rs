@@ -1,4 +1,4 @@
-//! RBAC engine (T9a, ADR-0002, S21-S23) against a migrated database: the effective-capability
+//! RBAC engine (T9a, ADR-0002, S21-S25) against a migrated database: the effective-capability
 //! query as the NON-superuser app role (`RLS_DATABASE_URL`), with fixtures written as the owner
 //! role (`RLS_MIGRATOR_DATABASE_URL`, FORCE RLS applies to it, so fixtures go through
 //! `begin_tenant` too). Every test creates its own tenants, so tests are independent and can run
@@ -197,7 +197,7 @@ async fn sets_reached_through_a_group_are_included() {
     let g = tx.upsert_permission_set_group("g", "G", "").await.unwrap();
     tx.add_group_component(g, s1).await.unwrap();
     tx.add_group_component(g, s2).await.unwrap();
-    tx.assign_permission_set_group(u, g).await.unwrap();
+    tx.assign_permission_set_group(u, g, None).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
         effective(&env, &t, u).await,
@@ -209,38 +209,29 @@ async fn sets_reached_through_a_group_are_included() {
     );
 }
 
-#[tokio::test]
-#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
-async fn muting_sets_assigned_to_the_user_remove_actions_from_sets_and_groups() {
-    let (env, pool) = (env_().await, owner_pool().await);
-    let t = new_tenant(&pool, "rbac-mute").await;
-    let (u, bystander, unassigned) = (
-        new_user(&env, &t, "u@example.test").await,
-        new_user(&env, &t, "b@example.test").await,
-        new_user(&env, &t, "n@example.test").await,
-    );
-    let direct = permission_set(
-        &env,
-        &t,
-        "direct",
-        &["orders:read", "orders:delete", "customers:read"],
+/// Group `g` = set {orders:read, orders:edit, orders:delete, products:read, setup:manage} with a
+/// muting set that mutes `orders:delete`, `orders:edit`, `products:read` and `setup:manage`.
+async fn muted_group(env: &Env, t: &TenantContext, key: &str) -> Uuid {
+    let comp = permission_set(
+        env,
+        t,
+        &format!("{key}-set"),
+        &[
+            "orders:read",
+            "orders:edit",
+            "orders:delete",
+            "products:read",
+            "setup:manage",
+        ],
     )
     .await;
-    let viagroup = permission_set(
-        &env,
-        &t,
-        "viagroup",
-        &["orders:edit", "products:read", "setup:manage"],
-    )
-    .await;
-    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
-    let g = tx.upsert_permission_set_group("g", "G", "").await.unwrap();
-    tx.add_group_component(g, viagroup).await.unwrap();
+    let mut tx = env.owner.begin_tenant(t).await.unwrap();
+    let g = tx.upsert_permission_set_group(key, key, "").await.unwrap();
+    tx.add_group_component(g, comp).await.unwrap();
     let mute = tx
-        .upsert_muting_permission_set(g, "mute", "Mute")
+        .upsert_muting_permission_set(g, &format!("{key}-mute"), "Mute")
         .await
         .unwrap();
-    // Mutes one action of `orders`, all of `products` and the admin capability.
     for gr in grants(&[
         "orders:delete",
         "orders:edit",
@@ -249,43 +240,185 @@ async fn muting_sets_assigned_to_the_user_remove_actions_from_sets_and_groups() 
     ]) {
         tx.upsert_muting_grant(mute, &gr).await.unwrap();
     }
-    let never_assigned = tx
-        .upsert_muting_permission_set(g, "never", "Never")
+    tx.commit().await.unwrap();
+    g
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
+async fn a_groups_muting_set_removes_actions_for_every_member_of_that_group_only() {
+    let (env, pool) = (env_().await, owner_pool().await);
+    let t = new_tenant(&pool, "rbac-mute").await;
+    let (m1, m2, outsider) = (
+        new_user(&env, &t, "m1@example.test").await,
+        new_user(&env, &t, "m2@example.test").await,
+        new_user(&env, &t, "o@example.test").await,
+    );
+    let g = muted_group(&env, &t, "g").await;
+    // A second muting set of another group must not leak into `g`'s members.
+    let other = permission_set(&env, &t, "other", &["customers:read"]).await;
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    let og = tx
+        .upsert_permission_set_group("og", "OG", "")
         .await
         .unwrap();
-    for gr in grants(&["customers:read"]) {
-        tx.upsert_muting_grant(never_assigned, &gr).await.unwrap();
+    tx.add_group_component(og, other).await.unwrap();
+    let om = tx
+        .upsert_muting_permission_set(og, "og-mute", "M")
+        .await
+        .unwrap();
+    for gr in grants(&["customers:read", "orders:read"]) {
+        tx.upsert_muting_grant(om, &gr).await.unwrap();
     }
-    for user in [u, bystander, unassigned] {
-        tx.assign_permission_set(user, direct, None).await.unwrap();
-        tx.assign_permission_set_group(user, g).await.unwrap();
+    for u in [m1, m2] {
+        tx.assign_permission_set_group(u, g, None).await.unwrap();
     }
-    tx.assign_muting_permission_set(u, mute).await.unwrap();
     tx.commit().await.unwrap();
 
+    for member in [m1, m2] {
+        assert_eq!(
+            effective(&env, &t, member).await,
+            ["orders:read"],
+            "edit, delete, products and setup:manage are muted for every member"
+        );
+    }
+    assert!(
+        effective(&env, &t, outsider).await.is_empty(),
+        "a non-member gets nothing and the muting set does nothing to them"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
+async fn a_permission_muted_in_a_group_survives_when_a_direct_set_grants_it() {
+    let (env, pool) = (env_().await, owner_pool().await);
+    let t = new_tenant(&pool, "rbac-mute-direct").await;
+    let (u, member_only) = (
+        new_user(&env, &t, "u@example.test").await,
+        new_user(&env, &t, "m@example.test").await,
+    );
+    let g = muted_group(&env, &t, "g").await;
+    let direct = permission_set(&env, &t, "direct", &["orders:delete", "setup:manage"]).await;
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    for user in [u, member_only] {
+        tx.assign_permission_set_group(user, g, None).await.unwrap();
+    }
+    tx.assign_permission_set(u, direct, None).await.unwrap();
+    tx.commit().await.unwrap();
     assert_eq!(
         effective(&env, &t, u).await,
-        ["customers:read", "orders:read"],
-        "delete, edit, products and setup:manage are muted; the rest stays"
+        ["orders:delete", "orders:read", "setup:manage"],
+        "what the direct set grants is not muted; the rest of the group still is"
     );
-    let full = [
-        "customers:read",
-        "orders:delete",
-        "orders:edit",
-        "orders:read",
-        "products:read",
-        "setup:manage",
-    ];
+    assert_eq!(effective(&env, &t, member_only).await, ["orders:read"]);
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
+async fn a_permission_muted_in_one_group_survives_when_another_group_grants_it() {
+    let (env, pool) = (env_().await, owner_pool().await);
+    let t = new_tenant(&pool, "rbac-mute-group").await;
+    let (u, only_a) = (
+        new_user(&env, &t, "u@example.test").await,
+        new_user(&env, &t, "a@example.test").await,
+    );
+    let a = muted_group(&env, &t, "a").await;
+    let other = permission_set(&env, &t, "other", &["orders:delete", "orders:edit"]).await;
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    let b = tx.upsert_permission_set_group("b", "B", "").await.unwrap();
+    tx.add_group_component(b, other).await.unwrap();
+    tx.assign_permission_set_group(u, a, None).await.unwrap();
+    tx.assign_permission_set_group(u, b, None).await.unwrap();
+    tx.assign_permission_set_group(only_a, a, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     assert_eq!(
-        effective(&env, &t, bystander).await,
-        full,
-        "muting is per assigned user"
+        effective(&env, &t, u).await,
+        ["orders:delete", "orders:edit", "orders:read"],
+        "group B grants delete/edit; A's muting set does not reach them"
     );
+    assert_eq!(effective(&env, &t, only_a).await, ["orders:read"]);
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
+async fn an_expired_group_assignment_contributes_nothing_and_an_unexpired_one_does() {
+    let (env, pool) = (env_().await, owner_pool().await);
+    let t = new_tenant(&pool, "rbac-group-expiry").await;
+    let (u, forever) = (
+        new_user(&env, &t, "u@example.test").await,
+        new_user(&env, &t, "f@example.test").await,
+    );
+    let past = permission_set(&env, &t, "past", &["orders:read"]).await;
+    let future = permission_set(&env, &t, "future", &["customers:read"]).await;
+    let open = permission_set(&env, &t, "open", &["products:read"]).await;
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    let (gp, gf, go) = (
+        tx.upsert_permission_set_group("gp", "GP", "")
+            .await
+            .unwrap(),
+        tx.upsert_permission_set_group("gf", "GF", "")
+            .await
+            .unwrap(),
+        tx.upsert_permission_set_group("go", "GO", "")
+            .await
+            .unwrap(),
+    );
+    tx.add_group_component(gp, past).await.unwrap();
+    tx.add_group_component(gf, future).await.unwrap();
+    tx.add_group_component(go, open).await.unwrap();
+    tx.assign_permission_set_group(u, gp, Some(Utc::now() - Duration::minutes(1)))
+        .await
+        .unwrap();
+    tx.assign_permission_set_group(u, gf, Some(Utc::now() + Duration::days(1)))
+        .await
+        .unwrap();
+    tx.assign_permission_set_group(u, go, None).await.unwrap();
+    // Same group, no expiry for the other user: expiry is per assignment.
+    tx.assign_permission_set_group(forever, gp, None)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     assert_eq!(
-        effective(&env, &t, unassigned).await,
-        full,
-        "a muting set that belongs to the user's group but is not assigned to them does nothing"
+        effective(&env, &t, u).await,
+        ["customers:read", "products:read"]
     );
+    assert_eq!(effective(&env, &t, forever).await, ["orders:read"]);
+
+    // Re-assigning with a new expiry renews it, like direct sets.
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    tx.assign_permission_set_group(u, gp, Some(Utc::now() + Duration::days(1)))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        effective(&env, &t, u).await,
+        ["customers:read", "orders:read", "products:read"]
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
+async fn an_expired_group_assignment_does_not_mute_either_and_there_is_no_user_muting_table() {
+    let (env, pool) = (env_().await, owner_pool().await);
+    let t = new_tenant(&pool, "rbac-expired-mute").await;
+    let u = new_user(&env, &t, "u@example.test").await;
+    let g = muted_group(&env, &t, "g").await;
+    let direct = permission_set(&env, &t, "direct", &["orders:delete"]).await;
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    tx.assign_permission_set_group(u, g, Some(Utc::now() - Duration::minutes(1)))
+        .await
+        .unwrap();
+    tx.assign_permission_set(u, direct, None).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(effective(&env, &t, u).await, ["orders:delete"]);
+    let exists: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('user_muting_permission_sets')::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(exists, None, "muting is only reachable through a group");
 }
 
 #[tokio::test]
