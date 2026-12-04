@@ -2,7 +2,9 @@
 //! format is the TS one: `grants` are `resource:action` strings (S21 only changes how they are
 //! stored, see [`crate::grants`]) and users are identified by `email` instead of `username` (S12).
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
+
+use crate::groups::present;
 
 /// A permission set as every set route renders it. `createdBy` / `lastModifiedBy` are display
 /// names; `description` is `null` when empty.
@@ -46,11 +48,6 @@ pub struct UpdatePermissionSetRequest {
     pub description: Option<Option<String>>,
     #[serde(default)]
     pub grants: Option<Vec<String>>,
-}
-
-/// Tells "absent" (`None`) from "null" (`Some(None)`).
-fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<String>>, D::Error> {
-    Option::<String>::deserialize(d).map(Some)
 }
 
 /// `POST /api/v1/users/:id/permission-sets/:key` body (optional; no body = no expiration).

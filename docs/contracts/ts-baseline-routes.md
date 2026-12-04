@@ -35,14 +35,14 @@ Source: `braviktools-back@3ab369b`, dumped with Fastify `printRoutes()` against 
 | `PUT` | `/api/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
 | `DELETE` | `/api/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
 | `GET` | `/api/permission-sets/:key/assignments` | T9b2: kept (ADR-0001 D24) |
-| `POST` | `/api/permission-set-groups` |  |
-| `GET` | `/api/permission-set-groups` |  |
-| `GET` | `/api/permission-set-groups/:key` |  |
-| `PUT` | `/api/permission-set-groups/:key` |  |
-| `DELETE` | `/api/permission-set-groups/:key` |  |
-| `POST` | `/api/permission-set-groups/:key/components` |  |
-| `DELETE` | `/api/permission-set-groups/:key/components` |  |
-| `GET` | `/api/permission-set-groups/:key/assignments` |  |
+| `POST` | `/api/permission-set-groups` | T9c1: kept (ADR-0001 D26) |
+| `GET` | `/api/permission-set-groups` | T9c1: kept (ADR-0001 D26) |
+| `GET` | `/api/permission-set-groups/:key` | T9c1: kept (ADR-0001 D26) |
+| `PUT` | `/api/permission-set-groups/:key` | T9c1: kept (ADR-0001 D26) |
+| `DELETE` | `/api/permission-set-groups/:key` | T9c1: kept (ADR-0001 D26) |
+| `POST` | `/api/permission-set-groups/:key/components` | T9c1: kept (ADR-0001 D26) |
+| `DELETE` | `/api/permission-set-groups/:key/components` | T9c1: kept (ADR-0001 D26) |
+| `GET` | `/api/permission-set-groups/:key/assignments` | T9c1: kept (ADR-0001 D26) |
 | `POST` | `/api/objects/:apiName/records/:recordId|:id/shares` |  |
 | `GET` | `/api/objects/:apiName/records/:recordId|:id/shares` |  |
 | `DELETE` | `/api/objects/:apiName/records/:recordId|:id/shares/:userId` |  |
@@ -55,8 +55,9 @@ Source: `braviktools-back@3ab369b`, dumped with Fastify `printRoutes()` against 
 | `POST` | `/api/users/:id/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
 | `PATCH` | `/api/users/:id/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
 | `DELETE` | `/api/users/:id/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
-| `POST` | `/api/users/:id/permission-set-groups/:key` |  |
-| `DELETE` | `/api/users/:id/permission-set-groups/:key` |  |
+| `POST` | `/api/users/:id/permission-set-groups/:key` | T9c1: kept (ADR-0001 D26) |
+| `DELETE` | `/api/users/:id/permission-set-groups/:key` | T9c1: kept (ADR-0001 D26) |
+| `PATCH` | `/api/users/:id/permission-set-groups/:key` | T9c1: **additive** Rust-only route (no TS counterpart; ADR-0001 D26): group membership expiration |
 | `POST` | `/api/users/:id/muting-permission-sets/:key` | **dropped** (ADR-0001 D22: muting is group-scoped) → router 404 |
 | `DELETE` | `/api/users/:id/muting-permission-sets/:key` | **dropped** (ADR-0001 D22: muting is group-scoped) → router 404 |
 | `POST` | `/api/muting-permission-sets` |  |

@@ -44,6 +44,12 @@ pub mod code {
     pub const GRANT_NOT_FOUND: &str = "GRANT_NOT_FOUND";
     /// A user id names no user of the tenant.
     pub const USER_NOT_FOUND: &str = "USER_NOT_FOUND";
+    /// A group key names no group of the tenant (TS `GROUP_NOT_FOUND`).
+    pub const GROUP_NOT_FOUND: &str = "GROUP_NOT_FOUND";
+    /// A component set key names no set of the tenant (TS `SET_NOT_FOUND`).
+    pub const SET_NOT_FOUND: &str = "SET_NOT_FOUND";
+    /// A group with that key already exists (TS `DUPLICATE_GROUP`).
+    pub const DUPLICATE_GROUP: &str = "DUPLICATE_GROUP";
     /// Too many login attempts (ADR-0001 D15); the response carries `Retry-After`.
     pub const RATE_LIMITED: &str = "RATE_LIMITED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
@@ -107,6 +113,24 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::PERMISSION_SET_NOT_FOUND,
+            format!("Permission set '{shown}' not found"),
+        )
+    }
+
+    pub fn group_not_found(key: &str) -> Self {
+        let shown: String = key.chars().filter(|c| !c.is_control()).take(80).collect();
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::GROUP_NOT_FOUND,
+            format!("Permission set group '{shown}' not found"),
+        )
+    }
+
+    pub fn set_not_found(key: &str) -> Self {
+        let shown: String = key.chars().filter(|c| !c.is_control()).take(80).collect();
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::SET_NOT_FOUND,
             format!("Permission set '{shown}' not found"),
         )
     }

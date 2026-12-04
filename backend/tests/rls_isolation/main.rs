@@ -788,7 +788,7 @@ async fn rbac_tables_have_tenant_id_forced_rls_and_the_policy_pair() {
 
 /// Table-level write privileges of the app role on the RBAC tables (`UPDATE` of `permission_sets`
 /// and `user_permission_sets` is column-level and checked separately in the same test).
-const WRITABLE: [(&str, &str); 11] = [
+const WRITABLE: [(&str, &str); 17] = [
     ("roles", "INSERT"),
     ("roles", "UPDATE"),
     ("roles", "DELETE"),
@@ -800,6 +800,12 @@ const WRITABLE: [(&str, &str); 11] = [
     ("permission_set_grants", "DELETE"),
     ("user_permission_sets", "INSERT"),
     ("user_permission_sets", "DELETE"),
+    ("permission_set_groups", "INSERT"),
+    ("permission_set_groups", "DELETE"),
+    ("permission_set_group_components", "INSERT"),
+    ("permission_set_group_components", "DELETE"),
+    ("user_permission_set_groups", "INSERT"),
+    ("user_permission_set_groups", "DELETE"),
 ];
 
 #[tokio::test]
@@ -839,6 +845,25 @@ async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
         ("user_permission_sets", "user_id", false),
         ("user_permission_sets", "permission_set_id", false),
         ("permission_set_grants", "actions_mask", false),
+        // T9c1 (migration 0009): groups, components and group assignments (muting sets stay read-only).
+        ("permission_set_groups", "label", true),
+        ("permission_set_groups", "description", true),
+        ("permission_set_groups", "last_modified_by", true),
+        ("permission_set_groups", "key", false),
+        ("permission_set_groups", "created_by", false),
+        ("permission_set_groups", "tenant_id", false),
+        ("user_permission_set_groups", "expiration_date", true),
+        ("user_permission_set_groups", "user_id", false),
+        (
+            "user_permission_set_groups",
+            "permission_set_group_id",
+            false,
+        ),
+        (
+            "permission_set_group_components",
+            "permission_set_id",
+            false,
+        ),
     ] {
         let has: bool =
             sqlx::query_scalar("SELECT has_column_privilege(current_user, $1, $2, 'UPDATE')")

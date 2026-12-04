@@ -6,6 +6,7 @@ pub mod capability;
 pub mod client_ip;
 pub mod config;
 pub mod error;
+pub mod groups;
 pub mod hardening;
 pub mod health;
 pub mod permission_sets;

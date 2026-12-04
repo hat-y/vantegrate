@@ -56,12 +56,24 @@ pub(crate) fn internal(e: &StoreError) -> ApiError {
     ApiError::internal(e)
 }
 
-/// Last-administrator guard (S26): call after a write that can remove `setup:manage`, before
-/// committing; 409 `LAST_SETUP_MANAGER` when nobody active would keep it (the caller's
-/// transaction is then dropped = rolled back).
-pub(crate) async fn keep_a_setup_manager(tx: &mut TenantTx) -> Result<(), ApiError> {
+/// A transaction that holds the per-tenant setup-manager lock (S26): start every write that can
+/// remove `setup:manage` with this, apply the write, then call [`keep_a_setup_manager`] with
+/// the returned count before committing.
+pub(crate) async fn begin_guarded(
+    state: &AppState,
+    tenant: &TenantContext,
+) -> Result<(TenantTx, i64), ApiError> {
+    let mut tx = begin(state, tenant).await?;
+    let before = tx.lock_setup_managers().await.map_err(|e| internal(&e))?;
+    Ok((tx, before))
+}
+
+/// Last-administrator guard (S26): 409 `LAST_SETUP_MANAGER` when the write took the tenant from
+/// having a permanent `setup:manage` holder to none (the caller's transaction is then dropped =
+/// rolled back). A write that leaves at least as many holders as it found, or that finds none, passes.
+pub(crate) async fn keep_a_setup_manager(tx: &mut TenantTx, before: i64) -> Result<(), ApiError> {
     if tx
-        .ensure_setup_manager_remains()
+        .ensure_setup_manager_remains(before)
         .await
         .map_err(|e| internal(&e))?
     {
@@ -138,7 +150,7 @@ fn parse_grants(grants: &[String]) -> Result<Vec<Grant>, ApiError> {
     Ok(parsed)
 }
 
-fn check_label(fields: &mut Fields, label: &str) {
+pub(crate) fn check_label(fields: &mut Fields, label: &str) {
     fields.required_text(label, "/label", "label").max_chars(
         label,
         MAX_DISPLAY_NAME_CHARS,
@@ -147,7 +159,7 @@ fn check_label(fields: &mut Fields, label: &str) {
     );
 }
 
-fn check_description(fields: &mut Fields, description: &str) {
+pub(crate) fn check_description(fields: &mut Fields, description: &str) {
     fields
         .check(
             !description.contains('\0'),
@@ -249,6 +261,12 @@ async fn update(
     let grants = req.grants.as_deref().map(parse_grants).transpose()?;
     existing_key(&key)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    // Only a grants replacement can remove `setup:manage`; a label edit takes no lock.
+    let before = if grants.is_some() {
+        tx.lock_setup_managers().await.map_err(|e| internal(&e))?
+    } else {
+        0
+    };
     let changes = PermissionSetChanges {
         label: req.label.as_deref(),
         description: req.description.as_ref().map(|d| d.as_deref().unwrap_or("")),
@@ -263,7 +281,7 @@ async fn update(
         return Err(ApiError::permission_set_not_found(&key));
     }
     if changes.grants.is_some() {
-        keep_a_setup_manager(&mut tx).await?;
+        keep_a_setup_manager(&mut tx, before).await?;
     }
     let row = tx
         .find_permission_set(&key)
@@ -282,7 +300,7 @@ async fn remove(
     Path(key): Path<String>,
 ) -> Result<Response, ApiError> {
     existing_key(&key)?;
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
     if !tx
         .delete_permission_set(&key)
         .await
@@ -290,7 +308,7 @@ async fn remove(
     {
         return Err(ApiError::permission_set_not_found(&key));
     }
-    keep_a_setup_manager(&mut tx).await?;
+    keep_a_setup_manager(&mut tx, before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

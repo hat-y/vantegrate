@@ -2,6 +2,7 @@
 //! [`Store::begin_tenant`], which opens a transaction and sets `app.tenant_id` (RLS) first.
 
 pub mod auth;
+pub mod groups;
 pub mod permission_sets;
 pub mod rbac;
 pub mod seed;

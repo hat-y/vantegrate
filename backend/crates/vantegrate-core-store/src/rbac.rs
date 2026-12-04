@@ -121,36 +121,40 @@ impl TenantTx {
         ))
     }
 
-    /// Last-administrator guard (S26, T22): `true` when at least one ACTIVE user of the tenant
-    /// still has `setup:manage`. Call it AFTER applying a write that can remove the capability
-    /// (set delete or grants edit, assignment revoke or expiration change, group/component/
-    /// muting changes, user deactivation) inside the same [`TenantTx`]; on `false` the caller
-    /// drops the transaction (rollback) and answers 409 `LAST_SETUP_MANAGER`.
-    ///
-    /// Same rules as [`Self::effective_capabilities`] (direct sets, plus each group's components minus that group's muting set (bitwise per group, so a
-    /// muted bit in one group does not hide it from a direct set or another group), except that
-    /// only assignments without an expiration date count.
-    ///
-    /// Concurrency: takes the per-tenant advisory lock `setup-manager:<tenant>` first, then
-    /// checks in a NEW statement (READ COMMITTED), so it sees every commit that released the lock
-    /// before; two removals can never both pass. Lock order: take it LAST, after every row lock
-    /// and after [`Self::lock_roles`] (`role-move:<tenant>`), never before them; it is released
-    /// at commit/rollback, so a writer holding it never waits for a row lock.
-    ///
-    /// Only NON-expiring sources count (S26: "any ... expiration that would leave the tenant
-    /// without" a manager): an assignment with any expiration date, even a future one, will lapse
-    /// on its own, so a tenant whose last manager only holds `setup:manage` until a date is refused
-    /// the write that leaves it so (L52).
-    pub async fn ensure_setup_manager_remains(&mut self) -> Result<bool, StoreError> {
+    /// Last-administrator guard (S26, T22, T9c), step 1 of 2: call it FIRST in every write that can
+    /// remove `setup:manage` (before any row lock). Takes the per-tenant advisory lock
+    /// `setup-manager:<tenant>` (released at commit/rollback) and returns how many ACTIVE users
+    /// hold `setup:manage` through a non-expiring assignment right now. Taking the lock first,
+    /// uniformly, keeps a lock order no writer can invert: guarded writes queue on the advisory
+    /// lock before they hold any row lock, unguarded writes never wait for it.
+    pub async fn lock_setup_managers(&mut self) -> Result<i64, StoreError> {
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('setup-manager:' || $1::text, 0))",
         )
         .bind(self.tenant_id.to_string())
         .execute(&mut **self)
         .await?;
-        let remains: bool = sqlx::query_scalar(
-            "SELECT EXISTS ( \
-                 SELECT 1 FROM users u WHERE u.tenant_id = $4 AND u.is_active AND ( \
+        self.count_setup_managers().await
+    }
+
+    /// Step 2 of 2: after applying the write, inside the same [`TenantTx`] and before commit.
+    /// `before` is what [`Self::lock_setup_managers`] returned. `false` (the caller drops the
+    /// transaction = rollback and answers 409 `LAST_SETUP_MANAGER`) only when the write took the
+    /// tenant from having a permanent manager to having none: a write that does not reduce the
+    /// permanent managers below one is never refused, so a tenant that only has expiring
+    /// managers can still do unrelated writes (L53).
+    ///
+    /// Same rules as [`Self::effective_capabilities`] (direct sets, plus each group's components
+    /// minus that group's muting set, bitwise per group), except that only assignments without an
+    /// expiration date count: an assignment with any expiration date, even a future one, will
+    /// lapse on its own (L52). Inactive users never count.
+    pub async fn ensure_setup_manager_remains(&mut self, before: i64) -> Result<bool, StoreError> {
+        Ok(before == 0 || self.count_setup_managers().await? > 0)
+    }
+
+    async fn count_setup_managers(&mut self) -> Result<i64, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM users u WHERE u.tenant_id = $4 AND u.is_active AND ( \
                      EXISTS ( \
                          SELECT 1 FROM user_permission_sets ups \
                          JOIN permission_set_grants g ON g.permission_set_id = ups.permission_set_id \
@@ -172,15 +176,14 @@ impl TenantTx {
                                    JOIN muting_permission_set_grants mg ON mg.muting_permission_set_id = m.id \
                                    WHERE m.permission_set_group_id = ug.permission_set_group_id \
                                      AND mg.resource_type = $1 AND mg.resource_key = $2), 0)) \
-                                & $3) <> 0)))",
+                                & $3) <> 0))",
         )
         .bind(ResourceType::Setup.as_str())
         .bind(SETUP_KEY)
         .bind(ActionMask::of(&[Action::Manage]).to_db())
         .bind(self.tenant_id)
         .fetch_one(&mut **self)
-        .await?;
-        Ok(remains)
+        .await?)
     }
 
     /// The key of the user's role node, `None` without a role (or without such a user).
