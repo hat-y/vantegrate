@@ -164,6 +164,18 @@ impl Config {
                 rl.email_window.as_secs(),
                 1,
             )?),
+            refresh_ip_max_attempts: number(
+                &get,
+                "REFRESH_RATE_IP_MAX_ATTEMPTS",
+                rl.refresh_ip_max_attempts,
+                1,
+            )?,
+            refresh_ip_window: Duration::from_secs(number(
+                &get,
+                "REFRESH_RATE_IP_WINDOW_SECS",
+                rl.refresh_ip_window.as_secs(),
+                1,
+            )?),
             max_entries: number(&get, "LOGIN_RATE_MAX_ENTRIES", rl.max_entries, 1)?,
         };
         let trusted_proxies = TrustedProxies::parse(&get("TRUSTED_PROXIES").unwrap_or_default())
@@ -346,6 +358,8 @@ mod tests {
             ("LOGIN_RATE_IP_WINDOW_SECS", "30"),
             ("LOGIN_RATE_EMAIL_MAX_FAILURES", "2"),
             ("LOGIN_RATE_EMAIL_WINDOW_SECS", "120"),
+            ("REFRESH_RATE_IP_MAX_ATTEMPTS", "4"),
+            ("REFRESH_RATE_IP_WINDOW_SECS", "45"),
             ("LOGIN_RATE_MAX_ENTRIES", "50"),
             ("TRUSTED_PROXIES", "10.0.0.0/8, ::1"),
             (
@@ -361,6 +375,8 @@ mod tests {
                 ip_window: Duration::from_secs(30),
                 email_max_failures: 2,
                 email_window: Duration::from_secs(120),
+                refresh_ip_max_attempts: 4,
+                refresh_ip_window: Duration::from_secs(45),
                 max_entries: 50,
             }
         );
@@ -378,6 +394,8 @@ mod tests {
             ("LOGIN_RATE_IP_WINDOW_SECS", "soon"),
             ("LOGIN_RATE_EMAIL_MAX_FAILURES", "-1"),
             ("LOGIN_RATE_EMAIL_WINDOW_SECS", "0"),
+            ("REFRESH_RATE_IP_MAX_ATTEMPTS", "0"),
+            ("REFRESH_RATE_IP_WINDOW_SECS", "0"),
             ("LOGIN_RATE_MAX_ENTRIES", "0"),
             ("TRUSTED_PROXIES", "10.0.0.0/99"),
         ] {

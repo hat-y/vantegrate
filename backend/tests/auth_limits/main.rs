@@ -1,4 +1,4 @@
-//! Login rate limiting (S18, ADR-0001 D15) and the register default-deny (D16) against a
+//! Login and refresh rate limiting (S18, ADR-0001 D15) and the register default-deny (D16) against a
 //! SECOND Rust server started by `scripts/contracts/run-rust.sh` with the default limits
 //! (10 attempts/min per IP, 5 failures/15 min per email+tenant), `TRUSTED_PROXIES=127.0.0.1` and
 //! no `REGISTER_ADMIN_EMAILS`. The main server runs with the limits effectively off, so the
@@ -16,6 +16,8 @@ const ACME: &str = "acme.localhost";
 const GLOBEX: &str = "globex.localhost";
 const IP_MAX_ATTEMPTS: usize = 10;
 const IP_WINDOW_SECS: u64 = 60;
+const REFRESH_IP_MAX_ATTEMPTS: usize = 30;
+const REFRESH_IP_WINDOW_SECS: u64 = 60;
 const EMAIL_MAX_FAILURES: usize = 5;
 const EMAIL_WINDOW_SECS: u64 = 15 * 60;
 const WRONG_PASSWORD: &str = "definitely-not-the-password";
@@ -356,4 +358,50 @@ async fn oversized_login_fields_are_400_before_they_reach_the_account_limiter() 
     .await;
     assert_eq!(res.status, 400, "{}", res.body);
     assert_eq!(res.body["errors"][0]["pointer"], "/password");
+}
+
+async fn refresh(ip: &str, token: &str) -> Res {
+    post(
+        ACME,
+        "/api/v1/auth/refresh",
+        json!({ "refreshToken": token }),
+        &from_ip(ip),
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
+async fn the_31st_refresh_from_one_ip_in_a_minute_is_429_with_retry_after() {
+    let ip = fresh_ip();
+    for i in 0..REFRESH_IP_MAX_ATTEMPTS {
+        // An unknown token: 401 each time, it still spends the per-IP refresh budget.
+        let res = refresh(&ip, "not-a-real-refresh-token").await;
+        assert_eq!(res.status, 401, "attempt {i}: {}", res.body);
+    }
+    let blocked = refresh(&ip, "not-a-real-refresh-token").await;
+    assert_limited(&blocked, REFRESH_IP_WINDOW_SECS);
+    // Another client is not affected...
+    let other = refresh(&fresh_ip(), "not-a-real-refresh-token").await;
+    assert_eq!(other.status, 401, "{}", other.body);
+    // ...and the refresh budget is separate from the login budget of the same IP.
+    let login_same_ip = login(ACME, &unique_email("refresh-vs-login"), WRONG_PASSWORD, &ip).await;
+    assert_eq!(login_same_ip.status, 401, "{}", login_same_ip.body);
+}
+
+#[tokio::test]
+#[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
+async fn a_valid_refresh_token_is_refused_too_while_the_ip_is_over_its_refresh_budget() {
+    let ip = fresh_ip();
+    let session = login(ACME, &contract_email(), &contract_password(), &fresh_ip()).await;
+    assert_eq!(session.status, 200, "{}", session.body);
+    let token = session.body["refreshToken"].as_str().unwrap().to_string();
+    for _ in 0..REFRESH_IP_MAX_ATTEMPTS {
+        assert_eq!(refresh(&ip, "garbage").await.status, 401);
+    }
+    let blocked = refresh(&ip, &token).await;
+    assert_limited(&blocked, REFRESH_IP_WINDOW_SECS);
+    // The token was not consumed by the refused call: another client can still rotate it.
+    let ok = refresh(&fresh_ip(), &token).await;
+    assert_eq!(ok.status, 200, "{}", ok.body);
 }

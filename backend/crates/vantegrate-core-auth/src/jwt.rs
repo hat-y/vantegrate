@@ -3,7 +3,8 @@
 //!
 //! Verification is strict: only `HS256` is accepted (`none`, `HS512`, `RS256`, ... are refused,
 //! so there is no algorithm confusion), the signature is checked by the library, `exp` is a
-//! required claim and there is no leeway: the token is expired once `now >= exp`. The expiry
+//! required claim and there is no leeway: the token is expired once `now >= exp`. When a token carries `nbf` it is refused
+//! (`NotYetValid`) while `now < nbf`; the claim is optional and we never issue it. The expiry
 //! comparison against the caller-supplied `now` is done here (not by the library, which reads the
 //! system clock and treats `exp == now` as still valid), so it is deterministic in tests.
 
@@ -19,6 +20,9 @@ pub struct Claims {
     pub org_slug: String,
     pub iat: u64,
     pub exp: u64,
+    /// "Not before": optional, never issued by us, but honored when a token carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nbf: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -31,6 +35,8 @@ pub enum JwtError {
     BadSignature,
     #[error("token expired")]
     Expired,
+    #[error("token not valid yet")]
+    NotYetValid,
 }
 
 fn validation() -> Validation {
@@ -63,6 +69,11 @@ pub fn verify(token: &str, secret: &str, now: u64) -> Result<Claims, JwtError> {
     if now >= data.claims.exp {
         return Err(JwtError::Expired);
     }
+    // `nbf` is optional; when present the token is good from `nbf` on (no leeway), like `exp`
+    // is bad from `exp` on. Expiry is reported first.
+    if data.claims.nbf.is_some_and(|nbf| now < nbf) {
+        return Err(JwtError::NotYetValid);
+    }
     Ok(data.claims)
 }
 
@@ -82,6 +93,7 @@ mod tests {
             org_slug: "acme".into(),
             iat: 1000,
             exp,
+            nbf: None,
         }
     }
 
@@ -167,6 +179,59 @@ mod tests {
             verify(&token, SECRET, 1500),
             Err(JwtError::UnsupportedAlgorithm)
         );
+    }
+
+    fn token_with(extra: serde_json::Value) -> String {
+        let mut payload = serde_json::json!({"sub":"u","tenant_id":"t","profile_id":null,"org_slug":"a","iat":1,"exp":2000});
+        payload
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        encode(
+            &Header::new(Algorithm::HS256),
+            &payload,
+            &EncodingKey::from_secret(SECRET.as_bytes()).unwrap(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_token_that_is_not_valid_yet_is_refused_until_nbf() {
+        let token = token_with(serde_json::json!({"nbf": 1600}));
+        assert_eq!(verify(&token, SECRET, 1599), Err(JwtError::NotYetValid));
+        assert!(verify(&token, SECRET, 1600).is_ok(), "valid exactly at nbf");
+        assert!(verify(&token, SECRET, 1999).is_ok());
+        assert_eq!(
+            verify(&token, SECRET, 2000),
+            Err(JwtError::Expired),
+            "exp semantics unchanged"
+        );
+    }
+
+    #[test]
+    fn a_future_nbf_beats_nothing_else_and_a_malformed_nbf_is_refused() {
+        assert_eq!(
+            verify(&token_with(serde_json::json!({"nbf": 5000})), SECRET, 2500),
+            Err(JwtError::Expired),
+            "an expired token stays expired whatever its nbf"
+        );
+        assert_eq!(
+            verify(
+                &token_with(serde_json::json!({"nbf": "soon"})),
+                SECRET,
+                1500
+            ),
+            Err(JwtError::Malformed)
+        );
+    }
+
+    #[test]
+    fn tokens_without_nbf_still_verify_and_we_never_emit_one() {
+        let token = sign(&claims(2000), SECRET);
+        let payload = B64.decode(token.split('.').nth(1).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert!(v.get("nbf").is_none());
+        assert_eq!(verify(&token, SECRET, 1500).unwrap().nbf, None);
     }
 
     #[test]

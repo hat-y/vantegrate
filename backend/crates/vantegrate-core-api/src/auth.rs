@@ -3,14 +3,14 @@
 //! (`braviktools-back/src/modules/auth`); the differences are in ADR-0001 (D1 prefix, D2
 //! problem+json, D5 email login, D7 claims, D10 refresh reuse, D14-D17).
 
-use std::convert::Infallible;
+use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{ConnectInfo, Extension, FromRequestParts, State};
+use axum::extract::{ConnectInfo, Extension, FromRef, FromRequestParts, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -21,8 +21,8 @@ use serde::de::DeserializeOwned;
 use uuid::Uuid;
 use vantegrate_core_auth::jwt::{self, Claims};
 use vantegrate_core_auth::{
-    ACCESS_TTL_SECS, REFRESH_TTL_SECS, hash_password, hash_refresh_token, new_refresh_token,
-    verify_dummy_password, verify_password,
+    ACCESS_TTL_SECS, LoginLimiter, REFRESH_TTL_SECS, hash_password, hash_refresh_token,
+    new_refresh_token, verify_dummy_password, verify_password,
 };
 use vantegrate_core_store::auth::{NewRefreshToken, NewUser, RotateOutcome};
 use vantegrate_core_store::{StoreError, TenantContext};
@@ -33,7 +33,7 @@ use vantegrate_core_types::auth::{
 };
 
 use crate::app::AppState;
-use crate::client_ip::{bucket, client_ip};
+use crate::client_ip::{TrustedProxies, bucket, client_ip};
 use crate::error::{ApiError, code};
 use crate::validation::{
     Fields, MAX_DISPLAY_NAME_CHARS, MAX_EMAIL_LEN, MAX_PASSWORD_LEN, MIN_PASSWORD_LEN,
@@ -104,6 +104,7 @@ fn access_token(state: &AppState, user_id: Uuid, tenant: &TenantContext, now: u6
             org_slug: tenant.slug().to_string(),
             iat: now,
             exp: now + ACCESS_TTL_SECS,
+            nbf: None,
         },
         state.config.jwt_secret.expose(),
     )
@@ -132,18 +133,34 @@ fn parse_json<T: DeserializeOwned>(body: &[u8]) -> Result<T, ApiError> {
 #[derive(Debug, Clone, Copy)]
 pub struct ClientIp(pub IpAddr);
 
-impl FromRequestParts<AppState> for ClientIp {
-    type Rejection = Infallible;
+/// The server was built without `into_make_service_with_connect_info`: a wiring bug, never a
+/// property of one request.
+#[derive(Debug, thiserror::Error)]
+#[error("ConnectInfo<SocketAddr> is missing: the server must be served with connect info")]
+struct MissingConnectInfo;
 
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
-        // No `ConnectInfo` only happens for in-process routers without a socket.
+impl FromRef<AppState> for TrustedProxies {
+    fn from_ref(state: &AppState) -> Self {
+        state.config.trusted_proxies.clone()
+    }
+}
+
+impl<S> FromRequestParts<S> for ClientIp
+where
+    S: Send + Sync,
+    TrustedProxies: FromRef<S>,
+{
+    /// Without the socket peer there is no honest client address: fail closed with a logged
+    /// 500 instead of putting every caller into one shared bucket (ADR-0001 D15).
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let trusted = TrustedProxies::from_ref(state);
         let peer = parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
-            .map_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), |c| c.0.ip());
+            .map(|c| c.0.ip())
+            .ok_or_else(|| ApiError::internal(&MissingConnectInfo))?;
         // A header that is not text makes the whole chain unusable: fall back to the peer.
         let forwarded: Vec<&str> = parts
             .headers
@@ -151,8 +168,67 @@ impl FromRequestParts<AppState> for ClientIp {
             .iter()
             .map(|v| v.to_str().unwrap_or("?"))
             .collect();
-        let ip = client_ip(peer, &forwarded, &state.config.trusted_proxies);
+        let ip = client_ip(peer, &forwarded, &trusted);
         Ok(Self(bucket(ip)))
+    }
+}
+
+/// Runs `attempt` (the password check) holding one reserved failure slot of the email+tenant.
+/// `429` when the budget is already spent (`attempt` is not run). A server error (5xx) from
+/// `attempt` gives the slot back; any other outcome keeps it (a success clears the counter
+/// separately, a client error is a recorded failure).
+async fn with_reserved_slot<T, Fut>(
+    limiter: &LoginLimiter,
+    tenant_key: &str,
+    email: &str,
+    attempt: impl FnOnce() -> Fut,
+) -> Result<T, ApiError>
+where
+    Fut: Future<Output = Result<T, ApiError>>,
+{
+    limiter
+        .reserve_account(tenant_key, email, Instant::now())
+        .map_err(|l| ApiError::rate_limited(l.retry_after_secs))?;
+    let result = attempt().await;
+    if let Err(e) = &result
+        && e.status.is_server_error()
+    {
+        limiter.refund_account(tenant_key, email, Instant::now());
+    }
+    result
+}
+
+/// Looks the user up and verifies the password; `401` for unknown, inactive or wrong.
+async fn verify_credentials(
+    state: &AppState,
+    tenant: &TenantContext,
+    email: &str,
+    password: String,
+) -> Result<vantegrate_core_store::auth::AuthUser, ApiError> {
+    // Short read-only transaction: the (slow) password check below does not hold a connection.
+    let mut tx = state
+        .store
+        .begin_tenant(tenant)
+        .await
+        .map_err(|e| internal(&e))?;
+    let user = tx
+        .find_user_by_email(email)
+        .await
+        .map_err(|e| internal(&e))?
+        .filter(|u| u.is_active);
+    drop(tx);
+
+    // Unknown email and wrong password cost the same and answer the same (no enumeration).
+    let candidate = user.clone();
+    let verified = tokio::task::spawn_blocking(move || match &candidate {
+        Some(u) => verify_password(&password, &u.password_hash),
+        None => verify_dummy_password(&password),
+    })
+    .await
+    .map_err(|e| ApiError::internal(&e))?;
+    match user {
+        Some(u) if verified => Ok(u),
+        _ => Err(ApiError::unauthorized("Invalid credentials")),
     }
 }
 
@@ -181,39 +257,13 @@ async fn login(
     // Reserve one failure slot of the email+tenant NOW, atomically, before the (slow) password
     // check: parallel attempts cannot all pass a read-only check. Once the budget is spent even
     // the right password is refused, without touching the database or argon2. Only validated,
-    // bounded emails become limiter keys.
+    // bounded emails become limiter keys. A wrong password keeps its slot (it is the recorded
+    // failure); a server error does not: infrastructure faults are not failed logins.
     let tenant_key = tenant.id().to_string();
-    limiter
-        .reserve_account(&tenant_key, &req.email, Instant::now())
-        .map_err(|l| ApiError::rate_limited(l.retry_after_secs))?;
-
-    // Short read-only transaction: the (slow) password check below does not hold a connection.
-    let mut tx = state
-        .store
-        .begin_tenant(&tenant)
-        .await
-        .map_err(|e| internal(&e))?;
-    let user = tx
-        .find_user_by_email(&req.email)
-        .await
-        .map_err(|e| internal(&e))?
-        .filter(|u| u.is_active);
-    drop(tx);
-
-    // Unknown email and wrong password cost the same and answer the same (no enumeration).
-    let candidate = user.clone();
-    let password = req.password;
-    let verified = tokio::task::spawn_blocking(move || match &candidate {
-        Some(u) => verify_password(&password, &u.password_hash),
-        None => verify_dummy_password(&password),
+    let user = with_reserved_slot(limiter, &tenant_key, &req.email, || {
+        verify_credentials(&state, &tenant, &req.email, req.password)
     })
-    .await
-    .map_err(|e| ApiError::internal(&e))?;
-    let user = match user {
-        Some(u) if verified => u,
-        // The reserved slot stays spent: it is the recorded failure.
-        _ => return Err(ApiError::unauthorized("Invalid credentials")),
-    };
+    .await?;
     // A success clears the email+tenant slots, never the IP window (ADR-0001 D15).
     limiter.record_success(&tenant_key, &req.email);
 
@@ -257,9 +307,15 @@ async fn login(
 async fn refresh(
     State(state): State<AppState>,
     Extension(tenant): Extension<TenantContext>,
+    ClientIp(ip): ClientIp,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    // Every call spends the per-IP refresh budget, before any work is done (ADR-0001 D15).
+    state
+        .limiter
+        .check_refresh_ip(ip, Instant::now())
+        .map_err(|l| ApiError::rate_limited(l.retry_after_secs))?;
     let presented = match cookie_raw(&headers, REFRESH_COOKIE) {
         Some(token) => token,
         None => {
@@ -552,6 +608,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client_ip::TrustedProxies;
 
     #[test]
     fn cookies_carry_the_ts_flags_and_max_age() {
@@ -591,6 +648,138 @@ mod tests {
             cookie_value(&h, SESSION_COOKIE),
             None,
             "empty value is absent"
+        );
+    }
+
+    // --- login slot refund (S18, ADR-0001 D15) -------------------------------------------------
+
+    fn one_failure_limiter() -> LoginLimiter {
+        LoginLimiter::new(vantegrate_core_auth::RateLimitConfig {
+            email_max_failures: 1,
+            ..Default::default()
+        })
+    }
+
+    fn server_error() -> ApiError {
+        ApiError::internal(&std::io::Error::other("database unavailable"))
+    }
+
+    #[tokio::test]
+    async fn a_server_error_after_the_reservation_refunds_the_slot() {
+        let l = one_failure_limiter();
+        let failed: Result<(), _> =
+            with_reserved_slot(&l, "t", "a@example.test", || async { Err(server_error()) }).await;
+        assert_eq!(
+            failed.unwrap_err().status,
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        // Budget is 1: had the 500 kept its slot, the next attempt would be a 429.
+        for _ in 0..3 {
+            let again: Result<(), _> =
+                with_reserved_slot(&l, "T", " A@example.test", || async { Err(server_error()) })
+                    .await;
+            assert_eq!(again.unwrap_err().status, StatusCode::INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_password_keeps_its_slot_and_a_spent_budget_skips_the_attempt() {
+        let l = one_failure_limiter();
+        let denied: Result<(), _> = with_reserved_slot(&l, "t", "a@example.test", || async {
+            Err(ApiError::unauthorized("Invalid credentials"))
+        })
+        .await;
+        assert_eq!(denied.unwrap_err().status, StatusCode::UNAUTHORIZED);
+        let ran = std::cell::Cell::new(false);
+        let limited: Result<(), _> = with_reserved_slot(&l, "t", "a@example.test", || {
+            ran.set(true);
+            async { Ok(()) }
+        })
+        .await;
+        let limited = limited.unwrap_err();
+        assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+        assert!(limited.retry_after.is_some());
+        assert!(
+            !ran.get(),
+            "a refused attempt never reaches the password check"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refund_only_returns_the_slot_of_the_failed_attempt() {
+        let l = LoginLimiter::new(vantegrate_core_auth::RateLimitConfig {
+            email_max_failures: 2,
+            ..Default::default()
+        });
+        let wrong: Result<(), _> = with_reserved_slot(&l, "t", "a@example.test", || async {
+            Err(ApiError::unauthorized("Invalid credentials"))
+        })
+        .await;
+        assert!(wrong.is_err());
+        let boom: Result<(), _> =
+            with_reserved_slot(&l, "t", "a@example.test", || async { Err(server_error()) }).await;
+        assert!(boom.is_err());
+        // One wrong password is still on record (1 of 2): exactly one more attempt fits.
+        let ok: Result<(), _> = with_reserved_slot(&l, "t", "a@example.test", || async {
+            Err(ApiError::unauthorized("Invalid credentials"))
+        })
+        .await;
+        assert_eq!(ok.unwrap_err().status, StatusCode::UNAUTHORIZED);
+        let spent: Result<(), _> =
+            with_reserved_slot(&l, "t", "a@example.test", || async { Ok(()) }).await;
+        assert_eq!(spent.unwrap_err().status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    // --- client address (never a shared bucket) -----------------------------------------------
+
+    async fn probe(connect: Option<SocketAddr>, xff: Option<&str>) -> (StatusCode, String, String) {
+        let app = Router::new()
+            .route(
+                "/ip",
+                get(|ClientIp(ip): ClientIp| async move { ip.to_string() }),
+            )
+            .with_state(TrustedProxies::parse("10.0.0.0/8").unwrap());
+        let app = crate::hardening::harden(app, &crate::config::Limits::default());
+        let mut req = axum::http::Request::get("/ip");
+        if let Some(x) = xff {
+            req = req.header("x-forwarded-for", x);
+        }
+        let mut req = req.body(axum::body::Body::empty()).unwrap();
+        if let Some(addr) = connect {
+            req.extensions_mut().insert(ConnectInfo(addr));
+        }
+        let res = tower::ServiceExt::oneshot(app, req).await.unwrap();
+        let (status, ct) = (
+            res.status(),
+            res.headers()
+                .get("content-type")
+                .map(|v| v.to_str().unwrap().to_string())
+                .unwrap_or_default(),
+        );
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, ct, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn without_connect_info_the_request_fails_closed_with_a_problem() {
+        let (status, ct, body) = probe(None, Some("1.2.3.4")).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(ct.starts_with("application/problem+json"), "{ct}");
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["code"], "INTERNAL_ERROR", "{json}");
+        assert!(!body.contains("0.0.0.0"), "no shared bucket leaks: {body}");
+    }
+
+    #[tokio::test]
+    async fn with_connect_info_the_peer_or_the_trusted_forwarded_address_is_the_client() {
+        let peer: SocketAddr = "203.0.113.9:5000".parse().unwrap();
+        assert_eq!(probe(Some(peer), Some("1.2.3.4")).await.2, "203.0.113.9");
+        let proxy: SocketAddr = "10.1.1.1:5000".parse().unwrap();
+        assert_eq!(
+            probe(Some(proxy), Some("198.51.100.7")).await.2,
+            "198.51.100.7"
         );
     }
 }

@@ -164,6 +164,7 @@ fn claims(sub: Uuid, tenant: Uuid, slug: &str, iat: u64, exp: u64) -> Claims {
         org_slug: slug.into(),
         iat,
         exp,
+        nbf: None,
     }
 }
 
@@ -791,6 +792,14 @@ async fn empty_bearer_expired_at_now_and_foreign_tenant_subject_are_401() {
     let t = now();
     let at_now = jwt::sign(&claims(acme_user, acme, "acme", t - 10, t), &secret);
     assert_unauthorized(&me(ACME, &[bearer(&at_now)]).await);
+
+    // `nbf` in the future: not valid yet (T20, ADR-0001 D19); valid from `nbf` on.
+    let mut early = claims(acme_user, acme, "acme", t, t + 600);
+    early.nbf = Some(t + 300);
+    assert_unauthorized(&me(ACME, &[bearer(&jwt::sign(&early, &secret))]).await);
+    early.nbf = Some(t - 5);
+    let live = me(ACME, &[bearer(&jwt::sign(&early, &secret))]).await;
+    assert_eq!(live.status, 200, "a past nbf is fine: {}", live.body);
 
     // `sub` is a user of ANOTHER tenant while the tenant claim matches the Host: no such user
     // here, so every authenticated route refuses it.

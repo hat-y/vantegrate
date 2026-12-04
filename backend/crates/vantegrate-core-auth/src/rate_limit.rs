@@ -29,18 +29,24 @@ pub struct RateLimitConfig {
     pub ip_window: Duration,
     pub email_max_failures: u32,
     pub email_window: Duration,
+    /// `POST /auth/refresh`: at most this many calls per client IP per `refresh_ip_window`
+    /// (every call counts; separate budget from login).
+    pub refresh_ip_max_attempts: u32,
+    pub refresh_ip_window: Duration,
     /// Upper bound of tracked keys per map (IPs, and email+tenant pairs).
     pub max_entries: usize,
 }
 
 impl Default for RateLimitConfig {
-    /// S18: 10 attempts/min per IP, 5 failures/15 min per email+tenant.
+    /// S18: 10 attempts/min per IP, 5 failures/15 min per email+tenant; refresh: 30/min per IP.
     fn default() -> Self {
         Self {
             ip_max_attempts: 10,
             ip_window: Duration::from_secs(60),
             email_max_failures: 5,
             email_window: Duration::from_secs(15 * 60),
+            refresh_ip_max_attempts: 30,
+            refresh_ip_window: Duration::from_secs(60),
             max_entries: 10_000,
         }
     }
@@ -123,6 +129,7 @@ fn retry_after(window: Window, length: Duration, now: Instant) -> Limited {
 
 struct State {
     ips: Windows<IpAddr>,
+    refresh_ips: Windows<IpAddr>,
     accounts: Windows<(String, String)>,
 }
 
@@ -135,6 +142,7 @@ impl LoginLimiter {
     pub fn new(config: RateLimitConfig) -> Self {
         let state = State {
             ips: Windows::new(config.max_entries),
+            refresh_ips: Windows::new(config.max_entries),
             accounts: Windows::new(config.max_entries),
         };
         Self {
@@ -161,6 +169,17 @@ impl LoginLimiter {
         Ok(())
     }
 
+    /// Counts one `POST /auth/refresh` call of `ip`; `Err` when the IP is over its refresh budget
+    /// (independent of the login budget).
+    pub fn check_refresh_ip(&self, ip: IpAddr, now: Instant) -> Result<(), Limited> {
+        let window = self.config.refresh_ip_window;
+        let w = self.state().refresh_ips.bump(&ip, window, now);
+        if w.count > self.config.refresh_ip_max_attempts {
+            return Err(retry_after(w, window, now));
+        }
+        Ok(())
+    }
+
     /// Atomically reserves one failure slot of the email+tenant BEFORE the password is verified:
     /// the check and the increment happen under one lock, so parallel attempts cannot all pass
     /// the check before any failure is recorded. `Err` when the budget is already spent. A
@@ -177,6 +196,29 @@ impl LoginLimiter {
         }
         state.accounts.bump(&key, window, now);
         Ok(())
+    }
+
+    /// Gives back one slot taken by [`Self::reserve_account`] when the attempt ended in a server
+    /// error: an infrastructure failure is not a failed login. Only the live window is touched
+    /// (an expired one is already forgotten) and the count never goes below zero.
+    pub fn refund_account(&self, tenant: &str, email: &str, now: Instant) {
+        let key = account_key(tenant, email);
+        let window = self.config.email_window;
+        let mut state = self.state();
+        let Some(w) = state.accounts.live(&key, window, now) else {
+            return;
+        };
+        if w.count <= 1 {
+            state.accounts.map.remove(&key);
+        } else {
+            state.accounts.map.insert(
+                key,
+                Window {
+                    count: w.count - 1,
+                    ..w
+                },
+            );
+        }
     }
 
     /// A successful login clears the failure counter of the email+tenant (not the IP window).
@@ -358,5 +400,100 @@ mod tests {
         // The newest entries survive; the oldest were evicted.
         let s = l.state();
         assert!(s.ips.map.contains_key(&ip(49)) && !s.ips.map.contains_key(&ip(0)));
+    }
+
+    #[test]
+    fn a_refunded_slot_can_be_reserved_again_and_only_one_is_released() {
+        let (l, t0) = (limiter(), Instant::now());
+        for _ in 0..5 {
+            l.reserve_account(TENANT_A, EMAIL, t0).unwrap();
+        }
+        assert!(l.reserve_account(TENANT_A, EMAIL, t0).is_err(), "spent");
+        l.refund_account(TENANT_A, " Admin@Example.test ", t0);
+        assert!(
+            l.reserve_account(TENANT_A, EMAIL, t0).is_ok(),
+            "one slot came back"
+        );
+        assert!(
+            l.reserve_account(TENANT_A, EMAIL, t0).is_err(),
+            "only one slot came back"
+        );
+    }
+
+    #[test]
+    fn refunding_the_only_slot_forgets_the_key_and_unknown_keys_are_a_no_op() {
+        let (l, t0) = (limiter(), Instant::now());
+        l.refund_account(TENANT_A, EMAIL, t0); // nothing reserved: no-op, no panic
+        l.reserve_account(TENANT_A, EMAIL, t0).unwrap();
+        l.reserve_account(TENANT_B, EMAIL, t0).unwrap();
+        l.refund_account(TENANT_A, EMAIL, t0);
+        let s = l.state();
+        assert!(!s.accounts.map.contains_key(&account_key(TENANT_A, EMAIL)));
+        assert_eq!(
+            s.accounts.map[&account_key(TENANT_B, EMAIL)].count,
+            1,
+            "other tenant untouched"
+        );
+    }
+
+    #[test]
+    fn refunds_apply_to_the_live_window_only_and_never_underflow() {
+        let (l, t0) = (limiter(), Instant::now());
+        l.reserve_account(TENANT_A, EMAIL, t0).unwrap();
+        let later = t0 + Duration::from_secs(15 * 60);
+        l.reserve_account(TENANT_A, EMAIL, later).unwrap(); // a new window, count 1
+        l.reserve_account(TENANT_A, EMAIL, later).unwrap(); // count 2
+        // Refunds only ever release slots of the live window; extra refunds never underflow.
+        l.refund_account(TENANT_A, EMAIL, later);
+        l.refund_account(TENANT_A, EMAIL, later);
+        l.refund_account(TENANT_A, EMAIL, later);
+        assert!(l.state().accounts.map.is_empty());
+    }
+
+    #[test]
+    fn refresh_defaults_are_30_per_minute_per_ip() {
+        let c = RateLimitConfig::default();
+        assert_eq!(
+            (c.refresh_ip_max_attempts, c.refresh_ip_window),
+            (30, Duration::from_secs(60))
+        );
+    }
+
+    #[test]
+    fn the_31st_refresh_per_ip_in_a_minute_is_refused_with_retry_after() {
+        let (l, t0) = (limiter(), Instant::now());
+        for i in 0..30 {
+            assert!(l.check_refresh_ip(ip(1), t0).is_ok(), "{i}");
+        }
+        let err = l
+            .check_refresh_ip(ip(1), t0 + Duration::from_secs(20))
+            .unwrap_err();
+        assert_eq!(err.retry_after_secs, 40);
+        assert!(l.check_refresh_ip(ip(2), t0).is_ok(), "other IP unaffected");
+        assert!(
+            l.check_refresh_ip(ip(1), t0 + Duration::from_secs(60))
+                .is_ok(),
+            "a fresh window"
+        );
+    }
+
+    #[test]
+    fn refresh_and_login_budgets_are_independent() {
+        let (l, t0) = (limiter(), Instant::now());
+        for _ in 0..10 {
+            l.check_ip(ip(1), t0).unwrap();
+        }
+        assert!(l.check_ip(ip(1), t0).is_err());
+        assert!(
+            l.check_refresh_ip(ip(1), t0).is_ok(),
+            "login exhaustion does not block refresh"
+        );
+        for _ in 0..30 {
+            let _ = l.check_refresh_ip(ip(3), t0);
+        }
+        assert!(
+            l.check_ip(ip(3), t0).is_ok(),
+            "refresh does not spend login"
+        );
     }
 }

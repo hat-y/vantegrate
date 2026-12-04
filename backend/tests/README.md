@@ -109,7 +109,7 @@ psql -w -X -v ON_ERROR_STOP=1 -h HOST -U SUPERUSER -d vantegrate \
   -f backend/db/bootstrap.sql
 ```
 
-`backend/tests/bootstrap_sql.sh` checks on a scratch database that `bootstrap.sql` exits non-zero (3) when `migrator_password` or `app_password` is missing and 0 when both are given (not part of `run-rust.sh`; run it by hand).
+`backend/tests/bootstrap_sql.sh` checks on a scratch database that `bootstrap.sql` exits non-zero (3) when `migrator_password` or `app_password` is missing and 0 when both are given, then that `vantegrate_app` can connect to the scratch database but not to `postgres`/`template1`, that the migrator and the superuser flows still connect and that a second run is idempotent (T20, ADR-0001 D19; not part of `run-rust.sh`; run it by hand).
 
 `connection_is_not_a_superuser_and_cannot_bypass_rls` fails the suite if the app connection is
 ever privileged. The migrator checks need `RLS_MIGRATOR_DATABASE_URL`.
@@ -166,6 +166,7 @@ count and do not reset the IP window; the 6th attempt after 5 failures per email
 for unknown emails, case-insensitive, other tenant/email independent); a locked account refuses the
 correct password; a success clears the email failure counter; 30 parallel wrong-password logins for one email (distinct forwarded IPs) give exactly 5 x 401 and the rest 429 (the slot is reserved before the password check), and 30 parallel logins from one IP give 10 x 401 and the rest 429; over-long login email/password -> 400 and never a limiter key (D18); rightmost-untrusted `X-Forwarded-For`
 (a forged leftmost value does not change the bucket); register is 403 when no admin is configured.
+The 31st `POST /auth/refresh` per IP in a minute -> 429 `RATE_LIMITED` + `Retry-After` (valid or not, before the token is touched; separate from the login budget; ADR-0001 D15/D17). In-process unit tests (no database, no server) pin the slot refund when a login ends in a 5xx after reserving it (`vantegrate-core-api` `auth`, `vantegrate-core-auth` `rate_limit`), the fail-closed 500 problem+json when `ConnectInfo` is missing (never a shared `0.0.0.0` bucket), and JWT `nbf` (`jwt`).
 Pure rules (windows, bounds, trusted-proxy parsing, config) are unit tests in `vantegrate-core-auth`
 and `vantegrate-core-api`.
 

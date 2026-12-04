@@ -12,6 +12,8 @@
 --   by CI/CD and tooling. No SUPERUSER / CREATEROLE / CREATEDB / BYPASSRLS.
 -- vantegrate_app: the backend's runtime login. NOINHERIT, NOBYPASSRLS, DML only through the
 --   per-table GRANTs of the migrations.
+-- Besides the application database, the role can connect to nothing: CONNECT on the built-in
+--   `postgres` and `template1` databases is revoked from PUBLIC (see the end of this file).
 -- A missing variable must FAIL (non-zero exit), never end quietly with 0: ON_ERROR_STOP makes the
 -- raised error abort psql with exit status 3, whatever flags the caller passed.
 \set ON_ERROR_STOP on
@@ -37,3 +39,13 @@ SELECT format('ALTER ROLE vantegrate_app WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCR
               :'app_password') \gexec
 
 \ir harden_database.sql
+
+-- vantegrate_app (and the migrator) must connect ONLY to the application database. A new database
+-- grants CONNECT to PUBLIC by default; the two built-in databases every cluster has (`postgres`,
+-- `template1`) would therefore be open to the app role: close them. Superusers are unaffected
+-- (they bypass privilege checks), and so is every flow that connects to the application database.
+-- Other databases on a shared cluster are not touched here: harden_database.sql closes each
+-- database this project creates; anything else is the operator's call.
+SELECT format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', datname)
+  FROM pg_database
+ WHERE datname IN ('postgres', 'template1') AND datname <> current_database() \gexec
