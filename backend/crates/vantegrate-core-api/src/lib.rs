@@ -17,6 +17,8 @@ pub mod permission_sets;
 pub mod records;
 pub mod request_context;
 pub mod roles;
+pub mod sharing;
+pub mod sharing_rules;
 pub mod shutdown;
 pub mod telemetry;
 pub mod tenancy;

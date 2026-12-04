@@ -18,7 +18,7 @@ const RECORDS: &str = "/api/objects/Customer/records";
 
 /// The seeded `Customer` object and the token that may use its records (see
 /// `Adapter::records_actor`).
-async fn customer(a: &Adapter, admin: &str) -> (Value, String) {
+pub(crate) async fn customer(a: &Adapter, admin: &str) -> (Value, String) {
     let seeded = call(
         a,
         Method::POST,
@@ -35,7 +35,7 @@ async fn customer(a: &Adapter, admin: &str) -> (Value, String) {
     (object.body, actor)
 }
 
-async fn create(a: &Adapter, t: &str, data: Value) -> Response {
+pub(crate) async fn create(a: &Adapter, t: &str, data: Value) -> Response {
     call(a, Method::POST, RECORDS, t, Some(json!({ "data": data }))).await
 }
 

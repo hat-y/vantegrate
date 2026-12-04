@@ -2,8 +2,8 @@
 //! restore of the records of an object. Capabilities (S21): `object/<permission_resource>` `read`
 //! (GET), `create` (POST), `edit` (PATCH), `delete` (delete AND restore, ADR-0001 D29); 401 without
 //! a session, 403 problem+json without the capability. Which records a user reaches is decided by
-//! ONE function, `record_visibility_predicate` (S24, T9d replaces its body): an invisible record
-//! is the same 404 as a missing one. Field-level security (T10d) will be checked in
+//! ONE function, `record_visibility_predicate` (S24, T9d: OWD, owner, role hierarchy, shares,
+//! rules): an invisible record is the same 404 as a missing one. Field-level security (T10d) will be checked in
 //! [`field_allowed`] only. Values are validated by `vantegrate_core_metadata::records` before any
 //! write; every write appends one audit row inside its transaction. Order records are not stored
 //! here until T12 (422 `ORDER_BRIDGE_PENDING`).
@@ -48,7 +48,7 @@ pub fn routes() -> Router<AppState> {
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────────────────────
 
-fn record_not_found() -> ApiError {
+pub(crate) fn record_not_found() -> ApiError {
     not_found("RECORD_NOT_FOUND", "Record not found")
 }
 

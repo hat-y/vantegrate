@@ -43,14 +43,14 @@ Source: `braviktools-back@3ab369b`, dumped with Fastify `printRoutes()` against 
 | `POST` | `/api/permission-set-groups/:key/components` | T9c1: kept (ADR-0001 D26) |
 | `DELETE` | `/api/permission-set-groups/:key/components` | T9c1: kept (ADR-0001 D26) |
 | `GET` | `/api/permission-set-groups/:key/assignments` | T9c1: kept (ADR-0001 D26) |
-| `POST` | `/api/objects/:apiName/records/:recordId|:id/shares` |  |
-| `GET` | `/api/objects/:apiName/records/:recordId|:id/shares` |  |
-| `DELETE` | `/api/objects/:apiName/records/:recordId|:id/shares/:userId` |  |
-| `POST` | `/api/objects/:apiName/sharing-rules` |  |
-| `GET` | `/api/objects/:apiName/sharing-rules` |  |
-| `GET` | `/api/objects/:apiName/sharing-rules/:id` |  |
-| `PUT` | `/api/objects/:apiName/sharing-rules/:id` |  |
-| `DELETE` | `/api/objects/:apiName/sharing-rules/:id` |  |
+| `POST` | `/api/objects/:apiName/records/:recordId|:id/shares` | T9d: kept (ADR-0001 D30) |
+| `GET` | `/api/objects/:apiName/records/:recordId|:id/shares` | T9d: kept (ADR-0001 D30) |
+| `DELETE` | `/api/objects/:apiName/records/:recordId|:id/shares/:userId` | T9d: kept (ADR-0001 D30) |
+| `POST` | `/api/objects/:apiName/sharing-rules` | T9d: kept (ADR-0001 D30) |
+| `GET` | `/api/objects/:apiName/sharing-rules` | T9d: kept (ADR-0001 D30) |
+| `GET` | `/api/objects/:apiName/sharing-rules/:id` | T9d: kept (ADR-0001 D30) |
+| `PUT` | `/api/objects/:apiName/sharing-rules/:id` | T9d: kept (ADR-0001 D30) |
+| `DELETE` | `/api/objects/:apiName/sharing-rules/:id` | T9d: kept (ADR-0001 D30) |
 | `GET` | `/api/users` | T9b2: kept (ADR-0001 D24) |
 | `POST` | `/api/users/:id/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |
 | `PATCH` | `/api/users/:id/permission-sets/:key` | T9b2: kept (ADR-0001 D24) |

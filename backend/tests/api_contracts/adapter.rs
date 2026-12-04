@@ -475,6 +475,40 @@ impl Adapter {
         actor
     }
 
+    /// Sharing rule body (T9d, ADR-0001 D30). TS criteria are a flat `{field: value}` map and its
+    /// `role` target is a role id; Rust criteria are `[{field, op: "eq", value}]` and a role
+    /// target is a role key, so the shared tests only use user targets.
+    pub fn rule_body(&self, name: &str, field: &str, value: &str, user_id: &str) -> Value {
+        let criteria = match self.target {
+            Target::Ts => json!({ field: value }),
+            Target::Rust => json!([{ "field": field, "op": "eq", "value": value }]),
+        };
+        json!({ "name": name, "criteria": criteria, "sharedWithType": "user",
+                "sharedWithId": user_id, "accessLevel": "read" })
+    }
+
+    /// Sharing a record with a user that does not exist. TS inserts without checking and the
+    /// foreign-key failure is an unmapped 500 (its `UNKNOWN_TARGET` exists only for rules);
+    /// Rust answers 400 `UNKNOWN_TARGET` (D30).
+    pub fn assert_unknown_share_target(&self, res: &Response) {
+        match self.target {
+            Target::Ts => assert_eq!(res.status, 500, "{}", res.body),
+            Target::Rust => self.assert_error(res, 400, "UNKNOWN_TARGET"),
+        }
+    }
+
+    /// `GET /sharing-rules/:id` of a rule that does not exist. TS answers 200 with an error body
+    /// (`{statusCode: 404, ...}`); Rust answers a real 404 `RULE_NOT_FOUND` (D30).
+    pub fn assert_rule_missing(&self, res: &Response) {
+        match self.target {
+            Target::Ts => {
+                assert_eq!(res.status, 200, "{}", res.body);
+                assert_eq!(res.body["statusCode"], 404, "{}", res.body);
+            }
+            Target::Rust => self.assert_error(res, 404, "RULE_NOT_FOUND"),
+        }
+    }
+
     /// D2: assert an error response has `status` and the stable `code`, and
     /// (rust only) that it is a well-formed RFC 9457 problem document.
     pub fn assert_error(&self, res: &Response, status: u16, code: &str) {
