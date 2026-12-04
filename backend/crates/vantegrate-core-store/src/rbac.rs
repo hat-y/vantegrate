@@ -127,9 +127,9 @@ impl TenantTx {
     /// muting changes, user deactivation) inside the same [`TenantTx`]; on `false` the caller
     /// drops the transaction (rollback) and answers 409 `LAST_SETUP_MANAGER`.
     ///
-    /// Same rules as [`Self::effective_capabilities`]: direct sets not expired, plus each
-    /// unexpired group's components minus that group's muting set (bitwise per group, so a
-    /// muted bit in one group does not hide it from a direct set or another group).
+    /// Same rules as [`Self::effective_capabilities`] (direct sets, plus each group's components minus that group's muting set (bitwise per group, so a
+    /// muted bit in one group does not hide it from a direct set or another group), except that
+    /// only assignments without an expiration date count.
     ///
     /// Concurrency: takes the per-tenant advisory lock `setup-manager:<tenant>` first, then
     /// checks in a NEW statement (READ COMMITTED), so it sees every commit that released the lock
@@ -137,8 +137,10 @@ impl TenantTx {
     /// and after [`Self::lock_roles`] (`role-move:<tenant>`), never before them; it is released
     /// at commit/rollback, so a writer holding it never waits for a row lock.
     ///
-    /// Limit: checked at write time only; an assignment whose future expiration later lapses is
-    /// not prevented.
+    /// Only NON-expiring sources count (S26: "any ... expiration that would leave the tenant
+    /// without" a manager): an assignment with any expiration date, even a future one, will lapse
+    /// on its own, so a tenant whose last manager only holds `setup:manage` until a date is refused
+    /// the write that leaves it so (L52).
     pub async fn ensure_setup_manager_remains(&mut self) -> Result<bool, StoreError> {
         sqlx::query(
             "SELECT pg_advisory_xact_lock(hashtextextended('setup-manager:' || $1::text, 0))",
@@ -153,13 +155,13 @@ impl TenantTx {
                          SELECT 1 FROM user_permission_sets ups \
                          JOIN permission_set_grants g ON g.permission_set_id = ups.permission_set_id \
                          WHERE ups.user_id = u.id \
-                           AND (ups.expiration_date IS NULL OR ups.expiration_date > now()) \
+                           AND ups.expiration_date IS NULL \
                            AND g.resource_type = $1 AND g.resource_key = $2 \
                            AND (g.actions_mask & $3) <> 0) \
                      OR EXISTS ( \
                          SELECT 1 FROM user_permission_set_groups ug \
                          WHERE ug.user_id = u.id \
-                           AND (ug.expiration_date IS NULL OR ug.expiration_date > now()) \
+                           AND ug.expiration_date IS NULL \
                            AND ((COALESCE((SELECT bit_or(g.actions_mask) \
                                    FROM permission_set_group_components c \
                                    JOIN permission_set_grants g ON g.permission_set_id = c.permission_set_id \

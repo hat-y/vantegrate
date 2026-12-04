@@ -1009,8 +1009,9 @@ async fn the_only_setup_manager_cannot_be_removed_by_delete_revoke_or_grants_edi
         .await;
     assert_eq!(rows.body["assignments"].as_array().unwrap().len(), 3);
 
-    // Allowed: other edits, a near-future expiration (checked at write time only), and an
-    // expiration in the past is the existing 400, not the guard.
+    // Allowed: other edits. A future expiration on the last manager is the guard (see
+    // `a_future_expiration_on_the_last_manager_is_refused_until_another_permanent_one_exists`);
+    // an expiration in the past is the existing 400, not the guard.
     let res = fx
         .call(
             Method::PUT,
@@ -1020,25 +1021,6 @@ async fn the_only_setup_manager_cannot_be_removed_by_delete_revoke_or_grants_edi
         )
         .await;
     assert_eq!(res.status, 200, "{}", res.body);
-    let soon = json!({ "expirationDate": iso(3_600_000) });
-    assert_eq!(
-        fx.call(Method::PATCH, &held, &ta, Some(soon.clone()))
-            .await
-            .status,
-        200
-    );
-    assert_eq!(
-        assign(
-            &fx.host,
-            &ta,
-            &a.to_string(),
-            ADMIN_SET,
-            soon["expirationDate"].clone()
-        )
-        .await
-        .status,
-        201
-    );
     fx.call(
         Method::PATCH,
         &held,
@@ -1132,5 +1114,43 @@ async fn two_managers_revoking_each_other_at_once_leave_exactly_one() {
         fx.hold(a, ADMIN_SET, "NULL").await;
         fx.hold(b, ADMIN_SET, "NULL").await;
     }
+    fx.drop_tenant().await;
+}
+
+/// L52 verify defect: a near-future expiration on the last manager used to pass the write-time
+/// check and lock the tenant out moments later. Only non-expiring sources count now (S26).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_future_expiration_on_the_last_manager_is_refused_until_another_permanent_one_exists() {
+    let fx = Fx::new(1).await;
+    let (a, ta) = (fx.admins[0].0, fx.admins[0].1.clone());
+    let held = format!("/api/v1/users/{a}/permission-sets/{ADMIN_SET}");
+    let soon = json!({ "expirationDate": iso(60_000) });
+
+    let res = fx.call(Method::PATCH, &held, &ta, Some(soon.clone())).await;
+    res.assert_problem(409, "LAST_SETUP_MANAGER");
+    let res = fx.call(Method::POST, &held, &ta, Some(soon.clone())).await;
+    res.assert_problem(409, "LAST_SETUP_MANAGER");
+    let still_permanent: bool = sqlx::query_scalar(
+        "SELECT expiration_date IS NULL FROM user_permission_sets WHERE user_id = $1",
+    )
+    .bind(a)
+    .fetch_one(&fx.pool)
+    .await
+    .unwrap();
+    assert!(still_permanent, "the refused writes changed nothing");
+
+    // A second manager whose own assignment expires does not make it safe either.
+    let (temp, _) = fx.insert_user(true).await;
+    fx.hold(temp, ADMIN_SET, "now() + interval '1 day'").await;
+    fx.call(Method::PATCH, &held, &ta, Some(soon.clone()))
+        .await
+        .assert_problem(409, "LAST_SETUP_MANAGER");
+
+    // A permanent second manager does.
+    let (perm, _) = fx.insert_user(true).await;
+    fx.hold(perm, ADMIN_SET, "NULL").await;
+    let res = fx.call(Method::PATCH, &held, &ta, Some(soon)).await;
+    assert_eq!(res.status, 200, "{}", res.body);
     fx.drop_tenant().await;
 }
