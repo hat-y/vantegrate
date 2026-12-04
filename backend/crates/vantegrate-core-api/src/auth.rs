@@ -26,11 +26,11 @@ use vantegrate_core_auth::{
 };
 use vantegrate_core_store::auth::{NewRefreshToken, NewUser, RotateOutcome};
 use vantegrate_core_store::{StoreError, TenantContext};
-use vantegrate_core_types::FieldError;
 use vantegrate_core_types::auth::{
     LoginRequest, LoginResponse, LogoutAllResponse, LogoutRequest, LogoutResponse, MeResponse,
     MeUser, RefreshRequest, RefreshResponse, RegisterRequest, RegisterResponse,
 };
+use vantegrate_core_types::{FieldError, canonical_email};
 
 use crate::app::AppState;
 use crate::client_ip::{TrustedProxies, bucket, client_ip};
@@ -251,6 +251,7 @@ async fn login(
         .required(&req.password, "/password", "password");
     fields
         .max_bytes(&req.email, MAX_EMAIL_LEN, "/email", "email")
+        .canonical_email(&req.email, "/email")
         .max_bytes(&req.password, MAX_PASSWORD_LEN, "/password", "password");
     fields.finish()?;
 
@@ -259,13 +260,16 @@ async fn login(
     // the right password is refused, without touching the database or argon2. Only validated,
     // bounded emails become limiter keys. A wrong password keeps its slot (it is the recorded
     // failure); a server error does not: infrastructure faults are not failed logins.
+    // The canonical email (validated above) is the limiter key, the lookup key and the stored
+    // value: one normalization, so the limiter and the database cannot disagree (T21).
+    let email = canonical_email(&req.email).ok_or_else(|| internal(&StoreError::InvalidEmail))?;
     let tenant_key = tenant.id().to_string();
-    let user = with_reserved_slot(limiter, &tenant_key, &req.email, || {
-        verify_credentials(&state, &tenant, &req.email, req.password)
+    let user = with_reserved_slot(limiter, &tenant_key, &email, || {
+        verify_credentials(&state, &tenant, &email, req.password)
     })
     .await?;
     // A success clears the email+tenant slots, never the IP window (ADR-0001 D15).
-    limiter.record_success(&tenant_key, &req.email);
+    limiter.record_success(&tenant_key, &email);
 
     let now = unix_now();
     let access_token = access_token(&state, user.id, &tenant, now);
@@ -447,11 +451,7 @@ async fn register(
         .map_err(|e| internal(&e))?;
     let actor = active_user(&mut tx, &auth).await?;
     drop(tx);
-    if !state
-        .config
-        .register_admin_emails
-        .contains(&actor.email.to_lowercase())
-    {
+    if !state.config.register_admin_emails.contains(&actor.email) {
         return Err(ApiError::forbidden("admin role required"));
     }
 

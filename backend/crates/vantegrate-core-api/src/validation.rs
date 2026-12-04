@@ -58,6 +58,21 @@ impl Fields {
         }
     }
 
+    /// The email must have a canonical form (printable ASCII, ADR-0001 D6/D18). Non-ASCII is
+    /// rejected, never case-folded, so Rust and Postgres cannot disagree about identity.
+    pub fn canonical_email(&mut self, value: &str, pointer: &str) -> &mut Self {
+        if !value.is_empty()
+            && !value.contains('\0')
+            && vantegrate_core_types::canonical_email(value).is_none()
+        {
+            self.push(
+                pointer,
+                "email must contain only printable ASCII characters".into(),
+            );
+        }
+        self
+    }
+
     /// A plausible email address: one `@` with text on both sides, no whitespace or NUL.
     pub fn email(&mut self, value: &str, pointer: &str) -> &mut Self {
         if value.is_empty() {
@@ -66,6 +81,8 @@ impl Fields {
             self.push(pointer, "email must not contain NUL characters".into());
         } else if !plausible_email(value) {
             self.push(pointer, "email must be a valid email address".into());
+        } else {
+            self.canonical_email(value, pointer);
         }
         self
     }
@@ -155,6 +172,8 @@ mod tests {
             "a@@x.test",
             "a b@x.test",
             "a\0@x.test",
+            "adm\u{0130}n@x.test",
+            "a@exämple.test",
             &format!("{}@x.test", "a".repeat(250)),
         ] {
             assert_eq!(

@@ -186,8 +186,7 @@ impl Config {
         let register_admin_emails = get("REGISTER_ADMIN_EMAILS")
             .unwrap_or_default()
             .split(',')
-            .map(|e| e.trim().to_lowercase())
-            .filter(|e| !e.is_empty())
+            .filter_map(vantegrate_core_types::canonical_email)
             .collect();
         Ok(Self {
             database_url: Secret(required(&get, "DATABASE_URL")?),

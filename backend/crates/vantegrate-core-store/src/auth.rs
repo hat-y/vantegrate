@@ -4,6 +4,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
+use vantegrate_core_types::canonical_email;
 
 use crate::{StoreError, TenantTx, new_id};
 
@@ -60,14 +61,19 @@ struct RefreshRow {
 }
 
 impl TenantTx {
-    /// Case-insensitive lookup within this tenant (ADR-0001 D6).
+    /// Lookup within this tenant by the canonical email (ADR-0001 D6): exact equality on the value
+    /// `canonical_email` produced, so Postgres never case-folds. An email that has no canonical
+    /// form matches nobody.
     pub async fn find_user_by_email(
         &mut self,
         email: &str,
     ) -> Result<Option<AuthUser>, StoreError> {
+        let Some(email) = canonical_email(email) else {
+            return Ok(None);
+        };
         Ok(sqlx::query_as(
             "SELECT id, email, password_hash, display_name, is_active \
-             FROM users WHERE lower(email) = lower($1)",
+             FROM users WHERE email = $1",
         )
         .bind(email)
         .fetch_optional(&mut **self)
@@ -187,10 +193,11 @@ impl TenantTx {
     }
 
     /// Creates an active user in this tenant. `None` when the email already exists in the
-    /// tenant (case-insensitively, `users_tenant_email_key`); nothing is written then. Safe under
+    /// tenant (canonical form, `users_tenant_email_key`); nothing is written then. Safe under
     /// concurrency: the unique index decides, not a prior lookup.
     pub async fn insert_user(&mut self, user: &NewUser) -> Result<Option<AuthUser>, StoreError> {
         let tenant_id = self.tenant_id;
+        let email = canonical_email(&user.email).ok_or(StoreError::InvalidEmail)?;
         Ok(sqlx::query_as(
             "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
              VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING \
@@ -198,7 +205,7 @@ impl TenantTx {
         )
         .bind(new_id())
         .bind(tenant_id)
-        .bind(&user.email)
+        .bind(email)
         .bind(&user.password_hash)
         .bind(&user.display_name)
         .fetch_optional(&mut **self)

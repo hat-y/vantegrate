@@ -1,6 +1,8 @@
 //! Shared contract types (DTOs) used by the API and, via generated bindings, by clients.
 
 pub mod auth;
+pub mod email;
 pub mod problem;
 
+pub use email::canonical_email;
 pub use problem::{FieldError, PROBLEM_CONTENT_TYPE, Problem};

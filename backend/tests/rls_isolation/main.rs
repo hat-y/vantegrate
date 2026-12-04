@@ -192,11 +192,11 @@ async fn same_email_exists_in_both_tenants_but_not_twice_in_one() {
         "the same email is used in both tenants"
     );
 
-    // Unique per tenant, case-insensitively.
+    // Unique per tenant on the canonical email (T21).
     let mut tx = tx_as(&pool, a).await;
     let err = sqlx::query(
         "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
-         VALUES ($1, $2, upper($3), 'x', 'Dup')",
+         VALUES ($1, $2, $3, 'x', 'Dup')",
     )
     .bind(Uuid::now_v7())
     .bind(a)
@@ -209,6 +209,26 @@ async fn same_email_exists_in_both_tenants_but_not_twice_in_one() {
         Some("23505"),
         "unique violation: {err}"
     );
+
+    // The database itself refuses a non-canonical email (upper case, non-ASCII, padding).
+    for bad in [
+        emails[0].to_uppercase(),
+        "adm\u{0130}n@x.test".into(),
+        format!(" {} ", emails[0]),
+    ] {
+        let mut tx = tx_as(&pool, a).await;
+        let err = sqlx::query(
+            "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
+             VALUES ($1, $2, $3, 'x', 'Bad')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(a)
+        .bind(&bad)
+        .execute(&mut *tx)
+        .await
+        .expect_err("non-canonical email must fail");
+        assert_eq!(sqlstate(&err).as_deref(), Some("23514"), "{bad:?}: {err}");
+    }
 }
 
 #[tokio::test]

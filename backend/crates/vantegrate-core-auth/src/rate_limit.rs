@@ -23,6 +23,8 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use vantegrate_core_types::canonical_email;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RateLimitConfig {
     pub ip_max_attempts: u32,
@@ -231,8 +233,11 @@ impl LoginLimiter {
 }
 
 /// Emails are case-insensitive per tenant (ADR-0001 D6), so `A@x` and `a@x` share one counter.
+/// The key is the canonical email, the same value the store looks up (T21). The API only passes
+/// emails that already canonicalize; anything else keys on its exact text, never a folded form.
 fn account_key(tenant: &str, email: &str) -> (String, String) {
-    (tenant.to_string(), email.trim().to_lowercase())
+    let email = canonical_email(email).unwrap_or_else(|| email.to_string());
+    (tenant.to_string(), email)
 }
 
 #[cfg(test)]
@@ -340,6 +345,24 @@ mod tests {
             .filter(|ok| *ok)
             .count();
         assert_eq!(granted, 5);
+    }
+
+    #[test]
+    fn the_account_key_is_the_canonical_email_the_store_looks_up() {
+        for raw in ["Admin@Example.test", " admin@EXAMPLE.test ", "a+B@x.test"] {
+            assert_eq!(
+                account_key(TENANT_A, raw).1,
+                canonical_email(raw).unwrap(),
+                "{raw:?}"
+            );
+        }
+        // Non-ASCII is never case-folded into an ASCII bucket (U+0130, KELVIN SIGN).
+        for raw in ["adm\u{0130}n@example.test", "\u{212A}@example.test"] {
+            assert_eq!(canonical_email(raw), None);
+            assert_ne!(account_key(TENANT_A, raw).1, account_key(TENANT_A, EMAIL).1);
+            assert_ne!(account_key(TENANT_A, raw).1, "admin@example.test");
+            assert_ne!(account_key(TENANT_A, raw).1, "k@example.test");
+        }
     }
 
     #[test]

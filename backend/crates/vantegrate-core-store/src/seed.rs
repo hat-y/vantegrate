@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use sqlx::Row;
 use uuid::Uuid;
+use vantegrate_core_types::canonical_email;
 
 use crate::tenant::TenantContext;
 use crate::{Store, StoreError, new_id};
@@ -103,7 +104,7 @@ pub fn load_fixtures(dir: &Path) -> Result<LoadedFixtures, FixtureError> {
         if let Some(u) = fixture
             .users
             .iter()
-            .find(|u| u.email.trim().is_empty() || u.display_name.trim().is_empty())
+            .find(|u| canonical_email(&u.email).is_none() || u.display_name.trim().is_empty())
         {
             return Err(invalid(format!("user {u:?} has an empty field")));
         }
@@ -150,11 +151,11 @@ pub async fn dev(
         for user in &fixture.users {
             sqlx::query(
                 "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
-                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, lower(email)) DO NOTHING",
+                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, email) DO NOTHING",
             )
             .bind(new_id())
             .bind(tenant_id)
-            .bind(&user.email)
+            .bind(canonical_email(&user.email).ok_or(StoreError::InvalidEmail)?)
             .bind(password_hash)
             .bind(&user.display_name)
             .execute(&mut *tx)

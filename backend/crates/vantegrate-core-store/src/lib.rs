@@ -20,6 +20,8 @@ pub use tenant::TenantContext;
 pub enum StoreError {
     #[error("database error: {0}")]
     Db(#[from] sqlx::Error),
+    #[error("email has no canonical form (printable ASCII required)")]
+    InvalidEmail,
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }

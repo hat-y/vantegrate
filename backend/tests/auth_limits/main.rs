@@ -405,3 +405,35 @@ async fn a_valid_refresh_token_is_refused_too_while_the_ip_is_over_its_refresh_b
     let ok = refresh(&fresh_ip(), &token).await;
     assert_eq!(ok.status, 200, "{}", ok.body);
 }
+
+#[tokio::test]
+#[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
+async fn non_ascii_emails_are_400_and_never_share_or_spend_the_ascii_budget() {
+    // T21: `admİn@` (U+0130) used to get its own limiter bucket while Postgres matched it to
+    // `admin@`. It is now refused by validation, so it can never multiply the 5-failure budget.
+    let base = unique_email("canon-limit");
+    let lookalike = base.replacen('a', "\u{0130}", 1);
+    for i in 0..=EMAIL_MAX_FAILURES + 1 {
+        let res = login(ACME, &lookalike, WRONG_PASSWORD, &fresh_ip()).await;
+        assert_eq!(res.status, 400, "attempt {i}: {}", res.body);
+        assert_eq!(res.body["errors"][0]["pointer"], "/email");
+    }
+    // The ASCII form still has its whole budget; mixed case shares it with lowercase.
+    let mixed = base.to_uppercase();
+    for i in 0..EMAIL_MAX_FAILURES {
+        let e = if i % 2 == 0 { &base } else { &mixed };
+        assert_eq!(
+            login(ACME, e, WRONG_PASSWORD, &fresh_ip()).await.status,
+            401,
+            "failure {i}"
+        );
+    }
+    assert_limited(
+        &login(ACME, &base, WRONG_PASSWORD, &fresh_ip()).await,
+        EMAIL_WINDOW_SECS,
+    );
+    assert_limited(
+        &login(ACME, &mixed, WRONG_PASSWORD, &fresh_ip()).await,
+        EMAIL_WINDOW_SECS,
+    );
+}

@@ -948,3 +948,46 @@ async fn register_is_per_tenant_case_insensitive_and_stores_an_argon2id_hash() {
     .await;
     assert_unauthorized(&attempt);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn emails_are_canonical_ascii_lowercase_and_non_ascii_is_rejected() {
+    // ADR-0001 D6/D18 (T21): one canonical form, so Postgres and Rust can never disagree.
+    let user = email();
+    // Mixed case and surrounding spaces log in as the canonical user.
+    let mixed: String = user
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            if i % 2 == 0 {
+                c.to_ascii_uppercase()
+            } else {
+                c
+            }
+        })
+        .collect();
+    let res = login_as(ACME, &format!(" {mixed} "), &password()).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    // U+0130 (Postgres lower() folds it to ASCII 'i' in some locales), U+212A KELVIN SIGN.
+    for bad in [
+        user.replacen('d', "\u{0130}", 1),
+        user.replacen('@', "\u{212A}@", 1),
+        "admin@exämple.test".to_string(),
+    ] {
+        let res = login_as(ACME, &bad, &password()).await;
+        assert_validation(&res, &["/email"]);
+    }
+    let admin_token = login_token(ACME).await;
+    let non_ascii = unique_email("ünï").replace('-', "\u{0130}");
+    let res = register(ACME, &admin_token, new_user_body(&non_ascii)).await;
+    assert_validation(&res, &["/email"]);
+    // Mixed-case registration stores (and returns) the canonical lowercase email.
+    let who = unique_email("canon");
+    let created = register(ACME, &admin_token, new_user_body(&who.to_uppercase())).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(created.body["email"], who);
+    let dup = register(ACME, &admin_token, new_user_body(&who)).await;
+    assert_eq!(dup.status, 409, "{}", dup.body);
+    let ok = login_as(ACME, &who.to_uppercase(), NEW_USER_PASSWORD).await;
+    assert_eq!(ok.status, 200, "{}", ok.body);
+}
