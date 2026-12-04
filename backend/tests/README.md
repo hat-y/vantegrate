@@ -4,7 +4,23 @@ Six ignored-by-default test targets (plain `cargo test --workspace` stays green 
 database or server): `api_contracts` (HTTP conformance, below), `rls_isolation` (SQL as the app
 role), `tenant_resolution` (HTTP, Host header, tenant cache), `http_hardening` (raw TCP:
 malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
-them against a throwaway database.
+them against a throwaway database of the compose Postgres (see "Local Postgres").
+
+## Local Postgres (Docker / OrbStack, S20)
+
+```sh
+export PATH="$HOME/.orbstack/bin:$PATH"   # docker from OrbStack
+docker compose up -d --wait               # postgres:17 on 127.0.0.1:5433, named volume
+docker compose down -v                    # wipe the volume (re-runs initdb)
+```
+
+Port 5433 on purpose: a brew Postgres on 5432 is not used by our scripts. On first start the
+container's initdb hook (`backend/db/docker-initdb.sh`) runs `backend/db/bootstrap.sql` with dev
+passwords from the environment (`POSTGRES_PASSWORD` default `postgres_dev`,
+`VANTEGRATE_MIGRATOR_PASSWORD`, `VANTEGRATE_APP_PASSWORD`; see `docker-compose.yml`). The runners start the
+service themselves when it is not running and wait until it is healthy. Dev URLs:
+`postgres://vantegrate_migrator:vantegrate_migrator_dev@127.0.0.1:5433/vantegrate` (migrations,
+`seed-dev`) and `postgres://vantegrate_app:vantegrate_app_dev@127.0.0.1:5433/vantegrate` (the server).
 
 ## `api_contracts`
 
@@ -31,9 +47,9 @@ must not branch on the target; add a new difference to the ADR first, then to th
 scripts/contracts/run-ts-baseline.sh
 ```
 
-Creates a throwaway database on local Postgres, migrates and seeds it from
+Creates a throwaway database on the compose Postgres (any superuser is fine for TS), migrates and seeds it from
 `~/projects/braviktools-back` (read and run only), starts the server, runs the suite, then
-stops the server and drops the database. Override `TS_REPO`, `CONTRACT_PORT`, `PGUSER_NAME`.
+stops the server and drops the database. Override `TS_REPO`, `CONTRACT_PORT` and the `PG*` variables of `scripts/contracts/lib-db.sh`.
 
 ## Against a running server (manual)
 
@@ -49,12 +65,12 @@ CONTRACT_USERNAME=... CONTRACT_PASSWORD=... \
 scripts/contracts/run-rust.sh
 ```
 
-On a throwaway database of the local Postgres 17 (owner/superuser `PGUSER_NAME`, default
-`facundogayoso`, used only for `createdb`/role setup; `PGPASSWORD`, `PGHOST_NAME`, `PGPORT_NAME`,
-`CONTRACT_PORT` override) it: builds, runs `vantegrate-core-api migrate`, gives the app role a
-login, runs `seed-dev` (loads every `tenants/*/tenant.toml` of the repo root, `SEED_TENANTS_DIR`:
+On a throwaway database of the compose Postgres (created by the superuser, OWNED by
+`vantegrate_migrator` and hardened with `backend/db/harden_database.sql`, the same file
+`bootstrap.sql` includes) it: builds, runs `vantegrate-core-api migrate` as `vantegrate_migrator`, runs `seed-dev`
+as `vantegrate_migrator` (loads every `tenants/*/tenant.toml` of the repo root, `SEED_TENANTS_DIR`:
 dev/test fixtures `acme` and `globex`, one user each with the SAME email `admin@example.test`;
-a `tenant.toml` without `dev_fixture = true` is skipped with a log line, S16), starts the server **as the app role**, runs `rls_isolation`,
+a `tenant.toml` without `dev_fixture = true` is skipped with a log line, S16), starts the server **as `vantegrate_app`**, runs `rls_isolation`,
 `tenant_resolution`, `http_hardening`, the WHOLE shared contract suite (`CONTRACT_TARGET=rust`,
 the same tests the TS baseline passes), `auth_rust` and `auth_limits`, sends SIGTERM and checks
 the main server drained and exited, then kills both servers' process groups and drops the database.
@@ -69,31 +85,49 @@ Manual: `CONTRACT_TARGET=rust CONTRACT_BASE_URL=http://127.0.0.1:3918 CONTRACT_T
 CONTRACT_USERNAME=... CONTRACT_PASSWORD=... cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored foundations::`.
 Rust-only checks (RFC 9457 shape, UUIDv7) run inside the adapter.
 
-## Database roles (why RLS tests must not run as a superuser)
+## Database roles (S19; why RLS tests must not run as a superuser)
 
-Superusers and roles with `BYPASSRLS` skip row-level security, so a test connected as the local
-login user (a superuser) proves nothing. Migration `0001` creates `vantegrate_app` as
-`NOLOGIN NOSUPERUSER NOBYPASSRLS` with `SELECT` on `tenants` and DML on `users`; setup then runs
-`ALTER ROLE vantegrate_app LOGIN PASSWORD '...'` (no credential lives in a migration). The role
-is cluster-wide and survives dropping the throwaway database. The server (`DATABASE_URL`) and
-`rls_isolation` (`RLS_DATABASE_URL`) connect as it; `migrate`/`seed-dev`
-(`MIGRATION_DATABASE_URL`) use the owner. `connection_is_not_a_superuser_and_cannot_bypass_rls`
-fails the suite if that ever stops being true.
+Superusers and roles with `BYPASSRLS` skip row-level security, so a test connected as a superuser
+proves nothing. Two fixed roles are created ONCE per environment by a superuser through
+`backend/db/bootstrap.sql` (container initdb locally, a `psql` step in CI, ops/Terraform in prod),
+never by migrations:
+
+- `vantegrate_migrator`: LOGIN, owns the database and schema `public`, NOSUPERUSER NOCREATEROLE
+  NOCREATEDB NOBYPASSRLS. Runs migrations and `seed-dev` (`MIGRATION_DATABASE_URL`). FORCE RLS
+  applies to it too, so seed goes through `Store::begin_tenant`.
+- `vantegrate_app`: LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT. Only the
+  per-table GRANTs of the migrations (`tenants` SELECT; `users` DML; `refresh_tokens` without
+  DELETE). No CREATE on schema `public`, no TEMP on the database, `search_path = public`. The
+  server (`DATABASE_URL`) and `rls_isolation` (`RLS_DATABASE_URL`) connect as it.
+
+Run it by hand against an existing server (passwords are psql variables, never in the file;
+idempotent):
+
+```sh
+psql -w -X -v ON_ERROR_STOP=1 -h HOST -U SUPERUSER -d vantegrate \
+  -v migrator_password="$VANTEGRATE_MIGRATOR_PASSWORD" -v app_password="$VANTEGRATE_APP_PASSWORD" \
+  -f backend/db/bootstrap.sql
+```
+
+`connection_is_not_a_superuser_and_cannot_bypass_rls` fails the suite if the app connection is
+ever privileged. The migrator checks need `RLS_MIGRATOR_DATABASE_URL`.
 
 ## `rls_isolation`
 
-`RLS_DATABASE_URL` = app-role URL of a migrated + seeded database. Covers: no cross-tenant reads,
+`RLS_DATABASE_URL` = app-role URL, `RLS_MIGRATOR_DATABASE_URL` = migrator URL of a migrated + seeded database. Covers: no cross-tenant reads,
 insert with another tenant's id rejected (SQLSTATE 42501), update/delete touch 0 foreign rows, no
 `app.tenant_id` => 0 rows, same email in both tenants but unique per tenant (case-insensitive),
 `Store::begin_tenant` scoping with no leak through a reused pooled connection (the tenant context
 comes from `Store::find_active_tenant`: `TenantContext` cannot be constructed elsewhere), and the
-role hardening of migration `0004`: `CREATE TEMP TABLE` is denied (42501) and `search_path` is
-pinned to `public` for the app role.
+role split (S19): `CREATE TEMP TABLE` denied (42501), `search_path` pinned, exact app role attributes,
+no DDL for the app role (CREATE/ALTER/DROP/TRUNCATE/CREATE POLICY, all 42501), no DELETE on
+`refresh_tokens`, `tenants` read-only, migrator without SUPERUSER/CREATEROLE/BYPASSRLS/CREATEDB
+but owning the tables and schema, and the migrator under FORCE RLS via `begin_tenant`.
 
 ## `tenant_resolution`
 
 `TENANCY_BASE_URL` = running Rust server (base domain `localhost`), `TENANCY_ADMIN_DATABASE_URL` =
-owner URL (inserts/updates tenants), `TENANCY_CACHE_TTL_MS` = the server's `TENANT_CACHE_TTL_MS`.
+superuser URL of the throwaway database (inserts/updates tenants), `TENANCY_CACHE_TTL_MS` = the server's `TENANT_CACHE_TTL_MS`.
 Covers known/unknown/inactive tenant, no subdomain, foreign domain, health without tenant, host
 edge cases (`acme.localhost.:3000` resolves; empty/garbage port and IPv6 never do), absolute-form
 target vs `Host` (disagreement fails closed), a deactivated tenant (or a late-created one after a
@@ -102,7 +136,7 @@ with `traceId` equal to the `x-request-id` header.
 
 ## `auth_rust`
 
-`TENANCY_BASE_URL`, `TENANCY_ADMIN_DATABASE_URL` (owner; a superuser bypasses RLS, so its queries
+`TENANCY_BASE_URL`, `TENANCY_ADMIN_DATABASE_URL` (superuser, test-side only; a superuser bypasses RLS, so its queries
 filter `tenant_id` explicitly), `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` and the server's
 `JWT_SECRET`; runs against the MAIN server. Covers (T8b, ADR-0001 D10/D13-D17): refresh rotation
 inside the family; reuse -> 401 with the whole family (also the newest token) revoked in a committed
@@ -118,7 +152,7 @@ on another tenant's host (and a token naming the wrong tenant is rejected even t
 exists there; expired and wrong-secret tokens too); `Authorization` wins over the cookie and needs
 the `Bearer` scheme; refresh tokens are stored as sha256 in a new family per login, never in
 plaintext, and logout revokes the family only within the Host's tenant. `rls_isolation` also
-covers `refresh_tokens` (migration `0005`).
+covers `refresh_tokens` (migration `0004`).
 
 ## `auth_limits`
 

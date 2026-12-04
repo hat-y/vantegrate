@@ -1,30 +1,28 @@
 #!/usr/bin/env bash
 # Runs the Rust backend checks against a throwaway Postgres database:
-#   migrate (owner role) -> create app-role login -> seed -> start the Rust server as the
-#   NON-superuser app role (login rate limits effectively off, the contract user may register)
+#   (compose Postgres, roles from backend/db/bootstrap.sql) throwaway database owned by
+#   vantegrate_migrator + harden_database.sql -> migrate + seed as vantegrate_migrator -> start the
+#   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off, the contract user may register)
 #   plus a second server with the default limits -> rls_isolation + tenant_resolution +
 #   http_hardening + the whole shared contract suite + Rust-only auth tests + rate-limit tests
 #   -> SIGTERM graceful-shutdown check.
 # Always stops both servers (whole process groups) and drops the database.
-# Env overrides: PGUSER_NAME (owner/superuser, only for createdb/role setup), PGPASSWORD,
-# PGHOST_NAME, PGPORT_NAME, CONTRACT_PORT, APP_ROLE_PASSWORD. Dev fixtures: <repo>/tenants.
+# Env overrides: see lib-db.sh (PGUSER_NAME is the superuser used only to create/drop the database
+# and for test-only admin queries), CONTRACT_PORT. Dev fixtures: <repo>/tenants.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PGUSER_NAME="${PGUSER_NAME:-facundogayoso}"
-PGHOST_NAME="${PGHOST_NAME:-localhost}"
-PGPORT_NAME="${PGPORT_NAME:-5432}"
 PORT="${CONTRACT_PORT:-3918}"
 LIMITS_PORT=$((PORT + 1)) # second server with the default login rate limits (auth_limits)
 HOST=127.0.0.1
-APP_ROLE="vantegrate_app"
-APP_ROLE_PASSWORD="${APP_ROLE_PASSWORD:-vantegrate_app_dev}"
+# shellcheck source=lib-db.sh
+source "$REPO_ROOT/scripts/contracts/lib-db.sh"
 DB_NAME="contract_rust_$(date +%s)_$$"
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/contract-rust.XXXXXX")"
 SERVER_PID=""
 LIMITS_PID=""
 
-export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.100.1}"
 export MISE_AUTO_INSTALL=0
 
@@ -45,33 +43,34 @@ cleanup() {
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
     kill -9 -- "-$pid" 2>/dev/null || true
   done
-  dropdb -h "$PGHOST_NAME" -p "$PGPORT_NAME" -U "$PGUSER_NAME" --if-exists --force "$DB_NAME" >/dev/null 2>&1 \
+  drop_database "$DB_NAME" \
     && echo "[rust] dropped database $DB_NAME" || echo "[rust] WARNING: could not drop $DB_NAME" >&2
   if [[ $rc -ne 0 ]]; then echo "[rust] logs kept at $LOG_DIR" >&2; else rm -rf "$LOG_DIR"; fi
   exit $rc
 }
 trap cleanup EXIT INT TERM ALRM
 
-OWNER_URL="postgres://$PGUSER_NAME${PGPASSWORD:+:$PGPASSWORD}@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
+# MIGRATOR_URL: DDL + seed (vantegrate_migrator). ADMIN_URL: superuser, ONLY for test-side admin
+# queries that must see every tenant (a superuser skips RLS). APP_URL: server + RLS tests.
+MIGRATOR_URL="postgres://$MIGRATOR_ROLE:$MIGRATOR_PASSWORD@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
+ADMIN_URL="postgres://$PGUSER_NAME:$PGPASSWORD@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
 APP_URL="postgres://$APP_ROLE:$APP_ROLE_PASSWORD@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
 
-echo "[rust] creating database $DB_NAME"
-createdb -h "$PGHOST_NAME" -p "$PGPORT_NAME" -U "$PGUSER_NAME" "$DB_NAME"
+ensure_postgres
+echo "[rust] creating database $DB_NAME (owner $MIGRATOR_ROLE, hardened)"
+create_hardened_database "$DB_NAME"
 
 echo "[rust] building"
 cd "$REPO_ROOT/backend"
 cargo build --quiet -p vantegrate-core-api
 BIN="$REPO_ROOT/backend/target/debug/vantegrate-core-api"
 
-echo "[rust] migrating (owner role)"
-MIGRATION_DATABASE_URL="$OWNER_URL" "$BIN" migrate
-# The migration creates $APP_ROLE as NOLOGIN NOSUPERUSER NOBYPASSRLS; setup gives it a login.
-psql -q -h "$PGHOST_NAME" -p "$PGPORT_NAME" -U "$PGUSER_NAME" -d "$DB_NAME" \
-  -c "ALTER ROLE $APP_ROLE LOGIN PASSWORD '$APP_ROLE_PASSWORD'"
+echo "[rust] migrating (as $MIGRATOR_ROLE)"
+MIGRATION_DATABASE_URL="$MIGRATOR_URL" "$BIN" migrate
 
-echo "[rust] seeding"
+echo "[rust] seeding (as $MIGRATOR_ROLE)"
 # Dev/test tenants (acme, globex) are declared in tenants/<slug>/tenant.toml (S14).
-MIGRATION_DATABASE_URL="$OWNER_URL" SEED_PASSWORD="$CONTRACT_PASSWORD" \
+MIGRATION_DATABASE_URL="$MIGRATOR_URL" SEED_PASSWORD="$CONTRACT_PASSWORD" \
 SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
 
 # Starts a server in its own process group; sets STARTED_PID. Extra "VAR=value" arguments are the
@@ -106,11 +105,11 @@ start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1
 LIMITS_PID=$STARTED_PID
 
 echo "[rust] rls_isolation (as $APP_ROLE)"
-RLS_DATABASE_URL="$APP_URL" \
+RLS_DATABASE_URL="$APP_URL" RLS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored
 
 echo "[rust] tenant_resolution (host parsing, absolute-form, tenant cache TTL)"
-TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$OWNER_URL" \
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 TENANCY_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test tenant_resolution -- --ignored
 
@@ -126,7 +125,7 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored
 
 echo "[rust] auth_rust (tenant isolation, JWT claims, refresh family revocation, logout-all, register)"
-TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$OWNER_URL" \
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" JWT_SECRET="$JWT_SECRET" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_rust -- --ignored
 

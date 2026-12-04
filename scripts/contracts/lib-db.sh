@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Shared by the contract runners: the compose Postgres (docker-compose.yml, host port 5433; the
+# brew Postgres on 5432 is NOT used). Source it; it sets PG* defaults and defines:
+#   ensure_postgres            start the compose service if needed and wait until healthy
+#   psql_super [psql args...]  psql as the dev superuser (-w -X)
+#   drop_database NAME         drop a throwaway database (superuser)
+# Env overrides: PGHOST_NAME, PGPORT_NAME, PGUSER_NAME (superuser), PGPASSWORD,
+# VANTEGRATE_MIGRATOR_PASSWORD, VANTEGRATE_APP_PASSWORD.
+
+export PATH="$HOME/.orbstack/bin:/opt/homebrew/bin:$PATH"
+PGHOST_NAME="${PGHOST_NAME:-127.0.0.1}"
+PGPORT_NAME="${PGPORT_NAME:-5433}"
+PGUSER_NAME="${PGUSER_NAME:-postgres}"
+export PGPASSWORD="${PGPASSWORD:-postgres_dev}"
+MIGRATOR_ROLE="vantegrate_migrator"
+APP_ROLE="vantegrate_app"
+MIGRATOR_PASSWORD="${VANTEGRATE_MIGRATOR_PASSWORD:-vantegrate_migrator_dev}"
+APP_ROLE_PASSWORD="${VANTEGRATE_APP_PASSWORD:-vantegrate_app_dev}"
+
+psql_super() {
+  perl -e 'alarm 120; exec @ARGV' psql -w -X -q -v ON_ERROR_STOP=1 \
+    -h "$PGHOST_NAME" -p "$PGPORT_NAME" -U "$PGUSER_NAME" "$@"
+}
+
+ensure_postgres() {
+  if ! psql_super -d postgres -Atc 'select 1' >/dev/null 2>&1; then
+    echo "[db] starting the compose Postgres (docker compose up -d --wait)"
+    (cd "$REPO_ROOT" && perl -e 'alarm 240; exec @ARGV' docker compose up -d --wait >/dev/null) \
+      || { echo "[db] could not start the compose Postgres (is OrbStack running?)" >&2; return 1; }
+  fi
+  local ok=0
+  for _ in $(seq 1 30); do
+    if psql_super -d postgres -Atc 'select 1' >/dev/null 2>&1; then ok=1; break; fi
+    sleep 1
+  done
+  [[ $ok -eq 1 ]] || { echo "[db] Postgres not reachable on $PGHOST_NAME:$PGPORT_NAME" >&2; return 1; }
+}
+
+# Creates a throwaway database owned by the migrator with the same hardening as bootstrap.sql
+# (backend/db/harden_database.sql; the roles come from bootstrap.sql, run once by initdb/CI/ops).
+create_hardened_database() {
+  local name="$1"
+  psql_super -d postgres -c "CREATE DATABASE \"$name\" OWNER $MIGRATOR_ROLE" \
+    || { echo "[db] cannot create $name; did bootstrap.sql run (docker compose down -v && up -d)?" >&2; return 1; }
+  psql_super -d "$name" -f "$REPO_ROOT/backend/db/harden_database.sql"
+}
+
+drop_database() {
+  psql_super -d postgres -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)" >/dev/null 2>&1
+}

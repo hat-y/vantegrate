@@ -7,16 +7,15 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TS_REPO="${TS_REPO:-$HOME/projects/braviktools-back}"
-PGUSER_NAME="${PGUSER_NAME:-facundogayoso}"
-PGHOST_NAME="${PGHOST_NAME:-localhost}"
-PGPORT_NAME="${PGPORT_NAME:-5432}"
+# shellcheck source=lib-db.sh
+source "$REPO_ROOT/scripts/contracts/lib-db.sh" # compose Postgres; the superuser is fine for TS
 PORT="${CONTRACT_PORT:-3917}"
 DB_NAME="contract_ts_$(date +%s)_$$"
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/contract-ts.XXXXXX")"
 SERVER_LOG="$LOG_DIR/server.log"
 SERVER_PID=""
 
-export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN=1.100.1
 export MISE_AUTO_INSTALL=0
 
@@ -30,7 +29,7 @@ cleanup() {
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 0.5; done
     kill -9 "$SERVER_PID" 2>/dev/null || true
   fi
-  dropdb -h "$PGHOST_NAME" -p "$PGPORT_NAME" -U "$PGUSER_NAME" --if-exists --force "$DB_NAME" >/dev/null 2>&1 \
+  drop_database "$DB_NAME" \
     && echo "[contracts] dropped database $DB_NAME" || echo "[contracts] WARNING: could not drop $DB_NAME" >&2
   if [[ $rc -ne 0 ]]; then echo "[contracts] server log kept at $SERVER_LOG" >&2; fi
   exit $rc
@@ -40,7 +39,8 @@ trap cleanup EXIT INT TERM ALRM
 [[ -d "$TS_REPO/node_modules" ]] || { echo "[contracts] $TS_REPO/node_modules missing (run npm ci there)" >&2; exit 1; }
 
 echo "[contracts] creating database $DB_NAME"
-createdb -h "$PGHOST_NAME" -p "$PGPORT_NAME" -U "$PGUSER_NAME" "$DB_NAME"
+ensure_postgres
+psql_super -d postgres -c "CREATE DATABASE \"$DB_NAME\""
 
 # Test-safe env, mirrors tests/setup/global-setup.ts.
 export NODE_ENV=test
@@ -48,7 +48,7 @@ export HOST=127.0.0.1
 export PORT
 export SERVICE_NAME=app-contract
 export LOG_LEVEL=fatal
-export DATABASE_URL="postgres://$PGUSER_NAME@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
+export DATABASE_URL="postgres://$PGUSER_NAME:$PGPASSWORD@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
 export DATABASE_POOL_MAX=4
 export JWT_SECRET="contract-secret-that-is-at-least-32-chars-long"
 export JWT_ACCESS_TTL=15m

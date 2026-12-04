@@ -36,13 +36,26 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-      # Throwaway DB on the service: migrate, create the NON-superuser app role login, seed,
-      # start the server as that role, run rls_isolation + tenant_resolution + http_hardening +
-      # health contracts, then check SIGTERM graceful shutdown. Dev fixtures come from tenants/*/tenant.toml.
+      # Roles + database hardening: bootstrap.sql runs ONCE as the superuser (same file as the
+      # local initdb and prod ops). Passwords are CI-only throwaway values.
+      - name: Bootstrap roles (backend/db/bootstrap.sql)
+        working-directory: .
+        env:
+          PGPASSWORD: postgres
+        run: >-
+          psql -w -X -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres
+          -v migrator_password=vantegrate_migrator_ci -v app_password=vantegrate_app_ci
+          -f backend/db/bootstrap.sql
+      # Throwaway DB owned by vantegrate_migrator: migrate + seed as the migrator, start the server
+      # as the NON-superuser vantegrate_app, run rls_isolation + tenant_resolution + http_hardening +
+      # contracts + auth suites, then check SIGTERM graceful shutdown. Dev fixtures: tenants/*/tenant.toml.
       - name: RLS isolation and Rust contract foundations
         working-directory: .
         env:
           PGUSER_NAME: postgres
           PGPASSWORD: postgres
           PGHOST_NAME: localhost
+          PGPORT_NAME: "5432"
+          VANTEGRATE_MIGRATOR_PASSWORD: vantegrate_migrator_ci
+          VANTEGRATE_APP_PASSWORD: vantegrate_app_ci
         run: scripts/contracts/run-rust.sh

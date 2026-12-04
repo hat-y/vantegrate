@@ -38,5 +38,15 @@ CREATE POLICY tenant_isolation ON custom_records
 ```
 En cada transacción el middleware ejecuta `SET LOCAL app.tenant_id = '<uuid>'`. La aplicación se conecta con un rol sin `SUPERUSER` ni `BYPASSRLS` (los superusuarios ignoran RLS aunque esté forzado).
 
+## Roles (migrator vs app)
+Dos roles fijos, creados **una sola vez por entorno** por un superusuario con `backend/db/bootstrap.sql` (initdb del contenedor en local, un paso `psql` en CI, ops/Terraform en producción); nunca desde las migraciones. Las contraseñas llegan como variables de `psql`, no viven en el archivo.
+
+| Rol | Uso | Atributos |
+|---|---|---|
+| `vantegrate_migrator` | Dueño de la base y del schema `public`; corre migraciones y `seed-dev` (DDL). Solo CI/CD y tooling. | `LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS` |
+| `vantegrate_app` | Conexión del backend en runtime. Solo los `GRANT` por tabla de las migraciones (sin `ALTER DEFAULT PRIVILEGES`; `tenants` solo SELECT, `refresh_tokens` sin DELETE). | `LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT` |
+
+`bootstrap.sql` también revoca `CREATE` sobre `public` y `TEMP` sobre la base (a `PUBLIC` y al rol app), otorga `CONNECT` + `USAGE` al rol app y fija su `search_path` en esa base. Ese endurecimiento por base vive en `backend/db/harden_database.sql`, que los runners reutilizan para bases descartables. Las migraciones solo crean tablas, índices, políticas RLS y `GRANT`s al rol ya existente. Como `FORCE ROW LEVEL SECURITY` aplica también al dueño, el seed pasa por `Store::begin_tenant`. Local: `docker compose up -d` (Postgres 17 en el puerto 5433), ver `backend/tests/README.md`.
+
 ## Modo Offline (Desktop Tauri 2.0 / Mobile UniFFI)
 SQLite/libSQL embebido replicando exclusivamente los datos del `tenant_id` autenticado con protocolo bidireccional `push()`/`pull()` ([Turso Sync](https://turso.tech/blog/turso-sync-local-first-sqlite-with-push-and-pull)) o cola *outbox* local con resolución determinista y *tombstones*.

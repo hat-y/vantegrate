@@ -294,7 +294,7 @@ async fn app_role_search_path_is_pinned() {
     );
 }
 
-// ---- refresh_tokens (migration 0005): same permissive-base + restrictive-guard pair as users.
+// ---- refresh_tokens (migration 0004): same permissive-base + restrictive-guard pair as users.
 // Every test works inside a transaction it never commits, so the seeded database is unchanged.
 
 // token_hash must look like a sha256 hex digest (CHECK constraint).
@@ -461,4 +461,207 @@ async fn refresh_tokens_force_rls_with_the_users_policy_pair_and_hash_is_unique(
         .await
         .expect_err("token_hash is unique");
     assert_eq!(sqlstate(&err).as_deref(), Some("23505"), "{err}");
+}
+
+// ---- DB role split (S19, migration + bootstrap.sql): the app role is DML-only, the migrator owns
+// the schema. Needs RLS_MIGRATOR_DATABASE_URL (vantegrate_migrator, same database) for the
+// migrator checks.
+
+fn migrator_url() -> String {
+    std::env::var("RLS_MIGRATOR_DATABASE_URL").expect("RLS_MIGRATOR_DATABASE_URL is required")
+}
+
+async fn migrator_pool(max: u32) -> PgPool {
+    PgPoolOptions::new()
+        .max_connections(max)
+        .connect(&migrator_url())
+        .await
+        .expect("connect as migrator role")
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn app_role_attributes_are_exactly_as_specified() {
+    let pool = pool(1).await;
+    let r = sqlx::query(
+        "SELECT rolname, rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, \
+                rolinherit, rolreplication FROM pg_roles WHERE rolname = current_user",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(r.get::<String, _>("rolname"), "vantegrate_app");
+    assert!(r.get::<bool, _>("rolcanlogin"));
+    for attr in [
+        "rolsuper",
+        "rolbypassrls",
+        "rolcreatedb",
+        "rolcreaterole",
+        "rolinherit",
+        "rolreplication",
+    ] {
+        assert!(!r.get::<bool, _>(attr), "app role must have {attr} = false");
+    }
+    let members: i64 = sqlx::query("SELECT count(*) AS n FROM pg_auth_members WHERE member = (SELECT oid FROM pg_roles WHERE rolname = current_user)")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get("n");
+    assert_eq!(members, 0, "app role is a member of no other role");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn app_role_cannot_run_ddl() {
+    let pool = pool(1).await;
+    for sql in [
+        "CREATE TABLE intruder (id int)",
+        "ALTER TABLE users ADD COLUMN pwned text",
+        "ALTER TABLE users DISABLE ROW LEVEL SECURITY",
+        "DROP TABLE refresh_tokens",
+        "TRUNCATE users",
+        "CREATE POLICY p ON users USING (true)",
+        "CREATE SCHEMA intruder",
+    ] {
+        let err = sqlx::query(sql)
+            .execute(&pool)
+            .await
+            .expect_err(&format!("the app role must not run: {sql}"));
+        assert_eq!(
+            sqlstate(&err).as_deref(),
+            Some("42501"),
+            "{sql}: expected insufficient privilege, got {err}"
+        );
+    }
+    let has_create: bool =
+        sqlx::query("SELECT has_schema_privilege(current_user, 'public', 'CREATE') AS p")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+            .get("p");
+    assert!(!has_create, "no CREATE on schema public");
+    let owns: i64 = sqlx::query(
+        "SELECT count(*) AS n FROM pg_tables WHERE schemaname = 'public' AND tableowner = current_user",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+    .get("n");
+    assert_eq!(owns, 0, "the app role owns no table");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn app_role_cannot_delete_refresh_tokens_nor_write_tenants() {
+    let pool = pool(2).await;
+    let a = tenant_id(&pool, "acme").await;
+    let mut tx = tx_as(&pool, a).await;
+    let err = sqlx::query("DELETE FROM refresh_tokens")
+        .execute(&mut *tx)
+        .await
+        .expect_err("refresh_tokens has no DELETE grant");
+    assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
+    drop(tx);
+
+    for sql in [
+        "INSERT INTO tenants (id, slug, name) VALUES (gen_random_uuid(), 'intruder', 'Intruder')",
+        "UPDATE tenants SET name = 'pwned'",
+        "DELETE FROM tenants",
+    ] {
+        let err = sqlx::query(sql)
+            .execute(&pool)
+            .await
+            .expect_err(&format!("tenants is read-only for the app role: {sql}"));
+        assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{sql}: {err}");
+    }
+    let n: i64 = sqlx::query("SELECT count(*) AS n FROM tenants")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get("n");
+    assert!(n >= 2, "tenants are still readable and untouched");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
+async fn migrator_is_not_privileged_but_owns_the_schema() {
+    let pool = migrator_pool(1).await;
+    let r = sqlx::query(
+        "SELECT rolname, rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole \
+         FROM pg_roles WHERE rolname = current_user",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(r.get::<String, _>("rolname"), "vantegrate_migrator");
+    assert!(r.get::<bool, _>("rolcanlogin"));
+    for attr in ["rolsuper", "rolbypassrls", "rolcreatedb", "rolcreaterole"] {
+        assert!(!r.get::<bool, _>(attr), "migrator must have {attr} = false");
+    }
+    let owners: Vec<(String, String)> = sqlx::query(
+        "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'public' \
+         AND tablename <> '_sqlx_migrations' ORDER BY tablename",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+    .iter()
+    .map(|r| (r.get("tablename"), r.get("tableowner")))
+    .collect();
+    assert_eq!(
+        owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
+        ["refresh_tokens", "tenants", "users"]
+    );
+    assert!(owners.iter().all(|o| o.1 == "vantegrate_migrator"));
+    let schema_owner: String = sqlx::query(
+        "SELECT pg_get_userbyid(nspowner) AS o FROM pg_namespace WHERE nspname = 'public'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+    .get("o");
+    assert_eq!(schema_owner, "vantegrate_migrator");
+
+    // It cannot mint roles or escalate.
+    let err = sqlx::query("CREATE ROLE intruder")
+        .execute(&pool)
+        .await
+        .expect_err("migrator has no CREATEROLE");
+    assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
+    let err = sqlx::query("ALTER ROLE vantegrate_migrator BYPASSRLS")
+        .execute(&pool)
+        .await
+        .expect_err("migrator cannot grant itself BYPASSRLS");
+    assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
+async fn migrator_is_subject_to_force_rls_and_works_through_begin_tenant() {
+    // Seed ran as the migrator with FORCE RLS on, through begin_tenant: the owner sees no user
+    // without a tenant context, and exactly the tenant's rows with one.
+    let pool = migrator_pool(1).await;
+    let bare: i64 = sqlx::query("SELECT count(*) AS n FROM users")
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+        .get("n");
+    assert_eq!(bare, 0, "FORCE RLS applies to the table owner too");
+
+    let store = Store::connect(&migrator_url(), 1).await.unwrap();
+    let ctx = store
+        .find_active_tenant("acme")
+        .await
+        .unwrap()
+        .expect("acme is seeded");
+    let mut tx = store.begin_tenant(&ctx).await.unwrap();
+    let rows = sqlx::query("SELECT tenant_id FROM users")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1, "seeded one user for acme");
+    assert!(
+        rows.iter()
+            .all(|r| r.get::<Uuid, _>("tenant_id") == ctx.id())
+    );
 }

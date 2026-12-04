@@ -1,0 +1,26 @@
+# Local dev Postgres (S20; OrbStack provides the docker engine). Host port 5433 on purpose: a
+# brew Postgres may own 5432 and must not be used by our scripts.
+#   docker compose up -d      # first start runs backend/db/bootstrap.sql (roles) via initdb
+#   docker compose down -v    # wipe the volume to re-run initdb
+# Dev-only credentials; override through the environment.
+services:
+  postgres:
+    image: postgres:17
+    ports: ["127.0.0.1:5433:5432"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev}
+      POSTGRES_DB: vantegrate
+      VANTEGRATE_MIGRATOR_PASSWORD: ${VANTEGRATE_MIGRATOR_PASSWORD:-vantegrate_migrator_dev}
+      VANTEGRATE_APP_PASSWORD: ${VANTEGRATE_APP_PASSWORD:-vantegrate_app_dev}
+    volumes:
+      - vantegrate_pgdata:/var/lib/postgresql/data
+      - ./backend/db:/vantegrate-db:ro
+      - ./backend/db/docker-initdb.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d vantegrate"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  vantegrate_pgdata:
