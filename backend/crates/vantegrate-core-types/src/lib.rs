@@ -1,6 +1,7 @@
 //! Shared contract types (DTOs) used by the API and, via generated bindings, by clients.
 
 pub mod auth;
+pub mod custom_objects;
 pub mod email;
 pub mod grants;
 pub mod groups;

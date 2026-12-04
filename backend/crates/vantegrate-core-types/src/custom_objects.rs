@@ -1,0 +1,109 @@
+//! Object and field definition DTOs (T10a, TS `custom-objects.schema.ts` serializers). Wire format
+//! is the TS one (ADR-0001 D28); `permissionResource` and `owd` are additive Rust members.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// Organization-wide default of an object's records (ADR-0002, S24); enforced by T9d.
+pub const OWD_VALUES: [&str; 3] = ["private", "public_read", "public_read_write"];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectDefinition {
+    pub id: String,
+    #[serde(rename = "apiName")]
+    pub api_name: String,
+    #[serde(rename = "isSystem")]
+    pub is_system: bool,
+    pub label: String,
+    #[serde(rename = "pluralLabel")]
+    pub plural_label: String,
+    pub description: Option<String>,
+    #[serde(rename = "isActive")]
+    pub is_active: bool,
+    pub version: i32,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+    /// The `object` capability key of this object (`object/<permissionResource>`, S21).
+    #[serde(rename = "permissionResource")]
+    pub permission_resource: String,
+    pub owd: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldDefinition {
+    pub id: String,
+    #[serde(rename = "objectId")]
+    pub object_id: String,
+    #[serde(rename = "apiName")]
+    pub api_name: String,
+    pub label: String,
+    pub kind: String,
+    pub required: bool,
+    #[serde(rename = "isUnique")]
+    pub is_unique: bool,
+    #[serde(rename = "defaultValue")]
+    pub default_value: Value,
+    pub config: Value,
+    #[serde(rename = "isIndexed")]
+    pub is_indexed: bool,
+    #[serde(rename = "isActive")]
+    pub is_active: bool,
+    #[serde(rename = "displayOrder")]
+    pub display_order: i32,
+    pub version: i32,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+}
+
+/// `GET /admin/custom-objects/objects` and `GET /objects`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectList {
+    pub items: Vec<ObjectDefinition>,
+    pub total: i64,
+    pub page: i64,
+    #[serde(rename = "pageSize")]
+    pub page_size: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FieldList {
+    pub items: Vec<FieldDefinition>,
+    pub total: i64,
+}
+
+/// `GET /objects/:apiName/schema`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectSchema {
+    pub object: ObjectDefinition,
+    pub fields: FieldList,
+}
+
+/// Which system objects exist after a seed (TS `seeded`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeededFlags {
+    pub category: bool,
+    pub customer: bool,
+    pub product: bool,
+    pub order: bool,
+}
+
+/// `POST /admin/custom-objects/seed-builtin`. The record seeds and the FK-kind upgrades of the TS
+/// seed do not exist in Rust (no legacy data, S4): those members are always 0.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeedReport {
+    pub seeded: SeededFlags,
+    #[serde(rename = "fieldsInserted")]
+    pub fields_inserted: i64,
+    #[serde(rename = "fieldsUpgraded")]
+    pub fields_upgraded: i64,
+    #[serde(rename = "objectsAlreadyPresent")]
+    pub objects_already_present: Vec<String>,
+    #[serde(rename = "categoryRecordsSeeded")]
+    pub category_records_seeded: i64,
+    #[serde(rename = "productRecordsSeeded")]
+    pub product_records_seeded: i64,
+}

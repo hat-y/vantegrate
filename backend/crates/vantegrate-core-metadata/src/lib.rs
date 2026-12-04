@@ -1,1 +1,13 @@
-//! Metadata engine: object/field definitions and record validation.
+//! Metadata engine (T10a, S27): the pure rules of object/field definitions. No I/O.
+//!
+//! * [`names`]: API-name rules for objects and fields (the TS `resolveStoredApiName` family) and
+//!   the capability resource a custom object gets (S21 `object/<resource>`).
+//! * [`field_types`]: one strategy per field kind (TS `FieldTypeStrategy`): config validation
+//!   (`validateConfigShape`) and value validation (`compileZod`). T10b reuses the value rules.
+//! * [`builtin`]: the core system objects every tenant has (S27).
+
+pub mod builtin;
+pub mod field_types;
+pub mod names;
+
+pub use field_types::{FieldKind, validate_config, validate_value};

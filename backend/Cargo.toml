@@ -25,6 +25,7 @@ jsonwebtoken = { version = "12", default-features = false, features = ["rust_cry
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "migrate", "macros"] }
+regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "meta", "perf", "unicode"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time", "io-util"] }
 tower-http = { version = "0.6", features = ["catch-panic", "timeout"] }
@@ -35,5 +36,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 vantegrate-core-auth = { path = "crates/vantegrate-core-auth" }
+vantegrate-core-metadata = { path = "crates/vantegrate-core-metadata" }
 vantegrate-core-store = { path = "crates/vantegrate-core-store" }
 vantegrate-core-types = { path = "crates/vantegrate-core-types" }
