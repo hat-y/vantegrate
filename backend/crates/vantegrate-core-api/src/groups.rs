@@ -170,7 +170,15 @@ async fn create(
     let id = group_id(&mut tx, &req.key).await?;
     for set_key in &req.initial_sets {
         let set = set_id(&mut tx, set_key).await?;
-        tx.add_component(id, set).await.map_err(|e| internal(&e))?;
+        // A set deleted between its lookup and this insert is a foreign-key violation: the same
+        // 404 the lookup gives (nothing is committed), never a 500.
+        tx.add_component(id, set).await.map_err(|e| {
+            if e.is_foreign_key_violation() {
+                ApiError::set_not_found(set_key)
+            } else {
+                internal(&e)
+            }
+        })?;
     }
     let group = load(&mut tx, &req.key).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
