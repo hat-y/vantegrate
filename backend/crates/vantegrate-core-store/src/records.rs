@@ -117,6 +117,23 @@ impl Visibility {
              WHERE me.id = {u}"
         );
         let ids = format!("SELECT a.id FROM ({actors}) a");
+        // A rule "applies" to the actor when it is active, gives the access needed and its target
+        // reaches an actor: nothing here depends on the record row.
+        let applies = |r: &str| {
+            format!(
+                "{r}.active AND (NOT {w} OR {r}.access_level = 'edit') \
+                 AND (({r}.target_type = 'user' AND {r}.target_user_id IN ({ids})) \
+                   OR ({r}.target_type IN ('role', 'role_and_subordinates') AND EXISTS ( \
+                       SELECT 1 FROM ({actors}) a JOIN role_ancestors ra \
+                         ON (ra.role_id = {r}.target_role_id AND ra.ancestor_id = a.role_id) \
+                         OR ({r}.target_type = 'role_and_subordinates' \
+                             AND ra.role_id = a.role_id AND ra.ancestor_id = {r}.target_role_id))))"
+            )
+        };
+        let (any_rule, this_rule) = (applies("sx"), applies("sr"));
+        // The first EXISTS does not mention the record, so Postgres evaluates it ONCE and, when
+        // no rule applies to the actor (the common case), skips the per-row rule probe entirely
+        // (list queries: ~140 ms -> ~15 ms over 20k records, ADR-0001 D31).
         format!(
             "({u}::uuid IS NULL \
              OR {o}::text = 'public_read_write' \
@@ -126,17 +143,11 @@ impl Visibility {
              OR EXISTS (SELECT 1 FROM record_shares s \
                  WHERE s.record_id = r.id AND s.user_id IN ({ids}) \
                    AND (NOT {w} OR s.access_level = 'edit')) \
-             OR EXISTS (SELECT 1 FROM sharing_rules sr \
-                 WHERE sr.object_id = r.object_id AND sr.active \
-                   AND (NOT {w} OR sr.access_level = 'edit') \
-                   AND ((sr.target_type = 'user' AND sr.target_user_id IN ({ids})) \
-                     OR (sr.target_type IN ('role', 'role_and_subordinates') AND EXISTS ( \
-                         SELECT 1 FROM ({actors}) a JOIN role_ancestors ra \
-                           ON (ra.role_id = sr.target_role_id AND ra.ancestor_id = a.role_id) \
-                           OR (sr.target_type = 'role_and_subordinates' \
-                               AND ra.role_id = a.role_id AND ra.ancestor_id = sr.target_role_id)))) \
+             OR (EXISTS (SELECT 1 FROM sharing_rules sx WHERE {any_rule}) \
+                 AND EXISTS (SELECT 1 FROM sharing_rules sr \
+                 WHERE sr.object_id = r.object_id AND {this_rule} \
                    AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(sr.criteria) c \
-                       WHERE (r.data -> (c ->> 'field')) IS DISTINCT FROM (c -> 'value'))))"
+                       WHERE (r.data -> (c ->> 'field')) IS DISTINCT FROM (c -> 'value')))))"
         )
     }
 }
@@ -178,7 +189,7 @@ impl RecordRow {
     }
 }
 
-const RECORD_COLS: &str = "id, object_id, data::text AS data, owner_id, created_by, \
+pub(crate) const RECORD_COLS: &str = "id, object_id, data::text AS data, owner_id, created_by, \
      last_modified_by, created_at, updated_at, deleted_at";
 
 impl TenantTx {
@@ -196,6 +207,7 @@ impl TenantTx {
                     kind,
                     required: f.required,
                     is_unique: f.is_unique,
+                    is_indexed: f.is_indexed,
                     default_value: f.default_value(),
                     config: f.config(),
                 });

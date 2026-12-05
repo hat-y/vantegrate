@@ -4,6 +4,7 @@
 pub mod auth;
 pub mod custom_objects;
 pub mod groups;
+pub mod list_records;
 pub mod muting;
 pub mod permission_sets;
 pub mod rbac;
@@ -41,6 +42,14 @@ impl StoreError {
     /// A foreign key rejected the write (SQLSTATE 23503), e.g. a parent deleted concurrently.
     pub fn is_foreign_key_violation(&self) -> bool {
         matches!(self, StoreError::Db(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503"))
+    }
+
+    /// Postgres refused a value (SQLSTATE class 22: bad number/date/pattern...), i.e. the request
+    /// carried something the statement cannot take; never a server fault.
+    pub fn is_data_exception(&self) -> bool {
+        matches!(self, StoreError::Db(e) if e.as_database_error()
+            .and_then(|d| d.code())
+            .is_some_and(|c| c.starts_with("22")))
     }
 }
 
