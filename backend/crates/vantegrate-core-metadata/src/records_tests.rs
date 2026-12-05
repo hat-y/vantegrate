@@ -7,6 +7,7 @@ fn field(api: &str, kind: FieldKind, required: bool, default: Value, config: Val
         kind,
         required,
         is_unique: false,
+        is_indexed: false,
         default_value: default,
         config,
     }

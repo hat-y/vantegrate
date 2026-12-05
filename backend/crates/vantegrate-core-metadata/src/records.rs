@@ -38,6 +38,8 @@ pub struct RecordField {
     pub kind: FieldKind,
     pub required: bool,
     pub is_unique: bool,
+    /// Indexed fields may be a cursor sort key (T10c) and are promoted to a column by T10e.
+    pub is_indexed: bool,
     /// `Value::Null` when the field has no default.
     pub default_value: Value,
     pub config: Value,

@@ -6,11 +6,14 @@
 //!   (`validateConfigShape`) and value validation (`compileZod`). T10b reuses the value rules.
 //! * [`records`]: record data rules (T10b): payload keys, defaults, value validation, patch merge,
 //!   `fields=` projection.
+//! * [`list`]: the list query rules of the records route (T10c): parameters, filters, the filter
+//!   tree, sort and cursor. Pure; the SQL is built by the store.
 //! * [`sharing`]: sharing-rule criteria validation (T9d).
 //! * [`builtin`]: the core system objects every tenant has (S27).
 
 pub mod builtin;
 pub mod field_types;
+pub mod list;
 pub mod names;
 pub mod records;
 pub mod sharing;

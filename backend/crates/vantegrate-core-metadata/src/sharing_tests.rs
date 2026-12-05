@@ -7,6 +7,7 @@ fn field(api: &str, kind: FieldKind, config: Value) -> RecordField {
         kind,
         required: false,
         is_unique: false,
+        is_indexed: false,
         default_value: Value::Null,
         config,
     }

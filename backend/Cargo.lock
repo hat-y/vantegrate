@@ -2743,6 +2743,7 @@ dependencies = [
 name = "vantegrate-core-metadata"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "regex-automata",
  "serde_json",
