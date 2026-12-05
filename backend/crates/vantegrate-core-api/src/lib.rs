@@ -14,6 +14,7 @@ pub mod health;
 pub mod muting;
 pub mod objects;
 pub mod permission_sets;
+pub mod record_list;
 pub mod records;
 pub mod request_context;
 pub mod roles;

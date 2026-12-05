@@ -1,5 +1,5 @@
 //! `/api/v1/objects/:apiName/records` (T10b, TS routes 17-21): create, read, patch, soft delete and
-//! restore of the records of an object. Capabilities (S21): `object/<permission_resource>` `read`
+//! restore of the records of an object; the list (route 16) is in `record_list`. Capabilities (S21): `object/<permission_resource>` `read`
 //! (GET), `create` (POST), `edit` (PATCH), `delete` (delete AND restore, ADR-0001 D29); 401 without
 //! a session, 403 problem+json without the capability. Which records a user reaches is decided by
 //! ONE function, `record_visibility_predicate` (S24, T9d: OWD, owner, role hierarchy, shares,
@@ -40,7 +40,10 @@ const ORDER: &str = "Order";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/{api_name}/records", post(create))
+        .route(
+            "/{api_name}/records",
+            post(create).get(crate::record_list::list),
+        )
         .route("/{api_name}/records/{record_id}", get(read).patch(update))
         .route("/{api_name}/records/{record_id}/delete", post(delete))
         .route("/{api_name}/records/{record_id}/restore", post(restore))
@@ -66,7 +69,7 @@ fn field_allowed(_principal: &Principal, _object: &ObjectRow, _key: &str, _actio
 
 /// The wire form of a record for this principal: only the readable fields, narrowed to
 /// `projection` when given.
-fn shape(
+pub(crate) fn shape(
     principal: &Principal,
     object: &ObjectRow,
     row: &RecordRow,
@@ -147,7 +150,7 @@ fn data_body(body: &[u8]) -> Result<Map<String, Value>, ApiError> {
 
 /// The transaction, the ACTIVE object and the proof that the principal holds `action` on it.
 /// Order: unknown or disabled object 404, capability 403, Order 422.
-async fn open(
+pub(crate) async fn open(
     state: &AppState,
     principal: &Principal,
     api_name: &str,

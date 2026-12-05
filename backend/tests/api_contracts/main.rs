@@ -15,5 +15,6 @@ mod groups;
 mod muting;
 mod permission_sets;
 mod records;
+mod records_list;
 mod roles;
 mod sharing;

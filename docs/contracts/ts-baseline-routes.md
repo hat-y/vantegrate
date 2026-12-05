@@ -88,7 +88,7 @@ Additive Rust routes with no TS equivalent (T9b1, ADR-0001 D23): `POST /api/v1/r
 | `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/disable` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
 | `POST` | `/api/admin/custom-objects/objects/:id/fields/:fieldId/restore` | T10a: kept (`/api/v1/...`, `setup:manage`, ADR-0001 D28) |
 | `GET` | `/api/objects` | T10a: kept (any session, ADR-0001 D28) |
-| `GET` | `/api/objects/:apiName/records` | |
+| `GET` | `/api/objects/:apiName/records` | T10c: kept (`/api/v1/...`, `object/<resource>` read, visibility on every row/total/page, `filterLogic` always on, ADR-0001 D31) |
 | `POST` | `/api/objects/:apiName/records` | T10b: kept (`/api/v1/...`, `object/<resource>` create, owner-only visibility stub, ADR-0001 D29) |
 | `GET` | `/api/objects/:apiName/records/:recordId|:id` | T10b: kept (`/api/v1/...`, `object/<resource>` read (+ `?fields=`), owner-only visibility stub, ADR-0001 D29) |
 | `PATCH` | `/api/objects/:apiName/records/:recordId|:id` | T10b: kept (`/api/v1/...`, `object/<resource>` edit, owner-only visibility stub, ADR-0001 D29) |
@@ -100,7 +100,7 @@ Additive Rust routes with no TS equivalent (T9b1, ADR-0001 D23): `POST /api/v1/r
 | `PATCH` | `/api/objects/:apiName/views/:id` | |
 | `DELETE` | `/api/objects/:apiName/views/:id` | |
 
-Routes 1-15 (T10a) and 17-21 (T10b) are implemented: the system objects Category, Customer, Product and Order exist in every tenant (S27); the list route 16 (query engine, T10c), full record visibility (T9d), field-level security and views (T10d) and Order records (T12) are still open.
+Routes 1-15 (T10a), 16 (T10c) and 17-21 (T10b) are implemented: the system objects Category, Customer, Product and Order exist in every tenant (S27); full record visibility (T9d) is in place and the list route 16 (T10c: query engine, cursor/legacy paging, sort, filters, `filterLogic`, `q`, `fields`) runs under it. Field-level security and views (T10d) and Order records (T12) are still open.
 
 ## T12 Client modules (84)
 
