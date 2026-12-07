@@ -38,7 +38,7 @@ parent = "sales_manager"
 [[permission_sets]]
 key = "system_administrator"
 label = "System Administrator"
-description = "setup:manage plus every action on every fixture object"
+description = "setup:manage plus every action on every fixture object and field"
 grants = [
     "setup:manage",
     "categories:read",
@@ -65,6 +65,36 @@ grants = [
     "products:delete",
     "products:view_all",
     "products:modify_all",
+    # Field-level security is fail-closed (S28): read + edit on every builtin field.
+    "categories.Name:read", "categories.Name:edit",
+    "categories.slug:read", "categories.slug:edit",
+    "categories.description:read", "categories.description:edit",
+    "categories.displayOrder:read", "categories.displayOrder:edit",
+    "customers.Name:read", "customers.Name:edit",
+    "customers.email:read", "customers.email:edit",
+    "customers.phone:read", "customers.phone:edit",
+    "customers.identificacion:read", "customers.identificacion:edit",
+    "customers.direccion:read", "customers.direccion:edit",
+    "customers.status:read", "customers.status:edit",
+    "customers.notas:read", "customers.notas:edit",
+    "orders.Name:read", "orders.Name:edit",
+    "orders.customerId:read", "orders.customerId:edit",
+    "orders.productId:read", "orders.productId:edit",
+    "orders.qty:read", "orders.qty:edit",
+    "orders.status:read", "orders.status:edit",
+    "orders.notes:read", "orders.notes:edit",
+    "products.Name:read", "products.Name:edit",
+    "products.sku:read", "products.sku:edit",
+    "products.slug:read", "products.slug:edit",
+    "products.familyId:read", "products.familyId:edit",
+    "products.subcategory:read", "products.subcategory:edit",
+    "products.shortDescription:read", "products.shortDescription:edit",
+    "products.longDescription:read", "products.longDescription:edit",
+    "products.status:read", "products.status:edit",
+    "products.priceCents:read", "products.priceCents:edit",
+    "products.currency:read", "products.currency:edit",
+    "products.stock:read", "products.stock:edit",
+    "products.imageKeys:read", "products.imageKeys:edit",
 ]
 
 [[permission_sets]]

@@ -11,6 +11,7 @@ use uuid::Uuid;
 use vantegrate_core_metadata::builtin::{BuiltinField, BuiltinObject, builtin_objects};
 use vantegrate_core_metadata::field_types::FieldKind;
 use vantegrate_core_types::custom_objects::{FieldDefinition, ObjectDefinition, SeedReport};
+use vantegrate_core_types::grants::{Action, ActionMask, ResourceType, SETUP_KEY};
 
 use crate::{StoreError, TenantTx, new_id};
 
@@ -98,6 +99,7 @@ impl FieldRow {
             version: self.version,
             created_at: iso(self.created_at),
             updated_at: iso(self.updated_at),
+            editable: None,
         }
     }
 }
@@ -346,6 +348,75 @@ impl TenantTx {
         .bind(api_name)
         .fetch_optional(&mut **self)
         .await?)
+    }
+
+    /// `(id, key)` of every permission set of the tenant holding `setup:manage` directly (the
+    /// "administrator" sets that get access to a new field by default, S29).
+    pub async fn setup_manager_sets(&mut self) -> Result<Vec<(Uuid, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT s.id, s.key FROM permission_sets s WHERE EXISTS ( \
+               SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                 AND g.resource_type = $1 AND g.resource_key = $2 AND (g.actions_mask & $3) <> 0) \
+             ORDER BY s.key",
+        )
+        .bind(ResourceType::Setup.as_str())
+        .bind(SETUP_KEY)
+        .bind(ActionMask::of(&[Action::Manage]).to_db())
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// `(id, key)` of the sets with these keys; unknown keys are simply absent.
+    pub async fn find_permission_sets_by_keys(
+        &mut self,
+        keys: &[String],
+    ) -> Result<Vec<(Uuid, String)>, StoreError> {
+        Ok(
+            sqlx::query_as("SELECT id, key FROM permission_sets WHERE key = ANY($1)")
+                .bind(keys)
+                .fetch_all(&mut **self)
+                .await?,
+        )
+    }
+
+    /// Sets the field grant `resource_key` (`<object resource>.<field>`) of each set: any older
+    /// row of that key is replaced (a new field has none, a re-created name must not inherit it).
+    pub async fn replace_field_grants(
+        &mut self,
+        resource_key: &str,
+        grants: &[(Uuid, ActionMask)],
+    ) -> Result<(), StoreError> {
+        let ids: Vec<Uuid> = grants.iter().map(|(id, _)| *id).collect();
+        sqlx::query(
+            "DELETE FROM permission_set_grants WHERE permission_set_id = ANY($1) \
+             AND resource_type = 'field' AND resource_key = $2",
+        )
+        .bind(&ids)
+        .bind(resource_key)
+        .execute(&mut **self)
+        .await?;
+        let rows: Vec<(Uuid, Uuid, i32)> = grants
+            .iter()
+            .filter(|(_, m)| !m.is_empty())
+            .map(|(set, m)| (new_id(), *set, m.to_db()))
+            .collect();
+        if rows.is_empty() {
+            return Ok(());
+        }
+        sqlx::query(
+            "INSERT INTO permission_set_grants \
+               (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
+             SELECT i, $1, s, 'field', $2, m FROM unnest($3::uuid[], $4::uuid[], $5::int4[]) \
+               AS x(i, s, m)",
+        )
+        .bind(self.tenant_id)
+        .bind(resource_key)
+        .bind(rows.iter().map(|r| r.0).collect::<Vec<_>>())
+        .bind(rows.iter().map(|r| r.1).collect::<Vec<_>>())
+        .bind(rows.iter().map(|r| r.2).collect::<Vec<_>>())
+        .execute(&mut **self)
+        .await?;
+        Ok(())
     }
 
     /// `None` when the object already has a field with that api name.

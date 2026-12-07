@@ -212,7 +212,7 @@ fn like_patterns_never_end_in_a_lone_escape_and_search_escapes_wildcards() {
     )
     .unwrap();
     assert!(contains_bind(&built.page, "%100\\%\\_\\\\%"));
-    // No text field: no search clause at all.
+    // No searchable field (none, or none readable, S28): `q` matches nothing, never everything.
     let none = Search {
         text: "x",
         fields: &[],
@@ -226,6 +226,7 @@ fn like_patterns_never_end_in_a_lone_escape_and_search_escapes_wildcards() {
     )
     .unwrap();
     assert!(!built.page.sql.contains("ILIKE"));
+    assert!(built.page.sql.contains("FALSE"), "{}", built.page.sql);
 }
 
 #[test]

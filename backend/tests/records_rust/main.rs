@@ -7,6 +7,7 @@
 //! bypasses RLS: every query filters the tenant) and `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`.
 
 mod access;
+mod fls;
 mod hierarchy;
 mod lifecycle;
 mod list_filters;
@@ -175,7 +176,30 @@ pub(crate) async fn grant(host: &str, admin_token: &str, user_token: &str, grant
     assert_eq!(assigned.status, 201, "{}", assigned.body);
 }
 
-/// `grants` on the resource: `grant_on(.., "project", &["read", "edit"])`.
+/// The payload keys of every field (active or not) of the object with this permission resource
+/// in the tenant of `host`, read straight from SQL (the HTTP discovery route is FLS-filtered).
+pub(crate) async fn field_keys(host: &str, resource: &str) -> Vec<String> {
+    let slug = host.split('.').next().unwrap().to_string();
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT f.api_name FROM field_definitions f \
+         JOIN object_definitions o ON o.id = f.object_id AND o.tenant_id = f.tenant_id \
+         JOIN tenants t ON t.id = o.tenant_id \
+         WHERE t.slug = $1 AND o.permission_resource = $2",
+    )
+    .bind(slug)
+    .bind(resource)
+    .fetch_all(&sql().await)
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(n,)| n.strip_suffix("__c").unwrap_or(&n).to_string())
+        .collect()
+}
+
+/// Object `grants` on the resource: `grant_on(.., "project", &["read", "edit"])`. Since T10d1
+/// (S28, fail-closed) a user needs field grants too, so these tests, which are about the object
+/// capability and visibility, also get `read` + `edit` on EVERY field of the object; the
+/// per-field cases live in `fls.rs` and use `grant` directly.
 pub(crate) async fn grant_on(
     host: &str,
     admin_token: &str,
@@ -183,7 +207,11 @@ pub(crate) async fn grant_on(
     resource: &str,
     actions: &[&str],
 ) {
-    let grants: Vec<String> = actions.iter().map(|a| format!("{resource}:{a}")).collect();
+    let mut grants: Vec<String> = actions.iter().map(|a| format!("{resource}:{a}")).collect();
+    for key in field_keys(host, resource).await {
+        grants.push(format!("{resource}.{key}:read"));
+        grants.push(format!("{resource}.{key}:edit"));
+    }
     grant(host, admin_token, user_token, &grants).await;
 }
 

@@ -453,10 +453,22 @@ impl Adapter {
             .as_str()
             .expect("permissionResource");
         let key = format!("rec-{}", &uuid::Uuid::now_v7().simple().to_string()[12..]);
-        let grants: Vec<String> = ["read", "create", "edit", "delete"]
+        let mut grants: Vec<String> = ["read", "create", "edit", "delete"]
             .iter()
             .map(|action| format!("{resource}:{action}"))
             .collect();
+        // Field-level security is fail-closed (T10d1, S28, D32): the actor also needs read +
+        // edit on every field the object has now (the admin field list is not FLS-filtered).
+        let id = object["id"].as_str().expect("object id");
+        let path = format!("/api/admin/custom-objects/objects/{id}/fields");
+        let fields = call(Method::GET, path, json!({}), admin.clone()).await;
+        assert_eq!(fields.status, 200, "{}", fields.body);
+        for field in fields.body["items"].as_array().expect("items") {
+            let name = field["apiName"].as_str().expect("apiName");
+            let key = name.strip_suffix("__c").unwrap_or(name);
+            grants.push(format!("{resource}.{key}:read"));
+            grants.push(format!("{resource}.{key}:edit"));
+        }
         let body = json!({ "key": key, "label": "Records access", "grants": grants });
         let set = call(
             Method::POST,
@@ -485,6 +497,24 @@ impl Adapter {
         };
         json!({ "name": name, "criteria": criteria, "sharedWithType": "user",
                 "sharedWithId": user_id, "accessLevel": "read" })
+    }
+
+    /// The discovery schema of a custom object (fields `Name__c` and `Note__c`). `admin`: the
+    /// caller holds `setup:manage`, which gets read + edit on every new field by default (T10d1,
+    /// S29), so both fields are listed on both targets. Otherwise the caller has NO field grants:
+    /// TS is fail-open and lists both, Rust is fail-closed (D32) and lists none.
+    pub fn assert_schema_fields(&self, fields: &Value, names: &[String], admin: bool) {
+        let all = admin || self.target == Target::Ts;
+        let listed: Vec<&str> = if all {
+            vec!["Name__c", "Note__c"]
+        } else {
+            vec![]
+        };
+        assert_eq!(fields["total"], listed.len() as i64, "{fields}");
+        for name in &listed {
+            assert!(names.contains(&name.to_string()), "{name}: {fields}");
+        }
+        assert_eq!(names.len(), listed.len(), "{fields}");
     }
 
     /// Sharing a record with a user that does not exist. TS inserts without checking and the

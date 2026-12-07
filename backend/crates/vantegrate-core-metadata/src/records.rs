@@ -121,6 +121,19 @@ fn canonical(
     Ok(out)
 }
 
+/// The payload keys a write body names (`Tx__c` -> `Tx`), in key order, after the same reserved /
+/// unknown / duplicate refusals as `prepare_create` and `prepare_patch`; the API checks field
+/// security on exactly these keys (defaults filled by the system are not the caller's writes).
+pub fn given_keys(
+    fields: &[RecordField],
+    data: &Map<String, Value>,
+) -> Result<Vec<String>, RecordError> {
+    Ok(canonical(fields, data)?
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect())
+}
+
 fn validation(issues: Vec<Issue>) -> Result<(), RecordError> {
     if issues.is_empty() {
         Ok(())

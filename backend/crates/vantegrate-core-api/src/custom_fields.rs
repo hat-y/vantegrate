@@ -14,12 +14,14 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 use vantegrate_core_metadata::field_types::{FieldKind, validate_config, validate_value};
 use vantegrate_core_metadata::names::{field_api_name, is_builtin_field, is_identifier};
+use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::custom_objects::{
     AuditEntry, FieldChanges, FieldRow, NewField, ObjectRow,
 };
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::custom_objects::{FieldDefinition, FieldList};
+use vantegrate_core_types::grants::{Action, ActionMask};
 
 use crate::app::AppState;
 use crate::capability::{RequireCapability, SetupManage};
@@ -100,6 +102,72 @@ struct NewFieldInput {
     display_order: i32,
     default_value: Value,
     config: Value,
+    /// `fieldAccess`: `(permissionSetKey, read, edit)`, shape-checked.
+    field_access: Vec<(String, bool, bool)>,
+}
+
+/// Most extra sets one field create may name.
+const MAX_FIELD_ACCESS: usize = 100;
+
+/// `fieldAccess: [{permissionSetKey, read, edit}]` (S29): strict members, `read`/`edit` booleans
+/// (default false), a key once; `edit` implies `read` when stored.
+fn field_access(f: &mut Fields, map: &Map<String, Value>) -> Vec<(String, bool, bool)> {
+    let mut out: Vec<(String, bool, bool)> = Vec::new();
+    let Some(v) = map.get("fieldAccess") else {
+        return out;
+    };
+    let Some(items) = v.as_array() else {
+        f.check(false, "/fieldAccess", "fieldAccess must be an array");
+        return out;
+    };
+    f.check(
+        items.len() <= MAX_FIELD_ACCESS,
+        "/fieldAccess",
+        "fieldAccess has too many entries",
+    );
+    for (i, item) in items.iter().take(MAX_FIELD_ACCESS).enumerate() {
+        let at = format!("/fieldAccess/{i}");
+        let Some(entry) = item.as_object() else {
+            f.check(false, &at, "each entry must be an object");
+            continue;
+        };
+        for k in entry.keys() {
+            f.check(
+                ["permissionSetKey", "read", "edit"].contains(&k.as_str()),
+                &format!("{at}/{}", k.replace('~', "~0").replace('/', "~1")),
+                "unknown member",
+            );
+        }
+        let key = entry.get("permissionSetKey").and_then(Value::as_str);
+        let pointer = format!("{at}/permissionSetKey");
+        f.check(
+            key.is_some_and(|k| !k.is_empty() && k.len() <= 63 && !k.contains('\0')),
+            &pointer,
+            "permissionSetKey must be a permission set key",
+        );
+        let flag = |name: &str, f: &mut Fields| match entry.get(name) {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => {
+                f.check(
+                    false,
+                    &format!("{at}/{name}"),
+                    &format!("{name} must be a boolean"),
+                );
+                false
+            }
+        };
+        let (read, edit) = (flag("read", f), flag("edit", f));
+        if let Some(key) = key {
+            f.check(
+                !out.iter().any(|(k, _, _)| k == key),
+                &pointer,
+                "permissionSetKey is repeated",
+            );
+            out.push((key.to_string(), read, edit));
+        }
+    }
+    out
 }
 
 fn display_order(f: &mut Fields, map: &Map<String, Value>) -> Option<i32> {
@@ -135,6 +203,7 @@ fn parse_new_field(body: &[u8]) -> Result<NewFieldInput, ApiError> {
         "config",
         "isIndexed",
         "displayOrder",
+        "fieldAccess",
     ];
     reject_unknown(&mut f, &map, &members);
     let api_name = text_member(&mut f, &map, "apiName", true, 80);
@@ -164,6 +233,7 @@ fn parse_new_field(body: &[u8]) -> Result<NewFieldInput, ApiError> {
         "/config",
         "config must not contain NUL characters",
     );
+    let field_access = field_access(&mut f, &map);
     f.finish()?;
     Ok(NewFieldInput {
         api_name: api_name.unwrap_or_default(),
@@ -175,6 +245,7 @@ fn parse_new_field(body: &[u8]) -> Result<NewFieldInput, ApiError> {
         display_order,
         default_value,
         config,
+        field_access,
     })
 }
 
@@ -186,6 +257,19 @@ async fn record(
     operation: &str,
     old: Option<&FieldRow>,
     new: &FieldRow,
+) -> Result<(), ApiError> {
+    record_with(tx, object, actor, operation, old, new, None).await
+}
+
+/// [`record`] with the field access granted by the same write (`fieldAccess` in the new value).
+async fn record_with(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    actor: Uuid,
+    operation: &str,
+    old: Option<&FieldRow>,
+    new: &FieldRow,
+    access: Option<Value>,
 ) -> Result<(), ApiError> {
     let version = tx
         .bump_object_version(object.id)
@@ -199,7 +283,12 @@ async fn record(
             target_type: "field",
             operation,
             old_value: old.and_then(|o| serde_json::to_value(o.dto()).ok()),
-            new_value: serde_json::to_value(new.dto()).ok(),
+            new_value: serde_json::to_value(new.dto()).ok().map(|mut v| {
+                if let (Some(a), Some(m)) = (access, v.as_object_mut()) {
+                    m.insert("fieldAccess".into(), a);
+                }
+                v
+            }),
             actor: Some(actor),
             object_version: version,
         },
@@ -245,6 +334,7 @@ async fn create(
     if input.kind == FieldKind::Lookup {
         check_lookup_target(&mut tx, &config).await?;
     }
+    let grants = access_grants(&mut tx, &input.field_access).await?;
     let created = tx
         .insert_field(&NewField {
             object_id: object.id,
@@ -261,9 +351,83 @@ async fn create(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(already_exists)?;
-    record(&mut tx, &object, actor(&guard), "create", None, &created).await?;
+    // S29 (Salesforce): the creator's administrator sets and the named sets get access at once.
+    let key = format!(
+        "{}.{}",
+        object.permission_resource,
+        payload_key(&created.api_name)
+    );
+    let masks: Vec<(Uuid, ActionMask)> = grants.iter().map(|g| (g.0, g.2)).collect();
+    tx.replace_field_grants(&key, &masks)
+        .await
+        .map_err(|e| internal(&e))?;
+    let access = json!(
+        grants
+            .iter()
+            .map(|(_, set, m)| json!({
+                "permissionSetKey": set,
+                "read": m.contains(Action::Read),
+                "edit": m.contains(Action::Edit),
+            }))
+            .collect::<Vec<_>>()
+    );
+    let by = actor(&guard);
+    record_with(&mut tx, &object, by, "create", None, &created, Some(access)).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok((StatusCode::CREATED, Json(created.dto())).into_response())
+}
+
+/// `(set id, set key, mask)` granted on a new field: every set holding `setup:manage` gets read +
+/// edit, `fieldAccess` entries set (override) their own set; `edit` implies `read`. 404
+/// `SET_NOT_FOUND` for an unknown key. A set with an empty mask gets no row.
+async fn access_grants(
+    tx: &mut TenantTx,
+    named: &[(String, bool, bool)],
+) -> Result<Vec<(Uuid, String, ActionMask)>, ApiError> {
+    let full = ActionMask::of(&[Action::Read, Action::Edit]);
+    let mut out: Vec<(Uuid, String, ActionMask)> = tx
+        .setup_manager_sets()
+        .await
+        .map_err(|e| internal(&e))?
+        .into_iter()
+        .map(|(id, key)| (id, key, full))
+        .collect();
+    let keys: Vec<String> = named.iter().map(|n| n.0.clone()).collect();
+    let found = tx
+        .find_permission_sets_by_keys(&keys)
+        .await
+        .map_err(|e| internal(&e))?;
+    for (key, read, edit) in named {
+        let Some((id, _)) = found.iter().find(|(_, k)| k == key) else {
+            return Err(not_found("SET_NOT_FOUND", "Permission set not found"));
+        };
+        let mut actions = Vec::new();
+        if *read || *edit {
+            actions.push(Action::Read);
+        }
+        if *edit {
+            actions.push(Action::Edit);
+        }
+        let mask = ActionMask::of(&actions);
+        match out.iter_mut().find(|g| g.0 == *id) {
+            Some(g) => g.2 = mask,
+            None => out.push((*id, key.clone(), mask)),
+        }
+    }
+    Ok(out.into_iter().filter(|g| !g.2.is_empty()).collect())
+}
+
+/// The auto-injected `Name` field of a new object: same default as any new field (S29).
+pub(crate) async fn grant_name_access(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+) -> Result<(), ApiError> {
+    let grants = access_grants(tx, &[]).await?;
+    let masks: Vec<(Uuid, ActionMask)> = grants.iter().map(|g| (g.0, g.2)).collect();
+    let key = format!("{}.Name", object.permission_resource);
+    tx.replace_field_grants(&key, &masks)
+        .await
+        .map_err(|e| internal(&e))
 }
 
 fn already_exists() -> ApiError {

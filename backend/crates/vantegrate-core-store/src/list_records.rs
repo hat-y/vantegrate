@@ -252,9 +252,10 @@ fn node_sql(ctx: &mut Ctx, node: &Node, leaves: &[Leaf]) -> String {
     }
 }
 
-fn search_sql(ctx: &mut Ctx, search: &Search<'_>) -> Option<String> {
+fn search_sql(ctx: &mut Ctx, search: &Search<'_>) -> String {
     if search.fields.is_empty() {
-        return None;
+        // Nothing to search in (e.g. no readable text field, S28): `q` matches nothing.
+        return "FALSE".to_string();
     }
     let pattern = ctx.bind(Bind::Text(format!("%{}%", escape_like(search.text))));
     let any: Vec<String> = search
@@ -262,7 +263,7 @@ fn search_sql(ctx: &mut Ctx, search: &Search<'_>) -> Option<String> {
         .iter()
         .map(|f| format!("{} ILIKE {pattern} ESCAPE '\\'", ctx.text(f)))
         .collect();
-    Some(format!("({})", any.join(" OR ")))
+    format!("({})", any.join(" OR "))
 }
 
 const TS_FORMAT: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'";
@@ -382,7 +383,7 @@ fn where_sql(q: &ListQuery<'_>, ctx: &mut Ctx) -> String {
         Visibility::sql(1, 2, 3),
     ];
     parts.push(node_sql(ctx, q.tree, q.leaves));
-    if let Some(s) = q.search.as_ref().and_then(|s| search_sql(ctx, s)) {
+    if let Some(s) = q.search.as_ref().map(|s| search_sql(ctx, s)) {
         parts.push(s);
     }
     parts.join(" AND ")

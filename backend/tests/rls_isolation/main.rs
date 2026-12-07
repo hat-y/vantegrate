@@ -977,9 +977,17 @@ async fn the_seeded_effective_capabilities_of_the_fixture_users_are_what_adr_000
             .permissions();
         assert!(admin_caps.contains(&"setup:manage".to_string()), "{slug}");
         assert_eq!(
-            admin_caps.len(),
-            1 + 4 * 6,
-            "setup:manage + 6 actions on 4 builtin objects (T23: categories included)"
+            admin_caps
+                .iter()
+                .filter(|p| {
+                    // Fields of custom objects created by other tests also go to this set (S29).
+                    let resource = p.split([':', '.']).next().unwrap_or_default();
+                    ["setup", "categories", "customers", "orders", "products"].contains(&resource)
+                })
+                .count(),
+            1 + 4 * 6 + 2 * 29,
+            "setup:manage + 6 actions on 4 builtin objects (T23: categories included) + field \
+             read and edit on the 29 builtin fields (4 Name + 25 explicit, T10d1 fail-closed FLS)"
         );
         let agent_caps = tx
             .effective_capabilities(agent.id)

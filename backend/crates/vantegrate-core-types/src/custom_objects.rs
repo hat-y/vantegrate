@@ -57,6 +57,10 @@ pub struct FieldDefinition {
     pub created_at: String,
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
+    /// Only on the discovery schema (T10d1, S28): may the caller edit this field. Absent on the
+    /// admin routes, which are not field-level secured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable: Option<bool>,
 }
 
 /// `GET /admin/custom-objects/objects` and `GET /objects`.

@@ -407,6 +407,7 @@ async fn create(
     tx.insert_name_field(created.id, "Name__c")
         .await
         .map_err(|e| internal(&e))?;
+    crate::custom_fields::grant_name_access(&mut tx, &created).await?;
     let dto = created.dto();
     audit(
         &mut tx,

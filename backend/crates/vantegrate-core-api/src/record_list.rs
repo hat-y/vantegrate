@@ -27,7 +27,7 @@ use crate::app::AppState;
 use crate::capability::Principal;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
-use crate::records::{open, shape};
+use crate::records::{open, readable_fields, shape};
 
 fn list_error(e: ListError) -> ApiError {
     let status = if e.unprocessable {
@@ -56,7 +56,7 @@ fn sort_fields(fields: &[RecordField]) -> Vec<SortField> {
         .collect()
 }
 
-/// 200 with the page. Order of failures (TS): query schema 400, unknown object 404, capability
+/// 200 with the page, only readable fields. Order of failures (TS): query schema 400, unknown object 404, capability
 /// 403, sort key 400, `fields` 422, filters and `filterLogic` 422, `cursor` + `legacy` 400, sort
 /// stability 422, cursor 400.
 pub(crate) async fn list(
@@ -72,6 +72,9 @@ pub(crate) async fn list(
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
+    // FLS (S28): a field the caller cannot read is unknown to every part of the query (sort,
+    // `fields`, filters, `q`), so it answers with the unknown-field codes and never leaks.
+    let fields = readable_fields(&principal, &object, fields);
     let sortable = sort_fields(&fields);
 
     cursor::resolve_sort(&params.sort, &sortable, false).map_err(list_error)?;

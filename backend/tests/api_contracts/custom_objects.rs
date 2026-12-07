@@ -529,7 +529,7 @@ async fn discovery_lists_objects_and_schemas_for_any_authenticated_user() {
     let (identifier, password) = registered_user(&a, "disc").await;
     let user = login_as_user(&a, &identifier, &password).await;
     let user = user.body["accessToken"].as_str().unwrap().to_string();
-    for token in [&t, &user] {
+    for (token, admin) in [(&t, true), (&user, false)] {
         let list = call(&a, Method::GET, "/api/objects?pageSize=100", token, None).await;
         assert_eq!(list.status, 200, "{}", list.body);
         assert!(names(&list.body).contains(&stored), "{}", list.body);
@@ -543,8 +543,7 @@ async fn discovery_lists_objects_and_schemas_for_any_authenticated_user() {
         .await;
         assert_eq!(res.status, 200, "{}", res.body);
         assert_eq!(res.body["object"]["apiName"], stored);
-        assert_eq!(res.body["fields"]["total"], 2, "{}", res.body);
-        assert!(names(&res.body["fields"]).contains(&"Note__c".to_string()));
+        a.assert_schema_fields(&res.body["fields"], &names(&res.body["fields"]), admin);
     }
     let customer = call(&a, Method::GET, "/api/objects/Customer/schema", &user, None).await;
     assert_eq!(customer.status, 200, "{}", customer.body);

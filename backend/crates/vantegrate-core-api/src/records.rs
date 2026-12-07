@@ -3,8 +3,8 @@
 //! (GET), `create` (POST), `edit` (PATCH), `delete` (delete AND restore, ADR-0001 D29); 401 without
 //! a session, 403 problem+json without the capability. Which records a user reaches is decided by
 //! ONE function, `record_visibility_predicate` (S24, T9d: OWD, owner, role hierarchy, shares,
-//! rules): an invisible record is the same 404 as a missing one. Field-level security (T10d) will be checked in
-//! [`field_allowed`] only. Values are validated by `vantegrate_core_metadata::records` before any
+//! rules): an invisible record is the same 404 as a missing one. Field-level security (T10d1,
+//! S28, fail-closed) is decided in [`field_allowed`] only. Values are validated by `vantegrate_core_metadata::records` before any
 //! write; every write appends one audit row inside its transaction. Order records are not stored
 //! here until T12 (422 `ORDER_BRIDGE_PENDING`).
 
@@ -60,11 +60,42 @@ fn record_id(raw: &str) -> Result<Uuid, ApiError> {
     parse_id(raw).ok_or_else(record_not_found)
 }
 
-/// FLS (T10d, S28) will decide here whether the principal may `action` (`Read` or `Edit`) the
-/// field `key` of the object; THE only place field access is checked. Until then every field of
-/// an object the user has the object capability for is allowed.
-fn field_allowed(_principal: &Principal, _object: &ObjectRow, _key: &str, _action: Action) -> bool {
-    true
+/// Field-level security, fail-closed like Salesforce (T10d1, S28, ADR-0001 D32): THE only place
+/// field access is decided. The principal may read the field `key` of the object only with the
+/// field grant `<object resource>.<key>:read` (or `:edit`, which implies read) and write it only
+/// with `:edit`; object-level `view_all` / `modify_all` never count (they are not field actions).
+/// No grant at all means no access, whatever the object capability.
+pub(crate) fn field_allowed(
+    principal: &Principal,
+    object: &ObjectRow,
+    key: &str,
+    action: Action,
+) -> bool {
+    // TS accepts the grant on the payload key or on the stored name (`Tx` / `Tx__c`).
+    let variants = [key.to_string(), format!("{key}__c")];
+    let allows = |a| {
+        variants.iter().any(|name| {
+            let resource = format!("{}.{name}", object.permission_resource);
+            principal
+                .capabilities
+                .allows(ResourceType::Field, &resource, a)
+        })
+    };
+    match action {
+        Action::Edit => allows(Action::Edit),
+        _ => allows(Action::Read) || allows(Action::Edit),
+    }
+}
+
+/// The fields the principal may read: everything else is "unknown" to every read path (projection,
+/// filters, sort, search), so an unreadable field answers exactly like a missing one.
+pub(crate) fn readable_fields(
+    principal: &Principal,
+    object: &ObjectRow,
+    mut fields: Vec<RecordField>,
+) -> Vec<RecordField> {
+    fields.retain(|f| field_allowed(principal, object, f.key(), Action::Read));
+    fields
 }
 
 /// The wire form of a record for this principal: only the readable fields, narrowed to
@@ -83,7 +114,9 @@ pub(crate) fn shape(
     row.dto(data)
 }
 
-/// 400 for the keys of a write the principal may not edit (T10d: always allowed today).
+/// 403 `FORBIDDEN` with a `/data/<field>` pointer per field the principal may not edit: the keys
+/// the caller wrote and, on create (`required`), every required field that has no default and is
+/// not editable (the create could never succeed; Salesforce refuses it too, S29).
 fn check_writable(
     principal: &Principal,
     object: &ObjectRow,
@@ -92,17 +125,36 @@ fn check_writable(
     let denied: Vec<FieldError> = keys
         .filter(|k| !field_allowed(principal, object, k, Action::Edit))
         .map(|k| FieldError {
-            pointer: format!("/data/{k}"),
+            pointer: format!("/data/{}", k.replace('~', "~0").replace('/', "~1")),
             detail: format!("missing capability to edit {k}"),
         })
         .collect();
     if denied.is_empty() {
         Ok(())
     } else {
-        let mut err = ApiError::forbidden("missing field capability");
+        // The TS code for it is `FIELD_PERMISSION` (403).
+        let mut err = ApiError::new(
+            StatusCode::FORBIDDEN,
+            "FIELD_PERMISSION",
+            "missing field capability",
+        );
         err.errors = denied;
         Err(err)
     }
+}
+
+/// The payload keys a create must be checked on: the ones written plus the required fields that
+/// no default fills.
+fn create_keys(fields: &[RecordField], given: Vec<String>) -> Vec<String> {
+    let mut keys = given;
+    for f in fields {
+        let key = f.key().to_string();
+        if f.required && f.default_value.is_null() && !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    keys.sort();
+    keys
 }
 
 fn record_error(e: RecordError) -> ApiError {
@@ -315,9 +367,10 @@ async fn create(
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
+    let given = records::given_keys(&fields, &input).map_err(record_error)?;
+    check_writable(&principal, &object, create_keys(&fields, given).into_iter())?;
     let data = records::prepare_create(&fields, &input).map_err(record_error)?;
     let keys: Vec<String> = data.keys().cloned().collect();
-    check_writable(&principal, &object, keys.iter().cloned())?;
     check_lookups(&mut tx, &principal, &fields, &data, &keys).await?;
     check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
     let user = principal.user.id;
@@ -347,7 +400,8 @@ async fn read(
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
-    let projection = records::projection(&fields, query.get("fields").map(String::as_str))
+    let readable = readable_fields(&principal, &object, fields);
+    let projection = records::projection(&readable, query.get("fields").map(String::as_str))
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, e.code, e.message))?;
     let visibility = record_visibility_predicate(
         principal.user.id,
@@ -383,8 +437,9 @@ async fn update(
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
+    let given = records::given_keys(&fields, &input).map_err(record_error)?;
+    check_writable(&principal, &object, given.into_iter())?;
     let patch = records::prepare_patch(&fields, &input).map_err(record_error)?;
-    check_writable(&principal, &object, patch.keys().cloned())?;
     let user = principal.user.id;
     let visibility =
         record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);

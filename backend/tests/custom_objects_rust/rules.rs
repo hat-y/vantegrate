@@ -291,7 +291,11 @@ async fn an_inactive_object_takes_no_new_fields_but_its_schema_is_readable_on_re
     .assert_status(204);
 
     let schema = format!("/api/v1/objects/{stored}/schema");
-    let shown = call(Method::GET, &host, &schema, Some(&agent), None).await;
+    // FLS is fail-closed (S28) and a new field is granted to the `setup:manage` sets only (S29):
+    // the administrator reads the fields below; the agent has no field grant and sees none.
+    let hidden = call(Method::GET, &host, &schema, Some(&agent), None).await;
+    assert_eq!(hidden.assert_status(200).body["fields"]["total"], 0);
+    let shown = call(Method::GET, &host, &schema, Some(&t), None).await;
     let mut visible = api_names(&shown.assert_status(200).body["fields"]);
     visible.sort();
     assert_eq!(
@@ -303,7 +307,7 @@ async fn an_inactive_object_takes_no_new_fields_but_its_schema_is_readable_on_re
         Method::GET,
         &host,
         &format!("{schema}?includeInactive=true"),
-        Some(&agent),
+        Some(&t),
         None,
     )
     .await;
@@ -312,7 +316,7 @@ async fn an_inactive_object_takes_no_new_fields_but_its_schema_is_readable_on_re
         Method::GET,
         &host,
         &format!("{schema}?includeInactive=1"),
-        Some(&agent),
+        Some(&t),
         None,
     )
     .await;
@@ -334,7 +338,7 @@ async fn an_inactive_object_takes_no_new_fields_but_its_schema_is_readable_on_re
         Method::GET,
         &host,
         &format!("{schema}?includeInactive=true"),
-        Some(&agent),
+        Some(&t),
         None,
     )
     .await;

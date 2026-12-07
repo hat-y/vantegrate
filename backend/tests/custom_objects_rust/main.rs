@@ -8,6 +8,7 @@
 //! `api_contracts::custom_objects` tests cover the routes that also exist on TS.
 
 mod builtin;
+mod field_access;
 mod rules;
 
 use reqwest::{Method, StatusCode};

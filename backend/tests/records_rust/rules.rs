@@ -51,6 +51,8 @@ pub(crate) async fn setup() -> (String, String, Value) {
         .chain(["setup:manage".to_string()])
         .collect();
     grant(&host, &admin, &actor, &grants).await;
+    // Fail-closed FLS (T10d1): the rule tests need every field readable and editable.
+    grant_on(&host, &admin, &actor, &res, &[]).await;
     (host, actor, obj)
 }
 
@@ -479,6 +481,9 @@ async fn equal_numbers_in_different_spellings_never_race_into_duplicates() {
     )
     .await
     .assert_status(201);
+    // The new field needs its own FLS grant (T10d1).
+    let admin = admin(&host).await;
+    grant_on(&host, &admin, &t, &resource(&obj), &[]).await;
     for round in 0..3u64 {
         let base = 1000 + round * 10;
         // u64 serializes as `1000`, f64 as `1000.0`: the same jsonb number.

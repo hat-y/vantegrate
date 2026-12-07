@@ -1038,9 +1038,17 @@ async fn me_reports_the_role_node_and_the_effective_capabilities_per_user() {
             "{host}: {perms:?}"
         );
         assert_eq!(
-            perms.len(),
-            1 + 4 * 6,
-            "setup:manage + every action on 4 builtin objects (T23: categories included)"
+            perms
+                .iter()
+                .filter(|p| {
+                    // Fields of custom objects created by other tests also go to this set (S29).
+                    let resource = p.split([':', '.']).next().unwrap_or_default();
+                    ["setup", "categories", "customers", "orders", "products"].contains(&resource)
+                })
+                .count(),
+            1 + 4 * 6 + 2 * 29,
+            "setup:manage + every action on 4 builtin objects (T23: categories included) + \
+             field read and edit on the 29 builtin fields (T10d1 fail-closed FLS)"
         );
         let mut sorted = perms.clone();
         sorted.sort();

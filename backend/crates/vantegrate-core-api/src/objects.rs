@@ -8,7 +8,9 @@ use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::routing::get;
+use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_types::custom_objects::{ObjectList, ObjectSchema};
+use vantegrate_core_types::grants::Action;
 
 use crate::app::AppState;
 use crate::capability::Principal;
@@ -16,6 +18,7 @@ use crate::custom_fields::field_list;
 use crate::custom_objects::{list_query, load_by_api_name, object_list};
 use crate::error::ApiError;
 use crate::permission_sets::begin;
+use crate::records::field_allowed;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -35,7 +38,8 @@ async fn list(
     object_list(&mut tx, &q).await
 }
 
-/// 200 `{object, fields}` with the ACTIVE fields (all of them with `?includeInactive=true|1`);
+/// 200 `{object, fields}` with the ACTIVE fields the caller may read, each with `editable` (all
+/// active or not with `?includeInactive=true|1`);
 /// 404 `OBJECT_NOT_FOUND`, and 404 `OBJECT_INACTIVE` for a disabled object unless
 /// `includeInactive` is given. The flag is parsed leniently, as in TS: any other value is false.
 async fn schema(
@@ -56,7 +60,15 @@ async fn schema(
             "Object is inactive",
         ));
     }
-    let fields = field_list(&mut tx, &object, !include_inactive).await?;
+    let mut fields = field_list(&mut tx, &object, !include_inactive).await?;
+    // FLS (S28): only the fields the caller may read, each flagged with whether it may edit it.
+    fields.items.retain_mut(|f| {
+        let key = payload_key(&f.api_name);
+        let readable = field_allowed(&principal, &object, key, Action::Read);
+        f.editable = Some(readable && field_allowed(&principal, &object, key, Action::Edit));
+        readable
+    });
+    fields.total = fields.items.len() as i64;
     Ok(Json(ObjectSchema {
         object: object.dto(),
         fields,

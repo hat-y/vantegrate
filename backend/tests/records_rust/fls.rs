@@ -1,0 +1,485 @@
+//! Field-level security, fail-closed like Salesforce (T10d1, S28, S29, ADR-0001 D32): a user
+//! reads a field only with the field `read` grant (or `edit`, which implies read) and writes it
+//! only with `edit`; `view_all`/`modify_all` never bypass it; a field the user cannot read is
+//! answered exactly like an unknown one on every read path (no existence leak).
+
+use super::*;
+
+use super::list_filters::{names, qs};
+
+pub(crate) struct Fx {
+    pub host: String,
+    pub admin: String,
+    pub obj: Value,
+    /// Edits and reads every field (object grants incl. delete).
+    pub full: String,
+    /// The one record `full` owns: Name "Rec", A "alpha", B "bravo", Qty 7.
+    pub record: String,
+}
+
+fn schema() -> Vec<Value> {
+    let f = |name: &str, kind: &str, indexed: bool| json!({ "apiName": name, "label": name, "kind": kind, "config": {}, "isIndexed": indexed });
+    vec![
+        f("A", "text", false),
+        f("B", "text", false),
+        f("Qty", "number", true),
+    ]
+}
+
+/// A new user holding the object `actions` and, per `(field, level)`, `read` or `edit` on the
+/// field (`none` grants nothing). `Name` is a field like any other.
+pub(crate) async fn user(fx: &Fx, actions: &[&str], levels: &[(&str, &str)]) -> String {
+    let token = new_user(&fx.host, &fx.admin).await;
+    let res = resource(&fx.obj);
+    let mut grants: Vec<String> = actions.iter().map(|a| format!("{res}:{a}")).collect();
+    for (field, level) in levels.iter().filter(|(_, l)| *l != "none") {
+        grants.push(format!("{res}.{field}:{level}"));
+    }
+    grant(&fx.host, &fx.admin, &token, &grants).await;
+    token
+}
+
+pub(crate) async fn fixture() -> Fx {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let obj = object(&host, &admin, &schema()).await;
+    let mut fx = Fx {
+        host: host.clone(),
+        admin: admin.clone(),
+        obj: obj.clone(),
+        full: String::new(),
+        record: String::new(),
+    };
+    fx.full = new_user(&host, &admin).await;
+    grant_on(
+        &host,
+        &admin,
+        &fx.full,
+        &resource(&obj),
+        &["read", "create", "edit", "delete"],
+    )
+    .await;
+    let data = json!({ "Name": "Rec", "A": "alpha", "B": "bravo", "Qty": 7 });
+    fx.record = id_of(&create(&host, &fx.full, &obj, data).await);
+    fx
+}
+
+/// The restricted viewer of most tests: Name edit, A read, Qty edit, B none, plus `view_all` and
+/// `modify_all` on the object (they must not bypass FLS).
+pub(crate) async fn restricted(fx: &Fx) -> String {
+    let levels = [("Name", "edit"), ("A", "read"), ("Qty", "edit")];
+    let actions = ["read", "create", "edit", "view_all", "modify_all"];
+    user(fx, &actions, &levels).await
+}
+
+pub(crate) async fn list(fx: &Fx, token: &str, query: &str) -> Res {
+    let path = format!("{}{query}", records(&fx.obj));
+    call(Method::GET, &fx.host, &path, Some(token), None).await
+}
+
+pub(crate) async fn schema_of(fx: &Fx, token: &str) -> Res {
+    let path = format!("/api/v1/objects/{}/schema", stored(&fx.obj));
+    call(Method::GET, &fx.host, &path, Some(token), None).await
+}
+
+// ── Reads ────────────────────────────────────────────────────────────────────────────────────
+
+fn keys(data: &Value) -> Vec<String> {
+    let mut k: Vec<String> = data.as_object().unwrap().keys().cloned().collect();
+    k.sort();
+    k
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn get_returns_only_readable_fields_and_edit_implies_read() {
+    let fx = fixture().await;
+    let t = restricted(&fx).await;
+    let got = get(&fx.host, &t, &fx.obj, &fx.record).await;
+    got.assert_status(200);
+    // B has no grant; Qty has `edit` only (implies read); view_all/modify_all did not bypass.
+    assert_eq!(
+        keys(&got.body["data"]),
+        ["A", "Name", "Qty"],
+        "{}",
+        got.body
+    );
+    assert_eq!(got.body["data"]["Qty"], 7);
+    // System fields stay readable.
+    for key in ["id", "objectId", "ownerId", "createdAt", "updatedAt"] {
+        assert!(got.body[key].is_string(), "{key}: {}", got.body);
+    }
+    // The full reader still sees B: only the grants differ.
+    let full = get(&fx.host, &fx.full, &fx.obj, &fx.record).await;
+    assert_eq!(keys(&full.body["data"]), ["A", "B", "Name", "Qty"]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn fields_param_treats_an_unreadable_field_like_an_unknown_one() {
+    let fx = fixture().await;
+    let t = restricted(&fx).await;
+    let path = |q: &str| format!("{}/{}{q}", records(&fx.obj), fx.record);
+    let hidden = call(Method::GET, &fx.host, &path("?fields=B"), Some(&t), None).await;
+    let unknown = call(Method::GET, &fx.host, &path("?fields=Nope"), Some(&t), None).await;
+    hidden.assert_problem(422, "INVALID_FIELD");
+    unknown.assert_problem(422, "INVALID_FIELD");
+    let ok = call(Method::GET, &fx.host, &path("?fields=A"), Some(&t), None).await;
+    assert_eq!(keys(&ok.body["data"]), ["A", "Name"], "{}", ok.body);
+    // A hidden Name stays hidden even though `fields=` always adds it.
+    let own = id_of(&create(&fx.host, &fx.full, &fx.obj, json!({ "Name": "N2" })).await);
+    let other = user(&fx, &["read", "view_all"], &[("A", "read")]).await;
+    let res = call(
+        Method::GET,
+        &fx.host,
+        &format!("{}/{own}?fields=A", records(&fx.obj)),
+        Some(&other),
+        None,
+    )
+    .await;
+    assert_eq!(
+        keys(&res.body["data"]),
+        Vec::<String>::new(),
+        "{}",
+        res.body
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn list_projection_filters_sort_and_search_never_reveal_an_unreadable_field() {
+    let fx = fixture().await;
+    let t = restricted(&fx).await;
+    let page = list(&fx, &t, "").await;
+    page.assert_status(200);
+    let item = &page.body["items"][0];
+    assert_eq!(keys(&item["data"]), ["A", "Name", "Qty"], "{}", page.body);
+    // `fields=`: unreadable == unknown.
+    list(&fx, &t, "?fields=B")
+        .await
+        .assert_problem(422, "INVALID_FIELD");
+    list(&fx, &t, "?fields=Nope")
+        .await
+        .assert_problem(422, "INVALID_FIELD");
+    // filter, `__op` filters and filterLogic leaves: same code for an unreadable and an unknown key.
+    for key in ["B", "B__like", "B__in", "B__null"] {
+        let hidden = list(&fx, &t, &qs(&[(&format!("filter[{key}]"), "bravo")])).await;
+        let name = key.replace('B', "Nope");
+        let unknown = list(&fx, &t, &qs(&[(&format!("filter[{name}]"), "bravo")])).await;
+        hidden.assert_problem(422, "INVALID_FILTER_KEY");
+        unknown.assert_problem(422, "INVALID_FILTER_KEY");
+    }
+    let logic = qs(&[
+        ("filter[B]", "bravo"),
+        ("filter[A]", "alpha"),
+        ("filterLogic", "1 AND 2"),
+    ]);
+    list(&fx, &t, &logic)
+        .await
+        .assert_problem(422, "INVALID_FILTER_KEY");
+    // sort.
+    let hidden = list(&fx, &t, "?sort=B").await;
+    let unknown = list(&fx, &t, "?sort=Nope").await;
+    assert_eq!(
+        hidden.status, unknown.status,
+        "{} / {}",
+        hidden.body, unknown.body
+    );
+    assert_eq!(hidden.body["code"], unknown.body["code"]);
+    hidden.assert_problem(400, "INVALID_SORT_KEY");
+    // Control: readable fields still filter and sort.
+    let ok = list(&fx, &t, &qs(&[("filter[A]", "alpha"), ("sort", "Qty")])).await;
+    assert_eq!(names(&ok), ["Rec"]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn search_only_looks_at_readable_text_fields() {
+    let fx = fixture().await;
+    let t = restricted(&fx).await;
+    // `bravo` lives only in B, which this user cannot read: no hit, the same as no such text.
+    let hit = list(&fx, &t, "?q=bravo").await;
+    assert_eq!(names(&hit), Vec::<String>::new(), "{}", hit.body);
+    let none = list(&fx, &t, "?q=zzzzz").await;
+    assert_eq!(hit.body, none.body);
+    assert_eq!(names(&list(&fx, &t, "?q=alpha").await), ["Rec"]);
+    assert_eq!(names(&list(&fx, &t, "?q=Rec").await), ["Rec"]);
+    // The full reader finds it.
+    let full = list(&fx, &fx.full, "?q=bravo").await;
+    assert_eq!(names(&full), ["Rec"]);
+    // No readable text field at all: `q` matches nothing instead of everything.
+    let qty_only = user(&fx, &["read", "view_all"], &[("Qty", "read")]).await;
+    assert_eq!(
+        names(&list(&fx, &qty_only, "?q=alpha").await),
+        Vec::<String>::new()
+    );
+}
+
+// ── Writes ───────────────────────────────────────────────────────────────────────────────────
+
+/// 403 problem+json with exactly these `/data/<field>` pointers.
+fn assert_forbidden(res: &Res, pointers: &[&str]) {
+    res.assert_problem(403, "FIELD_PERMISSION");
+    let mut got = res.pointers();
+    got.sort();
+    assert_eq!(got, pointers, "{}", res.body);
+}
+
+async fn stored_data(fx: &Fx, id: &str) -> Value {
+    get(&fx.host, &fx.full, &fx.obj, id).await.body["data"].clone()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn writing_a_field_without_edit_is_403_and_changes_nothing() {
+    let fx = fixture().await;
+    let t = restricted(&fx).await;
+    let before = stored_data(&fx, &fx.record).await;
+    // A is read-only, B is invisible: both 403 on patch (all offending pointers reported).
+    let res = patch(
+        &fx.host,
+        &t,
+        &fx.obj,
+        &fx.record,
+        json!({ "A": "x", "B": "y", "Qty": 9 }),
+    )
+    .await;
+    assert_forbidden(&res, &["/data/A", "/data/B"]);
+    assert_eq!(
+        stored_data(&fx, &fx.record).await,
+        before,
+        "a rejected patch changed data"
+    );
+    // Same on create, and no record is stored.
+    let count = || async {
+        list(&fx, &fx.full, "?total=true").await.body["total"]
+            .as_i64()
+            .unwrap()
+    };
+    let n = count().await;
+    let res = create(&fx.host, &t, &fx.obj, json!({ "Name": "New", "A": "x" })).await;
+    assert_forbidden(&res, &["/data/A"]);
+    assert_eq!(count().await, n);
+    // The editable fields work and the response only carries readable ones.
+    let ok = patch(
+        &fx.host,
+        &t,
+        &fx.obj,
+        &fx.record,
+        json!({ "Qty": 9, "Name": "Renamed" }),
+    )
+    .await;
+    ok.assert_status(200);
+    assert_eq!(keys(&ok.body["data"]), ["A", "Name", "Qty"], "{}", ok.body);
+    assert_eq!(stored_data(&fx, &fx.record).await["B"], "bravo");
+    let made = create(&fx.host, &t, &fx.obj, json!({ "Name": "New", "Qty": 1 })).await;
+    made.assert_status(201);
+    assert_eq!(keys(&made.body["data"]), ["Name", "Qty"], "{}", made.body);
+    // An unknown field is still a 400 (validation first), and a no-op write of a read-only
+    // field is refused too.
+    patch(&fx.host, &t, &fx.obj, &fx.record, json!({ "Nope": 1 }))
+        .await
+        .assert_problem(400, "UNKNOWN_FIELD");
+    let same = patch(&fx.host, &t, &fx.obj, &fx.record, json!({ "A": "alpha" })).await;
+    assert_forbidden(&same, &["/data/A"]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_required_field_the_user_cannot_edit_rejects_the_create() {
+    let fx = fixture().await;
+    // Name is required (no default) and this user has only `read` on it: Salesforce refuses the
+    // create even if the body does not mention it; the pointer names the field.
+    let t = user(&fx, &["read", "create"], &[("Name", "read"), ("A", "edit")]).await;
+    let res = create(&fx.host, &t, &fx.obj, json!({ "A": "x" })).await;
+    assert_forbidden(&res, &["/data/Name"]);
+    let res = create(&fx.host, &t, &fx.obj, json!({ "Name": "N", "A": "x" })).await;
+    assert_forbidden(&res, &["/data/Name"]);
+    // An optional field that is not editable does not block creating without it.
+    let ok = user(&fx, &["read", "create"], &[("Name", "edit"), ("A", "read")]).await;
+    create(&fx.host, &ok, &fx.obj, json!({ "Name": "Fine" }))
+        .await
+        .assert_status(201);
+}
+
+// ── Discovery, no grants, admin fixture ──────────────────────────────────────────────────────
+
+fn editable_map(res: &Res) -> Vec<(String, bool)> {
+    res.assert_status(200);
+    let mut out: Vec<(String, bool)> = res.body["fields"]["items"]
+        .as_array()
+        .expect("fields.items")
+        .iter()
+        .map(|f| {
+            (
+                f["apiName"].as_str().unwrap().to_string(),
+                f["editable"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn schema_lists_only_readable_fields_with_an_editable_flag() {
+    let fx = fixture().await;
+    let t = restricted(&fx).await;
+    let res = schema_of(&fx, &t).await;
+    // Stored api names carry `__c`; the grants name the payload key.
+    let payload = |m: Vec<(String, bool)>| -> Vec<(String, bool)> {
+        m.into_iter()
+            .map(|(n, e)| (n.strip_suffix("__c").unwrap_or(&n).to_string(), e))
+            .collect()
+    };
+    let want = vec![
+        ("A".to_string(), false),
+        ("Name".to_string(), true),
+        ("Qty".to_string(), true),
+    ];
+    assert_eq!(payload(editable_map(&res)), want, "{}", res.body);
+    // The full user sees B too, editable.
+    let all = editable_map(&schema_of(&fx, &fx.full).await);
+    assert_eq!(all.len(), 4);
+    assert!(all.iter().all(|(_, e)| *e));
+    // No field grants: no fields; the object itself is still described.
+    let none = user(&fx, &["read"], &[]).await;
+    let res = schema_of(&fx, &none).await;
+    assert!(editable_map(&res).is_empty(), "{}", res.body);
+    assert_eq!(res.body["object"]["apiName"], stored(&fx.obj));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn without_any_field_grant_a_user_sees_system_fields_only_and_cannot_write() {
+    let fx = fixture().await;
+    // Object capabilities and view_all/modify_all, but not one field grant.
+    let t = user(
+        &fx,
+        &["read", "create", "edit", "view_all", "modify_all"],
+        &[],
+    )
+    .await;
+    let got = get(&fx.host, &t, &fx.obj, &fx.record).await;
+    got.assert_status(200);
+    assert_eq!(got.body["data"], json!({}), "{}", got.body);
+    assert!(got.body["id"].is_string() && got.body["ownerId"].is_string());
+    let page = list(&fx, &t, "?total=true").await;
+    page.assert_status(200);
+    assert_eq!(page.body["items"][0]["data"], json!({}), "{}", page.body);
+    // System fields remain sortable.
+    list(&fx, &t, "?sort=createdAt").await.assert_status(200);
+    assert_forbidden(
+        &create(&fx.host, &t, &fx.obj, json!({ "Name": "N" })).await,
+        &["/data/Name"],
+    );
+    let res = patch(&fx.host, &t, &fx.obj, &fx.record, json!({ "A": "z" })).await;
+    assert_forbidden(&res, &["/data/A"]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_fixture_administrator_holds_read_and_edit_on_every_builtin_field() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let made = call(
+        Method::POST,
+        &host,
+        "/api/v1/objects/Customer/records",
+        Some(&admin),
+        Some(json!({ "data": { "Name": "FLS admin", "email": "a@b.test", "phone": "1", "status": "activo" } })),
+    )
+    .await;
+    made.assert_status(201);
+    assert_eq!(made.body["data"]["phone"], "1", "{}", made.body);
+    assert_eq!(made.body["data"]["Name"], "FLS admin");
+    let schema = call(
+        Method::GET,
+        &host,
+        "/api/v1/objects/Product/schema",
+        Some(&admin),
+        None,
+    )
+    .await;
+    let fields = editable_map(&schema);
+    assert!(fields.len() >= 12, "{fields:?}");
+    assert!(fields.iter().all(|(_, editable)| *editable));
+}
+
+// ── The matrix: none / read / edit on a field × every surface ────────────────────────────────
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn every_surface_follows_the_field_level_none_read_edit() {
+    let fx = fixture().await;
+    for level in ["none", "read", "edit"] {
+        let (can_read, can_edit) = (level != "none", level == "edit");
+        // A (text) and Qty (indexed number) get the level; Name is always editable.
+        let levels = [("Name", "edit"), ("A", level), ("Qty", level)];
+        let actions = ["read", "create", "edit", "view_all", "modify_all"];
+        let t = user(&fx, &actions, &levels).await;
+        let ctx = format!("level {level}");
+        let got = get(&fx.host, &t, &fx.obj, &fx.record).await;
+        assert_eq!(got.body["data"].get("A").is_some(), can_read, "{ctx} GET");
+        let item = list(&fx, &t, "").await.body["items"][0]["data"].clone();
+        assert_eq!(item.get("Qty").is_some(), can_read, "{ctx} list projection");
+        let by_filter = list(&fx, &t, &qs(&[("filter[A]", "alpha")])).await;
+        assert_eq!(
+            by_filter.status == 200,
+            can_read,
+            "{ctx} filter: {}",
+            by_filter.body
+        );
+        let by_sort = list(&fx, &t, "?sort=Qty").await;
+        assert_eq!(
+            by_sort.status == 200,
+            can_read,
+            "{ctx} sort: {}",
+            by_sort.body
+        );
+        let found = list(&fx, &t, "?q=alpha").await;
+        assert_eq!(
+            found.body["items"].as_array().unwrap().len(),
+            usize::from(can_read),
+            "{ctx} q"
+        );
+        let made = create(&fx.host, &t, &fx.obj, json!({ "Name": "M", "A": "x" })).await;
+        assert_eq!(made.status == 201, can_edit, "{ctx} create: {}", made.body);
+        let patched = patch(&fx.host, &t, &fx.obj, &fx.record, json!({ "A": "alpha" })).await;
+        assert_eq!(
+            patched.status == 200,
+            can_edit,
+            "{ctx} patch: {}",
+            patched.body
+        );
+        let flags = editable_map(&schema_of(&fx, &t).await);
+        let a = flags.iter().find(|(n, _)| n == "A__c");
+        assert_eq!(
+            a.map(|(_, e)| *e),
+            can_read.then_some(can_edit),
+            "{ctx} schema"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_grant_on_the_stored_name_counts_like_one_on_the_payload_key() {
+    let fx = fixture().await;
+    // TS grants may name `A__c` or `A`; both address the same field.
+    let t = user(
+        &fx,
+        &["read", "edit", "view_all", "modify_all"],
+        &[("Name__c", "edit"), ("A__c", "read")],
+    )
+    .await;
+    let got = get(&fx.host, &t, &fx.obj, &fx.record).await;
+    assert_eq!(keys(&got.body["data"]), ["A", "Name"], "{}", got.body);
+    let res = patch(&fx.host, &t, &fx.obj, &fx.record, json!({ "Name": "N3" })).await;
+    res.assert_status(200);
+    assert_forbidden(
+        &patch(&fx.host, &t, &fx.obj, &fx.record, json!({ "A": "q" })).await,
+        &["/data/A"],
+    );
+}
