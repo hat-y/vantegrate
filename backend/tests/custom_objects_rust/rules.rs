@@ -333,7 +333,12 @@ async fn an_inactive_object_takes_no_new_fields_but_its_schema_is_readable_on_re
     )
     .await
     .assert_status(204);
+    // The agent has no access: an inactive object is the same 403 as an active one (T28); the
+    // administrator gets the inactive code.
     call(Method::GET, &host, &schema, Some(&agent), None)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    call(Method::GET, &host, &schema, Some(&t), None)
         .await
         .assert_problem(404, "OBJECT_INACTIVE");
     let inactive = call(

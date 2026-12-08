@@ -605,3 +605,128 @@ async fn a_manager_only_through_a_group_gets_new_fields_by_default() {
     let map = editable_map(&schema_of(&fx, &member).await);
     assert!(map.contains(&("Late__c".to_string(), true)), "{map:?}");
 }
+
+// ── T28 ──────────────────────────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_schema_hides_whether_an_object_is_inactive_from_callers_without_access() {
+    let fx = fixture().await;
+    let blind = new_user(&fx.host, &fx.admin).await;
+    let reader = user(&fx, &["read"], &[]).await;
+    let schema = format!("/api/v1/objects/{}/schema", stored(&fx.obj));
+    let get_schema = |t: String, path: String| {
+        let host = fx.host.clone();
+        async move { call(Method::GET, &host, &path, Some(&t), None).await }
+    };
+    // Unknown objects: 404 for everybody (no capability to check).
+    get_schema(blind.clone(), "/api/v1/objects/Nope__c/schema".into())
+        .await
+        .assert_problem(404, "OBJECT_NOT_FOUND");
+    get_schema(blind.clone(), schema.clone())
+        .await
+        .assert_problem(403, "FORBIDDEN");
+
+    let id = fx.obj["id"].as_str().unwrap();
+    let disable = format!("{ADMIN_PATH}/objects/{id}/disable");
+    call(Method::POST, &fx.host, &disable, Some(&fx.admin), None)
+        .await
+        .assert_status(204);
+    // Inactive: the same 403 as an active object for a caller without access; the inactive code
+    // only for callers with access, and `includeInactive` still describes it.
+    get_schema(blind.clone(), schema.clone())
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    get_schema(reader.clone(), schema.clone())
+        .await
+        .assert_problem(404, "OBJECT_INACTIVE");
+    get_schema(fx.admin.clone(), schema.clone())
+        .await
+        .assert_problem(404, "OBJECT_INACTIVE");
+    get_schema(reader.clone(), format!("{schema}?includeInactive=true"))
+        .await
+        .assert_status(200);
+    get_schema(blind, format!("{schema}?includeInactive=true"))
+        .await
+        .assert_problem(403, "FORBIDDEN");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_builtin_object_keeps_its_name_readable_and_its_other_fields_closed() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let path = "/api/v1/objects/Customer/records";
+    let data = json!({ "data": { "Name": "T28 Customer", "email": "t28@b.test", "phone": "555-0128", "status": "activo" } });
+    let made = call(Method::POST, &host, path, Some(&admin), Some(data)).await;
+    made.assert_status(201);
+    let id = id_of(&made);
+
+    let t = new_user(&host, &admin).await;
+    let grants = [
+        "customers:read",
+        "customers:edit",
+        "customers:view_all",
+        "customers.email:read",
+    ];
+    grant(&host, &admin, &t, &grants.map(String::from)).await;
+    let one = format!("{path}/{id}");
+    let got = call(Method::GET, &host, &one, Some(&t), None).await;
+    got.assert_status(200);
+    assert_eq!(keys(&got.body["data"]), ["Name", "email"], "{}", got.body);
+    let query = format!("{path}?filter[phone]=555-0128");
+    call(Method::GET, &host, &query, Some(&t), None)
+        .await
+        .assert_status(422);
+    let query = format!("{path}?q=555-0128");
+    let page = call(Method::GET, &host, &query, Some(&t), None).await;
+    assert_eq!(page.body["items"], json!([]), "{}", page.body);
+    let res = call(
+        Method::PATCH,
+        &host,
+        &one,
+        Some(&t),
+        Some(json!({ "data": { "Name": "X" } })),
+    )
+    .await;
+    assert_forbidden(&res, &["/data/Name"]);
+    let after = call(Method::GET, &host, &one, Some(&admin), None).await;
+    assert_eq!(after.body["data"]["Name"], "T28 Customer");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_name_of_an_invisible_record_never_leaks() {
+    let fx = fixture().await;
+    // Object read only (no view_all): the fixture record belongs to `full` and the object is
+    // private by default.
+    let t = user(&fx, &["read"], &[]).await;
+    get(&fx.host, &t, &fx.obj, &fx.record)
+        .await
+        .assert_problem(404, "RECORD_NOT_FOUND");
+    for query in ["?q=Rec", "?filter[Name]=Rec", "?fields=Name"] {
+        let page = list(&fx, &t, query).await;
+        page.assert_status(200);
+        assert_eq!(page.body["items"], json!([]), "{query}: {}", page.body);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_view_may_name_the_record_name_without_a_field_grant() {
+    let fx = fixture().await;
+    let t = user(&fx, &["read"], &[]).await;
+    let path = format!("/api/v1/objects/{}/views", stored(&fx.obj));
+    let body = json!({
+        "columns": ["Name"],
+        "sort": [{ "field": "Name", "direction": "asc" }],
+        "filters": [{ "field": "Name", "operator": "eq", "value": "Rec" }]
+    });
+    let made = call(Method::POST, &fx.host, &path, Some(&t), Some(body)).await;
+    made.assert_status(201);
+    assert_eq!(made.body["columns"], json!(["Name"]));
+    let other = json!({ "columns": ["A"] });
+    call(Method::POST, &fx.host, &path, Some(&t), Some(other))
+        .await
+        .assert_problem(422, "VIEW_FIELD_UNKNOWN");
+}

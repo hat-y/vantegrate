@@ -41,9 +41,11 @@ async fn list(
 
 /// 200 `{object, fields}` with the ACTIVE fields the caller may read, each with `editable` (all
 /// active or not with `?includeInactive=true|1`);
-/// 404 `OBJECT_NOT_FOUND`, and 404 `OBJECT_INACTIVE` for a disabled object unless
-/// `includeInactive` is given; then 403 `FORBIDDEN` without `read` on the object unless the
-/// caller holds `setup:manage` (T26, like the record routes; TS answered any session). The flag is parsed leniently, as in TS: any other value is false.
+/// 404 `OBJECT_NOT_FOUND`; then 403 `FORBIDDEN` without `read` on the object unless the caller
+/// holds `setup:manage` (T26, like the record routes; TS answered any session); then 404
+/// `OBJECT_INACTIVE` for a disabled object unless `includeInactive` is given, so a caller without
+/// access cannot tell an inactive object from an active one (T28). The flag is parsed leniently,
+/// as in TS: any other value is false.
 async fn schema(
     State(state): State<AppState>,
     principal: Principal,
@@ -56,12 +58,6 @@ async fn schema(
     );
     let mut tx = begin(&state, &principal.tenant).await?;
     let object = load_by_api_name(&mut tx, &api_name).await?;
-    if !object.is_active && !include_inactive {
-        return Err(crate::custom_objects::not_found(
-            "OBJECT_INACTIVE",
-            "Object is inactive",
-        ));
-    }
     // Administrators read the metadata of every object (they already do through the admin
     // routes); everybody else needs `read` on the object, like the record routes.
     if !principal
@@ -73,6 +69,12 @@ async fn schema(
             &object.permission_resource,
             Action::Read,
         )?;
+    }
+    if !object.is_active && !include_inactive {
+        return Err(crate::custom_objects::not_found(
+            "OBJECT_INACTIVE",
+            "Object is inactive",
+        ));
     }
     let mut fields = field_list(&mut tx, &object, !include_inactive).await?;
     // FLS (S28): only the fields the caller may read, each flagged with whether it may edit it.

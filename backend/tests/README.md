@@ -234,7 +234,7 @@ Same environment as above; modules `list_visibility`, `list_filters` and `list_p
 
 Perf probe (manual, not a committed test): seed ~20k records with ONE `INSERT ... SELECT generate_series(...)` into a throwaway database, enable `auto_explain` (`session_preload_libraries`, `auto_explain.log_analyze`) on it, query as a non-admin, and compare with the 180 ms `custom_records` p99 SLO (`docs/architecture/05-latency-testing-ops.md`); results are in ADR-0001 D31. Wrap every command in `perl -e 'alarm N; exec @ARGV' ...`, start servers only in the background and kill them afterwards.
 
-T26 (module `fls`): `Name` is readable without a grant but not writable, the schema needs object `read` (403) unless the caller holds `setup:manage`, and a `setup:manage` holder only through a group gets new fields by default.
+T26 (module `fls`): `Name` is readable without a grant but not writable, the schema needs object `read` (403) unless the caller holds `setup:manage`, and a `setup:manage` holder only through a group gets new fields by default. T28: schema order 404/403/`OBJECT_INACTIVE` (an inactive object is 403 to callers without access), builtin `Customer` keeps `Name` readable and other fields closed, an invisible record never leaks its `Name`, and a view may name `Name` without a field grant.
 
 ### Saved list views (T10d2, module `views` of `records_rust`)
 

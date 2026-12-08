@@ -559,8 +559,12 @@ async fn discovery_lists_objects_and_schemas_for_any_authenticated_user() {
     let disable = format!("{ADMIN}/objects/{id}/disable");
     assert_eq!(call(&a, Method::POST, &disable, &t, None).await.status, 204);
     let schema = format!("/api/objects/{stored}/schema");
-    a.assert_error(
+    a.assert_inactive_schema_without_object_read(
         &call(&a, Method::GET, &schema, &user, None).await,
+    );
+    // The administrator (setup:manage) still gets the inactive code on both targets.
+    a.assert_error(
+        &call(&a, Method::GET, &schema, &t, None).await,
         404,
         "OBJECT_INACTIVE",
     );

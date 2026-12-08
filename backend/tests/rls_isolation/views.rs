@@ -231,10 +231,11 @@ async fn the_store_keeps_one_default_and_bumps_versions_on_every_change() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    let user: Uuid = sqlx::query_scalar("SELECT id FROM users ORDER BY email LIMIT 1")
+    let user: Uuid = sqlx::query_scalar("SELECT id FROM users ORDER BY email DESC LIMIT 1")
         .fetch_one(&mut *tx)
         .await
         .unwrap();
+    // The second fixture user: the other tests of this module commit views for the first one.
     let (columns, filters, sort) = (json!(["Name"]), json!([]), json!([]));
     let values = |is_default| ViewValues {
         columns: &columns,
@@ -271,7 +272,7 @@ async fn the_store_keeps_one_default_and_bumps_versions_on_every_change() {
     assert_eq!((second_now.is_default, second_now.version), (false, 2));
 
     // Another user or another object never finds the view.
-    let other_user: Uuid = sqlx::query_scalar("SELECT id FROM users ORDER BY email DESC LIMIT 1")
+    let other_user: Uuid = sqlx::query_scalar("SELECT id FROM users ORDER BY email LIMIT 1")
         .fetch_one(&mut *tx)
         .await
         .unwrap();
@@ -287,7 +288,8 @@ async fn the_store_keeps_one_default_and_bumps_versions_on_every_change() {
             .unwrap()
             .is_none()
     );
-    assert!(tx.list_views(other_user, object).await.unwrap().is_empty());
+    let theirs = tx.list_views(other_user, object).await.unwrap();
+    assert!(theirs.iter().all(|v| v.id != first.id && v.id != second.id));
 
     assert!(
         !tx.delete_view(first.id, other_user, object).await.unwrap(),

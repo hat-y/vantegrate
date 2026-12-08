@@ -530,6 +530,16 @@ impl Adapter {
         }
     }
 
+    /// The schema of an INACTIVE object for a caller without `read` on it: TS says 404
+    /// `OBJECT_INACTIVE`; Rust checks the capability first (403 `FORBIDDEN`), so a caller without
+    /// access cannot tell an inactive object from an active one (T28, D34).
+    pub fn assert_inactive_schema_without_object_read(&self, res: &Response) {
+        match self.target {
+            Target::Ts => self.assert_error(res, 404, "OBJECT_INACTIVE"),
+            Target::Rust => self.assert_error(res, 403, "FORBIDDEN"),
+        }
+    }
+
     /// Sharing a record with a user that does not exist. TS inserts without checking and the
     /// foreign-key failure is an unmapped 500 (its `UNKNOWN_TARGET` exists only for rules);
     /// Rust answers 400 `UNKNOWN_TARGET` (D30).
