@@ -8,6 +8,7 @@
 mod definitions;
 mod records;
 mod sharing;
+mod views;
 
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Row};
@@ -659,7 +660,8 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "tenants",
             "user_permission_set_groups",
             "user_permission_sets",
-            "users"
+            "users",
+            "view_preferences"
         ]
     );
     assert!(owners.iter().all(|o| o.1 == "vantegrate_migrator"));

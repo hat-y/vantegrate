@@ -12,6 +12,7 @@ pub mod records;
 pub mod seed;
 pub mod sharing;
 pub mod tenant;
+pub mod view_preferences;
 
 use std::ops::{Deref, DerefMut};
 
@@ -42,6 +43,11 @@ impl StoreError {
     /// A foreign key rejected the write (SQLSTATE 23503), e.g. a parent deleted concurrently.
     pub fn is_foreign_key_violation(&self) -> bool {
         matches!(self, StoreError::Db(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503"))
+    }
+
+    /// A unique constraint or index rejected the write (SQLSTATE 23505).
+    pub fn is_unique_violation(&self) -> bool {
+        matches!(self, StoreError::Db(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23505"))
     }
 
     /// Postgres refused a value (SQLSTATE class 22: bad number/date/pattern...), i.e. the request
