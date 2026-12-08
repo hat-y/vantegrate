@@ -10,7 +10,7 @@ use axum::extract::{Path, Query, State};
 use axum::routing::get;
 use vantegrate_core_metadata::records::payload_key;
 use vantegrate_core_types::custom_objects::{ObjectList, ObjectSchema};
-use vantegrate_core_types::grants::Action;
+use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
 
 use crate::app::AppState;
 use crate::capability::Principal;
@@ -42,7 +42,8 @@ async fn list(
 /// 200 `{object, fields}` with the ACTIVE fields the caller may read, each with `editable` (all
 /// active or not with `?includeInactive=true|1`);
 /// 404 `OBJECT_NOT_FOUND`, and 404 `OBJECT_INACTIVE` for a disabled object unless
-/// `includeInactive` is given. The flag is parsed leniently, as in TS: any other value is false.
+/// `includeInactive` is given; then 403 `FORBIDDEN` without `read` on the object unless the
+/// caller holds `setup:manage` (T26, like the record routes; TS answered any session). The flag is parsed leniently, as in TS: any other value is false.
 async fn schema(
     State(state): State<AppState>,
     principal: Principal,
@@ -60,6 +61,18 @@ async fn schema(
             "OBJECT_INACTIVE",
             "Object is inactive",
         ));
+    }
+    // Administrators read the metadata of every object (they already do through the admin
+    // routes); everybody else needs `read` on the object, like the record routes.
+    if !principal
+        .capabilities
+        .allows(ResourceType::Setup, SETUP_KEY, Action::Manage)
+    {
+        principal.require(
+            ResourceType::Object,
+            &object.permission_resource,
+            Action::Read,
+        )?;
     }
     let mut fields = field_list(&mut tx, &object, !include_inactive).await?;
     // FLS (S28): only the fields the caller may read, each flagged with whether it may edit it.

@@ -137,12 +137,7 @@ async fn fields_param_treats_an_unreadable_field_like_an_unknown_one() {
         None,
     )
     .await;
-    assert_eq!(
-        keys(&res.body["data"]),
-        Vec::<String>::new(),
-        "{}",
-        res.body
-    );
+    assert_eq!(keys(&res.body["data"]), ["Name"], "{}", res.body);
 }
 
 #[tokio::test]
@@ -343,10 +338,15 @@ async fn schema_lists_only_readable_fields_with_an_editable_flag() {
     let all = editable_map(&schema_of(&fx, &fx.full).await);
     assert_eq!(all.len(), 4);
     assert!(all.iter().all(|(_, e)| *e));
-    // No field grants: no fields; the object itself is still described.
+    // No field grants: only the always-readable record name (T26); the object is still described.
     let none = user(&fx, &["read"], &[]).await;
     let res = schema_of(&fx, &none).await;
-    assert!(editable_map(&res).is_empty(), "{}", res.body);
+    assert_eq!(
+        editable_map(&res),
+        [("Name__c".to_string(), false)],
+        "{}",
+        res.body
+    );
     assert_eq!(res.body["object"]["apiName"], stored(&fx.obj));
 }
 
@@ -363,11 +363,16 @@ async fn without_any_field_grant_a_user_sees_system_fields_only_and_cannot_write
     .await;
     let got = get(&fx.host, &t, &fx.obj, &fx.record).await;
     got.assert_status(200);
-    assert_eq!(got.body["data"], json!({}), "{}", got.body);
+    assert_eq!(got.body["data"], json!({ "Name": "Rec" }), "{}", got.body);
     assert!(got.body["id"].is_string() && got.body["ownerId"].is_string());
     let page = list(&fx, &t, "?total=true").await;
     page.assert_status(200);
-    assert_eq!(page.body["items"][0]["data"], json!({}), "{}", page.body);
+    assert_eq!(
+        page.body["items"][0]["data"],
+        json!({ "Name": "Rec" }),
+        "{}",
+        page.body
+    );
     // System fields remain sortable.
     list(&fx, &t, "?sort=createdAt").await.assert_status(200);
     assert_forbidden(
@@ -482,4 +487,121 @@ async fn a_grant_on_the_stored_name_counts_like_one_on_the_payload_key() {
         &patch(&fx.host, &t, &fx.obj, &fx.record, json!({ "A": "q" })).await,
         &["/data/A"],
     );
+}
+
+// ── T26 ──────────────────────────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn name_is_always_readable_but_writing_it_needs_the_grant() {
+    let fx = fixture().await;
+    // Object read + edit, A read, no grant at all on Name (Salesforce: the record name is always
+    // visible to whoever reaches the record).
+    let t = user(&fx, &["read", "edit", "view_all"], &[("A", "read")]).await;
+    let got = get(&fx.host, &t, &fx.obj, &fx.record).await;
+    got.assert_status(200);
+    assert_eq!(keys(&got.body["data"]), ["A", "Name"], "{}", got.body);
+    let page = list(&fx, &t, "?filter[Name]=Rec&q=Rec&fields=Name").await;
+    page.assert_status(200);
+    let items = page.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{}", page.body);
+    assert_eq!(keys(&items[0]["data"]), ["Name"], "{}", page.body);
+    let map = editable_map(&schema_of(&fx, &t).await);
+    assert!(map.contains(&("Name__c".to_string(), false)), "{map:?}");
+    let res = patch(&fx.host, &t, &fx.obj, &fx.record, json!({ "Name": "X" })).await;
+    assert_forbidden(&res, &["/data/Name"]);
+    assert_eq!(stored_data(&fx, &fx.record).await["Name"], "Rec");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_schema_needs_read_on_the_object_like_the_records() {
+    let fx = fixture().await;
+    let blind = new_user(&fx.host, &fx.admin).await;
+    schema_of(&fx, &blind)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    list(&fx, &blind, "").await.assert_problem(403, "FORBIDDEN");
+    // Field grants alone do not open the schema; the object grant does.
+    let fields_only = user(&fx, &[], &[("A", "edit")]).await;
+    schema_of(&fx, &fields_only)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    let reader = user(&fx, &["read"], &[]).await;
+    let map = editable_map(&schema_of(&fx, &reader).await);
+    assert_eq!(
+        map,
+        [("Name__c".to_string(), false)],
+        "only the record name"
+    );
+    // An administrator without any grant on the object still reads its metadata.
+    let set_admin = new_user(&fx.host, &fx.admin).await;
+    grant(
+        &fx.host,
+        &fx.admin,
+        &set_admin,
+        &["setup:manage".to_string()],
+    )
+    .await;
+    schema_of(&fx, &set_admin).await.assert_status(200);
+    list(&fx, &set_admin, "")
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    // Unknown and inactive objects keep their 404 before the capability check.
+    let path = "/api/v1/objects/Nope__c/schema";
+    call(Method::GET, &fx.host, path, Some(&blind), None)
+        .await
+        .assert_problem(404, "OBJECT_NOT_FOUND");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_manager_only_through_a_group_gets_new_fields_by_default() {
+    let fx = fixture().await;
+    let key = base("grp-admin-set-");
+    let grants = json!(["setup:manage", format!("{}:read", resource(&fx.obj))]);
+    let body = json!({ "key": key, "label": "Group admin set", "grants": grants });
+    call(
+        Method::POST,
+        &fx.host,
+        "/api/v1/permission-sets",
+        Some(&fx.admin),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    let group = base("grp-admin-");
+    let body = json!({ "key": group, "label": "Admins", "initialSets": [key] });
+    call(
+        Method::POST,
+        &fx.host,
+        "/api/v1/permission-set-groups",
+        Some(&fx.admin),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    let member = new_user(&fx.host, &fx.admin).await;
+    let path = format!(
+        "/api/v1/users/{}/permission-set-groups/{group}",
+        sub(&member)
+    );
+    let joined = call(
+        Method::POST,
+        &fx.host,
+        &path,
+        Some(&fx.admin),
+        Some(json!({})),
+    )
+    .await;
+    assert!(joined.status.is_success(), "{}", joined.body);
+
+    let id = fx.obj["id"].as_str().unwrap();
+    let field = json!({ "apiName": "Late", "label": "Late", "kind": "text", "config": {} });
+    let path = format!("{ADMIN_PATH}/objects/{id}/fields");
+    call(Method::POST, &fx.host, &path, Some(&fx.admin), Some(field))
+        .await
+        .assert_status(201);
+    let map = editable_map(&schema_of(&fx, &member).await);
+    assert!(map.contains(&("Late__c".to_string(), true)), "{map:?}");
 }

@@ -529,25 +529,26 @@ async fn discovery_lists_objects_and_schemas_for_any_authenticated_user() {
     let (identifier, password) = registered_user(&a, "disc").await;
     let user = login_as_user(&a, &identifier, &password).await;
     let user = user.body["accessToken"].as_str().unwrap().to_string();
-    for (token, admin) in [(&t, true), (&user, false)] {
+    for token in [&t, &user] {
         let list = call(&a, Method::GET, "/api/objects?pageSize=100", token, None).await;
         assert_eq!(list.status, 200, "{}", list.body);
         assert!(names(&list.body).contains(&stored), "{}", list.body);
-        let res = call(
-            &a,
-            Method::GET,
-            &format!("/api/objects/{stored}/schema"),
-            token,
-            None,
-        )
-        .await;
-        assert_eq!(res.status, 200, "{}", res.body);
-        assert_eq!(res.body["object"]["apiName"], stored);
-        a.assert_schema_fields(&res.body["fields"], &names(&res.body["fields"]), admin);
     }
+    let schema_path = format!("/api/objects/{stored}/schema");
+    let res = call(&a, Method::GET, &schema_path, &t, None).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    assert_eq!(res.body["object"]["apiName"], stored);
+    a.assert_schema_fields(&res.body["fields"], &names(&res.body["fields"]), true);
+    // The registered user holds no object grant: discovery lists the object, the schema differs.
+    let res = call(&a, Method::GET, &schema_path, &user, None).await;
+    a.assert_schema_without_object_read(&res, |body| {
+        assert_eq!(body["object"]["apiName"], stored);
+        a.assert_schema_fields(&body["fields"], &names(&body["fields"]), false);
+    });
     let customer = call(&a, Method::GET, "/api/objects/Customer/schema", &user, None).await;
-    assert_eq!(customer.status, 200, "{}", customer.body);
-    assert_eq!(customer.body["object"]["isSystem"], true);
+    a.assert_schema_without_object_read(&customer, |body| {
+        assert_eq!(body["object"]["isSystem"], true);
+    });
 
     let ghost = format!("/api/objects/Nope{}__c/schema", base_name("x"));
     a.assert_error(

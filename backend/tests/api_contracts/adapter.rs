@@ -517,6 +517,19 @@ impl Adapter {
         assert_eq!(names.len(), listed.len(), "{fields}");
     }
 
+    /// `GET /objects/:apiName/schema` by a caller WITHOUT `read` on the object. TS answers any
+    /// session (200, `check` runs on the body); Rust requires the object capability like the
+    /// record routes (403 `FORBIDDEN`, T26, D32).
+    pub fn assert_schema_without_object_read(&self, res: &Response, check: impl FnOnce(&Value)) {
+        match self.target {
+            Target::Ts => {
+                assert_eq!(res.status, 200, "{}", res.body);
+                check(&res.body);
+            }
+            Target::Rust => self.assert_error(res, 403, "FORBIDDEN"),
+        }
+    }
+
     /// Sharing a record with a user that does not exist. TS inserts without checking and the
     /// foreign-key failure is an unmapped 500 (its `UNKNOWN_TARGET` exists only for rules);
     /// Rust answers 400 `UNKNOWN_TARGET` (D30).

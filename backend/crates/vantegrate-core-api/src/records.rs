@@ -51,6 +51,9 @@ pub fn routes() -> Router<AppState> {
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────────────────────
 
+/// The payload key every caller with object access may read (T26, S29: Salesforce record name).
+pub(crate) const ALWAYS_READABLE: &str = "Name";
+
 pub(crate) fn record_not_found() -> ApiError {
     not_found("RECORD_NOT_FOUND", "Record not found")
 }
@@ -64,7 +67,9 @@ fn record_id(raw: &str) -> Result<Uuid, ApiError> {
 /// field access is decided. The principal may read the field `key` of the object only with the
 /// field grant `<object resource>.<key>:read` (or `:edit`, which implies read) and write it only
 /// with `:edit`; object-level `view_all` / `modify_all` never count (they are not field actions).
-/// No grant at all means no access, whatever the object capability.
+/// No grant at all means no access, whatever the object capability. The one exception is
+/// [`ALWAYS_READABLE`]: like Salesforce's record name, every caller who reaches a record may read
+/// its `Name` (writing it still needs the grant).
 pub(crate) fn field_allowed(
     principal: &Principal,
     object: &ObjectRow,
@@ -83,7 +88,7 @@ pub(crate) fn field_allowed(
     };
     match action {
         Action::Edit => allows(Action::Edit),
-        _ => allows(Action::Read) || allows(Action::Edit),
+        _ => key == ALWAYS_READABLE || allows(Action::Read) || allows(Action::Edit),
     }
 }
 

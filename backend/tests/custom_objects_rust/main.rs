@@ -196,13 +196,21 @@ async fn the_agent_is_denied_every_admin_route_but_may_discover() {
         "nothing changed"
     );
 
-    for path in [
-        "/api/v1/objects?pageSize=100".to_string(),
-        format!("/api/v1/objects/{stored}/schema"),
-    ] {
-        call(Method::GET, &host, &path, Some(&agent), None)
-            .await
-            .assert_status(200);
+    // Discovery lists the object for any session; its schema needs `read` on the object (T26).
+    let schema = format!("/api/v1/objects/{stored}/schema");
+    call(
+        Method::GET,
+        &host,
+        "/api/v1/objects?pageSize=100",
+        Some(&agent),
+        None,
+    )
+    .await
+    .assert_status(200);
+    call(Method::GET, &host, &schema, Some(&agent), None)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    for path in ["/api/v1/objects?pageSize=100".to_string(), schema] {
         call(Method::GET, &host, &path, None, None)
             .await
             .assert_problem(401, "UNAUTHORIZED");
