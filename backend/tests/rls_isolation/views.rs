@@ -247,7 +247,7 @@ async fn the_store_keeps_one_default_and_bumps_versions_on_every_change() {
 
     let first = tx.insert_view(user, object, &values(true)).await.unwrap();
     assert_eq!((first.version, first.is_default), (1, true));
-    assert_eq!(first.columns(), json!(["Name"]));
+    assert_eq!(first.json().unwrap().0, json!(["Name"]));
     let second = tx.insert_view(user, object, &values(true)).await.unwrap();
     let views = tx.list_views(user, object).await.unwrap();
     let state: Vec<(Uuid, bool, i32)> = views
@@ -289,7 +289,11 @@ async fn the_store_keeps_one_default_and_bumps_versions_on_every_change() {
     );
     assert!(tx.list_views(other_user, object).await.unwrap().is_empty());
 
-    tx.delete_view(first.id).await.unwrap();
+    assert!(
+        !tx.delete_view(first.id, other_user, object).await.unwrap(),
+        "scoped delete"
+    );
+    assert!(tx.delete_view(first.id, user, object).await.unwrap());
     assert!(
         tx.find_view_for_update(first.id, user, object)
             .await

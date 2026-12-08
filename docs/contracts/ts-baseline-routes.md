@@ -95,12 +95,12 @@ Additive Rust routes with no TS equivalent (T9b1, ADR-0001 D23): `POST /api/v1/r
 | `POST` | `/api/objects/:apiName/records/:recordId|:id/delete` | T10b: kept (`/api/v1/...`, `object/<resource>` delete, owner-only visibility stub, ADR-0001 D29) |
 | `POST` | `/api/objects/:apiName/records/:recordId|:id/restore` | T10b: kept (`/api/v1/...`, `object/<resource>` delete, owner-only visibility stub, ADR-0001 D29) |
 | `GET` | `/api/objects/:apiName/schema` | T10a: kept (any session, ADR-0001 D28) |
-| `GET` | `/api/objects/:apiName/views` | |
-| `POST` | `/api/objects/:apiName/views` | |
-| `PATCH` | `/api/objects/:apiName/views/:id` | |
-| `DELETE` | `/api/objects/:apiName/views/:id` | |
+| `GET` | `/api/objects/:apiName/views` | T10d2: kept (`/api/v1/...`, object `read`, caller-scoped, FLS, ETag/If-Match, ADR-0001 D33) |
+| `POST` | `/api/objects/:apiName/views` | T10d2: kept (`/api/v1/...`, object `read`, caller-scoped, FLS, ETag/If-Match, ADR-0001 D33) |
+| `PATCH` | `/api/objects/:apiName/views/:id` | T10d2: kept (`/api/v1/...`, object `read`, caller-scoped, FLS, ETag/If-Match, ADR-0001 D33) |
+| `DELETE` | `/api/objects/:apiName/views/:id` | T10d2: kept (`/api/v1/...`, object `read`, caller-scoped, FLS, ETag/If-Match, ADR-0001 D33) |
 
-Routes 1-15 (T10a), 16 (T10c) and 17-21 (T10b) are implemented: the system objects Category, Customer, Product and Order exist in every tenant (S27); full record visibility (T9d) is in place and the list route 16 (T10c: query engine, cursor/legacy paging, sort, filters, `filterLogic`, `q`, `fields`) runs under it. Field-level security and views (T10d) and Order records (T12) are still open.
+Routes 1-15 (T10a), 16 (T10c), 17-21 (T10b) and the views routes (T10d2) are implemented: the system objects Category, Customer, Product and Order exist in every tenant (S27); full record visibility (T9d) is in place and the list route 16 (T10c: query engine, cursor/legacy paging, sort, filters, `filterLogic`, `q`, `fields`) runs under it. Field-level security is fail-closed (T10d1) and saved views are per user with ETag/If-Match (T10d2, ADR-0001 D33); Order records (T12) are still open.
 
 ## T12 Client modules (84)
 

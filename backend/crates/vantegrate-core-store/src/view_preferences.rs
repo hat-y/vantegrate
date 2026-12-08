@@ -27,19 +27,17 @@ pub struct ViewRow {
 }
 
 impl ViewRow {
-    pub fn columns(&self) -> Value {
-        parse(&self.columns)
+    /// The stored JSON columns `(columns, filters, sort)`; `None` when the database text does not
+    /// parse (never expected from `jsonb::text`): callers treat it as a server fault, never as an
+    /// empty preference.
+    pub fn json(&self) -> Option<(Value, Value, Value)> {
+        let parse = |text: &str| serde_json::from_str::<Value>(text).ok();
+        Some((
+            parse(&self.columns)?,
+            parse(&self.filters)?,
+            parse(&self.sort)?,
+        ))
     }
-    pub fn filters(&self) -> Value {
-        parse(&self.filters)
-    }
-    pub fn sort(&self) -> Value {
-        parse(&self.sort)
-    }
-}
-
-fn parse(text: &str) -> Value {
-    serde_json::from_str(text).unwrap_or(Value::Null)
 }
 
 const COLS: &str = "id, user_id, object_id, columns::text AS columns, filters::text AS filters, \
@@ -72,13 +70,16 @@ impl TenantTx {
         .await?)
     }
 
-    /// One of the user's views of the object, locked for a following write.
+    /// One of the user's views of the object, locked for a following write. Every view of the
+    /// pair is locked first, in id order, so concurrent writers of the same pair (whose default
+    /// demotion touches a sibling row) queue instead of deadlocking.
     pub async fn find_view_for_update(
         &mut self,
         id: Uuid,
         user_id: Uuid,
         object_id: Uuid,
     ) -> Result<Option<ViewRow>, StoreError> {
+        self.lock_views(user_id, object_id).await?;
         Ok(sqlx::query_as(&format!(
             "SELECT {COLS} FROM view_preferences \
              WHERE id = $1 AND user_id = $2 AND object_id = $3 FOR UPDATE"
@@ -100,6 +101,7 @@ impl TenantTx {
         values: &ViewValues<'_>,
     ) -> Result<ViewRow, StoreError> {
         let id = new_id();
+        self.lock_views(user_id, object_id).await?;
         if values.is_default {
             self.demote_default_views(user_id, object_id, id).await?;
         }
@@ -138,7 +140,7 @@ impl TenantTx {
             "UPDATE view_preferences SET columns = $2::text::jsonb, filters = $3::text::jsonb, \
              sort = $4::text::jsonb, density = $5, page_size = $6, is_default = $7, \
              version = version + 1, updated_at = greatest(now(), updated_at) \
-             WHERE id = $1 RETURNING {COLS}"
+             WHERE id = $1 AND user_id = $8 AND object_id = $9 RETURNING {COLS}"
         ))
         .bind(current.id)
         .bind(values.columns.to_string())
@@ -147,16 +149,40 @@ impl TenantTx {
         .bind(values.density)
         .bind(values.page_size)
         .bind(values.is_default)
+        .bind(current.user_id)
+        .bind(current.object_id)
         .fetch_one(&mut **self)
         .await?)
     }
 
-    /// Deletes a view locked by [`TenantTx::find_view_for_update`].
-    pub async fn delete_view(&mut self, id: Uuid) -> Result<(), StoreError> {
-        sqlx::query("DELETE FROM view_preferences WHERE id = $1")
-            .bind(id)
-            .execute(&mut **self)
-            .await?;
+    /// Deletes one of the user's views of the object; `false` when there is none (the statement
+    /// itself is scoped, so a caller can never delete someone else's view).
+    pub async fn delete_view(
+        &mut self,
+        id: Uuid,
+        user_id: Uuid,
+        object_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "DELETE FROM view_preferences WHERE id = $1 AND user_id = $2 AND object_id = $3",
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(object_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    async fn lock_views(&mut self, user_id: Uuid, object_id: Uuid) -> Result<(), StoreError> {
+        sqlx::query(
+            "SELECT id FROM view_preferences WHERE user_id = $1 AND object_id = $2 \
+             ORDER BY id FOR UPDATE",
+        )
+        .bind(user_id)
+        .bind(object_id)
+        .execute(&mut **self)
+        .await?;
         Ok(())
     }
 
@@ -179,5 +205,31 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         Ok(())
+    }
+}
+
+impl ViewRow {
+    /// The wire form; the API passes the JSON columns already narrowed to what the caller may read.
+    pub fn dto(
+        &self,
+        object_api_name: &str,
+        columns: Value,
+        filters: Value,
+        sort: Value,
+    ) -> vantegrate_core_types::views::ViewDto {
+        vantegrate_core_types::views::ViewDto {
+            id: self.id.to_string(),
+            user_id: self.user_id.to_string(),
+            object_api_name: object_api_name.to_string(),
+            columns,
+            filters,
+            sort,
+            density: self.density.clone(),
+            page_size: self.page_size,
+            is_default: self.is_default,
+            version: self.version,
+            created_at: crate::custom_objects::iso(self.created_at),
+            updated_at: crate::custom_objects::iso(self.updated_at),
+        }
     }
 }

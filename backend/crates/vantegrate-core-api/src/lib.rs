@@ -25,3 +25,4 @@ pub mod telemetry;
 pub mod tenancy;
 pub mod users;
 pub mod validation;
+pub mod views;

@@ -1,0 +1,35 @@
+//! Saved list view DTOs (`/api/v1/objects/:apiName/views`, T10d2, ADR-0001 D33). Requests are
+//! parsed strictly by the API; these are the responses. `filters` is always the tree form
+//! `{"logic": "and"|"or", "clauses": [...]}` and only names fields the caller may read.
+
+use serde::Serialize;
+use serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ViewDto {
+    pub id: String,
+    #[serde(rename = "userId")]
+    pub user_id: String,
+    #[serde(rename = "objectApiName")]
+    pub object_api_name: String,
+    pub columns: Value,
+    pub filters: Value,
+    pub sort: Value,
+    pub density: String,
+    #[serde(rename = "pageSize")]
+    pub page_size: i32,
+    #[serde(rename = "isDefault")]
+    pub is_default: bool,
+    /// Changes on every write; the `ETag` is this number in quotes and `If-Match` takes it.
+    pub version: i32,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+}
+
+/// `{ "items": [...] }` (GET).
+#[derive(Debug, Clone, Serialize)]
+pub struct ViewList {
+    pub items: Vec<ViewDto>,
+}

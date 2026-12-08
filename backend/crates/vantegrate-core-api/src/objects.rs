@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{api_name}/schema", get(schema))
         .merge(crate::records::routes())
         .merge(crate::sharing::routes())
+        .merge(crate::views::routes())
 }
 
 async fn list(

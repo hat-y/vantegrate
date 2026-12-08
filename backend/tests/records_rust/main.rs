@@ -16,6 +16,7 @@ mod list_visibility;
 mod rules;
 mod sharing;
 mod sharing_rules;
+mod views;
 mod visibility;
 
 use base64::Engine;
