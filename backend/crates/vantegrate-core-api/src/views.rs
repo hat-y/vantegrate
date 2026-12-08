@@ -38,6 +38,9 @@ use crate::records::readable_fields;
 const MAX_COLUMNS: usize = 50;
 /// Most sort keys of a view (TS `MAX_SORT_KEYS`).
 const MAX_SORT_KEYS: usize = 5;
+/// Most saved views one user keeps of one object: bounds the unpaginated list and the rows a
+/// write locks (TS had no limit).
+pub const MAX_VIEWS_PER_OBJECT: i64 = 100;
 const MIN_PAGE_SIZE: i64 = 10;
 const MAX_PAGE_SIZE: i64 = 100;
 const DENSITIES: [&str; 2] = ["comfortable", "compact"];
@@ -502,7 +505,11 @@ fn narrow_filters(v: &Value, fields: &[RecordField]) -> Value {
     let (logic, items) = match v {
         Value::Array(items) => (json!("and"), items.as_slice()),
         Value::Object(map) => (
-            map.get("logic").cloned().unwrap_or(json!("and")),
+            // Only the two logics the API writes; anything else (a hand-edited row) reads as and.
+            match map.get("logic").and_then(Value::as_str) {
+                Some("or") => json!("or"),
+                _ => json!("and"),
+            },
             map.get("clauses")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice),
@@ -590,7 +597,7 @@ async fn list(
     Ok(Json(ViewList { items }))
 }
 
-/// 201 with the view and its `ETag`. Defaults: no columns, filters or sort, `comfortable`, 20 per
+/// 201 with the view and its `ETag`; 409 `VIEW_LIMIT_REACHED` at [`MAX_VIEWS_PER_OBJECT`]. Defaults: no columns, filters or sort, `comfortable`, 20 per
 /// page, not the default. A new default demotes the previous one.
 async fn create(
     State(state): State<AppState>,
@@ -610,6 +617,21 @@ async fn create(
         page_size: body.page_size.unwrap_or(20),
         is_default: body.is_default.unwrap_or(false),
     };
+    // The pair lock serializes creators of one (user, object), so the count cannot be raced.
+    tx.lock_views(principal.user.id, object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let count = tx
+        .count_views(principal.user.id, object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    if count >= MAX_VIEWS_PER_OBJECT {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "VIEW_LIMIT_REACHED",
+            format!("A user can keep at most {MAX_VIEWS_PER_OBJECT} views of one object"),
+        ));
+    }
     let row = tx
         .insert_view(principal.user.id, object.id, &values)
         .await
@@ -683,9 +705,13 @@ async fn remove(
 ) -> Result<StatusCode, ApiError> {
     let (mut tx, object, _, row) =
         open_view(&state, &principal, &api_name, &view_id, &headers).await?;
-    tx.delete_view(row.id, principal.user.id, object.id)
+    let deleted = tx
+        .delete_view(row.id, principal.user.id, object.id)
         .await
         .map_err(|e| internal(&e))?;
+    if !deleted {
+        return Err(view_not_found());
+    }
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT)
 }

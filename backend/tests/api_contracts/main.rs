@@ -18,3 +18,4 @@ mod records;
 mod records_list;
 mod roles;
 mod sharing;
+mod views;

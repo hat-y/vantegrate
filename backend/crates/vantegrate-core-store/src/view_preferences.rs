@@ -132,6 +132,7 @@ impl TenantTx {
         current: &ViewRow,
         values: &ViewValues<'_>,
     ) -> Result<ViewRow, StoreError> {
+        self.lock_views(current.user_id, current.object_id).await?;
         if values.is_default && !current.is_default {
             self.demote_default_views(current.user_id, current.object_id, current.id)
                 .await?;
@@ -174,7 +175,21 @@ impl TenantTx {
         Ok(done.rows_affected() == 1)
     }
 
-    async fn lock_views(&mut self, user_id: Uuid, object_id: Uuid) -> Result<(), StoreError> {
+    /// How many views the user has of the object (the API caps it).
+    pub async fn count_views(&mut self, user_id: Uuid, object_id: Uuid) -> Result<i64, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM view_preferences WHERE user_id = $1 AND object_id = $2",
+        )
+        .bind(user_id)
+        .bind(object_id)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// Locks every view of the pair in id order: writers of one (user, object) queue here, so a
+    /// count taken after it holds until commit for rows that existed (new rows of a concurrent
+    /// insert wait on the same locks first).
+    pub async fn lock_views(&mut self, user_id: Uuid, object_id: Uuid) -> Result<(), StoreError> {
         sqlx::query(
             "SELECT id FROM view_preferences WHERE user_id = $1 AND object_id = $2 \
              ORDER BY id FOR UPDATE",

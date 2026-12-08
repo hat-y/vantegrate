@@ -591,3 +591,149 @@ async fn responses_drop_columns_sort_and_filters_on_fields_the_user_cannot_read(
         json!(["Name", "B", "A", "B__c"])
     );
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_* (run-rust.sh)"]
+async fn a_user_keeps_at_most_100_views_of_one_object() {
+    let fx = fixture().await;
+    let made = post(&fx, &fx.user, json!({})).await;
+    made.res.assert_status(201);
+    let first = made.res.body["id"].as_str().unwrap().to_string();
+    // Fill the pair to 100 directly (99 more rows of the same user and object).
+    sqlx::query(
+        "INSERT INTO view_preferences (id, tenant_id, user_id, object_id) \
+         SELECT gen_random_uuid(), v.tenant_id, v.user_id, v.object_id \
+         FROM view_preferences v, generate_series(1, 99) WHERE v.id = $1",
+    )
+    .bind(first.parse::<Uuid>().unwrap())
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(listed(&fx, &fx.user).await.len(), 100);
+
+    let full = post(&fx, &fx.user, json!({ "is_default": true })).await;
+    full.res.assert_problem(409, "VIEW_LIMIT_REACHED");
+    let items = listed(&fx, &fx.user).await;
+    assert_eq!(items.len(), 100, "nothing stored");
+    assert!(
+        items.iter().all(|v| v["isDefault"] == json!(false)),
+        "no demotion either"
+    );
+
+    // The limit is per user and per object, and freeing one slot allows one more.
+    let other = viewer(&fx.host, &fx.admin, &fx.obj).await;
+    post(&fx, &other, json!({})).await.res.assert_status(201);
+    delete_view(&fx, &fx.user, &first, None)
+        .await
+        .res
+        .assert_status(204);
+    post(&fx, &fx.user, json!({})).await.res.assert_status(201);
+    post(&fx, &fx.user, json!({}))
+        .await
+        .res
+        .assert_problem(409, "VIEW_LIMIT_REACHED");
+}
+
+/// The first-insert race for a default (verifier L84): a fresh pair has no rows to lock, so the
+/// partial unique index settles it.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_* (run-rust.sh)"]
+async fn concurrent_defaults_on_a_fresh_pair_keep_one_default_without_a_server_error() {
+    let fx = fixture().await;
+    let other = viewer(&fx.host, &fx.admin, &fx.obj).await;
+    let path = views(&fx);
+    let writes: Vec<_> = (0..16)
+        .map(|i| {
+            let (host, path, token) = (fx.host.clone(), path.clone(), other.clone());
+            tokio::spawn(async move {
+                let body = Some(json!({ "is_default": true, "page_size": 20 + i }));
+                let sent = send(Method::POST, &host, &path, &token, None, body).await;
+                (sent.res.status.as_u16(), sent.res.body["code"].clone())
+            })
+        })
+        .collect();
+    let mut statuses = Vec::new();
+    for w in writes {
+        statuses.push(w.await.unwrap());
+    }
+    for (status, code) in &statuses {
+        assert!(
+            *status == 201 || (*status == 409 && code == "VIEW_DEFAULT_ALREADY_EXISTS"),
+            "{statuses:?}"
+        );
+    }
+    let items = listed(&fx, &other).await;
+    let defaults = items
+        .iter()
+        .filter(|v| v["isDefault"] == json!(true))
+        .count();
+    assert_eq!(defaults, 1, "{items:?}");
+    let created = statuses.iter().filter(|(s, _)| *s == 201).count();
+    assert_eq!(items.len(), created, "{statuses:?}");
+}
+
+/// S28 (verifier L84): an unreadable field is answered byte for byte like a missing one.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_* (run-rust.sh)"]
+async fn an_unreadable_field_is_answered_exactly_like_a_missing_one() {
+    let fx = fixture().await;
+    let f = |n: &str, k: &str| json!({ "apiName": n, "label": n, "kind": k, "config": {} });
+    let bare = object(&fx.host, &fx.admin, &[f("A", "text"), f("Qty", "number")]).await;
+    let same = viewer(&fx.host, &fx.admin, &bare).await;
+    let bare_path = format!("/api/v1/objects/{}/views", stored(&bare));
+    let strip = |v: &Value| {
+        let mut v = v.clone();
+        if let Some(m) = v.as_object_mut() {
+            m.remove("traceId");
+            m.remove("instance");
+        }
+        v.to_string()
+    };
+    for body in [
+        json!({ "columns": ["B"] }),
+        json!({ "sort": [{ "field": "B", "direction": "asc" }] }),
+        json!({ "filters": [{ "field": "B", "operator": "eq", "value": "x" }] }),
+        json!({ "filters": { "logic": "or", "clauses": [
+            { "logic": "and", "clauses": [{ "field": "B", "operator": "eq", "value": "x" }] }] } }),
+    ] {
+        let hidden = post(&fx, &fx.user, body.clone()).await.res;
+        let unknown = send(
+            Method::POST,
+            &fx.host,
+            &bare_path,
+            &same,
+            None,
+            Some(body.clone()),
+        )
+        .await
+        .res;
+        hidden.assert_problem(422, "VIEW_FIELD_UNKNOWN");
+        unknown.assert_problem(422, "VIEW_FIELD_UNKNOWN");
+        assert_eq!(strip(&hidden.body), strip(&unknown.body), "{body}");
+    }
+}
+
+/// A hand-edited row (verifier L84) is narrowed to what the API writes and never leaks.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_* (run-rust.sh)"]
+async fn a_hand_edited_row_is_narrowed_and_never_leaks() {
+    let fx = fixture().await;
+    let made = post(&fx, &fx.user, json!({ "page_size": 30 })).await;
+    let id: Uuid = made.res.body["id"].as_str().unwrap().parse().unwrap();
+    sqlx::query(
+        "UPDATE view_preferences SET columns = $2::text::jsonb, sort = $3::text::jsonb, \
+         filters = $4::text::jsonb WHERE id = $1",
+    )
+    .bind(id)
+    .bind(json!([1, "Name", null, "B"]).to_string())
+    .bind(json!([{ "field": 5 }, {}, "gap"]).to_string())
+    .bind(json!({ "logic": 7, "clauses": "nope" }).to_string())
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let item = listed(&fx, &fx.user).await.remove(0);
+    assert_eq!(item["columns"], json!(["Name"]));
+    assert_eq!(item["sort"], json!([]));
+    assert_eq!(item["filters"], json!({ "logic": "and", "clauses": [] }));
+    assert!(!item.to_string().contains("\"B\""));
+}
