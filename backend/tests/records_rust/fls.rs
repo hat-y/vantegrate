@@ -708,6 +708,14 @@ async fn the_name_of_an_invisible_record_never_leaks() {
         let page = list(&fx, &t, query).await;
         page.assert_status(200);
         assert_eq!(page.body["items"], json!([]), "{query}: {}", page.body);
+        // Positive control: the same query finds the record for its owner.
+        let own = list(&fx, &fx.full, query).await;
+        assert_eq!(
+            own.body["items"].as_array().map(Vec::len),
+            Some(1),
+            "{query}: {}",
+            own.body
+        );
     }
 }
 
