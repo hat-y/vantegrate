@@ -1,6 +1,5 @@
-import { redirect, notFound } from 'next/navigation';
-import { cookies } from 'next/headers';
-import { verifyToken } from '@/core/auth/jwt';
+import { notFound } from 'next/navigation';
+import { requireSetupManage } from '@/core/auth/me';
 import { SETUP_REGISTRY } from '@/core/setup/registry';
 import { SetupHome } from '@/core/setup/components/SetupHome';
 
@@ -21,17 +20,7 @@ export default async function SetupSectionPage({
 }: {
   params: Promise<{ section: string }>;
 }) {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('vantegrate_session')?.value;
-
-  if (!sessionToken) {
-    redirect('/login');
-  }
-
-  const decoded = verifyToken(sessionToken);
-  if (!decoded) {
-    redirect('/login');
-  }
+  await requireSetupManage();
 
 
   const { section } = await params;

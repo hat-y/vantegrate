@@ -1,7 +1,6 @@
-import { redirect, notFound } from 'next/navigation';
-import { cookies } from 'next/headers';
+import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { verifyToken } from '@/core/auth/jwt';
+import { requireSetupManage } from '@/core/auth/me';
 import { SETUP_REGISTRY } from '@/core/setup/registry';
 import { StubItemForm } from '@/core/setup/components/StubItemForm';
 import { sectionLeafItems } from '@/core/setup/types';
@@ -75,17 +74,7 @@ export default async function SetupItemPage({
   params: Promise<{ section: string; item: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('vantegrate_session')?.value;
-
-  if (!sessionToken) {
-    redirect('/login');
-  }
-
-  const decoded = verifyToken(sessionToken);
-  if (!decoded) {
-    redirect('/login');
-  }
+  await requireSetupManage();
 
   const { section, item } = await params;
   const query = await searchParams;

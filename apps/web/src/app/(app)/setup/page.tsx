@@ -1,6 +1,4 @@
-import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
-import { verifyToken } from '@/core/auth/jwt';
+import { requireSetupManage } from '@/core/auth/me';
 import { SETUP_REGISTRY } from '@/core/setup/registry';
 import { SetupHome } from '@/core/setup/components/SetupHome';
 
@@ -12,17 +10,7 @@ import { SetupHome } from '@/core/setup/components/SetupHome';
  * check. Non-admins are redirected to the dashboard.
  */
 export default async function SetupPage() {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('vantegrate_session')?.value;
-
-  if (!sessionToken) {
-    redirect('/login');
-  }
-
-  const decoded = verifyToken(sessionToken);
-  if (!decoded) {
-    redirect('/login');
-  }
+  await requireSetupManage();
 
   return <SetupHome sections={SETUP_REGISTRY} />;
 }

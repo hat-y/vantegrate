@@ -20,6 +20,7 @@ vi.mock('@/core/setup/components/SetupShell', () => ({
   SetupShell: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock('@/core/setup/registry', () => ({ SETUP_REGISTRY: [] }));
+vi.mock('@/core/setup/components/SetupHome', () => ({ SetupHome: () => null }));
 vi.mock('@/core/components/ui/TabsIntegration', () => ({
   TabsIntegration: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -27,6 +28,7 @@ vi.mock('../AppShell', () => ({ default: () => null }));
 
 import AppLayout from '../layout';
 import SetupLayout from '../setup/layout';
+import SetupPage from '../setup/page';
 
 let stub: Awaited<ReturnType<typeof startStubBackend>>;
 async function start(r: Parameters<typeof startStubBackend>[0]) {
@@ -72,6 +74,18 @@ describe('Setup layout gate (setup:manage from /me)', () => {
     await start(meReply(['setup:manage']));
     jar.cookies = {};
     await expect(SetupLayout({ children: child })).rejects.toThrow('REDIRECT:/login');
+  });
+});
+
+describe('Setup page gate (client navigation does not re-run the layout)', () => {
+  it('the page itself redirects without setup:manage', async () => {
+    await start(meReply(['customers:read'], 'admin'));
+    await expect(SetupPage()).rejects.toThrow('REDIRECT:/dashboard');
+  });
+
+  it('the page renders with setup:manage', async () => {
+    await start(meReply(['setup:manage'], 'viewer'));
+    await expect(SetupPage()).resolves.toBeTruthy();
   });
 });
 

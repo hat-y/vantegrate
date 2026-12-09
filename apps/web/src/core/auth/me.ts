@@ -93,3 +93,16 @@ export async function redirectWithoutSession(me: MeResult): Promise<void> {
   }
   redirect('/api/auth/logout');
 }
+
+/**
+ * Page-level Setup gate. The Setup layout already gates on entry, but Next.js does not re-render a
+ * layout on client navigation between sibling pages, so every Setup page calls this too.
+ * `fetchMe` is request-cached, so this costs no extra /me call within one render.
+ */
+export async function requireSetupManage(): Promise<void> {
+  const me = await fetchMe();
+  if (me.kind === 'no-session' || me.kind === 'rejected') {
+    await redirectWithoutSession(me);
+  }
+  if (!canManageSetup(me)) redirect('/dashboard');
+}
