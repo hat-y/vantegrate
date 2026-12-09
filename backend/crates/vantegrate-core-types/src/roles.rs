@@ -2,8 +2,10 @@
 //! grants nothing (ADR-0002); `displayName` is the TS name of the label.
 
 use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
 
 /// A role as every roles route renders it.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Role {
     pub key: String,
@@ -14,6 +16,7 @@ pub struct Role {
 }
 
 /// One node of `GET /api/v1/roles/tree`.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleNode {
     pub role: Role,
@@ -21,6 +24,7 @@ pub struct RoleNode {
 }
 
 /// `GET /api/v1/roles/tree` response: the roots, children sorted by key.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleTreeResponse {
     pub tree: Vec<RoleNode>,
@@ -28,6 +32,7 @@ pub struct RoleTreeResponse {
 
 /// `PUT /api/v1/roles/:key/parent` body. `parentKey` must be present; `null` makes a root (like
 /// the TS Zod `z.string().nullable()`).
+#[typeshare]
 #[derive(Debug, Clone, Deserialize)]
 pub struct SetParentRequest {
     #[serde(rename = "parentKey", deserialize_with = "Option::deserialize")]
@@ -35,6 +40,7 @@ pub struct SetParentRequest {
 }
 
 /// `PUT /api/v1/roles/:key/parent` response (same shape as TS).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetParentResponse {
     pub key: String,
@@ -43,6 +49,7 @@ pub struct SetParentResponse {
 }
 
 /// `POST /api/v1/roles` body.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CreateRoleRequest {
     #[serde(default)]
@@ -54,6 +61,7 @@ pub struct CreateRoleRequest {
 }
 
 /// `PATCH /api/v1/roles/:key` body.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RenameRoleRequest {
     #[serde(default, rename = "displayName")]

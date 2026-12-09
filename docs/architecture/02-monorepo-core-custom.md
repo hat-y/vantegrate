@@ -33,6 +33,12 @@ vantegrate/
     └── tests/                   # Tests de integración reales (Postgres + RLS + MCP)
 ```
 
+## Flujo de Contratos (typeshare)
+Los DTOs nacen en `backend/crates/vantegrate-core-types` con `#[typeshare]` y se generan a TypeScript en `packages/api-types/src/index.ts` (paquete `@vantegrate/api-types`, solo tipos; `apps/web` lo resuelve con un alias de `tsconfig`/`vitest`, sin pnpm workspace). El archivo generado nunca se edita a mano.
+- Regenerar: `scripts/typeshare/generate.sh`; verificar drift: `scripts/typeshare/generate.sh --check` (CI `backend.yml` falla si hay diferencia). `typeshare-cli` está fijado en `mise.toml`.
+- Mapeo: `u64`/`i64` (contadores, segundos) -> `number` con `#[typeshare(serialized_as = "u32"|"i32")]`; UUID y fechas ya viajan como `String` (UUIDv7 / RFC 3339 UTC); `serde_json::Value` -> `unknown` (`typeshare.toml`); dinero siempre `NUMERIC`/centavos serializado como string, nunca `float`.
+- Limitación: typeshare emite `Option<T>` como `campo?: T`, aunque Rust serializa `null`; trátese como `T | null | undefined` al consumir.
+
 ## Gobernanza Obligatoria
 1. **Propiedad con `.github/CODEOWNERS`:** cambios en `core/` y `design-tokens/` requieren aprobación de Core Leads; cambios en `tenants/<slug>/` fluyen con revisión entre pares ([Modexa](https://medium.com/@Modexa/monorepo-vs-polyrepo-the-real-tradeoffs-at-scale-01e8290937bc)).
 2. **CI filtrado por rutas (`paths:`):** cambios en `apps/web/**` usan caché de pnpm/Turborepo y jamás disparan compilación de Rust; cambios en `backend/**` usan caché de Cargo/`sccache` ([Devico](https://devico.io/blog/typescript-monorepo-architecture)).

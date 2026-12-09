@@ -3,8 +3,10 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use typeshare::typeshare;
 
 /// The user a share is granted to (`username` is the email, S12).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShareUser {
     pub username: String,
@@ -13,6 +15,7 @@ pub struct ShareUser {
 }
 
 /// One manual share of a record; `accessLevel` is `read` or `edit`.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShareDto {
     pub id: String,
@@ -30,12 +33,14 @@ pub struct ShareDto {
 }
 
 /// `{ "share": ... }` (POST).
+#[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct ShareResponse {
     pub share: ShareDto,
 }
 
 /// `{ "shares": [...] }` (GET).
+#[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct ShareList {
     pub shares: Vec<ShareDto>,
@@ -44,6 +49,7 @@ pub struct ShareList {
 /// A sharing rule. `sharedWithType` is `user`, `role` (that role only) or `role_and_subordinates`;
 /// `sharedWithId` is a user id for `user` and a role KEY for the role types (roles have no public
 /// id, D23). `criteria` is `[{field, op: "eq", value}]`, all must match.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SharingRuleDto {
     pub id: String,
@@ -67,12 +73,14 @@ pub struct SharingRuleDto {
 }
 
 /// `{ "rule": ... }` (POST, GET one, PUT).
+#[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct RuleResponse {
     pub rule: SharingRuleDto,
 }
 
 /// `{ "rules": [...] }` (GET), oldest first.
+#[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct RuleList {
     pub rules: Vec<SharingRuleDto>,

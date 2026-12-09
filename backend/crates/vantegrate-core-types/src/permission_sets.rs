@@ -3,11 +3,13 @@
 //! stored, see [`crate::grants`]) and users are identified by `email` instead of `username` (S12).
 
 use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
 
 use crate::groups::present;
 
 /// A permission set as every set route renders it. `createdBy` / `lastModifiedBy` are display
 /// names; `description` is `null` when empty.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionSet {
     pub id: String,
@@ -26,6 +28,7 @@ pub struct PermissionSet {
 }
 
 /// `POST /api/v1/permission-sets` body (missing text members are caught by validation).
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CreatePermissionSetRequest {
     #[serde(default)]
@@ -40,6 +43,7 @@ pub struct CreatePermissionSetRequest {
 
 /// `PUT /api/v1/permission-sets/:key` body: only the members present change. `description: null`
 /// clears it; `grants` replaces the whole list.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UpdatePermissionSetRequest {
     #[serde(default)]
@@ -51,6 +55,7 @@ pub struct UpdatePermissionSetRequest {
 }
 
 /// `POST /api/v1/users/:id/permission-sets/:key` body (optional; no body = no expiration).
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct AssignRequest {
     #[serde(default, rename = "expirationDate")]
@@ -58,6 +63,7 @@ pub struct AssignRequest {
 }
 
 /// `PATCH /api/v1/users/:id/permission-sets/:key` body: the member must be present, `null` clears.
+#[typeshare]
 #[derive(Debug, Clone, Deserialize)]
 pub struct ExpirationRequest {
     #[serde(rename = "expirationDate", deserialize_with = "Option::deserialize")]
@@ -65,6 +71,7 @@ pub struct ExpirationRequest {
 }
 
 /// `POST` response.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssignResponse {
     #[serde(rename = "userId")]
@@ -74,6 +81,7 @@ pub struct AssignResponse {
 }
 
 /// One row of `GET /api/v1/permission-sets/:key/assignments` (`email` replaces TS `username`).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assignment {
     #[serde(rename = "userId")]
@@ -88,12 +96,14 @@ pub struct Assignment {
 }
 
 /// `GET /api/v1/permission-sets/:key/assignments` response.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssignmentsResponse {
     pub assignments: Vec<Assignment>,
 }
 
 /// One row of `GET /api/v1/users`; the role is optional (a position in the visibility tree).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssignableUser {
     pub id: String,
@@ -111,6 +121,7 @@ pub struct AssignableUser {
 }
 
 /// `GET /api/v1/users` response.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsersResponse {
     pub users: Vec<AssignableUser>,

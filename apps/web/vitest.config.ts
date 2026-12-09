@@ -15,6 +15,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': new URL('./src/', import.meta.url).pathname,
+      '@vantegrate/api-types': new URL('../../packages/api-types/src/index.ts', import.meta.url).pathname,
     },
   },
 });

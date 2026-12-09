@@ -1,10 +1,12 @@
 //! RFC 9457 problem details, the single error body of the API (ADR-0001 D2).
 
 use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
 
 pub const PROBLEM_CONTENT_TYPE: &str = "application/problem+json";
 
 /// One validation failure inside `Problem::errors`.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FieldError {
     /// JSON pointer to the offending member, e.g. `/email`.
@@ -14,6 +16,7 @@ pub struct FieldError {
 
 /// `application/problem+json` document. `code` is the stable machine-readable extension
 /// member kept from the TS baseline (ADR-0001 D2).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Problem {
     #[serde(rename = "type")]

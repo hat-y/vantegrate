@@ -1,2 +1,4 @@
 [tools]
 rust = { version = "1.100.1", components = "clippy,rustfmt" }
+# Contract generator (T47): same version locally and in CI. Regenerate with scripts/typeshare/generate.sh.
+"cargo:typeshare-cli" = "1.13.4"

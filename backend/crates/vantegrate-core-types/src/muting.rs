@@ -4,8 +4,10 @@
 //! name `permissionSetGroupId`); responses also carry the group's id under that TS name.
 
 use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
 
 /// A muting set as every muting route renders it; `description` is `null` when empty.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MutingSet {
     pub id: String,
@@ -25,6 +27,7 @@ pub struct MutingSet {
 }
 
 /// `POST /api/v1/muting-permission-sets` body.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CreateMutingSetRequest {
     #[serde(default)]
@@ -40,6 +43,7 @@ pub struct CreateMutingSetRequest {
 }
 
 /// `PUT /api/v1/muting-permission-sets/:key` body: only the members present change.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UpdateMutingSetRequest {
     #[serde(default)]

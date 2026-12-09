@@ -19,7 +19,8 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@vantegrate/api-types": ["../../packages/api-types/src"]
     }
   },
   "include": [

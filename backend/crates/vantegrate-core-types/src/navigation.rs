@@ -3,7 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use typeshare::typeshare;
 
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NavTabDto {
     pub slug: String,
@@ -22,6 +24,7 @@ pub struct NavTabDto {
     pub default_on: bool,
 }
 
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NavAppDto {
     pub slug: String,
@@ -33,6 +36,7 @@ pub struct NavAppDto {
 }
 
 /// `{ "apps": [...] }`.
+#[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct NavigationDto {
     pub apps: Vec<NavAppDto>,
@@ -41,6 +45,7 @@ pub struct NavigationDto {
 // ---- Admin (T34, T11c, ADR-0001 D40): `/api/v1/admin/navigation` --------------------------------
 
 /// A tab as the admin sees it: active or not, with its state and timestamps.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AdminTabDto {
     pub slug: String,
@@ -69,6 +74,7 @@ pub struct AdminTabDto {
 }
 
 /// An app with all its tabs, as the admin sees it.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AdminAppDto {
     pub slug: String,
@@ -88,12 +94,14 @@ pub struct AdminAppDto {
 }
 
 /// `{ "apps": [...] }` (list and app reorder).
+#[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct AdminNavigationDto {
     pub apps: Vec<AdminAppDto>,
 }
 
 /// `POST /apps` body. The slug is the permanent identity (immutable, `^[a-z][a-z0-9-]{0,39}$`).
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CreateAppRequest {
     #[serde(default)]
@@ -106,6 +114,7 @@ pub struct CreateAppRequest {
 
 /// `POST /apps/{slug}/tabs` body: a component tab (`componentKey`), an object tab
 /// (`objectApiName`) or both.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CreateTabRequest {
     #[serde(default)]
@@ -123,6 +132,7 @@ pub struct CreateTabRequest {
 }
 
 /// `PATCH /apps/{slug}` body: only the members present change (`icon: null` clears it).
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UpdateAppRequest {
     #[serde(default)]
@@ -134,6 +144,7 @@ pub struct UpdateAppRequest {
 }
 
 /// `PATCH /apps/{slug}/tabs/{tabSlug}` body.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UpdateTabRequest {
     #[serde(default)]
@@ -154,6 +165,7 @@ pub struct UpdateTabRequest {
 
 /// `PUT /apps/order` and `PUT /apps/{slug}/tabs/order` body: the complete list of slugs in the
 /// new order.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ReorderRequest {
     #[serde(default)]

@@ -4,7 +4,9 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use typeshare::typeshare;
 
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ViewDto {
     pub id: String,
@@ -29,6 +31,7 @@ pub struct ViewDto {
 }
 
 /// `{ "items": [...] }` (GET).
+#[typeshare]
 #[derive(Debug, Clone, Serialize)]
 pub struct ViewList {
     pub items: Vec<ViewDto>,

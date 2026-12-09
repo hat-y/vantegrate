@@ -3,8 +3,10 @@
 //! (`mutingSetKey`, read-only here, `null` without one; muting sets are managed in T9c2).
 
 use serde::{Deserialize, Deserializer, Serialize};
+use typeshare::typeshare;
 
 /// A set that is a component of a group.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Component {
     pub id: String,
@@ -13,6 +15,7 @@ pub struct Component {
 }
 
 /// A group as every group route renders it; `description` is `null` when empty.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Group {
     pub id: String,
@@ -34,12 +37,14 @@ pub struct Group {
 }
 
 /// `GET /api/v1/permission-set-groups` response.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupsResponse {
     pub groups: Vec<Group>,
 }
 
 /// `POST /api/v1/permission-set-groups` body.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct CreateGroupRequest {
     #[serde(default)]
@@ -53,6 +58,7 @@ pub struct CreateGroupRequest {
 }
 
 /// `PUT /api/v1/permission-set-groups/:key` body: only the members present change.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UpdateGroupRequest {
     #[serde(default)]
@@ -67,6 +73,7 @@ pub(crate) fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<S
 }
 
 /// `POST/DELETE /api/v1/permission-set-groups/:key/components` body.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ComponentRequest {
     #[serde(default, rename = "setKey")]

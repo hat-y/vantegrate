@@ -3,10 +3,12 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use typeshare::typeshare;
 
 /// Organization-wide default of an object's records (ADR-0002, S24); enforced by T9d.
 pub const OWD_VALUES: [&str; 3] = ["private", "public_read", "public_read_write"];
 
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectDefinition {
     pub id: String,
@@ -31,6 +33,7 @@ pub struct ObjectDefinition {
     pub owd: String,
 }
 
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FieldDefinition {
     pub id: String,
@@ -64,22 +67,29 @@ pub struct FieldDefinition {
 }
 
 /// `GET /admin/custom-objects/objects` and `GET /objects`.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectList {
     pub items: Vec<ObjectDefinition>,
+    #[typeshare(serialized_as = "i32")]
     pub total: i64,
+    #[typeshare(serialized_as = "i32")]
     pub page: i64,
     #[serde(rename = "pageSize")]
+    #[typeshare(serialized_as = "i32")]
     pub page_size: i64,
 }
 
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FieldList {
     pub items: Vec<FieldDefinition>,
+    #[typeshare(serialized_as = "i32")]
     pub total: i64,
 }
 
 /// `GET /objects/:apiName/schema`.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectSchema {
     pub object: ObjectDefinition,
@@ -87,6 +97,7 @@ pub struct ObjectSchema {
 }
 
 /// Which system objects exist after a seed (TS `seeded`).
+#[typeshare]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeededFlags {
     pub category: bool,
@@ -97,23 +108,29 @@ pub struct SeededFlags {
 
 /// `POST /admin/custom-objects/seed-builtin`. The record seeds and the FK-kind upgrades of the TS
 /// seed do not exist in Rust (no legacy data, S4): those members are always 0.
+#[typeshare]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SeedReport {
     pub seeded: SeededFlags,
     #[serde(rename = "fieldsInserted")]
+    #[typeshare(serialized_as = "i32")]
     pub fields_inserted: i64,
     #[serde(rename = "fieldsUpgraded")]
+    #[typeshare(serialized_as = "i32")]
     pub fields_upgraded: i64,
     #[serde(rename = "objectsAlreadyPresent")]
     pub objects_already_present: Vec<String>,
     #[serde(rename = "categoryRecordsSeeded")]
+    #[typeshare(serialized_as = "i32")]
     pub category_records_seeded: i64,
     #[serde(rename = "productRecordsSeeded")]
+    #[typeshare(serialized_as = "i32")]
     pub product_records_seeded: i64,
 }
 
 /// A record (TS `RecordDTO`, T10b): `data` keyed by payload key (the field api name without `__c`).
 /// `ownerId` / `lastModifiedBy` are `null` only when that user no longer exists.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecordDto {
     pub id: String,

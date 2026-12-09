@@ -2,9 +2,11 @@
 //! except the login identifier, which is `email` (D5, S12).
 
 use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
 
 /// `POST /api/v1/auth/login`. Missing members deserialize to empty strings so the handler can
 /// report them as validation errors, like the TS Zod schema (`min(1)`).
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct LoginRequest {
     #[serde(default)]
@@ -14,6 +16,7 @@ pub struct LoginRequest {
 }
 
 /// `POST /api/v1/auth/login` response. `token` is the legacy alias of `accessToken`.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LoginResponse {
     pub token: String,
@@ -23,10 +26,12 @@ pub struct LoginResponse {
     pub refresh_token: String,
     /// Access token lifetime in seconds.
     #[serde(rename = "expiresIn")]
+    #[typeshare(serialized_as = "u32")]
     pub expires_in: u64,
 }
 
 /// `POST /api/v1/auth/logout` request.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct LogoutRequest {
     #[serde(default, rename = "refreshToken")]
@@ -34,12 +39,14 @@ pub struct LogoutRequest {
 }
 
 /// `POST /api/v1/auth/logout` response.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogoutResponse {
     pub ok: bool,
 }
 
 /// `POST /api/v1/auth/refresh` request body, used only when the refresh cookie is absent.
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RefreshRequest {
     #[serde(default, rename = "refreshToken")]
@@ -47,6 +54,7 @@ pub struct RefreshRequest {
 }
 
 /// `POST /api/v1/auth/refresh` response: the rotated pair (no legacy `token` alias, like TS).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefreshResponse {
     #[serde(rename = "accessToken")]
@@ -54,17 +62,21 @@ pub struct RefreshResponse {
     #[serde(rename = "refreshToken")]
     pub refresh_token: String,
     #[serde(rename = "expiresIn")]
+    #[typeshare(serialized_as = "u32")]
     pub expires_in: u64,
 }
 
 /// `POST /api/v1/auth/logout-all` response: how many live refresh tokens were revoked.
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogoutAllResponse {
+    #[typeshare(serialized_as = "u32")]
     pub revoked: u64,
 }
 
 /// `POST /api/v1/auth/register` request (TS `{username, password, displayName, roleKey}` with
 /// `email`; `roleKey` is optional and, until roles exist in T9, must be absent: ADR-0001 D16).
+#[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RegisterRequest {
     #[serde(default)]
@@ -78,6 +90,7 @@ pub struct RegisterRequest {
 }
 
 /// `POST /api/v1/auth/register` response (`201`).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegisterResponse {
     pub id: String,
@@ -90,6 +103,7 @@ pub struct RegisterResponse {
 }
 
 /// `GET /api/v1/auth/me` response (S17).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeResponse {
     pub user: MeUser,
@@ -97,6 +111,7 @@ pub struct MeResponse {
 
 /// TS `{username, role_key, displayName, permissions[]}` with `email` instead of `username`.
 /// `role_key` is `null` and `permissions` empty until RBAC lands (T9).
+#[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeUser {
     pub email: String,
