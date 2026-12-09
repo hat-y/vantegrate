@@ -22,14 +22,15 @@ import {
 } from '@/custom/types/assistantRuntime';
 
 vi.mock('@/core/lib/backServerFetch', () => ({
-  backServerFetch: vi.fn(),
+  // assistant-runtime stays at /api/assistant-runtime-configs in Rust (outside /api/v1).
+  backServerFetchLegacy: vi.fn(),
 }));
 
 vi.mock('@/custom/lib/assistantRuntimeTarget', () => ({
   resolveAssistantRuntimeTarget: () => ({ tenantId: 'bravik', botId: 'bravik-web' }),
 }));
 
-import { backServerFetch } from '@/core/lib/backServerFetch';
+import { backServerFetchLegacy } from '@/core/lib/backServerFetch';
 import {
   listAssistantRuntimeConfigs,
   getAssistantRuntimeConfig,
@@ -41,7 +42,7 @@ import {
   duplicateAssistantRuntimeConfig,
 } from './assistantRuntimeClient';
 
-const mockedFetch = vi.mocked(backServerFetch);
+const mockedFetch = vi.mocked(backServerFetchLegacy);
 
 function makeConfig(overrides: Partial<AssistantRuntimeConfig> = {}): AssistantRuntimeConfig {
   return {

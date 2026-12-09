@@ -4,7 +4,7 @@ import { backendFetch } from '@/core/lib/backend/backendFetch';
 /**
  * Server-side fetch for RSC: reads the session cookie, forwards it as a
  * raw `Cookie:` header (Stage 7B-2 transport), and calls
- * `${BACK_URL}/api/...`. Used by customer/order/product pages.
+ * `${BACK_URL}/api/v1/...` (Rust mount). Used by customer/order/product pages.
  *
  * Why the raw `Cookie:` header instead of `Authorization: Bearer`:
  *   - The bravik-back upstream now accepts both; the `Cookie:` header
@@ -19,12 +19,24 @@ import { backendFetch } from '@/core/lib/backend/backendFetch';
  * mirrors the JWT subject the upstream expects to verify.
  */
 export async function backServerFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return serverFetch<T>('/api/v1', path, init);
+}
+
+/**
+ * Same transport for the Rust routes kept OUTSIDE `/api/v1` (external-consumer
+ * contract, ADR D49: `/api/assistant-runtime-configs`, `/api/products`, ...).
+ */
+export async function backServerFetchLegacy<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return serverFetch<T>('/api', path, init);
+}
+
+async function serverFetch<T>(prefix: string, path: string, init: RequestInit): Promise<T> {
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get('vantegrate_session')?.value;
   const cookieHeader = sessionToken ? `vantegrate_session=${sessionToken}` : '';
   // Public Host of the ambient request goes to the backend (tenant by
   // subdomain); base URL comes from the single resolver.
-  const res = await backendFetch(null, `/api${path.startsWith('/') ? path : `/${path}`}`, {
+  const res = await backendFetch(null, `${prefix}${path.startsWith('/') ? path : `/${path}`}`, {
     method: init.method,
     body: typeof init.body === 'string' ? init.body : undefined,
     signal: init.signal ?? undefined,

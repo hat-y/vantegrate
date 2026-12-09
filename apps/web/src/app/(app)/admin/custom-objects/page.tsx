@@ -1,6 +1,4 @@
-import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
-import { verifyToken } from '@/core/auth/jwt';
+import { requireSetupManage } from '@/core/auth/me';
 import AdminCustomObjectsPanel from '@/custom/components/admin/AdminCustomObjectsPanel';
 import { listAdminObjectsService } from '@/custom/lib/customObjectsAdmin';
 
@@ -8,9 +6,7 @@ import { listAdminObjectsService } from '@/custom/lib/customObjectsAdmin';
 // /admin/custom-objects — admin server-component shell.
 //
 // Auth gate mirrors /admin/users and /setup:
-//   1. vantegrate_session cookie present
-//   2. JWT decoded successfully
-//   3. profile === 'admin'
+//   1. session valid (redirects to login otherwise)
 //
 // Data fetch happens server-side via the admin BFF (which itself enforces
 // require-admin on the backend). If listing fails, we render a placeholder
@@ -18,21 +14,7 @@ import { listAdminObjectsService } from '@/custom/lib/customObjectsAdmin';
 // ---------------------------------------------------------------------------
 
 export default async function AdminCustomObjectsPage() {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('vantegrate_session')?.value;
-
-  if (!sessionToken) {
-    redirect('/login');
-  }
-
-  const decoded = verifyToken(sessionToken);
-  if (!decoded) {
-    redirect('/login');
-  }
-
-  if (decoded.profile !== 'admin') {
-    redirect('/dashboard');
-  }
+  await requireSetupManage();
 
   let objects: Awaited<ReturnType<typeof listAdminObjectsService>> = [];
   let loadError: string | null = null;

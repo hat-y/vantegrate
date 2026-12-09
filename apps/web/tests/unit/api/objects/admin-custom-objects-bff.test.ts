@@ -59,7 +59,7 @@ describe('/api/admin/custom-objects/[...path] BFF proxy', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
-    expect(capturedUrl).toContain('/api/admin/custom-objects/objects');
+    expect(capturedUrl).toContain('/api/v1/admin/custom-objects/objects');
   });
 
   // Case 2: missing cookie → 401

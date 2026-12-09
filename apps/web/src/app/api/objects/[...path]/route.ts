@@ -13,7 +13,7 @@ import { proxyToBackend } from '@/core/lib/backend/proxy';
 /**
  * /api/objects/[...path]  --  BFF proxy for the custom-objects data plane.
  *
- * Forwards GET/POST/PATCH/PUT/DELETE to ${BACK_URL}/api/objects/* preserving:
+ * Forwards GET/POST/PATCH/PUT/DELETE to ${BACK_URL}/api/v1/objects/* preserving:
  *   - vantegrate_session -> Cookie
  *   - public Host (tenant by subdomain), If-Match/ETag
  *   - query string verbatim
@@ -39,7 +39,16 @@ const TIMEOUT_MS = 60_000;
 
 type Capability = 'read' | 'create' | 'edit' | 'delete';
 
-function methodToCapability(method: string): Capability | null {
+/**
+ * Views routes (`/<api>/views...`) need only object read in Rust (ADR D33):
+ * the BFF must not demand create/edit/delete for them. Records keep theirs.
+ */
+function isViewsPath(pathSegments: string[]): boolean {
+  return pathSegments[1] === 'views';
+}
+
+function methodToCapability(method: string, pathSegments: string[]): Capability | null {
+  if (isViewsPath(pathSegments)) return 'read';
   switch (method) {
     case 'GET':
       return 'read';
@@ -106,7 +115,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     return NextResponse.json({ error: reason }, { status: 400 });
   }
 
-  const capability = methodToCapability(req.method);
+  const capability = methodToCapability(req.method, pathSegments);
   if (!capability) {
     return NextResponse.json({ error: 'Metodo no permitido.' }, { status: 405 });
   }
@@ -118,9 +127,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     return permissionErrorToResponse(err, isRecordLevelPath(pathSegments));
   }
 
-  const upstreamUrl = buildUpstreamUrl(req, pathSegments, '/api/objects');
-
-  const upstream = new URL(buildUpstreamUrl(req, pathSegments, '/api/objects'));
+  const upstream = new URL(buildUpstreamUrl(req, pathSegments, '/api/v1/objects'));
   return proxyToBackend({
     source: req,
     path: upstream.pathname,

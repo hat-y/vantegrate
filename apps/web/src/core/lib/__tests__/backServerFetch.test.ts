@@ -5,7 +5,7 @@ vi.mock('next/headers', () => ({
 }));
 
 import { cookies } from 'next/headers';
-import { backServerFetch } from '@/core/lib/backServerFetch';
+import { backServerFetch, backServerFetchLegacy } from '@/core/lib/backServerFetch';
 
 function okJson(body: unknown, init: { status?: number } = {}) {
   const text = body === undefined ? '' : JSON.stringify(body);
@@ -28,7 +28,7 @@ describe('backServerFetch', () => {
     vi.restoreAllMocks();
   });
 
-  it('calls ${BACK_URL}/api/leads with the Cookie header from the session cookie', async () => {
+  it('calls ${BACK_URL}/api/v1/leads with the Cookie header from the session cookie', async () => {
     (cookies as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       get: vi.fn().mockReturnValue({ value: 'session-token' }),
     });
@@ -39,11 +39,41 @@ describe('backServerFetch', () => {
 
     await backServerFetch<{ items: unknown[]; total: number }>('/leads?status=nuevo');
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://localhost:3002/api/leads?status=nuevo');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://localhost:3002/api/v1/leads?status=nuevo');
     const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
     // Stage 7B-2: Cookie header replaces Authorization Bearer.
     expect(headers.Cookie).toBe('vantegrate_session=session-token');
     expect(headers.Authorization).toBeUndefined();
+  });
+
+  it('targets the Rust records route /api/v1/objects/Customer/records with Host and cookie', async () => {
+    (cookies as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      get: vi.fn().mockReturnValue({ value: 'session-token' }),
+    });
+    process.env.BACK_URL = 'http://localhost:3002/api';
+    const fetchMock = vi.fn().mockResolvedValue(okJson({ items: [] }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await backServerFetch('/objects/Customer/records?limit=5');
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'http://localhost:3002/api/v1/objects/Customer/records?limit=5',
+    );
+    const headers = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(headers.Cookie).toBe('vantegrate_session=session-token');
+  });
+
+  it('backServerFetchLegacy keeps the /api prefix for non-v1 Rust routes', async () => {
+    (cookies as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      get: vi.fn().mockReturnValue({ value: 't' }),
+    });
+    process.env.BACK_URL = 'http://localhost:3002';
+    const fetchMock = vi.fn().mockResolvedValue(okJson({ items: [] }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await backServerFetchLegacy('/assistant-runtime-configs');
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://localhost:3002/api/assistant-runtime-configs');
   });
 
   it('omits Cookie header when no session cookie is present', async () => {
@@ -77,7 +107,7 @@ describe('backServerFetch', () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:3002/api/assistant-runtime-config',
+      'http://localhost:3002/api/v1/assistant-runtime-config',
       expect.objectContaining({
         method: 'PATCH',
         body,
@@ -103,7 +133,7 @@ describe('backServerFetch', () => {
     await backServerFetch('/assistant-runtime-config/publish', { method: 'POST' });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:3002/api/assistant-runtime-config/publish',
+      'http://localhost:3002/api/v1/assistant-runtime-config/publish',
       expect.objectContaining({
         method: 'POST',
         cache: 'no-store',

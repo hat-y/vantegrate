@@ -26,7 +26,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     return NextResponse.json({ error: 'Método no permitido.' }, { status: 405 });
   }
 
-  const upstream = new URL(buildUpstreamUrl(req, pathSegments, '/api/admin/custom-objects'));
+  const upstream = new URL(buildUpstreamUrl(req, pathSegments, '/api/v1/admin/custom-objects'));
   return proxyToBackend({
     source: req,
     path: upstream.pathname,

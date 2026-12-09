@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 
 import "server-only";
-import { backServerFetch } from "@/core/lib/backServerFetch";
+import { backServerFetchLegacy as backServerFetch } from "@/core/lib/backServerFetch";
 import {
   AssistantRuntimeError,
   type AssistantChatSession,

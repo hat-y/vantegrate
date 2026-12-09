@@ -9,7 +9,8 @@ import { isProxyMethod } from '@/core/lib/backend/proxy';
 // Mirrors src/app/api/core/_shared.ts byte-for-byte semantics.
 // ---------------------------------------------------------------------------
 
-export type ObjectsBasePath = '/api/objects' | '/api/admin/custom-objects';
+/** Upstream (Rust) mounts; the browser-facing BFF paths drop the `/v1`. */
+export type ObjectsBasePath = '/api/v1/objects' | '/api/v1/admin/custom-objects';
 
 /**
  * Verifies the vantegrate_session cookie and returns the raw `Cookie:` header
@@ -49,7 +50,7 @@ export async function authorizeObjectsRequest(): Promise<
  *
  * @param req          The incoming NextRequest (used to copy query string).
  * @param pathSegments Decoded path segments from the catch-all route.
- * @param basePath     One of /api/objects or /api/admin/custom-objects.
+ * @param basePath     One of /api/v1/objects or /api/v1/admin/custom-objects.
  */
 export function buildUpstreamUrl(
   req: NextRequest,

@@ -1,24 +1,7 @@
-import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
-import { verifyToken } from '@/core/auth/jwt';
+import { requireSetupManage } from '@/core/auth/me';
 
 export default async function AdminUsersPage() {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('vantegrate_session')?.value;
-
-  if (!sessionToken) {
-    redirect('/login');
-  }
-
-  const decoded = verifyToken(sessionToken);
-  if (!decoded) {
-    redirect('/login');
-  }
-
-  // Double check admin role on server side
-  if (decoded.profile !== 'admin') {
-    redirect('/dashboard');
-  }
+  await requireSetupManage();
 
   // Inline stub. Kept inside the Server Component so no client bundle
   // is produced and no fetch is attempted. Replace with the BFF-backed

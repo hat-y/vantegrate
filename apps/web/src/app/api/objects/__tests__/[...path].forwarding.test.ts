@@ -47,7 +47,7 @@ afterEach(async () => {
 });
 
 describe('/api/objects/[...path] forwarding', () => {
-  it('forwards PUT with body and If-Match, gated by the edit capability', async () => {
+  it('forwards PUT with body and If-Match, gated by object read only (views, D33)', async () => {
     const res = await route.PUT(
       incoming('PUT', 'http://localhost:3000/api/objects/Customer/views/9', {
         body: '{"name":"v"}',
@@ -57,17 +57,17 @@ describe('/api/objects/[...path] forwarding', () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get('etag')).toBe('"v2"');
-    expect(requireCapability).toHaveBeenCalledWith({ apiName: 'Customer', capability: 'edit' });
+    expect(requireCapability).toHaveBeenCalledWith({ apiName: 'Customer', capability: 'read' });
     const seen = stub.requests[0];
     expect(seen.method).toBe('PUT');
-    expect(seen.url).toBe('/api/objects/Customer/views/9');
+    expect(seen.url).toBe('/api/v1/objects/Customer/views/9');
     expect(seen.body).toBe('{"name":"v"}');
     expect(seen.headers['if-match']).toBe('"v1"');
     expect(seen.headers.cookie).toBe('vantegrate_session=tok');
     expect(seen.headers.host).toBe('acme.localhost:3000');
   });
 
-  it('forwards DELETE with If-Match and the delete capability, 204 without body', async () => {
+  it('forwards DELETE with If-Match and object read only, 204 without body', async () => {
     const res = await route.DELETE(
       incoming('DELETE', 'http://localhost:3000/api/objects/Customer/views/9?force=1', {
         headers: { 'if-match': '"v2"' },
@@ -75,8 +75,8 @@ describe('/api/objects/[...path] forwarding', () => {
       ctx('Customer', 'views', '9'),
     );
     expect(res.status).toBe(204);
-    expect(requireCapability).toHaveBeenCalledWith({ apiName: 'Customer', capability: 'delete' });
-    expect(stub.requests[0].url).toBe('/api/objects/Customer/views/9?force=1');
+    expect(requireCapability).toHaveBeenCalledWith({ apiName: 'Customer', capability: 'read' });
+    expect(stub.requests[0].url).toBe('/api/v1/objects/Customer/views/9?force=1');
     expect(stub.requests[0].headers['if-match']).toBe('"v2"');
   });
 
@@ -86,8 +86,63 @@ describe('/api/objects/[...path] forwarding', () => {
       ctx('Customer', 'records'),
     );
     expect(res.status).toBe(200);
-    expect(stub.requests[0].url).toBe('/api/objects/Customer/records?limit=5');
+    expect(stub.requests[0].url).toBe('/api/v1/objects/Customer/records?limit=5');
     expect(stub.requests[0].headers.host).toBe('acme.localhost:3000');
+  });
+});
+
+describe('views routes need only object read (ADR D33)', () => {
+  it('POST /Customer/views reaches /api/v1 with Host+cookie for a read-only caller', async () => {
+    requireCapability.mockImplementation(async ({ capability }: { capability: string }) => {
+      if (capability !== 'read') {
+        throw Object.assign(new Error('forbidden'), { statusCode: 403, code: 'FORBIDDEN' });
+      }
+      return {};
+    });
+    const res = await route.POST(
+      incoming('POST', 'http://localhost:3000/api/objects/Customer/views', { body: '{"name":"v"}' }),
+      ctx('Customer', 'views'),
+    );
+    expect(res.status).toBe(200);
+    expect(requireCapability).toHaveBeenCalledTimes(1);
+    expect(requireCapability).toHaveBeenCalledWith({ apiName: 'Customer', capability: 'read' });
+    const seen = stub.requests[0];
+    expect([seen.method, seen.url]).toEqual(['POST', '/api/v1/objects/Customer/views']);
+    expect(seen.headers.cookie).toBe('vantegrate_session=tok');
+    expect(seen.headers.host).toBe('acme.localhost:3000');
+    requireCapability.mockResolvedValue({});
+  });
+
+  it('PATCH and DELETE on a view also need only read', async () => {
+    await route.PATCH(
+      incoming('PATCH', 'http://localhost:3000/api/objects/Customer/views/9', { body: '{}' }),
+      ctx('Customer', 'views', '9'),
+    );
+    await route.DELETE(
+      incoming('DELETE', 'http://localhost:3000/api/objects/Customer/views/9'),
+      ctx('Customer', 'views', '9'),
+    );
+    expect(requireCapability.mock.calls.map((c) => c[0].capability)).toEqual(['read', 'read']);
+  });
+
+  it('records keep their capabilities (POST create, PATCH edit, DELETE delete)', async () => {
+    await route.POST(
+      incoming('POST', 'http://localhost:3000/api/objects/Customer/records', { body: '{}' }),
+      ctx('Customer', 'records'),
+    );
+    await route.PATCH(
+      incoming('PATCH', 'http://localhost:3000/api/objects/Customer/records/1', { body: '{}' }),
+      ctx('Customer', 'records', '1'),
+    );
+    await route.DELETE(
+      incoming('DELETE', 'http://localhost:3000/api/objects/Customer/records/1'),
+      ctx('Customer', 'records', '1'),
+    );
+    expect(requireCapability.mock.calls.map((c) => c[0].capability)).toEqual([
+      'create',
+      'edit',
+      'delete',
+    ]);
   });
 });
 
@@ -106,8 +161,8 @@ describe('/api/admin/custom-objects/[...path] forwarding', () => {
     );
     expect([put.status, del.status]).toEqual([200, 204]);
     expect(stub.requests.map((r) => [r.method, r.url, r.headers.host])).toEqual([
-      ['PUT', '/api/admin/custom-objects/x', 'acme.localhost:3000'],
-      ['DELETE', '/api/admin/custom-objects/x', 'acme.localhost:3000'],
+      ['PUT', '/api/v1/admin/custom-objects/x', 'acme.localhost:3000'],
+      ['DELETE', '/api/v1/admin/custom-objects/x', 'acme.localhost:3000'],
     ]);
     expect(stub.requests[0].body).toBe('{"a":1}');
     expect(stub.requests[0].headers['if-match']).toBe('"v1"');
