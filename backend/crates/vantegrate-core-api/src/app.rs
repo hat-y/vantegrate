@@ -58,6 +58,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::catalog::routes())
         .merge(crate::customers_agent::routes())
         .merge(crate::chat_console::routes())
+        .merge(crate::chat_provider::routes())
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 
     let routes = Router::new()
@@ -65,6 +66,8 @@ pub fn router(state: AppState) -> Router {
         .route("/livez", get(health::livez))
         .route("/readyz", get(health::readyz))
         .nest("/api/v1", v1)
+        // Meta's callback names the tenant in the path (S40): no Host-based resolution.
+        .merge(crate::meta_webhook::routes())
         .merge(legacy)
         .fallback(|| async { ApiError::not_found() });
     hardening::harden(routes, &state.config.limits).with_state(state)

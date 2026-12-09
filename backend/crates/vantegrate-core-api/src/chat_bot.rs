@@ -1,0 +1,329 @@
+//! Bot job of the chat hub (T63, S36, ADR-0001 D55). The Meta webhook enqueues one DEBOUNCED job
+//! per conversation on the `chat.bot` queue (the TS batcher's window, D44); this handler runs it:
+//!
+//! 1. drop the job when a human has the conversation (HITL or needs-human), without calling n8n;
+//! 2. one n8n call with the contract the dapsa parent flow takes (see [`bot_request`]);
+//! 3. read the reply (see [`parse_bot_reply`]); a human that took the conversation while n8n was
+//!    thinking wins: the reply is dropped;
+//! 4. store every reply as a `bot` message with its pending outbox row (T66 delivers) in ONE
+//!    transaction, and when n8n asks for a human set `needs_human` + an `InterventionRequest`.
+//!
+//! Any error (n8n down, 5xx, timeout, store) is returned to the runner, which retries with
+//! backoff; delivery is at-least-once, so a retry after a lost answer can call n8n again.
+
+use chrono::Utc;
+use serde_json::{Value, json};
+use uuid::Uuid;
+use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
+use vantegrate_core_outbound::{Outbound, reply_text};
+use vantegrate_core_store::TenantTx;
+use vantegrate_core_store::chat::{ChatConversation, MessageSource, NewMessage};
+use vantegrate_core_types::chat::MAX_MESSAGE_CHARS;
+
+use crate::error::ApiError;
+use crate::permission_sets::internal;
+
+pub const BOT_QUEUE: &str = "chat.bot";
+/// Most inbound messages one bot call carries; a fuller burst becomes the next call.
+pub const BOT_MAX_BATCH: i32 = 20;
+/// Runner attempts (n8n or store failures) before the job is dead.
+pub const BOT_MAX_ATTEMPTS: i32 = 5;
+/// Name shown on bot messages (TS `bridge.writer.ts`).
+pub const BOT_DISPLAY_NAME: &str = "AI Agent";
+/// Longest reason kept for a needs-human request.
+const MAX_REASON_CHARS: usize = 2000;
+const DEFAULT_REASON: &str = "El agente solicitó intervención humana";
+
+/// Registers the chat bot handler on the runner.
+pub fn register(runner: JobRunner, outbound: Outbound) -> JobRunner {
+    runner.register(BOT_QUEUE, move |ctx| {
+        let outbound = outbound.clone();
+        async move { handle(ctx, outbound).await }
+    })
+}
+
+/// What the bot said: reply texts in order, and a reason when it wants a human.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BotReply {
+    pub texts: Vec<String>,
+    pub needs_human: Option<String>,
+}
+
+/// The n8n answer: a JSON object (or an array whose first object counts). `replies`: array of
+/// strings, each one message; otherwise the single text of `output` / `text` / `message` (the TS
+/// chat-trigger unwrapping). `needsHuman: true` asks for a person; `needsHumanReason` (or
+/// `errorSummary`) is the reason shown in the thread. Empty texts are dropped; no usable body is
+/// "nothing to say".
+pub fn parse_bot_reply(body: Option<&Value>) -> BotReply {
+    let Some(body) = body else {
+        return BotReply::default();
+    };
+    let object = match body {
+        Value::Array(items) => items.iter().find(|i| i.is_object()),
+        other => Some(other),
+    };
+    let Some(Value::Object(map)) = object else {
+        return BotReply::default();
+    };
+    let clean = |s: &str| {
+        let t: String = s.trim().chars().take(MAX_MESSAGE_CHARS).collect();
+        (!t.is_empty()).then_some(t)
+    };
+    let texts = match map.get("replies").and_then(Value::as_array) {
+        Some(list) => list
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(clean)
+            .collect(),
+        None => clean(&reply_text(object.unwrap_or(&Value::Null)))
+            .into_iter()
+            .collect(),
+    };
+    let needs_human = (map.get("needsHuman") == Some(&Value::Bool(true))).then(|| {
+        ["needsHumanReason", "errorSummary"]
+            .iter()
+            .filter_map(|k| map.get(*k).and_then(Value::as_str))
+            .find_map(|s| {
+                let t: String = s.trim().chars().take(MAX_REASON_CHARS).collect();
+                (!t.is_empty()).then_some(t)
+            })
+            .unwrap_or_else(|| DEFAULT_REASON.to_string())
+    });
+    BotReply { texts, needs_human }
+}
+
+/// The body posted to n8n, the inputs of the dapsa parent workflow (`WF-selliumwork-parent`:
+/// `waId`, `displayName`, `wamids[]`, `userMsg`, `adjuntos[]`, `businessPhoneNumberId`) plus the
+/// hub's own ids. `userMsg` joins the burst with a single `\n` (what the dapsa receiver sends; its
+/// loop detector reads `[image]`-style lines with a multiline regex). `adjuntos` is always empty:
+/// media is not downloaded by the hub yet.
+pub fn bot_request(tenant_slug: &str, conversation: &ChatConversation, items: &[Value]) -> Value {
+    let strings = |key: &str| -> Vec<String> {
+        items
+            .iter()
+            .filter_map(|i| i.get(key).and_then(Value::as_str))
+            .map(str::to_string)
+            .collect()
+    };
+    let phone_number_id = items
+        .iter()
+        .find_map(|i| i.get("phoneNumberId").and_then(Value::as_str));
+    json!({
+        "waId": conversation.session_key,
+        "displayName": conversation.display_name,
+        "wamids": strings("wamid"),
+        "userMsg": strings("text").join("\n"),
+        "adjuntos": [],
+        "businessPhoneNumberId": phone_number_id,
+        "channel": conversation.channel,
+        "conversationId": conversation.id,
+        "tenant": tenant_slug,
+    })
+}
+
+fn human_has_it(c: &ChatConversation) -> bool {
+    c.is_human_in_the_loop || c.needs_human_intervention
+}
+
+/// Flags the conversation as needing a person: `needs_human_intervention` + `had_error` +
+/// `InterventionRequest` event, and the thread line TS wrote (an agent message that is NOT
+/// delivered to the channel), then re-files by the folder rules. Shared with the n8n tool route.
+pub(crate) async fn flag_needs_human(
+    tx: &mut TenantTx,
+    conversation_id: Uuid,
+    reason: &str,
+) -> Result<bool, ApiError> {
+    let now = Utc::now();
+    let flagged = tx
+        .mark_chat_needs_human(conversation_id, Some(reason), now)
+        .await
+        .map_err(|e| internal(&e))?;
+    if flagged.is_none() {
+        return Ok(false);
+    }
+    let note = NewMessage {
+        text: format!("En este momento se requirió intervención humana. Motivo: {reason}"),
+        is_inbound: false,
+        is_agent_message: true,
+        is_human_message: false,
+        display_name: Some(BOT_DISPLAY_NAME.to_string()),
+        sent_date: now,
+        source: MessageSource::System,
+    };
+    tx.append_chat_message(conversation_id, &note)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.apply_chat_folder_rules(conversation_id)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(true)
+}
+
+fn fail(what: &str, e: impl std::fmt::Display) -> JobError {
+    JobError(format!("{what}: {e}"))
+}
+
+async fn handle(ctx: JobContext, outbound: Outbound) -> Result<(), JobError> {
+    let JobContext { store, tenant, job } = ctx;
+    let Some(conversation_id) = job
+        .dedupe_key
+        .as_deref()
+        .and_then(|k| Uuid::parse_str(k).ok())
+    else {
+        // A job nobody can run: finish it instead of retrying forever.
+        tracing::error!(event = "chat.bot.bad_job", job = %job.id);
+        return Ok(());
+    };
+    let items: Vec<Value> = job.payload.as_array().cloned().unwrap_or_default();
+    if items.is_empty() {
+        return Ok(());
+    }
+
+    let mut tx = store.begin_tenant(&tenant).await?;
+    let conversation = tx.find_chat_conversation(conversation_id).await?;
+    drop(tx); // never hold a transaction across the n8n call
+    let Some(conversation) = conversation.filter(|c| !human_has_it(c)) else {
+        tracing::info!(event = "chat.bot.skipped", tenant = %tenant.slug(), conversation = %conversation_id);
+        return Ok(());
+    };
+
+    let request = bot_request(tenant.slug(), &conversation, &items);
+    let client = outbound.n8n().map_err(|e| fail("n8n", e))?;
+    let answer = client.post(&request).await.map_err(|e| fail("n8n", e))?;
+    let reply = parse_bot_reply(answer.body.as_ref());
+    if reply.texts.is_empty() && reply.needs_human.is_none() {
+        return Ok(());
+    }
+
+    let mut tx = store.begin_tenant(&tenant).await?;
+    let Some(fresh) = tx.lock_chat_conversation(conversation_id).await? else {
+        return Ok(());
+    };
+    if human_has_it(&fresh) {
+        // A person took over while the bot was answering: the human answers, not the bot.
+        tracing::info!(event = "chat.bot.reply_dropped", tenant = %tenant.slug(), conversation = %conversation_id);
+        return Ok(());
+    }
+    let now = Utc::now();
+    for text in reply.texts {
+        let message = NewMessage {
+            text,
+            is_inbound: false,
+            is_agent_message: true,
+            is_human_message: false,
+            display_name: Some(BOT_DISPLAY_NAME.to_string()),
+            sent_date: now,
+            source: MessageSource::Bot,
+        };
+        tx.append_chat_message_for_delivery(conversation_id, &message)
+            .await?;
+    }
+    if let Some(reason) = reply.needs_human {
+        flag_needs_human(&mut tx, conversation_id, &reason)
+            .await
+            .map_err(|e| fail("needs-human", e.detail))?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn reply(v: Value) -> BotReply {
+        parse_bot_reply(Some(&v))
+    }
+
+    #[test]
+    fn a_single_text_comes_from_output_text_or_message() {
+        for key in ["output", "text", "message"] {
+            let r = reply(json!({ key: "  Hola  " }));
+            assert_eq!(r.texts, vec!["Hola".to_string()], "{key}");
+            assert_eq!(r.needs_human, None);
+        }
+        assert_eq!(
+            reply(json!([{ "output": "from array" }])).texts,
+            ["from array"]
+        );
+    }
+
+    #[test]
+    fn replies_are_several_messages_in_order_without_blanks() {
+        let r = reply(json!({ "replies": ["uno", "  ", "dos", 3, "tres"], "output": "ignored" }));
+        assert_eq!(r.texts, ["uno", "dos", "tres"]);
+    }
+
+    #[test]
+    fn nothing_usable_is_nothing_to_say() {
+        assert_eq!(parse_bot_reply(None), BotReply::default());
+        assert_eq!(reply(json!("plain string")), BotReply::default());
+        assert_eq!(reply(json!({})), BotReply::default());
+        assert_eq!(reply(json!({ "output": "   " })), BotReply::default());
+        assert_eq!(reply(json!([1, "x"])), BotReply::default());
+    }
+
+    #[test]
+    fn needs_human_takes_its_reason_or_a_default() {
+        let r = reply(
+            json!({ "needsHuman": true, "needsHumanReason": " pidió un asesor ",
+                              "output": "Te paso con una persona" }),
+        );
+        assert_eq!(r.needs_human.as_deref(), Some("pidió un asesor"));
+        assert_eq!(r.texts, ["Te paso con una persona"]);
+        let r = reply(json!({ "needsHuman": true, "errorSummary": "no entiendo" }));
+        assert_eq!(r.needs_human.as_deref(), Some("no entiendo"));
+        assert_eq!(
+            reply(json!({ "needsHuman": true })).needs_human.as_deref(),
+            Some(DEFAULT_REASON)
+        );
+        // only the boolean true counts
+        assert_eq!(reply(json!({ "needsHuman": "true" })).needs_human, None);
+        assert_eq!(reply(json!({ "needsHuman": false })).needs_human, None);
+    }
+
+    #[test]
+    fn the_request_is_the_dapsa_parent_contract() {
+        let conversation = ChatConversation {
+            id: Uuid::nil(),
+            channel: "Whatsapp".into(),
+            session_key: "5491155551234".into(),
+            subscriber_id: None,
+            display_name: Some("Ana".into()),
+            is_human_in_the_loop: false,
+            needs_human_intervention: false,
+            had_human_intervention: false,
+            had_error: false,
+            is_closed: false,
+            closed_at: None,
+            follow_up_sent: false,
+            last_message_date: Utc::now(),
+            last_message_preview: None,
+            folder_id: None,
+            assigned_user_id: None,
+            assignment_group_key: None,
+            assigned_at: None,
+            created_at: Utc::now(),
+        };
+        let items = vec![
+            json!({ "wamid": "w1", "text": "hola", "phoneNumberId": "PN1" }),
+            json!({ "wamid": "w2", "text": "tengo una duda", "phoneNumberId": "PN1" }),
+        ];
+        let body = bot_request("acme", &conversation, &items);
+        assert_eq!(
+            body,
+            json!({
+                "waId": "5491155551234",
+                "displayName": "Ana",
+                "wamids": ["w1", "w2"],
+                "userMsg": "hola\ntengo una duda",
+                "adjuntos": [],
+                "businessPhoneNumberId": "PN1",
+                "channel": "Whatsapp",
+                "conversationId": Uuid::nil(),
+                "tenant": "acme",
+            })
+        );
+    }
+}

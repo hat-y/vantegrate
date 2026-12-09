@@ -101,6 +101,9 @@ pub struct Config {
     /// Master key of the per-tenant channel credentials (T69, ADR-0001 D53); `None` = channel
     /// integrations are not configured (their credential routes answer 503, nothing panics).
     pub channel_keys: Option<Arc<SecretKeys>>,
+    /// Debounce window of the chat bot queue (`CHAT_BATCH_WINDOW_MS`, default 1000 like the TS
+    /// batcher): inbound messages of one conversation arriving within it become ONE bot call.
+    pub chat_batch_window: Duration,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -225,6 +228,8 @@ impl Config {
             name: e.name,
             reason: e.reason,
         })?;
+        let chat_batch_window =
+            Duration::from_millis(number(&get, "CHAT_BATCH_WINDOW_MS", 1000, 0)?);
         let channel_keys = SecretKeys::from_lookup(&get)
             .map_err(|e| ConfigError::Invalid {
                 name: e.name,
@@ -235,6 +240,7 @@ impl Config {
             outbound,
             storage,
             channel_keys,
+            chat_batch_window,
             provider_gate: Arc::new(provider_gate),
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
@@ -325,6 +331,15 @@ mod tests {
         assert_eq!(c.base_domain, "vantegrate.com");
         assert_eq!(c.bind_addr.to_string(), "127.0.0.1:3000");
         assert_eq!(c.database_pool_max, 10);
+        assert_eq!(c.chat_batch_window, Duration::from_millis(1000));
+        let mut vars = OK.to_vec();
+        vars.push(("CHAT_BATCH_WINDOW_MS", "2500"));
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert_eq!(c.chat_batch_window, Duration::from_millis(2500));
+        let mut bad_vars = OK.to_vec();
+        bad_vars.push(("CHAT_BATCH_WINDOW_MS", "soon"));
+        let err = Config::from_lookup(env(&bad_vars)).unwrap_err();
+        assert!(err.to_string().contains("CHAT_BATCH_WINDOW_MS"), "{err}");
     }
 
     #[test]

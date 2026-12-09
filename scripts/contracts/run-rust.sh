@@ -17,6 +17,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PORT="${CONTRACT_PORT:-3918}"
 LIMITS_PORT=$((PORT + 1)) # second server with the default login rate limits (auth_limits)
 ARCONTE_STUB_PORT=$((PORT + 2)) # the arconte_rust test process serves a stand-in n8n workflow here
+CHAT_STUB_PORT=$((PORT + 3)) # the chat_ingest_rust test process serves a stand-in n8n chat bot here
 HOST=127.0.0.1
 # shellcheck source=lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
@@ -90,7 +91,8 @@ start_server() {
   # The Arconte webhook is set ONLY for the main server (never inherited from the caller's shell):
   # the limits server stays without it, which arconte_rust uses for 503 UPSTREAM_NOT_CONFIGURED.
   env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY \
-    -u CHANNEL_SECRETS_KEY -u CHANNEL_SECRETS_KEY_ID -u CHANNEL_SECRETS_PREVIOUS_KEYS DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
+    -u CHANNEL_SECRETS_KEY -u CHANNEL_SECRETS_KEY_ID -u CHANNEL_SECRETS_PREVIOUS_KEYS \
+    -u N8N_WEBHOOK_URL -u N8N_TIMEOUT_MS -u CHAT_BATCH_WINDOW_MS DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
     JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
     perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$log" 2>&1 &
@@ -116,12 +118,19 @@ start_server() {
 start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
-  CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE"
+  CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
+  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=2000
 SERVER_PID=$STARTED_PID
 SERVER_LOG="$LOG_DIR/main.log"
 # Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
 # client IP through X-Forwarded-For); its register test uses the non-admin fixture user.
-start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1
+# It shares the database, so its job runner also claims `chat.bot` jobs: it gets the same stand-in n8n
+# as the main server (without it every job it stole failed "n8n is not configured" and burned its
+# retry backoff, so the main server's bot reply arrived late or never: flaky chat_ingest_rust). It
+# stays without the Arconte webhook (that is the 503 case) and without the chat batch window (only
+# the enqueuing server reads it).
+start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1 \
+  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat"
 LIMITS_PID=$STARTED_PID
 
 echo "[rust] rls_isolation (as $APP_ROLE)"
@@ -212,6 +221,13 @@ echo "[rust] chat_console_rust (chat console: licence then tool per route, list/
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_console_rust -- --ignored --test-threads=1
+
+echo "[rust] chat_ingest_rust (Meta webhook: verify token, X-Hub-Signature-256, waId normalization, idempotent wamid, line ownership, HITL routing, debounced bot call with a stand-in n8n, bot reply + outbox row, needs-human, statuses, n8n tool routes)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
+N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_ingest_rust -- --ignored --test-threads=1
 
 echo "[rust] arconte_rust (Arconte: licence then app grant, fan-out with a stand-in n8n, per-model failures and timeout, 503 without the webhook, 16 MiB body, history, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \

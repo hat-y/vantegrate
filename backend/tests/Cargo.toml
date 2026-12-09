@@ -181,3 +181,11 @@ path = "settings_rust/main.rs"
 [[test]]
 name = "chat_console_rust"
 path = "chat_console_rust/main.rs"
+
+# Chat ingestion (T63, ADR-0001 D55): Meta's webhook `/webhooks/meta/{tenant}` (verification, signature,
+# messages, statuses), the debounced bot job against a stand-in n8n (CHAT_STUB_ADDR), HITL routing,
+# idempotency, tenant/line ownership and the n8n tool routes over HTTP (TENANCY_BASE_URL +
+# TENANCY_ADMIN_DATABASE_URL + LIMITS_BASE_URL + N8N_PROVIDER_*). Serial: shared tenants and bot runner.
+[[test]]
+name = "chat_ingest_rust"
+path = "chat_ingest_rust/main.rs"

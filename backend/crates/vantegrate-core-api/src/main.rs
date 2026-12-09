@@ -52,8 +52,8 @@ async fn serve() -> Result<(), String> {
         tracing::info!("object storage is not configured (STORAGE_S3_*)");
     }
     // Background jobs (T38): modules register their queue handlers in `background::runner`
-    // (T42 adds chat). With none registered nothing is spawned.
-    let jobs = background::runner(store.clone());
+    // (chat bot, T63). With none registered nothing is spawned.
+    let jobs = background::runner(store.clone(), outbound.clone());
     let state = AppState {
         store,
         outbound,
