@@ -4,13 +4,14 @@
 #   vantegrate_migrator + harden_database.sql -> migrate + seed as vantegrate_migrator -> start the
 #   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off; the
 #   contract user is the fixture admin and holds `setup:manage`, so it may register)
-#   plus a second server with the default limits -> rls_isolation + rbac_engine + tenant_resolution +
+#   (+ job_queue) plus a second server with the default limits -> rls_isolation + rbac_engine + tenant_resolution +
 #   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting, object-definition, record and navigation-admin and module-licence tests + object storage (MinIO) + rate-limit tests
 #   -> SIGTERM graceful-shutdown check.
 # Always stops both servers (whole process groups) and drops the database.
 # Env overrides: see lib-db.sh (PGUSER_NAME is the superuser used only to create/drop the database
 # and for test-only admin queries), CONTRACT_PORT. Dev fixtures: <repo>/tenants.
 set -euo pipefail
+
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PORT="${CONTRACT_PORT:-3918}"
@@ -112,6 +113,10 @@ echo "[rust] rbac_engine (effective capabilities, role closure, grant CHECKs; ap
 RLS_DATABASE_URL="$APP_URL" RLS_MIGRATOR_DATABASE_URL="$MIGRATOR_URL" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test rbac_engine -- --ignored
 
+echo "[rust] job_queue (Postgres job queue: debounce, SKIP LOCKED claim, lease recovery, retry/dead, runner, shutdown drain; app role)"
+RLS_DATABASE_URL="$APP_URL" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test job_queue -- --ignored
+
 echo "[rust] tenant_resolution (host parsing, absolute-form, tenant cache TTL)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 TENANCY_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" \
@@ -186,11 +191,11 @@ STORAGE_S3_ACCESS_KEY_ID="${STORAGE_S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER:-minio_d
 STORAGE_S3_SECRET_ACCESS_KEY="${STORAGE_S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD:-minio_dev_secret}}"
 if ! curl -fsS --max-time 5 "$STORAGE_S3_ENDPOINT/minio/health/ready" >/dev/null 2>&1; then
   echo "[rust] starting the compose MinIO (docker compose up -d minio)"
-  (cd "$REPO_ROOT" && perl -e 'alarm 240; exec @ARGV' docker compose up -d --wait minio >/dev/null) \
+  (cd "$REPO_ROOT" && kill_after 240 docker compose up -d --wait minio >/dev/null) \
     || { echo "[rust] could not start MinIO (is OrbStack running?)" >&2; exit 1; }
 fi
 # One-shot bucket creation (idempotent: --ignore-existing).
-(cd "$REPO_ROOT" && perl -e 'alarm 240; exec @ARGV' docker compose run --rm minio-init >/dev/null 2>&1) \
+(cd "$REPO_ROOT" && kill_after 240 docker compose run --rm minio-init >/dev/null 2>&1) \
   || { echo "[rust] minio-init (bucket creation) failed" >&2; exit 1; }
 STORAGE_TESTS_REQUIRED=1 STORAGE_S3_ENDPOINT="$STORAGE_S3_ENDPOINT" STORAGE_S3_BUCKET="$STORAGE_S3_BUCKET" \
 STORAGE_S3_ACCESS_KEY_ID="$STORAGE_S3_ACCESS_KEY_ID" STORAGE_S3_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET_ACCESS_KEY" \

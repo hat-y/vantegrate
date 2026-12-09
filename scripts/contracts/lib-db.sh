@@ -7,6 +7,15 @@
 # Env overrides: PGHOST_NAME, PGPORT_NAME, PGUSER_NAME (superuser), PGPASSWORD,
 # VANTEGRATE_MIGRATOR_PASSWORD, VANTEGRATE_APP_PASSWORD.
 
+# Hard timeout for docker calls: SIGALRM (perl alarm + exec) does not stop the
+# Go docker client, which hung the suite for hours; fork, then SIGKILL on expiry.
+kill_after() {
+  perl -e 'my $t = shift; my $pid = fork; if (!$pid) { exec @ARGV or die "exec: $!" }
+    local $SIG{ALRM} = sub { kill "KILL", $pid; waitpid $pid, 0; exit 124 };
+    alarm $t; waitpid $pid, 0; exit($? >> 8)' "$@"
+}
+
+
 export PATH="$HOME/.orbstack/bin:/opt/homebrew/bin:$PATH"
 PGHOST_NAME="${PGHOST_NAME:-127.0.0.1}"
 PGPORT_NAME="${PGPORT_NAME:-5433}"
@@ -25,7 +34,7 @@ psql_super() {
 ensure_postgres() {
   if ! psql_super -d postgres -Atc 'select 1' >/dev/null 2>&1; then
     echo "[db] starting the compose Postgres (docker compose up -d --wait)"
-    (cd "$REPO_ROOT" && perl -e 'alarm 240; exec @ARGV' docker compose up -d --wait >/dev/null) \
+    (cd "$REPO_ROOT" && kill_after 240 docker compose up -d --wait >/dev/null) \
       || { echo "[db] could not start the compose Postgres (is OrbStack running?)" >&2; return 1; }
   fi
   local ok=0
