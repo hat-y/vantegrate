@@ -1,4 +1,3 @@
-import 'server-only';
 
 export const SESSION_COOKIE_NAME = 'vantegrate_session';
 

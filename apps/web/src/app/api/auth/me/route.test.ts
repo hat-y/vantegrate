@@ -1,165 +1,118 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-
-vi.mock('server-only', () => ({}));
-
-vi.mock('next/headers', () => ({
-  cookies: vi.fn(),
-}));
-
+// @vitest-environment node
+import { afterEach, describe, expect, it } from 'vitest';
+import { startStubBackend, type StubRequest } from '@/core/lib/backend/__tests__/stubServer';
+import { calls, HOST, json, problem, refreshBody, req, setCookies } from '../__tests__/helpers';
 import { GET } from './route';
 
-const cookiesMock = (await import('next/headers')).cookies as unknown as ReturnType<typeof vi.fn>;
-
-const FETCH_ENV_KEYS = ['BACK_URL', 'BRAVIK_BACK_URL', 'BRAVIK_API_URL'] as const;
-
-const ORIGINAL_ENV: Record<string, string | undefined> = {};
-
-function clearEnvKeys(): void {
-  for (const key of FETCH_ENV_KEYS) {
-    ORIGINAL_ENV[key] = process.env[key];
-    delete process.env[key];
-  }
+let stub: Awaited<ReturnType<typeof startStubBackend>>;
+async function start(r: Parameters<typeof startStubBackend>[0]) {
+  stub = await startStubBackend(r);
+  process.env.BACK_URL = stub.url;
 }
+afterEach(async () => {
+  delete process.env.BACK_URL;
+  await stub?.close();
+});
 
-function restoreEnvKeys(): void {
-  for (const key of FETCH_ENV_KEYS) {
-    const original = ORIGINAL_ENV[key];
-    if (typeof original === 'string') {
-      process.env[key] = original;
-    } else {
-      delete process.env[key];
+// typeshare `MeResponse`
+const ME = {
+  user: { email: 'admin@sapsa.com', role_key: 'admin', displayName: 'Admin', permissions: ['setup:manage', 'customers:read'] },
+  modules: ['sellium-orders'],
+};
+
+/** A backend where only `goodAccess` is a valid access token. */
+function backend(goodAccess: string, refresh: (r: StubRequest) => ReturnType<typeof json>) {
+  return (r: StubRequest) => {
+    if (r.url === '/api/v1/auth/refresh') return refresh(r);
+    if (r.url === '/api/v1/auth/me') {
+      return r.headers.cookie === `vantegrate_session=${goodAccess}`
+        ? json(200, ME)
+        : problem(401, 'UNAUTHORIZED', 'Invalid or expired token');
     }
-  }
-}
-
-function mockCookies(value: string | undefined) {
-  return {
-    get: vi.fn((name: string) => {
-      if (name === 'vantegrate_session' && value) {
-        return { value };
-      }
-      return undefined;
-    }),
+    return json(404, {});
   };
 }
 
-function makeMeRequest(rawCookie: string | null): Request {
-  const headers: Record<string, string> = {};
-  if (rawCookie !== null) headers.cookie = rawCookie;
-  return new Request('http://localhost:3000/api/auth/me', {
-    method: 'GET',
-    headers,
-  });
-}
-
-describe('/api/auth/me BFF', () => {
-  beforeEach(() => {
-    clearEnvKeys();
-    vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    restoreEnvKeys();
-  });
-
-  it('returns 401 when no session cookie is set', async () => {
-    cookiesMock.mockResolvedValue(mockCookies(undefined));
-    const fetchMock = vi.fn();
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const res = await GET(makeMeRequest(null));
-    expect(res.status).toBe(401);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('forwards the raw Cookie header to the upstream (no Authorization)', async () => {
-    process.env.BACK_URL = 'http://localhost:3001';
-    cookiesMock.mockResolvedValue(mockCookies('access.jwt.token'));
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ user: { username: 'alice', role: 'user', displayName: 'Alice' } }),
-      text: async () => '',
-    })) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const res = await GET(
-      makeMeRequest('vantegrate_session=access.jwt.token; vantegrate_refresh=refresh.jwt'),
-    );
+describe('GET /api/auth/me', () => {
+  it('relays /api/v1/auth/me with the session cookie and the public Host', async () => {
+    await start(backend('good', () => json(500, {})));
+    const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_session=good; vantegrate_refresh=r-ok' }));
     expect(res.status).toBe(200);
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const url = fetchMock.mock.calls[0]?.[0] as string;
-    expect(url).toBe('http://localhost:3001/api/auth/me');
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    const headers = init.headers as Record<string, string>;
-    expect(headers.Cookie).toBe(
-      'vantegrate_session=access.jwt.token; vantegrate_refresh=refresh.jwt',
-    );
-    expect(headers.Authorization).toBeUndefined();
+    expect(await res.json()).toEqual(ME);
+    expect(res.headers.getSetCookie()).toEqual([]);
+    const [upstream] = calls(stub.requests, '/api/v1/auth/me');
+    expect(upstream.headers.cookie).toBe('vantegrate_session=good');
+    expect(upstream.headers.host).toBe(HOST);
   });
 
-  it('returns 502 when the upstream is unreachable', async () => {
-    process.env.BACK_URL = 'http://localhost:3001';
-    cookiesMock.mockResolvedValue(mockCookies('access.jwt.token'));
-    const fetchMock = vi.fn(async () => {
-      throw new Error('ECONNREFUSED');
-    }) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const res = await GET(makeMeRequest('vantegrate_session=access.jwt.token'));
-    expect(res.status).toBe(502);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toMatch(/no disponible/i);
+  it('expired access token: refreshes ONCE, retries and succeeds with rotated cookies', async () => {
+    await start(backend('new-acc', () => json(200, refreshBody('new-acc', 'new-ref'))));
+    const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_session=stale; vantegrate_refresh=r-exp' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(ME);
+    const cookies = setCookies(res);
+    expect(cookies.vantegrate_session.value).toBe('new-acc');
+    expect(cookies.vantegrate_refresh.value).toBe('new-ref');
+    expect(calls(stub.requests, '/api/v1/auth/refresh')).toHaveLength(1);
+    expect(calls(stub.requests, '/api/v1/auth/me').map((r) => r.headers.cookie)).toEqual([
+      'vantegrate_session=stale',
+      'vantegrate_session=new-acc',
+    ]);
   });
 
-  it('mirrors upstream 401/403 with the upstream body', async () => {
-    process.env.BACK_URL = 'http://localhost:3001';
-    cookiesMock.mockResolvedValue(mockCookies('access.jwt.token'));
-    const fetchMock = vi.fn(async () => ({
-      ok: false,
-      status: 401,
-      json: async () => ({ message: 'No autorizado.' }),
-      text: async () => '',
-    })) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const res = await GET(makeMeRequest('vantegrate_session=access.jwt.token'));
+  it('failed refresh logs out: 401 and both cookies cleared, no second /me', async () => {
+    await start(backend('never', () => problem(401, 'UNAUTHORIZED', 'Invalid refresh token')));
+    const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_session=stale; vantegrate_refresh=r-dead' }));
     expect(res.status).toBe(401);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toBe('No autorizado.');
+    const cookies = setCookies(res);
+    expect(cookies.vantegrate_session.maxAge).toBe(0);
+    expect(cookies.vantegrate_refresh.maxAge).toBe(0);
+    expect(calls(stub.requests, '/api/v1/auth/refresh')).toHaveLength(1);
+    expect(calls(stub.requests, '/api/v1/auth/me')).toHaveLength(1);
   });
 
-  it('sets Cache-Control: no-store on successful responses', async () => {
-    process.env.BACK_URL = 'http://localhost:3001';
-    cookiesMock.mockResolvedValue(mockCookies('access.jwt.token'));
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ user: {} }),
-      text: async () => '',
-    })) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const res = await GET(makeMeRequest('vantegrate_session=access.jwt.token'));
-    expect(res.headers.get('Cache-Control')).toBe('no-store');
+  it('refresh that merely fails (5xx): 401 relayed, cookies untouched', async () => {
+    await start(backend('never', () => problem(500, 'INTERNAL_ERROR', 'boom') as never));
+    const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_session=stale; vantegrate_refresh=r-5xx' }));
+    expect(res.status).toBe(401);
+    expect(res.headers.getSetCookie()).toEqual([]);
   });
 
-  it('uses BACK_URL when set', async () => {
-    process.env.BACK_URL = 'http://localhost:9999';
-    cookiesMock.mockResolvedValue(mockCookies('access.jwt.token'));
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({}),
-      text: async () => '',
-    })) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  it('a refreshed token the backend still rejects is not refreshed again (once)', async () => {
+    await start(backend('never', () => json(200, refreshBody('still-bad', 'ref-bad'))));
+    const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_session=stale; vantegrate_refresh=r-twice' }));
+    expect(res.status).toBe(401);
+    expect(calls(stub.requests, '/api/v1/auth/refresh')).toHaveLength(1);
+    expect(calls(stub.requests, '/api/v1/auth/me')).toHaveLength(2);
+  });
 
-    await GET(makeMeRequest('vantegrate_session=access.jwt.token'));
-    const url = fetchMock.mock.calls[0]?.[0] as string;
-    expect(url).toBe('http://localhost:9999/api/auth/me');
+  it('only the refresh cookie left (access cookie expired): refreshes and answers', async () => {
+    await start(backend('acc-only-ref', () => json(200, refreshBody('acc-only-ref', 'ref-next'))));
+    const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_refresh=r-only' }));
+    expect(res.status).toBe(200);
+    expect(setCookies(res).vantegrate_session.value).toBe('acc-only-ref');
+  });
+
+  it('no cookies: 401 and the backend is not called', async () => {
+    await start(json(200, ME));
+    const res = await GET(req('/api/auth/me'));
+    expect(res.status).toBe(401);
+    expect(stub.requests).toEqual([]);
+  });
+
+  it('/me failing is an error, never an empty permission list (fail-closed)', async () => {
+    await start(problem(500, 'INTERNAL_ERROR', 'db down'));
+    const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_session=good' }));
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.error).toBe('db down');
+    expect(body.user).toBeUndefined();
+  });
+
+  it('backend unreachable: 502', async () => {
+    await start(json(200, ME));
+    process.env.BACK_URL = 'http://127.0.0.1:1';
+    const res = await GET(req('/api/auth/me', { cookie: 'vantegrate_session=good' }));
+    expect(res.status).toBe(502);
   });
 });
-

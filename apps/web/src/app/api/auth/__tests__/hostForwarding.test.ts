@@ -46,11 +46,11 @@ describe('auth BFF routes forward the public Host (tenant by subdomain)', () => 
       new Request('http://localhost:3000/api/auth/login', {
         method: 'POST',
         headers: { host: HOST, 'content-type': 'application/json' },
-        body: JSON.stringify({ username: 'a@sapsa.com', password: 'pw' }),
+        body: JSON.stringify({ email: 'a@sapsa.com', password: 'pw' }),
       }) as never,
     );
     expect(res.status).toBe(401);
-    expect(stub.requests[0].url).toBe('/api/auth/login');
+    expect(stub.requests[0].url).toBe('/api/v1/auth/login');
     expect(stub.requests[0].headers.host).toBe(HOST);
   });
 
@@ -58,10 +58,10 @@ describe('auth BFF routes forward the public Host (tenant by subdomain)', () => 
     await refresh(
       new Request('http://localhost:3000/api/auth/refresh', {
         method: 'POST',
-        headers: { host: HOST },
+        headers: { host: HOST, cookie: 'vantegrate_refresh=host-fwd-token' },
       }),
     );
-    expect(stub.requests[0].url).toBe('/api/auth/refresh');
+    expect(stub.requests[0].url).toBe('/api/v1/auth/refresh');
     expect(stub.requests[0].headers.host).toBe(HOST);
   });
 

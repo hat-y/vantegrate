@@ -1,6 +1,15 @@
 import { NextResponse } from 'next/server';
 import { backendFetch, type HostSource } from './backendFetch';
 import { adaptProblemResponse } from './problem';
+import { REFRESH_COOKIE_NAME } from '@/core/auth/session-cookie';
+import {
+  clearSessionCookies,
+  readCookie,
+  refreshSession,
+  sessionCookieHeader,
+  setSessionCookies,
+  type SessionTokens,
+} from '@/core/auth/sessionTokens';
 
 /**
  * Shared engine of every BFF pass-through route (`/api/core/*`,
@@ -12,7 +21,10 @@ import { adaptProblemResponse } from './problem';
  *  - forwards body, query string, cookie and `If-Match` / `If-None-Match`;
  *  - returns status, body, `ETag` and `Location`, `Cache-Control: no-store`;
  *  - converts RFC 9457 problem+json to the shape the frontend reads;
- *  - maps timeouts to 504 and network failures to 502.
+ *  - maps timeouts to 504 and network failures to 502;
+ *  - when the backend answers 401 and the request carries the refresh cookie,
+ *    refreshes the session ONCE and retries; the rotated cookies ride on the
+ *    response, a refused refresh clears them (the 401 is relayed either way).
  */
 
 /** Methods the generic proxies relay (D33 views need PUT/DELETE + If-Match). */
@@ -72,14 +84,27 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 60_000);
   try {
-    const upstream = await adaptProblemResponse(
-      await backendFetch(source, `${opts.path}${search}`, {
+    const send = (h: Record<string, string>) =>
+      backendFetch(source, `${opts.path}${search}`, {
         method,
-        headers,
+        headers: h,
         body: bodyText || undefined,
         signal: controller.signal,
-      }),
-    );
+      });
+    let raw = await send(headers);
+    let rotated: SessionTokens | null = null;
+    let refreshRefused = false;
+    const refreshValue = source ? readCookie(source, REFRESH_COOKIE_NAME) : undefined;
+    if (raw.status === 401 && refreshValue) {
+      const outcome = await refreshSession(source, refreshValue);
+      if (outcome.ok) {
+        rotated = outcome.tokens;
+        raw = await send({ ...headers, Cookie: sessionCookieHeader(outcome.tokens.accessToken) });
+      } else {
+        refreshRefused = outcome.rejected;
+      }
+    }
+    const upstream = await adaptProblemResponse(raw);
 
     const out = new Headers({ 'Cache-Control': 'no-store' });
     const ct = upstream.headers.get('Content-Type');
@@ -94,10 +119,13 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
       if (value) out.set(name, value);
     }
     const text = await upstream.text();
-    return new NextResponse(upstream.status === 204 ? null : text, {
+    const response = new NextResponse(upstream.status === 204 ? null : text, {
       status: upstream.status,
       headers: out,
     });
+    if (rotated) setSessionCookies(response, rotated);
+    else if (refreshRefused) clearSessionCookies(response);
+    return response;
   } catch (err: unknown) {
     const isAbort =
       err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');

@@ -33,9 +33,6 @@ export default async function SetupSectionPage({
     redirect('/login');
   }
 
-  if (decoded.profile !== 'admin') {
-    redirect('/dashboard');
-  }
 
   const { section } = await params;
   const knownSection = SETUP_REGISTRY.find(

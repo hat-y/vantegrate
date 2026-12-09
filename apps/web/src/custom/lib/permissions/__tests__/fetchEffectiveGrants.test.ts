@@ -10,7 +10,7 @@ describe('fetchEffectiveGrants', () => {
     vi.unstubAllGlobals();
   });
 
-  it('returns user.permissions from /api/auth/me', async () => {
+  it('returns user.permissions from /api/v1/auth/me', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -28,13 +28,23 @@ describe('fetchEffectiveGrants', () => {
 
     expect(grants).toEqual(['products:read', 'products:write']);
     expect(fetch).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/auth\/me$/),
+      expect.stringMatching(/\/api\/v1\/auth\/me$/),
       expect.objectContaining({
         headers: expect.objectContaining({
           Cookie: 'vantegrate_session=abc',
         }),
       }),
     );
+  });
+
+  it('throws on a malformed /me (no permissions list): never an empty grant list', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ user: {} }) }),
+    );
+    await expect(fetchEffectiveGrants('vantegrate_session=odd')).rejects.toMatchObject({
+      status: 502,
+    });
   });
 
   it('throws when /me is not ok', async () => {

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,13 +20,16 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ email, password }),
       });
 
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
 
       if (!res.ok) {
-        throw new Error(data.error || 'Credenciales inválidas.');
+        // The BFF answers every failure (wrong password, login limit, ...)
+        // with a Spanish `{error}`; show it as is.
+        setError(data.error || 'No se pudo iniciar sesión. Intentá de nuevo.');
+        return;
       }
 
       // Stage 7B-1: the back sets `vantegrate_session` as an httpOnly
@@ -35,8 +38,8 @@ export default function LoginPage() {
 
       router.push('/dashboard');
       router.refresh();
-    } catch (err: unknown) {
-      setError('Credenciales inválidas o error de conexión. Por favor, intenta de nuevo.');
+    } catch {
+      setError('Error de conexión. Por favor, intentá de nuevo.');
     } finally {
       setLoading(false);
     }
@@ -91,25 +94,35 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label className="block text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-              Usuario
+            <label
+              htmlFor="login-email"
+              className="block text-xs font-semibold text-text-muted uppercase tracking-wider mb-2"
+            >
+              Correo electrónico
             </label>
             <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="ej. admin"
+              id="login-email"
+              type="email"
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="nombre@empresa.com"
               className="w-full px-4 py-3 bg-surface border border-border-subtle rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary text-text-main placeholder:text-text-placeholder transition-all"
               required
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
+            <label
+              htmlFor="login-password"
+              className="block text-xs font-semibold text-text-muted uppercase tracking-wider mb-2"
+            >
               Contraseña
             </label>
             <input
+              id="login-password"
               type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"

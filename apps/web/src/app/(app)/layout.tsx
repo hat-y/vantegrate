@@ -1,7 +1,5 @@
 import React from 'react';
-import { redirect } from 'next/navigation';
-import { cookies } from 'next/headers';
-import { verifyToken } from '@/core/auth/jwt';
+import { canManageSetup, fetchMe, redirectWithoutSession } from '@/core/auth/me';
 import AppShell from './AppShell';
 import { TabsIntegration } from '@/core/components/ui/TabsIntegration';
 
@@ -10,30 +8,32 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('vantegrate_session')?.value;
-
-  if (!sessionToken) {
-    redirect('/login');
+  // The Rust API is the only authority (GET /api/v1/auth/me): no JWT is
+  // decoded here. No cookie -> /login; a refused session -> one refresh round
+  // trip, else logout (the route handler clears the cookies, which breaks the
+  // loop with the middleware).
+  const me = await fetchMe();
+  if (me.kind === 'no-session' || me.kind === 'rejected') {
+    await redirectWithoutSession(me);
+  }
+  if (me.kind !== 'ok') {
+    // Fail-closed: without a readable /me nothing of the app is rendered.
+    throw new Error('No se pudo cargar tu sesión. Intentá de nuevo en unos minutos.');
   }
 
-  const decoded = verifyToken(sessionToken);
-  if (!decoded) {
-    // Route via the logout endpoint so the stale cookie is cleared before
-    // the browser lands on `/login`. Redirecting straight to `/login`
-    // would let the middleware see the still-present cookie and bounce
-    // back to `/sellium/chat-console`, producing an infinite redirect
-    // loop. Server Components cannot mutate cookies in Next 15+, so the
-    // clear must happen in the Route Handler response.
-    redirect('/api/auth/logout');
-  }
+  // AppShell shows the Setup entry for `profile === 'admin'`; the admin gate
+  // is the `setup:manage` permission (S23), never the role key.
+  // A role key of `admin` without the permission must not open it either.
+  const roleKey = me.user.role_key ?? '';
+  const profile = canManageSetup(me)
+    ? 'admin'
+    : roleKey.trim().toLowerCase() === 'admin'
+      ? 'user'
+      : roleKey;
 
   return (
     <TabsIntegration>
-      <AppShell
-        username={decoded.displayName || decoded.username || ''}
-        profile={decoded.profile ?? ''}
-      >
+      <AppShell username={me.user.displayName || me.user.email} profile={profile}>
         {children}
       </AppShell>
     </TabsIntegration>

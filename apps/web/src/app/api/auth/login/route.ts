@@ -1,261 +1,89 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { signToken } from '@/core/auth/jwt';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
-import {
-  SESSION_COOKIE_NAME,
-  REFRESH_COOKIE_NAME,
-  buildSessionCookieOptions,
-  buildRefreshCookieOptions,
-  sessionTtlSeconds,
-} from '@/core/auth/session-cookie';
-
+import { setSessionCookies, tokensFromPayload } from '@/core/auth/sessionTokens';
 
 /**
- * Stage 7B-1 — auth/login BFF.
+ * Email + password login against the Rust API (`POST /api/v1/auth/login`,
+ * S12). The tenant comes from the public Host, forwarded by `backendFetch`.
  *
- * - Calls bravik-back POST /api/auth/login.
- * - Accepts the Bravik token-only response shape (legacy): `{ token }`.
- * - Also accepts the Stage 7B-2 shape with split sessions:
- *     `{ token, accessToken, refreshToken, expiresIn }`
- *   The back ships both `accessToken`/`refreshToken` for forward-compat;
- *   we normalize them through the legacy `token` field as a defensive
- *   fallback so an older back still works.
- * - Optionally fetches /api/auth/me to fill in display name / role when
- *   Bravik only returns a token. Falls back gracefully on failure.
- * - Sets BOTH `vantegrate_session` (HttpOnly, 15 min) AND `vantegrate_refresh`
- *   (HttpOnly, 7 days env-controlled) cookies server-side.
- * - Returns a normalized `{ success, user, expiresIn }` payload so the browser
- *   no longer needs to write the cookie client-side.
- *
- * Env:
- *   - Backend base URL: resolved by `@/core/lib/backBaseUrl`
- *     (BACK_URL > BRAVIK_BACK_URL > CHAT_BACKEND_URL > http://localhost:3001).
- *   - The public Host of this request is forwarded to the backend
- *     (`backendFetch`) so it can resolve the tenant by subdomain.
- *   - JWT_SECRET must match the back; the cookie is signed by the same
- *     secret via `verifyToken` consumers, so this is a load-bearing
- *     invariant (see src/core/auth/jwt.ts).
- *   - SESSION_TTL_SECONDS / REFRESH_TTL_SECONDS override the cookie maxAge.
+ * Success sets the session cookie (access token) and the refresh cookie
+ * (HttpOnly) from the typeshare `LoginResponse` and returns `{success,
+ * expiresIn}`. Every failure sets nothing and answers a Spanish `{error}`.
  */
 
-interface BravikLoginResponse {
-  token: string;
-  /** Stage 7B-2: short-lived access token (15 min). Equal to `token` today. */
-  accessToken?: string;
-  /** Stage 7B-2: long-lived refresh token (env JWT_REFRESH_TTL). */
-  refreshToken?: string;
-  /** Stage 7B-2: upstream-declared expiry in seconds. Echoed back verbatim. */
-  expiresIn?: number;
-  user?: {
-    username?: string;
-    role?: 'admin' | 'user';
-    displayName?: string;
-  };
-  /** Stage 7B-1: legacy field. Some responses returned a string instead. */
-  expiresInLegacy?: string;
-}
+const LOGIN_TIMEOUT_MS = 5_000;
+/** D18 caps, checked here so an over-long value never reaches the backend. */
+const MAX_EMAIL_BYTES = 254;
+const MAX_PASSWORD_BYTES = 1024;
 
-interface BravikAuthMeResponse {
-  user?: {
-    username: string;
-    role: 'admin' | 'user';
-    displayName: string;
-  };
-}
+export const LOGIN_MESSAGES = {
+  badBody: 'Cuerpo de la petición inválido.',
+  missing: 'Por favor, introduce tu correo y contraseña.',
+  invalid: 'Correo o contraseña incorrectos.',
+  rateLimited:
+    'Demasiados intentos de inicio de sesión. Esperá unos minutos e intentá de nuevo.',
+  generic: 'Error de autenticación.',
+  unreachable: 'No se pudo contactar el servicio de autenticación.',
+  timeout: 'El servicio de autenticación no responde. Intentá de nuevo en unos minutos.',
+  badResponse: 'Respuesta inválida del servicio de autenticación.',
+} as const;
 
-interface NormalizedLoginResult {
-  accessToken: string;
-  refreshToken: string;
-  user: {
-    username: string;
-    role: 'admin' | 'user';
-    displayName: string;
-  };
-  expiresIn: number;
-}
-
-async function fetchAuthMe(req: Request, token: string): Promise<NormalizedLoginResult['user'] | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
-  try {
-    const res = await backendFetch(req, '/api/auth/me', {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-      signal: controller.signal,
-    });
-    if (!res.ok) return null;
-    const body = (await res.json()) as BravikAuthMeResponse;
-    if (!body.user) return null;
-    return {
-      username: body.user.username,
-      role: body.user.role,
-      displayName: body.user.displayName,
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function normalize(data: BravikLoginResponse, fetchedUser: NormalizedLoginResult['user'] | null): NormalizedLoginResult {
-  const user = {
-    username: data.user?.username ?? fetchedUser?.username ?? '',
-    role: data.user?.role ?? fetchedUser?.role ?? 'user',
-    displayName:
-      data.user?.displayName ??
-      fetchedUser?.displayName ??
-      data.user?.username ??
-      fetchedUser?.username ??
-      '',
-  };
-  // Stage 7B-2: prefer the new explicit fields, fall back to the legacy
-  // `token` field so older backends still work. The session cookie value
-  // must be verifiable by `verifyToken` (defense in depth below).
-  const accessToken = data.accessToken ?? data.token;
-  const refreshToken = data.refreshToken ?? data.token;
-  const expiresInSeconds =
-    typeof data.expiresIn === 'number' && data.expiresIn > 0
-      ? data.expiresIn
-      : sessionTtlSeconds();
-  return {
-    accessToken,
-    refreshToken,
-    user,
-    expiresIn: expiresInSeconds,
-  };
+function fail(message: string, status: number, headers?: Record<string, string>) {
+  return NextResponse.json({ error: message }, { status, headers });
 }
 
 export async function POST(req: NextRequest) {
-  let body: { username?: string; password?: string };
+  let body: { email?: unknown; password?: unknown };
   try {
-    body = (await req.json()) as { username?: string; password?: string };
+    body = (await req.json()) as typeof body;
   } catch {
-    return NextResponse.json(
-      { error: 'Cuerpo de la petición inválido.' },
-      { status: 400 },
-    );
+    return fail(LOGIN_MESSAGES.badBody, 400);
   }
 
-  const username = body.username?.trim();
-  const password = body.password;
-  if (!username || !password) {
-    return NextResponse.json(
-      { error: 'Por favor, introduce usuario y contraseña.' },
-      { status: 400 },
-    );
+  const email = typeof body?.email === 'string' ? body.email.trim() : '';
+  const password = typeof body?.password === 'string' ? body.password : '';
+  if (!email || !password) return fail(LOGIN_MESSAGES.missing, 400);
+  if (
+    Buffer.byteLength(email) > MAX_EMAIL_BYTES ||
+    Buffer.byteLength(password) > MAX_PASSWORD_BYTES
+  ) {
+    return fail(LOGIN_MESSAGES.invalid, 400);
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS);
   let upstream: Response;
   try {
-    upstream = await backendFetch(req, '/api/auth/login', {
+    upstream = await backendFetch(req, '/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ email, password }),
       signal: controller.signal,
     });
   } catch (error) {
+    const aborted = (error as { name?: string })?.name === 'AbortError';
+    return fail(aborted ? LOGIN_MESSAGES.timeout : LOGIN_MESSAGES.unreachable, 502);
+  } finally {
     clearTimeout(timer);
-    const message =
-      (error as { name?: string })?.name === 'AbortError'
-        ? 'El servicio de autenticación no responde. ¿Está corriendo el back?'
-        : 'Ocurrió un error en el servidor.';
-    return NextResponse.json({ error: message }, { status: 502 });
   }
-  clearTimeout(timer);
 
   if (upstream.status === 401 || upstream.status === 403) {
-    return NextResponse.json(
-      { error: 'Usuario o contraseña incorrectos.' },
-      { status: 401 },
-    );
+    return fail(LOGIN_MESSAGES.invalid, 401);
   }
+  if (upstream.status === 429) {
+    const retryAfter = upstream.headers.get('retry-after');
+    return fail(LOGIN_MESSAGES.rateLimited, 429, retryAfter ? { 'Retry-After': retryAfter } : undefined);
+  }
+  if (upstream.status === 400) return fail(LOGIN_MESSAGES.invalid, 400);
   if (!upstream.ok) {
-    let detail = '';
-    try {
-      const peek = (await upstream.text()) ?? '';
-      detail = peek.slice(0, 200);
-    } catch {
-      // Ignore body read errors; surface generic message instead.
-    }
-    return NextResponse.json(
-      {
-        error: 'Error de autenticación.',
-        ...(detail ? { detail } : {}),
-      },
-      { status: upstream.status },
-    );
+    return fail(LOGIN_MESSAGES.generic, upstream.status >= 500 ? 502 : upstream.status);
   }
 
-  let payload: BravikLoginResponse;
-  try {
-    payload = (await upstream.json()) as BravikLoginResponse;
-  } catch {
-    return NextResponse.json(
-      { error: 'Respuesta inválida del servicio de autenticación.' },
-      { status: 502 },
-    );
-  }
+  const tokens = tokensFromPayload(await upstream.json().catch(() => null));
+  if (!tokens) return fail(LOGIN_MESSAGES.badResponse, 502);
 
-  if (!payload?.token || typeof payload.token !== 'string') {
-    return NextResponse.json(
-      { error: 'Respuesta inválida del servicio de autenticación.' },
-      { status: 502 },
-    );
-  }
-
-  // Sanity-check that the JWT is signable with the shared secret; if not,
-  // we refuse to set the cookie because no consumer will be able to verify it.
-  // The defense applies to the access token (the value we put in the
-  // vantegrate_session cookie). If the access token fails verification but
-  // the refresh token is present, we still fail closed — the BFF only
-  // continues when the session cookie value will be consumable.
-  const { verifyToken } = await import('@/core/auth/jwt');
-  const sessionCookieValue = payload.accessToken ?? payload.token;
-  const verified = verifyToken(sessionCookieValue);
-  if (!verified) {
-    return NextResponse.json(
-      { error: 'Token firmado con un secreto no compartido con el front.' },
-      { status: 502 },
-    );
-  }
-
-  // Optional /me lookup only when login did not include user details.
-  const fetchedUser =
-    payload.user?.username && payload.user?.role
-      ? null
-      : await fetchAuthMe(req, payload.token);
-
-  const normalized = normalize(payload, fetchedUser);
-
-  const response = NextResponse.json({
-    success: true,
-    user: normalized.user,
-    expiresIn: normalized.expiresIn,
-  });
-
-  // Set both cookies server-side. The refresh cookie carries the long-lived
-  // refresh token; the session cookie carries the short-lived access token
-  // (or the legacy `token` field) that all BFF routes forward upstream.
-  response.cookies.set(
-    SESSION_COOKIE_NAME,
-    normalized.accessToken,
-    buildSessionCookieOptions(),
-  );
-  response.cookies.set(
-    REFRESH_COOKIE_NAME,
-    normalized.refreshToken,
-    buildRefreshCookieOptions(),
-  );
+  const response = NextResponse.json({ success: true, expiresIn: tokens.expiresIn });
+  setSessionCookies(response, tokens);
+  response.headers.set('Cache-Control', 'no-store');
   return response;
 }
-
-// `signToken` is still exported for backward compatibility.
-    // After `remove-oracle-stub` retired `/api/dev/session`, no internal
-    // route in this repo calls it. `verifyToken` (in src/core/auth/jwt.ts)
-    // is the load-bearing consumer that gates every protected route.
-export { signToken };
-
-

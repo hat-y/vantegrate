@@ -45,6 +45,17 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // The access cookie is gone but the refresh cookie is not: rotate the
+  // session in the route handler (the only place cookies can be rewritten)
+  // and come back. A refused refresh clears the cookies and lands on /login.
+  const refreshToken = req.cookies.get('vantegrate_refresh')?.value;
+  if (!sessionToken && refreshToken && !pathname.startsWith('/api/') && pathname !== '/login') {
+    const url = req.nextUrl.clone();
+    url.pathname = '/api/auth/refresh';
+    url.search = `?next=${encodeURIComponent(`${pathname}${req.nextUrl.search}`)}`;
+    return NextResponse.redirect(url);
+  }
+
   // If no session token is present and trying to access private path, redirect to login
   if (!sessionToken && !isPublicPath) {
     const url = req.nextUrl.clone();
@@ -66,7 +77,10 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  return NextResponse.next();
+  // Server components read the requested path to come back after a refresh.
+  const forwarded = new Headers(req.headers);
+  forwarded.set('x-vantegrate-path', `${pathname}${req.nextUrl.search}`);
+  return NextResponse.next({ request: { headers: forwarded } });
 }
 
 export const config = {

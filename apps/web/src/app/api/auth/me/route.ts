@@ -1,58 +1,68 @@
-import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
 import { adaptProblemResponse } from '@/core/lib/backend/problem';
+import { REFRESH_COOKIE_NAME, SESSION_COOKIE_NAME } from '@/core/auth/session-cookie';
+import {
+  clearSessionCookies,
+  readCookie,
+  refreshSession,
+  sessionCookieHeader,
+  setSessionCookies,
+  type SessionTokens,
+} from '@/core/auth/sessionTokens';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/auth/me — BFF proxy to bravik-back /api/auth/me.
+ * GET /api/auth/me: BFF over `GET /api/v1/auth/me` (`MeResponse`).
  *
- * Stage 7B-2 (cookie-session-auth, option A): we forward the request to
- * the upstream using the raw `Cookie:` header instead of constructing
- * an `Authorization: Bearer` header. The upstream now accepts either
- * (it looks at the cookie first, then falls back to Bearer), so this
- * produces a single, uniform transport regardless of how the browser
- * sends the cookie.
- *
- * Returns effective permissions (role ∪ PS ∪ groups − muting).
- *
- * Failure modes:
- *   - No session cookie → 401 (the upstream would also refuse, but we
- *     short-circuit to avoid a needless round-trip).
- *   - Upstream non-OK → mirror the upstream status + body verbatim.
- *   - Network failure → 502 with `{ error, detail }`.
+ * The backend is the only authority. When it answers 401 for the session
+ * cookie the BFF refreshes ONCE and retries; a refused refresh clears both
+ * cookies (401), a refresh that merely failed keeps them. Any other failure
+ * is relayed as an error, never as an empty permission list (callers fail
+ * closed).
  */
+
+const ME_TIMEOUT_MS = 5_000;
+
+async function callMe(req: Request, session: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ME_TIMEOUT_MS);
+  try {
+    return await adaptProblemResponse(
+      await backendFetch(req, '/api/v1/auth/me', {
+        headers: { Cookie: sessionCookieHeader(session), Accept: 'application/json' },
+        signal: controller.signal,
+      }),
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function GET(req: Request) {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('vantegrate_session')?.value;
-  if (!sessionToken) {
+  const session = readCookie(req, SESSION_COOKIE_NAME);
+  const refresh = readCookie(req, REFRESH_COOKIE_NAME);
+  if (!session && !refresh) {
     return NextResponse.json({ error: 'No autenticado.' }, { status: 401 });
   }
 
-  // Read the raw Cookie header from the inbound request so we can forward
-  // it verbatim. The access token is HttpOnly — the browser includes it
-  // in the same Header when we set the cookie on the BFF response, so
-  // the inbound Cookie header carries the value the upstream expects.
-  const rawCookieHeader = req.headers.get('cookie') ?? '';
-
+  let rotated: SessionTokens | null = null;
+  let res: Response;
   try {
-    const res = await adaptProblemResponse(
-      await backendFetch(req, '/api/auth/me', {
-        headers: { Cookie: rawCookieHeader },
-      }),
-    );
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return NextResponse.json(
-        {
-          error:
-            (body as { message?: string }).message ?? 'No se pudo cargar /me.',
-        },
-        { status: res.status },
-      );
+    res = session ? await callMe(req, session) : new Response(null, { status: 401 });
+    if (res.status === 401 && refresh) {
+      const outcome = await refreshSession(req, refresh);
+      if (!outcome.ok && outcome.rejected) {
+        const out = NextResponse.json({ error: 'Sesión expirada.' }, { status: 401 });
+        clearSessionCookies(out);
+        return out;
+      }
+      if (outcome.ok) {
+        rotated = outcome.tokens;
+        res = await callMe(req, outcome.tokens.accessToken);
+      }
     }
-    return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     return NextResponse.json(
       {
@@ -62,6 +72,14 @@ export async function GET(req: Request) {
       { status: 502 },
     );
   }
+
+  const body = (await res.json().catch(() => ({}))) as { message?: string };
+  const out = res.ok
+    ? NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } })
+    : NextResponse.json(
+        { error: body.message ?? 'No se pudo cargar /me.' },
+        { status: res.status },
+      );
+  if (rotated) setSessionCookies(out, rotated);
+  return out;
 }
-
-

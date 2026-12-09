@@ -1,183 +1,78 @@
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { REFRESH_COOKIE_NAME } from '@/core/auth/session-cookie';
 import {
-  SESSION_COOKIE_NAME,
-  REFRESH_COOKIE_NAME,
-  buildSessionCookieOptions,
-  buildRefreshCookieOptions,
-  sessionTtlSeconds,
-} from '@/core/auth/session-cookie';
+  REFRESHED_MARKER_COOKIE,
+  clearSessionCookies,
+  readCookie,
+  refreshSession,
+  safeNextPath,
+  setSessionCookies,
+} from '@/core/auth/sessionTokens';
 
 /**
- * BFF — POST /api/auth/refresh.
+ * Rotates the session through `POST /api/v1/auth/refresh`.
  *
- * Stage 7B-2 (cookie-session-auth, option A): the barrel uses the long-lived
- * `vantegrate_refresh` cookie to mint a fresh `vantegrate_session` cookie
- * after the session one expires. The bravik-back upstream (`POST
- * /api/auth/refresh`) accepts the refresh token either as a `Cookie:
- * vantegrate_refresh=<value>` header or as a `body.refreshToken` and
- * responds with the rotated access + refresh tokens + an optional
- * `expiresIn`. This BFF forwards the cookie header verbatim (raw) and
- * mirrors the upstream response onto the response cookies.
- *
- * Why forward the raw `Cookie:` header instead of constructing one:
- *   - The back issues `Set-Cookie: vantegrate_refresh=...; HttpOnly; ...`
- *     on rotate and reads the value off the `Cookie:` header on the next
- *     request. Re-constructing the header risks dropping or re-encoding
- *     a value that includes characters the URL parser would touch; using
- *     the raw header preserves the bytes exactly.
- *   - The sign / verify lives entirely on the back; the BFF only relays.
- *
- * Failure modes:
- *   - No refresh cookie → 401 (mirrors upstream `401 { error: '...' }`).
- *   - Upstream 401/403 → clear both cookies locally, return 401.
- *   - Other upstream failure (timeout, 5xx, malformed body) → 502.
- *   - Successful rotation → mirror both cookies, return 200 with
- *     `{ success: true, expiresIn }`.
- *
- * NOTE: this route does NOT verify the upstream access token locally — the
- * session cookie value is the upstream-rotated JWT, and trusting the
- * upstream rotation is the Stage 7B-2 invariant. Defense in depth on the
- * access token is owned by the read-side BFF routes via
- * `authorizeCoreRequest` etc.
+ * - POST (JSON): used by fetchers; 200 `{success, expiresIn}` with both
+ *   cookies rotated, 401 + cookies cleared when the backend refuses the token,
+ *   502 when the backend is unreachable (cookies kept: the session may be fine).
+ * - GET `?next=/path`: used by pages after the backend rejected the session
+ *   cookie (server components cannot set cookies). Redirects to `next` (a
+ *   same-site path only) or to /login with the cookies cleared.
  */
 
-const REFRESH_TIMEOUT_MS = 5_000;
+export const dynamic = 'force-dynamic';
 
-interface BravikRefreshResponse {
-  token?: string;
-  accessToken?: string;
-  refreshToken?: string;
-  expiresIn?: number;
-}
-
-function normalizeRefreshPayload(
-  payload: BravikRefreshResponse,
-): { accessToken: string; refreshToken: string; expiresIn: number } {
-  const accessToken = payload.accessToken ?? payload.token ?? '';
-  const refreshToken = payload.refreshToken ?? payload.token ?? '';
-  const expiresIn =
-    typeof payload.expiresIn === 'number' && payload.expiresIn > 0
-      ? payload.expiresIn
-      : sessionTtlSeconds();
-  return { accessToken, refreshToken, expiresIn };
-}
+const MESSAGES = {
+  none: 'No hay sesión para renovar.',
+  expired: 'Sesión expirada. Vuelve a iniciar sesión.',
+  unavailable: 'No se pudo refrescar la sesión.',
+} as const;
 
 export async function POST(req: Request): Promise<NextResponse> {
-  const cookieStore = await cookies();
-  const refreshValue = cookieStore.get(REFRESH_COOKIE_NAME)?.value;
-  if (!refreshValue) {
-    return NextResponse.json(
-      { error: 'No refresh token.' },
-      { status: 401 },
-    );
-  }
+  const refreshValue = readCookie(req, REFRESH_COOKIE_NAME);
+  if (!refreshValue) return NextResponse.json({ error: MESSAGES.none }, { status: 401 });
 
-  const rawCookieHeader = `${REFRESH_COOKIE_NAME}=${refreshValue}`;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
-
-  let upstream: Response;
-  try {
-    upstream = await backendFetch(req, '/api/auth/refresh', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Cookie: rawCookieHeader,
-      },
-      // Send the cookie both in the header (preferred) and in the body so
-      // older backends that only read `body.refreshToken` still work.
-      body: JSON.stringify({ refreshToken: refreshValue }),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    clearTimeout(timer);
-    const isAbort =
-      (error as { name?: string })?.name === 'AbortError' ||
-      (error as { name?: string })?.name === 'TimeoutError';
-    return NextResponse.json(
-      {
-        error: isAbort
-          ? 'El servicio de autenticación no responde. ¿Está corriendo el back?'
-          : 'No se pudo contactar el servicio de autenticación.',
-      },
-      { status: isAbort ? 504 : 502 },
-    );
-  }
-  clearTimeout(timer);
-
-  if (upstream.status === 401 || upstream.status === 403) {
-    // Upstream rejected the refresh token. Clear both cookies locally so
-    // the browser stops sending a stale refresh value on subsequent
-    // requests — the barrel is now unauthenticated.
-    const response = NextResponse.json(
-      { error: 'Sesión expirada. Vuelve a iniciar sesión.' },
-      { status: 401 },
-    );
-    response.cookies.set(SESSION_COOKIE_NAME, '', {
-      ...buildSessionCookieOptions(),
-      maxAge: 0,
-    });
-    response.cookies.set(REFRESH_COOKIE_NAME, '', {
-      ...buildRefreshCookieOptions(),
-      maxAge: 0,
-    });
+  const outcome = await refreshSession(req, refreshValue);
+  if (!outcome.ok && outcome.rejected) {
+    const response = NextResponse.json({ error: MESSAGES.expired }, { status: 401 });
+    clearSessionCookies(response);
     return response;
   }
-
-  if (!upstream.ok) {
-    let detail = '';
-    try {
-      const peek = (await upstream.text()) ?? '';
-      detail = peek.slice(0, 200);
-    } catch {
-      // Body read failure is non-fatal; surface a generic message.
-    }
-    return NextResponse.json(
-      {
-        error: 'No se pudo refrescar la sesión.',
-        ...(detail ? { detail } : {}),
-      },
-      { status: upstream.status >= 500 ? 502 : upstream.status },
-    );
+  if (!outcome.ok) {
+    return NextResponse.json({ error: MESSAGES.unavailable }, { status: 502 });
   }
-
-  let payload: BravikRefreshResponse;
-  try {
-    payload = (await upstream.json()) as BravikRefreshResponse;
-  } catch {
-    return NextResponse.json(
-      { error: 'Respuesta inválida del servicio de autenticación.' },
-      { status: 502 },
-    );
-  }
-
-  const normalized = normalizeRefreshPayload(payload);
-  if (!normalized.accessToken || !normalized.refreshToken) {
-    return NextResponse.json(
-      { error: 'Respuesta inválida del servicio de autenticación.' },
-      { status: 502 },
-    );
-  }
-
-  const response = NextResponse.json({
-    success: true,
-    expiresIn: normalized.expiresIn,
-  });
-  response.cookies.set(
-    SESSION_COOKIE_NAME,
-    normalized.accessToken,
-    buildSessionCookieOptions(),
-  );
-  response.cookies.set(
-    REFRESH_COOKIE_NAME,
-    normalized.refreshToken,
-    buildRefreshCookieOptions(),
-  );
-  // Prevent intermediaries from caching the rotated tokens.
+  const response = NextResponse.json({ success: true, expiresIn: outcome.tokens.expiresIn });
+  setSessionCookies(response, outcome.tokens);
   response.headers.set('Cache-Control', 'no-store');
   return response;
 }
 
+export async function GET(req: Request): Promise<NextResponse> {
+  const url = new URL(req.url);
+  const next = safeNextPath(url.searchParams.get('next'));
+  const refreshValue = readCookie(req, REFRESH_COOKIE_NAME);
+
+  const toLogin = () => {
+    const response = NextResponse.redirect(new URL('/login', url), 307);
+    clearSessionCookies(response);
+    return response;
+  };
+  if (!refreshValue) return toLogin();
+
+  const outcome = await refreshSession(req, refreshValue);
+  if (!outcome.ok) {
+    if (outcome.rejected) return toLogin();
+    return NextResponse.json({ error: MESSAGES.unavailable }, { status: 502 });
+  }
+  const response = NextResponse.redirect(new URL(next, url), 307);
+  setSessionCookies(response, outcome.tokens);
+  // Loop guard: a rejected session right after this redirect means logout.
+  response.cookies.set(REFRESHED_MARKER_COOKIE, '1', {
+    httpOnly: true,
+    path: '/',
+    sameSite: 'lax',
+    maxAge: 15,
+  });
+  response.headers.set('Cache-Control', 'no-store');
+  return response;
+}

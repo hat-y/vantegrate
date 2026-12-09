@@ -1,127 +1,71 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+// @vitest-environment node
+import { afterEach, describe, expect, it } from 'vitest';
+import { startStubBackend } from '@/core/lib/backend/__tests__/stubServer';
+import { calls, HOST, json, req, setCookies } from '../__tests__/helpers';
+import { GET, POST } from './route';
 
-vi.mock('server-only', () => ({}));
-
-vi.mock('next/headers', () => ({
-  cookies: vi.fn(),
-}));
-
-import { cookies } from 'next/headers';
-import {
-  SESSION_COOKIE_NAME,
-  REFRESH_COOKIE_NAME,
-  buildSessionCookieOptions,
-  buildRefreshCookieOptions,
-} from '@/core/auth/session-cookie';
-
-type SetCall = {
-  name: string;
-  value: string;
-  options: ReturnType<typeof buildSessionCookieOptions> & { maxAge: number };
-};
-
-const setMock = vi.fn();
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  (cookies as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
-    set: setMock,
-  });
+let stub: Awaited<ReturnType<typeof startStubBackend>>;
+async function start(r: Parameters<typeof startStubBackend>[0] = json(200, { ok: true })) {
+  stub = await startStubBackend(r);
+  process.env.BACK_URL = stub.url;
+}
+afterEach(async () => {
+  delete process.env.BACK_URL;
+  await stub?.close();
 });
 
-function capturedSetCall(index: number): SetCall {
-  if (setMock.mock.calls.length <= index) {
-    throw new Error(`cookies.set was not called ${index + 1} times`);
-  }
-  const [name, value, options] = setMock.mock.calls[index] as unknown as [
-    string,
-    string,
-    SetCall['options'],
-  ];
-  return { name, value, options };
+const COOKIE = 'vantegrate_session=acc; vantegrate_refresh=ref-out';
+
+function expectCleared(res: Response) {
+  const cookies = setCookies(res);
+  expect(cookies.vantegrate_session).toMatchObject({ value: '', maxAge: 0 });
+  expect(cookies.vantegrate_refresh).toMatchObject({ value: '', maxAge: 0 });
 }
 
-describe('/api/auth/logout BFF', () => {
-  describe('POST (button logout from AppShell)', () => {
-    it('returns 200 JSON success', async () => {
-      const { POST } = await import('./route');
-      const res = await POST();
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.success).toBe(true);
-    });
-
-    it('clears BOTH vantegrate_session and vantegrate_refresh cookies with maxAge=0', async () => {
-      const { POST } = await import('./route');
-      await POST();
-
-      expect(setMock).toHaveBeenCalledTimes(2);
-
-      const session = capturedSetCall(0);
-      expect(session.name).toBe(SESSION_COOKIE_NAME);
-      expect(session.value).toBe('');
-      expect(session.options.maxAge).toBe(0);
-
-      const refresh = capturedSetCall(1);
-      expect(refresh.name).toBe(REFRESH_COOKIE_NAME);
-      expect(refresh.value).toBe('');
-      expect(refresh.options.maxAge).toBe(0);
-    });
-
-    it('session cookie clear matches buildSessionCookieOptions() flags', async () => {
-      const { POST } = await import('./route');
-      await POST();
-
-      const session = capturedSetCall(0);
-      const expected = buildSessionCookieOptions();
-      expect(session.options.path).toBe(expected.path);
-      expect(session.options.sameSite).toBe(expected.sameSite);
-      expect(session.options.httpOnly).toBe(expected.httpOnly);
-    });
-
-    it('refresh cookie clear matches buildRefreshCookieOptions() flags', async () => {
-      const { POST } = await import('./route');
-      await POST();
-
-      const refresh = capturedSetCall(1);
-      const expected = buildRefreshCookieOptions();
-      expect(refresh.options.path).toBe(expected.path);
-      expect(refresh.options.sameSite).toBe(expected.sameSite);
-      expect(refresh.options.httpOnly).toBe(expected.httpOnly);
-    });
+describe('POST /api/auth/logout', () => {
+  it('revokes the refresh token in the backend (with the Host) and clears both cookies', async () => {
+    await start();
+    const res = await POST(req('/api/auth/logout', { method: 'POST', cookie: COOKIE }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ success: true });
+    expectCleared(res);
+    const [upstream] = calls(stub.requests, '/api/v1/auth/logout');
+    expect(upstream.method).toBe('POST');
+    expect(JSON.parse(upstream.body)).toEqual({ refreshToken: 'ref-out' });
+    expect(upstream.headers.host).toBe(HOST);
   });
 
-  describe('GET (redirect from (app)/layout.tsx when JWT is invalid)', () => {
-    function makeLogoutRequest(): Request {
-      return new Request('http://localhost:3000/api/auth/logout', {
-        method: 'GET',
-      });
-    }
+  it('still clears the cookies when the backend is down', async () => {
+    await start();
+    process.env.BACK_URL = 'http://127.0.0.1:1';
+    const res = await POST(req('/api/auth/logout', { method: 'POST', cookie: COOKIE }));
+    expect(res.status).toBe(200);
+    expectCleared(res);
+  });
 
-    it('redirects to /login with status 307', async () => {
-      const { GET } = await import('./route');
-      const res = await GET(makeLogoutRequest());
-      expect(res.status).toBe(307);
-      expect(res.headers.get('location')).toMatch(/\/login$/);
-    });
+  it('still clears the cookies when the backend answers 500', async () => {
+    await start({ status: 500, body: '{}' });
+    const res = await POST(req('/api/auth/logout', { method: 'POST', cookie: COOKIE }));
+    expect(res.status).toBe(200);
+    expectCleared(res);
+  });
 
-    it('clears BOTH cookies with maxAge=0 to break the redirect loop', async () => {
-      const { GET } = await import('./route');
-      await GET(makeLogoutRequest());
-
-      expect(setMock).toHaveBeenCalledTimes(2);
-
-      const session = capturedSetCall(0);
-      expect(session.name).toBe(SESSION_COOKIE_NAME);
-      expect(session.value).toBe('');
-      expect(session.options.maxAge).toBe(0);
-
-      const refresh = capturedSetCall(1);
-      expect(refresh.name).toBe(REFRESH_COOKIE_NAME);
-      expect(refresh.value).toBe('');
-      expect(refresh.options.maxAge).toBe(0);
-    });
+  it('without a refresh cookie there is nothing to revoke: no backend call, cookies cleared', async () => {
+    await start();
+    const res = await POST(req('/api/auth/logout', { method: 'POST', cookie: 'vantegrate_session=acc' }));
+    expect(res.status).toBe(200);
+    expectCleared(res);
+    expect(stub.requests).toEqual([]);
   });
 });
 
-
+describe('GET /api/auth/logout (redirect target of a dead session)', () => {
+  it('revokes, clears and redirects to /login', async () => {
+    await start();
+    const res = await GET(req('/api/auth/logout', { cookie: COOKIE }));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/login');
+    expectCleared(res);
+    expect(calls(stub.requests, '/api/v1/auth/logout')).toHaveLength(1);
+  });
+});

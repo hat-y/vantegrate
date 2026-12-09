@@ -49,8 +49,9 @@ export function useEffectivePermissions(): MeState {
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : 'Error /me');
-          // Fail-open: empty set → requiredPermission + Tab Settings filters
-          // keep showing all tabs until /me recovers.
+          // Fail-closed: no grants + `error` set. Consumers must treat
+          // `error !== null` as "unknown permissions" and hide gated UI;
+          // `permissions` is never populated from anything but /me.
           setPermissions(new Set());
           setRoleKey(null);
         }

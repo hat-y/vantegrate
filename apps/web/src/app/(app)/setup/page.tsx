@@ -24,9 +24,5 @@ export default async function SetupPage() {
     redirect('/login');
   }
 
-  if (decoded.profile !== 'admin') {
-    redirect('/dashboard');
-  }
-
   return <SetupHome sections={SETUP_REGISTRY} />;
 }

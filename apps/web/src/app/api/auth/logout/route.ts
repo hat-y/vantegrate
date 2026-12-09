@@ -1,69 +1,53 @@
 import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import {
-  SESSION_COOKIE_NAME,
-  REFRESH_COOKIE_NAME,
-  buildSessionCookieOptions,
-  buildRefreshCookieOptions,
-} from '@/core/auth/session-cookie';
-
+import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { REFRESH_COOKIE_NAME } from '@/core/auth/session-cookie';
+import { clearSessionCookies, readCookie } from '@/core/auth/sessionTokens';
 
 /**
- * Write an expired cookie matching the same attributes used at issue time,
- * so deletion is correct even when those attributes are stricter than the
- * browser defaults. Both the session cookie and the refresh cookie must be
- * cleared explicitly — the refresh cookie is HttpOnly so the browser cannot
- * clear it from JS, and a stale refresh cookie would survive the delete.
- *
- * NOTE: this BFF does not propagate the logout to the upstream
- * bravik-back `/api/auth/logout` endpoint in this PR. The upstream
- * revokes the access JWT (and would rotate the refresh token) — that
- * requires a server-to-server call that we are deferring to a follow-up
- * PR. The browser-side cookie clear is sufficient to break the redirect
- * loop described in the GET-redirect variant below.
+ * Logout: revokes the refresh token family in the Rust API
+ * (`POST /api/v1/auth/logout {refreshToken}`) and ALWAYS clears both cookies,
+ * even when the backend call fails (the user must be able to leave).
  */
-async function clearSessionCookie(): Promise<void> {
-  const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, '', {
-    ...buildSessionCookieOptions(),
-    maxAge: 0,
-  });
-  cookieStore.set(REFRESH_COOKIE_NAME, '', {
-    ...buildRefreshCookieOptions(),
-    maxAge: 0,
-  });
-}
 
-export async function POST() {
+const LOGOUT_TIMEOUT_MS = 5_000;
+
+async function revokeUpstream(req: Request): Promise<void> {
+  const refreshToken = readCookie(req, REFRESH_COOKIE_NAME);
+  if (!refreshToken) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS);
   try {
-    await clearSessionCookie();
-    return NextResponse.json({ success: true, message: 'Sesión cerrada correctamente.' });
+    await backendFetch(req, '/api/v1/auth/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      signal: controller.signal,
+    });
   } catch (error: unknown) {
-    console.error('Logout error:', error);
-    return NextResponse.json(
-      { error: 'Error al procesar el cierre de sesión.' },
-      { status: 500 },
-    );
+    console.error('Logout: backend revoke failed', error);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
+export async function POST(req: Request) {
+  await revokeUpstream(req);
+  const response = NextResponse.json({
+    success: true,
+    message: 'Sesión cerrada correctamente.',
+  });
+  clearSessionCookies(response);
+  return response;
+}
+
 /**
- * GET variant: used by `(app)/layout.tsx` when `verifyToken()` returns null
- * (stale / invalid / expired JWT). The layout calls
- * `redirect('/api/auth/logout')` which the browser follows as a 307 GET.
- * Clearing the cookie here is what breaks the loop — without it the
- * middleware would still see a stale cookie on the next request and bounce
- * the user back to the home URL.
+ * GET variant: `(app)/layout.tsx` redirects here when the session is no longer
+ * usable; clearing the cookies is what breaks the redirect loop with the
+ * middleware.
  */
 export async function GET(req: Request): Promise<NextResponse> {
-  try {
-    await clearSessionCookie();
-  } catch (error: unknown) {
-    console.error('Logout (GET) error:', error);
-    // Fall through: still redirect to /login so the user lands on a usable
-    // page even if cookie-clearing fails (e.g., headers already sent).
-  }
-  return NextResponse.redirect(new URL('/login', req.url), 307);
+  await revokeUpstream(req);
+  const response = NextResponse.redirect(new URL('/login', req.url), 307);
+  clearSessionCookies(response);
+  return response;
 }
-
-

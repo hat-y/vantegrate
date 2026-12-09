@@ -1,290 +1,127 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-
-vi.mock('server-only', () => ({}));
-
-vi.mock('next/headers', () => ({
-  cookies: vi.fn(),
-}));
-
-// The route dynamically imports `@/core/auth/jwt` to verify the upstream
-// token before setting the session cookie. Mock it so the tests don't depend
-// on JWT_SECRET being set in the runner environment, and so verifyToken
-// returns a valid canonical claim shape for the synthetic upstream token.
-vi.mock('@/core/auth/jwt', () => ({
-  verifyToken: vi.fn(() => ({
-    username: 'tester',
-    role: 'user',
-    displayName: 'Tester',
-  })),
-  signToken: vi.fn(() => 'unused'),
-}));
-
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { startStubBackend } from '@/core/lib/backend/__tests__/stubServer';
+import { HOST, json, loginBody, problem, req, setCookies, calls } from '../__tests__/helpers';
 import { POST } from './route';
-import {
-  SESSION_COOKIE_NAME,
-  REFRESH_COOKIE_NAME,
-  buildSessionCookieOptions,
-  buildRefreshCookieOptions,
-} from '@/core/auth/session-cookie';
 
-type FetchCall = [unknown, RequestInit | undefined];
+type Stub = Awaited<ReturnType<typeof startStubBackend>>;
+let stub: Stub;
+let reply: Parameters<typeof startStubBackend>[0];
 
-function makeLoginRequest(): Request {
-  return new Request('http://localhost:3000/api/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'alice', password: 'hunter2' }),
+async function start(r: typeof reply) {
+  stub = await startStubBackend(r);
+  process.env.BACK_URL = stub.url;
+}
+
+beforeEach(() => {
+  reply = json(200, loginBody('acc-A', 'ref-A'));
+});
+afterEach(async () => {
+  delete process.env.BACK_URL;
+  await stub?.close();
+});
+
+const login = (body: unknown) => POST(req('/api/auth/login', { method: 'POST', body }) as never);
+
+describe('POST /api/auth/login (email, Rust /api/v1/auth/login)', () => {
+  it('sets the session and refresh cookies and sends email+password with the public Host', async () => {
+    await start(reply);
+    const res = await login({ email: ' admin@sapsa.com ', password: 'Secret-123' });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, expiresIn: 900 });
+    const cookies = setCookies(res);
+    expect(cookies.vantegrate_session).toMatchObject({ value: 'acc-A', httpOnly: true });
+    expect(cookies.vantegrate_refresh).toMatchObject({ value: 'ref-A', httpOnly: true });
+
+    const [upstream] = calls(stub.requests, '/api/v1/auth/login');
+    expect(upstream.method).toBe('POST');
+    expect(JSON.parse(upstream.body)).toEqual({ email: 'admin@sapsa.com', password: 'Secret-123' });
+    expect(upstream.headers.host).toBe(HOST);
   });
-}
 
-function capturedFetchUrl(fetchMock: ReturnType<typeof vi.fn>): string {
-  const calls = fetchMock.mock.calls as unknown as FetchCall[];
-  if (calls.length === 0) {
-    throw new Error('fetch was not called by the route handler');
-  }
-  const target = calls[0][0];
-  if (typeof target !== 'string') {
-    throw new Error(
-      `expected fetch to be called with a string URL, got ${typeof target}`,
-    );
-  }
-  return target;
-}
+  it('falls back to the `token` alias when accessToken is absent', async () => {
+    await start(json(200, { token: 'alias-tok', refreshToken: 'ref-B', expiresIn: 900 }));
+    const res = await login({ email: 'a@b.co', password: 'pw' });
+    expect(setCookies(res).vantegrate_session.value).toBe('alias-tok');
+  });
 
-const FETCH_ENV_KEYS = [
-  'BACK_URL',
-  'BRAVIK_BACK_URL',
-  'CHAT_BACKEND_URL',
-] as const;
+  it('wrong password: 401 with the Spanish message and no cookies', async () => {
+    await start(problem(401, 'INVALID_CREDENTIALS', 'Invalid credentials'));
+    const res = await login({ email: 'a@b.co', password: 'bad' });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'Correo o contraseña incorrectos.' });
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
 
-const ORIGINAL_ENV: Record<string, string | undefined> = {};
+  it('login limit: 429 with the Spanish message, Retry-After kept, no cookies', async () => {
+    await start(problem(429, 'RATE_LIMITED', 'Too many attempts', { 'retry-after': '42' }));
+    const res = await login({ email: 'a@b.co', password: 'bad' });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({
+      error: 'Demasiados intentos de inicio de sesión. Esperá unos minutos e intentá de nuevo.',
+    });
+    expect(res.headers.get('retry-after')).toBe('42');
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
 
-function clearEnvKeys(): void {
-  for (const key of FETCH_ENV_KEYS) {
-    ORIGINAL_ENV[key] = process.env[key];
-    delete process.env[key];
-  }
-}
-
-function restoreEnvKeys(): void {
-  for (const key of FETCH_ENV_KEYS) {
-    const original = ORIGINAL_ENV[key];
-    if (typeof original === 'string') {
-      process.env[key] = original;
-    } else {
-      delete process.env[key];
+  it('missing email or password: 400 and the backend is never called', async () => {
+    await start(reply);
+    for (const body of [{}, { email: 'a@b.co' }, { password: 'x' }, { email: '  ', password: 'x' }]) {
+      const res = await login(body);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'Por favor, introduce tu correo y contraseña.' });
     }
-  }
-}
-
-describe('/api/auth/login BFF — resolveBravikBaseUrl env precedence', () => {
-  let fetchMock: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    clearEnvKeys();
-    fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ token: 'fake.jwt.token' }),
-      text: async () => '',
-    })) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    expect(stub.requests).toEqual([]);
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
-    restoreEnvKeys();
+  it('D18 caps: an over-long email or password is refused before the backend', async () => {
+    await start(reply);
+    const longEmail = login({ email: `${'a'.repeat(250)}@b.co`, password: 'x' });
+    const longPassword = login({ email: 'a@b.co', password: 'p'.repeat(1025) });
+    expect((await longEmail).status).toBe(400);
+    expect((await longPassword).status).toBe(400);
+    expect(stub.requests).toEqual([]);
   });
 
-  it('uses BACK_URL=http://localhost:3001 (NOT the Next.js localhost:3000 default) when BACK_URL is set', async () => {
-    process.env.BACK_URL = 'http://localhost:3001';
-
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
+  it('values exactly at the D18 limits reach the backend', async () => {
+    await start(reply);
+    const email = `${'a'.repeat(249)}@b.co`; // 254 bytes
+    expect(Buffer.byteLength(email)).toBe(254);
+    const res = await login({ email, password: 'p'.repeat(1024) });
     expect(res.status).toBe(200);
-
-    const url = capturedFetchUrl(fetchMock);
-    expect(url.startsWith('http://localhost:3001/api/auth/login')).toBe(true);
-    expect(url.startsWith('http://localhost:3000/api/auth/login')).toBe(false);
+    expect(stub.requests).toHaveLength(1);
   });
 
-  it('hits BACK_URL even when the legacy BRAVIK_BACK_URL and CHAT_BACKEND_URL are also set', async () => {
-    process.env.BACK_URL = 'http://localhost:3001';
-    process.env.BRAVIK_BACK_URL = 'http://localhost:3002';
-    process.env.CHAT_BACKEND_URL = 'http://localhost:3003';
-
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    const url = capturedFetchUrl(fetchMock);
-    expect(url.startsWith('http://localhost:3001/api/auth/login')).toBe(true);
+  it('backend 500: 502 generic message and no cookies', async () => {
+    await start(problem(500, 'INTERNAL_ERROR', 'boom'));
+    const res = await login({ email: 'a@b.co', password: 'pw' });
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'Error de autenticación.' });
+    expect(res.headers.getSetCookie()).toEqual([]);
   });
 
-  it('falls back to BRAVIK_BACK_URL when BACK_URL is unset', async () => {
-    process.env.BRAVIK_BACK_URL = 'http://localhost:3002';
-    process.env.CHAT_BACKEND_URL = 'http://localhost:3003';
-
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    const url = capturedFetchUrl(fetchMock);
-    expect(url.startsWith('http://localhost:3002/api/auth/login')).toBe(true);
+  it('unusable 200 body (no refresh token): 502 and no cookies', async () => {
+    await start(json(200, { accessToken: 'only-access' }));
+    const res = await login({ email: 'a@b.co', password: 'pw' });
+    expect(res.status).toBe(502);
+    expect(res.headers.getSetCookie()).toEqual([]);
   });
 
-  it('falls back to CHAT_BACKEND_URL when only the legacy alias is set', async () => {
-    process.env.CHAT_BACKEND_URL = 'http://localhost:3003';
-
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    const url = capturedFetchUrl(fetchMock);
-    expect(url.startsWith('http://localhost:3003/api/auth/login')).toBe(true);
+  it('backend unreachable: 502 and no cookies', async () => {
+    await start(reply);
+    process.env.BACK_URL = 'http://127.0.0.1:1';
+    const res = await login({ email: 'a@b.co', password: 'pw' });
+    expect(res.status).toBe(502);
+    expect(res.headers.getSetCookie()).toEqual([]);
   });
 
-  it('defaults to http://localhost:3001 when no env var is set', async () => {
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    const url = capturedFetchUrl(fetchMock);
-    expect(url.startsWith('http://localhost:3001/api/auth/login')).toBe(true);
-  });
-
-  it('strips trailing slashes from BACK_URL before composing the upstream URL', async () => {
-    process.env.BACK_URL = 'http://localhost:3001///';
-
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    const url = capturedFetchUrl(fetchMock);
-    expect(url).toBe('http://localhost:3001/api/auth/login');
+  it('malformed JSON body: 400', async () => {
+    await start(reply);
+    const res = await POST(
+      new Request('http://localhost:3000/api/auth/login', { method: 'POST', body: '{nope' }) as never,
+    );
+    expect(res.status).toBe(400);
+    expect(stub.requests).toEqual([]);
   });
 });
-
-describe('/api/auth/login BFF — cookie issuance', () => {
-  let setMock: ReturnType<typeof vi.fn>;
-  let fetchMock: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    clearEnvKeys();
-    setMock = vi.fn();
-    // Provide a `cookies()` mock that returns a stub with a set() function
-    // so the cookieStore usages in the route do not throw. The route does
-    // not currently call cookies() on the login response (it uses
-    // response.cookies.set), but consumers and the verifyToken guard do
-    // not depend on this stub — it is here to keep the future compiler
-    // happy if the route later reads the existing cookie.
-    (globalThis as { cookiesMock?: unknown }).cookiesMock = setMock;
-    fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ token: 'fake.jwt.token' }),
-      text: async () => '',
-    })) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    vi.clearAllMocks();
-    restoreEnvKeys();
-  });
-
-  it('calls response.cookies.set twice: SESSION_COOKIE_NAME then REFRESH_COOKIE_NAME', async () => {
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    // The NextResponse.cookies.set function is not directly mockable from
-    // here, so we reach into the response's headers. NextResponse stores
-    // Set-Cookie headers as comma-separated entries; we check that both
-    // cookie names appear in the Set-Cookie header string.
-    const setCookie = res.headers.getSetCookie?.() ?? [];
-    const combined =
-      setCookie.length > 0
-        ? setCookie.join('\n')
-        : (res.headers.get('set-cookie') ?? '');
-
-    expect(combined).toContain(`${SESSION_COOKIE_NAME}=`);
-    expect(combined).toContain(`${REFRESH_COOKIE_NAME}=`);
-  });
-
-  it('uses buildSessionCookieOptions() for the session cookie', async () => {
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    const setCookie = res.headers.getSetCookie?.() ?? [];
-    const combined = setCookie.join('\n');
-    const sessionLine = setCookie.find((line) => line.startsWith(`${SESSION_COOKIE_NAME}=`));
-    expect(sessionLine).toBeDefined();
-    // buildSessionCookieOptions is the source of HttpOnly + Path=/ + SameSite=Lax.
-    const expected = buildSessionCookieOptions();
-    expect(combined).toContain('HttpOnly');
-    expect(combined).toContain('Path=/');
-    expect(combined).toContain('SameSite=lax');
-    // maxAge is part of the Set-Cookie header (e.g. `Max-Age=3600`).
-    expect(combined).toContain(`Max-Age=${expected.maxAge}`);
-  });
-
-  it('uses buildRefreshCookieOptions() for the refresh cookie', async () => {
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    const setCookie = res.headers.getSetCookie?.() ?? [];
-    const combined = setCookie.join('\n');
-    const refreshLine = setCookie.find((line) => line.startsWith(`${REFRESH_COOKIE_NAME}=`));
-    expect(refreshLine).toBeDefined();
-
-    const expected = buildRefreshCookieOptions();
-    expect(combined).toContain('HttpOnly');
-    expect(combined).toContain('Path=/');
-    expect(combined).toContain('SameSite=lax');
-    expect(combined).toContain(`Max-Age=${expected.maxAge}`);
-  });
-
-  it('uses accessToken + refreshToken when the upstream payload distinguishes them', async () => {
-    // Override the upstream response to return the Stage 7B-2 split cookies.
-    const distinctAccess = 'access.from.upstream';
-    const distinctRefresh = 'refresh.from.upstream';
-    fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        token: 'legacy.fallback.token',
-        accessToken: distinctAccess,
-        refreshToken: distinctRefresh,
-      }),
-      text: async () => '',
-    })) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-
-    const setCookie = res.headers.getSetCookie?.() ?? [];
-    const sessionLine = setCookie.find((line) => line.startsWith(`${SESSION_COOKIE_NAME}=`));
-    const refreshLine = setCookie.find((line) => line.startsWith(`${REFRESH_COOKIE_NAME}=`));
-    expect(sessionLine).toBeDefined();
-    expect(refreshLine).toBeDefined();
-    expect(sessionLine).toContain(`=${distinctAccess}`);
-    expect(refreshLine).toContain(`=${distinctRefresh}`);
-    // The legacy token must NOT be used when accessToken/refreshToken are present.
-    expect(sessionLine).not.toContain('legacy.fallback.token');
-    expect(refreshLine).not.toContain('legacy.fallback.token');
-  });
-
-  it('echoes the upstream expiresIn in the JSON response when present', async () => {
-    fetchMock = vi.fn(async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        token: 'fake.jwt.token',
-        expiresIn: 900,
-      }),
-      text: async () => '',
-    })) as unknown as ReturnType<typeof vi.fn>;
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
-
-    const res = await POST(makeLoginRequest() as unknown as Parameters<typeof POST>[0]);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { expiresIn: number };
-    expect(body.expiresIn).toBe(900);
-  });
-});
-

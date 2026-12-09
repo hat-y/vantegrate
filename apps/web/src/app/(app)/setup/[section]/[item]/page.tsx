@@ -1,7 +1,7 @@
 import { redirect, notFound } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { Suspense } from 'react';
-import { hasAdminClaims, verifyToken } from '@/core/auth/jwt';
+import { verifyToken } from '@/core/auth/jwt';
 import { SETUP_REGISTRY } from '@/core/setup/registry';
 import { StubItemForm } from '@/core/setup/components/StubItemForm';
 import { sectionLeafItems } from '@/core/setup/types';
@@ -83,8 +83,8 @@ export default async function SetupItemPage({
   }
 
   const decoded = verifyToken(sessionToken);
-  if (!decoded || !hasAdminClaims(decoded)) {
-    redirect(decoded ? '/dashboard' : '/login');
+  if (!decoded) {
+    redirect('/login');
   }
 
   const { section, item } = await params;

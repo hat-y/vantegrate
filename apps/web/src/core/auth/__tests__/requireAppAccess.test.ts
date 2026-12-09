@@ -57,4 +57,42 @@ describe('requireAppAccess', () => {
       'REDIRECT:/acceso-denegado?app=sellium',
     );
   });
+
+  describe('fail-closed when /me is unavailable', () => {
+    const upstream = (status: number) => Object.assign(new Error('me'), { status });
+
+    it('API guard: 503 PERMISSIONS_UNAVAILABLE (not a pass) on a /me failure', async () => {
+      mockCookiesGet.mockReturnValue({ value: 'tok' });
+      mockFetchEffectiveGrants.mockRejectedValue(upstream(500));
+      await expect(requireAppAccess('sellium')).rejects.toMatchObject({
+        statusCode: 503,
+        code: 'PERMISSIONS_UNAVAILABLE',
+      });
+    });
+
+    it('API guard: a /me 401 stays 401', async () => {
+      mockCookiesGet.mockReturnValue({ value: 'tok' });
+      mockFetchEffectiveGrants.mockRejectedValue(upstream(401));
+      await expect(requireAppAccess('sellium')).rejects.toMatchObject({
+        statusCode: 401,
+        code: 'UNAUTHORIZED',
+      });
+    });
+
+    it('page guard: a /me failure bounces off the app instead of letting it render', async () => {
+      mockCookiesGet.mockReturnValue({ value: 'tok' });
+      mockFetchEffectiveGrants.mockRejectedValue(upstream(500));
+      await expect(assertAppAccessOrRedirect('sellium')).rejects.toThrow(
+        'REDIRECT:/acceso-denegado?app=sellium',
+      );
+    });
+
+    it('page guard: a refused session goes to logout', async () => {
+      mockCookiesGet.mockReturnValue({ value: 'tok' });
+      mockFetchEffectiveGrants.mockRejectedValue(upstream(401));
+      await expect(assertAppAccessOrRedirect('sellium')).rejects.toThrow(
+        'REDIRECT:/api/auth/logout',
+      );
+    });
+  });
 });
