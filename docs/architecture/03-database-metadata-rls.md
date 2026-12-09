@@ -19,7 +19,8 @@ Adaptación moderna del Universal Data Dictionary ([Salesforce Architects](https
    - `meta_fields (id, tenant_id, object_id, api_name, data_type, is_required, validation_rules_json, ui_widget)`
 3. **Almacenamiento de Registros:**
    - Entidades universales en tablas SQL tipadas con columna de extensión `custom_fields JSONB DEFAULT '{}'`.
-   - Objetos custom en `custom_records (id, tenant_id, object_id, data JSONB, created_at, updated_at)` con índice GIN (`USING GIN (data jsonb_path_ops)`) y columnas generadas B-Tree para filtros frecuentes. Validación estricta de esquema en `vantegrate-core-metadata` antes de persistir.
+   - Objetos custom en `custom_object_records (id, tenant_id, object_id, data JSONB, owner_id, created_at, updated_at, deleted_at)` con índice GIN (`USING GIN (data jsonb_path_ops)`). Validación estricta de esquema en `vantegrate-core-metadata` antes de persistir.
+   - Campos indexados (`isIndexed`, se define al crear el campo): tabla tipada `custom_object_field_index` al estilo MT_Indexes de Salesforce, con una fila por (registro, campo indexado) y el valor en `num_value` / `date_value` / `text_value` (prefijo de 512 caracteres) / `bool_value`, mantenida por el store en la misma transacción que cada escritura (ADR-0001 D38). No se usan columnas generadas ni índices de expresión sobre el JSON: `pg_input_is_valid` y el cast texto→`timestamptz` no son `IMMUTABLE`. Los valores guardados que no parsean se tratan como NULL al ordenar y filtrar (D37).
 
 ## Aislamiento con Row-Level Security (RLS)
 Siguiendo [Postgres RLS for Multi-Tenant SaaS](https://medium.com/@wsx5031060310guy/postgres-row-level-security-for-multi-tenant-saas-explained-b334200e0834):
