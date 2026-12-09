@@ -172,3 +172,12 @@ workspace = true
 [[test]]
 name = "settings_rust"
 path = "settings_rust/main.rs"
+
+# Chat console API (T61, ADR-0001 D54): `/api/chat/*` behind the sellium-chat licence and the four
+# console tools (list filters and views, counts, take/return control with Sellium assignment, operator
+# send with its outbox row, rating, folder, assign, read marker, tenant isolation) over HTTP
+# (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Serial: one test flips globex's licence and the
+# view counts are tenant-wide.
+[[test]]
+name = "chat_console_rust"
+path = "chat_console_rust/main.rs"

@@ -208,6 +208,11 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test modules_rust -- --ignored --test-threads=1
 
+echo "[rust] chat_console_rust (chat console: licence then tool per route, list/view filters, counts, take/return control + assignment, operator send + outbox, rating, folder, assign, read marker, tenant isolation)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_console_rust -- --ignored --test-threads=1
+
 echo "[rust] arconte_rust (Arconte: licence then app grant, fan-out with a stand-in n8n, per-model failures and timeout, 503 without the webhook, 16 MiB body, history, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" ARCONTE_UNCONFIGURED_BASE_URL="http://$HOST:$LIMITS_PORT" \
