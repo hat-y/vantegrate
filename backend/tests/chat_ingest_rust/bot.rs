@@ -418,3 +418,144 @@ async fn the_needs_human_tool_flags_the_conversation_behind_the_provider_gate() 
     let res = tool(Method::POST, "/api/chat/needs-human", bad_channel, true).await;
     assert_eq!(res.status.as_u16(), 400, "{}", res.text);
 }
+
+/// The debounce window the server under test runs with (`run-rust.sh` sets 2000 ms).
+fn batch_window() -> std::time::Duration {
+    let ms = std::env::var("CHAT_BATCH_WINDOW_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2000);
+    std::time::Duration::from_millis(ms)
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_debounce_window_batches_what_arrives_inside_it_and_splits_what_arrives_after() {
+    let line = new_line(ACME).await;
+    let wa = wa_id();
+    let window = batch_window();
+    let ids = [wamid(), wamid(), wamid(), wamid()];
+    let texts = ["uno", "dos", "tres", "cuatro"];
+
+    let started = std::time::Instant::now();
+    let mut conv_id = None;
+    for (id, text) in ids.iter().zip(texts).take(3) {
+        deliver(ACME, &inbound(&line, &wa, id, text, "Debo"))
+            .await
+            .assert_status(200);
+        conv_id = Some(conversation(ACME, &wa).await.unwrap().id);
+    }
+    let conv = conv_id.unwrap();
+    let key = conv.to_string();
+    assert!(
+        started.elapsed() < window,
+        "the three deliveries must fit in the window ({:?} of {window:?}) for this test to mean anything",
+        started.elapsed()
+    );
+    // inside the window: nothing was sent to the bot, one open batch holds all three
+    assert!(
+        stub::calls_for(&key).is_empty(),
+        "no call before the window closes"
+    );
+    assert_eq!(
+        bot_jobs(conv).await,
+        vec![("pending".to_string(), 0, None, 3)]
+    );
+
+    wait_until("the first bot call", 30, || async {
+        !stub::calls_for(&key).is_empty()
+    })
+    .await;
+    // the window opened at the first message: the call cannot have happened sooner
+    assert!(
+        started.elapsed() >= window,
+        "the bot was called after {:?}, before the {window:?} window closed",
+        started.elapsed()
+    );
+    let calls = stub::calls_for(&key);
+    assert_eq!(calls.len(), 1, "one call for the three: {calls:?}");
+    assert_eq!(calls[0]["wamids"], json!(&ids[..3]));
+    assert_eq!(calls[0]["userMsg"], "uno\ndos\ntres");
+
+    // the window is closed (its job was claimed): the fourth message opens a new one
+    wait_until("the first job to finish", 15, || async {
+        bot_jobs(conv).await.first().is_some_and(|j| j.0 == "done")
+    })
+    .await;
+    deliver(ACME, &inbound(&line, &wa, &ids[3], texts[3], "Debo"))
+        .await
+        .assert_status(200);
+    wait_until("the second bot call", 30, || async {
+        stub::calls_for(&key).len() >= 2
+    })
+    .await;
+    tokio::time::sleep(window + std::time::Duration::from_secs(1)).await;
+    let calls = stub::calls_for(&key);
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls[1]["wamids"], json!([&ids[3]]));
+    assert_eq!(calls[1]["userMsg"], "cuatro");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_needs_human_tool_without_the_provider_credential_is_401_and_changes_nothing() {
+    let line = new_line(ACME).await;
+    let wa = wa_id();
+    let conv = first_message(ACME, &line, &wa, "SILENT hola").await;
+    wait_until("the job to finish", 30, || async {
+        bot_jobs(conv.id)
+            .await
+            .first()
+            .is_some_and(|j| j.0 == "done")
+    })
+    .await;
+    let body = json!({ "manyChatId": wa, "channel": "Whatsapp", "errorSummary": "sin credencial" });
+    let bytes = serde_json::to_vec(&body).unwrap();
+    let full = gate_headers(&bytes);
+
+    let attempts: Vec<(&str, Vec<(&str, String)>)> = vec![
+        ("no credential at all", Vec::new()),
+        (
+            "signature without the bearer token",
+            full.iter()
+                .filter(|h| h.0 != "authorization")
+                .cloned()
+                .collect(),
+        ),
+        (
+            "bearer token without the signature",
+            full.iter()
+                .filter(|h| h.0 == "authorization")
+                .cloned()
+                .collect(),
+        ),
+        (
+            "a wrong bearer token",
+            full.iter()
+                .map(|h| match h.0 {
+                    "authorization" => ("authorization", "Bearer not-the-token".to_string()),
+                    _ => h.clone(),
+                })
+                .collect(),
+        ),
+    ];
+    for (what, headers) in attempts {
+        for method in [Method::POST, Method::PATCH] {
+            let res = request(
+                &env("TENANCY_BASE_URL"),
+                method.clone(),
+                ACME,
+                "/api/chat/needs-human",
+                &headers,
+                Some(bytes.clone()),
+            )
+            .await;
+            assert_eq!(res.status.as_u16(), 401, "{what} {method}: {}", res.text);
+            assert!(
+                !conversation(ACME, &wa).await.unwrap().needs_human,
+                "{what} {method}: the flag changed"
+            );
+            assert_eq!(count("console_events", conv.id).await, 0, "{what} {method}");
+        }
+    }
+}

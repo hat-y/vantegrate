@@ -493,3 +493,75 @@ async fn folder_rules_file_the_new_conversation() {
         .unwrap();
     assert_eq!(conv.folder_id, Some(folder));
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_signature_is_checked_over_the_raw_bytes_not_a_reserialized_body() {
+    let line = new_line(ACME).await;
+    let wa = wa_id();
+    let id = wamid();
+    let payload = inbound(&line, &wa, &id, "bytes exactos", "Raw");
+    // pretty-printed, with the top-level keys in a different order than `serde_json` writes them
+    // (it sorts them): re-serializing the parsed body cannot give these bytes back
+    let entry = serde_json::to_string_pretty(&payload["entry"]).unwrap();
+    let body =
+        format!("{{\n  \"entry\": {entry},\n\t\"object\": \"whatsapp_business_account\"\n}}\n")
+            .into_bytes();
+    assert_ne!(body, serde_json::to_vec(&payload).unwrap());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        payload,
+        "same JSON, different bytes"
+    );
+
+    let res = post_raw(
+        ACME,
+        body.clone(),
+        Some(signature(&app_secret(ACME), &body)),
+    )
+    .await;
+    res.assert_status(200);
+    let conv = conversation(ACME, &wa).await.expect("conversation");
+    let stored = messages(conv.id).await;
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].0, "bytes exactos");
+    assert_eq!(stored[0].3.as_deref(), Some(id.as_str()));
+
+    // a signature over the compact re-serialization does not vouch for different bytes
+    let wa2 = wa_id();
+    let other = inbound(&line, &wa2, &wamid(), "firma ajena", "Raw");
+    let other_body = format!(" {}", serde_json::to_string(&other).unwrap()).into_bytes();
+    let res = post_raw(
+        ACME,
+        other_body,
+        Some(signature(
+            &app_secret(ACME),
+            &serde_json::to_vec(&other).unwrap(),
+        )),
+    )
+    .await;
+    assert_eq!(res.status.as_u16(), 401, "{}", res.text);
+    assert_eq!(conversation_count(ACME, &wa2).await, 0);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn identical_text_with_different_wamids_is_two_messages() {
+    let line = new_line(ACME).await;
+    let wa = wa_id();
+    let (first, second) = (wamid(), wamid());
+    for id in [&first, &second] {
+        deliver(ACME, &inbound(&line, &wa, id, "mismo texto", "Eli"))
+            .await
+            .assert_status(200);
+    }
+    let conv = conversation(ACME, &wa).await.unwrap();
+    let stored = messages(conv.id).await;
+    assert_eq!(stored.len(), 2, "{stored:?}");
+    assert!(stored.iter().all(|m| m.0 == "mismo texto" && m.1));
+    let mut ids: Vec<_> = stored.iter().filter_map(|m| m.3.clone()).collect();
+    ids.sort();
+    let mut want = vec![first, second];
+    want.sort();
+    assert_eq!(ids, want);
+}
