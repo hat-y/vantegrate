@@ -85,6 +85,9 @@ start_server() {
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
     perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$log" 2>&1 &
   STARTED_PID=$!
+  # Register the PID before the readiness wait so the cleanup trap kills a server that never
+  # became ready (a failed run once left servers listening and poisoned the next run).
+  if [[ "$name" == main ]]; then SERVER_PID=$STARTED_PID; else LIMITS_PID=$STARTED_PID; fi
   disown "$STARTED_PID" # no job-control "Terminated" noise at cleanup; we kill the group ourselves
   local ready=0
   for _ in $(seq 1 60); do

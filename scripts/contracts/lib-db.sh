@@ -12,7 +12,7 @@
 kill_after() {
   perl -e 'my $t = shift; my $pid = fork; if (!$pid) { exec @ARGV or die "exec: $!" }
     local $SIG{ALRM} = sub { kill "KILL", $pid; waitpid $pid, 0; exit 124 };
-    alarm $t; waitpid $pid, 0; exit($? >> 8)' "$@"
+    alarm $t; waitpid $pid, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
 }
 
 
