@@ -19,6 +19,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { useLocalStorage } from '@/core/hooks/useLocalStorage';
 import { usePathname, useRouter } from 'next/navigation';
 import { Folder, GripVertical, Plus, RefreshCw } from 'lucide-react';
 import type { ChatFolder, Conversation } from '@/custom/lib/chatClient';
@@ -48,28 +49,6 @@ const RAIL_NONE = 'none';
 const LONG_PRESS_MS = 480;
 
 type RailSlotId = typeof RAIL_ALL | typeof RAIL_NONE | string;
-
-function readSavedRailOrder(): RailSlotId[] | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(RAIL_ORDER_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return null;
-    return parsed.filter((id): id is string => typeof id === 'string');
-  } catch {
-    return null;
-  }
-}
-
-function writeSavedRailOrder(order: RailSlotId[]) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(RAIL_ORDER_KEY, JSON.stringify(order));
-  } catch {
-    /* ignore quota */
-  }
-}
 
 /** Keep Todas / Sin carpeta positions; drop missing folders; append new ones. */
 function mergeRailOrder(
@@ -212,10 +191,12 @@ export default function ChatInboxSidebar({
   const [createFolderError, setCreateFolderError] = useState<string | null>(
     null,
   );
-  const [railOrder, setRailOrder] = useState<RailSlotId[]>([
-    RAIL_ALL,
-    RAIL_NONE,
-  ]);
+  // Saved rail order lives in localStorage (external store). The effective
+  // order is derived: saved order merged with the current folder ids.
+  const [savedRailOrder, setSavedRailOrder] = useLocalStorage<unknown>(
+    RAIL_ORDER_KEY,
+    null,
+  );
   const [folderMenu, setFolderMenu] = useState<{
     folderId: string;
     x: number;
@@ -228,12 +209,13 @@ export default function ChatInboxSidebar({
   const suppressChipClickRef = useRef(false);
 
   const folderIdsKey = folders.map((f) => String(f.id)).join(',');
-  useEffect(() => {
+  const railOrder = useMemo(() => {
     const folderIds = folderIdsKey ? folderIdsKey.split(',') : [];
-    const merged = mergeRailOrder(readSavedRailOrder(), folderIds);
-    setRailOrder(merged);
-    writeSavedRailOrder(merged);
-  }, [folderIdsKey]);
+    const saved = Array.isArray(savedRailOrder)
+      ? savedRailOrder.filter((id): id is string => typeof id === 'string')
+      : null;
+    return mergeRailOrder(saved, folderIds);
+  }, [folderIdsKey, savedRailOrder]);
 
   useEffect(() => {
     if (!folderMenu) return;
@@ -411,11 +393,7 @@ export default function ChatInboxSidebar({
           sameFolderId(c.folderId, folderId),
         ).length;
         setFolders((prev) => prev.filter((f) => !sameFolderId(f.id, folderId)));
-        setRailOrder((prev) => {
-          const next = prev.filter((id) => id !== folderId);
-          writeSavedRailOrder(next);
-          return next;
-        });
+        setSavedRailOrder(railOrder.filter((id) => id !== folderId));
         setConversations((prev) =>
           prev.map((c) =>
             sameFolderId(c.folderId, folderId) ? { ...c, folderId: null } : c,
@@ -550,11 +528,9 @@ export default function ChatInboxSidebar({
         const folder = (await res.json()) as ChatFolder;
         const folderId = String(folder.id);
         setFolders((prev) => sortFolders([...prev, folder]));
-        setRailOrder((prev) => {
-          const next = prev.includes(folderId) ? prev : [...prev, folderId];
-          writeSavedRailOrder(next);
-          return next;
-        });
+        setSavedRailOrder(
+          railOrder.includes(folderId) ? railOrder : [...railOrder, folderId],
+        );
         setNewFolderLabel('');
         setCreatingFolder(false);
         setFolderChip(folderId);
@@ -576,8 +552,7 @@ export default function ChatInboxSidebar({
     const next = [...railOrder];
     const [moved] = next.splice(fromIndex, 1);
     next.splice(insertAt, 0, moved);
-    setRailOrder(next);
-    writeSavedRailOrder(next);
+    setSavedRailOrder(next);
 
     const folderIdsInOrder = next.filter(
       (id) => id !== RAIL_ALL && id !== RAIL_NONE,

@@ -53,11 +53,16 @@ export default function StatusPath({
   const cancelled = isTerminalNegative(current);
   const actionId = useId();
 
-  const [pending, setPending] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPending(null);
-  }, [value]);
+  // The selection is tagged with the value it was made for, so it is
+  // discarded (derived, no effect) as soon as `value` changes.
+  const [selection, setSelection] = useState<{
+    forValue: string;
+    option: string;
+  } | null>(null);
+  const pending =
+    selection && selection.forValue === current ? selection.option : null;
+  const setPending = (next: string | null) =>
+    setSelection(next === null ? null : { forValue: current, option: next });
 
   useEffect(() => {
     if (!pending) return;
@@ -131,9 +136,7 @@ export default function StatusPath({
                     interactive
                       ? () => {
                           if (isCurrent) return;
-                          setPending((prev) =>
-                            prev === opt.value ? null : opt.value,
-                          );
+                          setPending(pending === opt.value ? null : opt.value);
                         }
                       : undefined
                   }

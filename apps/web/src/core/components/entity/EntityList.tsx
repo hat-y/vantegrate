@@ -560,9 +560,12 @@ export default async function EntityList({
   // primary and the legacy-offset attempts reject, the page still
   // renders with an unsorted fallback AND a non-modal toast surfaces
   // the failure to the user.
-  let sortRejection: { message: string; requestedSort: string[] } | null = null as { message: string; requestedSort: string[] } | null;
+  // The rejection travels as a value next to the list result (no mutation of
+  // an outer variable from inside the `.catch` callbacks).
+  type SortRejection = { message: string; requestedSort: string[] };
+  type ListOutcome<R> = { result: R; rejection: SortRejection | null };
 
-  const [fields, result, views, objectLabels] = await Promise.all([
+  const [fields, listed, views, objectLabels] = await Promise.all([
     listFields(objectKey),
     listRecords({
       apiName: objectKey,
@@ -574,17 +577,18 @@ export default async function EntityList({
       sort: requestedSort,
       filter: url.listFilter,
       filterLogic: url.filterLogic ?? undefined,
-    }).catch((err: unknown) => {
+    }).then((value) => ({ result: value, rejection: null }) as ListOutcome<typeof value>)
+    .catch(async (err: unknown) => {
       // Fallback when the backend rejects the sort key. Other errors
       // propagate so the error boundary can handle them. The fallback
       // strips the sort keys so the table still renders and we surface
       // the rejection via the SortFeedback client toast.
       if (isInvalidSortKey(err)) {
-        sortRejection = {
+        const rejection: SortRejection = {
           message: (err as { message?: string })?.message ?? 'Unknown sort key',
           requestedSort: [...requestedSort],
-        } satisfies { message: string; requestedSort: string[] };
-        return listRecords({
+        };
+        const fallback = await listRecords({
           apiName: objectKey,
           ...(url.mode === 'legacy'
             ? { page: url.page, pageSize: url.pageSize, legacy: 'offset' as const }
@@ -599,6 +603,7 @@ export default async function EntityList({
               : { items: [] as never[], page: 1, pageSize: url.pageSize, total: 0 };
           return placeholder;
         });
+        return { result: fallback, rejection };
       }
       // Non-indexed columns (e.g. Product.shortDescription) cannot be cursor
       // sort keys. Retry in legacy offset mode so the sort still applies.
@@ -614,14 +619,15 @@ export default async function EntityList({
           sort: requestedSort,
           filter: url.listFilter,
           filterLogic: url.filterLogic ?? undefined,
-        }).catch((err2: unknown) => {
-          sortRejection = {
+        }).then((value) => ({ result: value, rejection: null }) as ListOutcome<typeof value>)
+        .catch(async (err2: unknown) => {
+          const rejection: SortRejection = {
             message: (err2 as { message?: string })?.message
               ?? (err as { message?: string })?.message
               ?? 'Sort key not supported',
             requestedSort: [...requestedSort],
-          } satisfies { message: string; requestedSort: string[] };
-          return listRecords({
+          };
+          return { result: await listRecords({
             apiName: objectKey,
             page: url.page,
             pageSize: url.pageSize,
@@ -629,7 +635,7 @@ export default async function EntityList({
             q: url.activeSearch || undefined,
             filter: url.listFilter,
             filterLogic: url.filterLogic ?? undefined,
-          });
+          }), rejection };
         });
       }
       throw err;
@@ -638,6 +644,7 @@ export default async function EntityList({
     resolveObjectLabelInfo(objectKey),
   ]);
 
+  const { result, rejection: sortRejection } = listed;
   const baselineView = views.find((v) => v.isDefault) ?? null;
   const viewId = baselineView?.id ?? null;
   const viewUpdatedAt = baselineView?.updatedAt ?? null;

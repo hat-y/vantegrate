@@ -29,6 +29,7 @@ export default function AssistantPreviewModal({
       open={open}
       onClose={onClose}
       title="Vista previa del prompt"
+      description="Revisá el prompt completo que recibirá el agente con la configuración actual."
       size="lg"
     >
       {state.kind === 'loading' ? (

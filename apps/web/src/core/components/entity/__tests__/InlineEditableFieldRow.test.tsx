@@ -311,4 +311,16 @@ describe('InlineEditableFieldRow — FE-006 aria-live + UX-002 pencil opacity', 
     expect(cls).toContain('opacity-65');
     expect(cls).not.toContain('opacity-45');
   });
+
+  it('shows the new prop value after the record refreshes while editing', () => {
+    cleanup(); // this describe block has no afterEach cleanup
+    const props = { field: makeField(), recordId: 'rec-1', apiName: 'Customer', onSaved: vi.fn() };
+    const { rerender } = render(<InlineEditableFieldRow {...props} value="Acme" />);
+    fireEvent.click(screen.getByTestId('inline-field-Name-trigger'));
+    fireEvent.change(screen.getByDisplayValue('Acme'), { target: { value: 'Draft' } });
+    expect(screen.getByDisplayValue('Draft')).toBeTruthy();
+    rerender(<InlineEditableFieldRow {...props} value="Globex" />);
+    expect(screen.getByDisplayValue('Globex')).toBeTruthy();
+    expect(screen.queryByDisplayValue('Draft')).toBeNull();
+  });
 });

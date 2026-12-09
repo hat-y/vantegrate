@@ -1,6 +1,6 @@
 // arch-guard-exempt-file: pre-existing JSX props `apiName={...}` forward the apiName to RestoreEntityButton; PR5a does not own this debt.
 'use client';
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
 import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
@@ -56,16 +56,17 @@ export default function EntityDetailView({
   onSaved,
 }: EntityDetailViewProps) {
   const [isEditOpen, setIsEditOpen] = useState(false);
-  const [recordData, setRecordData] = useState<Record<string, unknown>>(
-    record?.data ?? {},
-  );
+  // Optimistic field edits, tagged with the `record` they apply to: a new
+  // record (after router.refresh) discards them without an effect.
+  const [override, setOverride] = useState<{
+    source: typeof record;
+    data: Record<string, unknown>;
+  } | null>(null);
+  const recordData =
+    override && override.source === record ? override.data : (record?.data ?? {});
   const router = useRouter();
   const { canEdit } = usePermissions();
   const [, startTransition] = useTransition();
-
-  useEffect(() => {
-    setRecordData(record?.data ?? {});
-  }, [record]);
 
   const openEdit = useCallback(() => setIsEditOpen(true), []);
   const closeEdit = useCallback(() => setIsEditOpen(false), []);
@@ -79,12 +80,18 @@ export default function EntityDetailView({
 
   const onFieldSaved = useCallback(
     (apiName: string, nextValue: unknown) => {
-      setRecordData((prev) => ({ ...prev, [apiName]: nextValue }));
+      setOverride((prev) => ({
+        source: record,
+        data: {
+          ...(prev && prev.source === record ? prev.data : (record?.data ?? {})),
+          [apiName]: nextValue,
+        },
+      }));
       startTransition(() => {
         router.refresh();
       });
     },
-    [router],
+    [router, record],
   );
 
   const displayRecord =

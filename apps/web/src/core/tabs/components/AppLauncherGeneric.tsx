@@ -73,9 +73,13 @@ export function AppLauncherGeneric(props: AppLauncherGenericProps) {
   // app (or the first catalog app) so pestañas are visible without hover.
   const [selectedApp, setSelectedApp] = useState<NavApp | null>(null);
 
-  useEffect(() => {
+  // Reset the selection when the launcher closes: compare with the previous
+  // `open` during render instead of syncing in an effect.
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (prevOpen !== open) {
+    setPrevOpen(open);
     if (!open) setSelectedApp(null);
-  }, [open]);
+  }
 
   const activeApp = !open
     ? null

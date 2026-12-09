@@ -69,6 +69,7 @@ export default function AssistantChatTestModal({
       open={open}
       onClose={onClose}
       title="Probar el agente en chat"
+      description="Conversá con el agente usando la configuración actual para ver cómo responde."
       size="md"
     >
       <div className="space-y-3">

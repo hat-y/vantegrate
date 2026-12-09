@@ -68,4 +68,20 @@ describe('StatusPath', () => {
     render(<StatusPath options={options} value="cancelado" />);
     expect(screen.getByText(/Cancelado — sin pasos siguientes/i)).toBeDefined();
   });
+
+  it('drops the pending selection when the value prop changes', () => {
+    const onSelect = vi.fn();
+    const { rerender } = render(
+      <StatusPath options={options} value="borrador" onSelect={onSelect} />,
+    );
+    fireEvent.click(screen.getByTestId('status-path-step-confirmado'));
+    expect(
+      screen.getByTestId('status-path-step-confirmado').getAttribute('data-state'),
+    ).toBe('pending');
+    rerender(<StatusPath options={options} value="enviado" onSelect={onSelect} />);
+    expect(
+      screen.getByTestId('status-path-step-confirmado').getAttribute('data-state'),
+    ).not.toBe('pending');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });

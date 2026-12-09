@@ -294,4 +294,20 @@ describe('FieldWidget data-field-apiName (FE-008)', () => {
     const node = container.querySelector('[data-field-apiname="deliveryDate"]');
     expect(node).toBeTruthy();
   });
+
+  it('imageKeys gallery follows a new value from the parent', () => {
+    const field = makeField({ kind: 'text', apiName: 'imageKeys' });
+    const { rerender } = render(
+      <FieldWidget field={field} value={'https://example.com/one.jpg'} onChange={vi.fn()} />,
+    );
+    expect(screen.getAllByRole('button', { name: /Quitar imagen/ })).toHaveLength(1);
+    rerender(
+      <FieldWidget
+        field={field}
+        value={'https://example.com/a.jpg\nhttps://example.com/b.jpg'}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByRole('button', { name: /Quitar imagen/ })).toHaveLength(2);
+  });
 });

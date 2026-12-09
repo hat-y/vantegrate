@@ -55,7 +55,17 @@ export default function InlineEditableFieldRow({
   testId,
 }: InlineEditableFieldRowProps): ReactElement {
   const [mode, setMode] = useState<InlineEditMode>('view');
-  const [localValue, setLocalValue] = useState<unknown>(value);
+  // Draft edit, tagged with the prop value it started from: when `value`
+  // changes (e.g. after a refresh) the draft is discarded without an effect.
+  const [draft, setDraft] = useState<{ source: unknown; value: unknown } | null>(
+    null,
+  );
+  const localValue =
+    draft && Object.is(draft.source, value) ? draft.value : value;
+  const setLocalValue = useCallback(
+    (next: unknown) => setDraft({ source: value, value: next }),
+    [value],
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const cellRef = useRef<HTMLDivElement>(null);
@@ -69,15 +79,11 @@ export default function InlineEditableFieldRow({
     };
   }, []);
 
-  useEffect(() => {
-    setLocalValue(value);
-  }, [value]);
-
   const cancel = useCallback(() => {
-    setLocalValue(value);
+    setDraft(null);
     setErrorMessage(null);
     setMode('view');
-  }, [value]);
+  }, []);
 
   // Click outside cancels inline edit (popover has its own listener).
   useEffect(() => {
@@ -119,9 +125,9 @@ export default function InlineEditableFieldRow({
   const beginEdit = useCallback(() => {
     if (disabled || mode === 'saving') return;
     setErrorMessage(null);
-    setLocalValue(value);
+    setDraft(null);
     setMode('editing');
-  }, [disabled, mode, value]);
+  }, [disabled, mode]);
 
   const onViewKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return;

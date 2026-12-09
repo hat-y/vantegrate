@@ -74,6 +74,7 @@ export default function AssistantChatTestRealModal({
       open={open}
       onClose={onClose}
       title="Probar el agente en el flujo real"
+      description="Probá el agente con el flujo real de conversación, tal como lo vería un cliente."
       size="md"
     >
       <div className="space-y-3">

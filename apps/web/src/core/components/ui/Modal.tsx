@@ -8,7 +8,7 @@
 // body scroll lock, and focus restore.
 // ---------------------------------------------------------------------------
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -38,6 +38,8 @@ const SIZE_CLASSES: Record<NonNullable<ModalProps['size']>, string> = {
   xl: 'max-w-6xl',
 };
 
+const subscribeNoop = () => () => {};
+
 export default function Modal({
   open,
   onClose,
@@ -51,12 +53,14 @@ export default function Modal({
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
-  const [mounted, setMounted] = useState(false);
+  // false on the server / hydration render, true on the client: createPortal
+  // needs `document.body`.
+  const mounted = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   const hasDescription = description != null && description !== '';
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {

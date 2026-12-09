@@ -12,7 +12,7 @@
 // server-hydrated options.
 // ---------------------------------------------------------------------------
 
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { FieldDefinition } from '@/custom/types/customObjects';
 import {
   coerceMoneyDraftToCents,
@@ -222,15 +222,20 @@ function ImageListField({
   disabled,
   inputId,
 }: FieldWidgetProps) {
-  const [items, setItems] = useState<string[]>(() => parseImageList(value));
+  // Local edits are tagged with the `value` they were made against; once the
+  // parent sends a different value the list is derived from it again (no
+  // sync effect).
+  const [local, setLocal] = useState<{ source: unknown; items: string[] } | null>(
+    null,
+  );
+  const items = useMemo(
+    () => (local && local.source === value ? local.items : parseImageList(value)),
+    [local, value],
+  );
   const [draft, setDraft] = useState('');
 
-  useEffect(() => {
-    setItems(parseImageList(value));
-  }, [value]);
-
   function commit(next: string[]) {
-    setItems(next);
+    setLocal({ source: value, items: next });
     onChange(serializeImageList(next));
   }
 

@@ -28,8 +28,8 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/sellium/customers',
   useSearchParams: () => {
-    // eslint-disable-next-line @typescript-eslint/no-throw-literal
-    throw new Promise(() => {}); // never resolves → Suspense fallback shows
+    // React suspends on a thrown promise; the rule set does not forbid it.
+    throw new Promise(() => {}); // never resolves → Suspense fallback shows (React suspends on thrown promises)
   },
 }));
 
