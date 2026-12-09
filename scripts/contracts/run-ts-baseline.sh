@@ -25,9 +25,9 @@ CONTRACT_PASSWORD="Contract-Pass-1!"
 cleanup() {
   local rc=$?
   if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
-    kill "$SERVER_PID" 2>/dev/null || true
+    kill -- "-$SERVER_PID" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 0.5; done
-    kill -9 "$SERVER_PID" 2>/dev/null || true
+    kill -9 -- "-$SERVER_PID" 2>/dev/null || true
   fi
   drop_database "$DB_NAME" \
     && echo "[contracts] dropped database $DB_NAME" || echo "[contracts] WARNING: could not drop $DB_NAME" >&2
@@ -67,7 +67,8 @@ SEED_ADMIN_USERNAME="$CONTRACT_USERNAME" SEED_ADMIN_PASSWORD="$CONTRACT_PASSWORD
 
 echo "[contracts] starting TS server on $HOST:$PORT"
 # NODE_ENV=test makes server.ts skip auto-migrate (already migrated above).
-./node_modules/.bin/tsx src/server.ts >"$SERVER_LOG" 2>&1 &
+# Own process group (T17, like run-rust.sh): tsx spawns a node child that must die with it.
+perl -e 'setpgrp(0, 0); exec @ARGV' ./node_modules/.bin/tsx src/server.ts >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 
 ready=0

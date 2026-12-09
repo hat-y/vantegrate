@@ -100,16 +100,18 @@ impl SetCookie {
     }
 }
 
+/// `%XX` with two ASCII hex digits decodes; anything else (`%4`, `%+4`, `%4é`) stays literal (T17:
+/// no slicing inside a multibyte character, no sign accepted by `from_str_radix`).
 fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
+    let hex = |b: Option<&u8>| b.and_then(|b| (*b as char).to_digit(16));
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+            && let (Some(hi), Some(lo)) = (hex(bytes.get(i + 1)), hex(bytes.get(i + 2)))
         {
-            out.push(b);
+            out.push((hi * 16 + lo) as u8);
             i += 3;
         } else {
             out.push(bytes[i]);
@@ -565,6 +567,16 @@ impl Adapter {
     /// D2: assert an error response has `status` and the stable `code`, and
     /// (rust only) that it is a well-formed RFC 9457 problem document.
     pub fn assert_error(&self, res: &Response, status: u16, code: &str) {
+        // Rust: the media type first, so a non-JSON answer says what it was (T17).
+        if self.target == Target::Rust {
+            assert!(
+                res.content_type.starts_with("application/problem+json"),
+                "content-type {:?} (status {}); body: {}",
+                res.content_type,
+                res.status,
+                res.body
+            );
+        }
         assert_eq!(res.status, status, "status; body: {}", res.body);
         assert_eq!(res.body["code"], code, "error code; body: {}", res.body);
         assert!(res.body["message"].is_string() || res.body["detail"].is_string());
@@ -582,24 +594,27 @@ impl Adapter {
                 );
             }
             Target::Rust => {
-                assert!(
-                    res.content_type.starts_with("application/problem+json"),
-                    "content-type: {}",
-                    res.content_type
-                );
                 for k in ["type", "title", "detail", "instance", "traceId"] {
-                    assert!(res.body[k].is_string(), "problem.{k}; body: {}", res.body);
+                    assert!(
+                        res.body[k].as_str().is_some_and(|v| !v.is_empty()),
+                        "problem.{k}; body: {}",
+                        res.body
+                    );
                 }
                 assert_eq!(
                     res.body["status"], status,
                     "problem.status; body: {}",
                     res.body
                 );
-                assert!(
-                    res.body["errors"].is_array(),
-                    "problem.errors; body: {}",
-                    res.body
-                );
+                let errors = res.body["errors"].as_array();
+                assert!(errors.is_some(), "problem.errors; body: {}", res.body);
+                for e in errors.into_iter().flatten() {
+                    assert!(
+                        e["pointer"].is_string() && e["detail"].is_string(),
+                        "problem.errors[] needs pointer and detail; body: {}",
+                        res.body
+                    );
+                }
             }
         }
     }
@@ -630,5 +645,26 @@ impl Adapter {
             .expect("JWT payload is base64url");
         let claims: Value = serde_json::from_slice(&raw).expect("JWT payload is JSON");
         claims["sub"].as_str().expect("JWT sub").to_string()
+    }
+}
+
+#[cfg(test)]
+mod percent_decode_tests {
+    use super::percent_decode;
+
+    #[test]
+    fn only_two_hex_digits_decode() {
+        for (raw, want) in [
+            ("a%20b", "a b"),
+            ("%41", "A"),
+            ("%4", "%4"),
+            ("%", "%"),
+            ("%+4", "%+4"),
+            ("%4é", "%4é"),
+            ("%zz", "%zz"),
+            ("%e2%82%ac", "€"),
+        ] {
+            assert_eq!(percent_decode(raw), want, "{raw}");
+        }
     }
 }

@@ -10,6 +10,7 @@
 use crate::adapter::{Adapter, Req, Response};
 use reqwest::Method;
 use serde_json::json;
+use vantegrate_core_auth::ACCESS_TTL_SECS;
 
 const SESSION: &str = "vantegrate_session";
 const REFRESH: &str = "vantegrate_refresh";
@@ -65,7 +66,7 @@ async fn login_success_returns_tokens_and_sets_both_cookies() {
         res.body["token"], access,
         "legacy token alias mirrors accessToken"
     );
-    assert_eq!(res.body["expiresIn"], 900);
+    assert_eq!(res.body["expiresIn"], ACCESS_TTL_SECS);
     assert_eq!(access.split('.').count(), 3, "access token is a JWT");
     assert!(
         !refresh.contains('.') && refresh.len() > 40,
@@ -78,10 +79,12 @@ async fn login_success_returns_tokens_and_sets_both_cookies() {
     session.assert_auth_flags();
     refresh_cookie.assert_auth_flags();
     assert_eq!(session.decoded(), access);
-    assert_eq!(session.max_age(), Some(900));
+    assert_eq!(session.max_age(), Some(ACCESS_TTL_SECS as _));
     assert_eq!(refresh_cookie.decoded(), refresh);
     assert!(
-        refresh_cookie.max_age().is_some_and(|m| m > 900),
+        refresh_cookie
+            .max_age()
+            .is_some_and(|m| m > ACCESS_TTL_SECS as _),
         "refresh Max-Age > access: {refresh_cookie:?}"
     );
 }
@@ -231,7 +234,7 @@ async fn refresh_rotates_tokens_and_reuse_of_old_token_fails() {
     let new_access = res.body["accessToken"].as_str().expect("accessToken");
     let new_refresh = res.body["refreshToken"].as_str().expect("refreshToken");
     assert_ne!(new_refresh, old_refresh, "refresh token is rotated");
-    assert_eq!(res.body["expiresIn"], 900);
+    assert_eq!(res.body["expiresIn"], ACCESS_TTL_SECS);
     assert!(
         res.body.get("token").is_none(),
         "refresh has no legacy token alias"
@@ -243,7 +246,7 @@ async fn refresh_rotates_tokens_and_reuse_of_old_token_fails() {
     session.assert_auth_flags();
     refresh_cookie.assert_auth_flags();
     assert_eq!(session.decoded(), new_access);
-    assert_eq!(session.max_age(), Some(900));
+    assert_eq!(session.max_age(), Some(ACCESS_TTL_SECS as _));
     assert_eq!(refresh_cookie.decoded(), new_refresh);
 
     // The new session authenticates.
