@@ -428,10 +428,16 @@ mod tests {
 
     #[test]
     fn repository_fixtures_declare_acme_and_globex_with_a_shared_email() {
+        // The twin fixtures that prove per-tenant identity; the bravik-tool demo tenant has its
+        // own e-mails and is covered by its own test below.
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
         let loaded = load_fixtures(&root).unwrap();
         assert!(loaded.skipped.is_empty(), "{:?}", loaded.skipped);
-        let all = loaded.fixtures;
+        let all: Vec<_> = loaded
+            .fixtures
+            .into_iter()
+            .filter(|f| f.slug != "bravik-tool")
+            .collect();
         let slugs: Vec<_> = all.iter().map(|f| f.slug.as_str()).collect();
         assert_eq!(slugs, ["acme", "globex"]);
         let emails: Vec<_> = all.iter().map(|f| f.users[0].email.as_str()).collect();
@@ -445,7 +451,12 @@ mod tests {
     #[test]
     fn repository_fixtures_have_an_admin_with_setup_manage_and_a_non_admin_with_a_role_tree() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
-        for f in load_fixtures(&root).unwrap().fixtures {
+        for f in load_fixtures(&root)
+            .unwrap()
+            .fixtures
+            .into_iter()
+            .filter(|f| f.slug != "bravik-tool")
+        {
             let admin_set = f
                 .permission_sets
                 .iter()
@@ -640,5 +651,55 @@ mod tests {
             load_fixtures(&d.path().join("missing")),
             Err(FixtureError::Io { .. })
         ));
+    }
+
+    #[test]
+    fn the_repository_fixtures_load_and_the_bravik_tool_demo_has_its_modules() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
+        let loaded = load_fixtures(&dir).unwrap();
+        let slugs: Vec<_> = loaded.fixtures.iter().map(|f| f.slug.as_str()).collect();
+        assert_eq!(slugs, ["acme", "bravik-tool", "globex"]);
+        let demo = loaded
+            .fixtures
+            .iter()
+            .find(|f| f.slug == "bravik-tool")
+            .unwrap();
+        assert_eq!(
+            demo.licensed_modules(),
+            [
+                "assistant-runtime",
+                "media",
+                "sellium-chat",
+                "sellium-orders"
+            ]
+        );
+        let admin_set = demo
+            .permission_sets
+            .iter()
+            .find(|s| s.key == "system_administrator")
+            .unwrap();
+        assert!(admin_set.grants.iter().any(|g| g == "setup:manage"));
+        let emails: Vec<_> = demo.users.iter().map(|u| u.email.as_str()).collect();
+        assert_eq!(
+            emails,
+            [
+                "admin@bravik-tool.example.test",
+                "operator@bravik-tool.example.test"
+            ]
+        );
+        let operator = &demo.users[1];
+        assert_eq!(operator.permission_sets, ["operator"]);
+        let op_set = demo
+            .permission_sets
+            .iter()
+            .find(|s| s.key == "operator")
+            .unwrap();
+        assert!(!op_set.grants.iter().any(|g| g == "setup:manage"));
+        assert!(
+            op_set
+                .grants
+                .iter()
+                .any(|g| g == "tool.chat-console-send:execute")
+        );
     }
 }
