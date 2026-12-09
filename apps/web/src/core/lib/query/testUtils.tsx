@@ -3,9 +3,9 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { render, type RenderOptions } from '@testing-library/react';
 import { makeQueryClient } from './makeQueryClient';
 
-/** Fresh client per call; retries off so failures surface immediately. */
+/** Fresh client per call, with the app defaults (no retries). */
 export function createTestQueryClient() {
-  return makeQueryClient({ retry: false });
+  return makeQueryClient();
 }
 
 export function QueryTestWrapper({ children }: { children: ReactNode }) {

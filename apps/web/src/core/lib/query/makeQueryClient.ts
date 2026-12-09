@@ -1,12 +1,16 @@
 import { QueryClient } from '@tanstack/react-query';
 
-export function makeQueryClient(overrides?: { retry?: boolean | number }): QueryClient {
+/**
+ * Defaults keep the behavior of the fetch effects this layer replaced: a
+ * failed load surfaces at once (no retries) and every mount loads fresh data.
+ */
+export function makeQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 30_000,
+        staleTime: 0,
+        retry: false,
         refetchOnWindowFocus: false,
-        ...(overrides?.retry !== undefined ? { retry: overrides.retry } : {}),
       },
     },
   });
