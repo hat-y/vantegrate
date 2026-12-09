@@ -4,15 +4,15 @@
 //! | Route | Success | Errors |
 //! |---|---|---|
 //! | `GET /` | 200 `{apps}` (inactive included, tabs nested) | |
-//! | `POST /apps` | 201 app | 400, 409 `DUPLICATE_APP` |
+//! | `POST /apps` | 201 app | 400, 409 `DUPLICATE_APP`, 422 `MODULE_NOT_LICENSED` |
 //! | `PATCH /apps/{slug}` | 200 app | 400, 404 `APP_NOT_FOUND` |
 //! | `PUT /apps/order` | 200 `{apps}` | 400, 422 `INVALID_ORDER` |
-//! | `POST /apps/{slug}/tabs` | 201 tab | 400, 404 `APP_NOT_FOUND`, 409 `DUPLICATE_TAB`, 422 `INVALID_OBJECT` |
+//! | `POST /apps/{slug}/tabs` | 201 tab | 400, 404 `APP_NOT_FOUND`, 409 `DUPLICATE_TAB`, 422 `INVALID_OBJECT`/`MODULE_NOT_LICENSED` |
 //! | `PATCH /apps/{slug}/tabs/{tab}` | 200 tab | 400, 404 `APP_NOT_FOUND`/`TAB_NOT_FOUND` |
 //! | `PUT /apps/{slug}/tabs/order` | 200 app | 400, 404 `APP_NOT_FOUND`, 422 `INVALID_ORDER` |
 //!
 //! There is no DELETE: an app or tab is disabled (`isActive: false`) and enabled again; system
-//! apps included. Slugs, `appSlug`, `objectApiName` and `isSystem` are immutable: a PATCH that
+//! apps included. Slugs, `appSlug`, `objectApiName`, `moduleKey` and `isSystem` are immutable: a PATCH that
 //! carries them (or any unknown member) is a 400 naming the member, never silently ignored.
 //! `order` is reserved as a slug (it names the reorder routes). Last write wins: no ETag.
 
@@ -26,10 +26,11 @@ use axum::routing::{get, patch, post, put};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use vantegrate_core_store::navigation::{
-    AdminApp, AdminTab, AppChanges, CreateTab, NewApp, NewTab, OrderMismatch, Reorder, TabChanges,
-    UpdateTab,
+    AdminApp, AdminTab, AppChanges, CreateApp, CreateTab, NewApp, NewTab, OrderMismatch, Reorder,
+    TabChanges, UpdateTab,
 };
 use vantegrate_core_types::FieldError;
+use vantegrate_core_types::modules::is_module_key;
 use vantegrate_core_types::navigation::{
     AdminAppDto, AdminNavigationDto, AdminTabDto, CreateAppRequest, CreateTabRequest,
     ReorderRequest, UpdateAppRequest, UpdateTabRequest,
@@ -73,6 +74,8 @@ fn render_tab(t: AdminTab) -> AdminTabDto {
         component_key: t.component_key,
         object_api_name: t.object_api_name,
         object_active: t.object_active,
+        module_key: t.module_key,
+        licensed: t.licensed,
         config: t.config,
         sort_order: t.sort_order,
         is_active: t.is_active,
@@ -87,6 +90,8 @@ fn render_app(a: AdminApp) -> AdminAppDto {
         slug: a.slug,
         label: a.label,
         icon: a.icon,
+        module_key: a.module_key,
+        licensed: a.licensed,
         sort_order: a.sort_order,
         is_active: a.is_active,
         is_system: a.is_system,
@@ -184,6 +189,28 @@ fn check_icon(f: &mut Fields, icon: Option<&str>) {
         f.required(icon, "/icon", "icon")
             .max_chars(icon, MAX_LABEL_CHARS, "/icon", "icon");
     }
+}
+
+fn check_module_key(f: &mut Fields, key: Option<&str>) {
+    if let Some(key) = key {
+        f.check(
+            is_module_key(key),
+            "/moduleKey",
+            "moduleKey must be one of: arconte, assistant-runtime, media, sellium-chat, sellium-orders",
+        );
+    }
+}
+
+/// 422: the tenant lacks the module an admin write names (nothing is stored).
+fn module_not_licensed(key: &str) -> ApiError {
+    ApiError::unprocessable(
+        code::MODULE_NOT_LICENSED,
+        format!("module '{key}' is not licensed for this tenant"),
+        vec![FieldError {
+            pointer: "/moduleKey".into(),
+            detail: "the tenant is not licensed for this module".into(),
+        }],
+    )
 }
 
 fn check_component_key(f: &mut Fields, key: &str) {
@@ -289,28 +316,39 @@ async fn create_app(
     guard: RequireCapability<SetupManage>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let (req, _): (CreateAppRequest, _) = parse_members(&body, &["slug", "label", "icon"], &[])?;
+    let (req, _): (CreateAppRequest, _) =
+        parse_members(&body, &["slug", "label", "icon", "moduleKey"], &[])?;
     let mut f = Fields::new();
     check_slug(&mut f, &req.slug);
     check_label(&mut f, &req.label);
     check_icon(&mut f, req.icon.as_deref());
+    check_module_key(&mut f, req.module_key.as_deref());
     f.finish()?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let new = NewApp {
         slug: &req.slug,
         label: &req.label,
         icon: req.icon.as_deref(),
+        module_key: req.module_key.as_deref(),
     };
-    let app = tx
+    let app = match tx
         .create_nav_app(&new, guard.principal.user.id)
         .await
         .map_err(|e| internal(&e))?
-        .ok_or_else(|| {
-            ApiError::conflict(
+    {
+        CreateApp::Created(app) => *app,
+        CreateApp::Duplicate => {
+            return Err(ApiError::conflict(
                 code::DUPLICATE_APP,
                 format!("App already exists: {}", req.slug),
-            )
-        })?;
+            ));
+        }
+        CreateApp::ModuleNotLicensed => {
+            return Err(module_not_licensed(
+                req.module_key.as_deref().unwrap_or_default(),
+            ));
+        }
+    };
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok((StatusCode::CREATED, Json(render_app(app))).into_response())
 }
@@ -321,8 +359,11 @@ async fn update_app(
     Path(slug): Path<String>,
     body: Bytes,
 ) -> Result<Json<AdminAppDto>, ApiError> {
-    let (req, map): (UpdateAppRequest, _) =
-        parse_members(&body, &["label", "icon", "isActive"], &["slug", "isSystem"])?;
+    let (req, map): (UpdateAppRequest, _) = parse_members(
+        &body,
+        &["label", "icon", "isActive"],
+        &["slug", "isSystem", "moduleKey"],
+    )?;
     require_changes(&map)?;
     let mut f = Fields::new();
     if let Some(label) = &req.label {
@@ -391,6 +432,7 @@ async fn create_tab(
             "componentKey",
             "objectApiName",
             "config",
+            "moduleKey",
         ],
         &[],
     )?;
@@ -425,6 +467,7 @@ async fn create_tab(
             }
         }
     }
+    check_module_key(&mut f, req.module_key.as_deref());
     check_config(&mut f, &map, req.config.as_ref());
     f.finish()?;
     existing_slug(&app, ApiError::app_not_found)?;
@@ -439,6 +482,7 @@ async fn create_tab(
         icon: req.icon.as_deref(),
         component_key: req.component_key.as_deref(),
         object_api_name: req.object_api_name.as_deref(),
+        module_key: req.module_key.as_deref(),
         config: &config,
     };
     let created = tx
@@ -448,6 +492,11 @@ async fn create_tab(
     let tab = match created {
         CreateTab::Created(tab) => *tab,
         CreateTab::AppNotFound => return Err(ApiError::app_not_found(&app)),
+        CreateTab::ModuleNotLicensed => {
+            return Err(module_not_licensed(
+                req.module_key.as_deref().unwrap_or_default(),
+            ));
+        }
         CreateTab::Duplicate => {
             return Err(ApiError::conflict(
                 code::DUPLICATE_TAB,
@@ -478,7 +527,7 @@ async fn update_tab(
     let (req, map): (UpdateTabRequest, _) = parse_members(
         &body,
         &["label", "icon", "componentKey", "config", "isActive"],
-        &["slug", "appSlug", "objectApiName", "isSystem"],
+        &["slug", "appSlug", "objectApiName", "isSystem", "moduleKey"],
     )?;
     require_changes(&map)?;
     let mut f = Fields::new();

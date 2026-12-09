@@ -29,6 +29,8 @@ pub struct Principal {
     /// Key of the user's role node (record visibility only), if any.
     pub role_key: Option<String>,
     pub capabilities: Arc<CapabilitySet>,
+    /// Keys of the modules the tenant is licensed for, sorted (T35).
+    pub modules: Arc<Vec<String>>,
 }
 
 impl Principal {
@@ -95,12 +97,14 @@ impl FromRequestParts<AppState> for Principal {
             .effective_capabilities(user.id)
             .await
             .map_err(|e| internal(&e))?;
+        let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
         drop(tx); // read-only: nothing to commit
         let principal = Principal {
             user,
             tenant: auth.tenant,
             role_key,
             capabilities: Arc::new(capabilities),
+            modules: Arc::new(modules),
         };
         parts.extensions.insert(principal.clone());
         Ok(principal)

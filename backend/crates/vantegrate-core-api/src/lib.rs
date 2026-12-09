@@ -11,6 +11,7 @@ pub mod error;
 pub mod groups;
 pub mod hardening;
 pub mod health;
+pub mod modules;
 pub mod muting;
 pub mod navigation;
 pub mod navigation_admin;

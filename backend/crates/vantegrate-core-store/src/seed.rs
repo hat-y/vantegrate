@@ -12,6 +12,7 @@ use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::grants::{ActionMask, Grant, parse_permission};
+use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
 
 use crate::custom_objects::SeedOutcome;
 use crate::tenant::TenantContext;
@@ -53,6 +54,20 @@ pub struct TenantFixture {
     pub permission_set_groups: Vec<GroupFixture>,
     #[serde(default)]
     pub muting_permission_sets: Vec<MutingSetFixture>,
+    /// Module licences (T35, S31) of this tenant, provisioned by the seed like the operator would.
+    /// Absent = every module (dev fixtures exercise everything); `[]` = none.
+    #[serde(default)]
+    pub modules: Option<Vec<String>>,
+}
+
+impl TenantFixture {
+    /// The module keys this fixture licenses.
+    pub fn licensed_modules(&self) -> Vec<&str> {
+        match &self.modules {
+            Some(keys) => keys.iter().map(String::as_str).collect(),
+            None => MODULE_KEYS.to_vec(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -194,6 +209,9 @@ pub fn load_fixtures(dir: &Path) -> Result<LoadedFixtures, FixtureError> {
 
 /// Every reference between the entities of one fixture resolves, and every grant string parses.
 fn check_references(f: &TenantFixture) -> Result<(), String> {
+    if let Some(bad) = f.licensed_modules().into_iter().find(|k| !is_module_key(k)) {
+        return Err(format!("unknown module '{bad}'"));
+    }
     let keys = |it: Vec<&str>| it.into_iter().map(str::to_string).collect::<Vec<_>>();
     let profiles = keys(f.profiles.iter().map(|p| p.slug.as_str()).collect());
     let sets = keys(f.permission_sets.iter().map(|p| p.key.as_str()).collect());
@@ -365,6 +383,10 @@ pub async fn dev(
         }
         // T11a: the core apps and their tabs (after the objects their object tabs point to).
         tx.seed_core_navigation().await?;
+        // T35: the module licences (the operator's provisioning) and the module each core
+        // navigation entry belongs to (also for tenants seeded before 0019).
+        tx.license_modules(&fixture.licensed_modules()).await?;
+        tx.link_core_navigation_modules().await?;
         tx.commit().await?;
     }
     Ok(())
@@ -456,6 +478,32 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn a_fixture_licenses_every_module_unless_it_lists_them() {
+        let load = |extra: &str| {
+            let d = tempfile::tempdir().unwrap();
+            write(
+                d.path(),
+                "acme",
+                &OK.replace("name = \"Acme\"\n", &format!("name = \"Acme\"\n{extra}")),
+            );
+            load_fixtures(d.path()).map(|l| l.fixtures[0].clone())
+        };
+        assert_eq!(load("").unwrap().licensed_modules(), MODULE_KEYS);
+        let some = load("modules = [\"arconte\", \"media\"]\n").unwrap();
+        assert_eq!(some.licensed_modules(), ["arconte", "media"]);
+        assert!(
+            load("modules = []\n")
+                .unwrap()
+                .licensed_modules()
+                .is_empty()
+        );
+        let err = load("modules = [\"arconte\", \"bogus\"]\n")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("unknown module 'bogus'"), "{err}");
     }
 
     #[test]

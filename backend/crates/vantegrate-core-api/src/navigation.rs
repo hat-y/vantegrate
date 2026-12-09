@@ -2,7 +2,8 @@
 //! Salesforce. An app is listed with `app.<slug>:visible` and no `app.<slug>:hidden`; an object tab
 //! needs the object active and `read` (or `view_all` / `modify_all`) on it; any other tab needs
 //! `tab.<app>.<slug>:visible` ("Default On") or `:available` ("Default Off", `defaultOn: false`).
-//! Without grants nothing is listed.
+//! Without grants nothing is listed. An app or tab whose `module_key` the tenant is not licensed
+//! for is invisible (T35); an app without the licence hides all its tabs.
 
 use axum::Json;
 use axum::Router;
@@ -53,9 +54,13 @@ async fn navigation(
 ) -> Result<Json<NavigationDto>, ApiError> {
     let mut tx = begin(&state, &principal.tenant).await?;
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
+    let licensed = |key: &Option<String>| {
+        key.as_deref()
+            .is_none_or(|k| principal.modules.iter().any(|m| m == k))
+    };
     let mut apps: Vec<NavAppDto> = Vec::new();
     for row in &rows {
-        if !app_visible(&principal, &row.app_slug) {
+        if !licensed(&row.app_module_key) || !app_visible(&principal, &row.app_slug) {
             continue;
         }
         if apps.last().is_none_or(|a| a.slug != row.app_slug) {
@@ -70,6 +75,9 @@ async fn navigation(
         let Some(slug) = &row.tab_slug else {
             continue;
         };
+        if !licensed(&row.tab_module_key) {
+            continue;
+        }
         let Some(default_on) = tab_access(&principal, row, &row.app_slug, slug) else {
             continue;
         };

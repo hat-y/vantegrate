@@ -58,6 +58,9 @@ pub mod code {
     pub const GROUP_HAS_MUTING_SET: &str = "GROUP_HAS_MUTING_SET";
     /// A muted permission is not granted by the group's component sets (TS `MUTED_KEY_NOT_IN_GROUP`).
     pub const MUTED_KEY_NOT_IN_GROUP: &str = "MUTED_KEY_NOT_IN_GROUP";
+    /// The tenant is not licensed for the module (T35, ADR-0001 D41): 403 on a module route, 422
+    /// when an admin write names a module the tenant lacks.
+    pub const MODULE_NOT_LICENSED: &str = "MODULE_NOT_LICENSED";
     /// An app slug is already taken (navigation admin, ADR-0001 D40).
     pub const DUPLICATE_APP: &str = "DUPLICATE_APP";
     /// A tab slug is already taken inside the app.
@@ -161,6 +164,15 @@ impl ApiError {
             StatusCode::NOT_FOUND,
             code::SET_NOT_FOUND,
             format!("Permission set '{shown}' not found"),
+        )
+    }
+
+    /// 403 `MODULE_NOT_LICENSED`: the route belongs to a module the tenant has no licence for.
+    pub fn module_not_licensed(key: &str) -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            code::MODULE_NOT_LICENSED,
+            format!("module '{key}' is not licensed for this tenant"),
         )
     }
 

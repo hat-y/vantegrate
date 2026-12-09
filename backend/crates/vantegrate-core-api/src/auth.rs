@@ -563,6 +563,7 @@ async fn me(principal: Principal) -> Json<MeResponse> {
             display_name: principal.user.display_name.clone(),
             permissions: principal.capabilities.permissions(),
         },
+        modules: principal.modules.to_vec(),
     })
 }
 

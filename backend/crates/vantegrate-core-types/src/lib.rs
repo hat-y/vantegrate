@@ -5,6 +5,7 @@ pub mod custom_objects;
 pub mod email;
 pub mod grants;
 pub mod groups;
+pub mod modules;
 pub mod muting;
 pub mod navigation;
 pub mod permission_sets;

@@ -107,6 +107,9 @@ pub struct RegisterResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MeResponse {
     pub user: MeUser,
+    /// Keys of the modules the tenant is licensed for, sorted (T35, ADR-0001 D41): the frontend
+    /// hides the UI of the others.
+    pub modules: Vec<String>,
 }
 
 /// TS `{username, role_key, displayName, permissions[]}` with `email` instead of `username`.
@@ -145,10 +148,11 @@ mod tests {
                 display_name: "A".into(),
                 permissions: vec![],
             },
+            modules: vec!["arconte".into()],
         };
         assert_eq!(
             serde_json::to_value(me).unwrap(),
-            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissions":[]}})
+            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissions":[]},"modules":["arconte"]})
         );
         assert_eq!(
             serde_json::to_value(LogoutResponse { ok: true }).unwrap(),

@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_types::grants::{Action, ActionMask};
+use vantegrate_core_types::modules;
 
 use crate::setup_audit::SetupAuditEntry;
 use crate::{StoreError, TenantTx, new_id};
@@ -17,12 +18,16 @@ struct CoreTab {
     label: &'static str,
     component_key: Option<&'static str>,
     object: Option<&'static str>,
+    /// The module licence the tab needs (T35); `None` = core.
+    module: Option<&'static str>,
 }
 
 struct CoreApp {
     slug: &'static str,
     label: &'static str,
     icon: &'static str,
+    /// The module licence the whole app needs (T35); `None` = core.
+    module: Option<&'static str>,
     tabs: &'static [CoreTab],
 }
 
@@ -37,7 +42,13 @@ const fn tab(
         label,
         component_key: Some(component_key),
         object,
+        module: None,
     }
+}
+
+const fn licensed(mut tab: CoreTab, module: &'static str) -> CoreTab {
+    tab.module = Some(module);
+    tab
 }
 
 /// Sellium (S7: core product) and Arconte, as the frontend declared them statically before T11.
@@ -46,23 +57,31 @@ const CORE_APPS: &[CoreApp] = &[
         slug: "sellium",
         label: "Sellium",
         icon: "chat_bubble",
+        module: None,
         tabs: &[
-            tab(
-                "chat-console",
-                "Chat Console",
-                "SelliumChatConsolePage",
-                None,
+            licensed(
+                tab(
+                    "chat-console",
+                    "Chat Console",
+                    "SelliumChatConsolePage",
+                    None,
+                ),
+                modules::SELLIUM_CHAT,
             ),
             tab("customers", "Clientes", "CustomerPage", Some("Customer")),
             tab("products", "Productos", "ProductPage", Some("Product")),
             tab("categories", "Categorías", "CategoryPage", Some("Category")),
-            tab("orders", "Pedidos", "OrderPage", Some("Order")),
+            licensed(
+                tab("orders", "Pedidos", "OrderPage", Some("Order")),
+                modules::SELLIUM_ORDERS,
+            ),
         ],
     },
     CoreApp {
         slug: "arconte",
         label: "Arconte",
         icon: "arconte",
+        module: Some(modules::ARCONTE),
         tabs: &[tab("process", "Procesar", "ArconteProcessPage", None)],
     },
 ];
@@ -74,8 +93,8 @@ impl TenantTx {
         let visible = ActionMask::of(&[Action::Visible]);
         for (i, app) in CORE_APPS.iter().enumerate() {
             let created: Option<Uuid> = sqlx::query_scalar(
-                "INSERT INTO meta_apps (id, tenant_id, slug, label, icon, sort_order, is_system) \
-                 VALUES ($1, $2, $3, $4, $5, $6, true) \
+                "INSERT INTO meta_apps (id, tenant_id, slug, label, icon, sort_order, is_system, module_key) \
+                 VALUES ($1, $2, $3, $4, $5, $6, true, $7) \
                  ON CONFLICT ON CONSTRAINT meta_apps_slug_unique DO NOTHING RETURNING id",
             )
             .bind(new_id())
@@ -84,6 +103,7 @@ impl TenantTx {
             .bind(app.label)
             .bind(app.icon)
             .bind(i as i32 * 10)
+            .bind(app.module)
             .fetch_optional(&mut **self)
             .await?;
             if created.is_some() {
@@ -108,8 +128,8 @@ impl TenantTx {
                 };
                 let created: Option<Uuid> = sqlx::query_scalar(
                     "INSERT INTO meta_tabs \
-                       (id, tenant_id, app_id, slug, label, component_key, object_id, sort_order, is_system) \
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true) \
+                       (id, tenant_id, app_id, slug, label, component_key, object_id, sort_order, is_system, module_key) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, $9) \
                      ON CONFLICT ON CONSTRAINT meta_tabs_slug_unique DO NOTHING RETURNING id",
                 )
                 .bind(new_id())
@@ -120,6 +140,7 @@ impl TenantTx {
                 .bind(t.component_key)
                 .bind(object_id)
                 .bind(j as i32 * 10)
+                .bind(t.module)
                 .fetch_optional(&mut **self)
                 .await?;
                 // Object tabs are gated by the object's `read` (T11b); component tabs by a grant.
@@ -127,6 +148,34 @@ impl TenantTx {
                     let key = format!("{}.{}", app.slug, t.slug);
                     self.grant_setup_managers("tab", &key, visible).await?;
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Sets the module of the core apps and tabs that have none yet (tenants seeded before 0019).
+    /// Owner role only: the app role cannot update `module_key`. Never overwrites a module key.
+    pub async fn link_core_navigation_modules(&mut self) -> Result<(), StoreError> {
+        for app in CORE_APPS {
+            sqlx::query(
+                "UPDATE meta_apps SET module_key = $2 \
+                 WHERE slug = $1 AND is_system AND module_key IS NULL AND $2::text IS NOT NULL",
+            )
+            .bind(app.slug)
+            .bind(app.module)
+            .execute(&mut **self)
+            .await?;
+            for t in app.tabs {
+                sqlx::query(
+                    "UPDATE meta_tabs SET module_key = $3 \
+                     WHERE slug = $2 AND is_system AND module_key IS NULL AND $3::text IS NOT NULL \
+                       AND app_id = (SELECT id FROM meta_apps WHERE slug = $1)",
+                )
+                .bind(app.slug)
+                .bind(t.slug)
+                .bind(t.module)
+                .execute(&mut **self)
+                .await?;
             }
         }
         Ok(())
@@ -166,12 +215,14 @@ pub struct NavRow {
     pub app_label: String,
     pub app_icon: Option<String>,
     pub app_sort: i32,
+    pub app_module_key: Option<String>,
     pub tab_slug: Option<String>,
     pub tab_label: Option<String>,
     pub tab_icon: Option<String>,
     pub component_key: Option<String>,
     pub config: Option<String>,
     pub tab_sort: Option<i32>,
+    pub tab_module_key: Option<String>,
     pub object_api_name: Option<String>,
     pub object_resource: Option<String>,
     pub object_active: Option<bool>,
@@ -183,9 +234,9 @@ impl TenantTx {
     pub async fn navigation_rows(&mut self) -> Result<Vec<NavRow>, StoreError> {
         Ok(sqlx::query_as(
             "SELECT a.slug AS app_slug, a.label AS app_label, a.icon AS app_icon, \
-                    a.sort_order AS app_sort, t.slug AS tab_slug, t.label AS tab_label, \
+                    a.sort_order AS app_sort, a.module_key AS app_module_key, t.slug AS tab_slug, t.label AS tab_label, \
                     t.icon AS tab_icon, t.component_key, t.config::text AS config, \
-                    t.sort_order AS tab_sort, o.api_name AS object_api_name, \
+                    t.sort_order AS tab_sort, t.module_key AS tab_module_key, o.api_name AS object_api_name, \
                     o.permission_resource AS object_resource, o.is_active AS object_active \
              FROM meta_apps a \
              LEFT JOIN meta_tabs t ON t.app_id = a.id AND t.is_active \
@@ -215,6 +266,9 @@ pub struct AdminTab {
     pub component_key: Option<String>,
     pub object_api_name: Option<String>,
     pub object_active: Option<bool>,
+    pub module_key: Option<String>,
+    /// The tenant has the tab's module and its app's.
+    pub licensed: bool,
     pub config: Value,
     pub sort_order: i32,
     pub is_active: bool,
@@ -229,6 +283,9 @@ pub struct AdminApp {
     pub slug: String,
     pub label: String,
     pub icon: Option<String>,
+    pub module_key: Option<String>,
+    /// The tenant has the app's module.
+    pub licensed: bool,
     pub sort_order: i32,
     pub is_active: bool,
     pub is_system: bool,
@@ -242,6 +299,7 @@ impl AdminApp {
     fn snapshot(&self) -> Value {
         json!({
             "slug": self.slug, "label": self.label, "icon": self.icon,
+            "moduleKey": self.module_key,
             "sortOrder": self.sort_order, "isActive": self.is_active, "isSystem": self.is_system,
         })
     }
@@ -252,7 +310,7 @@ impl AdminTab {
         json!({
             "appSlug": self.app_slug, "slug": self.slug, "label": self.label, "icon": self.icon,
             "componentKey": self.component_key, "objectApiName": self.object_api_name,
-            "config": self.config, "sortOrder": self.sort_order, "isActive": self.is_active,
+            "moduleKey": self.module_key, "config": self.config, "sortOrder": self.sort_order, "isActive": self.is_active,
             "isSystem": self.is_system,
         })
     }
@@ -263,6 +321,8 @@ struct AppRecord {
     slug: String,
     label: String,
     icon: Option<String>,
+    module_key: Option<String>,
+    licensed: bool,
     sort_order: i32,
     is_active: bool,
     is_system: bool,
@@ -279,6 +339,8 @@ struct TabRecord {
     component_key: Option<String>,
     object_api_name: Option<String>,
     object_active: Option<bool>,
+    module_key: Option<String>,
+    licensed: bool,
     config: String,
     sort_order: i32,
     is_active: bool,
@@ -297,6 +359,8 @@ impl From<TabRecord> for AdminTab {
             component_key: r.component_key,
             object_api_name: r.object_api_name,
             object_active: r.object_active,
+            module_key: r.module_key,
+            licensed: r.licensed,
             config: serde_json::from_str(&r.config).unwrap_or_else(|_| json!({})),
             sort_order: r.sort_order,
             is_active: r.is_active,
@@ -307,10 +371,16 @@ impl From<TabRecord> for AdminTab {
     }
 }
 
-const APP_COLUMNS: &str =
-    "slug, label, icon, sort_order, is_active, is_system, created_at, updated_at";
+const APP_COLUMNS: &str = "slug, label, icon, module_key, \
+    (module_key IS NULL OR EXISTS (SELECT 1 FROM tenant_modules m WHERE m.module_key = meta_apps.module_key)) \
+        AS licensed, \
+    sort_order, is_active, is_system, created_at, updated_at";
 const TAB_SELECT: &str = "SELECT a.slug AS app_slug, t.slug, t.label, t.icon, t.component_key, \
-        o.api_name AS object_api_name, o.is_active AS object_active, t.config::text AS config, \
+        o.api_name AS object_api_name, o.is_active AS object_active, t.module_key, \
+        ((t.module_key IS NULL OR EXISTS (SELECT 1 FROM tenant_modules m WHERE m.module_key = t.module_key)) \
+         AND (a.module_key IS NULL OR EXISTS (SELECT 1 FROM tenant_modules m WHERE m.module_key = a.module_key))) \
+            AS licensed, \
+        t.config::text AS config, \
         t.sort_order, t.is_active, t.is_system, t.created_at, t.updated_at \
     FROM meta_tabs t JOIN meta_apps a ON a.id = t.app_id \
     LEFT JOIN object_definitions o ON o.id = t.object_id";
@@ -319,6 +389,8 @@ pub struct NewApp<'a> {
     pub slug: &'a str,
     pub label: &'a str,
     pub icon: Option<&'a str>,
+    /// A module the tenant must be licensed for.
+    pub module_key: Option<&'a str>,
 }
 
 pub struct NewTab<'a> {
@@ -328,6 +400,8 @@ pub struct NewTab<'a> {
     pub component_key: Option<&'a str>,
     /// Api name of the object an object tab lists; resolved to `object_id`.
     pub object_api_name: Option<&'a str>,
+    /// A module the tenant must be licensed for.
+    pub module_key: Option<&'a str>,
     pub config: &'a Value,
 }
 
@@ -348,10 +422,19 @@ pub struct TabChanges<'a> {
     pub is_active: Option<bool>,
 }
 
+pub enum CreateApp {
+    Created(Box<AdminApp>),
+    Duplicate,
+    /// `module_key` names a module the tenant is not licensed for.
+    ModuleNotLicensed,
+}
+
 pub enum CreateTab {
     Created(Box<AdminTab>),
     AppNotFound,
     Duplicate,
+    /// `module_key` names a module the tenant is not licensed for.
+    ModuleNotLicensed,
     /// `objectApiName` names no object of the tenant, or an inactive one.
     InvalidObject,
 }
@@ -489,17 +572,23 @@ impl TenantTx {
     }
 
     /// Creates an app after the existing ones and gives every `setup:manage` set `visible` on it
-    /// (once, no back-fill). `None` when the slug is taken. Audited.
+    /// (once, no back-fill). A `module_key` must be a module the tenant is licensed for (checked
+    /// first, nothing is written otherwise). `Duplicate` when the slug is taken. Audited.
     pub async fn create_nav_app(
         &mut self,
         app: &NewApp<'_>,
         actor: Uuid,
-    ) -> Result<Option<AdminApp>, StoreError> {
+    ) -> Result<CreateApp, StoreError> {
         self.lock_navigation_admin().await?;
+        if let Some(key) = app.module_key
+            && !self.tenant_has_module(key).await?
+        {
+            return Ok(CreateApp::ModuleNotLicensed);
+        }
         let created: Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO meta_apps (id, tenant_id, slug, label, icon, sort_order) \
+            "INSERT INTO meta_apps (id, tenant_id, slug, label, icon, sort_order, module_key) \
              VALUES ($1, $2, $3, $4, $5, \
-                     (SELECT COALESCE(max(sort_order) + $6, 0) FROM meta_apps)) \
+                     (SELECT COALESCE(max(sort_order) + $6, 0) FROM meta_apps), $7) \
              ON CONFLICT ON CONSTRAINT meta_apps_slug_unique DO NOTHING RETURNING id",
         )
         .bind(new_id())
@@ -508,10 +597,11 @@ impl TenantTx {
         .bind(app.label)
         .bind(app.icon)
         .bind(ORDER_STEP)
+        .bind(app.module_key)
         .fetch_optional(&mut **self)
         .await?;
         if created.is_none() {
-            return Ok(None);
+            return Ok(CreateApp::Duplicate);
         }
         self.grant_setup_managers("app", app.slug, ActionMask::of(&[Action::Visible]))
             .await?;
@@ -528,7 +618,7 @@ impl TenantTx {
             Some(&row.snapshot()),
         )
         .await?;
-        Ok(Some(row))
+        Ok(CreateApp::Created(Box::new(row)))
     }
 
     /// Edits label/icon/active. A change identical to the stored state writes nothing (no row, no
@@ -582,6 +672,8 @@ fn app_with(a: AppRecord, tabs: Vec<AdminTab>) -> AdminApp {
         slug: a.slug,
         label: a.label,
         icon: a.icon,
+        module_key: a.module_key,
+        licensed: a.licensed,
         sort_order: a.sort_order,
         is_active: a.is_active,
         is_system: a.is_system,
@@ -617,6 +709,11 @@ impl TenantTx {
         let Some(app_id) = app_id else {
             return Ok(CreateTab::AppNotFound);
         };
+        if let Some(key) = tab.module_key
+            && !self.tenant_has_module(key).await?
+        {
+            return Ok(CreateTab::ModuleNotLicensed);
+        }
         let object_id: Option<Uuid> = match tab.object_api_name {
             Some(api_name) => {
                 let found: Option<(Uuid, bool)> = sqlx::query_as(
@@ -634,9 +731,9 @@ impl TenantTx {
         };
         let created: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO meta_tabs \
-               (id, tenant_id, app_id, slug, label, icon, component_key, object_id, config, sort_order) \
+               (id, tenant_id, app_id, slug, label, icon, component_key, object_id, config, sort_order, module_key) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::jsonb, \
-                     (SELECT COALESCE(max(sort_order) + $10, 0) FROM meta_tabs WHERE app_id = $3)) \
+                     (SELECT COALESCE(max(sort_order) + $10, 0) FROM meta_tabs WHERE app_id = $3), $11) \
              ON CONFLICT ON CONSTRAINT meta_tabs_slug_unique DO NOTHING RETURNING id",
         )
         .bind(new_id())
@@ -649,6 +746,7 @@ impl TenantTx {
         .bind(object_id)
         .bind(tab.config.to_string())
         .bind(ORDER_STEP)
+        .bind(tab.module_key)
         .fetch_optional(&mut **self)
         .await?;
         if created.is_none() {

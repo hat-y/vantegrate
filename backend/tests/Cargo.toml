@@ -91,6 +91,13 @@ path = "records_rust/main.rs"
 name = "navigation_admin_rust"
 path = "navigation_admin_rust/main.rs"
 
+# Module licences (T35, ADR-0001 D41): `tenant_modules` effects on /me, navigation and the admin
+# routes, and what the dev seed provisions. Serial: the tests flip acme's licences
+# (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL).
+[[test]]
+name = "modules_rust"
+path = "modules_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-auth.workspace = true

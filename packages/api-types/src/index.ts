@@ -15,6 +15,13 @@ export interface AdminTabDto {
 	 * `null` without an object.
 	 */
 	objectActive?: boolean;
+	/** The module the tab belongs to (`null` = core). */
+	moduleKey?: string;
+	/**
+	 * `false` when the tenant lacks the tab's module or its app's: the tab is listed here but
+	 * invisible in the navigation (T35).
+	 */
+	licensed: boolean;
 	config: unknown;
 	sortOrder: number;
 	isActive: boolean;
@@ -28,6 +35,10 @@ export interface AdminAppDto {
 	slug: string;
 	label: string;
 	icon?: string;
+	/** The module the app belongs to (`null` = core). */
+	moduleKey?: string;
+	/** `false` when the tenant lacks the app's module (invisible in the navigation, T35). */
+	licensed: boolean;
 	sortOrder: number;
 	isActive: boolean;
 	isSystem: boolean;
@@ -94,6 +105,8 @@ export interface CreateAppRequest {
 	slug?: string;
 	label?: string;
 	icon?: string;
+	/** A module the tenant is licensed for (422 `MODULE_NOT_LICENSED` otherwise). */
+	moduleKey?: string;
 }
 
 /** `POST /api/v1/permission-set-groups` body. */
@@ -139,6 +152,8 @@ export interface CreateTabRequest {
 	componentKey?: string;
 	objectApiName?: string;
 	config?: unknown;
+	/** A module the tenant is licensed for (422 `MODULE_NOT_LICENSED` otherwise). */
+	moduleKey?: string;
 }
 
 /** `PATCH /api/v1/users/:id/permission-sets/:key` body: the member must be present, `null` clears. */
@@ -247,6 +262,11 @@ export interface MeUser {
 /** `GET /api/v1/auth/me` response (S17). */
 export interface MeResponse {
 	user: MeUser;
+	/**
+	 * Keys of the modules the tenant is licensed for, sorted (T35, ADR-0001 D41): the frontend
+	 * hides the UI of the others.
+	 */
+	modules: string[];
 }
 
 /** A muting set as every muting route renders it; `description` is `null` when empty. */

@@ -15,6 +15,13 @@ Dado que múltiples clientes comparten el mismo binario en modo Pool:
 - Toda funcionalidad nueva se despliega detrás de un flag evaluado por `(tenant_id, flag_key)` almacenado en metadata/caché.
 - Permite lanzamientos progresivos (interno -> Sapsa -> Porala -> general) y apagado instantáneo sin rollback de código.
 
+### Licencias de módulo por tenant (T35, ADR-0001 D41)
+Los módulos de cliente (`sellium-orders`, `sellium-chat`, `assistant-runtime`, `arconte`, `media`) son core pero se habilitan por tenant con una licencia en `tenant_modules`, y no con un flag que el tenant pueda cambiar:
+- **Quién la da:** el operador de la plataforma (rol dueño de las tablas: seed/provisioning), igual que una licencia de Salesforce. El rol de la app solo tiene `SELECT`; un admin del tenant no puede licenciarse a sí mismo.
+- **Efecto:** sin licencia el módulo es invisible (`GET /api/v1/navigation` omite apps y tabs con ese `module_key`) y su API se rechaza con `403 MODULE_NOT_LICENSED` (extractor `RequireModule<M>`, antes de cualquier capacidad o dato). `/api/v1/auth/me` lista `modules` para que el frontend oculte la UI.
+- **Licencia + permisos:** son capas distintas. La licencia dice si el tenant tiene el módulo; los permission sets dicen qué usuario lo ve (una app activa y con grants). Se necesitan ambas.
+- Los flags (`tenant_id, flag_key`) de arriba siguen siendo para lanzamientos progresivos de funciones nuevas, no para licenciar módulos.
+
 ## Internacionalización (i18n) y Zonas Horarias
 - Las etiquetas de `meta_tabs`, `meta_fields` y mensajes de error RFC 9457 soportan claves de traducción (`i18n_key`) con fallback al texto base.
 - Las fechas viajan siempre en UTC (`ISO-8601`) y las monedas incluyen `currency_code` ISO-4217; el formateo local ocurre exclusivamente en la UI vía `Intl.DateTimeFormat` / `Intl.NumberFormat`.

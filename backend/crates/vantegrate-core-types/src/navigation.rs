@@ -60,6 +60,12 @@ pub struct AdminTabDto {
     /// `null` without an object.
     #[serde(rename = "objectActive")]
     pub object_active: Option<bool>,
+    /// The module the tab belongs to (`null` = core).
+    #[serde(rename = "moduleKey")]
+    pub module_key: Option<String>,
+    /// `false` when the tenant lacks the tab's module or its app's: the tab is listed here but
+    /// invisible in the navigation (T35).
+    pub licensed: bool,
     pub config: Value,
     #[serde(rename = "sortOrder")]
     pub sort_order: i32,
@@ -80,6 +86,11 @@ pub struct AdminAppDto {
     pub slug: String,
     pub label: String,
     pub icon: Option<String>,
+    /// The module the app belongs to (`null` = core).
+    #[serde(rename = "moduleKey")]
+    pub module_key: Option<String>,
+    /// `false` when the tenant lacks the app's module (invisible in the navigation, T35).
+    pub licensed: bool,
     #[serde(rename = "sortOrder")]
     pub sort_order: i32,
     #[serde(rename = "isActive")]
@@ -110,6 +121,9 @@ pub struct CreateAppRequest {
     pub label: String,
     #[serde(default)]
     pub icon: Option<String>,
+    /// A module the tenant is licensed for (422 `MODULE_NOT_LICENSED` otherwise).
+    #[serde(default, rename = "moduleKey")]
+    pub module_key: Option<String>,
 }
 
 /// `POST /apps/{slug}/tabs` body: a component tab (`componentKey`), an object tab
@@ -129,6 +143,9 @@ pub struct CreateTabRequest {
     pub object_api_name: Option<String>,
     #[serde(default)]
     pub config: Option<Value>,
+    /// A module the tenant is licensed for (422 `MODULE_NOT_LICENSED` otherwise).
+    #[serde(default, rename = "moduleKey")]
+    pub module_key: Option<String>,
 }
 
 /// `PATCH /apps/{slug}` body: only the members present change (`icon: null` clears it).

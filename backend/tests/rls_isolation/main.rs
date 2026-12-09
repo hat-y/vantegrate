@@ -7,6 +7,7 @@
 
 mod definitions;
 mod field_index;
+mod modules;
 mod navigation;
 mod records;
 mod setup_audit;
@@ -664,6 +665,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "roles",
             "setup_audit_trail",
             "sharing_rules",
+            "tenant_modules",
             "tenants",
             "user_permission_set_groups",
             "user_permission_sets",
