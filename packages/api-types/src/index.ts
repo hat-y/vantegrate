@@ -442,6 +442,41 @@ export interface ObjectSchema {
 	fields: FieldList;
 }
 
+/** One line of an order. `unitPriceCents` is the Product price when the line was added. */
+export interface OrderLineDto {
+	id: string;
+	productId: string;
+	qty: number;
+	unitPriceCents: number;
+	/** `qty * unitPriceCents`. */
+	lineTotalCents: number;
+}
+
+/**
+ * An Order record (same members as `RecordDto`, `data` holds the read-only `orderNumber` and
+ * `status`) plus its lines and their computed total. Returned by `GET`, `POST` and `PATCH` of
+ * an Order record and by every order action; the list answers plain records.
+ */
+export interface OrderDto {
+	id: string;
+	objectId: string;
+	data: unknown;
+	createdAt: string;
+	updatedAt: string;
+	deletedAt?: string;
+	ownerId?: string;
+	lastModifiedBy?: string;
+	items: OrderLineDto[];
+	/** Sum of the line totals, in cents. */
+	totalCents: number;
+}
+
+/** A line to add: an element of `items` on create and the body of the `add-item` action. */
+export interface OrderItemInput {
+	productId: string;
+	qty: number;
+}
+
 /**
  * A permission set as every set route renders it. `createdBy` / `lastModifiedBy` are display
  * names; `description` is `null` when empty.
@@ -518,6 +553,11 @@ export interface RegisterResponse {
 	displayName: string;
 	/** `null` until RBAC lands (T9). */
 	roleKey?: string;
+}
+
+/** Body of the `remove-item` action. */
+export interface RemoveOrderItemRequest {
+	itemId: string;
 }
 
 /** `PATCH /api/v1/roles/:key` body. */

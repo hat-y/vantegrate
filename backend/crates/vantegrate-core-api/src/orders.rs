@@ -1,0 +1,866 @@
+//! Orders on the generic records API (T57, ADR-0001 D47, S27, S33). An Order is a record of the
+//! builtin `Order` object; this module holds what is specific to it: the lines accepted on
+//! create, the read-only members (`orderNumber`, `status`), the response with `items` and
+//! `totalCents`, and the actions `POST /api/v1/objects/Order/records/:id/actions/:action`
+//! (`confirm`, `ship`, `deliver`, `cancel`, `rollback`, `add-item`, `remove-item`).
+//!
+//! Locking: every action first locks the order record row (`FOR UPDATE`), which serializes line
+//! edits and transitions of one order; stock rows are locked after it, in product-id order
+//! (`lock_product_stock`), so two orders sharing products queue instead of deadlocking.
+//! Authorization: `orders:edit` for every action, `orders:modify_all` for `rollback`; record
+//! visibility (OWD, owner, hierarchy, shares) in WRITE mode applies to every action, so an
+//! order the caller cannot edit is the same 404 as a missing one.
+
+use std::collections::{BTreeMap, HashMap};
+
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use chrono::{Datelike, Utc};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+use vantegrate_core_store::custom_objects::{AuditEntry, ObjectRow};
+use vantegrate_core_store::orders::{OrderLine, StockChange, StockError, StockReason};
+use vantegrate_core_store::records::record_visibility_predicate;
+use vantegrate_core_store::records::{AccessMode, RecordRow, Visibility};
+use vantegrate_core_store::{StoreError, TenantTx};
+use vantegrate_core_types::FieldError;
+use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::orders::{OrderDto, OrderLineDto};
+
+use crate::app::AppState;
+use crate::capability::Principal;
+use crate::custom_objects::{object_body, parse_id, reject_unknown};
+use crate::error::ApiError;
+use crate::permission_sets::internal;
+use crate::records::{open, record_id, record_not_found, shape};
+use crate::validation::Fields;
+
+pub(crate) const ORDER: &str = "Order";
+/// Stored in the record data, never writable and readable by whoever reaches the order.
+pub(crate) const ORDER_NUMBER: &str = "orderNumber";
+const STATUS: &str = "status";
+/// Lines per order accepted on create (bounds the lock footprint of one confirm).
+const MAX_LINES: usize = 200;
+
+pub(crate) fn is_order(object: &ObjectRow) -> bool {
+    object.is_system && object.api_name == ORDER
+}
+
+/// Money in cents from a Product record: `priceCents` or `price` (TS `coercePriceCents`): a
+/// non-negative number truncated, 0 otherwise.
+fn price_cents(data: &Map<String, Value>) -> i64 {
+    let raw = data.get("priceCents").or_else(|| data.get("price"));
+    match raw {
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .or_else(|| {
+                n.as_f64()
+                    .filter(|f| f.is_finite())
+                    .map(|f| f.trunc() as i64)
+            })
+            .filter(|c| *c >= 0)
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
+// ── Bodies ─────────────────────────────────────────────────────────────────────────────────────
+
+pub(crate) struct NewLine {
+    pub product_id: Uuid,
+    pub qty: i32,
+}
+
+fn parse_line(v: &Value, at: &str, f: &mut Fields) -> Option<NewLine> {
+    let Some(map) = v.as_object() else {
+        f.check(false, at, "must be an object {productId, qty}");
+        return None;
+    };
+    reject_unknown_at(f, map, &["productId", "qty"], at);
+    let product = map
+        .get("productId")
+        .and_then(Value::as_str)
+        .and_then(parse_id);
+    f.check(
+        product.is_some(),
+        &format!("{at}/productId"),
+        "productId must be a UUID",
+    );
+    let qty = map
+        .get("qty")
+        .and_then(Value::as_i64)
+        .and_then(|q| i32::try_from(q).ok())
+        .filter(|q| *q > 0);
+    f.check(
+        qty.is_some(),
+        &format!("{at}/qty"),
+        "qty must be a positive integer",
+    );
+    Some(NewLine {
+        product_id: product?,
+        qty: qty?,
+    })
+}
+
+fn reject_unknown_at(f: &mut Fields, map: &Map<String, Value>, allowed: &[&str], at: &str) {
+    let mut unknown: Vec<&String> = map
+        .keys()
+        .filter(|k| !allowed.contains(&k.as_str()))
+        .collect();
+    unknown.sort();
+    for key in unknown {
+        f.check(false, &format!("{at}/{key}"), "unknown member");
+    }
+}
+
+/// The `items` member of an Order create body: 1..=200 lines.
+pub(crate) fn parse_items(value: Option<&Value>) -> Result<Vec<NewLine>, ApiError> {
+    let mut f = Fields::new();
+    let mut lines = Vec::new();
+    match value {
+        Some(Value::Array(items)) => {
+            f.check(
+                !items.is_empty(),
+                "/items",
+                "the order needs at least one item",
+            );
+            f.check(
+                items.len() <= MAX_LINES,
+                "/items",
+                "an order takes at most 200 items",
+            );
+            for (i, item) in items.iter().enumerate().take(MAX_LINES) {
+                lines.extend(parse_line(item, &format!("/items/{i}"), &mut f));
+            }
+        }
+        _ => {
+            f.check(false, "/items", "items is required and must be an array");
+        }
+    }
+    f.finish()?;
+    Ok(lines)
+}
+
+/// `{productId, qty}` strictly (the `add-item` body).
+fn add_item_body(body: &[u8]) -> Result<NewLine, ApiError> {
+    let map = object_body(body)?;
+    let mut f = Fields::new();
+    let line = parse_line(&Value::Object(map), "", &mut f);
+    f.finish()?;
+    line.ok_or_else(|| ApiError::bad_request("VALIDATION_ERROR", "invalid item"))
+}
+
+/// `{itemId}` strictly (the `remove-item` body).
+fn remove_item_body(body: &[u8]) -> Result<Uuid, ApiError> {
+    let map = object_body(body)?;
+    let mut f = Fields::new();
+    reject_unknown(&mut f, &map, &["itemId"]);
+    let id = map.get("itemId").and_then(Value::as_str).and_then(parse_id);
+    f.check(id.is_some(), "/itemId", "itemId must be a UUID");
+    f.finish()?;
+    id.ok_or_else(|| ApiError::bad_request("VALIDATION_ERROR", "invalid itemId"))
+}
+
+/// 400 `READ_ONLY_FIELD` naming `/data/orderNumber` and `/data/status` when a create or PATCH
+/// body writes them (the number is allocated by the server, the status moves by actions).
+pub(crate) fn reject_read_only(data: &Map<String, Value>) -> Result<(), ApiError> {
+    let mut errors = Vec::new();
+    for key in [ORDER_NUMBER, STATUS] {
+        if data.contains_key(key) || data.contains_key(&format!("{key}__c")) {
+            let detail = if key == STATUS {
+                "status is read-only: it moves through the order actions (confirm, ship, \
+                 deliver, cancel, rollback)"
+            } else {
+                "orderNumber is read-only: the server allocates it"
+            };
+            errors.push(FieldError {
+                pointer: format!("/data/{key}"),
+                detail: detail.into(),
+            });
+        }
+    }
+    if errors.is_empty() {
+        return Ok(());
+    }
+    let mut err = ApiError::bad_request("READ_ONLY_FIELD", errors[0].detail.clone());
+    err.errors = errors;
+    Err(err)
+}
+
+// ── Responses ──────────────────────────────────────────────────────────────────────────────────
+
+fn line_dto(l: &OrderLine) -> OrderLineDto {
+    OrderLineDto {
+        id: l.id.to_string(),
+        product_id: l.product_id.to_string(),
+        qty: l.qty,
+        unit_price_cents: l.unit_price_cents,
+        line_total_cents: i64::from(l.qty).saturating_mul(l.unit_price_cents),
+    }
+}
+
+/// The record as the principal may read it (FLS) plus the lines and their total.
+pub(crate) fn render(
+    principal: &Principal,
+    object: &ObjectRow,
+    row: &RecordRow,
+    projection: Option<&[String]>,
+    lines: &[OrderLine],
+) -> OrderDto {
+    let record = shape(principal, object, row, projection);
+    let items: Vec<OrderLineDto> = lines.iter().map(line_dto).collect();
+    let total = items
+        .iter()
+        .fold(0i64, |sum, l| sum.saturating_add(l.line_total_cents));
+    OrderDto {
+        id: record.id,
+        object_id: record.object_id,
+        data: record.data,
+        created_at: record.created_at,
+        updated_at: record.updated_at,
+        deleted_at: record.deleted_at,
+        owner_id: record.owner_id,
+        last_modified_by: record.last_modified_by,
+        items,
+        total_cents: total,
+    }
+}
+
+pub(crate) async fn respond(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    row: &RecordRow,
+    projection: Option<&[String]>,
+    status: StatusCode,
+) -> Result<Response, ApiError> {
+    let lines = tx
+        .list_order_lines(row.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let dto = render(principal, object, row, projection, &lines);
+    Ok((status, Json(dto)).into_response())
+}
+
+// ── Products and stock ─────────────────────────────────────────────────────────────────────────
+
+fn product_not_found(id: Uuid, pointer: &str) -> ApiError {
+    let detail = format!("Product not found: {id}");
+    let mut err = ApiError::new(StatusCode::NOT_FOUND, "PRODUCT_NOT_FOUND", detail.clone());
+    err.errors = vec![FieldError {
+        pointer: pointer.into(),
+        detail,
+    }];
+    err
+}
+
+/// The unit price (cents) of every product named, each a LIVE record of the Product object of
+/// this tenant (404 `PRODUCT_NOT_FOUND` otherwise). Products are catalog data: no record
+/// visibility applies, like TS.
+async fn product_prices(
+    tx: &mut TenantTx,
+    wanted: &[(Uuid, String)],
+) -> Result<HashMap<Uuid, i64>, ApiError> {
+    let product = tx
+        .find_object_by_api_name("Product")
+        .await
+        .map_err(|e| internal(&e))?;
+    let mut prices = HashMap::new();
+    for (id, pointer) in wanted {
+        if prices.contains_key(id) {
+            continue;
+        }
+        let found = match &product {
+            Some(p) => tx
+                .find_record(p.id, *id, Visibility::All, false, false)
+                .await
+                .map_err(|e| internal(&e))?,
+            None => None,
+        };
+        let row = found.ok_or_else(|| product_not_found(*id, pointer))?;
+        prices.insert(*id, price_cents(&row.data()));
+    }
+    Ok(prices)
+}
+
+fn stock_error(e: StockError) -> ApiError {
+    match e {
+        StockError::Insufficient {
+            product_id,
+            available,
+            requested,
+        } => shortage(&[(product_id, i64::from(available), i64::from(requested))]),
+        StockError::Overflow(id) => ApiError::conflict(
+            "STOCK_OVERFLOW",
+            format!("The stock of product {id} would exceed the supported range"),
+        ),
+        StockError::OrderNotFound(_) => record_not_found(),
+        StockError::NoStockRow(id) => product_not_found(id, "/items"),
+        StockError::ZeroDelta => ApiError::bad_request("VALIDATION_ERROR", "qty must be positive"),
+        StockError::Store(e) => internal(&e),
+    }
+}
+
+/// 409 `STOCK_INSUFFICIENT`; every short product is an `errors[]` entry at
+/// `/products/<productId>` (the problem's extension: which products, how many available).
+fn shortage(short: &[(Uuid, i64, i64)]) -> ApiError {
+    let mut err = ApiError::conflict(
+        "STOCK_INSUFFICIENT",
+        format!("Insufficient stock for {} product(s)", short.len()),
+    );
+    err.errors = short
+        .iter()
+        .map(|(id, available, requested)| FieldError {
+            pointer: format!("/products/{id}"),
+            detail: format!("available {available}, requested {requested}"),
+        })
+        .collect();
+    err
+}
+
+/// Quantity per product over all the lines (a product may appear on several lines), in
+/// product-id order.
+fn totals(lines: &[OrderLine]) -> BTreeMap<Uuid, i64> {
+    let mut out = BTreeMap::new();
+    for l in lines {
+        *out.entry(l.product_id).or_insert(0i64) += i64::from(l.qty);
+    }
+    out
+}
+
+/// Moves the stock of every line of the order: `confirm` takes it (all or nothing: a shortage
+/// answers 409 before any write), `cancel`/`rollback` give it back. Seeds missing stock rows,
+/// locks all the rows in product-id order, then applies one ledger-backed delta per product.
+async fn move_stock(
+    tx: &mut TenantTx,
+    order_id: Uuid,
+    actor: Uuid,
+    lines: &[OrderLine],
+    reason: StockReason,
+) -> Result<(), ApiError> {
+    let per_product = totals(lines);
+    for id in per_product.keys() {
+        let seeded = tx
+            .ensure_product_stock(*id)
+            .await
+            .map_err(|e| internal(&e))?;
+        if seeded.is_none() {
+            return Err(product_not_found(*id, "/items"));
+        }
+    }
+    let ids: Vec<Uuid> = per_product.keys().copied().collect();
+    let locked = tx
+        .lock_product_stock(&ids)
+        .await
+        .map_err(|e| internal(&e))?;
+    let taking = reason == StockReason::Confirm;
+    if taking {
+        let available: HashMap<Uuid, i32> =
+            locked.iter().map(|s| (s.product_id, s.quantity)).collect();
+        let short: Vec<(Uuid, i64, i64)> = per_product
+            .iter()
+            .filter_map(|(id, qty)| {
+                let have = i64::from(available.get(id).copied().unwrap_or(0));
+                (have < *qty).then_some((*id, have, *qty))
+            })
+            .collect();
+        if !short.is_empty() {
+            return Err(shortage(&short));
+        }
+    }
+    for (product_id, qty) in per_product {
+        let qty = i32::try_from(qty).map_err(|_| {
+            ApiError::conflict("STOCK_OVERFLOW", "The quantity exceeds the supported range")
+        })?;
+        let change = StockChange {
+            product_id,
+            delta: if taking { -qty } else { qty },
+            reason: reason.clone(),
+            order_id: Some(order_id),
+            actor_id: Some(actor),
+        };
+        tx.apply_stock_delta(&change).await.map_err(stock_error)?;
+    }
+    Ok(())
+}
+
+// ── Create ─────────────────────────────────────────────────────────────────────────────────────
+
+/// The Order-specific tail of a create, in the caller's transaction after every generic check:
+/// products resolved and priced (404 `PRODUCT_NOT_FOUND`), the record stored with status
+/// `borrador`, its lines, and only then the `ORD-YYYY-NNN` number (the counter row lock is held
+/// from allocation to commit, so it is taken as late as possible). Returns the stored record
+/// (with the number in `data`).
+pub(crate) async fn create_order(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    mut data: Map<String, Value>,
+    items: &[NewLine],
+    user: Uuid,
+) -> Result<RecordRow, ApiError> {
+    // TS CreateOrderSchema requires the customer; the builtin field itself is optional, so the
+    // order rule lives here, before anything is written.
+    let has_customer = data
+        .get("customerId")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty());
+    if !has_customer {
+        let detail = "customerId is required to create an order";
+        let mut err = ApiError::bad_request("VALIDATION_ERROR", detail);
+        err.errors = vec![FieldError {
+            pointer: "/data/customerId".into(),
+            detail: detail.into(),
+        }];
+        return Err(err);
+    }
+    let wanted: Vec<(Uuid, String)> = items
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (l.product_id, format!("/items/{i}/productId")))
+        .collect();
+    let prices = product_prices(tx, &wanted).await?;
+    data.insert(STATUS.into(), json!("borrador"));
+    let row = tx
+        .insert_record(object.id, &data, user)
+        .await
+        .map_err(|e| internal(&e))?;
+    for (i, line) in items.iter().enumerate() {
+        let price = prices.get(&line.product_id).copied().unwrap_or(0);
+        insert_line(tx, row.id, line, price, &format!("/items/{i}/productId")).await?;
+    }
+    let number = tx
+        .next_order_number(Utc::now().year())
+        .await
+        .map_err(|e| internal(&e))?;
+    data.insert(ORDER_NUMBER.into(), json!(number.to_string()));
+    tx.update_record_data(row.id, &data, user)
+        .await
+        .map_err(|e| internal(&e))
+}
+
+async fn insert_line(
+    tx: &mut TenantTx,
+    order_id: Uuid,
+    line: &NewLine,
+    price: i64,
+    pointer: &str,
+) -> Result<(), ApiError> {
+    match tx
+        .insert_order_line(order_id, line.product_id, line.qty, price)
+        .await
+    {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(product_not_found(line.product_id, pointer)),
+        Err(e) if e.is_foreign_key_violation() => Err(product_not_found(line.product_id, pointer)),
+        Err(e) => Err(internal(&e)),
+    }
+}
+
+// ── Actions ────────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrderAction {
+    Confirm,
+    Ship,
+    Deliver,
+    Cancel,
+    Rollback,
+    AddItem,
+    RemoveItem,
+}
+
+impl OrderAction {
+    fn parse(raw: &str) -> Option<Self> {
+        Some(match raw {
+            "confirm" => Self::Confirm,
+            "ship" => Self::Ship,
+            "deliver" => Self::Deliver,
+            "cancel" => Self::Cancel,
+            "rollback" => Self::Rollback,
+            "add-item" => Self::AddItem,
+            "remove-item" => Self::RemoveItem,
+            _ => return None,
+        })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Confirm => "confirm",
+            Self::Ship => "ship",
+            Self::Deliver => "deliver",
+            Self::Cancel => "cancel",
+            Self::Rollback => "rollback",
+            Self::AddItem => "add-item",
+            Self::RemoveItem => "remove-item",
+        }
+    }
+}
+
+/// The TS state machine (`TRANSITIONS`, braviktools-back orders.service.ts:352): borrador ->
+/// confirmado | cancelado; confirmado -> enviado | cancelado | borrador (rollback); enviado ->
+/// entregado; entregado and cancelado are terminal. `None` = not allowed (409).
+fn next_status(action: OrderAction, from: &str) -> Option<&'static str> {
+    match (action, from) {
+        (OrderAction::Confirm, "borrador") => Some("confirmado"),
+        (OrderAction::Cancel, "borrador" | "confirmado") => Some("cancelado"),
+        (OrderAction::Ship, "confirmado") => Some("enviado"),
+        (OrderAction::Rollback, "confirmado") => Some("borrador"),
+        (OrderAction::Deliver, "enviado") => Some("entregado"),
+        _ => None,
+    }
+}
+
+/// Stock given back when the order leaves `confirmado` for `cancelado` / `borrador` (TS
+/// STOCK_HOLDING -> NON_STOCK_HOLDING; `enviado` and `entregado` have no way out to those).
+fn restore_reason(action: OrderAction, from: &str) -> Option<StockReason> {
+    match (action, from) {
+        (OrderAction::Cancel, "confirmado") => Some(StockReason::Cancel),
+        (OrderAction::Rollback, "confirmado") => Some(StockReason::Rollback),
+        _ => None,
+    }
+}
+
+fn invalid_transition(action: OrderAction, from: &str) -> ApiError {
+    ApiError::conflict(
+        "INVALID_STATE_TRANSITION",
+        format!(
+            "The order in state '{from}' cannot be changed by '{}'",
+            action.name()
+        ),
+    )
+}
+
+fn action_not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "ACTION_NOT_FOUND",
+        "Unknown order action",
+    )
+}
+
+fn lines_snapshot(lines: &[OrderLine]) -> Value {
+    let items: Vec<Value> = lines
+        .iter()
+        .map(|l| {
+            json!({ "id": l.id, "productId": l.product_id, "qty": l.qty,
+                    "unitPriceCents": l.unit_price_cents })
+        })
+        .collect();
+    json!({ "items": items })
+}
+
+fn audit_entry<'a>(
+    object: &ObjectRow,
+    record_id: Uuid,
+    old: Value,
+    new: Value,
+    actor: Uuid,
+) -> AuditEntry<'a> {
+    AuditEntry {
+        record_id,
+        object_id: object.id,
+        target_type: "record",
+        operation: "update",
+        old_value: Some(old),
+        new_value: Some(new),
+        actor: Some(actor),
+        object_version: object.version,
+    }
+}
+
+fn status_of(row: &RecordRow) -> String {
+    match row.data().get(STATUS) {
+        Some(Value::String(s)) => s.clone(),
+        _ => "borrador".into(),
+    }
+}
+
+/// `POST /api/v1/objects/:apiName/records/:id/actions/:action` (200 with the order). Order of
+/// answers: unknown action or an object other than `Order` 404 `ACTION_NOT_FOUND`, body 400,
+/// object 404, `orders:edit` 403 (`orders:modify_all` for `rollback`), order 404 (missing,
+/// deleted or not editable by the caller), state 409, then the action's own rules.
+pub(crate) async fn action(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path((api_name, raw_id, raw_action)): Path<(String, String, String)>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let action = OrderAction::parse(&raw_action)
+        .filter(|_| api_name == ORDER)
+        .ok_or_else(action_not_found)?;
+    let id = record_id(&raw_id)?;
+    let add = match action {
+        OrderAction::AddItem => Some(add_item_body(&body)?),
+        _ => None,
+    };
+    let remove = match action {
+        OrderAction::RemoveItem => Some(remove_item_body(&body)?),
+        _ => None,
+    };
+    let (mut tx, object) = open(&state, &principal, ORDER, Action::Edit).await?;
+    if action == OrderAction::Rollback {
+        principal.require(
+            ResourceType::Object,
+            &object.permission_resource,
+            Action::ModifyAll,
+        )?;
+    }
+    let user = principal.user.id;
+    let visibility =
+        record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);
+    // The order row lock comes first, for every action.
+    let row = tx
+        .find_record(object.id, id, visibility, false, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(record_not_found)?;
+    let from = status_of(&row);
+    let updated = match (add, remove) {
+        (Some(line), _) => add_item(&mut tx, &object, &row, &from, &line, user).await?,
+        (_, Some(item)) => remove_item(&mut tx, &object, &row, &from, item, user).await?,
+        _ => transition(&mut tx, &object, &row, action, &from, user).await?,
+    };
+    let res = respond(&mut tx, &principal, &object, &updated, None, StatusCode::OK).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(res)
+}
+
+async fn transition(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    row: &RecordRow,
+    action: OrderAction,
+    from: &str,
+    user: Uuid,
+) -> Result<RecordRow, ApiError> {
+    let next = next_status(action, from).ok_or_else(|| invalid_transition(action, from))?;
+    let lines = tx
+        .list_order_lines(row.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    if action == OrderAction::Confirm {
+        if lines.is_empty() {
+            return Err(ApiError::bad_request(
+                "ORDER_EMPTY",
+                "The order has no items",
+            ));
+        }
+        move_stock(tx, row.id, user, &lines, StockReason::Confirm).await?;
+    } else if let Some(reason) = restore_reason(action, from) {
+        move_stock(tx, row.id, user, &lines, reason).await?;
+    }
+    let before = row.data();
+    let mut after = before.clone();
+    after.insert(STATUS.into(), json!(next));
+    let updated = tx
+        .update_record_data(row.id, &after, user)
+        .await
+        .map_err(|e| internal(&e))?;
+    let entry = audit_entry(
+        object,
+        row.id,
+        Value::Object(before),
+        Value::Object(after),
+        user,
+    );
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    Ok(updated)
+}
+
+fn only_in_draft(from: &str, what: &str) -> Result<(), ApiError> {
+    if from == "borrador" {
+        return Ok(());
+    }
+    Err(ApiError::conflict(
+        "INVALID_STATE_TRANSITION",
+        format!("Items can only be {what} while the order is in 'borrador' (now '{from}')"),
+    ))
+}
+
+/// Adds a line in `borrador`. Like TS the stock is CHECKED against `qty` (409
+/// `STOCK_INSUFFICIENT`) but nothing is reserved: the stock moves on confirm.
+async fn add_item(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    row: &RecordRow,
+    from: &str,
+    line: &NewLine,
+    user: Uuid,
+) -> Result<RecordRow, ApiError> {
+    only_in_draft(from, "added")?;
+    let wanted = [(line.product_id, "/productId".to_string())];
+    let prices = product_prices(tx, &wanted).await?;
+    let stock = tx
+        .ensure_product_stock(line.product_id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(|| product_not_found(line.product_id, "/productId"))?
+        .0;
+    if stock.quantity < line.qty {
+        return Err(shortage(&[(
+            line.product_id,
+            i64::from(stock.quantity),
+            i64::from(line.qty),
+        )]));
+    }
+    let before = tx
+        .list_order_lines(row.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let price = prices.get(&line.product_id).copied().unwrap_or(0);
+    insert_line(tx, row.id, line, price, "/productId").await?;
+    finish_line_edit(tx, object, row, &before, user).await
+}
+
+/// Removes a line in `borrador`, keeping at least one (400 `ORDER_EMPTY`, checked before the
+/// line is looked up like TS); 404 `ORDER_ITEM_NOT_FOUND`.
+async fn remove_item(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    row: &RecordRow,
+    from: &str,
+    item: Uuid,
+    user: Uuid,
+) -> Result<RecordRow, ApiError> {
+    only_in_draft(from, "removed")?;
+    let before = tx
+        .list_order_lines(row.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    if before.len() <= 1 {
+        return Err(ApiError::bad_request(
+            "ORDER_EMPTY",
+            "The order must keep at least one item",
+        ));
+    }
+    let removed = tx
+        .delete_order_line(row.id, item)
+        .await
+        .map_err(|e: StoreError| internal(&e))?;
+    if !removed {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "ORDER_ITEM_NOT_FOUND",
+            "Order item not found",
+        ));
+    }
+    finish_line_edit(tx, object, row, &before, user).await
+}
+
+/// Touches the record (`updatedAt`, last editor) and audits the change of the lines.
+async fn finish_line_edit(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    row: &RecordRow,
+    before: &[OrderLine],
+    user: Uuid,
+) -> Result<RecordRow, ApiError> {
+    let after = tx
+        .list_order_lines(row.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let updated = tx
+        .update_record_data(row.id, &row.data(), user)
+        .await
+        .map_err(|e| internal(&e))?;
+    let entry = audit_entry(
+        object,
+        row.id,
+        lines_snapshot(before),
+        lines_snapshot(&after),
+        user,
+    );
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    Ok(updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STATES: [&str; 5] = [
+        "borrador",
+        "confirmado",
+        "enviado",
+        "entregado",
+        "cancelado",
+    ];
+    const ACTIONS: [OrderAction; 5] = [
+        OrderAction::Confirm,
+        OrderAction::Ship,
+        OrderAction::Deliver,
+        OrderAction::Cancel,
+        OrderAction::Rollback,
+    ];
+
+    #[test]
+    fn the_state_machine_allows_exactly_the_ts_transitions() {
+        let mut allowed = Vec::new();
+        for from in STATES {
+            for action in ACTIONS {
+                if let Some(to) = next_status(action, from) {
+                    allowed.push((from, action.name(), to));
+                }
+            }
+        }
+        assert_eq!(
+            allowed,
+            [
+                ("borrador", "confirm", "confirmado"),
+                ("borrador", "cancel", "cancelado"),
+                ("confirmado", "ship", "enviado"),
+                ("confirmado", "cancel", "cancelado"),
+                ("confirmado", "rollback", "borrador"),
+                ("enviado", "deliver", "entregado"),
+            ]
+        );
+    }
+
+    #[test]
+    fn stock_is_restored_only_when_leaving_confirmado_for_cancelado_or_borrador() {
+        for from in STATES {
+            for action in ACTIONS {
+                let restores = restore_reason(action, from).is_some();
+                let leaves = from == "confirmado"
+                    && matches!(next_status(action, from), Some("cancelado" | "borrador"));
+                assert_eq!(restores, leaves, "{from} {}", action.name());
+            }
+        }
+    }
+
+    #[test]
+    fn price_comes_from_price_cents_then_price_and_is_never_negative() {
+        let of = |v: Value| price_cents(v.as_object().unwrap());
+        assert_eq!(of(json!({ "priceCents": 1250 })), 1250);
+        assert_eq!(of(json!({ "price": 99 })), 99);
+        assert_eq!(of(json!({ "priceCents": 10, "price": 99 })), 10);
+        assert_eq!(of(json!({ "priceCents": 12.9 })), 12);
+        assert_eq!(of(json!({ "priceCents": -5 })), 0);
+        assert_eq!(of(json!({ "priceCents": "7" })), 0);
+        assert_eq!(of(json!({})), 0);
+    }
+
+    #[test]
+    fn items_need_one_to_two_hundred_valid_lines() {
+        let id = Uuid::now_v7().to_string();
+        assert!(parse_items(Some(&json!([{ "productId": id, "qty": 2 }]))).is_ok());
+        for bad in [
+            json!([]),
+            json!([{ "productId": id, "qty": 0 }]),
+            json!([{ "productId": id, "qty": 1.5 }]),
+            json!([{ "productId": "x", "qty": 1 }]),
+            json!([{ "productId": id, "qty": 1, "extra": 1 }]),
+            json!("no"),
+        ] {
+            assert!(parse_items(Some(&bad)).is_err(), "{bad}");
+        }
+        assert!(parse_items(None).is_err());
+        let many: Vec<Value> = (0..201)
+            .map(|_| json!({ "productId": id, "qty": 1 }))
+            .collect();
+        assert!(parse_items(Some(&Value::Array(many))).is_err());
+    }
+}

@@ -9,6 +9,7 @@ pub mod groups;
 pub mod modules;
 pub mod muting;
 pub mod navigation;
+pub mod orders;
 pub mod permission_sets;
 pub mod problem;
 pub mod roles;

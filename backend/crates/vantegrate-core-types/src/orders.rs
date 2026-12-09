@@ -1,0 +1,67 @@
+//! Order wire types (T57, ADR-0001 D47): an Order is a record of the builtin `Order` object; its
+//! lines live in `order_items` and travel next to the record. Money is integer cents.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use typeshare::typeshare;
+
+/// One line of an order. `unitPriceCents` is the Product price when the line was added.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderLineDto {
+    pub id: String,
+    #[serde(rename = "productId")]
+    pub product_id: String,
+    pub qty: i32,
+    #[serde(rename = "unitPriceCents")]
+    #[typeshare(serialized_as = "i32")]
+    pub unit_price_cents: i64,
+    /// `qty * unitPriceCents`.
+    #[serde(rename = "lineTotalCents")]
+    #[typeshare(serialized_as = "i32")]
+    pub line_total_cents: i64,
+}
+
+/// An Order record (same members as `RecordDto`, `data` holds the read-only `orderNumber` and
+/// `status`) plus its lines and their computed total. Returned by `GET`, `POST` and `PATCH` of
+/// an Order record and by every order action; the list answers plain records.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrderDto {
+    pub id: String,
+    #[serde(rename = "objectId")]
+    pub object_id: String,
+    pub data: Value,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+    #[serde(rename = "deletedAt")]
+    pub deleted_at: Option<String>,
+    #[serde(rename = "ownerId")]
+    pub owner_id: Option<String>,
+    #[serde(rename = "lastModifiedBy")]
+    pub last_modified_by: Option<String>,
+    pub items: Vec<OrderLineDto>,
+    /// Sum of the line totals, in cents.
+    #[serde(rename = "totalCents")]
+    #[typeshare(serialized_as = "i32")]
+    pub total_cents: i64,
+}
+
+/// A line to add: an element of `items` on create and the body of the `add-item` action.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderItemInput {
+    #[serde(rename = "productId")]
+    pub product_id: String,
+    pub qty: i32,
+}
+
+/// Body of the `remove-item` action.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoveOrderItemRequest {
+    #[serde(rename = "itemId")]
+    pub item_id: String,
+}

@@ -255,7 +255,7 @@ async fn shares_rules_and_the_org_wide_default_widen_the_list_the_same_way_as_a_
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
-async fn listing_needs_the_read_capability_and_an_active_non_order_object() {
+async fn listing_needs_the_read_capability_and_an_active_object() {
     let w = world().await;
     let nobody = new_user(&w.host, &w.admin).await;
     page(&w, &nobody, "").await.assert_problem(403, "FORBIDDEN");
@@ -302,7 +302,10 @@ async fn listing_needs_the_read_capability_and_an_active_non_order_object() {
         None,
     )
     .await;
-    order.assert_problem(422, "ORDER_BRIDGE_PENDING");
+    // Order records list like any object (T57: the T12 bridge refusal is gone); this reader owns
+    // none and has no `view_all`, so it sees none of the Order rows other suites wrote.
+    order.assert_status(200);
+    assert_eq!(order.body["items"], json!([]));
     // Errors in the query are answered before the object is looked up (TS order).
     let bad = call(
         Method::GET,

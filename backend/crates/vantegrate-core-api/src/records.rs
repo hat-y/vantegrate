@@ -5,8 +5,9 @@
 //! ONE function, `record_visibility_predicate` (S24, T9d: OWD, owner, role hierarchy, shares,
 //! rules): an invisible record is the same 404 as a missing one. Field-level security (T10d1,
 //! S28, fail-closed) is decided in [`field_allowed`] only. Values are validated by `vantegrate_core_metadata::records` before any
-//! write; every write appends one audit row inside its transaction. Order records are not stored
-//! here until T12 (422 `ORDER_BRIDGE_PENDING`).
+//! write; every write appends one audit row inside its transaction. Records of the builtin
+//! `Order` object use the same routes with the extra rules of `crate::orders` (lines on create,
+//! read-only `orderNumber` / `status`, `items` and `totalCents` in the response).
 
 use std::collections::HashMap;
 
@@ -32,11 +33,9 @@ use crate::capability::Principal;
 use crate::custom_objects::{contains_nul, load_by_api_name, not_found, object_body, parse_id};
 use crate::custom_objects::{object_not_found, reject_unknown};
 use crate::error::ApiError;
+use crate::orders::{self, ORDER};
 use crate::permission_sets::{begin, internal};
 use crate::validation::Fields;
-
-/// The api name of the system object whose records live in the orders tables (T12).
-const ORDER: &str = "Order";
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -47,6 +46,10 @@ pub fn routes() -> Router<AppState> {
         .route("/{api_name}/records/{record_id}", get(read).patch(update))
         .route("/{api_name}/records/{record_id}/delete", post(delete))
         .route("/{api_name}/records/{record_id}/restore", post(restore))
+        .route(
+            "/{api_name}/records/{record_id}/actions/{action}",
+            post(crate::orders::action),
+        )
 }
 
 // ── Shared helpers ─────────────────────────────────────────────────────────────────────────────
@@ -59,7 +62,7 @@ pub(crate) fn record_not_found() -> ApiError {
 }
 
 /// A record id from the path: anything that is not a UUID cannot exist (404, never a 500).
-fn record_id(raw: &str) -> Result<Uuid, ApiError> {
+pub(crate) fn record_id(raw: &str) -> Result<Uuid, ApiError> {
     parse_id(raw).ok_or_else(record_not_found)
 }
 
@@ -88,7 +91,12 @@ pub(crate) fn field_allowed(
     };
     match action {
         Action::Edit => allows(Action::Edit),
-        _ => key == ALWAYS_READABLE || allows(Action::Read) || allows(Action::Edit),
+        _ => {
+            key == ALWAYS_READABLE
+                || (key == crate::orders::ORDER_NUMBER && crate::orders::is_order(object))
+                || allows(Action::Read)
+                || allows(Action::Edit)
+        }
     }
 }
 
@@ -183,9 +191,20 @@ fn record_error(e: RecordError) -> ApiError {
 /// `{ "data": { ... } }` and nothing else (TS `.strict()`); NUL anywhere is a 400 (jsonb cannot
 /// hold it).
 fn data_body(body: &[u8]) -> Result<Map<String, Value>, ApiError> {
+    data_body_with(body, &[]).map(|(data, _)| data)
+}
+
+/// The `data` object of a body and the whole body.
+type BodyParts = (Map<String, Value>, Map<String, Value>);
+
+/// [`data_body`] that also accepts the members of `extra` next to `data` and returns the whole
+/// body (Order create takes `items`).
+fn data_body_with(body: &[u8], extra: &[&str]) -> Result<BodyParts, ApiError> {
     let map = object_body(body)?;
     let mut f = Fields::new();
-    reject_unknown(&mut f, &map, &["data"]);
+    let mut allowed = vec!["data"];
+    allowed.extend_from_slice(extra);
+    reject_unknown(&mut f, &map, &allowed);
     match map.get("data") {
         Some(Value::Object(data)) => {
             let nul = contains_nul(&Value::Object(data.clone()));
@@ -199,14 +218,15 @@ fn data_body(body: &[u8]) -> Result<Map<String, Value>, ApiError> {
         }
     }
     f.finish()?;
-    match map.get("data") {
-        Some(Value::Object(data)) => Ok(data.clone()),
-        _ => Ok(Map::new()),
-    }
+    let data = match map.get("data") {
+        Some(Value::Object(data)) => data.clone(),
+        _ => Map::new(),
+    };
+    Ok((data, map))
 }
 
 /// The transaction, the ACTIVE object and the proof that the principal holds `action` on it.
-/// Order: unknown or disabled object 404, capability 403, Order 422.
+/// Order: unknown or disabled object 404, capability 403.
 pub(crate) async fn open(
     state: &AppState,
     principal: &Principal,
@@ -219,13 +239,6 @@ pub(crate) async fn open(
         return Err(object_not_found());
     }
     principal.require(ResourceType::Object, &object.permission_resource, action)?;
-    if object.is_system && object.api_name == ORDER {
-        return Err(ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "ORDER_BRIDGE_PENDING",
-            "Order records are not stored by this API yet (client modules, T12)",
-        ));
-    }
     Ok((tx, object))
 }
 
@@ -370,16 +383,22 @@ async fn check_unique(
 
 // ── Routes ─────────────────────────────────────────────────────────────────────────────────────
 
-/// 201 with the record. Order: body 400, object 404, capability 403, Order 422, value rules 400,
-/// lookups 422, unique 409.
+/// 201 with the record (an Order: with its lines, `items` in the body). Order: body 400, object
+/// 404, capability 403, Order read-only members 400, value rules 400, lookups 422, unique 409,
+/// Order products 404.
 async fn create(
     State(state): State<AppState>,
     principal: Principal,
     Path(api_name): Path<String>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let input = data_body(&body)?;
+    let extra: &[&str] = if api_name == ORDER { &["items"] } else { &[] };
+    let (input, whole) = data_body_with(&body, extra)?;
     let (mut tx, object) = open(&state, &principal, &api_name, Action::Create).await?;
+    let order = orders::is_order(&object);
+    if order {
+        orders::reject_read_only(&input)?;
+    }
     let fields = tx
         .record_fields(object.id)
         .await
@@ -391,16 +410,29 @@ async fn create(
     check_lookups(&mut tx, &principal, &fields, &data, &keys).await?;
     check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
     let user = principal.user.id;
-    let row = match tx.insert_record(object.id, &data, user).await {
-        Ok(row) => row,
-        Err(e) if e.is_foreign_key_violation() => return Err(object_not_found()),
-        Err(e) => return Err(internal(&e)),
+    let row = if order {
+        let items = orders::parse_items(whole.get("items"))?;
+        orders::create_order(&mut tx, &object, data, &items, user).await?
+    } else {
+        match tx.insert_record(object.id, &data, user).await {
+            Ok(row) => row,
+            Err(e) if e.is_foreign_key_violation() => return Err(object_not_found()),
+            Err(e) => return Err(internal(&e)),
+        }
     };
     let entry = audit(&object, &row, "create", None, Some(row.data()), user);
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
-    let dto = shape(&principal, &object, &row, None);
+    let res = respond(
+        &mut tx,
+        &principal,
+        &object,
+        &row,
+        None,
+        StatusCode::CREATED,
+    )
+    .await?;
     commit(tx).await?;
-    Ok((StatusCode::CREATED, Json(dto)).into_response())
+    Ok(res)
 }
 
 /// 200 with the record (`?fields=a,b` narrows `data`, `Name` is always kept: 422 `INVALID_FIELD` /
@@ -410,7 +442,7 @@ async fn read(
     principal: Principal,
     Path((api_name, raw_id)): Path<(String, String)>,
     Query(query): Query<HashMap<String, String>>,
-) -> Result<Json<RecordDto>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = record_id(&raw_id)?;
     let (mut tx, object) = open(&state, &principal, &api_name, Action::Read).await?;
     let fields = tx
@@ -431,12 +463,31 @@ async fn read(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(record_not_found)?;
-    Ok(Json(shape(
+    respond(
+        &mut tx,
         &principal,
         &object,
         &row,
         projection.as_deref(),
-    )))
+        StatusCode::OK,
+    )
+    .await
+}
+
+/// The record as the body of a 200/201: a plain record, or for an Order the record plus `items`
+/// and `totalCents`.
+async fn respond(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    row: &RecordRow,
+    projection: Option<&[String]>,
+    status: StatusCode,
+) -> Result<Response, ApiError> {
+    if orders::is_order(object) {
+        return orders::respond(tx, principal, object, row, projection, status).await;
+    }
+    Ok((status, Json(shape(principal, object, row, projection))).into_response())
 }
 
 /// 200 with the record after merging the named fields; equal values change nothing (no write, no
@@ -446,10 +497,13 @@ async fn update(
     principal: Principal,
     Path((api_name, raw_id)): Path<(String, String)>,
     body: Bytes,
-) -> Result<Json<RecordDto>, ApiError> {
+) -> Result<Response, ApiError> {
     let id = record_id(&raw_id)?;
     let input = data_body(&body)?;
     let (mut tx, object) = open(&state, &principal, &api_name, Action::Edit).await?;
+    if orders::is_order(&object) {
+        orders::reject_read_only(&input)?;
+    }
     let fields = tx
         .record_fields(object.id)
         .await
@@ -468,7 +522,7 @@ async fn update(
     let before = row.data();
     let (after, changed) = records::apply_patch(&before, &patch);
     if changed.is_empty() {
-        return Ok(Json(shape(&principal, &object, &row, None)));
+        return respond(&mut tx, &principal, &object, &row, None, StatusCode::OK).await;
     }
     check_lookups(&mut tx, &principal, &fields, &after, &changed).await?;
     check_unique(&mut tx, &object, &fields, &after, &changed, Some(row.id)).await?;
@@ -478,9 +532,9 @@ async fn update(
         .map_err(|e| internal(&e))?;
     let entry = audit(&object, &updated, "update", Some(before), Some(after), user);
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
-    let dto = shape(&principal, &object, &updated, None);
+    let res = respond(&mut tx, &principal, &object, &updated, None, StatusCode::OK).await?;
     commit(tx).await?;
-    Ok(Json(dto))
+    Ok(res)
 }
 
 /// 204; 409 `RECORD_ALREADY_DELETED`. The row is kept (`deleted_at`), its audit row holds the

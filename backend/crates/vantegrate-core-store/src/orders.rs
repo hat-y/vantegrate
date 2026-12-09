@@ -107,6 +107,10 @@ pub enum StockError {
     NoStockRow(Uuid),
     #[error("a stock delta cannot be 0")]
     ZeroDelta,
+    /// The movement names an order record that does not exist in this tenant (T57: typed instead
+    /// of the CHECK violation the ledger insert would raise).
+    #[error("order {0} does not exist")]
+    OrderNotFound(Uuid),
     #[error("the stock of product {0} would exceed the integer range")]
     Overflow(Uuid),
     #[error(transparent)]
@@ -205,6 +209,30 @@ impl TenantTx {
         &mut self,
         product_id: Uuid,
     ) -> Result<Option<(ProductStock, bool)>, StoreError> {
+        // A concurrent first use that rolls back after we waited on its insert leaves us with
+        // neither a row of our own nor one to read: re-read the record and retry (the insert
+        // then succeeds), so `None` only ever means "no such record" (T57, T56 advisory).
+        for _ in 0..3 {
+            if let Some(found) = self.ensure_product_stock_once(product_id).await? {
+                return Ok(Some(found));
+            }
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM custom_object_records WHERE id = $1)",
+            )
+            .bind(product_id)
+            .fetch_one(&mut **self)
+            .await?;
+            if !exists {
+                return Ok(None);
+            }
+        }
+        Ok(None)
+    }
+
+    async fn ensure_product_stock_once(
+        &mut self,
+        product_id: Uuid,
+    ) -> Result<Option<(ProductStock, bool)>, StoreError> {
         let inserted: Option<ProductStock> = sqlx::query_as(
             "INSERT INTO product_stock (tenant_id, product_id, product_object_id, quantity) \
              SELECT $1, p.id, p.object_id, \
@@ -269,6 +297,17 @@ impl TenantTx {
     ) -> Result<ProductStock, StockError> {
         if change.delta == 0 {
             return Err(StockError::ZeroDelta);
+        }
+        if let Some(order_id) = change.order_id {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM custom_object_records WHERE id = $1)",
+            )
+            .bind(order_id)
+            .fetch_one(&mut **self)
+            .await?;
+            if !exists {
+                return Err(StockError::OrderNotFound(order_id));
+            }
         }
         let updated: Option<ProductStock> = sqlx::query_as(
             "UPDATE product_stock SET quantity = quantity + $2, updated_at = clock_timestamp() \
