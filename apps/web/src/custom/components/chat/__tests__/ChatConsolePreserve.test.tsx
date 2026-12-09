@@ -57,6 +57,8 @@ const FOLDER: ChatFolder = {
 
 const fetchMock = vi.fn();
 const ok = (body: unknown = {}) => ({ ok: true, status: 200, json: async () => body });
+/** The thread also polls its messages: pick the call a flow made by URL. */
+const callTo = (prefix: string) => fetchMock.mock.calls.find(([u]) => String(u).startsWith(prefix))!;
 
 beforeEach(() => {
   installLayoutStubs();
@@ -166,7 +168,7 @@ describe('thread actions keep their endpoints', () => {
     renderWithQuery(body());
     fireEvent.click(screen.getByRole('button', { name: 'Tomar' }));
     await waitFor(() => expect(screen.getByTestId('hitl-thread-banner')).toBeTruthy());
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = callTo('/api/chat/hitl/');
     expect(url).toBe('/api/chat/hitl/c1');
     expect(init.method).toBe('PUT');
     expect(JSON.parse(init.body)).toEqual({ isHumanInTheLoop: true });
@@ -178,8 +180,8 @@ describe('thread actions keep their endpoints', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resumen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Calificar 4 de 5' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const [url, init] = fetchMock.mock.calls[0];
+    await waitFor(() => expect(callTo('/api/chat/rating/')).toBeTruthy());
+    const [url, init] = callTo('/api/chat/rating/');
     expect(url).toBe('/api/chat/rating/c1');
     expect(JSON.parse(init.body)).toEqual({ rating: 4 });
   });
@@ -191,7 +193,7 @@ describe('thread actions keep their endpoints', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resumen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Resumir con IA' }));
     await waitFor(() => expect(screen.getByTestId('summary-body').textContent).toBe('Reclama un pedido.'));
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/chat/conversations/c1/summarize');
+    expect(callTo('/api/chat/conversations/c1/summarize')[0]).toBe('/api/chat/conversations/c1/summarize');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

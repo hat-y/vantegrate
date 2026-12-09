@@ -5,9 +5,8 @@
 
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import type { ChatConversationDto } from '@vantegrate/api-types';
-import { chatClient, type Message } from '@/custom/lib/chatClient';
-import { getConversationServer } from '@/custom/lib/chat/chatServer';
+import type { ChatConversationDto, ChatMessageDto } from '@vantegrate/api-types';
+import { getConversationServer, listMessagesServer } from '@/custom/lib/chat/chatServer';
 import { toConsoleConversation } from '@/custom/lib/chat/consoleConversation';
 import { extractPhoneFromMessages, getContactDisplay } from '@/custom/lib/format';
 import ChatConversationBody from './ChatConversationBody';
@@ -20,15 +19,15 @@ export default async function ChatConsoleThreadView({
   conversationId: string;
 }) {
   let conversation: ChatConversationDto | null = null;
-  let messages: Message[] = [];
+  let messages: ChatMessageDto[] = [];
   let error: string | null = null;
 
   try {
-    const [threadResult, found] = await Promise.all([
-      chatClient.listMessages(conversationId, { limit: 100 }),
+    const [thread, found] = await Promise.all([
+      listMessagesServer(conversationId, 100),
       getConversationServer(conversationId),
     ]);
-    messages = threadResult.messages;
+    messages = thread;
     conversation = found;
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);

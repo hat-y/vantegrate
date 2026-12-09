@@ -87,14 +87,16 @@ export default function MessageComposer({
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as {
+          message?: string;
           error?: string;
         };
+        const detail = data.message ?? data.error;
         if (res.status === 403) {
           throw new Error('No tenés permiso para enviar mensajes.');
         }
-        const windowMsg = interventionWindowErrorMessage(data.error);
+        const windowMsg = interventionWindowErrorMessage(detail);
         if (windowMsg) throw new Error(windowMsg);
-        throw new Error(data.error || `Error ${res.status}`);
+        throw new Error(detail || `Error ${res.status}`);
       }
       setText('');
       router.refresh();

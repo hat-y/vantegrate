@@ -9,6 +9,7 @@ import type {
   ChatConversationDto,
   ChatConversationPageDto,
   ChatFoldersDto,
+  ChatMessagePageDto,
   ChatOperatorsDto,
   ChatReadDto,
   ChatReadRequestDto,
@@ -150,4 +151,19 @@ export function markConversationRead(id: string, upTo: string): Promise<ChatRead
 
 export function summarizeConversation(id: string): Promise<ChatSummaryDto> {
   return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/summarize`);
+}
+
+export interface ListMessagesArgs {
+  /** RFC 3339 instant; only messages strictly after it (the poll of the thread). */
+  since?: string;
+  limit?: number;
+}
+
+/** One page of the thread, oldest first (`GET .../messages`, T61 `limit` 1..200). */
+export function listMessages(id: string, { since, limit }: ListMessagesArgs = {}): Promise<ChatMessagePageDto> {
+  const qs = new URLSearchParams();
+  if (limit) qs.set('limit', String(limit));
+  if (since) qs.set('since', since);
+  const query = qs.size > 0 ? `?${qs}` : '';
+  return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}/messages${query}`, { cache: 'no-store' });
 }

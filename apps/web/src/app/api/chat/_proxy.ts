@@ -19,7 +19,7 @@ const CHAT_MESSAGES = {
 export async function chatProxy(
   req: Request,
   path: string,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH',
   timeoutMs = 60_000,
 ): Promise<NextResponse> {
   const auth = await authorizeCoreRequest();

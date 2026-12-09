@@ -98,8 +98,10 @@ export default function HitlControlButton({
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as {
+          message?: string;
           error?: string;
         };
+        const detail = data.message ?? data.error;
         if (res.status === 403) {
           throw new Error(
             next
@@ -107,9 +109,9 @@ export default function HitlControlButton({
               : 'No tenés permiso para devolver el control.',
           );
         }
-        const windowMsg = interventionWindowErrorMessage(data.error);
+        const windowMsg = interventionWindowErrorMessage(detail);
         if (windowMsg) throw new Error(windowMsg);
-        throw new Error(data.error || `Error ${res.status}`);
+        throw new Error(detail || `Error ${res.status}`);
       }
       const answered = (await res.json().catch(() => null)) as ChatConversationDto | null;
       if (answered && typeof answered.id === 'string') onConversation?.(answered);

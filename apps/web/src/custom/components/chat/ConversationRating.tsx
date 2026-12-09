@@ -70,11 +70,11 @@ export default function ConversationRating({
         body: JSON.stringify({ rating: value }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
         if (res.status === 403) {
           throw new Error('No tenés permiso para calificar.');
         }
-        throw new Error(data.error || `Error ${res.status}`);
+        throw new Error((data.message ?? data.error) || `Error ${res.status}`);
       }
       router.refresh();
     } catch (err) {

@@ -4,7 +4,7 @@
  * ChatThread — vista cliente del thread de una conversación.
  *
  * - Render server-side inicial (messages llegan como prop).
- * - Polling cada 4s para mensajes nuevos mientras la pestaña está
+ * - Polling cada 5s para mensajes nuevos mientras la pestaña está
  *   visible.
  * - Auto-scroll al último mensaje cuando aparece uno nuevo.
  * - Separadores de día estilo WhatsApp (Hoy / Ayer / fecha larga).
@@ -22,6 +22,8 @@
  */
 
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { listMessages } from '@/custom/lib/chat/chatApi';
 import type { Message } from '@/custom/lib/chatClient';
 import {
   formatMessageClock,
@@ -45,11 +47,6 @@ export default function ChatThread({
 }: ChatThreadProps) {
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const lastIdRef = useRef<string | null>(
-    initialMessages.length > 0
-      ? initialMessages[initialMessages.length - 1].id
-      : null,
-  );
   // Effect Event keeps the latest `onLatestActivity` without mirroring it into a
   // ref during render: the polling effect reads it, the identity change never
   // re-arms the effect.
@@ -64,55 +61,28 @@ export default function ChatThread({
     }
   }, [messages]);
 
-  // Polling — solo si la pestaña está visible.
+  // Polling (react-query) — solo si la pestaña está visible. Pide los mensajes
+  // posteriores al último conocido (`GET .../messages?since=`, T61).
+  const lastSentRef = useRef<string | null>(initialMessages.at(-1)?.sentDate ?? null);
+  const poll = useQuery({
+    queryKey: ['chat-console', 'thread-poll', conversationId],
+    queryFn: () => listMessages(conversationId, { since: lastSentRef.current ?? undefined, limit: 200 }),
+    refetchInterval: POLL_MS,
+    refetchIntervalInBackground: false,
+    gcTime: 0,
+  });
+  const polled = poll.data;
   useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    async function poll() {
-      if (cancelled || document.visibilityState !== 'visible') {
-        schedule();
-        return;
-      }
-      try {
-        const res = await fetch(`/api/chat/messages/${conversationId}/poll`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lastId: lastIdRef.current }),
-          cache: 'no-store',
-        });
-        if (!res.ok) {
-          schedule();
-          return;
-        }
-        const data = await res.json();
-        if (cancelled) return;
-        if (Array.isArray(data.messages) && data.messages.length > 0) {
-          setMessages((prev) => {
-            const seen = new Set(prev.map((m) => m.id));
-            const fresh = data.messages.filter((m: Message) => !seen.has(m.id));
-            if (fresh.length === 0) return prev;
-            return [...prev, ...fresh];
-          });
-          if (data.lastId) lastIdRef.current = data.lastId;
-        }
-      } catch {
-        // Silenciar errores de red transitorios; el próximo poll reintenta.
-      }
-      schedule();
-    }
-
-    function schedule() {
-      if (cancelled) return;
-      timer = setTimeout(poll, POLL_MS);
-    }
-
-    timer = setTimeout(poll, POLL_MS);
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [conversationId]);
+    if (!polled?.messages?.length) return;
+    setMessages((prev) => {
+      const seen = new Set(prev.map((m) => m.id));
+      const fresh = polled.messages.filter((m) => !seen.has(m.id));
+      if (fresh.length === 0) return prev;
+      const next = [...prev, ...fresh];
+      lastSentRef.current = next[next.length - 1].sentDate;
+      return next;
+    });
+  }, [polled]);
 
   // Auto-scroll al último mensaje.
   useEffect(() => {

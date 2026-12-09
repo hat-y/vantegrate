@@ -16,14 +16,14 @@
  *
  * Expone:
  *   - listConversations() — inbox.
- *   - listMessages()      — drawer de thread.
- *   - sendMessage()       — agent outbound en HITL.
- *   - setHumanInTheLoop() — toggle de HITL.
- *   - setDisplayName()    — nombre del contacto en consola.
+ *
+ * Las mutaciones y lecturas de la consola compacta (mensajes, HITL, nombre,
+ * rating, carpeta) viven en el BFF `/api/chat/*` (chatProxy), no acá.
  */
 
 import 'server-only';
 import { cookies } from 'next/headers';
+import type { ChatMessageDto } from '@vantegrate/api-types';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
 
 const TIMEOUT_MS = 10_000;
@@ -92,17 +92,8 @@ export interface ChatFolderRule {
   updatedAt: string;
 }
 
-export interface Message {
-  id: string;
-  conversationId: string;
-  text: string;
-  isInbound: boolean;
-  isAgentMessage: boolean;
-  isHumanMessage: boolean;
-  displayName: string | null;
-  sentDate: string;
-  createdAt: string;
-}
+/** A thread message: the typeshare DTO of `GET .../messages` (T61). */
+export type Message = ChatMessageDto;
 
 export interface ListConversationsParams {
   cursor?: string | null;
@@ -115,22 +106,6 @@ export interface ListConversationsParams {
 export interface ListConversationsResult {
   conversations: Conversation[];
   nextCursor: string | null;
-}
-
-export interface ListMessagesParams {
-  cursor?: string | null;
-  limit?: number;
-}
-
-export interface ListMessagesResult {
-  messages: Message[];
-  nextCursor: string | null;
-}
-
-export interface SendMessageParams {
-  conversationId: string;
-  text: string;
-  sentDate?: string;
 }
 
 // ============================================================================
@@ -245,17 +220,6 @@ export const chatClient = {
     return request<ChatFolder>('PATCH', `/chat/folders/${id}`, body);
   },
 
-  moveConversationFolder: (
-    conversationId: string,
-    folderId: string | null,
-  ): Promise<{ id: string; folderId: string | null }> => {
-    return request<{ id: string; folderId: string | null }>(
-      'PATCH',
-      `/chat/conversations/${conversationId}/folder`,
-      { folderId },
-    );
-  },
-
   listFolderRules: (): Promise<ChatFolderRule[]> => {
     return request<ChatFolderRule[]>('GET', '/chat/folder-rules');
   },
@@ -291,72 +255,6 @@ export const chatClient = {
 
   deleteFolderRule: (id: string): Promise<void> => {
     return request<void>('DELETE', `/chat/folder-rules/${id}`);
-  },
-
-  listMessages: (
-    conversationId: string,
-    params: ListMessagesParams = {},
-  ): Promise<ListMessagesResult> => {
-    const query: Record<string, string | number | boolean> = {};
-    if (params.cursor) query.cursor = params.cursor;
-    if (params.limit !== undefined) query.limit = params.limit;
-    return request<ListMessagesResult>(
-      'GET',
-      `/chat/conversations/${conversationId}/messages`,
-      undefined,
-      query,
-    );
-  },
-
-  sendMessage: (params: SendMessageParams): Promise<Message> => {
-    const body: Record<string, unknown> = { text: params.text };
-    if (params.sentDate) body.sentDate = params.sentDate;
-    return request<Message>(
-      'POST',
-      `/chat/conversations/${params.conversationId}/messages`,
-      body,
-    );
-  },
-
-  setHumanInTheLoop: (
-    conversationId: string,
-    isHumanInTheLoop: boolean,
-  ): Promise<Conversation> => {
-    return request<Conversation>(
-      'PUT',
-      `/chat/conversations/${conversationId}/human-in-the-loop`,
-      { isHumanInTheLoop },
-    );
-  },
-
-  setDisplayName: (
-    conversationId: string,
-    displayName: string,
-  ): Promise<{ id: string; displayName: string }> => {
-    return request<{ id: string; displayName: string }>(
-      'PATCH',
-      `/chat/conversations/${conversationId}/display-name`,
-      { displayName },
-    );
-  },
-
-  setRating: (
-    conversationId: string,
-    rating: number,
-    comment?: string,
-  ): Promise<{
-    id: string;
-    conversationId: string;
-    rating: number;
-    comment: string | null;
-  }> => {
-    const body: Record<string, unknown> = { rating };
-    if (comment !== undefined) body.comment = comment;
-    return request(
-      'POST',
-      `/chat/conversations/${conversationId}/rating`,
-      body,
-    );
   },
 };
 

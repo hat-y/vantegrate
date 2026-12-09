@@ -209,6 +209,37 @@ describe('polling cost does not grow with "Cargar más"', () => {
     expect(rows()).toHaveLength(6);
   });
 
+  it('after a poll, "Cargar más" still asks for the cursor of the last loaded page', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let polled = false;
+    listReply = (p) => {
+      const cursor = p.get('cursor');
+      if (cursor === 'cur1') return { body: { conversations: [conversationDto('c4')], nextCursor: 'cur2' } };
+      if (cursor === 'cur2') return { body: { conversations: [conversationDto('c5')] } };
+      return { body: { conversations: ALL, nextCursor: polled ? 'curX' : 'cur1' } };
+    };
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(rows()).toHaveLength(4));
+
+    polled = true;
+    const before = listCalls().length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    const loadMore = listCalls().filter((u) => u.searchParams.get('cursor') !== null);
+    expect(loadMore.at(-1)?.searchParams.get('cursor')).toBe('cur2');
+    expect(loadMore.some((u) => u.searchParams.get('cursor') === 'curX')).toBe(false);
+  });
+
   it('a poll brings a new first-page conversation to the top without duplicating loaded rows', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let first = ALL;
@@ -260,6 +291,8 @@ describe('search goes to the API', () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: 'Borrar búsqueda' }));
     await waitFor(() => expect(rows()).toHaveLength(3));
-    expect(listCalls().at(-1)!.searchParams.has('search')).toBe(false);
+    // A poll for the old search key may still land after the clear; the view must settle on an
+    // unfiltered request.
+    await waitFor(() => expect(listCalls().at(-1)!.searchParams.has('search')).toBe(false));
   });
 });
