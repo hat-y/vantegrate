@@ -10,11 +10,13 @@
 //   • Debounce 500 ms; coalesce rapid edits.
 //   • If `viewId` is null (server didn't find a default view), POST with
 //     isDefault:true on the FIRST user action.
-//   • Otherwise, PATCH with `If-Match: <cached updatedAt>` header.
-//   • Recover from 409 (VIEW_DEFAULT_ALREADY_EXISTS race) by GET → PATCH.
+//   • Otherwise, PATCH with `If-Match: "<cached version>"` (strong ETag).
+//   • 412 PRECONDITION_FAILED: re-GET the view and retry the PATCH ONCE with
+//     the fresh version; a second 412 surfaces a Spanish message (no loop).
+//   • 409 VIEW_LIMIT_REACHED (100 views per user/object): Spanish message.
 //   • Surface 403 (VIEW_PREFERENCE_FORBIDDEN) as a banner + retry.
 //
-// The hook returns the save status, the (live) viewId/updatedAt cache, and a
+// The hook returns the save status, the (live) viewId/version cache, and a
 // retry function. ViewIndicator.tsx consumes the status.
 //
 // REQ-FE-VIEW-001..005.
@@ -29,6 +31,7 @@ import {
   parseSort,
 } from '@/core/lib/registry/useListViewState';
 import { toViewFilterTree, sameFilterTrees } from '@/custom/lib/filterLogic';
+import { filtersToTree, viewEtag } from '@/custom/types/viewPreferences';
 import {
   type CreateViewPreferenceInput,
   type PatchViewPreferenceInput,
@@ -41,13 +44,21 @@ import {
 const DEBOUNCE_MS = 500;
 const SAVED_HOLD_MS = 2000;
 
+export const VIEW_CONFLICT_MESSAGE =
+  'Otra persona cambió esta vista. Recargá la página para ver los cambios e intentá de nuevo.';
+export const VIEW_LIMIT_MESSAGE =
+  'Llegaste al límite de 100 vistas guardadas para este objeto. Eliminá alguna para guardar una nueva.';
+
 export interface UseViewPreferencesProps {
   /** Stored-form apiName (REQ-CONV-001). */
   apiName: string;
   /** Server-resolved view id; null when the user has no default view yet. */
   initialViewId: string | null;
-  /** Server-resolved view updatedAt; used as the initial `If-Match` value. */
-  initialViewUpdatedAt: string | null;
+  /** Server-resolved view `version`; sent as `If-Match: "<version>"`. Falls
+   *  back to `baselineView.version` when omitted. */
+  initialViewVersion?: number | null;
+  /** @deprecated Rust views have no timestamp precondition; ignored. */
+  initialViewUpdatedAt?: string | null;
   /** Server-resolved default view (used to compute the initial PATCH body
    *  diff). Optional — when omitted, the hook treats every URL change as a
    *  change. */
@@ -63,8 +74,8 @@ export interface UseViewPreferencesResult {
   errorMessage: string | null;
   /** Live viewId; updated after a successful POST/PATCH. */
   viewId: string | null;
-  /** Live updatedAt; updated after a successful POST/PATCH. */
-  viewUpdatedAt: string | null;
+  /** Live version; updated after a successful POST/PATCH. */
+  viewVersion: number | null;
   /** Manually retry the last save attempt (used by the indicator's Reintentar). */
   retry: () => void;
   /** True when a save is queued or in flight. Used by tests; ViewIndicator
@@ -93,9 +104,8 @@ export function useViewPreferences(
   const lastPayloadRef = useRef<SavePayload | null>(null);
 
   const [viewId, setViewId] = useState<string | null>(props.initialViewId);
-  const [viewUpdatedAt, setViewUpdatedAt] = useState<string | null>(
-    props.initialViewUpdatedAt,
-  );
+  const initialVersion = props.initialViewVersion ?? props.baselineView?.version ?? null;
+  const [viewVersion, setViewVersion] = useState<number | null>(initialVersion);
   const [status, setStatus] = useState<ViewSaveStatus>('idle');
   const [banner, setBanner] = useState<ViewBanner | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -107,12 +117,12 @@ export function useViewPreferences(
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     setViewId(props.initialViewId);
-    setViewUpdatedAt(props.initialViewUpdatedAt);
+    setViewVersion(initialVersion);
     setStatus('idle');
     setBanner(null);
     setErrorMessage(null);
     lastPayloadRef.current = null;
-  }, [props.apiName, props.initialViewId, props.initialViewUpdatedAt]);
+  }, [props.apiName, props.initialViewId, initialVersion]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // ---- Snapshot helpers ----------------------------------------------------
@@ -131,7 +141,10 @@ export function useViewPreferences(
       // a tree; otherwise as AND of leaves.
       return {
         columns: ensureName(columns),
-        filters: toViewFilterTree(filters, filterLogic),
+        filters: filtersToTree(toViewFilterTree(filters, filterLogic)) ?? {
+          logic: 'and',
+          clauses: [],
+        },
         sort,
         density: 'comfortable',
       };
@@ -140,6 +153,14 @@ export function useViewPreferences(
   );
 
   // ---- Save state machine --------------------------------------------------
+
+  const markSaved = useCallback((result: ViewPreferenceDTO) => {
+    setViewId(result.id);
+    setViewVersion(result.version);
+    setStatus('saved');
+    if (savedHoldRef.current) clearTimeout(savedHoldRef.current);
+    savedHoldRef.current = setTimeout(() => setStatus('idle'), SAVED_HOLD_MS);
+  }, []);
 
   const fireSave = useCallback(async () => {
     if (inFlightRef.current) {
@@ -156,64 +177,62 @@ export function useViewPreferences(
     setErrorMessage(null);
     try {
       let result: ViewPreferenceDTO;
-      if (payload.isCreate) {
+      if (payload.isCreate || !payload.view) {
         result = await postView(props.apiName, payload.body as CreateViewPreferenceInput);
-      } else if (payload.view && viewUpdatedAt) {
-        result = await patchView(
-          props.apiName,
-          payload.view.id,
-          payload.body as PatchViewPreferenceInput,
-          viewUpdatedAt,
-        );
-      } else if (payload.view) {
-        // No cached updatedAt — try without If-Match; the backend will either
-        // accept (first save) or 409, which we recover from by GET → PATCH.
-        result = await patchView(
-          props.apiName,
-          payload.view.id,
-          payload.body as PatchViewPreferenceInput,
-          '',
-        );
       } else {
-        // Fallback: treat as create.
-        result = await postView(props.apiName, payload.body as CreateViewPreferenceInput);
+        result = await patchView(
+          props.apiName,
+          payload.view.id,
+          payload.body as PatchViewPreferenceInput,
+          viewVersion,
+        );
       }
-      setViewId(result.id);
-      setViewUpdatedAt(result.updatedAt);
-      setStatus('saved');
-      if (savedHoldRef.current) clearTimeout(savedHoldRef.current);
-      savedHoldRef.current = setTimeout(() => setStatus('idle'), SAVED_HOLD_MS);
+      markSaved(result);
     } catch (err) {
       const decoded = decodeError(err);
-      if (decoded.statusCode === 409 && !payload.isCreate) {
-        // Concurrent POST won the race — GET, then PATCH the resolved id.
+      if (decoded.statusCode === 412 && !payload.isCreate && payload.view) {
+        // Someone else wrote the view: re-GET it and retry exactly once.
+        const viewId = payload.view.id;
         try {
-          const list = await listViews(props.apiName);
-          const winning = list.find((v) => v.isDefault) ?? list[0] ?? null;
-          if (winning) {
-            setViewId(winning.id);
-            setViewUpdatedAt(winning.updatedAt);
-            const retried = await patchView(
-              props.apiName,
-              winning.id,
-              payload.body as PatchViewPreferenceInput,
-              winning.updatedAt,
-            );
-            setViewUpdatedAt(retried.updatedAt);
-            setStatus('saved');
-            if (savedHoldRef.current) clearTimeout(savedHoldRef.current);
-            savedHoldRef.current = setTimeout(() => setStatus('idle'), SAVED_HOLD_MS);
-            return;
+          const fresh = (await listViews(props.apiName)).find((v) => v.id === viewId);
+          if (fresh) {
+            setViewVersion(fresh.version);
+            try {
+              const retried = await patchView(
+                props.apiName,
+                viewId,
+                payload.body as PatchViewPreferenceInput,
+                fresh.version,
+              );
+              markSaved(retried);
+              return;
+            } catch (retryErr) {
+              const second = decodeError(retryErr);
+              setErrorMessage(
+                second.statusCode === 412 ? VIEW_CONFLICT_MESSAGE : second.message,
+              );
+              setStatus('error');
+              return;
+            }
           }
         } catch (innerErr) {
-          // fallthrough to error
           setErrorMessage(decodeError(innerErr).message);
+          setStatus('error');
+          return;
         }
+        setErrorMessage(VIEW_CONFLICT_MESSAGE);
+        setStatus('error');
+        return;
+      }
+      if (decoded.statusCode === 409 && decoded.code === 'VIEW_LIMIT_REACHED') {
+        setErrorMessage(VIEW_LIMIT_MESSAGE);
+        setStatus('error');
+        return;
       }
       if (decoded.statusCode === 403) {
         setBanner('forbidden');
         setViewId(null);
-        setViewUpdatedAt(null);
+        setViewVersion(null);
       }
       setErrorMessage(decoded.message);
       setStatus('error');
@@ -225,7 +244,7 @@ export function useViewPreferences(
         scheduleFromUrl(sp);
       }
     }
-  }, [props.apiName, sp, viewUpdatedAt]);
+  }, [props.apiName, sp, viewVersion, markSaved]);
 
   const scheduleFromUrl = useCallback(
     (params: URLSearchParams) => {
@@ -234,7 +253,7 @@ export function useViewPreferences(
       lastPayloadRef.current = {
         view: isCreate
           ? null
-          : ({ id: viewId!, updatedAt: viewUpdatedAt } as unknown as ViewPreferenceDTO),
+          : ({ id: viewId!, version: viewVersion } as unknown as ViewPreferenceDTO),
         isCreate,
         body: isCreate
           ? snapshot
@@ -245,7 +264,7 @@ export function useViewPreferences(
         void fireSave();
       }, DEBOUNCE_MS);
     },
-    [snapshotFromUrl, viewId, viewUpdatedAt, props.baselineView, fireSave],
+    [snapshotFromUrl, viewId, viewVersion, props.baselineView, fireSave],
   );
 
   // ---- React to URL changes -----------------------------------------------
@@ -295,11 +314,11 @@ export function useViewPreferences(
       banner,
       errorMessage,
       viewId,
-      viewUpdatedAt,
+      viewVersion,
       retry,
       isSaving,
     }),
-    [status, banner, errorMessage, viewId, viewUpdatedAt, retry, isSaving],
+    [status, banner, errorMessage, viewId, viewVersion, retry, isSaving],
   );
 }
 
@@ -435,12 +454,14 @@ async function patchView(
   apiName: string,
   id: string,
   body: PatchViewPreferenceInput,
-  ifMatch: string,
+  version: number | null,
 ): Promise<ViewPreferenceDTO> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  if (ifMatch) headers['If-Match'] = ifMatch;
+  // Absent If-Match is accepted by the API (last write wins); with a cached
+  // version we send the strong ETag so a concurrent write answers 412.
+  if (version !== null) headers['If-Match'] = viewEtag(version);
   const res = await fetch(
     `/api/objects/${encodeURIComponent(apiName)}/views/${encodeURIComponent(id)}`,
     {

@@ -37,12 +37,13 @@ function makeView(overrides: Partial<ViewPreferenceDTO> = {}): ViewPreferenceDTO
     userId: overrides.userId ?? 'user-1',
     objectApiName: overrides.objectApiName ?? 'Order',
     columns: overrides.columns ?? ['Name'],
-    filters: overrides.filters ?? [],
+    filters: overrides.filters ?? { logic: 'and', clauses: [] },
     sort: overrides.sort ?? [],
     density: overrides.density ?? 'comfortable',
     pageSize: overrides.pageSize ?? 20,
     isDefault: overrides.isDefault ?? true,
     createdAt: overrides.createdAt ?? '2026-01-01T00:00:00.000Z',
+    version: overrides.version ?? 1,
     updatedAt: overrides.updatedAt ?? '2026-01-02T00:00:00.000Z',
   };
 }
@@ -84,7 +85,7 @@ describe('useViewPreferences', () => {
       useViewPreferences({
         apiName: 'Order',
         initialViewId: 'view-1',
-        initialViewUpdatedAt: '2026-01-02T00:00:00.000Z',
+        initialViewVersion: 3,
       }),
     );
     expect(result.current.status).toBe('idle');
@@ -99,7 +100,7 @@ describe('useViewPreferences', () => {
       useViewPreferences({
         apiName: 'Order',
         initialViewId: 'view-1',
-        initialViewUpdatedAt: '2026-01-02T00:00:00.000Z',
+        initialViewVersion: 3,
       }),
     );
     // Advance past the debounce window.
@@ -113,7 +114,7 @@ describe('useViewPreferences', () => {
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => makeView({ id: 'view-new', updatedAt: '2026-03-01T00:00:00.000Z' }),
+      json: async () => makeView({ id: 'view-new', version: 1 }),
       text: async () => '',
     });
     global.fetch = fetchSpy;
@@ -123,7 +124,7 @@ describe('useViewPreferences', () => {
       useViewPreferences({
         apiName: 'Order',
         initialViewId: null,
-        initialViewUpdatedAt: null,
+        initialViewVersion: null,
       }),
     );
     await act(async () => {
@@ -144,7 +145,7 @@ describe('useViewPreferences', () => {
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => makeView({ id: 'view-1', updatedAt: '2026-04-01T00:00:00.000Z' }),
+      json: async () => makeView({ id: 'view-1', version: 4 }),
       text: async () => '',
     });
     global.fetch = fetchSpy;
@@ -154,7 +155,7 @@ describe('useViewPreferences', () => {
       useViewPreferences({
         apiName: 'Order',
         initialViewId: 'view-1',
-        initialViewUpdatedAt: '2026-01-02T00:00:00.000Z',
+        initialViewVersion: 3,
       }),
     );
     await act(async () => {
@@ -165,9 +166,9 @@ describe('useViewPreferences', () => {
     expect(String(url)).toBe('/api/objects/Order/views/view-1');
     expect(init?.method).toBe('PATCH');
     expect((init?.headers as Record<string, string>)['If-Match']).toBe(
-      '2026-01-02T00:00:00.000Z',
+      '"3"',
     );
-    expect(result.current.viewUpdatedAt).toBe('2026-04-01T00:00:00.000Z');
+    expect(result.current.viewVersion).toBe(4);
   });
 
   it('debounces rapid URL changes (coalesces to a single PATCH)', async () => {
@@ -185,7 +186,7 @@ describe('useViewPreferences', () => {
         return useViewPreferences({
           apiName: 'Order',
           initialViewId: 'view-1',
-          initialViewUpdatedAt: '2026-01-02T00:00:00.000Z',
+          initialViewVersion: 3,
         });
       },
       { initialProps: { sp: new URLSearchParams('fields=Name,Status') } },
@@ -205,49 +206,6 @@ describe('useViewPreferences', () => {
     expect(calls.length).toBe(1);
   });
 
-  it('recovers from 409 by re-GETting and PATCHing the winning id', async () => {
-    // First call: PATCH → 409. Second: GET → winner. Third: PATCH → 200.
-    const fetchSpy = vi
-      .fn()
-      .mockResolvedValueOnce({
-        ok: false,
-        status: 409,
-        text: async () =>
-          JSON.stringify({ code: 'VIEW_DEFAULT_ALREADY_EXISTS', message: 'race' }),
-        json: async () => ({ code: 'VIEW_DEFAULT_ALREADY_EXISTS', message: 'race' }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => ({
-          items: [makeView({ id: 'view-winner', updatedAt: '2026-05-01T00:00:00.000Z' })],
-        }),
-        text: async () => '',
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        json: async () => makeView({ id: 'view-winner', updatedAt: '2026-05-02T00:00:00.000Z' }),
-        text: async () => '',
-      });
-    global.fetch = fetchSpy;
-    mockSearchParams.current = new URLSearchParams('fields=Name,Status');
-
-    const { result } = renderHook(() =>
-      useViewPreferences({
-        apiName: 'Order',
-        initialViewId: 'view-1',
-        initialViewUpdatedAt: '2026-01-02T00:00:00.000Z',
-      }),
-    );
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(800);
-    });
-    expect(fetchSpy).toHaveBeenCalledTimes(3);
-    expect(result.current.viewId).toBe('view-winner');
-    expect(result.current.status).toBe('saved');
-  });
-
   it('surfaces 403 as banner + retry button available', async () => {
     const fetchSpy = vi.fn().mockResolvedValue({
       ok: false,
@@ -263,7 +221,7 @@ describe('useViewPreferences', () => {
       useViewPreferences({
         apiName: 'Order',
         initialViewId: 'view-1',
-        initialViewUpdatedAt: '2026-01-02T00:00:00.000Z',
+        initialViewVersion: 3,
       }),
     );
     await act(async () => {
@@ -295,19 +253,22 @@ describe('useViewPreferences', () => {
         useViewPreferences({
           apiName: 'Order',
           initialViewId: null,
-          initialViewUpdatedAt: null,
+          initialViewVersion: null,
         }),
       );
       await act(async () => {
         await vi.advanceTimersByTimeAsync(600);
       });
       const body = JSON.parse(String((fetchSpy.mock.calls[0]![1] as RequestInit).body));
-      // Implicit AND → legacy flat array (accepted by backs without dual schema).
-      expect(body.filters).toEqual([
-        { field: 'Name', operator: 'like', value: '%acme%' },
-        { field: 'status', operator: 'eq', value: 'activo' },
-        { field: 'priceCents', operator: 'between', value: ['10', '20'] },
-      ]);
+      // Implicit AND → tree {and, clauses} (the only shape Rust returns).
+      expect(body.filters).toEqual({
+        logic: 'and',
+        clauses: [
+          { field: 'Name', operator: 'like', value: '%acme%' },
+          { field: 'status', operator: 'eq', value: 'activo' },
+          { field: 'priceCents', operator: 'between', value: ['10', '20'] },
+        ],
+      });
     });
 
     it('saves filterLogic as a nested view filter tree', async () => {
@@ -326,7 +287,7 @@ describe('useViewPreferences', () => {
         useViewPreferences({
           apiName: 'Order',
           initialViewId: null,
-          initialViewUpdatedAt: null,
+          initialViewVersion: null,
         }),
       );
       await act(async () => {
@@ -362,19 +323,19 @@ describe('useViewPreferences', () => {
         useViewPreferences({
           apiName: 'Order',
           initialViewId: null,
-          initialViewUpdatedAt: null,
+          initialViewVersion: null,
         }),
       );
       await act(async () => {
         await vi.advanceTimersByTimeAsync(600);
       });
       const body = JSON.parse(String((fetchSpy.mock.calls[0]![1] as RequestInit).body));
-      expect(body.filters).toEqual([
-        { field: 'status', operator: 'eq', value: 'activo' },
-      ]);
+      expect(body.filters).toEqual({
+        logic: 'and',
+        clauses: [{ field: 'status', operator: 'eq', value: 'activo' }],
+      });
       expect(
-        Array.isArray(body.filters) &&
-          body.filters.every((c: { field: string }) => c.field !== 'q'),
+        body.filters.clauses.every((c: { field: string }) => c.field !== 'q'),
       ).toBe(true);
       expect(body.isDefault).toBeUndefined();
     });
@@ -393,7 +354,7 @@ describe('useViewPreferences', () => {
       useViewPreferences({
         apiName: 'Order',
         initialViewId: null,
-        initialViewUpdatedAt: null,
+        initialViewVersion: null,
       }),
     );
     await act(async () => {
@@ -418,7 +379,7 @@ describe('useViewPreferences', () => {
       useViewPreferences({
         apiName: 'Order',
         initialViewId: 'view-1',
-        initialViewUpdatedAt: '2026-01-02T00:00:00.000Z',
+        initialViewVersion: 3,
       }),
     );
     await act(async () => {
@@ -443,7 +404,7 @@ describe('useViewPreferences', () => {
       useViewPreferences({
         apiName: 'Order',
         initialViewId: 'view-1',
-        initialViewUpdatedAt: '2026-01-02T00:00:00.000Z',
+        initialViewVersion: 3,
       }),
     );
     // Right after the debounce fires, the status should be 'saved' (we

@@ -5,9 +5,11 @@
 // Funnels through `customObjectsFetch` (customObjectsClient.ts) so cookie
 // auth + error envelope decoding are inherited. The client's shape matches
 // the backend PR2a apply #737 surface:
-//   - GET    /api/objects/:apiName/views         → ViewPreferenceDTO[]
-//   - POST   /api/objects/:apiName/views         → ViewPreferenceDTO
-//   - PATCH  /api/objects/:apiName/views/:id     → ViewPreferenceDTO (If-Match)
+//   - GET    /api/v1/objects/:apiName/views      → { items: ViewDto[] }
+//   - POST   /api/v1/objects/:apiName/views      → ViewDto (409 VIEW_LIMIT_REACHED)
+//   - PATCH  /api/v1/objects/:apiName/views/:id  → ViewDto (If-Match: "<version>",
+//                                                  412 PRECONDITION_FAILED)
+// There is no PUT. Paths are relative to backServerFetch, which adds /api/v1.
 //
 // REQ-FE-VIEW-001 (GET on mount).
 // REQ-FE-VIEW-002 (PATCH with If-Match).
@@ -19,6 +21,7 @@
 import { cache } from 'react';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { CustomObjectError } from '@/custom/types/customObjects';
+import { viewEtag } from '@/custom/types/viewPreferences';
 import type {
   CreateViewPreferenceInput,
   PatchViewPreferenceInput,
@@ -70,7 +73,7 @@ async function sendJson<T>(path: string, init: RequestInit): Promise<T> {
 }
 
 /**
- * GET /api/objects/:apiName/views → list of view preferences for the
+ * GET /api/v1/objects/:apiName/views → list of view preferences for the
  * signed-in user. Returns [] on 404 (no view_preferences row yet) so the
  * hook can rely on a stable shape.
  */
@@ -89,8 +92,8 @@ export async function listViewPreferences(
 }
 
 /**
- * POST /api/objects/:apiName/views — first-time auto-create.
- * Returns the created row (includes the server-assigned id + updatedAt).
+ * POST /api/v1/objects/:apiName/views — first-time auto-create.
+ * Returns the created row (server-assigned id + version).
  */
 export async function createViewPreference(
   apiName: string,
@@ -107,15 +110,16 @@ export async function createViewPreference(
 }
 
 /**
- * PATCH /api/objects/:apiName/views/:id — partial update.
- * `ifMatch` is the cached `updatedAt`; the backend rejects with 409 if the
- * row has moved on (useViewPreferences retries via GET → PATCH in that case).
+ * PATCH /api/v1/objects/:apiName/views/:id — partial update.
+ * `version` is the cached view `version`, sent as the strong ETag
+ * `If-Match: "<version>"`; the backend answers 412 PRECONDITION_FAILED when
+ * the row has moved on (useViewPreferences re-GETs and retries once).
  */
 export async function patchViewPreference(
   apiName: string,
   id: string,
   payload: PatchViewPreferenceInput,
-  ifMatch: string,
+  version: number,
 ): Promise<ViewPreferenceDTO> {
   return sendJson<ViewPreferenceDTO>(
     `/objects/${encodeURIComponent(apiName)}/views/${encodeURIComponent(id)}`,
@@ -124,14 +128,14 @@ export async function patchViewPreference(
       body: JSON.stringify(payload),
       headers: {
         'Content-Type': 'application/json',
-        'If-Match': ifMatch,
+        'If-Match': viewEtag(version),
       },
     },
   );
 }
 
 /**
- * DELETE /api/objects/:apiName/views/:id — remove a saved view.
+ * DELETE /api/v1/objects/:apiName/views/:id — remove a saved view.
  * Exposed for completeness; PR3b's hook does not call it today, but the
  * surface is symmetrical with the backend (PR2a spec #729 REQ-VIEW-ENDPOINT-*).
  */

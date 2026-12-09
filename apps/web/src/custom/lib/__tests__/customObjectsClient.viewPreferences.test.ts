@@ -36,7 +36,8 @@ function makeView(overrides: Partial<ViewPreferenceDTO> = {}): ViewPreferenceDTO
     userId: overrides.userId ?? 'user-1',
     objectApiName: overrides.objectApiName ?? 'Order',
     columns: overrides.columns ?? ['Name'],
-    filters: overrides.filters ?? [],
+    filters: overrides.filters ?? { logic: 'and', clauses: [] },
+    version: overrides.version ?? 1,
     sort: overrides.sort ?? [{ field: 'Name', direction: 'asc' }],
     density: overrides.density ?? 'comfortable',
     pageSize: overrides.pageSize ?? 20,
@@ -115,14 +116,15 @@ describe('viewPreferencesClient.patchViewPreference', () => {
       'Order',
       'view-1',
       { columns: ['Name', 'Amount'] },
-      '2026-01-02T00:00:00.000Z',
+      7,
     );
     expect(out).toBe(patched);
     const [path, init] = vi.mocked(backServerFetch).mock.calls[0]!;
     expect(String(path)).toBe('/objects/Order/views/view-1');
     expect(init?.method).toBe('PATCH');
     const headers = init?.headers as Record<string, string>;
-    expect(headers['If-Match']).toBe('2026-01-02T00:00:00.000Z');
+    // Rust compares a strong quoted `version` ETag (views.rs check_if_match).
+    expect(headers['If-Match']).toBe('"7"');
     expect(JSON.parse(String(init?.body))).toEqual({
       columns: ['Name', 'Amount'],
     });
@@ -130,7 +132,7 @@ describe('viewPreferencesClient.patchViewPreference', () => {
 
   it('encodes the view id in the URL', async () => {
     vi.mocked(backServerFetch).mockResolvedValueOnce(makeView());
-    await patchViewPreference('Order', 'view with space', { columns: ['Name'] }, 't');
+    await patchViewPreference('Order', 'view with space', { columns: ['Name'] }, 1);
     const [path] = vi.mocked(backServerFetch).mock.calls[0]!;
     expect(String(path)).toBe('/objects/Order/views/view%20with%20space');
   });

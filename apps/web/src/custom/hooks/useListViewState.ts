@@ -4,7 +4,7 @@
 //
 // PR3a exposes the `sort` / `page` / `pageSize` / `mode` slice.
 // PR3b extends it with `filters` / `columns` / `q` / `viewId` /
-// `viewUpdatedAt`. The hook reads the URL via `useSearchParams` and writes
+// `viewVersion`. The hook reads the URL via `useSearchParams` and writes
 // via `router.replace()` (NEVER `router.push()` per OQ-3).
 //
 // REQ-FE-URL-001 (URL is the source of truth).
@@ -53,8 +53,8 @@ export interface ListViewState {
   q: string;
   /** Server-resolved view id (PR3b); flows through props, not URL. */
   viewId: string | null;
-  /** Server-resolved view updatedAt (PR3b); used as `If-Match`. */
-  viewUpdatedAt: string | null;
+  /** Server-resolved view `version` (Rust ETag); sent as `If-Match: "<version>"`. */
+  viewVersion: number | null;
 }
 
 export interface ListViewStateSetters {
@@ -344,7 +344,7 @@ export function useListViewState(
       columns: parseColumns(sp),
       q: parseQ(sp),
       viewId: null,
-      viewUpdatedAt: null,
+      viewVersion: null,
     }),
     [sp],
   );
