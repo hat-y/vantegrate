@@ -301,6 +301,8 @@ async fn chat_grants_are_minimal_and_events_are_append_only() {
         ("chat_outbound_messages", "last_error", true),
         ("chat_outbound_messages", "provider_message_id", true),
         ("chat_outbound_messages", "updated_at", true),
+        ("chat_outbound_messages", "delivered_at", true),
+        ("chat_outbound_messages", "read_at", true),
         ("chat_outbound_messages", "channel", false),
         ("chat_outbound_messages", "message_id", false),
         ("chat_outbound_messages", "conversation_id", false),

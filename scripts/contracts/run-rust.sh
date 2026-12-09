@@ -18,6 +18,8 @@ PORT="${CONTRACT_PORT:-3918}"
 LIMITS_PORT=$((PORT + 1)) # second server with the default login rate limits (auth_limits)
 ARCONTE_STUB_PORT=$((PORT + 2)) # the arconte_rust test process serves a stand-in n8n workflow here
 CHAT_STUB_PORT=$((PORT + 3)) # the chat_ingest_rust test process serves a stand-in n8n chat bot here
+DISPATCH_PORT=$((PORT + 4)) # third server, started only around chat_dispatch_rust: the one with the dispatcher on
+META_STUB_PORT=$((PORT + 5)) # the chat_dispatch_rust test process serves a stand-in for graph.facebook.com here
 HOST=127.0.0.1
 # shellcheck source=lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
@@ -25,6 +27,7 @@ DB_NAME="contract_rust_$(date +%s)_$$"
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/contract-rust.XXXXXX")"
 SERVER_PID=""
 LIMITS_PID=""
+DISPATCH_PID=""
 
 export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.100.1}"
@@ -47,7 +50,7 @@ cleanup() {
   local rc=$?
   trap - EXIT INT TERM
   # Each server runs in its own process group (setpgrp below): signal the whole group.
-  for pid in "$SERVER_PID" "$LIMITS_PID"; do
+  for pid in "$SERVER_PID" "$LIMITS_PID" "$DISPATCH_PID"; do
     [[ -n "$pid" ]] || continue
     kill -- "-$pid" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
@@ -92,14 +95,20 @@ start_server() {
   # the limits server stays without it, which arconte_rust uses for 503 UPSTREAM_NOT_CONFIGURED.
   env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY \
     -u CHANNEL_SECRETS_KEY -u CHANNEL_SECRETS_KEY_ID -u CHANNEL_SECRETS_PREVIOUS_KEYS \
-    -u N8N_WEBHOOK_URL -u N8N_TIMEOUT_MS -u CHAT_BATCH_WINDOW_MS DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
+    -u N8N_WEBHOOK_URL -u N8N_TIMEOUT_MS -u CHAT_BATCH_WINDOW_MS \
+    -u META_GRAPH_BASE_URL -u META_TIMEOUT_MS -u CHAT_DISPATCH_ENABLED -u CHAT_DISPATCH_POLL_MS \
+    -u CHAT_DISPATCH_BACKOFF_BASE_MS DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
     JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
     perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$log" 2>&1 &
   STARTED_PID=$!
   # Register the PID before the readiness wait so the cleanup trap kills a server that never
   # became ready (a failed run once left servers listening and poisoned the next run).
-  if [[ "$name" == main ]]; then SERVER_PID=$STARTED_PID; else LIMITS_PID=$STARTED_PID; fi
+  case "$name" in
+    main) SERVER_PID=$STARTED_PID ;;
+    dispatch) DISPATCH_PID=$STARTED_PID ;;
+    *) LIMITS_PID=$STARTED_PID ;;
+  esac
   disown "$STARTED_PID" # no job-control "Terminated" noise at cleanup; we kill the group ourselves
   local ready=0
   for _ in $(seq 1 60); do
@@ -119,7 +128,8 @@ start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MA
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
-  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=2000
+  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=2000 \
+  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false
 SERVER_PID=$STARTED_PID
 SERVER_LOG="$LOG_DIR/main.log"
 # Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
@@ -130,7 +140,8 @@ SERVER_LOG="$LOG_DIR/main.log"
 # stays without the Arconte webhook (that is the 503 case) and without the chat batch window (only
 # the enqueuing server reads it).
 start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1 \
-  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat"
+  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" \
+  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false
 LIMITS_PID=$STARTED_PID
 
 echo "[rust] rls_isolation (as $APP_ROLE)"
@@ -228,6 +239,28 @@ LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_POR
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_ingest_rust -- --ignored --test-threads=1
+
+# The outbound dispatcher (T66, D56) is OFF on the main and limits servers: chat_console_rust,
+# chat_ingest_rust and rls_isolation assert `pending` outbox rows, which a running dispatcher would
+# deliver within a second. chat_dispatch_rust gets a dedicated server with it ON, started here and
+# stopped right after. Like every instance of a deployment it needs the SAME N8N and Meta
+# configuration as the others (a bot job or a delivery picked up by an unconfigured instance fails
+# with "not configured" and burns a retry: the lesson of the limits server, L154) and the master
+# key; a 500 ms retry backoff keeps the retry test fast.
+echo "[rust] chat_dispatch_rust (outbound dispatcher: operator and bot replies to a stand-in Meta with the tenant's token, Web without a call, 131047 dead with no resend, 500 then retried, missing line/token failed with a clear error, bubbles, receipts delivered/read, retry route, tenant isolation)"
+start_server dispatch "$DISPATCH_PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
+  CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
+  N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=1000 \
+  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=true \
+  CHAT_DISPATCH_POLL_MS=250 CHAT_DISPATCH_BACKOFF_BASE_MS=500
+TENANCY_BASE_URL="http://$HOST:$DISPATCH_PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" META_STUB_ADDR="$HOST:$META_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_dispatch_rust -- --ignored --test-threads=1
+kill -- "-$DISPATCH_PID" 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$DISPATCH_PID" 2>/dev/null || break; sleep 0.5; done
+kill -9 -- "-$DISPATCH_PID" 2>/dev/null || true
+DISPATCH_PID=""
 
 echo "[rust] arconte_rust (Arconte: licence then app grant, fan-out with a stand-in n8n, per-model failures and timeout, 503 without the webhook, 16 MiB body, history, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \

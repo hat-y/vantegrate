@@ -189,3 +189,12 @@ path = "chat_console_rust/main.rs"
 [[test]]
 name = "chat_ingest_rust"
 path = "chat_ingest_rust/main.rs"
+
+# Outbound chat dispatcher (T66, ADR-0001 D56): the dispatching server delivers the outbox rows of
+# operators and the bot to a stand-in for Meta (META_STUB_ADDR) and n8n (CHAT_STUB_ADDR); delivery
+# receipts, the retry route and tenant isolation over HTTP (TENANCY_BASE_URL = the dispatching
+# server, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME/PASSWORD). Serial: the tenant's Meta line is
+# the earliest active one.
+[[test]]
+name = "chat_dispatch_rust"
+path = "chat_dispatch_rust/main.rs"

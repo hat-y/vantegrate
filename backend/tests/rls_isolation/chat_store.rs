@@ -10,6 +10,8 @@ use vantegrate_core_store::chat::{
     Actor, ChatChannel, ConversationFilter, EventSource, FolderPatch, MessageSource, MoveOutcome,
     NewEvent, NewMessage, NewRule, RuleOutcome, RulePatch,
 };
+use vantegrate_core_store::chat_ingest::{DeliveryOutcome, DeliveryReport};
+use vantegrate_core_store::chat_outbound::RetryOutcome;
 
 async fn stores() -> (Store, TenantContext, TenantContext) {
     let store = Store::connect(&url(), 8).await.unwrap();
@@ -1563,4 +1565,217 @@ async fn a_row_stuck_in_sending_dies_at_max_attempts_instead_of_being_reclaimed_
         .is_none(),
         "dead is final"
     );
+}
+
+type ReceiptRow = (String, Option<f64>, Option<f64>, Option<String>);
+
+/// `(status, delivered_at, read_at as epoch seconds, last_error)` of an outbox row.
+async fn receipt_row(tx: &mut vantegrate_core_store::TenantTx, id: Uuid) -> ReceiptRow {
+    sqlx::query_as(
+        "SELECT status, extract(epoch from delivered_at)::float8, \
+                extract(epoch from read_at)::float8, last_error \
+         FROM chat_outbound_messages WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await
+    .unwrap()
+}
+
+/// A message of a new conversation with its outbox row forced to `status` (never committed: the
+/// caller drops the transaction).
+async fn outbox_in_state(
+    tx: &mut vantegrate_core_store::TenantTx,
+    conversation: Uuid,
+    status: &str,
+    error: Option<&str>,
+    provider_id: Option<&str>,
+) -> (Uuid, Uuid) {
+    let (message, row) = tx
+        .append_chat_message_for_delivery(conversation, &outbound("receipts", 10))
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::query(
+        "UPDATE chat_outbound_messages SET status = $2, last_error = $3, provider_message_id = $4, \
+            attempts = 3 WHERE id = $1",
+    )
+    .bind(row.id)
+    .bind(status)
+    .bind(error)
+    .bind(provider_id)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    (message.id, row.id)
+}
+
+async fn new_conversation(tx: &mut vantegrate_core_store::TenantTx) -> Uuid {
+    tx.find_or_create_chat_conversation(ChatChannel::Whatsapp, &tag(), None, None, at(0))
+        .await
+        .unwrap()
+        .0
+        .id
+}
+
+async fn apply(
+    tx: &mut vantegrate_core_store::TenantTx,
+    wamid: &str,
+    report: DeliveryReport<'_>,
+    secs: i64,
+) -> DeliveryOutcome {
+    tx.apply_chat_delivery_report(wamid, &report, at(secs))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn delivered_and_read_receipts_set_their_timestamps_once_and_never_move_back() {
+    let (store, acme, _) = stores().await;
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let conv = new_conversation(&mut tx).await;
+    let wamid = format!("wamid.{}", Uuid::now_v7().simple());
+    let (_, row) = outbox_in_state(&mut tx, conv, "sent", None, Some(&wamid)).await;
+    let epoch = |s: i64| Some(1_700_000_000.0 + s as f64);
+
+    assert_eq!(
+        apply(&mut tx, &wamid, DeliveryReport::Delivered, 100).await,
+        DeliveryOutcome::Recorded
+    );
+    assert_eq!(
+        apply(&mut tx, &wamid, DeliveryReport::Delivered, 200).await,
+        DeliveryOutcome::Unchanged
+    );
+    assert_eq!(
+        apply(&mut tx, &wamid, DeliveryReport::Progress, 250).await,
+        DeliveryOutcome::Unchanged
+    );
+    assert_eq!(
+        apply(&mut tx, &wamid, DeliveryReport::Read, 300).await,
+        DeliveryOutcome::Recorded
+    );
+    assert_eq!(
+        apply(&mut tx, &wamid, DeliveryReport::Read, 400).await,
+        DeliveryOutcome::Unchanged
+    );
+    assert_eq!(
+        apply(&mut tx, &wamid, DeliveryReport::Delivered, 500).await,
+        DeliveryOutcome::Unchanged
+    );
+
+    assert_eq!(
+        receipt_row(&mut tx, row).await,
+        ("sent".to_string(), epoch(100), epoch(300), None),
+        "the first value of each timestamp stays; the delivery state is untouched"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_read_receipt_before_delivered_sets_both_and_an_unknown_id_is_not_found() {
+    let (store, acme, _) = stores().await;
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let conv = new_conversation(&mut tx).await;
+    let wamid = format!("wamid.{}", Uuid::now_v7().simple());
+    let (_, row) = outbox_in_state(&mut tx, conv, "sent", None, Some(&wamid)).await;
+
+    let read = tx
+        .apply_chat_delivery_report(&wamid, &DeliveryReport::Read, at(100))
+        .await
+        .unwrap();
+    let late = tx
+        .apply_chat_delivery_report(&wamid, &DeliveryReport::Delivered, at(200))
+        .await
+        .unwrap();
+    let unknown = tx
+        .apply_chat_delivery_report("wamid.nobody", &DeliveryReport::Delivered, at(300))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (read, late, unknown),
+        (
+            DeliveryOutcome::Recorded,
+            DeliveryOutcome::Unchanged,
+            DeliveryOutcome::NotFound
+        )
+    );
+    let epoch = Some(1_700_000_100.0);
+    assert_eq!(
+        receipt_row(&mut tx, row).await,
+        ("sent".to_string(), epoch, epoch, None)
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn retry_requeues_failed_and_dead_rows_and_refuses_the_rest() {
+    let (store, acme, _) = stores().await;
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let conv = new_conversation(&mut tx).await;
+    let other = new_conversation(&mut tx).await;
+    let now = at(1_000);
+
+    let (message, row) = outbox_in_state(
+        &mut tx,
+        conv,
+        "dead",
+        Some("190: Invalid OAuth access token"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        tx.retry_chat_outbound(other, message, now).await.unwrap(),
+        RetryOutcome::NotFound
+    );
+    assert_eq!(
+        tx.retry_chat_outbound(conv, Uuid::now_v7(), now)
+            .await
+            .unwrap(),
+        RetryOutcome::NotFound
+    );
+    assert_eq!(
+        tx.retry_chat_outbound(conv, message, now).await.unwrap(),
+        RetryOutcome::Requeued
+    );
+    let (status, attempts, error, due): (String, i32, Option<String>, DateTime<Utc>) = sqlx::query_as(
+        "SELECT status, attempts, last_error, next_attempt_at FROM chat_outbound_messages WHERE id = $1",
+    )
+    .bind(row)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        (status.as_str(), attempts, error, due),
+        ("pending", 0, None, now)
+    );
+    assert_eq!(
+        tx.retry_chat_outbound(conv, message, now).await.unwrap(),
+        RetryOutcome::NotRetryable("pending".into()),
+        "a queued row is not requeued again"
+    );
+
+    let (sent, _) = outbox_in_state(&mut tx, conv, "sent", None, Some("wamid.x")).await;
+    assert_eq!(
+        tx.retry_chat_outbound(conv, sent, now).await.unwrap(),
+        RetryOutcome::NotRetryable("sent".into())
+    );
+
+    for (status, error) in [
+        ("dead", "131047: outside the 24 h window"),
+        ("failed", "131047: Re-engagement message"),
+    ] {
+        let (message, row) = outbox_in_state(&mut tx, conv, status, Some(error), None).await;
+        assert_eq!(
+            tx.retry_chat_outbound(conv, message, now).await.unwrap(),
+            RetryOutcome::WindowClosed
+        );
+        let (s, _, _, e) = receipt_row(&mut tx, row).await;
+        assert_eq!(
+            (s.as_str(), e.as_deref()),
+            (status, Some(error)),
+            "refused: untouched"
+        );
+    }
 }
