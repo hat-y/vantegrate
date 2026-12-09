@@ -61,19 +61,21 @@ describe('arconte client api', () => {
       makeResponse(
         JSON.stringify({
           ok: true,
-          run_id: 'r-1',
+          runId: '0192f0a0-7b1e-7c4b-8a52-0d3f9a1b2c3d',
           results: [
             {
               ok: true,
               modelo: 'google/gemini-3.1-flash-lite',
               documento: { total: 123 },
+              error: null,
+              isError: false,
               procesamiento: {
                 modelo: 'google/gemini-3.1-flash-lite',
                 tipo_archivo: 'application/pdf',
                 tokens_entrada: 100,
                 tokens_salida: 50,
-                costo_usd: 0.001,
-                costo_por_1000_docs_usd: 1,
+                costo_usd: '0.00100000',
+                costo_por_1000_docs_usd: '1.00000000',
                 latencia_ms: 800,
               },
             },
@@ -90,7 +92,8 @@ describe('arconte client api', () => {
       models: ['google/gemini-3.1-flash-lite'],
     });
     expect(res.ok).toBe(true);
-    expect(res.run_id).toBe('r-1');
+    expect(res.runId).toBe('0192f0a0-7b1e-7c4b-8a52-0d3f9a1b2c3d');
+    expect(res.results[0]?.procesamiento.costo_usd).toBe('0.00100000');
     expect(res.results).toHaveLength(1);
   });
 

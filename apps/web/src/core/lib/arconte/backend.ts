@@ -1,155 +1,65 @@
 /**
- * arconteBackend — types and error class for the Arconte BFF.
+ * arconteBackend — contract types and error class for the Arconte BFF.
  *
- * The browser never talks to bravik-back directly. All Arconte requests
- * go through `/api/arconte/[...path]/route.ts` which forwards to
- * `${BACK_URL}/api/arconte/...` with the JWT cookie as
- * `Authorization: Bearer`. This file mirrors the structural split used by
- * the comparator module (`@/core/lib/comparator/backend.ts` + the
- * `comparatorApi` wrapper in `src/custom/components/sellium/comparator/api.ts`):
+ * The browser never talks to the backend directly. All Arconte requests go through
+ * `/api/arconte/[...path]/route.ts`, which forwards to `/api/v1/arconte/...` of the Rust API
+ * (T39, ADR-0001 D45) with the session cookie.
  *
- *   - `backend.ts`  — types + error class (this file).
+ * The DTOs are NOT hand-written: they are the `#[typeshare]` types of `vantegrate-core-types`
+ * (`backend/crates/vantegrate-core-types/src/arconte.rs`) generated into `@vantegrate/api-types`
+ * (AGENTS.md rule 3). The aliases below keep the names the page and its components already use.
+ * Costs (`costo_usd`, `costUsd`) are decimal strings, never numbers.
+ *
+ *   - `backend.ts`  — contract aliases + error class (this file).
  *   - `api.ts`      — the `call<T>` helper + named `arconteApi` exports.
- *   - `__tests__/api.test.ts` — vitest coverage for the helper.
- *
- * The shape of `ProcessRequest`, `ProcessResult`, and `ProcessError`
- * mirrors the upstream Bravik `arconte` module response (sibling change
- * `arconte-backend-mvp`). See `openspec/changes/arconte-mvp/spec.md`
- * §4.4 for the contract.
  */
 
-/**
- * Request body sent from the Procesar tab to the BFF.
- * Mirrors the Zod schema `ArconteProcessBodySchema` on the backend.
- */
-export interface ProcessRequest {
-  /** Base64-encoded file content (PDF / JPG / PNG / WEBP). */
-  base64: string;
-  /** MIME type of the uploaded file. */
-  mime: string;
-  /**
-   * 1..4 OpenRouter model IDs to fan out in parallel.
-   * The first entry drives the "primary" result; the rest are "compare" results.
-   */
-  models: string[];
-  /** Optional full prompt override. If absent, the default "Factura AR" extractor is used. */
-  prompt?: string;
-  /** Optional JSON-schema hint describing the expected `documento` shape. */
-  schemaHint?: string;
-}
+import type {
+  ArconteProcessing,
+  ArconteProcessRequest,
+  ArconteProcessResponse,
+  ArconteResult,
+  ArconteRunDetail,
+  ArconteRunListItem,
+  ArconteRunResultRow,
+  ArconteRunsResponse,
+} from '@vantegrate/api-types';
 
 /**
- * One per-model result inside a `RunResponse.results[]` array.
- *
- * Discriminated union: `ok: true` for a successful extraction,
- * `ok: false` for a per-model failure (e.g. OpenRouter 429, network timeout).
- * Per-model failures are isolated — they do NOT fail the entire run.
+ * typeshare emits `Option<T>` as `field?: T` while the Rust API always sends `null`
+ * (known gap, L126). The UI components read `T | null`, so the view types below are the
+ * generated ones with every optional member required as `T | null`: derived, not re-declared.
  */
-export type ProcessResultItem =
-  | {
-      ok: true;
-      modelo: string;
-      /** Parsed JSON document from the LLM, matching the user's schema. */
-      documento: Record<string, unknown>;
-      procesamiento: {
-        modelo: string;
-        tipo_archivo: string;
-        tokens_entrada: number;
-        tokens_salida: number;
-        costo_usd: number;
-        costo_por_1000_docs_usd: number;
-        latencia_ms: number;
-      };
-    }
-  | {
-      ok: false;
-      modelo: string;
-      error: {
-        code: string;
-        message: string;
-      };
-      is_error: true;
-    };
+type NullableOptionals<T> = {
+  [K in keyof T]-?: undefined extends T[K] ? Exclude<T[K], undefined> | null : T[K];
+};
 
+/** Body of `POST /api/v1/arconte/process` (1..4 model ids). */
+export type ProcessRequest = ArconteProcessRequest;
+/** Per-model metrics; costs are decimal strings. */
+export type ProcessingMetrics = NullableOptionals<ArconteProcessing>;
 /**
- * Response envelope from `POST /api/arconte/process`.
- * One run produces 1..N result items (one per requested model).
+ * One model's outcome. `error` is `{ code, message }` for the components (the API sends the
+ * message as a plain string; see `adaptRunResponse`), `null` when the model succeeded.
  */
-export interface RunResponse {
-  ok: true;
-  /** Server-generated run id (uuid). Maps to `arconte_runs.run_id` in Postgres. */
-  run_id: string;
-  results: ProcessResultItem[];
-}
-
-/**
- * Summary row returned by `GET /api/arconte/runs` (the history list).
- * Each row represents one past run; the detail (prompt, individual
- * per-model results) is loaded lazily via `GET /api/arconte/runs/:runId`.
- */
-export interface RunListItem {
-  /** Database primary key (integer). */
-  id: string;
-  /** Server-generated run UUID. */
-  runId: string;
-  /** ISO-8601 timestamp of when the run was created. */
-  runTs: string;
-  /** OpenRouter model IDs used in this run (1..4). */
-  models: string[];
-  /** Auth subject that created the run. */
-  createdBy: string;
-}
-
-/**
- * A single per-model result row inside a `RunDetail` payload.
- * Mirrors the backend's `arconte_run_results` table.
- */
-export interface RunResultRow {
-  /**
-   * Database primary key for this per-model result row.
-   * NOTE: backend uses `resultId` (not `id`) to disambiguate from the
-   * parent run's id. Using `id` here was a typo — fixed in fix(arconte):
-   * align-frontend-type-with-backend.
-   */
-  resultId: string;
-  /** OpenRouter model ID (e.g. `google/gemini-3.1-flash-lite`). */
-  model: string;
-  /**
-   * Parsed JSON document extracted by the LLM.
-   * Backend returns this as the parsed object (drizzle reads jsonb column);
-   * null when the model returned no JSON.
-   */
-  response: Record<string, unknown> | null;
-  /** End-to-end latency in milliseconds. */
-  latencyMs: number;
-  /** Prompt tokens consumed (null when the provider didn't report it). */
-  promptTokens: number | null;
-  /** Completion tokens consumed. */
-  completionTokens: number | null;
-  /**
-   * Estimated USD cost for this model call.
-   * NOTE: backend serializes this as a STRING (Postgres `numeric(12,8)`
-   * returned as text to preserve precision). Components that display
-   * it should accept string | number defensively.
-   */
-  costUsd: number | string | null;
-  /** True when this model returned an error (e.g. OpenRouter 429). */
-  isError: boolean;
-}
-
-/**
- * Full detail for a single past run, returned by
- * `GET /api/arconte/runs/:runId`. Includes the original prompt,
- * the schema hint, and every per-model result row.
- */
-export interface RunDetail extends RunListItem {
-  /** The full prompt text sent to the LLM (null if the default was used). */
-  prompt: string | null;
-  /** Optional JSON-schema hint describing the expected `documento` shape. */
+export type ProcessResultItem = Omit<ArconteResult, 'documento' | 'error' | 'procesamiento'> & {
+  documento: unknown;
+  error: { code: string; message: string } | null;
+  procesamiento: ProcessingMetrics;
+};
+/** Response of `POST /api/v1/arconte/process`. */
+export type RunResponse = Omit<ArconteProcessResponse, 'results'> & { results: ProcessResultItem[] };
+/** One row of the run history. */
+export type RunListItem = ArconteRunListItem;
+/** Response of `GET /api/v1/arconte/runs`. */
+export type RunsResponse = ArconteRunsResponse;
+/** A stored per-model result inside a run detail. */
+export type RunResultRow = NullableOptionals<ArconteRunResultRow>;
+/** `GET /api/v1/arconte/runs/{runId}`. */
+export type RunDetail = Omit<ArconteRunDetail, 'schemaHint' | 'results'> & {
   schemaHint: string | null;
-  /** Per-model extraction results (1..4 rows). */
   results: RunResultRow[];
-}
+};
 
 /**
  * ArconteApiError — thrown by the `call<T>` helper on non-2xx upstream

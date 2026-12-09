@@ -107,7 +107,7 @@ describe('/api/arconte/[...path] BFF proxy', () => {
 
       expect(res.status).toBe(200);
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(url).toBe('http://bravik-back:3000/api/arconte/runs/r1?x=1');
+      expect(url).toBe('http://bravik-back:3000/api/v1/arconte/runs/r1?x=1');
       expect(init.method).toBe(method);
       expect((init.headers as Record<string, string>)['if-match']).toBe('"e1"');
       expect(init.body).toBe(method === 'DELETE' ? undefined : '{"a":1}');
@@ -202,7 +202,7 @@ describe('/api/arconte/[...path] BFF proxy', () => {
     // Verify upstream call
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const calledUrl = fetchMock.mock.calls[0]?.[0] as string;
-    expect(calledUrl).toBe('http://bravik-back:3000/api/arconte/process');
+    expect(calledUrl).toBe('http://bravik-back:3000/api/v1/arconte/process');
 
     const calledInit = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(calledInit.method).toBe('POST');

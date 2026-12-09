@@ -1,7 +1,7 @@
 /**
  * arconteApi — browser-side wrapper for `/api/arconte/[...path]`.
  *
- * The browser never talks to bravik-back directly — every call goes
+ * The browser never talks to the backend directly — every call goes
  * through the catch-all route handler in
  * `src/app/api/arconte/[...path]/route.ts`. This file is a thin `fetch`
  * wrapper that:
@@ -24,8 +24,11 @@ import type {
   RunDetail,
   RunListItem,
   RunResponse,
+  RunsResponse,
 } from './backend';
+import { adaptRunDetail, adaptRunResponse } from './adapt';
 import { ArconteApiError } from './backend';
+import type { ArconteProcessResponse, ArconteRunDetail } from '@vantegrate/api-types';
 
 const ARCONTE_PATH_PREFIX = '/api/arconte';
 
@@ -88,22 +91,22 @@ async function call<T>(
 
 export const arconteApi = {
   /**
-   * Run the Arconte extraction against one or more OpenRouter models
+   * Run the Arconte extraction against one or more models
    * (1..4). Returns the `RunResponse` with per-model results. Throws
    * `ArconteApiError` on non-2xx; callers (typically `useProcessDocument`)
    * catch and decide whether to show `<BackendInitializingNotice />`
    * (404/502/503) or a generic error toast.
    */
-  process: (req: ProcessRequest): Promise<RunResponse> =>
-    call<RunResponse>('POST', ['process'], req),
+  process: async (req: ProcessRequest): Promise<RunResponse> =>
+    adaptRunResponse(await call<ArconteProcessResponse>('POST', ['process'], req)),
 
   /**
    * List recent runs (most-recent-first). Mirrors the comparator
    * `listRuns` pattern: GET `/api/arconte/runs` with optional
    * `?limit=N` query param.
    */
-  listRuns: (query?: { limit?: number }): Promise<{ runs: RunListItem[] }> =>
-    call<{ runs: RunListItem[] }>('GET', ['runs'], undefined, query as Record<string, string | number | boolean> | undefined),
+  listRuns: (query?: { limit?: number }): Promise<RunsResponse> =>
+    call<RunsResponse>('GET', ['runs'], undefined, query as Record<string, string | number | boolean> | undefined),
 
   /**
    * Fetch the full detail for a single past run, including the prompt,
@@ -113,7 +116,7 @@ export const arconteApi = {
    */
   getRun: async (runId: string): Promise<RunDetail | null> => {
     try {
-      return await call<RunDetail>('GET', ['runs', runId]);
+      return adaptRunDetail(await call<ArconteRunDetail>('GET', ['runs', runId]));
     } catch (err) {
       if (err instanceof ArconteApiError && err.status === 404) return null;
       throw err;
@@ -122,4 +125,4 @@ export const arconteApi = {
 };
 
 export { ArconteApiError };
-export type { ProcessRequest, RunDetail, RunListItem, RunResponse } from './backend';
+export type { ProcessRequest, RunDetail, RunListItem, RunResponse, RunsResponse } from './backend';

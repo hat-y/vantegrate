@@ -4,7 +4,9 @@ import { requireAppAccess } from '@/core/auth/requireAppAccess';
 import { CustomObjectError } from '@/custom/types/customObjects';
 import { isProxyMethod, proxyToBackend } from '@/core/lib/backend/proxy';
 
-const TIMEOUT_MS = 60_000;
+// Above the backend's longest n8n call (`N8N_ARCONTE_TIMEOUT_MS`, default 120 s): the fan-out
+// answers once every model has finished or timed out.
+const TIMEOUT_MS = 150_000;
 const MAX_BODY_BYTES = 16 * 1024 * 1024; // 16 MB
 
 
@@ -54,7 +56,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
   const tail = pathSegments.map((s) => encodeURIComponent(s)).join('/');
   return proxyToBackend({
     source: req,
-    path: `/api/arconte/${tail}`,
+    path: `/api/v1/arconte/${tail}`,
     method: req.method,
     bodyText,
     cookieHeader: auth.cookieHeader,
