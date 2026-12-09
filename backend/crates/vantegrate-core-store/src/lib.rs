@@ -10,6 +10,7 @@ pub mod list_records;
 pub mod modules;
 pub mod muting;
 pub mod navigation;
+pub mod orders;
 pub mod permission_sets;
 pub mod rbac;
 pub mod records;

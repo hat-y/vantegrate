@@ -1,0 +1,347 @@
+//! Order storage (T56, migration 0024, ADR-0001 D46): numbering, lines, stock and its ledger. The
+//! order itself is a record of the builtin `Order` object; these functions only touch the side
+//! tables, all inside the tenant transaction. Rules about WHEN they may be called (draft only,
+//! state machine, capabilities) belong to the domain layer (T57).
+//!
+//! Stock protocol for a caller changing several products: `ensure_product_stock` for each, then
+//! `lock_product_stock` for the whole set (always in product-id order, so two orders with
+//! opposite line order cannot deadlock), then `apply_stock_delta` per product. A refused delta
+//! changes nothing and leaves the transaction usable; the caller decides to roll back.
+
+use std::fmt;
+
+use chrono::{DateTime, Utc};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use crate::{StoreError, TenantTx, new_id};
+
+/// `ORD-<year>-<NNN>`: at least three digits, more when the counter grows past 999.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OrderNumber {
+    pub year: i32,
+    pub sequence: i64,
+}
+
+impl fmt::Display for OrderNumber {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ORD-{}-{:03}", self.year, self.sequence)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct OrderLine {
+    pub id: Uuid,
+    pub order_id: Uuid,
+    pub product_id: Uuid,
+    pub position: i32,
+    pub qty: i32,
+    /// Price of one unit when the line was added, in cents.
+    pub unit_price_cents: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ProductStock {
+    pub product_id: Uuid,
+    pub quantity: i32,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StockReason {
+    Confirm,
+    Cancel,
+    Rollback,
+    Adjust,
+    Seed,
+}
+
+impl StockReason {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            StockReason::Confirm => "confirm",
+            StockReason::Cancel => "cancel",
+            StockReason::Rollback => "rollback",
+            StockReason::Adjust => "adjust",
+            StockReason::Seed => "seed",
+        }
+    }
+}
+
+/// One stock change to apply and record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockChange {
+    pub product_id: Uuid,
+    /// Signed, never 0.
+    pub delta: i32,
+    pub reason: StockReason,
+    pub order_id: Option<Uuid>,
+    pub actor_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct StockMovement {
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub order_id: Option<Uuid>,
+    pub delta: i32,
+    pub reason: String,
+    pub actor_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StockError {
+    /// The change would take the stock below zero; nothing was written.
+    #[error(
+        "insufficient stock for product {product_id}: {available} available, {requested} requested"
+    )]
+    Insufficient {
+        product_id: Uuid,
+        available: i32,
+        /// Units asked for (the absolute value of the negative delta).
+        requested: i32,
+    },
+    #[error("product {0} has no stock row (call ensure_product_stock first)")]
+    NoStockRow(Uuid),
+    #[error("a stock delta cannot be 0")]
+    ZeroDelta,
+    #[error("the stock of product {0} would exceed the integer range")]
+    Overflow(Uuid),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl From<sqlx::Error> for StockError {
+    fn from(e: sqlx::Error) -> Self {
+        StockError::Store(StoreError::Db(e))
+    }
+}
+
+const LINE_COLS: &str = "id, order_id, product_id, position, qty, unit_price_cents, created_at";
+const MOVE_COLS: &str = "id, product_id, order_id, delta, reason, actor_id, created_at";
+
+impl TenantTx {
+    /// The next `ORD-<year>-<NNN>` of this tenant. One upsert on the (tenant, year) counter: the
+    /// row lock held until commit serializes allocators, and a rollback releases the number.
+    pub async fn next_order_number(&mut self, year: i32) -> Result<OrderNumber, StoreError> {
+        let sequence: i64 = sqlx::query_scalar(
+            "INSERT INTO order_number_counters (tenant_id, year, last_value) VALUES ($1, $2, 1) \
+             ON CONFLICT (tenant_id, year) \
+             DO UPDATE SET last_value = order_number_counters.last_value + 1 \
+             RETURNING last_value",
+        )
+        .bind(self.tenant_id)
+        .bind(year)
+        .fetch_one(&mut **self)
+        .await?;
+        Ok(OrderNumber { year, sequence })
+    }
+
+    /// Appends a line at the next position. The object of both records is read from the records
+    /// themselves, so the composite foreign keys reject (23503) a record that is not an Order /
+    /// a Product. `None` when either record does not exist in this tenant.
+    pub async fn insert_order_line(
+        &mut self,
+        order_id: Uuid,
+        product_id: Uuid,
+        qty: i32,
+        unit_price_cents: i64,
+    ) -> Result<Option<OrderLine>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
+               product_object_id, position, qty, unit_price_cents) \
+             SELECT $1, $2, o.id, o.object_id, p.id, p.object_id, \
+               (SELECT COALESCE(max(position) + 1, 0) FROM order_items WHERE order_id = o.id), \
+               $5, $6 \
+             FROM custom_object_records o, custom_object_records p \
+             WHERE o.id = $3 AND p.id = $4 AND o.tenant_id = $2 AND p.tenant_id = $2 \
+             RETURNING {LINE_COLS}"
+        ))
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(order_id)
+        .bind(product_id)
+        .bind(qty)
+        .bind(unit_price_cents)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    pub async fn list_order_lines(&mut self, order_id: Uuid) -> Result<Vec<OrderLine>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {LINE_COLS} FROM order_items WHERE order_id = $1 ORDER BY position"
+        ))
+        .bind(order_id)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Removes one line of the order; `false` when it is not a line of that order.
+    pub async fn delete_order_line(
+        &mut self,
+        order_id: Uuid,
+        line_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        Ok(
+            sqlx::query("DELETE FROM order_items WHERE id = $1 AND order_id = $2")
+                .bind(line_id)
+                .bind(order_id)
+                .execute(&mut **self)
+                .await?
+                .rows_affected()
+                == 1,
+        )
+    }
+
+    /// The stock row of a product, creating it on first use from the Product record's `stock`
+    /// value (truncated, clamped to 0..=i32::MAX, 0 when absent) with a 'seed' movement (none
+    /// when 0: a ledger delta cannot be 0). The boolean is true when THIS call seeded it. The
+    /// insert is `ON CONFLICT DO NOTHING`, so concurrent first uses seed exactly once. `None`
+    /// when the record does not exist in this tenant; a record that is not a Product is a
+    /// foreign key violation.
+    pub async fn ensure_product_stock(
+        &mut self,
+        product_id: Uuid,
+    ) -> Result<Option<(ProductStock, bool)>, StoreError> {
+        let inserted: Option<ProductStock> = sqlx::query_as(
+            "INSERT INTO product_stock (tenant_id, product_id, product_object_id, quantity) \
+             SELECT $1, p.id, p.object_id, \
+               LEAST(GREATEST(trunc(CASE WHEN jsonb_typeof(p.data -> 'stock') = 'number' \
+                 THEN (p.data ->> 'stock')::numeric ELSE 0 END), 0), 2147483647)::int \
+             FROM custom_object_records p WHERE p.id = $2 AND p.tenant_id = $1 \
+             ON CONFLICT (tenant_id, product_id) DO NOTHING \
+             RETURNING product_id, quantity, updated_at",
+        )
+        .bind(self.tenant_id)
+        .bind(product_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        if let Some(stock) = inserted {
+            if stock.quantity > 0 {
+                self.insert_movement(&StockChange {
+                    product_id,
+                    delta: stock.quantity,
+                    reason: StockReason::Seed,
+                    order_id: None,
+                    actor_id: None,
+                })
+                .await?;
+            }
+            return Ok(Some((stock, true)));
+        }
+        let existing: Option<ProductStock> = sqlx::query_as(
+            "SELECT product_id, quantity, updated_at FROM product_stock WHERE product_id = $1",
+        )
+        .bind(product_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(existing.map(|s| (s, false)))
+    }
+
+    /// Locks (`FOR UPDATE`) the stock rows of a set of products and returns them. The ids are
+    /// sorted and de-duplicated first and the rows are locked in that order, so two transactions
+    /// asking for {A, B} and {B, A} queue instead of deadlocking. Products without a stock row
+    /// are simply absent from the result.
+    pub async fn lock_product_stock(
+        &mut self,
+        product_ids: &[Uuid],
+    ) -> Result<Vec<ProductStock>, StoreError> {
+        let mut ids = product_ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(sqlx::query_as(
+            "SELECT product_id, quantity, updated_at FROM product_stock \
+             WHERE product_id = ANY($1) ORDER BY product_id FOR UPDATE",
+        )
+        .bind(&ids)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Adds `delta` to the stock and appends the ledger row, as one guarded UPDATE: a result
+    /// below zero (or above `i32::MAX`) matches no row, so nothing is written and the
+    /// transaction stays usable. The caller should hold the row lock (`lock_product_stock`).
+    pub async fn apply_stock_delta(
+        &mut self,
+        change: &StockChange,
+    ) -> Result<ProductStock, StockError> {
+        if change.delta == 0 {
+            return Err(StockError::ZeroDelta);
+        }
+        let updated: Option<ProductStock> = sqlx::query_as(
+            "UPDATE product_stock SET quantity = quantity + $2, updated_at = clock_timestamp() \
+             WHERE product_id = $1 \
+               AND quantity::bigint + $2::bigint BETWEEN 0 AND 2147483647 \
+             RETURNING product_id, quantity, updated_at",
+        )
+        .bind(change.product_id)
+        .bind(change.delta)
+        .fetch_optional(&mut **self)
+        .await?;
+        let Some(stock) = updated else {
+            let current: Option<i32> =
+                sqlx::query_scalar("SELECT quantity FROM product_stock WHERE product_id = $1")
+                    .bind(change.product_id)
+                    .fetch_optional(&mut **self)
+                    .await?;
+            return Err(match current {
+                None => StockError::NoStockRow(change.product_id),
+                Some(available) if change.delta < 0 => StockError::Insufficient {
+                    product_id: change.product_id,
+                    available,
+                    requested: change.delta.unsigned_abs().min(i32::MAX as u32) as i32,
+                },
+                Some(_) => StockError::Overflow(change.product_id),
+            });
+        };
+        self.insert_movement(change).await?;
+        Ok(stock)
+    }
+
+    async fn insert_movement(&mut self, c: &StockChange) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO stock_movements (id, tenant_id, product_id, order_id, order_object_id, \
+               order_api_name, delta, reason, actor_id) \
+             VALUES ($1, $2, $3, $4, (SELECT object_id FROM custom_object_records WHERE id = $4), \
+               CASE WHEN $4::uuid IS NULL THEN NULL ELSE 'Order' END, $5, $6, $7)",
+        )
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(c.product_id)
+        .bind(c.order_id)
+        .bind(c.delta)
+        .bind(c.reason.as_str())
+        .bind(c.actor_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// The ledger of one order, oldest first.
+    pub async fn list_order_stock_movements(
+        &mut self,
+        order_id: Uuid,
+    ) -> Result<Vec<StockMovement>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {MOVE_COLS} FROM stock_movements WHERE order_id = $1 ORDER BY created_at, id"
+        ))
+        .bind(order_id)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// The ledger of one product, oldest first.
+    pub async fn list_product_stock_movements(
+        &mut self,
+        product_id: Uuid,
+    ) -> Result<Vec<StockMovement>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {MOVE_COLS} FROM stock_movements WHERE product_id = $1 ORDER BY created_at, id"
+        ))
+        .bind(product_id)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+}

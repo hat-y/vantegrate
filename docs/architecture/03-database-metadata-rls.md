@@ -63,5 +63,11 @@ La cola de trabajos en segundo plano es la tabla `jobs` (migración 0022, RLS + 
 - **Sin configuración:** `STORAGE_S3_*` ausente = "no configurado" (503 `STORAGE_NOT_CONFIGURED`), nunca un fallo de arranque; fallos del proveedor = 502 `STORAGE_ERROR`. Variables y decisión: ADR-0001 D43. Local: `docker compose up -d minio minio-init`.
 - **Orden de escritura:** subir el objeto, luego registrar la fila en la transacción del tenant; al borrar, marcar `deleted_at` y después eliminar el objeto del bucket (un objeto huérfano es recuperable, una fila sin objeto no).
 
+## Pedidos: líneas, stock y numeración (T56)
+
+El pedido es un registro del objeto builtin `Order` (cliente, estado, notas). Lo que el registro genérico no puede guardar vive en tablas con RLS + `FORCE` y el mismo par de políticas: `order_items` (líneas con `qty > 0` y `unit_price_cents >= 0` como snapshot de precio), `product_stock` (`quantity >= 0`), el ledger append-only `stock_movements` (`delta <> 0`, motivo `confirm|cancel|rollback|adjust|seed`) y `order_number_counters` (contador por tenant y año para `ORD-AAAA-NNN`, sin huecos).
+
+Las claves foráneas a registros llevan `object_id` y fijan el api name (`Order`/`Product`) con claves compuestas `(id, tenant_id, object_id)` y `(object_id, tenant_id, api_name)`: una línea no puede apuntar a un registro de otro tenant ni a un registro de otro objeto, sin triggers. El stock se siembra una vez desde el campo `stock` del Product y luego solo cambia con una fila del ledger; los locks `FOR UPDATE` se toman en orden de product id. Ver ADR D46.
+
 ## Modo Offline (Desktop Tauri 2.0 / Mobile UniFFI)
 SQLite/libSQL embebido replicando exclusivamente los datos del `tenant_id` autenticado con protocolo bidireccional `push()`/`pull()` ([Turso Sync](https://turso.tech/blog/turso-sync-local-first-sqlite-with-push-and-pull)) o cola *outbox* local con resolución determinista y *tombstones*.

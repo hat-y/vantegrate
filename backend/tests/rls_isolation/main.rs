@@ -12,6 +12,8 @@ mod field_index;
 mod jobs;
 mod modules;
 mod navigation;
+mod orders;
+mod orders_store;
 mod records;
 mod setup_audit;
 mod sharing;
@@ -661,10 +663,13 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "muting_permission_set_grants",
             "muting_permission_sets",
             "object_definitions",
+            "order_items",
+            "order_number_counters",
             "permission_set_grants",
             "permission_set_group_components",
             "permission_set_groups",
             "permission_sets",
+            "product_stock",
             "profiles",
             "record_shares",
             "refresh_tokens",
@@ -672,6 +677,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "roles",
             "setup_audit_trail",
             "sharing_rules",
+            "stock_movements",
             "stored_objects",
             "tenant_modules",
             "tenants",
@@ -1004,9 +1010,9 @@ async fn the_seeded_effective_capabilities_of_the_fixture_users_are_what_adr_000
                     ["setup", "categories", "customers", "orders", "products"].contains(&resource)
                 })
                 .count(),
-            1 + 4 * 6 + 2 * 29,
+            1 + 4 * 6 + 2 * 27,
             "setup:manage + 6 actions on 4 builtin objects (T23: categories included) + field \
-             read and edit on the 29 builtin fields (4 Name + 25 explicit, T10d1 fail-closed FLS)"
+             read and edit on the 27 builtin fields (4 Name + 23 explicit, T10d1 fail-closed FLS)"
         );
         let agent_caps = tx
             .effective_capabilities(agent.id)

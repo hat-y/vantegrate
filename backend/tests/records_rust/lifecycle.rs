@@ -245,6 +245,23 @@ async fn order_records_are_refused_with_a_clear_422_until_the_bridge_exists() {
     let obj = order.body["object"].clone();
     assert_eq!(resource(&obj), "orders");
     let id = Uuid::now_v7().to_string();
+    // Other suites (rls_isolation orders_store) may write Order rows directly on this shared
+    // tenant, so the rule is "the refused calls store nothing": compare before and after.
+    let oid: Uuid = obj["id"].as_str().unwrap().parse().unwrap();
+    let pool = sql().await;
+    let queries = [
+        "SELECT count(*) FROM custom_object_records WHERE object_id = $1",
+        "SELECT count(*) FROM custom_object_record_audit WHERE object_id = $1 AND target_type <> 'object' AND target_type <> 'field'",
+    ];
+    let mut before = Vec::new();
+    for query in queries {
+        let n: i64 = sqlx::query_scalar(query)
+            .bind(oid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        before.push(n);
+    }
     for res in [
         create(&host, &t, &obj, json!({ "Name": "o" })).await,
         get(&host, &t, &obj, &id).await,
@@ -255,19 +272,14 @@ async fn order_records_are_refused_with_a_clear_422_until_the_bridge_exists() {
         res.assert_problem(422, "ORDER_BRIDGE_PENDING");
     }
     // Nothing was stored or audited for Order, and the capability is still checked first.
-    let oid: Uuid = obj["id"].as_str().unwrap().parse().unwrap();
-    let pool = sql().await;
     // (the audit table also holds the Order definition's own rows: only record rows count)
-    for query in [
-        "SELECT count(*) FROM custom_object_records WHERE object_id = $1",
-        "SELECT count(*) FROM custom_object_record_audit WHERE object_id = $1 AND target_type <> 'object' AND target_type <> 'field'",
-    ] {
+    for (query, before) in queries.into_iter().zip(before) {
         let n: i64 = sqlx::query_scalar(query)
             .bind(oid)
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(n, 0, "{query}");
+        assert_eq!(n, before, "{query}");
     }
     let nobody = new_user(&host, &t).await;
     create(&host, &nobody, &obj, json!({ "Name": "o" }))

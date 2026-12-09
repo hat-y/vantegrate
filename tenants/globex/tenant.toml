@@ -79,8 +79,6 @@ grants = [
     "customers.notas:read", "customers.notas:edit",
     "orders.Name:read", "orders.Name:edit",
     "orders.customerId:read", "orders.customerId:edit",
-    "orders.productId:read", "orders.productId:edit",
-    "orders.qty:read", "orders.qty:edit",
     "orders.status:read", "orders.status:edit",
     "orders.notes:read", "orders.notes:edit",
     "products.Name:read", "products.Name:edit",

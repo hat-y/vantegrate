@@ -2,7 +2,8 @@
 //! TS `BUILTIN_OBJECTS` dataset. They are `is_system` (cannot be disabled), their capability keys
 //! are the plural `permission_resource` (`object/customers`, S21) and each carries the
 //! auto-injected `Name` field. Category precedes Product (Product.familyId looks it up).
-//! Order's record storage (the TS bridge to the orders tables) is deferred to T12.
+//! Order lines (product, qty, price snapshot) live in `order_items` (T56, migration 0024), not in
+//! fields: the Order object keeps customer, status and notes.
 
 use serde_json::{Value, json};
 
@@ -185,24 +186,15 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
         permission_resource: "orders",
         fields: vec![
             lookup("customerId", "Cliente", "Customer", 1),
-            lookup("productId", "Producto", "Product", 2),
-            field(
-                "qty",
-                "Cantidad",
-                FieldKind::Number,
-                json!(1),
-                json!({ "min": 1, "max": 9999 }),
-                3,
-            ),
             field(
                 "status",
                 "Estado",
                 FieldKind::Picklist,
                 json!("borrador"),
                 json!({ "options": order_status }),
-                4,
+                2,
             ),
-            text("notes", "Notas", 1000, 5),
+            text("notes", "Notas", 1000, 3),
         ],
     };
     vec![category, customer, product, order]
@@ -222,7 +214,11 @@ mod tests {
         let resources: Vec<_> = objects.iter().map(|o| o.permission_resource).collect();
         assert_eq!(resources, ["categories", "customers", "products", "orders"]);
         let total: usize = objects.iter().map(|o| o.fields.len()).sum();
-        assert_eq!(total, 3 + 6 + 11 + 5);
+        assert_eq!(total, 3 + 6 + 11 + 3);
+        // Lines live in `order_items` (T56): the Order keeps no product/qty field.
+        let order = objects.iter().find(|o| o.api_name == "Order").unwrap();
+        let fields: Vec<_> = order.fields.iter().map(|f| f.api_name).collect();
+        assert_eq!(fields, ["customerId", "status", "notes"]);
     }
 
     #[test]
