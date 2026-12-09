@@ -125,6 +125,34 @@ describe('views routes need only object read (ADR D33)', () => {
     expect(requireCapability.mock.calls.map((c) => c[0].capability)).toEqual(['read', 'read']);
   });
 
+  it('dot segments are rejected before authorization, so a views path cannot reach records', async () => {
+    for (const segs of [
+      ['Customer', 'views', '..', 'records'],
+      ['Customer', 'views', '.', 'records'],
+      ['Customer', 'views', '', 'records'],
+    ]) {
+      const res = await route.POST(
+        incoming('POST', 'http://localhost:3000/api/objects/Customer/views/x/records', { body: '{}' }),
+        ctx(...segs),
+      );
+      expect(res.status, segs.join('/')).toBe(400);
+    }
+    expect(stub.requests).toHaveLength(0);
+    expect(requireCapability).not.toHaveBeenCalled();
+  });
+
+  it('only the exact views segment gets the read rule', async () => {
+    await route.POST(
+      incoming('POST', 'http://localhost:3000/api/objects/Customer/xviewsx/9', { body: '{}' }),
+      ctx('Customer', 'xviewsx', '9'),
+    );
+    await route.POST(
+      incoming('POST', 'http://localhost:3000/api/objects/Customer/records/views', { body: '{}' }),
+      ctx('Customer', 'records', 'views'),
+    );
+    expect(requireCapability.mock.calls.map((c) => c[0].capability)).toEqual(['create', 'create']);
+  });
+
   it('records keep their capabilities (POST create, PATCH edit, DELETE delete)', async () => {
     await route.POST(
       incoming('POST', 'http://localhost:3000/api/objects/Customer/records', { body: '{}' }),

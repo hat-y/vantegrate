@@ -101,6 +101,12 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
   const auth = await authorizeObjectsRequest();
   if (!auth.ok) return auth.response;
 
+  // Dot or empty segments would be collapsed by URL resolution upstream, so `<api>/views/../records`
+  // could reach records while being authorized under the read-only views rule. Refuse them first.
+  if (pathSegments.some((s) => s === '' || s === '.' || s === '..')) {
+    return NextResponse.json({ error: 'Ruta inválida.' }, { status: 400 });
+  }
+
   if (!isObjectsPathAllowed(req.method)) {
     console.warn('[objects-bff] rejected:', req.method, pathSegments.join('/'));
     return NextResponse.json({ error: 'Metodo no permitido.' }, { status: 405 });
