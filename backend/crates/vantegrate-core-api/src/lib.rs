@@ -12,6 +12,7 @@ pub mod groups;
 pub mod hardening;
 pub mod health;
 pub mod muting;
+pub mod navigation;
 pub mod objects;
 pub mod permission_sets;
 pub mod record_list;

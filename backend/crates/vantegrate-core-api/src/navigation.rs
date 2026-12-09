@@ -1,0 +1,95 @@
+//! `GET /api/v1/navigation` (T11b, ADR-0001 D39): the caller's apps and tabs, fail-closed like
+//! Salesforce. An app is listed with `app.<slug>:visible` and no `app.<slug>:hidden`; an object tab
+//! needs the object active and `read` (or `view_all` / `modify_all`) on it; any other tab needs
+//! `tab.<app>.<slug>:visible` ("Default On") or `:available` ("Default Off", `defaultOn: false`).
+//! Without grants nothing is listed.
+
+use axum::Json;
+use axum::Router;
+use axum::extract::State;
+use axum::routing::get;
+use vantegrate_core_store::navigation::NavRow;
+use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::navigation::{NavAppDto, NavTabDto, NavigationDto};
+
+use crate::app::AppState;
+use crate::capability::Principal;
+use crate::error::ApiError;
+use crate::permission_sets::{begin, internal};
+
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/", get(navigation))
+}
+
+fn app_visible(principal: &Principal, slug: &str) -> bool {
+    let caps = &principal.capabilities;
+    caps.allows(ResourceType::App, slug, Action::Visible)
+        && !caps.allows(ResourceType::App, slug, Action::Hidden)
+}
+
+/// `Some(default_on)` when the caller may see the tab.
+fn tab_access(principal: &Principal, row: &NavRow, app: &str, slug: &str) -> Option<bool> {
+    let caps = &principal.capabilities;
+    if let Some(resource) = &row.object_resource {
+        let readable = row.object_active == Some(true)
+            && [Action::Read, Action::ViewAll, Action::ModifyAll]
+                .into_iter()
+                .any(|a| caps.allows(ResourceType::Object, resource, a));
+        return readable.then_some(true);
+    }
+    let key = format!("{app}.{slug}");
+    if caps.allows(ResourceType::Tab, &key, Action::Visible) {
+        Some(true)
+    } else if caps.allows(ResourceType::Tab, &key, Action::Available) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+async fn navigation(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> Result<Json<NavigationDto>, ApiError> {
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
+    let mut apps: Vec<NavAppDto> = Vec::new();
+    for row in &rows {
+        if !app_visible(&principal, &row.app_slug) {
+            continue;
+        }
+        if apps.last().is_none_or(|a| a.slug != row.app_slug) {
+            apps.push(NavAppDto {
+                slug: row.app_slug.clone(),
+                label: row.app_label.clone(),
+                icon: row.app_icon.clone(),
+                sort_order: row.app_sort,
+                tabs: Vec::new(),
+            });
+        }
+        let Some(slug) = &row.tab_slug else {
+            continue;
+        };
+        let Some(default_on) = tab_access(&principal, row, &row.app_slug, slug) else {
+            continue;
+        };
+        let config = row
+            .config
+            .as_deref()
+            .and_then(|c| serde_json::from_str(c).ok())
+            .unwrap_or_else(|| serde_json::json!({}));
+        if let Some(app) = apps.last_mut() {
+            app.tabs.push(NavTabDto {
+                slug: slug.clone(),
+                label: row.tab_label.clone().unwrap_or_default(),
+                icon: row.tab_icon.clone(),
+                component_key: row.component_key.clone(),
+                object_api_name: row.object_api_name.clone(),
+                config,
+                sort_order: row.tab_sort.unwrap_or_default(),
+                default_on,
+            });
+        }
+    }
+    Ok(Json(NavigationDto { apps }))
+}

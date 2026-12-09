@@ -155,3 +155,42 @@ impl TenantTx {
         Ok(())
     }
 }
+
+/// One active app with one of its active tabs (`tab_slug` is `None` for an app without tabs).
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct NavRow {
+    pub app_slug: String,
+    pub app_label: String,
+    pub app_icon: Option<String>,
+    pub app_sort: i32,
+    pub tab_slug: Option<String>,
+    pub tab_label: Option<String>,
+    pub tab_icon: Option<String>,
+    pub component_key: Option<String>,
+    pub config: Option<String>,
+    pub tab_sort: Option<i32>,
+    pub object_api_name: Option<String>,
+    pub object_resource: Option<String>,
+    pub object_active: Option<bool>,
+}
+
+impl TenantTx {
+    /// Every active app and its active tabs, in display order (apps, then tabs, by sort order and
+    /// slug). Who may see what is decided by the API.
+    pub async fn navigation_rows(&mut self) -> Result<Vec<NavRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT a.slug AS app_slug, a.label AS app_label, a.icon AS app_icon, \
+                    a.sort_order AS app_sort, t.slug AS tab_slug, t.label AS tab_label, \
+                    t.icon AS tab_icon, t.component_key, t.config::text AS config, \
+                    t.sort_order AS tab_sort, o.api_name AS object_api_name, \
+                    o.permission_resource AS object_resource, o.is_active AS object_active \
+             FROM meta_apps a \
+             LEFT JOIN meta_tabs t ON t.app_id = a.id AND t.is_active \
+             LEFT JOIN object_definitions o ON o.id = t.object_id \
+             WHERE a.is_active \
+             ORDER BY a.sort_order, a.slug, t.sort_order, t.slug",
+        )
+        .fetch_all(&mut **self)
+        .await?)
+    }
+}

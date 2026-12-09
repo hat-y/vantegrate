@@ -14,6 +14,7 @@ mod lifecycle;
 mod list_filters;
 mod list_paging;
 mod list_visibility;
+mod navigation;
 mod rules;
 mod sharing;
 mod sharing_rules;

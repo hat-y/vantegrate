@@ -34,6 +34,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/users", users::routes())
         .nest("/admin/custom-objects", custom_objects::routes())
         .nest("/objects", objects::routes())
+        .nest("/navigation", crate::navigation::routes())
         .fallback(|| async { ApiError::not_found() })
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 
