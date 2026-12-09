@@ -5,6 +5,7 @@ use axum::Router;
 use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use vantegrate_core_auth::LoginLimiter;
+use vantegrate_core_outbound::Outbound;
 use vantegrate_core_store::Store;
 
 use crate::config::Config;
@@ -20,6 +21,9 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// Login rate limiter (S18), shared by every request of this process.
     pub limiter: Arc<LoginLimiter>,
+    /// OpenRouter and n8n clients (T36); a section that is not configured answers
+    /// `UPSTREAM_NOT_CONFIGURED` when used.
+    pub outbound: Outbound,
     pub started: Instant,
 }
 

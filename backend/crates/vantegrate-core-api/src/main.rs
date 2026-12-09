@@ -8,6 +8,7 @@ use vantegrate_core_api::app::{AppState, router};
 use vantegrate_core_api::config::{AdminConfig, Config};
 use vantegrate_core_api::{shutdown, telemetry};
 use vantegrate_core_auth::LoginLimiter;
+use vantegrate_core_outbound::Outbound;
 use vantegrate_core_store::{Store, seed};
 
 #[tokio::main]
@@ -42,8 +43,11 @@ async fn serve() -> Result<(), String> {
         .map_err(|e| format!("bind {}: {e}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, base_domain = %config.base_domain, "listening");
     let drain = config.shutdown_drain;
+    let outbound =
+        Outbound::new(&config.outbound).map_err(|e| format!("outbound HTTP client: {e}"))?;
     let state = AppState {
         store,
+        outbound,
         limiter: Arc::new(LoginLimiter::new(config.rate_limit.clone())),
         config: Arc::new(config),
         started: Instant::now(),

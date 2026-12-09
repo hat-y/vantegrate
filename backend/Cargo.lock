@@ -2734,8 +2734,10 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "hmac 0.12.1",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror",
  "tokio",
  "tower",
@@ -2745,6 +2747,7 @@ dependencies = [
  "uuid",
  "vantegrate-core-auth",
  "vantegrate-core-metadata",
+ "vantegrate-core-outbound",
  "vantegrate-core-store",
  "vantegrate-core-types",
 ]
@@ -2755,10 +2758,12 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
+ "hmac 0.12.1",
  "jsonwebtoken",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "subtle",
  "thiserror",
  "vantegrate-core-types",
 ]
@@ -2772,6 +2777,20 @@ dependencies = [
  "regex-automata",
  "serde_json",
  "vantegrate-core-types",
+]
+
+[[package]]
+name = "vantegrate-core-outbound"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

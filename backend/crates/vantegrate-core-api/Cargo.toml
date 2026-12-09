@@ -20,9 +20,12 @@ uuid.workspace = true
 vantegrate-core-auth.workspace = true
 vantegrate-core-store.workspace = true
 vantegrate-core-metadata.workspace = true
+vantegrate-core-outbound.workspace = true
 vantegrate-core-types.workspace = true
 
 [dev-dependencies]
+hmac.workspace = true
+sha2.workspace = true
 tower.workspace = true
 
 [lints]

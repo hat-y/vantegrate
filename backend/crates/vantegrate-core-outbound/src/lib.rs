@@ -1,0 +1,67 @@
+//! Outbound HTTP for the client modules (T36, ADR-0001 D42): one hardened transport and two
+//! typed wrappers, [`OpenRouterClient`] and [`N8nClient`].
+//!
+//! Own crate (not a core-api module): no axum/sqlx dependency, so the TLS/HTTP stack stays out of
+//! the crates that only need types, and handlers depend on a typed [`OutboundError`] instead of
+//! reqwest. Policy, identical for every call:
+//! - rustls only (no native-tls/OpenSSL), redirects NOT followed, no proxies of our own;
+//! - connect timeout from config and a total timeout per call (config default, per-call override);
+//! - response read in chunks and refused beyond `max_response_bytes`;
+//! - one attempt: no automatic retry (every call here is a non-idempotent POST);
+//! - tracing of target, host, status and latency only: never URLs, bodies or credentials.
+
+mod config;
+mod error;
+mod http;
+mod n8n;
+mod openrouter;
+
+pub use config::{
+    DEFAULT_CALL_TIMEOUT, DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MODEL,
+    MIN_API_KEY_LEN, N8nConfig, OpenRouterConfig, OutboundConfig, OutboundConfigError, Secret,
+};
+pub use error::{
+    OutboundError, Target, UPSTREAM_ERROR, UPSTREAM_MALFORMED, UPSTREAM_NOT_CONFIGURED,
+    UPSTREAM_TIMEOUT,
+};
+pub use n8n::{N8nClient, N8nResponse, reply_text};
+pub use openrouter::{
+    ChatCompletion, ChatCompletionRequest, ChatMessage, ChatRole, OpenRouterClient,
+};
+
+/// Both clients, built once from the configuration. A missing section is "not configured": the
+/// accessor answers [`OutboundError::NotConfigured`] and nothing panics or fails at startup.
+#[derive(Clone)]
+pub struct Outbound {
+    openrouter: Option<OpenRouterClient>,
+    n8n: Option<N8nClient>,
+}
+
+impl Outbound {
+    /// Fails only when the TLS backend cannot be initialised.
+    pub fn new(config: &OutboundConfig) -> Result<Self, reqwest::Error> {
+        let transport = http::Transport::new(config.connect_timeout, config.max_response_bytes)?;
+        Ok(Self {
+            openrouter: config
+                .openrouter
+                .clone()
+                .map(|c| OpenRouterClient::new(transport.clone(), c)),
+            n8n: config
+                .n8n
+                .clone()
+                .map(|c| N8nClient::new(transport.clone(), c)),
+        })
+    }
+
+    pub fn openrouter(&self) -> Result<&OpenRouterClient, OutboundError> {
+        self.openrouter
+            .as_ref()
+            .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
+    }
+
+    pub fn n8n(&self) -> Result<&N8nClient, OutboundError> {
+        self.n8n
+            .as_ref()
+            .ok_or(OutboundError::NotConfigured(Target::N8n))
+    }
+}

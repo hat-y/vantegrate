@@ -1,0 +1,233 @@
+//! Outbound configuration, read through the caller's lookup (core-api's `Config` is the only
+//! reader of the environment). Variable names are the TS backend's where they exist:
+//!
+//! | Variable | TS origin | Default |
+//! |---|---|---|
+//! | `CHAT_OPENROUTER_URL`, falls back to `COMPARATOR_OPENROUTER_URL` | `chat/console/openrouter.ts:20` | not configured |
+//! | `CHAT_OPENROUTER_KEY`, falls back to `COMPARATOR_OPENROUTER_KEY` (>= 20 chars) | `openrouter.ts:21,34` | not configured |
+//! | `CHAT_OPENROUTER_MODEL`, falls back to `COMPARATOR_OPENROUTER_MODEL` | `summarize.ts:84-87` | `openai/gpt-4o-mini` |
+//! | `CHAT_OPENROUTER_TIMEOUT_MS`, falls back to `COMPARATOR_TIMEOUT_MS` | `openrouter.ts:22-25` | 25000 (1000..=120000) |
+//! | `N8N_WEBHOOK_URL` | `env.ts` (required there) | not configured |
+//! | `N8N_TIMEOUT_MS` | new (TS: constant `CHAT_GATEWAY_TIMEOUT_MS`) | 25000 (1000..=120000) |
+//! | `OUTBOUND_CONNECT_TIMEOUT_MS` | new | 5000 |
+//! | `OUTBOUND_MAX_RESPONSE_BYTES` | new | 1048576 |
+//!
+//! Absent or empty = not configured (a call answers `NotConfigured`, never a startup failure). A
+//! value that is present but invalid is a [`OutboundConfigError`] (fail fast, doc 05).
+
+use std::fmt;
+use std::time::Duration;
+
+use reqwest::Url;
+
+/// A value that must never reach logs.
+#[derive(Clone)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Secret(***)")
+    }
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("invalid {name}: {reason}")]
+pub struct OutboundConfigError {
+    pub name: &'static str,
+    pub reason: String,
+}
+
+pub const DEFAULT_MODEL: &str = "openai/gpt-4o-mini";
+pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_millis(25_000);
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_millis(5_000);
+pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+/// `openrouter.ts:34`: a key shorter than this counts as not configured.
+pub const MIN_API_KEY_LEN: usize = 20;
+const MIN_CALL_TIMEOUT_MS: u64 = 1_000;
+const MAX_CALL_TIMEOUT_MS: u64 = 120_000;
+
+#[derive(Clone)]
+pub struct OpenRouterConfig {
+    /// Base without the trailing `/api/v1` (`openrouter.ts:40-46`); the client appends
+    /// `/api/v1/chat/completions` and nothing else, so a caller can never choose the path.
+    pub base_url: Url,
+    pub api_key: Secret,
+    pub model: String,
+    pub timeout: Duration,
+}
+
+impl fmt::Debug for OpenRouterConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenRouterConfig")
+            .field("host", &self.base_url.host_str())
+            .field("api_key", &self.api_key)
+            .field("model", &self.model)
+            .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+#[derive(Clone)]
+pub struct N8nConfig {
+    pub webhook_url: Url,
+    pub timeout: Duration,
+}
+
+impl fmt::Debug for N8nConfig {
+    /// The webhook URL is a credential in practice (secret path): only the host is shown.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("N8nConfig")
+            .field("host", &self.webhook_url.host_str())
+            .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct OutboundConfig {
+    pub connect_timeout: Duration,
+    pub max_response_bytes: usize,
+    pub openrouter: Option<OpenRouterConfig>,
+    pub n8n: Option<N8nConfig>,
+}
+
+impl Default for OutboundConfig {
+    fn default() -> Self {
+        Self {
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
+            max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
+            openrouter: None,
+            n8n: None,
+        }
+    }
+}
+
+fn err(name: &'static str, reason: impl Into<String>) -> OutboundConfigError {
+    OutboundConfigError {
+        name,
+        reason: reason.into(),
+    }
+}
+
+/// First of `names` that is set and non-blank, with the name that supplied it.
+fn first(
+    get: &impl Fn(&str) -> Option<String>,
+    names: &[&'static str],
+) -> Option<(&'static str, String)> {
+    names.iter().find_map(|n| {
+        get(n)
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .map(|v| (*n, v))
+    })
+}
+
+fn number(
+    get: &impl Fn(&str) -> Option<String>,
+    names: &[&'static str],
+    default: u64,
+    min: u64,
+    max: u64,
+) -> Result<u64, OutboundConfigError> {
+    let Some((name, raw)) = first(get, names) else {
+        return Ok(default);
+    };
+    let n: u64 = raw
+        .parse()
+        .map_err(|_| err(name, "must be a non-negative integer"))?;
+    if !(min..=max).contains(&n) {
+        return Err(err(name, format!("must be between {min} and {max}")));
+    }
+    Ok(n)
+}
+
+fn http_url(name: &'static str, raw: &str) -> Result<Url, OutboundConfigError> {
+    let url = Url::parse(raw).map_err(|_| err(name, "must be an absolute URL"))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err(err(name, "must be an http or https URL with a host"));
+    }
+    Ok(url)
+}
+
+impl OutboundConfig {
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, OutboundConfigError> {
+        let connect_timeout = Duration::from_millis(number(
+            &get,
+            &["OUTBOUND_CONNECT_TIMEOUT_MS"],
+            DEFAULT_CONNECT_TIMEOUT.as_millis() as u64,
+            1,
+            MAX_CALL_TIMEOUT_MS,
+        )?);
+        let max_response_bytes = number(
+            &get,
+            &["OUTBOUND_MAX_RESPONSE_BYTES"],
+            DEFAULT_MAX_RESPONSE_BYTES as u64,
+            1,
+            u32::MAX as u64,
+        )? as usize;
+
+        let url = first(&get, &["CHAT_OPENROUTER_URL", "COMPARATOR_OPENROUTER_URL"]);
+        let key = first(&get, &["CHAT_OPENROUTER_KEY", "COMPARATOR_OPENROUTER_KEY"])
+            .map(|(_, k)| k)
+            .filter(|k| k.len() >= MIN_API_KEY_LEN);
+        let openrouter = match (url, key) {
+            (Some((name, raw)), Some(key)) => {
+                let mut base = http_url(name, &raw)?;
+                let path = base.path().trim_end_matches('/');
+                let path = path.strip_suffix("/api/v1").unwrap_or(path).to_string();
+                base.set_path(&path);
+                base.set_query(None);
+                let model = first(
+                    &get,
+                    &["CHAT_OPENROUTER_MODEL", "COMPARATOR_OPENROUTER_MODEL"],
+                )
+                .map(|(_, m)| m)
+                .unwrap_or_else(|| DEFAULT_MODEL.to_string());
+                let timeout = number(
+                    &get,
+                    &["CHAT_OPENROUTER_TIMEOUT_MS", "COMPARATOR_TIMEOUT_MS"],
+                    DEFAULT_CALL_TIMEOUT.as_millis() as u64,
+                    MIN_CALL_TIMEOUT_MS,
+                    MAX_CALL_TIMEOUT_MS,
+                )?;
+                Some(OpenRouterConfig {
+                    base_url: base,
+                    api_key: Secret::new(key),
+                    model,
+                    timeout: Duration::from_millis(timeout),
+                })
+            }
+            _ => None,
+        };
+
+        let n8n = match first(&get, &["N8N_WEBHOOK_URL"]) {
+            Some((name, raw)) => Some(N8nConfig {
+                webhook_url: http_url(name, &raw)?,
+                timeout: Duration::from_millis(number(
+                    &get,
+                    &["N8N_TIMEOUT_MS"],
+                    DEFAULT_CALL_TIMEOUT.as_millis() as u64,
+                    MIN_CALL_TIMEOUT_MS,
+                    MAX_CALL_TIMEOUT_MS,
+                )?),
+            }),
+            None => None,
+        };
+        Ok(Self {
+            connect_timeout,
+            max_response_bytes,
+            openrouter,
+            n8n,
+        })
+    }
+}

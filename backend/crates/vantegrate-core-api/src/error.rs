@@ -75,6 +75,8 @@ pub mod code {
     pub const INVALID_ORDER: &str = "INVALID_ORDER";
     /// Too many login attempts (ADR-0001 D15); the response carries `Retry-After`.
     pub const RATE_LIMITED: &str = "RATE_LIMITED";
+    /// The n8n provider gate refused the call (ADR-0001 D42): bad, missing or stale credentials.
+    pub const PROVIDER_UNAUTHORIZED: &str = "PROVIDER_UNAUTHORIZED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
     /// Host has no known, active tenant subdomain (unknown, inactive, or no subdomain at all —
     /// deliberately indistinguishable to the caller).
@@ -217,6 +219,29 @@ impl ApiError {
         Self::new(StatusCode::UNAUTHORIZED, code::UNAUTHORIZED, detail)
     }
 
+    /// 401 `PROVIDER_UNAUTHORIZED`; the reason is logged, never sent.
+    pub fn provider_unauthorized() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            code::PROVIDER_UNAUTHORIZED,
+            "invalid or missing provider credentials",
+        )
+    }
+
+    /// 400 for a route that needs the n8n agent identity (TS `orders.routes.ts:47`).
+    pub fn missing_agent_user() -> Self {
+        Self::bad_agent_user("Missing or invalid X-Agent-Session-User header")
+    }
+
+    pub(crate) fn bad_agent_user(detail: &'static str) -> Self {
+        let mut e = Self::new(StatusCode::BAD_REQUEST, code::VALIDATION_ERROR, detail);
+        e.errors = vec![FieldError {
+            pointer: "/headers/x-agent-session-user".into(),
+            detail: "must be a UUID".into(),
+        }];
+        e
+    }
+
     pub fn forbidden(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, code::FORBIDDEN, detail)
     }
@@ -276,6 +301,15 @@ impl ApiError {
             _ => ("BAD_REQUEST", "request could not be processed"),
         };
         Self::new(status, code, detail)
+    }
+}
+
+/// 502 `UPSTREAM_ERROR` / `UPSTREAM_MALFORMED`, 504 `UPSTREAM_TIMEOUT`, 503
+/// `UPSTREAM_NOT_CONFIGURED` (ADR-0001 D42). The detail never carries upstream bodies or URLs.
+impl From<vantegrate_core_outbound::OutboundError> for ApiError {
+    fn from(e: vantegrate_core_outbound::OutboundError) -> Self {
+        let status = StatusCode::from_u16(e.http_status()).unwrap_or(StatusCode::BAD_GATEWAY);
+        Self::new(status, e.code(), e.to_string())
     }
 }
 

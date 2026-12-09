@@ -3,9 +3,14 @@
 
 use std::fmt;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use vantegrate_core_auth::RateLimitConfig;
+use vantegrate_core_auth::webhook::{
+    DEFAULT_HMAC_TOLERANCE_SECS, GateConfigError, ProviderGateConfig,
+};
+use vantegrate_core_outbound::OutboundConfig;
 
 use crate::client_ip::TrustedProxies;
 
@@ -84,6 +89,11 @@ pub struct Config {
     /// Proxies whose `X-Forwarded-For` is believed (`TRUSTED_PROXIES`, comma-separated addresses
     /// or CIDR ranges). Empty: the socket peer is always the client.
     pub trusted_proxies: TrustedProxies,
+    /// Outbound HTTP (OpenRouter, n8n); every part optional (ADR-0001 D42).
+    pub outbound: OutboundConfig,
+    /// n8n provider gate secrets (`N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY`); with no token
+    /// configured the gate refuses every call.
+    pub provider_gate: Arc<ProviderGateConfig>,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -179,7 +189,34 @@ impl Config {
                 name: "TRUSTED_PROXIES",
                 reason,
             })?;
+        let provider_gate = ProviderGateConfig::new(
+            get("N8N_PROVIDER_TOKEN")
+                .filter(|v| !v.is_empty())
+                .as_deref(),
+            get("N8N_PROVIDER_HMAC_KEY")
+                .filter(|v| !v.is_empty())
+                .as_deref(),
+            number(
+                &get,
+                "N8N_PROVIDER_HMAC_TOLERANCE_SECS",
+                DEFAULT_HMAC_TOLERANCE_SECS,
+                1,
+            )?,
+        )
+        .map_err(|e| ConfigError::Invalid {
+            name: match e {
+                GateConfigError::TokenTooShort => "N8N_PROVIDER_TOKEN",
+                GateConfigError::InvalidHmacKey => "N8N_PROVIDER_HMAC_KEY",
+            },
+            reason: e.to_string(),
+        })?;
+        let outbound = OutboundConfig::from_lookup(&get).map_err(|e| ConfigError::Invalid {
+            name: e.name,
+            reason: e.reason,
+        })?;
         Ok(Self {
+            outbound,
+            provider_gate: Arc::new(provider_gate),
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
             bind_addr,
@@ -426,5 +463,48 @@ mod tests {
         let c = Config::from_lookup(env(&OK)).unwrap();
         let dbg = format!("{c:?}");
         assert!(!dbg.contains("0123456789abcdef") && !dbg.contains("app@localhost"));
+    }
+
+    #[test]
+    fn outbound_and_provider_gate_are_optional_and_validated() {
+        let c = Config::from_lookup(env(&OK)).unwrap();
+        assert!(c.outbound.openrouter.is_none() && c.outbound.n8n.is_none());
+        assert!(!c.provider_gate.is_configured() && !c.provider_gate.requires_hmac());
+
+        let mut vars = OK.to_vec();
+        vars.extend([
+            ("N8N_PROVIDER_TOKEN", "provider-token-0123456789abcdef"),
+            ("N8N_PROVIDER_HMAC_KEY", "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"),
+            ("N8N_WEBHOOK_URL", "https://n8n.example.test/webhook/x"),
+        ]);
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert!(c.provider_gate.is_configured() && c.provider_gate.requires_hmac());
+        assert!(c.outbound.n8n.is_some());
+        let shown = format!("{c:?}");
+        assert!(
+            !shown.contains("provider-token") && !shown.contains("a1b2c3d4"),
+            "{shown}"
+        );
+        assert!(!shown.contains("webhook/x"), "{shown}");
+
+        for (name, value) in [
+            ("N8N_PROVIDER_TOKEN", "short"),
+            (
+                "N8N_PROVIDER_HMAC_KEY",
+                "nothex-nothex-nothex-nothex-nothex",
+            ),
+            ("N8N_PROVIDER_HMAC_TOLERANCE_SECS", "0"),
+            ("N8N_WEBHOOK_URL", "nope"),
+            ("N8N_TIMEOUT_MS", "5"),
+        ] {
+            // The first match wins in `env`, so the overriding pair goes first.
+            let mut vars = vec![(name, value)];
+            vars.extend(OK);
+            vars.push(("N8N_WEBHOOK_URL", "https://n8n.example.test/webhook/x"));
+            assert!(
+                matches!(Config::from_lookup(env(&vars)), Err(ConfigError::Invalid { name: n, .. }) if n == name),
+                "{name}={value}"
+            );
+        }
     }
 }
