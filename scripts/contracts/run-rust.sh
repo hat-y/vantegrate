@@ -97,7 +97,9 @@ start_server() {
     -u CHANNEL_SECRETS_KEY -u CHANNEL_SECRETS_KEY_ID -u CHANNEL_SECRETS_PREVIOUS_KEYS \
     -u N8N_WEBHOOK_URL -u N8N_TIMEOUT_MS -u CHAT_BATCH_WINDOW_MS \
     -u META_GRAPH_BASE_URL -u META_TIMEOUT_MS -u CHAT_DISPATCH_ENABLED -u CHAT_DISPATCH_POLL_MS \
-    -u CHAT_DISPATCH_BACKOFF_BASE_MS DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
+    -u CHAT_DISPATCH_BACKOFF_BASE_MS -u WEB_CHAT_RATE_WINDOW_SECS -u WEB_CHAT_SEND_IP_MAX \
+    -u WEB_CHAT_SEND_SESSION_MAX -u WEB_CHAT_READ_IP_MAX -u WEB_CHAT_READ_SESSION_MAX \
+    DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
     JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
     perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$log" 2>&1 &
@@ -129,7 +131,9 @@ start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MA
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=2000 \
-  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false
+  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false \
+  WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \
+  WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000
 SERVER_PID=$STARTED_PID
 SERVER_LOG="$LOG_DIR/main.log"
 # Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
@@ -138,10 +142,12 @@ SERVER_LOG="$LOG_DIR/main.log"
 # as the main server (without it every job it stole failed "n8n is not configured" and burned its
 # retry backoff, so the main server's bot reply arrived late or never: flaky chat_ingest_rust). It
 # stays without the Arconte webhook (that is the 503 case) and without the chat batch window (only
-# the enqueuing server reads it).
+# the enqueuing server reads it). Tiny public web-chat budgets (T64, D59; 60 s window) are what
+# chat_web_rust's limits tests count against: they hard-code these numbers.
 start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1 \
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" \
-  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false
+  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false \
+  WEB_CHAT_SEND_IP_MAX=6 WEB_CHAT_SEND_SESSION_MAX=3 WEB_CHAT_READ_IP_MAX=5 WEB_CHAT_READ_SESSION_MAX=3
 LIMITS_PID=$STARTED_PID
 
 echo "[rust] rls_isolation (as $APP_ROLE)"
@@ -245,6 +251,12 @@ N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HM
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_ingest_rust -- --ignored --test-threads=1
 
+echo "[rust] chat_web_rust (public web chat: POST /api/chat/send 202 at once + Idempotency-Key + HITL + licence + validation, GET /api/chat/messages cursor polling, unknown session empty, no leak of system lines/other channels/other tenants, per-IP and per-session 429 with Retry-After on the limits server)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_web_rust -- --ignored --test-threads=1
+
 # The outbound dispatcher (T66, D56) is OFF on the main and limits servers: chat_console_rust,
 # chat_ingest_rust and rls_isolation assert `pending` outbox rows, which a running dispatcher would
 # deliver within a second. chat_dispatch_rust gets a dedicated server with it ON, started here and
@@ -257,7 +269,9 @@ start_server dispatch "$DISPATCH_PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=1000 \
   META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=true \
-  CHAT_DISPATCH_POLL_MS=250 CHAT_DISPATCH_BACKOFF_BASE_MS=500
+  CHAT_DISPATCH_POLL_MS=250 CHAT_DISPATCH_BACKOFF_BASE_MS=500 \
+  WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \
+  WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000
 TENANCY_BASE_URL="http://$HOST:$DISPATCH_PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" META_STUB_ADDR="$HOST:$META_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \

@@ -206,3 +206,12 @@ path = "chat_ingest_rust/main.rs"
 [[test]]
 name = "chat_dispatch_rust"
 path = "chat_dispatch_rust/main.rs"
+
+# Public web chat on the hub (T64, ADR-0001 D59): `POST /api/chat/send` (202, async bot through the
+# queue, Idempotency-Key, HITL, licence, validation) and `GET /api/chat/messages` (cursor polling,
+# unknown session, no leaks of system lines, other channels or tenants) against the main server
+# (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + CHAT_STUB_ADDR + CONTRACT_USERNAME/PASSWORD) and
+# the abuse limits against the limits server (LIMITS_BASE_URL). Serial: one test flips globex's licence.
+[[test]]
+name = "chat_web_rust"
+path = "chat_web_rust/main.rs"
