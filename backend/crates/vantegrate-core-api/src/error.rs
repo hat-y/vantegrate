@@ -297,6 +297,13 @@ impl ApiError {
         e
     }
 
+    /// 429 `RATE_LIMITED` with `Retry-After: <secs>` and a caller-chosen detail.
+    pub fn rate_limited_with(detail: impl Into<String>, retry_after_secs: u64) -> Self {
+        let mut e = Self::new(StatusCode::TOO_MANY_REQUESTS, code::RATE_LIMITED, detail);
+        e.retry_after = Some(retry_after_secs);
+        e
+    }
+
     /// 400 `VALIDATION_ERROR` with one entry per offending member.
     pub fn validation(errors: Vec<FieldError>) -> Self {
         let mut e = Self::new(

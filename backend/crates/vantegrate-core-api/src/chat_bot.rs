@@ -18,8 +18,10 @@ use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{Outbound, reply_text};
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::chat::{ChatConversation, MessageSource, NewMessage};
+use vantegrate_core_store::jobs::{DebounceMode, DebouncedItem};
 use vantegrate_core_types::chat::MAX_MESSAGE_CHARS;
 
+use crate::app::AppState;
 use crate::error::ApiError;
 use crate::permission_sets::internal;
 
@@ -128,8 +130,41 @@ pub fn bot_request(
     })
 }
 
-fn human_has_it(c: &ChatConversation) -> bool {
+pub(crate) fn human_has_it(c: &ChatConversation) -> bool {
     c.is_human_in_the_loop || c.needs_human_intervention
+}
+
+/// Routing of one stored inbound message, shared by every channel that enters the hub (the Meta
+/// webhook and the public web chat): when a person has the conversation (HITL or needs-human,
+/// read under the row lock the append took) nothing is enqueued and `true` is returned; otherwise
+/// the message joins the conversation's debounced `chat.bot` job (`item`: `messageId`, `wamid` =
+/// the message's external id, `text`, `phoneNumberId`) and `false` is returned. The caller
+/// commits.
+pub(crate) async fn route_inbound(
+    state: &AppState,
+    tx: &mut TenantTx,
+    conversation_id: Uuid,
+    item: Value,
+) -> Result<bool, ApiError> {
+    let current = tx
+        .find_chat_conversation(conversation_id)
+        .await
+        .map_err(|e| internal(&e))?;
+    if current.is_none_or(|c| human_has_it(&c)) {
+        return Ok(true);
+    }
+    tx.enqueue_debounced(&DebouncedItem {
+        queue: BOT_QUEUE,
+        group: &conversation_id.to_string(),
+        item,
+        window: state.config.chat_batch_window,
+        mode: DebounceMode::Fixed,
+        max_batch: BOT_MAX_BATCH,
+        max_attempts: BOT_MAX_ATTEMPTS,
+    })
+    .await
+    .map_err(|e| internal(&e))?;
+    Ok(false)
 }
 
 /// Flags the conversation as needing a person: `needs_human_intervention` + `had_error` +
@@ -333,6 +368,44 @@ mod tests {
                 "tenant": "acme",
                 "entorno": "dev",
             })
+        );
+    }
+
+    #[test]
+    fn a_web_conversation_sends_channel_web_the_session_as_wa_id_and_no_phone_number_id() {
+        let mut conversation = ChatConversation {
+            id: Uuid::nil(),
+            channel: "Web".into(),
+            session_key: "3f2b-session".into(),
+            subscriber_id: None,
+            display_name: None,
+            is_human_in_the_loop: false,
+            needs_human_intervention: false,
+            had_human_intervention: false,
+            had_error: false,
+            is_closed: false,
+            closed_at: None,
+            follow_up_sent: false,
+            last_message_date: Utc::now(),
+            last_message_preview: None,
+            folder_id: None,
+            assigned_user_id: None,
+            assignment_group_key: None,
+            assigned_at: None,
+            created_at: Utc::now(),
+        };
+        let items = vec![json!({
+            "messageId": Uuid::nil(), "wamid": "key-1", "text": "hola", "phoneNumberId": null
+        })];
+        let body = bot_request("acme", "prod", &conversation, &items);
+        assert_eq!(body["channel"], "Web");
+        assert_eq!(body["waId"], "3f2b-session");
+        assert_eq!(body["wamids"], json!(["key-1"]));
+        assert_eq!(body["businessPhoneNumberId"], Value::Null);
+        conversation.display_name = Some("Visitante".into());
+        assert_eq!(
+            bot_request("acme", "prod", &conversation, &items)["displayName"],
+            "Visitante"
         );
     }
 }

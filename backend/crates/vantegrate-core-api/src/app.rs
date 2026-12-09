@@ -9,6 +9,8 @@ use vantegrate_core_outbound::Outbound;
 use vantegrate_core_storage::Storage;
 use vantegrate_core_store::Store;
 
+use crate::web_chat_limit::WebChatLimiter;
+
 use crate::config::Config;
 use crate::error::ApiError;
 use crate::{
@@ -22,6 +24,8 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// Login rate limiter (S18), shared by every request of this process.
     pub limiter: Arc<LoginLimiter>,
+    /// Abuse limits of the public web chat (T64, D59), shared by every request of this process.
+    pub web_chat_limiter: Arc<WebChatLimiter>,
     /// OpenRouter and n8n clients (T36); a section that is not configured answers
     /// `UPSTREAM_NOT_CONFIGURED` when used.
     pub outbound: Outbound,
@@ -60,6 +64,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::chat_console::routes())
         .merge(crate::chat_folders_admin::routes())
         .merge(crate::chat_provider::routes())
+        .merge(crate::chat_web::routes())
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 
     let routes = Router::new()

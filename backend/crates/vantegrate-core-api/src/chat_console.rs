@@ -409,10 +409,10 @@ fn parse_read(body: &Bytes) -> Result<DateTime<Utc>, ApiError> {
 // ---- Query string -------------------------------------------------------------------------
 
 /// The query pairs, each key at most once.
-struct Params(Vec<(String, String)>);
+pub(crate) struct Params(pub(crate) Vec<(String, String)>);
 
 impl Params {
-    fn get(&self, keys: &[&str]) -> Result<Option<&str>, ApiError> {
+    pub(crate) fn get(&self, keys: &[&str]) -> Result<Option<&str>, ApiError> {
         let mut found = None;
         for key in keys {
             let mut values = self.0.iter().filter(|(k, _)| k == key).map(|(_, v)| v);
@@ -441,7 +441,7 @@ impl Params {
         }
     }
 
-    fn limit(&self, default: i64, max: i64) -> Result<i64, ApiError> {
+    pub(crate) fn limit(&self, default: i64, max: i64) -> Result<i64, ApiError> {
         match self.get(&["limit"])? {
             None => Ok(default),
             Some(v) => v
@@ -499,11 +499,11 @@ fn decode_conversation_cursor(raw: &str) -> Result<ConversationCursor, ApiError>
     }
 }
 
-fn encode_message_cursor(m: &ChatMessage) -> String {
+pub(crate) fn encode_message_cursor(m: &ChatMessage) -> String {
     format!("v1.{}.{}", micros(m.sent_date), m.id)
 }
 
-fn decode_message_cursor(raw: &str) -> Result<(DateTime<Utc>, Uuid), ApiError> {
+pub(crate) fn decode_message_cursor(raw: &str) -> Result<(DateTime<Utc>, Uuid), ApiError> {
     let parts: Vec<&str> = raw.split('.').collect();
     let [version, at, id] = parts[..] else {
         return Err(bad_cursor());

@@ -4,7 +4,7 @@
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-use crate::chat::{CONV_COLS, ChatChannel, ChatConversation};
+use crate::chat::{CONV_COLS, ChatChannel, ChatConversation, ChatMessage, MESSAGE_COLS, Page};
 use crate::{StoreError, TenantTx};
 
 /// A delivery receipt of the provider, already parsed.
@@ -59,6 +59,31 @@ impl TenantTx {
         .bind(session_key)
         .fetch_optional(&mut **self)
         .await?)
+    }
+
+    /// The messages of a conversation a contact may see (the public web chat, T64): the contact's
+    /// own, the bot's and the operators' replies; never `system` lines (needs-human notes, internal
+    /// events). Oldest first by (sent_date, id); `after` is the polling cursor.
+    pub async fn list_chat_messages_visible_to_contact(
+        &mut self,
+        conversation_id: Uuid,
+        after: Option<(DateTime<Utc>, Uuid)>,
+        limit: i64,
+    ) -> Result<Page<ChatMessage>, StoreError> {
+        let rows: Vec<ChatMessage> = sqlx::query_as(&format!(
+            "SELECT {MESSAGE_COLS} FROM console_messages \
+             WHERE conversation_id = $1 AND deleted_at IS NULL \
+               AND source IN ('channel', 'bot', 'human') \
+               AND ($2::timestamptz IS NULL OR (sent_date, id) > ($2::timestamptz, $3::uuid)) \
+             ORDER BY sent_date, id LIMIT $4"
+        ))
+        .bind(conversation_id)
+        .bind(after.map(|a| a.0))
+        .bind(after.map(|a| a.1))
+        .bind(limit.max(0) + 1)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(Page::from_rows(rows, limit))
     }
 
     /// Applies a receipt to the outbox row whose `provider_message_id` is `provider_message_id`.

@@ -1,0 +1,254 @@
+//! Abuse limits of the public web chat (T64, S35, ADR-0001 D59): in-memory fixed windows, one
+//! budget per client address and one per (tenant, session), separate for sending and reading.
+//! Same model as the login limiter (D15): process-local, bounded, the window starts at the first
+//! event of a key, every attempt counts (a refused or invalid request spends budget too, so
+//! garbage cannot be retried for free). With more than one instance the budgets multiply by the
+//! instance count; move them to Redis together with the login counters.
+//!
+//! Defaults (per [`WebChatLimits::default`]): send 30 per IP and 10 per session per 60 s window;
+//! read 120 per IP and 30 per session per 60 s window (the widget polls every 5 s = 12 per
+//! minute per open tab; the IP budget leaves room for an office behind one NAT).
+
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::net::IpAddr;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebChatLimits {
+    pub window: Duration,
+    pub send_ip_max: u32,
+    pub send_session_max: u32,
+    pub read_ip_max: u32,
+    pub read_session_max: u32,
+    /// Upper bound of tracked keys per map.
+    pub max_entries: usize,
+}
+
+impl Default for WebChatLimits {
+    fn default() -> Self {
+        Self {
+            window: Duration::from_secs(60),
+            send_ip_max: 30,
+            send_session_max: 10,
+            read_ip_max: 120,
+            read_session_max: 30,
+            max_entries: 10_000,
+        }
+    }
+}
+
+/// Refused; the caller may retry after this many seconds (at least one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limited {
+    pub retry_after_secs: u64,
+}
+
+struct Windows<K> {
+    map: HashMap<K, (Instant, u32)>,
+    max_entries: usize,
+}
+
+impl<K: Hash + Eq + Clone> Windows<K> {
+    fn new(max_entries: usize) -> Self {
+        Self {
+            map: HashMap::new(),
+            max_entries: max_entries.max(1),
+        }
+    }
+
+    /// Counts one event of `key`; `Err` when it is over `max` in the live window.
+    fn hit(&mut self, key: &K, max: u32, window: Duration, now: Instant) -> Result<(), Limited> {
+        let live = |start: Instant| now.saturating_duration_since(start) < window;
+        let (start, count) = match self.map.get(key).copied() {
+            Some((start, count)) if live(start) => (start, count.saturating_add(1)),
+            _ => {
+                if !self.map.contains_key(key) && self.map.len() >= self.max_entries {
+                    self.map.retain(|_, (s, _)| live(*s));
+                    if self.map.len() >= self.max_entries
+                        && let Some(oldest) = self
+                            .map
+                            .iter()
+                            .min_by_key(|(_, (s, _))| *s)
+                            .map(|(k, _)| k.clone())
+                    {
+                        self.map.remove(&oldest);
+                    }
+                }
+                (now, 1)
+            }
+        };
+        self.map.insert(key.clone(), (start, count));
+        if count > max {
+            let left = window.saturating_sub(now.saturating_duration_since(start));
+            let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+            return Err(Limited {
+                retry_after_secs: secs.max(1),
+            });
+        }
+        Ok(())
+    }
+}
+
+struct State {
+    send_ips: Windows<IpAddr>,
+    send_sessions: Windows<(String, String)>,
+    read_ips: Windows<IpAddr>,
+    read_sessions: Windows<(String, String)>,
+}
+
+pub struct WebChatLimiter {
+    limits: WebChatLimits,
+    state: Mutex<State>,
+}
+
+impl WebChatLimiter {
+    pub fn new(limits: WebChatLimits) -> Self {
+        let n = limits.max_entries;
+        Self {
+            state: Mutex::new(State {
+                send_ips: Windows::new(n),
+                send_sessions: Windows::new(n),
+                read_ips: Windows::new(n),
+                read_sessions: Windows::new(n),
+            }),
+            limits,
+        }
+    }
+
+    pub fn limits(&self) -> &WebChatLimits {
+        &self.limits
+    }
+
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn check_send_ip(&self, ip: IpAddr, now: Instant) -> Result<(), Limited> {
+        let l = &self.limits;
+        self.state().send_ips.hit(&ip, l.send_ip_max, l.window, now)
+    }
+
+    pub fn check_send_session(
+        &self,
+        tenant: &str,
+        session: &str,
+        now: Instant,
+    ) -> Result<(), Limited> {
+        let l = &self.limits;
+        let key = (tenant.to_string(), session.to_string());
+        self.state()
+            .send_sessions
+            .hit(&key, l.send_session_max, l.window, now)
+    }
+
+    pub fn check_read_ip(&self, ip: IpAddr, now: Instant) -> Result<(), Limited> {
+        let l = &self.limits;
+        self.state().read_ips.hit(&ip, l.read_ip_max, l.window, now)
+    }
+
+    pub fn check_read_session(
+        &self,
+        tenant: &str,
+        session: &str,
+        now: Instant,
+    ) -> Result<(), Limited> {
+        let l = &self.limits;
+        let key = (tenant.to_string(), session.to_string());
+        self.state()
+            .read_sessions
+            .hit(&key, l.read_session_max, l.window, now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn limiter(max: u32, entries: usize) -> WebChatLimiter {
+        WebChatLimiter::new(WebChatLimits {
+            window: Duration::from_secs(60),
+            send_ip_max: max,
+            send_session_max: max,
+            read_ip_max: max,
+            read_session_max: max,
+            max_entries: entries,
+        })
+    }
+
+    #[test]
+    fn the_budget_is_spent_then_refused_with_the_time_left_and_reopens() {
+        let l = limiter(2, 10);
+        let t0 = Instant::now();
+        let ip: IpAddr = "10.0.0.1".parse().unwrap();
+        assert!(l.check_send_ip(ip, t0).is_ok());
+        assert!(l.check_send_ip(ip, t0 + Duration::from_secs(1)).is_ok());
+        let e = l
+            .check_send_ip(ip, t0 + Duration::from_secs(20))
+            .unwrap_err();
+        assert_eq!(e.retry_after_secs, 40);
+        // the refusal itself keeps counting, the window does not slide
+        let e = l
+            .check_send_ip(ip, t0 + Duration::from_secs(59))
+            .unwrap_err();
+        assert_eq!(e.retry_after_secs, 1);
+        assert!(l.check_send_ip(ip, t0 + Duration::from_secs(60)).is_ok());
+    }
+
+    #[test]
+    fn keys_sessions_tenants_and_kinds_do_not_share_budgets() {
+        let l = limiter(1, 10);
+        let t = Instant::now();
+        assert!(l.check_send_session("acme", "s1", t).is_ok());
+        assert!(l.check_send_session("acme", "s1", t).is_err());
+        assert!(l.check_send_session("acme", "s2", t).is_ok());
+        assert!(
+            l.check_send_session("globex", "s1", t).is_ok(),
+            "same session id, other tenant"
+        );
+        assert!(
+            l.check_read_session("acme", "s1", t).is_ok(),
+            "reading has its own budget"
+        );
+        let ip: IpAddr = "10.0.0.2".parse().unwrap();
+        assert!(l.check_send_ip(ip, t).is_ok());
+        assert!(l.check_read_ip(ip, t).is_ok());
+    }
+
+    #[test]
+    fn the_map_stays_bounded_dropping_the_oldest_window() {
+        let l = limiter(1, 2);
+        let t = Instant::now();
+        assert!(l.check_send_session("a", "1", t).is_ok());
+        assert!(
+            l.check_send_session("a", "2", t + Duration::from_secs(1))
+                .is_ok()
+        );
+        assert!(
+            l.check_send_session("a", "3", t + Duration::from_secs(2))
+                .is_ok()
+        );
+        assert_eq!(l.state().send_sessions.map.len(), 2);
+        // "1" was evicted: it starts fresh (documented trade-off of a bounded map)
+        assert!(
+            l.check_send_session("a", "1", t + Duration::from_secs(3))
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn defaults_are_the_documented_numbers() {
+        let d = WebChatLimits::default();
+        assert_eq!(
+            (
+                d.send_ip_max,
+                d.send_session_max,
+                d.read_ip_max,
+                d.read_session_max,
+                d.window.as_secs()
+            ),
+            (30, 10, 120, 30, 60)
+        );
+    }
+}

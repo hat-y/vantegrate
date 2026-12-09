@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use vantegrate_core_api::app::{AppState, router};
 use vantegrate_core_api::config::{AdminConfig, Config};
+use vantegrate_core_api::web_chat_limit::WebChatLimiter;
 use vantegrate_core_api::{background, shutdown, telemetry};
 use vantegrate_core_auth::LoginLimiter;
 use vantegrate_core_outbound::Outbound;
@@ -66,6 +67,7 @@ async fn serve() -> Result<(), String> {
         outbound,
         storage,
         limiter: Arc::new(LoginLimiter::new(config.rate_limit.clone())),
+        web_chat_limiter: Arc::new(WebChatLimiter::new(config.web_chat_limits.clone())),
         config: Arc::new(config),
         started: Instant::now(),
     };

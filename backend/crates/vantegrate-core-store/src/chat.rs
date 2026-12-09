@@ -443,7 +443,7 @@ pub struct Page<T> {
 }
 
 impl<T> Page<T> {
-    fn from_rows(mut rows: Vec<T>, limit: i64) -> Self {
+    pub(crate) fn from_rows(mut rows: Vec<T>, limit: i64) -> Self {
         let has_more = rows.len() as i64 > limit;
         rows.truncate(limit.max(0) as usize);
         Page {

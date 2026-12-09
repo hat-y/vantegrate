@@ -271,3 +271,64 @@ pub struct ChatFolderRuleDto {
     #[serde(rename = "updatedAt")]
     pub updated_at: String,
 }
+
+// ---- Public web chat (T64, ADR-0001 D59) -------------------------------------------------------
+
+/// Longest widget session id, in characters: the `session_key` column is `VARCHAR(100)` (TS allowed 200;
+/// a widget session is a UUID, 36).
+pub const MAX_WEB_SESSION_CHARS: usize = 100;
+/// Longest `Idempotency-Key` of `POST /api/chat/send`, in characters.
+pub const MAX_IDEMPOTENCY_KEY_CHARS: usize = 200;
+
+/// Answer of `POST /api/chat/send`: the message was stored and, unless a person has the
+/// conversation, the bot was queued. The bot's reply is NOT here: read it from
+/// `GET /api/chat/messages` (D59).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WebChatSendDto {
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+    /// The stored message (the same one again when the `Idempotency-Key` was replayed).
+    #[serde(rename = "messageId")]
+    pub message_id: String,
+    /// Always `queued`.
+    pub status: String,
+    /// A person has the conversation: no bot reply is coming, an operator will answer.
+    #[serde(rename = "humanInTheLoop")]
+    pub human_in_the_loop: bool,
+}
+
+/// One message of the public web chat. No internal ids of the console beyond the message id.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WebChatMessageDto {
+    pub id: String,
+    #[serde(rename = "sessionId")]
+    pub session_id: String,
+    /// Always `Web`.
+    pub channel: String,
+    /// `inbound` (from the visitor) or `outbound` (bot or operator): the TS widget shape.
+    pub direction: String,
+    /// `client`, `bot` or `human`.
+    pub author: String,
+    pub content: String,
+    #[serde(rename = "displayName")]
+    pub display_name: Option<String>,
+    /// ISO 8601.
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+}
+
+/// Answer of `GET /api/chat/messages`: oldest first. Poll with `since = latestCursor` of the last
+/// answer that had messages; an unknown session is an empty page, never a 404.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WebChatMessagesDto {
+    pub messages: Vec<WebChatMessageDto>,
+    /// More messages follow this page: pass it as `since`; `null` on the last page.
+    #[serde(rename = "nextCursor")]
+    pub next_cursor: Option<String>,
+    /// Position of the last message returned (`null` for an empty page): pass it as `since`.
+    #[serde(rename = "latestCursor")]
+    pub latest_cursor: Option<String>,
+}

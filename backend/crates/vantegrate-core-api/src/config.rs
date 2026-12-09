@@ -15,6 +15,7 @@ use vantegrate_core_storage::StorageConfig;
 use vantegrate_core_store::secrets::SecretKeys;
 
 use crate::chat_dispatch::DispatchConfig;
+use crate::web_chat_limit::WebChatLimits;
 
 use crate::client_ip::TrustedProxies;
 
@@ -108,6 +109,8 @@ pub struct Config {
     pub chat_batch_window: Duration,
     /// Outbound chat dispatcher (T66, ADR-0001 D56).
     pub chat_dispatch: DispatchConfig,
+    /// Abuse limits of the public web chat (T64, ADR-0001 D59).
+    pub web_chat_limits: WebChatLimits,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -244,6 +247,20 @@ impl Config {
                 1,
             )?),
         };
+        let wl = WebChatLimits::default();
+        let web_chat_limits = WebChatLimits {
+            window: Duration::from_secs(number(
+                &get,
+                "WEB_CHAT_RATE_WINDOW_SECS",
+                wl.window.as_secs(),
+                1,
+            )?),
+            send_ip_max: number(&get, "WEB_CHAT_SEND_IP_MAX", wl.send_ip_max, 1)?,
+            send_session_max: number(&get, "WEB_CHAT_SEND_SESSION_MAX", wl.send_session_max, 1)?,
+            read_ip_max: number(&get, "WEB_CHAT_READ_IP_MAX", wl.read_ip_max, 1)?,
+            read_session_max: number(&get, "WEB_CHAT_READ_SESSION_MAX", wl.read_session_max, 1)?,
+            max_entries: wl.max_entries,
+        };
         let channel_keys = SecretKeys::from_lookup(&get)
             .map_err(|e| ConfigError::Invalid {
                 name: e.name,
@@ -256,6 +273,7 @@ impl Config {
             channel_keys,
             chat_batch_window,
             chat_dispatch,
+            web_chat_limits,
             provider_gate: Arc::new(provider_gate),
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
@@ -524,6 +542,34 @@ mod tests {
             }
         );
         assert!(!c.trusted_proxies.is_empty());
+    }
+
+    #[test]
+    fn web_chat_limits_default_and_are_configurable() {
+        let c = Config::from_lookup(env(&OK)).unwrap();
+        assert_eq!(c.web_chat_limits, WebChatLimits::default());
+        let mut vars = OK.to_vec();
+        vars.extend([
+            ("WEB_CHAT_RATE_WINDOW_SECS", "30"),
+            ("WEB_CHAT_SEND_IP_MAX", "8"),
+            ("WEB_CHAT_SEND_SESSION_MAX", "3"),
+            ("WEB_CHAT_READ_IP_MAX", "50"),
+            ("WEB_CHAT_READ_SESSION_MAX", "20"),
+        ]);
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert_eq!(
+            (
+                c.web_chat_limits.window,
+                c.web_chat_limits.send_ip_max,
+                c.web_chat_limits.send_session_max,
+                c.web_chat_limits.read_ip_max,
+                c.web_chat_limits.read_session_max
+            ),
+            (Duration::from_secs(30), 8, 3, 50, 20)
+        );
+        let mut vars = OK.to_vec();
+        vars.push(("WEB_CHAT_SEND_SESSION_MAX", "0"));
+        assert!(Config::from_lookup(env(&vars)).is_err());
     }
 
     #[test]

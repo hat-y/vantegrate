@@ -33,11 +33,10 @@ use vantegrate_core_store::TenantContext;
 use vantegrate_core_store::channel_integrations::PROVIDER_META_CLOUD;
 use vantegrate_core_store::chat::{ChatChannel, MessageSource, NewMessage};
 use vantegrate_core_store::chat_ingest::{DeliveryOutcome, DeliveryReport};
-use vantegrate_core_store::jobs::{DebounceMode, DebouncedItem};
 use vantegrate_core_types::chat::{MAX_DISPLAY_NAME_CHARS, MAX_MESSAGE_CHARS};
 
 use crate::app::AppState;
-use crate::chat_bot::{BOT_MAX_ATTEMPTS, BOT_MAX_BATCH, BOT_QUEUE};
+use crate::chat_bot::route_inbound;
 use crate::error::{ApiError, code};
 use crate::modules::{ModuleRequirement, SelliumChat};
 use crate::permission_sets::{begin, internal};
@@ -550,30 +549,20 @@ async fn store_inbound(
     tx.apply_chat_folder_rules(conversation.id)
         .await
         .map_err(|e| internal(&e))?;
-    // The row is locked by the append: these flags are the ones this commit decides on.
-    let current = tx
-        .find_chat_conversation(conversation.id)
-        .await
-        .map_err(|e| internal(&e))?;
-    let human_has_it = current.is_none_or(|c| c.is_human_in_the_loop || c.needs_human_intervention);
-    if !human_has_it {
-        tx.enqueue_debounced(&DebouncedItem {
-            queue: BOT_QUEUE,
-            group: &conversation.id.to_string(),
-            item: json!({
-                "messageId": message.id,
-                "wamid": m.wamid,
-                "text": text,
-                "phoneNumberId": line,
-            }),
-            window: state.config.chat_batch_window,
-            mode: DebounceMode::Fixed,
-            max_batch: BOT_MAX_BATCH,
-            max_attempts: BOT_MAX_ATTEMPTS,
-        })
-        .await
-        .map_err(|e| internal(&e))?;
-    }
+    // The row is locked by the append: the flags `route_inbound` reads are the ones this commit
+    // decides on.
+    route_inbound(
+        state,
+        &mut tx,
+        conversation.id,
+        json!({
+            "messageId": message.id,
+            "wamid": m.wamid,
+            "text": text,
+            "phoneNumberId": line,
+        }),
+    )
+    .await?;
     tx.commit().await.map_err(|e| internal(&e))
 }
 

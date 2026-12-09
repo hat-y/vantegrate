@@ -1088,3 +1088,46 @@ export interface ViewList {
 	items: ViewDto[];
 }
 
+/** One message of the public web chat. No internal ids of the console beyond the message id. */
+export interface WebChatMessageDto {
+	id: string;
+	sessionId: string;
+	/** Always `Web`. */
+	channel: string;
+	/** `inbound` (from the visitor) or `outbound` (bot or operator): the TS widget shape. */
+	direction: string;
+	/** `client`, `bot` or `human`. */
+	author: string;
+	content: string;
+	displayName?: string;
+	/** ISO 8601. */
+	createdAt: string;
+}
+
+/**
+ * Answer of `GET /api/chat/messages`: oldest first. Poll with `since = latestCursor` of the last
+ * answer that had messages; an unknown session is an empty page, never a 404.
+ */
+export interface WebChatMessagesDto {
+	messages: WebChatMessageDto[];
+	/** More messages follow this page: pass it as `since`; `null` on the last page. */
+	nextCursor?: string;
+	/** Position of the last message returned (`null` for an empty page): pass it as `since`. */
+	latestCursor?: string;
+}
+
+/**
+ * Answer of `POST /api/chat/send`: the message was stored and, unless a person has the
+ * conversation, the bot was queued. The bot's reply is NOT here: read it from
+ * `GET /api/chat/messages` (D59).
+ */
+export interface WebChatSendDto {
+	conversationId: string;
+	/** The stored message (the same one again when the `Idempotency-Key` was replayed). */
+	messageId: string;
+	/** Always `queued`. */
+	status: string;
+	/** A person has the conversation: no bot reply is coming, an operator will answer. */
+	humanInTheLoop: boolean;
+}
+
