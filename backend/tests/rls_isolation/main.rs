@@ -7,6 +7,7 @@
 
 mod arconte;
 mod audit_order;
+mod channel_integrations;
 mod chat;
 mod chat_assign;
 mod chat_store;
@@ -657,6 +658,8 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
         [
             "arconte_run_results",
             "arconte_runs",
+            "channel_credentials",
+            "channel_lines",
             "chat_folder_rules",
             "chat_folders",
             "chat_outbound_messages",

@@ -16,6 +16,7 @@ unsafe_code = "forbid"
 all = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc", "getrandom"] }
 argon2 = { version = "0.5", features = ["std", "rand"] }
 axum = "0.8"
 base64 = "0.22"

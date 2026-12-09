@@ -4,6 +4,7 @@
 pub mod arconte;
 pub mod auth;
 pub mod catalog;
+pub mod channel_integrations;
 pub mod chat;
 pub mod chat_assign;
 pub mod chat_outbound;
@@ -18,6 +19,7 @@ pub mod orders;
 pub mod permission_sets;
 pub mod rbac;
 pub mod records;
+pub mod secrets;
 pub mod seed;
 pub mod settings;
 pub mod setup_audit;

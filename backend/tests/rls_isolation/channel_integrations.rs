@@ -1,0 +1,644 @@
+//! Channel integrations (T69, migration 0027): `channel_lines` and `channel_credentials` force RLS
+//! with the policy pair and minimal grants, a tenant never sees or writes another tenant's rows,
+//! a provider line belongs to exactly one tenant, `resolve_channel_line` returns the owner of an
+//! active line and nothing else, and the store seals/opens credentials against real Postgres.
+//! Raw-SQL writes run in transactions that roll back; store writes commit rows with unique
+//! (random) provider line ids, so the shared tenants keep working.
+
+use super::*;
+use vantegrate_core_store::TenantContext;
+use vantegrate_core_store::channel_integrations::{
+    CreateLine, CredentialsError, LineChanges, NewChannelLine, PROVIDER_META_CLOUD,
+};
+use vantegrate_core_store::secrets::{SecretKeys, SecretsError};
+
+// Obviously fake master keys (base64 of 32 bytes), never real ones.
+const KEY_A: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+const KEY_B: &str = "H/4d/Bv6Gfgd9hX0E/IQDw4NDAsKCQgHBgUEAwIBAAA=";
+
+fn keys(key: &'static str, id: &'static str) -> SecretKeys {
+    SecretKeys::from_lookup(|k| match k {
+        "CHANNEL_SECRETS_KEY" => Some(key.to_string()),
+        "CHANNEL_SECRETS_KEY_ID" => Some(id.to_string()),
+        _ => None,
+    })
+    .unwrap()
+    .unwrap()
+}
+
+fn line_id() -> String {
+    format!("9{}", Uuid::now_v7().as_u128() % 10u128.pow(14))
+}
+
+async fn stores() -> (Store, TenantContext, TenantContext) {
+    let store = Store::connect(&url(), 4).await.unwrap();
+    let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
+    (store, acme, globex)
+}
+
+async fn make_line(store: &Store, tenant: &TenantContext, external: &str, actor: Uuid) -> Uuid {
+    let mut tx = store.begin_tenant(tenant).await.unwrap();
+    let new = NewChannelLine {
+        channel: "Whatsapp",
+        external_line_id: external,
+        display_name: "FAKE line",
+    };
+    let CreateLine::Created(line) = tx.create_channel_line(&new, actor).await.unwrap() else {
+        panic!("{external} should be free");
+    };
+    tx.commit().await.unwrap();
+    line.id
+}
+
+/// An existing user of the tenant (audit rows reference it).
+async fn a_user(pool: &PgPool, tenant: Uuid) -> Uuid {
+    let mut tx = tx_as(pool, tenant).await;
+    sqlx::query_scalar("SELECT id FROM users ORDER BY id LIMIT 1")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn both_tables_force_rls_with_the_policy_pair_and_minimal_grants() {
+    let pool = pool(1).await;
+    for table in ["channel_lines", "channel_credentials"] {
+        let row = sqlx::query(
+            "SELECT relrowsecurity AS on_, relforcerowsecurity AS forced FROM pg_class \
+             WHERE oid = ('public.' || $1)::regclass",
+        )
+        .bind(table)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(
+            row.get::<bool, _>("on_") && row.get::<bool, _>("forced"),
+            "{table}"
+        );
+        let policies: Vec<(String, String)> = sqlx::query_as(
+            "SELECT policyname, permissive FROM pg_policies \
+             WHERE schemaname = 'public' AND tablename = $1 ORDER BY policyname",
+        )
+        .bind(table)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            policies,
+            [
+                ("allow_all".to_string(), "PERMISSIVE".to_string()),
+                ("tenant_isolation".to_string(), "RESTRICTIVE".to_string()),
+            ],
+            "{table}"
+        );
+        for (privilege, expected) in [
+            ("SELECT", true),
+            ("INSERT", true),
+            ("UPDATE", false),
+            ("DELETE", false),
+            ("TRUNCATE", false),
+        ] {
+            let has: bool = sqlx::query_scalar("SELECT has_table_privilege(current_user, $1, $2)")
+                .bind(format!("public.{table}"))
+                .bind(privilege)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(has, expected, "{table} table {privilege}");
+        }
+    }
+    for (table, column, expected) in [
+        ("channel_lines", "display_name", true),
+        ("channel_lines", "is_active", true),
+        ("channel_lines", "updated_at", true),
+        ("channel_lines", "tenant_id", false),
+        ("channel_lines", "channel", false),
+        ("channel_lines", "provider", false),
+        ("channel_lines", "external_line_id", false),
+        ("channel_credentials", "ciphertext", true),
+        ("channel_credentials", "nonce", true),
+        ("channel_credentials", "key_id", true),
+        ("channel_credentials", "fingerprint", true),
+        ("channel_credentials", "tenant_id", false),
+        ("channel_credentials", "kind", false),
+        ("channel_credentials", "provider", false),
+    ] {
+        let has: bool =
+            sqlx::query_scalar("SELECT has_column_privilege(current_user, $1, $2, 'UPDATE')")
+                .bind(format!("public.{table}"))
+                .bind(column)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(has, expected, "{table}.{column} UPDATE");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_tenant_cannot_see_or_write_another_tenants_lines() {
+    let pool = pool(1).await;
+    let (a, g) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let ext = line_id();
+    let mut tx = tx_as(&pool, a).await;
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, display_name) \
+         VALUES ($1, $2, 'Whatsapp', 'meta_cloud', $3, 'FAKE') RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(a)
+    .bind(&ext)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(g.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_lines WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(seen, 0, "globex does not see acme's line");
+    let updated = sqlx::query("UPDATE channel_lines SET is_active = false WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(updated.rows_affected(), 0, "globex cannot update it");
+    // Globex may not write a row that names acme either.
+    sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
+    let err = sqlx::query(
+        "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, display_name) \
+         VALUES ($1, $2, 'Whatsapp', 'meta_cloud', $3, 'FAKE')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(a)
+    .bind(line_id())
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
+    sqlx::query("ROLLBACK TO SAVEPOINT s")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Without any tenant context there are no rows at all.
+    sqlx::query("SELECT set_config('app.tenant_id', '', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let none: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_lines")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(none, 0, "no tenant context, no lines");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_provider_line_belongs_to_one_tenant_and_values_are_checked() {
+    let pool = pool(1).await;
+    let (a, g) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let ext = line_id();
+    let insert = "INSERT INTO channel_lines (id, tenant_id, channel, provider, external_line_id, display_name) \
+                  VALUES ($1, $2, $3, $4, $5, $6)";
+    let mut tx = tx_as(&pool, a).await;
+    sqlx::query(insert)
+        .bind(Uuid::now_v7())
+        .bind(a)
+        .bind("Whatsapp")
+        .bind("meta_cloud")
+        .bind(&ext)
+        .bind("FAKE")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
+    // Same tenant, same channel and line: the tenant-level UNIQUE.
+    let err = sqlx::query(insert)
+        .bind(Uuid::now_v7())
+        .bind(a)
+        .bind("Whatsapp")
+        .bind("meta_cloud")
+        .bind(&ext)
+        .bind("FAKE")
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(sqlstate(&err).as_deref(), Some("23505"), "{err}");
+    sqlx::query("ROLLBACK TO SAVEPOINT s")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Another tenant, same provider line: refused by the global UNIQUE.
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(g.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let err = sqlx::query(insert)
+        .bind(Uuid::now_v7())
+        .bind(g)
+        .bind("Whatsapp")
+        .bind("meta_cloud")
+        .bind(&ext)
+        .bind("FAKE")
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(sqlstate(&err).as_deref(), Some("23505"), "{err}");
+    assert!(
+        format!("{err}").contains("channel_lines_provider_line_key"),
+        "the global constraint refused it: {err}"
+    );
+    drop(tx);
+
+    for (channel, provider, external, name) in [
+        ("Telegram", "meta_cloud", "1234", "FAKE"),
+        ("Whatsapp", "twilio", "1234", "FAKE"),
+        ("Whatsapp", "meta_cloud", "", "FAKE"),
+        ("Whatsapp", "meta_cloud", "1234", "   "),
+    ] {
+        let mut tx = tx_as(&pool, a).await;
+        let err = sqlx::query(insert)
+            .bind(Uuid::now_v7())
+            .bind(a)
+            .bind(channel)
+            .bind(provider)
+            .bind(external)
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            sqlstate(&err).as_deref(),
+            Some("23514"),
+            "{channel}/{provider}/{external:?}/{name:?}: {err}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn credentials_are_isolated_constrained_and_never_deletable() {
+    let pool = pool(1).await;
+    let (a, g) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let insert = "INSERT INTO channel_credentials (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
+                  VALUES ($1, $2, $3, $4, $5, $6, $7)";
+    let bytes = vec![7u8; 30];
+    let nonce = vec![1u8; 12];
+    let mut tx = tx_as(&pool, a).await;
+    let err = sqlx::query("DELETE FROM channel_credentials WHERE kind = 'app_secret'")
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        sqlstate(&err).as_deref(),
+        Some("42501"),
+        "no DELETE grant: {err}"
+    );
+    drop(tx);
+
+    // Rolled back: the CHECKs and the cross-tenant refusal (savepoints keep the tx usable).
+    let mut tx = tx_as(&pool, a).await;
+    sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
+    for (kind, ct, nn, key_id, fp, why) in [
+        ("password", &bytes, &nonce, "v1", "abcd", "unknown kind"),
+        (
+            "app_secret",
+            &bytes,
+            &vec![1u8; 11],
+            "v1",
+            "abcd",
+            "nonce length",
+        ),
+        (
+            "app_secret",
+            &vec![1u8; 4],
+            &nonce,
+            "v1",
+            "abcd",
+            "ciphertext too short",
+        ),
+        (
+            "app_secret",
+            &bytes,
+            &nonce,
+            "bad id!",
+            "abcd",
+            "key id charset",
+        ),
+        (
+            "app_secret",
+            &bytes,
+            &nonce,
+            "v1",
+            "abcde",
+            "fingerprint longer than 4",
+        ),
+        ("app_secret", &bytes, &nonce, "v1", "", "empty fingerprint"),
+    ] {
+        let err = sqlx::query(insert)
+            .bind(a)
+            .bind("meta_cloud")
+            .bind(kind)
+            .bind(ct)
+            .bind(nn)
+            .bind(key_id)
+            .bind(fp)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(sqlstate(&err).as_deref(), Some("23514"), "{why}: {err}");
+        sqlx::query("ROLLBACK TO SAVEPOINT s")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    let err = sqlx::query(insert)
+        .bind(g)
+        .bind("meta_cloud")
+        .bind("verify_token")
+        .bind(&bytes)
+        .bind(&nonce)
+        .bind("v1")
+        .bind("abcd")
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        sqlstate(&err).as_deref(),
+        Some("42501"),
+        "acme cannot write a globex credential: {err}"
+    );
+    sqlx::query("ROLLBACK TO SAVEPOINT s")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', '', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let none: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_credentials")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(none, 0, "no tenant context, no credentials");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn resolve_returns_only_the_owner_of_an_active_line() {
+    let (store, acme, globex) = stores().await;
+    let pool = pool(1).await;
+    let actor = a_user(&pool, acme.id()).await;
+    let ext = line_id();
+    let id = make_line(&store, &acme, &ext, actor).await;
+
+    // The webhook path: no tenant context, only the provider line.
+    let found = store
+        .resolve_channel_line(PROVIDER_META_CLOUD, &ext)
+        .await
+        .unwrap()
+        .expect("resolved");
+    assert_eq!((found.tenant_id, found.line_id), (acme.id(), id));
+    assert!(
+        store
+            .resolve_channel_line(PROVIDER_META_CLOUD, &line_id())
+            .await
+            .unwrap()
+            .is_none(),
+        "unknown line"
+    );
+    assert!(
+        store
+            .resolve_channel_line("other_provider", &ext)
+            .await
+            .unwrap()
+            .is_none(),
+        "same line id under another provider"
+    );
+    let long_prefix = format!("{}%", &ext[..6]);
+    for pattern in ["%", &ext[..4], long_prefix.as_str()] {
+        assert!(
+            store
+                .resolve_channel_line(PROVIDER_META_CLOUD, pattern)
+                .await
+                .unwrap()
+                .is_none(),
+            "exact match only: {pattern}"
+        );
+    }
+
+    // The function is not a general read path: the table itself stays invisible without context,
+    // and the function exposes exactly two columns.
+    let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_lines")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(visible, 0, "a plain app connection sees no lines");
+    let cols: Vec<String> = sqlx::query_scalar(
+        "SELECT unnest(proargnames) FROM pg_proc WHERE oid = 'resolve_channel_line(text, text)'::regprocedure",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        cols,
+        ["p_provider", "p_external_line_id", "tenant_id", "line_id"]
+    );
+
+    // Another tenant cannot claim the same provider line, and the owner stays the owner.
+    let mut tx = store.begin_tenant(&globex).await.unwrap();
+    let dup = NewChannelLine {
+        channel: "Whatsapp",
+        external_line_id: &ext,
+        display_name: "FAKE thief",
+    };
+    assert!(matches!(
+        tx.create_channel_line(&dup, actor).await.unwrap(),
+        CreateLine::Duplicate
+    ));
+    drop(tx);
+    let again = store
+        .resolve_channel_line(PROVIDER_META_CLOUD, &ext)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(again.tenant_id, acme.id());
+
+    // A disabled line stops resolving; enabling it brings it back.
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let off = LineChanges {
+        is_active: Some(false),
+        ..Default::default()
+    };
+    tx.update_channel_line(id, &off, actor).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        store
+            .resolve_channel_line(PROVIDER_META_CLOUD, &ext)
+            .await
+            .unwrap()
+            .is_none(),
+        "disabled line"
+    );
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let on = LineChanges {
+        is_active: Some(true),
+        ..Default::default()
+    };
+    tx.update_channel_line(id, &on, actor).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        store
+            .resolve_channel_line(PROVIDER_META_CLOUD, &ext)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_resolve_function_is_definer_with_a_fixed_search_path_and_no_public_execute() {
+    let pool = pool(1).await;
+    let row = sqlx::query(
+        "SELECT p.prosecdef, pg_get_userbyid(p.proowner) AS owner, p.proconfig, \
+                has_function_privilege(current_user, p.oid, 'EXECUTE') AS app_can, \
+                EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0) AS public_can \
+         FROM pg_proc p WHERE p.oid = 'resolve_channel_line(text, text)'::regprocedure",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(row.get::<bool, _>("prosecdef"));
+    assert_eq!(row.get::<String, _>("owner"), "vantegrate_migrator");
+    let config: Vec<String> = row.get("proconfig");
+    assert_eq!(config, ["search_path=pg_catalog, pg_temp"]);
+    assert!(row.get::<bool, _>("app_can"));
+    assert!(!row.get::<bool, _>("public_can"));
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn credentials_roundtrip_through_postgres_and_stay_bound_to_tenant_and_key() {
+    let (store, acme, globex) = stores().await;
+    let pool = pool(1).await;
+    let actor = a_user(&pool, acme.id()).await;
+    let a = keys(KEY_A, "v1");
+    let marker = format!("{:x}", Uuid::now_v7().as_u128() & 0xffff_ffff);
+    let (token, app_secret) = (
+        format!("FAKE-access-token-{marker}"),
+        format!("FAKE-app-secret-{marker}"),
+    );
+
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    for (kind, value) in [("access_token", &token), ("app_secret", &app_secret)] {
+        let status = tx
+            .put_channel_credential(&a, PROVIDER_META_CLOUD, kind, value, actor)
+            .await
+            .unwrap();
+        assert_eq!(status.fingerprint, value[value.len() - 4..]);
+    }
+    tx.commit().await.unwrap();
+
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let loaded = tx
+        .load_channel_credentials(&a, PROVIDER_META_CLOUD)
+        .await
+        .unwrap();
+    assert_eq!(loaded.access_token.unwrap().expose(), token);
+    assert_eq!(loaded.app_secret.unwrap().expose(), app_secret);
+    // The stored bytes are not the plaintext.
+    let raw: Vec<u8> = sqlx::query_scalar(
+        "SELECT ciphertext FROM channel_credentials WHERE provider = 'meta_cloud' AND kind = 'access_token'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(!raw.windows(token.len()).any(|w| w == token.as_bytes()));
+    drop(tx);
+
+    // Another tenant does not get acme's values.
+    let mut tx = store.begin_tenant(&globex).await.unwrap();
+    let theirs = tx
+        .load_channel_credentials(&a, PROVIDER_META_CLOUD)
+        .await
+        .unwrap();
+    assert_ne!(
+        theirs.access_token.map(|s| s.expose().to_string()),
+        Some(token.clone())
+    );
+    drop(tx);
+
+    // A different master key cannot open them (error, not a silent None)...
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let wrong = tx
+        .load_channel_credentials(&keys(KEY_B, "v1"), PROVIDER_META_CLOUD)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        wrong,
+        CredentialsError::Secrets(SecretsError::Open)
+    ));
+    // ...nor can the same key under an id the row was not sealed with.
+    let renamed = tx
+        .load_channel_credentials(&keys(KEY_A, "v2"), PROVIDER_META_CLOUD)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        renamed,
+        CredentialsError::Secrets(SecretsError::Open)
+    ));
+    drop(tx);
+
+    // Copying acme's sealed access token into globex's row (what a DB-level attacker could do)
+    // does not decrypt: the associated data names the tenant.
+    let sealed: (Vec<u8>, Vec<u8>) = {
+        let mut tx = store.begin_tenant(&acme).await.unwrap();
+        sqlx::query_as(
+            "SELECT ciphertext, nonce FROM channel_credentials \
+             WHERE provider = 'meta_cloud' AND kind = 'access_token'",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+    };
+    let mut tx = store.begin_tenant(&globex).await.unwrap();
+    sqlx::query(
+        "INSERT INTO channel_credentials (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
+         VALUES ($1, 'meta_cloud', 'access_token', $2, $3, 'v1', 'abcd') \
+         ON CONFLICT (tenant_id, provider, kind) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, \
+           nonce = EXCLUDED.nonce, key_id = 'v1'",
+    )
+    .bind(globex.id())
+    .bind(&sealed.0)
+    .bind(&sealed.1)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let moved = tx
+        .load_channel_credentials(&a, PROVIDER_META_CLOUD)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        moved,
+        CredentialsError::Secrets(SecretsError::Open)
+    ));
+    // The transaction is dropped: globex's real row is untouched.
+}
