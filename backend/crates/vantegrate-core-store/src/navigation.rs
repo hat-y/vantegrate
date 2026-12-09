@@ -3,9 +3,12 @@
 //! one, every permission set holding `setup:manage` gets it `visible` (like the object default of
 //! T29), so an administrator who later removes the access does not get it back on the next seed.
 
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_types::grants::{Action, ActionMask};
 
+use crate::setup_audit::SetupAuditEntry;
 use crate::{StoreError, TenantTx, new_id};
 
 /// A core tab: a frontend component, an object (its api name), or both.
@@ -131,7 +134,7 @@ impl TenantTx {
 
     /// Adds `mask` on `(resource_type, resource_key)` to every set holding `setup:manage` that has
     /// no grant on it yet (never widens or narrows an existing one).
-    async fn grant_setup_managers(
+    pub(crate) async fn grant_setup_managers(
         &mut self,
         resource_type: &str,
         resource_key: &str,
@@ -192,5 +195,661 @@ impl TenantTx {
         )
         .fetch_all(&mut **self)
         .await?)
+    }
+}
+
+// ---- Admin (T34, T11c, ADR-0001 D40) -------------------------------------------------------
+
+/// Setup Audit Trail section of every change below.
+const SECTION: &str = "navigation";
+/// Gap between consecutive `sort_order` values (room for manual SQL fixes, like the seed).
+const ORDER_STEP: i32 = 10;
+
+/// A tab as the admin sees it (active or not).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdminTab {
+    pub app_slug: String,
+    pub slug: String,
+    pub label: String,
+    pub icon: Option<String>,
+    pub component_key: Option<String>,
+    pub object_api_name: Option<String>,
+    pub object_active: Option<bool>,
+    pub config: Value,
+    pub sort_order: i32,
+    pub is_active: bool,
+    pub is_system: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// An app as the admin sees it, with all its tabs (active or not).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdminApp {
+    pub slug: String,
+    pub label: String,
+    pub icon: Option<String>,
+    pub sort_order: i32,
+    pub is_active: bool,
+    pub is_system: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub tabs: Vec<AdminTab>,
+}
+
+impl AdminApp {
+    /// The audit snapshot: what an admin can edit or sees as state (no timestamps, no tabs).
+    fn snapshot(&self) -> Value {
+        json!({
+            "slug": self.slug, "label": self.label, "icon": self.icon,
+            "sortOrder": self.sort_order, "isActive": self.is_active, "isSystem": self.is_system,
+        })
+    }
+}
+
+impl AdminTab {
+    fn snapshot(&self) -> Value {
+        json!({
+            "appSlug": self.app_slug, "slug": self.slug, "label": self.label, "icon": self.icon,
+            "componentKey": self.component_key, "objectApiName": self.object_api_name,
+            "config": self.config, "sortOrder": self.sort_order, "isActive": self.is_active,
+            "isSystem": self.is_system,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct AppRecord {
+    slug: String,
+    label: String,
+    icon: Option<String>,
+    sort_order: i32,
+    is_active: bool,
+    is_system: bool,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct TabRecord {
+    app_slug: String,
+    slug: String,
+    label: String,
+    icon: Option<String>,
+    component_key: Option<String>,
+    object_api_name: Option<String>,
+    object_active: Option<bool>,
+    config: String,
+    sort_order: i32,
+    is_active: bool,
+    is_system: bool,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+impl From<TabRecord> for AdminTab {
+    fn from(r: TabRecord) -> Self {
+        Self {
+            app_slug: r.app_slug,
+            slug: r.slug,
+            label: r.label,
+            icon: r.icon,
+            component_key: r.component_key,
+            object_api_name: r.object_api_name,
+            object_active: r.object_active,
+            config: serde_json::from_str(&r.config).unwrap_or_else(|_| json!({})),
+            sort_order: r.sort_order,
+            is_active: r.is_active,
+            is_system: r.is_system,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        }
+    }
+}
+
+const APP_COLUMNS: &str =
+    "slug, label, icon, sort_order, is_active, is_system, created_at, updated_at";
+const TAB_SELECT: &str = "SELECT a.slug AS app_slug, t.slug, t.label, t.icon, t.component_key, \
+        o.api_name AS object_api_name, o.is_active AS object_active, t.config::text AS config, \
+        t.sort_order, t.is_active, t.is_system, t.created_at, t.updated_at \
+    FROM meta_tabs t JOIN meta_apps a ON a.id = t.app_id \
+    LEFT JOIN object_definitions o ON o.id = t.object_id";
+
+pub struct NewApp<'a> {
+    pub slug: &'a str,
+    pub label: &'a str,
+    pub icon: Option<&'a str>,
+}
+
+pub struct NewTab<'a> {
+    pub slug: &'a str,
+    pub label: &'a str,
+    pub icon: Option<&'a str>,
+    pub component_key: Option<&'a str>,
+    /// Api name of the object an object tab lists; resolved to `object_id`.
+    pub object_api_name: Option<&'a str>,
+    pub config: &'a Value,
+}
+
+/// The members present change (`icon: Some(None)` clears it).
+#[derive(Default)]
+pub struct AppChanges<'a> {
+    pub label: Option<&'a str>,
+    pub icon: Option<Option<&'a str>>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Default)]
+pub struct TabChanges<'a> {
+    pub label: Option<&'a str>,
+    pub icon: Option<Option<&'a str>>,
+    pub component_key: Option<Option<&'a str>>,
+    pub config: Option<&'a Value>,
+    pub is_active: Option<bool>,
+}
+
+pub enum CreateTab {
+    Created(Box<AdminTab>),
+    AppNotFound,
+    Duplicate,
+    /// `objectApiName` names no object of the tenant, or an inactive one.
+    InvalidObject,
+}
+
+pub enum UpdateTab {
+    Updated(Box<AdminTab>),
+    AppNotFound,
+    TabNotFound,
+    /// The edit would leave a tab with neither a component nor an object.
+    NoContent,
+}
+
+/// Why a reorder list is not exactly the current set of slugs.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct OrderMismatch {
+    /// Indexes of entries that repeat an earlier one.
+    pub duplicates: Vec<usize>,
+    /// Indexes of entries that are not a current slug.
+    pub unknown: Vec<usize>,
+    /// Current slugs the list does not name.
+    pub missing: Vec<String>,
+}
+
+pub enum Reorder<T> {
+    Done(T),
+    Mismatch(OrderMismatch),
+    AppNotFound,
+}
+
+/// `None` when `given` lists exactly the slugs of `current` once each (any order).
+fn order_mismatch(current: &[String], given: &[String]) -> Option<OrderMismatch> {
+    let mut seen = std::collections::HashSet::new();
+    let mut m = OrderMismatch::default();
+    for (i, slug) in given.iter().enumerate() {
+        if !current.contains(slug) {
+            m.unknown.push(i);
+        } else if !seen.insert(slug.as_str()) {
+            m.duplicates.push(i);
+        }
+    }
+    m.missing = current
+        .iter()
+        .filter(|s| !seen.contains(s.as_str()))
+        .cloned()
+        .collect();
+    (!m.duplicates.is_empty() || !m.unknown.is_empty() || !m.missing.is_empty()).then_some(m)
+}
+
+impl TenantTx {
+    /// Serializes the admin writes of this tenant (a reorder validates against the current set of
+    /// slugs, which a concurrent create would change). Held until the transaction ends.
+    async fn lock_navigation_admin(&mut self) -> Result<(), StoreError> {
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('navigation-admin:' || $1::text, 0))",
+        )
+        .bind(self.tenant_id.to_string())
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    async fn audit_nav(
+        &mut self,
+        actor: Uuid,
+        action: &str,
+        target_type: &str,
+        target_key: &str,
+        before: Option<&Value>,
+        after: Option<&Value>,
+    ) -> Result<(), StoreError> {
+        self.insert_setup_audit(&SetupAuditEntry {
+            actor,
+            action,
+            section: SECTION,
+            target_type,
+            target_key,
+            before,
+            after,
+        })
+        .await
+    }
+
+    async fn nav_tabs(&mut self, app_slug: Option<&str>) -> Result<Vec<AdminTab>, StoreError> {
+        let rows: Vec<TabRecord> = sqlx::query_as(&format!(
+            "{TAB_SELECT} WHERE ($1::text IS NULL OR a.slug = $1) \
+             ORDER BY a.slug, t.sort_order, t.slug"
+        ))
+        .bind(app_slug)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows.into_iter().map(AdminTab::from).collect())
+    }
+
+    /// Every app, inactive ones included, with all its tabs, ordered by sort order and slug.
+    pub async fn admin_navigation(&mut self) -> Result<Vec<AdminApp>, StoreError> {
+        let apps: Vec<AppRecord> = sqlx::query_as(&format!(
+            "SELECT {APP_COLUMNS} FROM meta_apps ORDER BY sort_order, slug"
+        ))
+        .fetch_all(&mut **self)
+        .await?;
+        let mut tabs = self.nav_tabs(None).await?;
+        Ok(apps
+            .into_iter()
+            .map(|a| {
+                let (mine, rest): (Vec<_>, Vec<_>) =
+                    tabs.drain(..).partition(|t| t.app_slug == a.slug);
+                tabs = rest;
+                app_with(a, mine)
+            })
+            .collect())
+    }
+
+    pub async fn admin_app(&mut self, slug: &str) -> Result<Option<AdminApp>, StoreError> {
+        let app: Option<AppRecord> = sqlx::query_as(&format!(
+            "SELECT {APP_COLUMNS} FROM meta_apps WHERE slug = $1"
+        ))
+        .bind(slug)
+        .fetch_optional(&mut **self)
+        .await?;
+        let Some(app) = app else { return Ok(None) };
+        let tabs = self.nav_tabs(Some(slug)).await?;
+        Ok(Some(app_with(app, tabs)))
+    }
+
+    pub async fn admin_tab(
+        &mut self,
+        app_slug: &str,
+        tab_slug: &str,
+    ) -> Result<Option<AdminTab>, StoreError> {
+        Ok(self
+            .nav_tabs(Some(app_slug))
+            .await?
+            .into_iter()
+            .find(|t| t.slug == tab_slug))
+    }
+
+    /// Creates an app after the existing ones and gives every `setup:manage` set `visible` on it
+    /// (once, no back-fill). `None` when the slug is taken. Audited.
+    pub async fn create_nav_app(
+        &mut self,
+        app: &NewApp<'_>,
+        actor: Uuid,
+    ) -> Result<Option<AdminApp>, StoreError> {
+        self.lock_navigation_admin().await?;
+        let created: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO meta_apps (id, tenant_id, slug, label, icon, sort_order) \
+             VALUES ($1, $2, $3, $4, $5, \
+                     (SELECT COALESCE(max(sort_order) + $6, 0) FROM meta_apps)) \
+             ON CONFLICT ON CONSTRAINT meta_apps_slug_unique DO NOTHING RETURNING id",
+        )
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(app.slug)
+        .bind(app.label)
+        .bind(app.icon)
+        .bind(ORDER_STEP)
+        .fetch_optional(&mut **self)
+        .await?;
+        if created.is_none() {
+            return Ok(None);
+        }
+        self.grant_setup_managers("app", app.slug, ActionMask::of(&[Action::Visible]))
+            .await?;
+        let row = self
+            .admin_app(app.slug)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        self.audit_nav(
+            actor,
+            "create",
+            "app",
+            app.slug,
+            None,
+            Some(&row.snapshot()),
+        )
+        .await?;
+        Ok(Some(row))
+    }
+
+    /// Edits label/icon/active. A change identical to the stored state writes nothing (no row, no
+    /// audit). The audit action is `disable`/`enable` when `is_active` flips, else `update`.
+    pub async fn update_nav_app(
+        &mut self,
+        slug: &str,
+        changes: &AppChanges<'_>,
+        actor: Uuid,
+    ) -> Result<Option<AdminApp>, StoreError> {
+        self.lock_navigation_admin().await?;
+        let Some(before) = self.admin_app(slug).await? else {
+            return Ok(None);
+        };
+        let label = changes.label.unwrap_or(&before.label);
+        let icon = changes.icon.unwrap_or(before.icon.as_deref());
+        let active = changes.is_active.unwrap_or(before.is_active);
+        if label == before.label && icon == before.icon.as_deref() && active == before.is_active {
+            return Ok(Some(before));
+        }
+        sqlx::query(
+            "UPDATE meta_apps SET label = $2, icon = $3, is_active = $4, updated_at = now() \
+             WHERE slug = $1",
+        )
+        .bind(slug)
+        .bind(label)
+        .bind(icon)
+        .bind(active)
+        .execute(&mut **self)
+        .await?;
+        let after = self
+            .admin_app(slug)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        let action = activation_action(before.is_active, after.is_active);
+        self.audit_nav(
+            actor,
+            action,
+            "app",
+            slug,
+            Some(&before.snapshot()),
+            Some(&after.snapshot()),
+        )
+        .await?;
+        Ok(Some(after))
+    }
+}
+
+fn app_with(a: AppRecord, tabs: Vec<AdminTab>) -> AdminApp {
+    AdminApp {
+        slug: a.slug,
+        label: a.label,
+        icon: a.icon,
+        sort_order: a.sort_order,
+        is_active: a.is_active,
+        is_system: a.is_system,
+        created_at: a.created_at,
+        updated_at: a.updated_at,
+        tabs,
+    }
+}
+
+fn activation_action(before: bool, after: bool) -> &'static str {
+    match (before, after) {
+        (true, false) => "disable",
+        (false, true) => "enable",
+        _ => "update",
+    }
+}
+
+impl TenantTx {
+    /// Creates a tab at the end of an app. An object tab (`object_api_name`) must name an existing
+    /// active object and writes no grants (the object's `read` gates it, T11b); any other tab gives
+    /// every `setup:manage` set `visible` on `tab.<app>.<tab>` (once, no back-fill). Audited.
+    pub async fn create_nav_tab(
+        &mut self,
+        app_slug: &str,
+        tab: &NewTab<'_>,
+        actor: Uuid,
+    ) -> Result<CreateTab, StoreError> {
+        self.lock_navigation_admin().await?;
+        let app_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM meta_apps WHERE slug = $1")
+            .bind(app_slug)
+            .fetch_optional(&mut **self)
+            .await?;
+        let Some(app_id) = app_id else {
+            return Ok(CreateTab::AppNotFound);
+        };
+        let object_id: Option<Uuid> = match tab.object_api_name {
+            Some(api_name) => {
+                let found: Option<(Uuid, bool)> = sqlx::query_as(
+                    "SELECT id, is_active FROM object_definitions WHERE api_name = $1",
+                )
+                .bind(api_name)
+                .fetch_optional(&mut **self)
+                .await?;
+                match found {
+                    Some((id, true)) => Some(id),
+                    _ => return Ok(CreateTab::InvalidObject),
+                }
+            }
+            None => None,
+        };
+        let created: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO meta_tabs \
+               (id, tenant_id, app_id, slug, label, icon, component_key, object_id, config, sort_order) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::jsonb, \
+                     (SELECT COALESCE(max(sort_order) + $10, 0) FROM meta_tabs WHERE app_id = $3)) \
+             ON CONFLICT ON CONSTRAINT meta_tabs_slug_unique DO NOTHING RETURNING id",
+        )
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(app_id)
+        .bind(tab.slug)
+        .bind(tab.label)
+        .bind(tab.icon)
+        .bind(tab.component_key)
+        .bind(object_id)
+        .bind(tab.config.to_string())
+        .bind(ORDER_STEP)
+        .fetch_optional(&mut **self)
+        .await?;
+        if created.is_none() {
+            return Ok(CreateTab::Duplicate);
+        }
+        let key = format!("{app_slug}.{}", tab.slug);
+        if object_id.is_none() {
+            self.grant_setup_managers("tab", &key, ActionMask::of(&[Action::Visible]))
+                .await?;
+        }
+        let row = self
+            .admin_tab(app_slug, tab.slug)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        self.audit_nav(actor, "create", "tab", &key, None, Some(&row.snapshot()))
+            .await?;
+        Ok(CreateTab::Created(Box::new(row)))
+    }
+
+    /// Edits a tab like [`Self::update_nav_app`] (plus component key and config).
+    pub async fn update_nav_tab(
+        &mut self,
+        app_slug: &str,
+        tab_slug: &str,
+        changes: &TabChanges<'_>,
+        actor: Uuid,
+    ) -> Result<UpdateTab, StoreError> {
+        self.lock_navigation_admin().await?;
+        let app_exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM meta_apps WHERE slug = $1)")
+                .bind(app_slug)
+                .fetch_one(&mut **self)
+                .await?;
+        if !app_exists {
+            return Ok(UpdateTab::AppNotFound);
+        }
+        let Some(before) = self.admin_tab(app_slug, tab_slug).await? else {
+            return Ok(UpdateTab::TabNotFound);
+        };
+        let label = changes.label.unwrap_or(&before.label);
+        let icon = changes.icon.unwrap_or(before.icon.as_deref());
+        let component = changes
+            .component_key
+            .unwrap_or(before.component_key.as_deref());
+        let config = changes.config.unwrap_or(&before.config);
+        let active = changes.is_active.unwrap_or(before.is_active);
+        if component.is_none() && before.object_api_name.is_none() {
+            return Ok(UpdateTab::NoContent);
+        }
+        if label == before.label
+            && icon == before.icon.as_deref()
+            && component == before.component_key.as_deref()
+            && *config == before.config
+            && active == before.is_active
+        {
+            return Ok(UpdateTab::Updated(Box::new(before)));
+        }
+        sqlx::query(
+            "UPDATE meta_tabs SET label = $3, icon = $4, component_key = $5, \
+                    config = $6::text::jsonb, is_active = $7, updated_at = now() \
+             WHERE slug = $2 AND app_id = (SELECT id FROM meta_apps WHERE slug = $1)",
+        )
+        .bind(app_slug)
+        .bind(tab_slug)
+        .bind(label)
+        .bind(icon)
+        .bind(component)
+        .bind(config.to_string())
+        .bind(active)
+        .execute(&mut **self)
+        .await?;
+        let after = self
+            .admin_tab(app_slug, tab_slug)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        let key = format!("{app_slug}.{tab_slug}");
+        let action = activation_action(before.is_active, after.is_active);
+        self.audit_nav(
+            actor,
+            action,
+            "tab",
+            &key,
+            Some(&before.snapshot()),
+            Some(&after.snapshot()),
+        )
+        .await?;
+        Ok(UpdateTab::Updated(Box::new(after)))
+    }
+
+    /// Reorders every app: `slugs` must be exactly the current slugs (inactive ones too). A list in
+    /// the current order writes nothing. Audited with the lists before and after.
+    pub async fn reorder_nav_apps(
+        &mut self,
+        slugs: &[String],
+        actor: Uuid,
+    ) -> Result<Reorder<Vec<AdminApp>>, StoreError> {
+        self.lock_navigation_admin().await?;
+        let current: Vec<String> =
+            sqlx::query_scalar("SELECT slug FROM meta_apps ORDER BY sort_order, slug")
+                .fetch_all(&mut **self)
+                .await?;
+        if let Some(m) = order_mismatch(&current, slugs) {
+            return Ok(Reorder::Mismatch(m));
+        }
+        if current != slugs {
+            sqlx::query(
+                "UPDATE meta_apps a SET sort_order = v.ord, updated_at = now() \
+                 FROM unnest($1::text[], $2::int[]) AS v(slug, ord) WHERE a.slug = v.slug",
+            )
+            .bind(slugs)
+            .bind(orders(slugs.len()))
+            .execute(&mut **self)
+            .await?;
+            let (before, after) = (json!({ "slugs": current }), json!({ "slugs": slugs }));
+            self.audit_nav(
+                actor,
+                "reorder",
+                "app_order",
+                "*",
+                Some(&before),
+                Some(&after),
+            )
+            .await?;
+        }
+        Ok(Reorder::Done(self.admin_navigation().await?))
+    }
+
+    /// Reorders the tabs of one app like [`Self::reorder_nav_apps`].
+    pub async fn reorder_nav_tabs(
+        &mut self,
+        app_slug: &str,
+        slugs: &[String],
+        actor: Uuid,
+    ) -> Result<Reorder<AdminApp>, StoreError> {
+        self.lock_navigation_admin().await?;
+        if self.admin_app(app_slug).await?.is_none() {
+            return Ok(Reorder::AppNotFound);
+        }
+        let current: Vec<String> = self
+            .nav_tabs(Some(app_slug))
+            .await?
+            .into_iter()
+            .map(|t| t.slug)
+            .collect();
+        if let Some(m) = order_mismatch(&current, slugs) {
+            return Ok(Reorder::Mismatch(m));
+        }
+        if current != slugs {
+            sqlx::query(
+                "UPDATE meta_tabs t SET sort_order = v.ord, updated_at = now() \
+                 FROM unnest($2::text[], $3::int[]) AS v(slug, ord) \
+                 WHERE t.slug = v.slug AND t.app_id = (SELECT id FROM meta_apps WHERE slug = $1)",
+            )
+            .bind(app_slug)
+            .bind(slugs)
+            .bind(orders(slugs.len()))
+            .execute(&mut **self)
+            .await?;
+            let (before, after) = (json!({ "slugs": current }), json!({ "slugs": slugs }));
+            self.audit_nav(
+                actor,
+                "reorder",
+                "tab_order",
+                app_slug,
+                Some(&before),
+                Some(&after),
+            )
+            .await?;
+        }
+        let app = self
+            .admin_app(app_slug)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        Ok(Reorder::Done(app))
+    }
+}
+
+/// `0, 10, 20, ...` for a list of `n` slugs.
+fn orders(n: usize) -> Vec<i32> {
+    (0..n as i32).map(|i| i * ORDER_STEP).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn an_order_list_must_be_exactly_the_current_slugs() {
+        let current = v(&["a", "b", "c"]);
+        assert_eq!(order_mismatch(&current, &v(&["c", "a", "b"])), None);
+        let m = order_mismatch(&current, &v(&["a", "a", "x"])).unwrap();
+        assert_eq!(
+            (m.duplicates, m.unknown, m.missing),
+            (vec![1], vec![2], v(&["b", "c"]))
+        );
+        let m = order_mismatch(&current, &v(&["a", "b"])).unwrap();
+        assert_eq!(m.missing, v(&["c"]));
+        assert!(order_mismatch(&current, &[]).is_some());
     }
 }

@@ -4,8 +4,8 @@
 Adaptación moderna del Universal Data Dictionary ([Salesforce Architects](https://architect.salesforce.com/docs/architect/fundamentals/guide/platform-multitenant-architecture.html)) evitando tablas EAV puras ([PostgreSQL JSONB vs EAV](https://www.reddit.com/r/PostgreSQL/comments/47fbl6/replacing_eav_with_jsonb_in_postgresql/)). Todas las tablas llevan `tenant_id UUID NOT NULL` e IDs **UUIDv7 (RFC 9562)** ([Fresha Data Engineering](https://medium.com/fresha-data-engineering/uuidv7-in-postgresql-the-really-dense-story-766799f34447)):
 
 1. **Navegación y Permisos:**
-   - `meta_apps (id, tenant_id, slug, label, icon, sort_order, is_active)`
-   - `meta_tabs (id, tenant_id, app_id, label, icon, component_key, route_path, config_json, sort_order)`
+   - `meta_apps (id, tenant_id, slug, label, icon, sort_order, is_active, is_system)`: el slug es inmutable; una app se desactiva (`is_active`), nunca se borra.
+   - `meta_tabs (id, tenant_id, app_id, slug, label, icon, component_key, object_id, config, sort_order, is_active, is_system)`: sin `route_path`; una pestaña renderiza un componente (`component_key`), un objeto (`object_id`, pestaña de objeto) o ambos; `config` es JSONB (objeto). La administración (`/api/v1/admin/navigation`) deja una fila por cambio en `setup_audit_trail (id, tenant_id, actor_id, action, section, target_type, target_key, before, after, created_at)`, solo-inserción para el rol de la app (ADR-0001 D40).
    - `meta_profiles (id, tenant_id, name, default_app_id, session_policy_json)` — perfil mínimo base: **sin grants** (solo app por defecto y política de sesión).
    - `meta_permission_sets (id, tenant_id, slug, label)` y `meta_permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)`.
    - `meta_permission_set_groups (id, tenant_id, key, label)` + `..._group_components (group_id, permission_set_id)`.

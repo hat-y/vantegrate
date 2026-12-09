@@ -11,6 +11,7 @@ pub mod permission_sets;
 pub mod rbac;
 pub mod records;
 pub mod seed;
+pub mod setup_audit;
 pub mod sharing;
 pub mod tenant;
 pub mod view_preferences;
