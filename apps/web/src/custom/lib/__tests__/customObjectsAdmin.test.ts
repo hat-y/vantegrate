@@ -3,9 +3,10 @@
 // Tests for the server-side admin client (customObjectsAdmin.ts). Mocks
 // backServerFetch so the URL/method/JSON contract is exercised byte-for-byte.
 //
-// The admin client routes through the BFF at /api/admin/custom-objects/*.
-// Each captured call should match the expected method + path; the body is
-// validated for createFieldService.
+// The admin client calls the Rust admin API (backServerFetch adds /api/v1):
+// /admin/custom-objects/objects[...]. Objects and fields are addressed by id,
+// so apiName-based services first resolve the id by api name. The real-URL
+// black-box checks live in customObjectsAdmin.rust.test.ts.
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { CustomObjectError } from '@/custom/types/customObjects';
@@ -81,7 +82,9 @@ describe('listAdminObjectsService', () => {
 
     expect(result).toEqual([expect.objectContaining({ apiName: 'Customer' })]);
     expect(backServerFetch).toHaveBeenCalledTimes(1);
-    expect(backServerFetch.mock.calls[0]![0]).toBe('/objects');
+    expect(backServerFetch.mock.calls[0]![0]).toBe(
+      '/admin/custom-objects/objects?includeInactive=true&pageSize=100&page=1',
+    );
   });
 
   it('throws SCHEMA_VALIDATION when an item is missing apiName', async () => {
@@ -97,34 +100,33 @@ describe('getAdminObjectByApiNameService', () => {
     backServerFetch.mockResolvedValueOnce(makeObject({ apiName: 'Order' }));
     const result = await getAdminObjectByApiNameService('Order');
     expect(result.apiName).toBe('Order');
-    expect(backServerFetch.mock.calls[0]![0]).toBe('/objects/by-api-name/Order');
+    expect(backServerFetch.mock.calls[0]![0]).toBe('/admin/custom-objects/objects/by-api-name/Order');
   });
 });
 
 describe('listAdminFieldsService', () => {
-  it('passes includeInactive=true so admins see disabled fields', async () => {
+  it('returns every field, disabled included', async () => {
     const allFields = [
       makeField({ id: 'f-1', apiName: 'websiteUrl', isActive: true }),
       makeField({ id: 'f-2', apiName: 'legacyField', isActive: false }),
     ];
-    backServerFetch.mockResolvedValueOnce({
-      object: makeObject(),
-      fields: { items: allFields, total: 2 },
-    });
+    backServerFetch.mockResolvedValueOnce(makeObject());
+    backServerFetch.mockResolvedValueOnce({ items: allFields, total: 2 });
 
     const result = await listAdminFieldsService('Customer');
     expect(result).toHaveLength(2);
-    const [path] = backServerFetch.mock.calls[0]!;
-    expect(path).toBe('/objects/Customer/schema?includeInactive=true');
+    expect(backServerFetch.mock.calls[1]![0]).toBe('/admin/custom-objects/objects/obj-1/fields');
   });
 
   it('accepts a flat array payload', async () => {
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce([makeField()]);
     const result = await listAdminFieldsService('Customer');
     expect(result).toHaveLength(1);
   });
 
   it('rejects when a returned field has an unknown kind', async () => {
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce([makeField({ kind: 'not-a-kind' })]);
     await expect(listAdminFieldsService('Order')).rejects.toMatchObject({
       code: 'SCHEMA_VALIDATION',
@@ -132,6 +134,7 @@ describe('listAdminFieldsService', () => {
   });
 
   it('accepts image and link kinds (matches backend enum)', async () => {
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce([
       makeField({ id: 'f-1', apiName: 'photoUrl', kind: 'image' }),
       makeField({ id: 'f-2', apiName: 'homepage', kind: 'link' }),
@@ -144,6 +147,7 @@ describe('listAdminFieldsService', () => {
 describe('createFieldService', () => {
   it('POSTs to /objects/:apiName/fields with the body', async () => {
     const created = makeField({ apiName: 'websiteUrl', label: 'Sitio web', kind: 'link' });
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce(created);
 
     const result = await createFieldService('Customer', {
@@ -154,8 +158,8 @@ describe('createFieldService', () => {
     });
 
     expect(result.kind).toBe('link');
-    const [path, init] = backServerFetch.mock.calls[0]!;
-    expect(path).toBe('/objects/Customer/fields');
+    const [path, init] = backServerFetch.mock.calls[1]!;
+    expect(path).toBe('/admin/custom-objects/objects/obj-1/fields');
     expect(init?.method).toBe('POST');
     const body = JSON.parse(init.body as string);
     expect(body.apiName).toBe('websiteUrl');
@@ -165,6 +169,7 @@ describe('createFieldService', () => {
 
   it('image kind serializes through unchanged', async () => {
     const created = makeField({ apiName: 'photoUrl', kind: 'image' });
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce(created);
 
     await createFieldService('Product', {
@@ -173,7 +178,7 @@ describe('createFieldService', () => {
       kind: 'image',
     });
 
-    const [, init] = backServerFetch.mock.calls[0]!;
+    const [, init] = backServerFetch.mock.calls[1]!;
     const body = JSON.parse((init as RequestInit).body as string);
     expect(body.kind).toBe('image');
   });
@@ -181,42 +186,47 @@ describe('createFieldService', () => {
 
 describe('disableFieldService / restoreFieldService', () => {
   it('disableFieldService POSTs to /disable', async () => {
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce(undefined);
     await disableFieldService('Customer', 'f-1');
-    const [path, init] = backServerFetch.mock.calls[0]!;
-    expect(path).toBe('/objects/Customer/fields/f-1/disable');
+    const [path, init] = backServerFetch.mock.calls[1]!;
+    expect(path).toBe('/admin/custom-objects/objects/obj-1/fields/f-1/disable');
     expect(init?.method).toBe('POST');
   });
 
   it('restoreFieldService POSTs to /restore', async () => {
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce(undefined);
     await restoreFieldService('Customer', 'f-1');
-    const [path, init] = backServerFetch.mock.calls[0]!;
-    expect(path).toBe('/objects/Customer/fields/f-1/restore');
+    const [path, init] = backServerFetch.mock.calls[1]!;
+    expect(path).toBe('/admin/custom-objects/objects/obj-1/fields/f-1/restore');
     expect(init?.method).toBe('POST');
   });
 });
 
 describe('disableObjectService / restoreObjectService', () => {
   it('disableObjectService POSTs to /disable', async () => {
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce(undefined);
     await disableObjectService('Customer');
-    const [path, init] = backServerFetch.mock.calls[0]!;
-    expect(path).toBe('/objects/Customer/disable');
+    const [path, init] = backServerFetch.mock.calls[1]!;
+    expect(path).toBe('/admin/custom-objects/objects/obj-1/disable');
     expect(init?.method).toBe('POST');
   });
 
   it('restoreObjectService POSTs to /restore', async () => {
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockResolvedValueOnce(undefined);
     await restoreObjectService('Customer');
-    const [path, init] = backServerFetch.mock.calls[0]!;
-    expect(path).toBe('/objects/Customer/restore');
+    const [path, init] = backServerFetch.mock.calls[1]!;
+    expect(path).toBe('/admin/custom-objects/objects/obj-1/restore');
     expect(init?.method).toBe('POST');
   });
 });
 
 describe('error decode', () => {
   it('decodes a backend error envelope into CustomObjectError', async () => {
+    backServerFetch.mockResolvedValueOnce(makeObject());
     backServerFetch.mockRejectedValueOnce(
       new Error('backend returned 409: {"code":"FIELD_ALREADY_DISABLED","message":"x"}'),
     );

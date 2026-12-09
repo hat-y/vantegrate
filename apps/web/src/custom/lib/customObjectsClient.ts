@@ -26,6 +26,7 @@ import {
 import { collectRecordFieldValues } from '@/core/lib/registry/relatedListValues';
 import {
   CustomObjectError,
+  collectObjectPages,
   type FieldDefinition,
   type ObjectDefinition,
   type RecordEnvelope,
@@ -86,20 +87,35 @@ function normalizeDataKeys(data: Record<string, unknown>): Record<string, unknow
  * Returns the CustomObjectError if decoding succeeds, otherwise null.
  */
 function tryDecodeBackendError(err: Error): CustomObjectError | null {
-  const match = err.message.match(/backend returned (\d+): (.+)/);
+  const match = err.message.match(/backend returned (\d+): ([\s\S]+)/);
   if (!match) return null;
   try {
-    const body = JSON.parse(match[2]);
-    return CustomObjectError.fromBackend({
-      statusCode: parseInt(match[1], 10),
-      error: '',
-      code: body.code ?? 'INTERNAL_ERROR',
-      message: body.message ?? match[2],
-      issues: body.issues,
-    });
+    return CustomObjectError.fromProblem(parseInt(match[1], 10), JSON.parse(match[2]));
   } catch {
     return null;
   }
+}
+
+/**
+ * Rust `RecordDto` -> `RecordEnvelope`. FLS (S28): `data` only holds the readable fields and can be
+ * empty, so a missing or null `data` is `{}`. Rust omits `deletedAt` / `ownerId` /
+ * `lastModifiedBy` when empty and has no `createdBy` (the owner is the closest member), so the
+ * envelope fills `deletedAt: null`, `createdBy: ownerId` and `lastModifiedBy` with ''.
+ */
+function toEnvelope<T>(raw: RecordEnvelope<T>): RecordEnvelope<T> {
+  const data = raw.data !== null && typeof raw.data === 'object' ? raw.data : ({} as T);
+  return {
+    ...raw,
+    data,
+    deletedAt: raw.deletedAt ?? null,
+    createdBy: raw.createdBy ?? raw.ownerId ?? '',
+    lastModifiedBy: raw.lastModifiedBy ?? '',
+  };
+}
+
+function toListEnvelope<T>(raw: RecordListEnvelope<T>): RecordListEnvelope<T> {
+  const items = Array.isArray(raw?.items) ? raw.items.map((r) => toEnvelope<T>(r)) : [];
+  return { ...raw, items };
 }
 
 // ---------------------------------------------------------------------------
@@ -143,6 +159,7 @@ function buildListQuery(input: {
   limit?: number;
   cursor?: string;
   legacy?: 'offset';
+  total?: boolean;
   q?: string;
   filter?: Record<string, unknown>;
   /** Lisp-like `AND(1,OR(2,3))`. Honored by back when FEATURE_FILTER_TREE_ENABLED. */
@@ -155,13 +172,22 @@ function buildListQuery(input: {
   //   - Otherwise (default) emit the PR2b cursor envelope (?limit + ?cursor).
   //   - `?q=` is emitted regardless of mode when non-empty; the backend
   //     ignores it in legacy mode (Design D1).
-  if (input.legacy === 'offset') {
-    if (input.page) qs.set('page', String(input.page));
-    if (input.pageSize) qs.set('pageSize', String(input.pageSize));
+  const hasQuery = !!input.q && input.q.trim().length > 0;
+  // S32: offset is the default (Rust supports both, D31). The cursor page is used when a cursor is
+  // given (legacy + cursor is a 400) or when `q` is set without an explicit mode, because the Rust
+  // offset envelope ignores `q`.
+  const offset =
+    input.legacy === 'offset' || (input.cursor === undefined && !hasQuery);
+  if (offset) {
+    const page = input.page ?? 1;
+    const pageSize = input.pageSize ?? input.limit;
+    qs.set('page', String(page));
+    if (pageSize) qs.set('pageSize', String(pageSize));
     qs.set('legacy', 'offset');
   } else {
-    if (input.limit) qs.set('limit', String(input.limit));
+    if (input.limit ?? input.pageSize) qs.set('limit', String(input.limit ?? input.pageSize));
     if (input.cursor) qs.set('cursor', input.cursor);
+    if (input.total) qs.set('total', 'true');
   }
   for (const [k, v] of Object.entries(input.filter ?? {})) {
     const bare = k.replace(/__c(?=__\w+|$)/g, ''); // strip __c before operator or at end
@@ -214,7 +240,7 @@ export async function listRecords<T = Record<string, unknown>>(input: {
   }
   const qs = buildListQuery(input);
   const path = `/objects/${input.apiName}/records${qs ? `?${qs}` : ''}`;
-  return customObjectsFetch<RecordListEnvelope<T>>(path);
+  return toListEnvelope(await customObjectsFetch<RecordListEnvelope<T>>(path));
 }
 
 export async function getRecord<T = Record<string, unknown>>(input: {
@@ -225,7 +251,7 @@ export async function getRecord<T = Record<string, unknown>>(input: {
     return getSqlOrder(input.recordId) as Promise<RecordEnvelope<T>>;
   }
   const path = `/objects/${input.apiName}/records/${input.recordId}`;
-  return customObjectsFetch<RecordEnvelope<T>>(path);
+  return toEnvelope(await customObjectsFetch<RecordEnvelope<T>>(path));
 }
 
 export async function createRecord<T = Record<string, unknown>>(input: {
@@ -243,10 +269,12 @@ export async function createRecord<T = Record<string, unknown>>(input: {
     return sqlOrderToEnvelope(created) as RecordEnvelope<T>;
   }
   const path = `/objects/${input.apiName}/records`;
-  return customObjectsFetch<RecordEnvelope<T>>(path, {
-    method: 'POST',
-    body: JSON.stringify({ data: stripped }),
-  });
+  return toEnvelope(
+    await customObjectsFetch<RecordEnvelope<T>>(path, {
+      method: 'POST',
+      body: JSON.stringify({ data: stripped }),
+    }),
+  );
 }
 
 export async function patchRecord<T = Record<string, unknown>>(input: {
@@ -278,10 +306,12 @@ export async function patchRecord<T = Record<string, unknown>>(input: {
     return sqlOrderToEnvelope(updated) as RecordEnvelope<T>;
   }
   const path = `/objects/${input.apiName}/records/${input.recordId}`;
-  return customObjectsFetch<RecordEnvelope<T>>(path, {
-    method: 'PATCH',
-    body: JSON.stringify({ data: stripped }),
-  });
+  return toEnvelope(
+    await customObjectsFetch<RecordEnvelope<T>>(path, {
+      method: 'PATCH',
+      body: JSON.stringify({ data: stripped }),
+    }),
+  );
 }
 
 export async function softDeleteRecord(input: {
@@ -321,7 +351,7 @@ export async function restoreRecord(input: {
 // ---------------------------------------------------------------------------
 
 /** Closed set of valid field kinds for client-side validation. */
-const VALID_FIELD_KINDS = new Set(['text', 'number', 'date', 'boolean', 'picklist', 'lookup', 'array']);
+const VALID_FIELD_KINDS = new Set(['text', 'number', 'date', 'boolean', 'picklist', 'lookup', 'array', 'image', 'link']);
 
 /** Unwrap an object-list payload while retaining support for legacy flat arrays. */
 function unwrapItems(raw: unknown, label: string): unknown[] {
@@ -426,7 +456,10 @@ function validateFieldList(raw: unknown, apiName: string): asserts raw is FieldD
  * Server-only; uses the BFF proxy.
  */
 export async function listObjects(): Promise<ObjectDefinition[]> {
-  const raw = await customObjectsFetch<unknown>('/objects');
+  // Rust caps pageSize at 100: follow the pages so no object is missing from discovery.
+  const raw = await collectObjectPages((page) =>
+    customObjectsFetch<unknown>(`/objects?pageSize=100&page=${page}`),
+  );
   const items = unwrapItems(raw, 'listObjects');
   validateObjectList(items);
   return items;

@@ -14,7 +14,7 @@ import type {
   RecordEnvelope,
   RecordListEnvelope,
 } from '@/custom/types/customObjects';
-import { RESERVED_RECORD_KEYS } from '@/custom/types/customObjects';
+import { RESERVED_RECORD_KEYS, collectObjectPages } from '@/custom/types/customObjects';
 import {
   discoverRelatedLists,
   type RelatedListDefinition,
@@ -81,7 +81,10 @@ function unwrapSchemaFields(raw: unknown): unknown[] {
 
 const listObjectsCached = cache(async (): Promise<ObjectDefinition[]> => {
   try {
-    const raw = await backServerFetch<unknown>('/objects');
+    // Rust caps pageSize at 100: follow the pages so no object is missing.
+    const raw = await collectObjectPages((page) =>
+      backServerFetch<unknown>(`/objects?pageSize=100&page=${page}`),
+    );
     return unwrapItems(raw) as ObjectDefinition[];
   } catch {
     return [];

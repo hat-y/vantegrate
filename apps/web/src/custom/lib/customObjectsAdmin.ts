@@ -2,11 +2,12 @@
 // customObjectsAdmin.ts — server-side admin client for the custom-objects
 // lifecycle (objects + fields).
 //
-// Mirrors customObjectsClient.ts shape but routes through the admin BFF
-// `/api/admin/custom-objects/[...path]`, which in turn forwards to the
-// backend `/api/admin/custom-objects/*` endpoints. The backend requires
-// `requireAdmin`; the cookie is forwarded as Bearer by the BFF, so the
-// only contract this file owns is the URL/method/JSON contract.
+// Calls the Rust admin API `/api/v1/admin/custom-objects/*` (backServerFetch
+// adds `/api/v1`). Every route needs `setup:manage` (S23). Rust addresses
+// objects and fields by UUID (`/objects/:id/fields/:fieldId/...`), so the
+// services that take an apiName first resolve its id with
+// `/objects/by-api-name/:apiName`. (`/api/v1/objects` is the data-plane
+// discovery list and must not be used here.)
 //
 // All entries are server-only (`server-only` package would have been ideal,
 // but keep the dependency surface minimal — these functions never run on the
@@ -15,7 +16,7 @@
 // Available entry points:
 //   listAdminObjectsService
 //   getAdminObjectByIdService
-//   listAdminFieldsService
+//   listAdminFieldsService     (GET  /objects/:id/fields, all fields)
 //   createFieldService         (POST /objects/:id/fields)
 //   disableFieldService        (POST /objects/:id/fields/:fieldId/disable)
 //   restoreFieldService        (POST /objects/:id/fields/:fieldId/restore)
@@ -25,6 +26,7 @@
 
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import {
+  collectObjectPages,
   CustomObjectError,
   type FieldDefinition,
   type ObjectDefinition,
@@ -59,13 +61,15 @@ function unwrapAdminItems<T>(raw: unknown, label: string): T[] {
 function unwrapAdminFields(raw: unknown, apiName: string): unknown[] {
   if (Array.isArray(raw)) return raw;
   if (typeof raw === 'object' && raw !== null) {
-    const obj = raw as { fields?: { items?: unknown[] } };
+    // Rust admin `FieldList` is `{items, total}`; the schema form is kept for compatibility.
+    const obj = raw as { items?: unknown[]; fields?: { items?: unknown[] } };
+    if (Array.isArray(obj.items)) return obj.items;
     if (obj.fields && Array.isArray(obj.fields.items)) return obj.fields.items;
   }
   throw new CustomObjectError(
     502,
     'SCHEMA_VALIDATION',
-    `listAdminFields(${apiName}): expected an array or {fields: {items: array}}`,
+    `listAdminFields(${apiName}): expected an array or {items: array}`,
   );
 }
 
@@ -127,25 +131,20 @@ function validateAdminFieldList(raw: unknown[], apiName: string): FieldDefinitio
 function tryDecodeAdminError(err: unknown): CustomObjectError | null {
   if (err instanceof CustomObjectError) return err;
   if (!(err instanceof Error)) return null;
-  const match = err.message.match(/backend returned (\d+): (.+)/);
+  const match = err.message.match(/backend returned (\d+): ([\s\S]+)/);
   if (!match) return null;
   try {
-    const body = JSON.parse(match[2]);
-    return CustomObjectError.fromBackend({
-      statusCode: parseInt(match[1], 10),
-      error: '',
-      code: body.code ?? 'INTERNAL_ERROR',
-      message: body.message ?? match[2],
-      issues: body.issues,
-    });
+    return CustomObjectError.fromProblem(parseInt(match[1], 10), JSON.parse(match[2]));
   } catch {
     return null;
   }
 }
 
+const ADMIN = '/admin/custom-objects';
+
 async function adminFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
-    return await backServerFetch<T>(path, init);
+    return await backServerFetch<T>(`${ADMIN}${path}`, init);
   } catch (err: unknown) {
     const decoded = tryDecodeAdminError(err);
     if (decoded) throw decoded;
@@ -153,9 +152,25 @@ async function adminFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 }
 
+/** UUID of the object with that stored apiName (404 OBJECT_NOT_FOUND when unknown). */
+async function resolveObjectId(apiName: string): Promise<string> {
+  const object = await getAdminObjectByApiNameService(apiName);
+  if (typeof object.id !== 'string' || object.id.length === 0) {
+    throw new CustomObjectError(
+      502,
+      'SCHEMA_VALIDATION',
+      `resolveObjectId(${apiName}): missing id`,
+    );
+  }
+  return object.id;
+}
+
 /** Admin list: returns ALL objects (active and inactive). */
 export async function listAdminObjectsService(): Promise<ObjectDefinition[]> {
-  const raw = await adminFetch<unknown>('/objects');
+  // Rust caps pageSize at 100; include inactive objects (admins restore them).
+  const raw = await collectObjectPages((page) =>
+    adminFetch<unknown>(`/objects?includeInactive=true&pageSize=100&page=${page}`),
+  );
   const items = unwrapAdminItems<unknown>(raw, 'listAdminObjects');
   return validateAdminObjectList(items);
 }
@@ -184,9 +199,8 @@ export async function getAdminObjectByApiNameService(
 export async function listAdminFieldsService(
   apiName: string,
 ): Promise<FieldDefinition[]> {
-  const raw = await adminFetch<unknown>(
-    `/objects/${encodeURIComponent(apiName)}/schema?includeInactive=true`,
-  );
+  const id = await resolveObjectId(apiName);
+  const raw = await adminFetch<unknown>(`/objects/${encodeURIComponent(id)}/fields`);
   const items = unwrapAdminFields(raw, apiName);
   return validateAdminFieldList(items, apiName);
 }
@@ -212,8 +226,9 @@ export async function createFieldService(
   apiName: string,
   input: CreateFieldInput,
 ): Promise<FieldDefinition> {
+  const id = await resolveObjectId(apiName);
   const raw = await adminFetch<unknown>(
-    `/objects/${encodeURIComponent(apiName)}/fields`,
+    `/objects/${encodeURIComponent(id)}/fields`,
     {
       method: 'POST',
       body: JSON.stringify({
@@ -241,8 +256,9 @@ export async function disableFieldService(
   apiName: string,
   fieldId: string,
 ): Promise<void> {
+  const id = await resolveObjectId(apiName);
   await adminFetch<unknown>(
-    `/objects/${encodeURIComponent(apiName)}/fields/${encodeURIComponent(fieldId)}/disable`,
+    `/objects/${encodeURIComponent(id)}/fields/${encodeURIComponent(fieldId)}/disable`,
     { method: 'POST' },
   );
 }
@@ -252,24 +268,27 @@ export async function restoreFieldService(
   apiName: string,
   fieldId: string,
 ): Promise<void> {
+  const id = await resolveObjectId(apiName);
   await adminFetch<unknown>(
-    `/objects/${encodeURIComponent(apiName)}/fields/${encodeURIComponent(fieldId)}/restore`,
+    `/objects/${encodeURIComponent(id)}/fields/${encodeURIComponent(fieldId)}/restore`,
     { method: 'POST' },
   );
 }
 
 /** Disable a custom object. */
 export async function disableObjectService(apiName: string): Promise<void> {
+  const id = await resolveObjectId(apiName);
   await adminFetch<unknown>(
-    `/objects/${encodeURIComponent(apiName)}/disable`,
+    `/objects/${encodeURIComponent(id)}/disable`,
     { method: 'POST' },
   );
 }
 
 /** Restore a disabled object. */
 export async function restoreObjectService(apiName: string): Promise<void> {
+  const id = await resolveObjectId(apiName);
   await adminFetch<unknown>(
-    `/objects/${encodeURIComponent(apiName)}/restore`,
+    `/objects/${encodeURIComponent(id)}/restore`,
     { method: 'POST' },
   );
 }

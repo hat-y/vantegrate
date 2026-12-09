@@ -34,6 +34,10 @@ export interface ObjectDefinition {
   version: number;
   createdAt: string; // ISO 8601
   updatedAt: string;
+  /** `object/<permissionResource>` capability key (Rust, S21). */
+  permissionResource?: string;
+  /** Organization-wide default (Rust): `private` unless configured. */
+  owd?: string;
 }
 
 /** Mirrors custom-objects.schema.ts FieldListQuerySchema output row. */
@@ -53,18 +57,32 @@ export interface FieldDefinition {
   version: number;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Only on the discovery schema (Rust, S28): may the caller edit this field.
+   * Fields the caller cannot read are ABSENT from the schema (fail-closed), so
+   * UI code must never assume a field of the object exists.
+   */
+  editable?: boolean;
 }
 
 // --- Record shapes ---------------------------------------------------------
 
-/** Single record returned by GET /api/objects/:apiName/records/:recordId or POST/PATCH. */
+/**
+ * Single record (Rust `RecordDto`, `@vantegrate/api-types`) returned by
+ * GET /api/v1/objects/:apiName/records/:recordId or POST/PATCH.
+ * `data` only holds the fields the caller may read (FLS, S28): a key can be
+ * absent. The client fills `deletedAt` / `createdBy` / `lastModifiedBy` defaults.
+ */
 export interface RecordEnvelope<T = Record<string, unknown>> {
   id: string; // UUID
-  objectId: string; // UUID of object_definitions row
-  data: T; // base apiName keys (REQ-CONV-002)
+  objectId: string; // UUID of the object definition
+  data: T; // base apiName keys (REQ-CONV-002); readable fields only
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  /** Rust `ownerId`; absent when the record has no owner. */
+  ownerId?: string | null;
+  /** Filled by the client from `ownerId` (Rust has no `createdBy`). */
   createdBy: string;
   lastModifiedBy: string;
 }
@@ -139,6 +157,41 @@ export class CustomObjectError extends Error {
     this.issues = issues;
   }
 
+  /**
+   * Decode an RFC 9457 problem (Rust: `{status, title, detail, code, errors:[{pointer, detail}]}`)
+   * or the legacy TS envelope (`{message, issues}`) from a failed backend call.
+   * `errors[].pointer` (`/data/<field>`) becomes `issues[].path = <field>`.
+   * Codes with a Spanish copy replace the English backend detail.
+   */
+  static fromProblem(status: number, body: unknown): CustomObjectError {
+    const b = (body !== null && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    const code = typeof b.code === 'string' ? b.code : 'INTERNAL_ERROR';
+    const errors = Array.isArray(b.errors) ? (b.errors as Array<Record<string, unknown>>) : [];
+    const issues: Array<{ path: string; message: string }> = Array.isArray(b.issues)
+      ? (b.issues as Array<{ path: string; message: string }>)
+      : errors
+          .filter((e) => typeof e?.pointer === 'string')
+          .map((e) => ({
+            path: pointerToField(e.pointer as string),
+            message: typeof e.detail === 'string' ? e.detail : '',
+          }));
+    const backendMessage =
+      typeof b.message === 'string'
+        ? b.message
+        : typeof b.detail === 'string'
+          ? b.detail
+          : typeof b.title === 'string'
+            ? b.title
+            : 'Error';
+    const message = spanishMessage(code, issues) ?? backendMessage;
+    return new CustomObjectError(
+      status,
+      code,
+      message,
+      issues.length > 0 ? issues : undefined,
+    );
+  }
+
   /** Factory: decode a raw backend error envelope into a CustomObjectError. */
   static fromBackend(envelope: BackendErrorEnvelope): CustomObjectError {
     return new CustomObjectError(
@@ -148,6 +201,59 @@ export class CustomObjectError extends Error {
       envelope.issues,
     );
   }
+}
+
+/** `/data/a~1b` -> `a/b` (RFC 6901 unescape of the last member). */
+function pointerToField(pointer: string): string {
+  const last = pointer.split('/').filter(Boolean).slice(1).join('/') || pointer.replace(/^\//, '');
+  return last.replace(/~1/g, '/').replace(/~0/g, '~');
+}
+
+/** Spanish copy for the Rust record-write codes (others keep the backend detail). */
+function spanishMessage(
+  code: string,
+  issues: ReadonlyArray<{ path: string }>,
+): string | null {
+  const names = issues.map((i) => i.path).filter(Boolean);
+  switch (code) {
+    case 'READ_ONLY_FIELD':
+      return names.length === 1
+        ? `El campo ${names[0]} es de solo lectura y no se puede modificar.`
+        : names.length > 1
+          ? `Los campos ${names.join(', ')} son de solo lectura y no se pueden modificar.`
+          : 'Este campo es de solo lectura y no se puede modificar.';
+    case 'FIELD_PERMISSION':
+      return names.length > 0
+        ? `No tenés permiso para editar: ${names.join(', ')}.`
+        : 'No tenés permiso para este campo.';
+    case 'UNKNOWN_FIELD':
+      return names.length > 0
+        ? `El campo ${names.join(', ')} no existe o no tenés acceso a él.`
+        : 'El campo no existe o no tenés acceso a él.';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Collect every page of an object-list endpoint (`{items, total, page, pageSize}`; Rust caps
+ * `pageSize` at 100) into one `{items}` payload. A payload that is not that shape (bare array,
+ * no numeric `total`) is returned untouched so the caller's own validation judges it.
+ */
+export async function collectObjectPages(
+  fetchPage: (page: number) => Promise<unknown>,
+): Promise<unknown> {
+  const out: unknown[] = [];
+  for (let page = 1; page <= 1000; page++) {
+    const raw = await fetchPage(page);
+    const items = (raw as { items?: unknown } | null | undefined)?.items;
+    if (!Array.isArray(items)) return raw;
+    const total = (raw as { total?: unknown }).total;
+    if (typeof total !== 'number') return raw;
+    out.push(...items);
+    if (items.length === 0 || out.length >= total) break;
+  }
+  return { items: out };
 }
 
 // --- Type-narrowing predicates (co-located for a flat import surface) ------
@@ -163,6 +269,9 @@ export const isReservedField = (e: unknown): e is CustomObjectError =>
 
 export const isValidationError = (e: unknown): e is CustomObjectError =>
   e instanceof CustomObjectError && e.code === 'VALIDATION_ERROR';
+
+export const isReadOnlyField = (e: unknown): e is CustomObjectError =>
+  e instanceof CustomObjectError && e.code === 'READ_ONLY_FIELD';
 
 export const isPromotionPending = (e: unknown): e is CustomObjectError =>
   e instanceof CustomObjectError && e.code === 'PROMOTED_COLUMN_PENDING';
