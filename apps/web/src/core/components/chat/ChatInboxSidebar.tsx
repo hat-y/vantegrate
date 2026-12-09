@@ -21,12 +21,28 @@ import {
 } from 'react';
 import { useLocalStorage } from '@/core/hooks/useLocalStorage';
 import { usePathname, useRouter } from 'next/navigation';
-import { Folder, GripVertical, Plus, RefreshCw } from 'lucide-react';
+import {
+  Folder,
+  GripVertical,
+  Plus,
+  RefreshCw,
+  Search,
+  TriangleAlert,
+  UserRound,
+  X,
+} from 'lucide-react';
 import type { ChatFolder, Conversation } from '@/custom/lib/chatClient';
 import { formatMessageClock } from '@/custom/lib/chatInterventionWindow';
-import { getInitials, getContactDisplay, countPriority } from '@/custom/lib/format';
+import { getInitials, getContactDisplay } from '@/custom/lib/format';
 import ChannelAvatar from '@/custom/components/chat/ChannelAvatar';
 import ChatFilterPanelTrigger from '@/custom/components/chat/ChatFilterPanelTrigger';
+import { useChatConsoleChrome } from '@/custom/components/chat/ChatConsoleChrome';
+import ChatViewBar from '@/custom/components/chat/ChatViewBar';
+import {
+  availableViews,
+  conversationExtras,
+  type ChatViewKey,
+} from '@/custom/components/chat/chatConsoleModel';
 import type { FilterCriterion } from '@/custom/lib/filterOperators';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { canManageChatFolders } from '@/core/auth/chatFolderAccess';
@@ -171,6 +187,9 @@ export default function ChatInboxSidebar({
   }
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [view, setView] = useState<ChatViewKey>('all');
+  const { breakpoint, listWidth } = useChatConsoleChrome();
+  const phone = breakpoint === 'phone';
   const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
   const [appliedCriteria, setAppliedCriteria] = useState<FilterCriterion[]>([]);
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -263,11 +282,15 @@ export default function ChatInboxSidebar({
     setFolderDropIndex(index);
   };
 
+  const views = useMemo(() => availableViews(), []);
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, '');
     return conversations.filter((c) => {
       if (!conversationMatchesCriteria(c, appliedCriteria)) return false;
+      // A search looks in every loaded conversation; the view only applies without one.
+      const viewDef = views.find((v) => v.key === view);
+      if (!q && viewDef && !viewDef.match(c)) return false;
       if (q) {
         const name = (c.displayName ?? '').toLowerCase();
         const phoneRaw = c.phoneNumber?.toLowerCase() ?? '';
@@ -282,7 +305,7 @@ export default function ChatInboxSidebar({
       }
       return true;
     });
-  }, [conversations, searchQuery, appliedCriteria]);
+  }, [conversations, searchQuery, appliedCriteria, view, views]);
 
   function setFolderChip(value: FolderFilter) {
     setFolderFilter(value);
@@ -298,22 +321,6 @@ export default function ChatInboxSidebar({
       folder: folderFilter,
     });
     setFolderFilter(chips.folder);
-  }
-
-  const priorityActive = appliedCriteria.some(
-    (c) =>
-      c.field === 'needsHumanIntervention' &&
-      c.operator === '__eq' &&
-      c.value === 'true',
-  );
-
-  function togglePriorityFilter() {
-    applyPanelCriteria(
-      criteriaFromChipChange(appliedCriteria, {
-        kind: 'status',
-        value: priorityActive ? 'all' : 'priority',
-      }),
-    );
   }
 
   function openFolderMenu(folderId: string, x: number, y: number) {
@@ -413,8 +420,12 @@ export default function ChatInboxSidebar({
     });
   }
 
-  const totalCount = conversations.length;
-  const withoutReplyCount = countPriority(conversations);
+  const searching = searchQuery.trim() !== '';
+  const viewItems = views.map((v) => ({
+    key: v.key,
+    label: v.label,
+    count: conversations.filter(v.match).length,
+  }));
 
   function refreshInbox() {
     if (refreshing) return;
@@ -589,9 +600,7 @@ export default function ChatInboxSidebar({
   }
 
   const hasActiveFilters =
-    searchQuery.trim() !== '' ||
-    appliedCriteria.length > 0 ||
-    folderFilter !== 'all';
+    searching || appliedCriteria.length > 0 || folderFilter !== 'all' || view !== 'all';
 
   const showFolderRail = true;
   const isDraggingConv = draggingConvId != null;
@@ -599,83 +608,89 @@ export default function ChatInboxSidebar({
   const folderChipsReorderable = canManageFolders && !isDraggingConv;
 
   return (
-    <aside className="w-full h-full bg-surface rounded-2xl border border-border-subtle shadow-card flex flex-col overflow-hidden">
-      <div className="p-5 border-b border-border-subtle">
-        <div className="flex justify-between items-start mb-4">
-          <div>
-            <h2 className="text-base font-bold text-text-main leading-tight">
-              Conversaciones
-            </h2>
-            <p className="text-[11px] text-text-muted font-semibold mt-1">
-              {totalCount} activas • {withoutReplyCount} sin responder
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            {headerActions}
+    <aside
+      aria-label="Bandeja de conversaciones"
+      className={`flex h-full overflow-hidden rounded-lg border border-border-subtle bg-surface shadow-card ${
+        phone ? 'w-full flex-col' : ''
+      }`}
+    >
+      <ChatViewBar
+        views={viewItems}
+        current={searching ? null : view}
+        onSelect={(key) => {
+          setView(key);
+          setSearchQuery('');
+        }}
+      />
+      <section
+        aria-label="Lista de conversaciones"
+        style={phone ? undefined : { width: listWidth }}
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+      >
+      <div className="border-b border-border-subtle p-2">
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
+            aria-hidden
+          />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && searchQuery) {
+                e.preventDefault();
+                setSearchQuery('');
+              }
+            }}
+            className={`w-full rounded-lg border border-border-subtle bg-surface pl-9 pr-9 text-text-main outline-none placeholder:text-text-placeholder focus:border-primary focus:ring-1 focus:ring-primary ${
+              phone ? 'h-11 text-base' : 'h-8 text-sm'
+            }`}
+            placeholder="Buscar en todas las conversaciones"
+            type="search"
+            aria-label="Buscar en todas las conversaciones"
+          />
+          {searching ? (
             <button
               type="button"
-              title="Refrescar"
-              aria-label="Refrescar lista"
-              disabled={refreshing || pending}
-              onClick={refreshInbox}
-              className="inline-flex h-8 w-8 items-center justify-center border border-border-subtle rounded-lg text-text-muted hover:bg-surface-alt transition-colors disabled:opacity-60"
+              aria-label="Borrar búsqueda"
+              onClick={() => setSearchQuery('')}
+              className={`absolute right-0.5 top-1/2 inline-flex -translate-y-1/2 items-center justify-center rounded text-text-muted hover:bg-surface-alt ${
+                phone ? 'h-11 w-11' : 'h-6 w-6'
+              }`}
             >
-              <RefreshCw
-                className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`}
-              />
+              <X className="h-4 w-4" aria-hidden />
             </button>
-            <button
-              type="button"
-              onClick={togglePriorityFilter}
-              aria-pressed={priorityActive}
-              title="Solo chats con prioridad"
-              className={[
-                'shrink-0 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors',
-                priorityActive
-                  ? 'border-secondary/40 bg-secondary/10 text-secondary'
-                  : 'border-border-subtle text-text-muted hover:bg-surface-alt hover:text-text-main',
-              ].join(' ')}
-            >
-              Prioridad
-            </button>
-          </div>
+          ) : null}
         </div>
-
-        <div className="flex gap-2 items-center">
-          <div className="relative flex-grow min-w-0">
-            <svg
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted w-4 h-4 pointer-events-none"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-              aria-hidden
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-surface border border-border-subtle rounded-lg pl-9 pr-3 py-2 text-sm text-text-main outline-none placeholder:text-text-placeholder focus:border-primary/40 focus:ring-1 focus:ring-primary"
-              placeholder="Buscar nombre o teléfono"
-              type="search"
-              aria-label="Buscar conversaciones por nombre o teléfono"
-            />
-          </div>
+        <div className="mt-2 flex items-center gap-2 text-xs text-text-muted">
           <ChatFilterPanelTrigger
             folders={folders}
             criteria={appliedCriteria}
             onApply={applyPanelCriteria}
           />
+          <span className="min-w-0 flex-1 truncate" role="status">
+            {searching
+              ? `${filtered.length} ${filtered.length === 1 ? 'resultado' : 'resultados'} en todas`
+              : `${filtered.length} ${filtered.length === 1 ? 'conversación' : 'conversaciones'}`}
+          </span>
+          {headerActions}
+          <button
+            type="button"
+            title="Refrescar"
+            aria-label="Refrescar lista"
+            disabled={refreshing || pending}
+            onClick={refreshInbox}
+            className={`inline-flex items-center justify-center rounded-lg border border-border-strong text-text-muted hover:bg-surface-alt disabled:opacity-60 ${
+              phone ? 'h-11 w-11' : 'h-8 w-8'
+            }`}
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
         </div>
 
         {showFolderRail && (
           <div
-            className={`-mx-5 mt-4 pt-3 border-t transition-colors ${
+            className={`-mx-2 mt-2 pt-2 border-t transition-colors ${
               isDraggingConv
                 ? 'chat-folder-rail--active border-primary/30'
                 : 'border-border-subtle'
@@ -683,7 +698,7 @@ export default function ChatInboxSidebar({
             role="group"
             aria-label="Carpetas"
           >
-            <div className="px-5 mb-2 flex items-center justify-between gap-2 min-h-[1.5rem]">
+            <div className="px-2 mb-2 flex items-center justify-between gap-2 min-h-[1.5rem]">
               {isDraggingConv ? (
                 <p className="text-[10px] font-semibold text-primary">
                   Soltá el chat en una carpeta
@@ -711,7 +726,7 @@ export default function ChatInboxSidebar({
             </div>
 
             {creatingFolder && canManageFolders ? (
-              <div className="px-5 mb-2 flex flex-col gap-1.5">
+              <div className="px-2 mb-2 flex flex-col gap-1.5">
                 <div className="flex items-center gap-1.5">
                   <input
                     autoFocus
@@ -752,7 +767,7 @@ export default function ChatInboxSidebar({
                   </button>
                 </div>
                 {createFolderError ? (
-                  <p className="text-[10px] text-red-600" role="alert">
+                  <p className="text-[10px] text-status-danger" role="alert">
                     {createFolderError}
                   </p>
                 ) : null}
@@ -1137,7 +1152,7 @@ export default function ChatInboxSidebar({
                 <button
                   type="button"
                   role="menuitem"
-                  className="w-full px-3 py-2 text-left text-xs font-semibold text-red-600 hover:bg-red-50"
+                  className="w-full px-3 py-2 text-left text-xs font-semibold text-status-danger hover:bg-red-50"
                   onClick={() => archiveFolder(folderMenu.folderId)}
                 >
                   Eliminar
@@ -1149,24 +1164,23 @@ export default function ChatInboxSidebar({
         {(moveError ||
           manageError ||
           (createFolderError && !creatingFolder)) && (
-          <p className="mt-2 text-xs text-red-600" role="alert">
+          <p className="mt-2 text-xs text-status-danger" role="alert">
             {moveError ?? manageError ?? createFolderError}
           </p>
         )}
       </div>
 
-      <div className="flex-grow overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="chat-list-scroll">
         {filtered.length === 0 ? (
-          <div className="p-4 text-sm text-text-muted text-center">
+          <div className="p-4 text-center text-sm text-text-muted">
             {hasActiveFilters ? 'Sin resultados' : 'No hay conversaciones.'}
           </div>
         ) : (
           filtered.map((c) => {
             const isActive = c.id === activeId;
-            const isInactive =
-              !c.needsHumanIntervention && !c.isHumanInTheLoop;
-            const { title, subtitle } = getContactDisplay(c);
+            const { title } = getContactDisplay(c);
             const label = folderLabel(c.folderId);
+            const extras = conversationExtras(c);
             const isDragging = draggingConvId === c.id;
             return (
               <div
@@ -1192,85 +1206,60 @@ export default function ChatInboxSidebar({
                 }}
                 className={`relative border-b border-border-subtle ${
                   isDragging ? 'chat-conv-dragging' : ''
-                } ${
-                  isActive
-                    ? 'bg-primary-soft/40'
-                    : `hover:bg-surface-alt ${isInactive ? 'opacity-70' : ''}`
-                }`}
+                } ${isActive ? 'bg-primary-soft shadow-inset-primary' : 'hover:bg-surface-alt'}`}
               >
                 <Link
                   href={`${CHAT_CONSOLE_BASE}/${c.id}`}
                   scroll={false}
-                  className="p-5 flex gap-4 cursor-grab active:cursor-grabbing"
+                  aria-current={isActive ? 'true' : undefined}
+                  className="grid h-14 cursor-grab grid-cols-[28px_1fr] items-center gap-2 pl-2.5 pr-2 active:cursor-grabbing"
                 >
-                  <ChannelAvatar
-                    channel={c.channel}
-                    initials={getInitials(c)}
-                    active={isActive}
-                  />
-                  <div className="flex-grow min-w-0">
-                    <div className="flex justify-between items-start gap-2">
-                      <h3 className="font-bold text-sm truncate pr-1 min-w-0 leading-tight">
+                  <ChannelAvatar channel={c.channel} initials={getInitials(c)} size="sm" active={isActive} />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className={`min-w-0 flex-1 truncate text-sm leading-5 ${extras.isUnread ? 'font-bold' : 'font-medium'}`}>
                         {title}
-                      </h3>
-                      <span
-                        className="text-[10px] text-text-muted font-semibold whitespace-nowrap shrink-0"
-                        suppressHydrationWarning
-                      >
-                        {formatMessageClock(c.lastMessageDate)}
                       </span>
-                    </div>
-                    {subtitle ? (
-                      <p className="text-[11px] text-text-muted truncate mt-0.5 leading-tight">
-                        {subtitle}
-                      </p>
-                    ) : null}
-                    <span
-                      className="mt-1 flex items-center gap-px"
-                      aria-label={
-                        typeof c.rating === 'number'
-                          ? `Calificación ${c.rating} de 5`
-                          : 'Sin calificación'
-                      }
-                      title={
-                        typeof c.rating === 'number'
-                          ? `Calificación ${c.rating} de 5`
-                          : 'Sin calificación'
-                      }
-                    >
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <svg
-                          key={n}
-                          className={`w-2.5 h-2.5 ${
-                            typeof c.rating === 'number' && n <= c.rating
-                              ? 'text-secondary'
-                              : 'text-border-subtle'
-                          }`}
-                          fill="currentColor"
-                          viewBox="0 0 24 24"
-                          aria-hidden
-                        >
-                          <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
-                        </svg>
-                      ))}
+                      <time className="shrink-0 text-xs tabular-nums text-text-muted" suppressHydrationWarning>
+                        {formatMessageClock(c.lastMessageDate)}
+                      </time>
                     </span>
-                    <p className="text-[12px] text-text-muted truncate mt-1">
-                      {c.lastMessagePreview ?? 'Sin mensajes'}
-                    </p>
-                    {label && (
-                      <p className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-text-muted">
-                        <Folder className="w-3 h-3" aria-hidden />
-                        {label}
-                      </p>
-                    )}
-                  </div>
-                  {c.needsHumanIntervention && (
-                    <span
-                      className="w-2 h-2 rounded-full bg-secondary mt-2 shrink-0"
-                      aria-label="Prioridad"
-                      title="Prioridad"
-                    />
-                  )}
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-xs leading-4 text-text-muted">
+                        {c.lastMessagePreview ?? 'Sin mensajes'}
+                      </span>
+                      <span className="ml-1 inline-flex shrink-0 items-center gap-2">
+                        {label ? (
+                          <span role="img" aria-label={`Carpeta ${label}`} title={`Carpeta ${label}`}>
+                            <Folder className="h-4 w-4 text-text-muted" aria-hidden />
+                          </span>
+                        ) : null}
+                        {c.needsHumanIntervention && !c.isClosed ? (
+                          <span role="img" aria-label="Necesita una persona" title="Necesita una persona">
+                            <TriangleAlert className="h-4 w-4 text-status-warning" aria-hidden />
+                          </span>
+                        ) : null}
+                        {c.isHumanInTheLoop && !c.isClosed ? (
+                          <span role="img" aria-label="Atiende una persona (HITL)" title="Atiende una persona (HITL)">
+                            <UserRound className="h-4 w-4 text-text-main" aria-hidden />
+                          </span>
+                        ) : null}
+                        {extras.isUnread ? (
+                          <span role="img" aria-label="No leída" title="No leída" className="h-2 w-2 rounded-full bg-status-info" />
+                        ) : null}
+                        {extras.assigneeInitials ? (
+                          <span
+                            role="img"
+                            aria-label={`Asignada a ${extras.assigneeName ?? extras.assigneeInitials}`}
+                            title={`Asignada a ${extras.assigneeName ?? extras.assigneeInitials}`}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-primary bg-primary-soft text-xs font-semibold"
+                          >
+                            {extras.assigneeInitials}
+                          </span>
+                        ) : null}
+                      </span>
+                    </span>
+                  </span>
                 </Link>
               </div>
             );
@@ -1282,6 +1271,7 @@ export default function ChatInboxSidebar({
         aria-hidden
         className="chat-drag-ghost"
       />
+      </section>
     </aside>
   );
 }

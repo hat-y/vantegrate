@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+
+import React from 'react';
+import Link from 'next/link';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  clearPrefs,
+  installLayoutStubs,
+  setFrameWidth,
+  setViewport,
+} from './consoleTestHarness';
+
+let pathname = '/sellium/chat-console';
+vi.mock('next/navigation', () => ({
+  usePathname: () => pathname,
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}));
+vi.mock('@/core/auth/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => ({ permissions: new Set(), loading: false, error: null }),
+}));
+
+const { default: ChatConsoleLayout } = await import('../ChatConsoleLayout');
+const { default: ChatViewBar } = await import('../ChatViewBar');
+
+const VIEWS = [
+  { key: 'all' as const, label: 'Todas', count: 3 },
+  { key: 'needs' as const, label: 'Necesitan persona', count: 1 },
+];
+
+function Bar() {
+  return <ChatViewBar views={VIEWS} current="all" onSelect={() => {}} />;
+}
+
+function frame(userKey = 'u1', children: React.ReactNode = <div>hilo</div>) {
+  return (
+    <ChatConsoleLayout userKey={userKey} sidebar={<Bar />}>
+      {children}
+    </ChatConsoleLayout>
+  );
+}
+
+beforeEach(() => {
+  installLayoutStubs();
+  clearPrefs();
+  pathname = '/sellium/chat-console';
+});
+afterEach(cleanup);
+
+describe('list/thread divider', () => {
+  it('moves with the arrows, Home and End, and the width survives a remount', () => {
+    setViewport(1600);
+    setFrameWidth(1600);
+    const first = render(frame());
+    const divider = screen.getByRole('separator', { name: /ancho de la lista/i });
+    expect(divider.getAttribute('aria-valuenow')).toBe('360');
+    expect(divider.getAttribute('aria-valuemin')).toBe('300');
+    // 1600 frame - 216 view bar - 12 divider - 448 minimum thread
+    expect(divider.getAttribute('aria-valuemax')).toBe('924');
+
+    fireEvent.keyDown(divider, { key: 'ArrowRight' });
+    expect(divider.getAttribute('aria-valuenow')).toBe('376');
+    fireEvent.keyDown(divider, { key: 'ArrowLeft' });
+    fireEvent.keyDown(divider, { key: 'ArrowLeft' });
+    expect(divider.getAttribute('aria-valuenow')).toBe('344');
+    fireEvent.keyDown(divider, { key: 'Home' });
+    expect(divider.getAttribute('aria-valuenow')).toBe('300');
+    fireEvent.keyDown(divider, { key: 'End' });
+    expect(divider.getAttribute('aria-valuenow')).toBe('924');
+    expect(window.localStorage.getItem('vantegrate.chat.console.u1.listWidth')).toBe('924');
+
+    first.unmount();
+    render(frame());
+    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('924');
+  });
+
+  it('keeps each user preference apart and restores the default on double click', () => {
+    setViewport(1600);
+    setFrameWidth(1600);
+    window.localStorage.setItem('vantegrate.chat.console.u1.listWidth', '500');
+    const { unmount } = render(frame('u1'));
+    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('500');
+    fireEvent.doubleClick(screen.getByRole('separator'));
+    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('360');
+    unmount();
+    render(frame('u2'));
+    expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('360');
+  });
+
+  it('is absent on tablet, where the list has a fixed width', () => {
+    setViewport(1024);
+    setFrameWidth(1024);
+    render(frame());
+    expect(screen.queryByRole('separator')).toBeNull();
+  });
+});
+
+describe('view bar fold', () => {
+  it('starts as a rail on laptop and the unfolded choice persists', () => {
+    setViewport(1366);
+    setFrameWidth(1366);
+    const first = render(frame());
+    expect(screen.getByRole('navigation', { name: /vistas/i }).getAttribute('data-rail')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar barra de vistas' }));
+    expect(screen.getByRole('navigation', { name: /vistas/i }).getAttribute('data-rail')).toBe('false');
+    expect(window.localStorage.getItem('vantegrate.chat.console.u1.viewBarFolded')).toBe('false');
+    first.unmount();
+    render(frame());
+    expect(screen.getByRole('navigation', { name: /vistas/i }).getAttribute('data-rail')).toBe('false');
+  });
+
+  it('is open by default on desktop and the folded choice persists', () => {
+    setViewport(1600);
+    setFrameWidth(1600);
+    const first = render(frame());
+    expect(screen.getByRole('navigation', { name: /vistas/i }).getAttribute('data-rail')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Plegar barra de vistas' }));
+    expect(window.localStorage.getItem('vantegrate.chat.console.u1.viewBarFolded')).toBe('true');
+    first.unmount();
+    render(frame());
+    expect(screen.getByRole('button', { name: 'Mostrar barra de vistas' })).toBeTruthy();
+  });
+});
+
+describe('phone single pane', () => {
+  function Inbox() {
+    return (
+      <div data-testid="scroller" style={{ overflow: 'auto' }}>
+        <Link href="/sellium/chat-console/c1" aria-current="true">
+          Ana
+        </Link>
+      </div>
+    );
+  }
+  const phoneFrame = () => (
+    <ChatConsoleLayout userKey="u1" sidebar={<Inbox />}>
+      <div>hilo</div>
+    </ChatConsoleLayout>
+  );
+
+  it('shows the list, then the thread, then the list again without losing scroll or selection', () => {
+    setViewport(390);
+    setFrameWidth(390);
+    const { rerender } = render(phoneFrame());
+    const list = screen.getByTestId('chat-list-pane');
+    const thread = screen.getByTestId('chat-thread-pane');
+    const scroller = screen.getByTestId('scroller');
+    scroller.scrollTop = 120;
+    expect(list.hasAttribute('inert')).toBe(false);
+    expect(thread.hasAttribute('inert')).toBe(true);
+    expect(screen.queryByRole('separator')).toBeNull();
+
+    pathname = '/sellium/chat-console/c1';
+    rerender(phoneFrame());
+    expect(list.hasAttribute('inert')).toBe(true);
+    expect(thread.hasAttribute('inert')).toBe(false);
+
+    pathname = '/sellium/chat-console';
+    rerender(phoneFrame());
+    expect(list.hasAttribute('inert')).toBe(false);
+    expect(thread.hasAttribute('inert')).toBe(true);
+    // Same DOM node (never unmounted): scroll position and selection are intact.
+    expect(screen.getByTestId('scroller')).toBe(scroller);
+    expect(scroller.scrollTop).toBe(120);
+    expect(screen.getByRole('link', { name: 'Ana' }).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('shows both panes side by side on a laptop', () => {
+    setViewport(1366);
+    setFrameWidth(1366);
+    render(phoneFrame());
+    expect(screen.getByTestId('chat-list-pane').hasAttribute('inert')).toBe(false);
+    expect(screen.getByTestId('chat-thread-pane').hasAttribute('inert')).toBe(false);
+  });
+});

@@ -1,10 +1,10 @@
 /**
  * Sellium Chat Console thread — `/sellium/chat-console/[conversationId]`.
  *
- * Layout keeps the inbox sidebar mounted; this page is the thread pane.
+ * Layout keeps the inbox sidebar mounted; this page is the thread pane + details drawer.
  */
 
-import ChatThreadPane from '@/custom/pages/chat/ChatThreadPane';
+import ChatConsoleThreadView from '@/custom/components/chat/ChatConsoleThreadView';
 
 export default async function SelliumChatThreadRoute({
   params,
@@ -12,5 +12,5 @@ export default async function SelliumChatThreadRoute({
   params: Promise<{ conversationId: string }>;
 }) {
   const { conversationId } = await params;
-  return <ChatThreadPane conversationId={conversationId} />;
+  return <ChatConsoleThreadView conversationId={conversationId} />;
 }

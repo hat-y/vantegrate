@@ -1,0 +1,139 @@
+'use client';
+
+/**
+ * ChatViewBar — left bar of the compact console. Open by default, foldable to
+ * an icon rail (preference owned by ChatConsoleLayout). On phone it becomes a
+ * row of chips with counts above the search.
+ */
+
+import {
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  List,
+  MessageCircle,
+  TriangleAlert,
+  type LucideIcon,
+} from 'lucide-react';
+import { useChatConsoleChrome } from './ChatConsoleChrome';
+import type { ChatViewKey } from './chatConsoleModel';
+
+const VIEW_ICON: Partial<Record<ChatViewKey, LucideIcon>> = {
+  all: List,
+  open: MessageCircle,
+  needs: TriangleAlert,
+  agent: Bot,
+};
+
+export interface ChatViewBarItem {
+  key: ChatViewKey;
+  label: string;
+  count: number;
+}
+
+export interface ChatViewBarProps {
+  views: ChatViewBarItem[];
+  /** `null` while a search is active (search ignores the view). */
+  current: ChatViewKey | null;
+  onSelect: (key: ChatViewKey) => void;
+}
+
+export default function ChatViewBar({
+  views,
+  current,
+  onSelect,
+}: ChatViewBarProps) {
+  const { breakpoint, rail, toggleRail } = useChatConsoleChrome();
+  const phone = breakpoint === 'phone';
+
+  return (
+    <nav
+      aria-label="Vistas de la bandeja"
+      data-rail={rail ? 'true' : 'false'}
+      style={phone ? undefined : { width: rail ? 68 : 216 }}
+      className={`flex shrink-0 bg-surface ${
+        phone
+          ? 'flex-row border-b border-border-subtle'
+          : 'min-h-0 flex-col border-r border-border-subtle'
+      }`}
+    >
+      {phone ? null : (
+        <div
+          className={`flex h-10 items-center border-b border-border-subtle text-xs font-medium tracking-wide text-text-muted ${
+            rail ? 'justify-center' : 'justify-between pl-3 pr-2'
+          }`}
+        >
+          {rail ? null : <span>Vistas</span>}
+          <button
+            type="button"
+            aria-expanded={!rail}
+            aria-controls="chat-views"
+            aria-label={rail ? 'Mostrar barra de vistas' : 'Plegar barra de vistas'}
+            title={rail ? 'Mostrar barra de vistas' : 'Plegar barra de vistas'}
+            onClick={toggleRail}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:bg-surface-alt"
+          >
+            {rail ? (
+              <ChevronRight className="h-4 w-4" aria-hidden />
+            ) : (
+              <ChevronLeft className="h-4 w-4" aria-hidden />
+            )}
+          </button>
+        </div>
+      )}
+      <ul
+        id="chat-views"
+        className={
+          phone
+            ? 'flex min-w-0 flex-1 gap-2 overflow-x-auto px-3 py-1.5'
+            : `flex min-h-0 flex-col gap-0.5 overflow-auto ${rail ? 'px-1 py-2' : 'p-2'}`
+        }
+      >
+        {views.map((v) => {
+          const Icon = VIEW_ICON[v.key];
+          const active = current === v.key;
+          return (
+            <li key={v.key} className="shrink-0">
+              <button
+                type="button"
+                aria-current={active ? 'true' : undefined}
+                aria-label={`${v.label}, ${v.count}`}
+                title={v.label}
+                onClick={() => onSelect(v.key)}
+                className={`relative flex w-full items-center text-left text-sm ${
+                  phone
+                    ? 'h-11 gap-1.5 whitespace-nowrap rounded-full border px-3.5'
+                    : rail
+                      ? 'h-11 flex-col justify-center gap-0.5 rounded-lg'
+                      : 'h-8 gap-2 rounded-lg px-2'
+                } ${
+                  active
+                    ? `bg-primary-soft font-semibold ${
+                        phone ? 'border-primary' : 'shadow-inset-primary'
+                      }`
+                    : `hover:bg-surface-alt ${phone ? 'border-border-strong' : ''}`
+                }`}
+              >
+                {!phone && Icon ? <Icon className="h-4 w-4 shrink-0" aria-hidden /> : null}
+                {rail ? null : <span className="min-w-0 flex-1 truncate">{v.label}</span>}
+                <span
+                  aria-hidden
+                  className={`text-xs font-semibold tabular-nums ${
+                    active ? 'text-text-main' : 'text-text-muted'
+                  } ${rail ? 'min-w-4 text-center' : ''}`}
+                >
+                  {v.count}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {phone || rail ? null : (
+        <p className="mt-auto border-t border-border-subtle px-3 py-2 text-xs text-text-muted">
+          Conteos de las conversaciones cargadas.
+        </p>
+      )}
+    </nav>
+  );
+}

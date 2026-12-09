@@ -1,0 +1,211 @@
+'use client';
+
+/**
+ * ChatConsoleLayout — always-on compact console frame.
+ *
+ *   [ view bar | list ] [divider] [ thread ] [ details drawer ]
+ *
+ * - laptop 1280-1439 / tablet: view bar defaults to a rail; the drawer
+ *   overlays the thread with a scrim. Tablet has a fixed list, no divider.
+ * - desktop >= 1440: the drawer pushes the thread and folds the view bar when
+ *   the thread would drop under THREAD_MIN.
+ * - phone: one pane at a time (list XOR thread, both stay mounted so scroll
+ *   and selection survive), drawer is a full-screen sheet.
+ *
+ * Preferences (view bar fold, list width) persist per user in localStorage
+ * through useLocalStorage.
+ */
+
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { flushSync } from 'react-dom';
+import { usePathname } from 'next/navigation';
+import { useBreakpoint } from '@/core/hooks/useBreakpoint';
+import { useLocalStorage } from '@/core/hooks/useLocalStorage';
+import {
+  ChatConsoleChromeContext,
+  type ChatConsoleChrome,
+  type DrawerMode,
+  type DrawerTab,
+} from './ChatConsoleChrome';
+import ChatListDivider from './ChatListDivider';
+import {
+  DIVIDER_W,
+  DRAWER_GAP,
+  DRAWER_W,
+  LIST_DEFAULT,
+  THREAD_MIN,
+  VIEW_BAR_OPEN,
+  VIEW_BAR_RAIL,
+  clampListWidth,
+  hasOpenThread,
+  listWidthMax,
+  tabletListWidth,
+} from './chatConsoleModel';
+
+export interface ChatConsoleLayoutProps {
+  sidebar: ReactNode;
+  children: ReactNode;
+  /** Stable per-user key for the persisted preferences. */
+  userKey?: string;
+}
+
+const prefKey = (userKey: string, name: string) =>
+  `vantegrate.chat.console.${userKey}.${name}`;
+
+export default function ChatConsoleLayout({
+  sidebar,
+  children,
+  userKey = 'anon',
+}: ChatConsoleLayoutProps) {
+  const breakpoint = useBreakpoint();
+  const phone = breakpoint === 'phone';
+  const tablet = breakpoint === 'tablet';
+  const threadOpen = hasOpenThread(usePathname());
+
+  const [foldedPref, setFoldedPref] = useLocalStorage<boolean | null>(
+    prefKey(userKey, 'viewBarFolded'),
+    null,
+  );
+  const [listPref, setListPref] = useLocalStorage<number>(
+    prefKey(userKey, 'listWidth'),
+    LIST_DEFAULT,
+  );
+  const [drawer, setDrawer] = useState<{ open: boolean; tab: DrawerTab }>({
+    open: false,
+    tab: 'detalles',
+  });
+  const [barPinned, setBarPinned] = useState(false);
+  const [frameWidth, setFrameWidth] = useState(0);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setFrameWidth(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const drawerMode: DrawerMode = phone
+    ? 'sheet'
+    : breakpoint === 'desktop'
+      ? 'push'
+      : 'overlay';
+  const drawerPush = drawer.open && drawerMode === 'push' ? DRAWER_W + DRAWER_GAP : 0;
+
+  const savedFold = foldedPref ?? (breakpoint === 'laptop' || tablet);
+  const wantedList = clampListWidth(listPref, 4000);
+  // Desktop only: opening the drawer folds the bar when the thread would be
+  // squeezed under its minimum, unless the user re-opened the bar meanwhile.
+  const squeezed =
+    frameWidth > 0 &&
+    frameWidth - VIEW_BAR_OPEN - wantedList - DIVIDER_W - drawerPush < THREAD_MIN;
+  const autoFolded = drawerPush > 0 && !savedFold && !barPinned && squeezed;
+  const rail = !phone && (savedFold || autoFolded);
+  const viewBarWidth = rail ? VIEW_BAR_RAIL : VIEW_BAR_OPEN;
+
+  const max = listWidthMax({
+    frameWidth: frameWidth || 1440,
+    viewBarWidth,
+    drawerPushWidth: drawerPush,
+  });
+  const listWidth = tablet
+    ? tabletListWidth(frameWidth || 1024)
+    : clampListWidth(listPref, max);
+
+  const chrome = useMemo<ChatConsoleChrome>(
+    () => ({
+      breakpoint,
+      rail,
+      toggleRail: () => {
+        if (autoFolded) setBarPinned(true);
+        else setFoldedPref(!savedFold);
+      },
+      listWidth,
+      drawerOpen: drawer.open,
+      drawerTab: drawer.tab,
+      drawerMode,
+      openDrawer: (tab, opener) => {
+        if (!drawer.open) {
+          const active = document.activeElement;
+          openerRef.current =
+            opener ?? (active instanceof HTMLElement && active !== document.body ? active : null);
+        }
+        setDrawer({ open: true, tab });
+      },
+      closeDrawer: () => {
+        const opener = openerRef.current;
+        openerRef.current = null;
+        flushSync(() => {
+          setDrawer((d) => ({ ...d, open: false }));
+          setBarPinned(false);
+        });
+        if (opener?.isConnected) opener.focus();
+      },
+      setDrawerTab: (tab) => setDrawer((d) => ({ ...d, tab })),
+    }),
+    [breakpoint, rail, autoFolded, savedFold, listWidth, drawer, drawerMode, setFoldedPref],
+  );
+
+  const overlayScrim = drawer.open && drawerMode === 'overlay';
+  const listHidden = phone && threadOpen;
+  const threadHidden = phone && !threadOpen;
+  const cell = phone ? '[grid-area:1/1]' : '';
+
+  return (
+    <ChatConsoleChromeContext.Provider value={chrome}>
+      <div
+        ref={frameRef}
+        data-accent="sellium"
+        data-breakpoint={breakpoint}
+        className={`relative h-[calc(100dvh-200px)] min-h-[500px] w-full overflow-hidden ${
+          phone ? 'grid grid-cols-1 grid-rows-[minmax(0,1fr)]' : 'flex'
+        }`}
+      >
+        <div
+          data-testid="chat-list-pane"
+          inert={listHidden}
+          className={`flex min-h-0 min-w-0 ${cell} ${
+            phone ? 'w-full' : 'shrink-0'
+          } ${listHidden ? 'invisible' : ''}`}
+        >
+          {sidebar}
+        </div>
+        {!phone && !tablet ? (
+          <ChatListDivider
+            value={listWidth}
+            max={max}
+            onCommit={(next) => setListPref(clampListWidth(next, max))}
+          />
+        ) : tablet ? (
+          <div aria-hidden className="w-2 shrink-0" />
+        ) : null}
+        <div
+          data-testid="chat-thread-pane"
+          inert={threadHidden}
+          className={`flex min-h-0 min-w-0 flex-1 gap-2 ${cell} ${
+            threadHidden ? 'invisible' : ''
+          }`}
+        >
+          {children}
+        </div>
+        {overlayScrim ? (
+          <div
+            data-testid="chat-drawer-scrim"
+            aria-hidden
+            onClick={chrome.closeDrawer}
+            className="absolute inset-0 z-40 bg-deep-navy/50"
+          />
+        ) : null}
+      </div>
+    </ChatConsoleChromeContext.Provider>
+  );
+}

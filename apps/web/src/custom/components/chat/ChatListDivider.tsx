@@ -1,0 +1,79 @@
+'use client';
+
+/**
+ * Draggable list/thread divider (WAI-ARIA window splitter).
+ * Pointer drag previews the width and commits on release; the keyboard
+ * (arrows ±16, Home = min, End = max) commits on every key.
+ */
+
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { KEY_STEP, LIST_DEFAULT, LIST_MIN } from './chatConsoleModel';
+
+export interface ChatListDividerProps {
+  value: number;
+  max: number;
+  onCommit: (next: number) => void;
+}
+
+export default function ChatListDivider({
+  value,
+  max,
+  onCommit,
+}: ChatListDividerProps) {
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const start = useRef<{ x: number; width: number } | null>(null);
+  const shown = dragWidth ?? value;
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    let next: number;
+    if (e.key === 'ArrowLeft') next = shown - KEY_STEP;
+    else if (e.key === 'ArrowRight') next = shown + KEY_STEP;
+    else if (e.key === 'Home') next = LIST_MIN;
+    else if (e.key === 'End') next = max;
+    else return;
+    e.preventDefault();
+    onCommit(next);
+  }
+
+  function onPointerDown(e: PointerEvent<HTMLDivElement>) {
+    start.current = { x: e.clientX, width: value };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }
+
+  function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+    if (!start.current) return;
+    setDragWidth(start.current.width + (e.clientX - start.current.x));
+  }
+
+  function endDrag() {
+    if (start.current && dragWidth !== null) onCommit(dragWidth);
+    start.current = null;
+    setDragWidth(null);
+  }
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Cambiar el ancho de la lista"
+      aria-valuemin={LIST_MIN}
+      aria-valuenow={Math.round(Math.min(shown, max))}
+      aria-valuemax={max}
+      aria-valuetext={`${Math.round(Math.min(shown, max))} píxeles de ancho para la lista`}
+      tabIndex={0}
+      title="Arrastrá para cambiar el ancho · doble clic para restaurar"
+      onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onDoubleClick={() => onCommit(LIST_DEFAULT)}
+      className="group grid w-3 shrink-0 cursor-col-resize touch-none place-items-center rounded-[var(--radius-default)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+    >
+      <span
+        aria-hidden
+        className="h-10 w-1 rounded-sm bg-border-strong group-hover:bg-text-muted"
+      />
+    </div>
+  );
+}

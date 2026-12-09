@@ -15,7 +15,7 @@ export interface ChannelAvatarProps {
   /** Optional HITL / online status pip (thread header). */
   statusClassName?: string;
   className?: string;
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
 }
 
 export default function ChannelAvatar({
@@ -26,7 +26,8 @@ export default function ChannelAvatar({
   className = '',
   size = 'md',
 }: ChannelAvatarProps) {
-  const box = size === 'lg' ? 'w-11 h-11' : 'w-11 h-11';
+  const box = size === 'sm' ? 'w-6 h-6' : 'w-11 h-11';
+  const px = size === 'sm' ? 24 : 44;
   const iconSrc = getChannelIconSrc(channel);
   const label = getChannelLabel(channel) || 'Canal';
 
@@ -38,14 +39,14 @@ export default function ChannelAvatar({
           src={iconSrc}
           alt={label}
           title={label}
-          width={44}
-          height={44}
+          width={px}
+          height={px}
           draggable={false}
           className={`${box} rounded-full object-cover shadow-sm ring-1 ring-black/5 shrink-0`}
         />
       ) : (
         <div
-          className={`${box} rounded-full flex items-center justify-center font-bold text-lg shrink-0 ${
+          className={`${box} rounded-full flex items-center justify-center font-bold ${size === 'sm' ? 'text-[10px]' : 'text-lg'} shrink-0 ${
             active
               ? 'bg-primary text-white'
               : 'bg-primary-soft text-primary'

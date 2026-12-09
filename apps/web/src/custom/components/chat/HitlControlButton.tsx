@@ -7,6 +7,7 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { useChatConsoleChrome } from './ChatConsoleChrome';
 import {
   interventionWindowErrorMessage,
   isLiveForIntervention,
@@ -32,6 +33,8 @@ export default function HitlControlButton({
   onHitlChange,
 }: HitlControlButtonProps) {
   const router = useRouter();
+  const { breakpoint } = useChatConsoleChrome();
+  const touch = breakpoint === 'phone';
   const { permissions, loading: permsLoading } = useEffectivePermissions();
   const [hitl, setHitl] = useState(initialHitl);
   const [pending, setPending] = useState(false);
@@ -124,17 +127,18 @@ export default function HitlControlButton({
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="relative">
       <button
         type="button"
         onClick={toggle}
         disabled={disabled}
         title={title}
+        aria-label={hitl ? 'Devolver' : 'Tomar'}
         aria-disabled={disabled}
-        className={`h-9 px-3 rounded-lg border text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${
+        className={`${touch ? 'h-11 px-3.5 text-sm' : 'h-8 px-3 text-xs'} rounded-lg border font-semibold transition inline-flex items-center justify-center gap-2 ${
           hitl
-            ? 'bg-primary-soft border-primary/40 text-primary hover:bg-primary-soft/80'
-            : 'bg-surface border-border-subtle text-text-main hover:bg-surface-alt'
+            ? 'bg-primary-soft border-primary text-text-main hover:bg-primary-soft/80'
+            : 'bg-primary border-primary text-text-main hover:bg-primary-soft'
         } ${
           pending || permsLoading
             ? 'opacity-70 cursor-wait'
@@ -165,7 +169,7 @@ export default function HitlControlButton({
                 d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
               />
             </svg>
-            <span>Cambiando…</span>
+            <span className="@max-[560px]:hidden">Cambiando…</span>
           </>
         ) : hitl ? (
           <>
@@ -173,7 +177,7 @@ export default function HitlControlButton({
               <span className="absolute inline-flex h-full w-full rounded-full bg-primary opacity-75 animate-ping" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
             </span>
-            <span>Devolver control</span>
+            <span className="@max-[560px]:hidden">Devolver</span>
           </>
         ) : (
           <>
@@ -191,12 +195,12 @@ export default function HitlControlButton({
                 d="M13 10V3L4 14h7v7l9-11h-7z"
               />
             </svg>
-            <span>Tomar control</span>
+            <span className="@max-[560px]:hidden">Tomar</span>
           </>
         )}
       </button>
       {error ? (
-        <p className="text-[10px] text-red-600 max-w-[14rem] text-right" role="alert">
+        <p className="absolute right-0 top-full z-10 mt-1 w-56 rounded border border-status-danger bg-status-danger-soft px-2 py-1 text-xs text-status-danger" role="alert">
           {error}
         </p>
       ) : null}

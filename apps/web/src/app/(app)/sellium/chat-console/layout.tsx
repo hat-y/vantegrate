@@ -1,15 +1,31 @@
 /**
- * Sellium Chat Console layout — keeps the inbox sidebar mounted across
- * conversation opens so list scroll / filters do not reset.
+ * Sellium Chat Console layout — compact console, always on. Keeps the view bar
+ * and the list mounted across conversation opens so scroll / filters do not
+ * reset. View-bar fold and list width are persisted per user (`userKey`).
  */
 
 import type { ReactNode } from 'react';
-import ChatConsoleShell from '@/custom/pages/chat/ChatConsoleShell';
+import { cookies } from 'next/headers';
+import { verifyToken } from '@/core/auth/jwt';
+import ChatConsoleShellView from '@/custom/components/chat/ChatConsoleShellView';
 
-export default function SelliumChatConsoleLayout({
+async function currentUserKey(): Promise<string | undefined> {
+  try {
+    const token = (await cookies()).get('vantegrate_session')?.value;
+    return token ? (verifyToken(token)?.username ?? undefined) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export default async function SelliumChatConsoleLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  return <ChatConsoleShell>{children}</ChatConsoleShell>;
+  return (
+    <ChatConsoleShellView userKey={await currentUserKey()}>
+      {children}
+    </ChatConsoleShellView>
+  );
 }

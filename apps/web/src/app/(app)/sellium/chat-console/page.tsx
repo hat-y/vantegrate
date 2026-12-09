@@ -1,7 +1,7 @@
 /**
  * Sellium Chat Console — literal route `/sellium/chat-console`.
  *
- * Layout provides ChatConsoleShell; this page is the empty right pane.
+ * Layout provides ChatConsoleShellView; this page is the empty right pane.
  */
 
 import { chatClient } from '@/custom/lib/chatClient';

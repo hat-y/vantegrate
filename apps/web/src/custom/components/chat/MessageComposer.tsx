@@ -12,9 +12,11 @@
  * Empty permissions set → fail-open (same as App Launcher).
  */
 
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { useChatConsoleChrome } from './ChatConsoleChrome';
 import {
   interventionWindowErrorMessage,
   isLiveForIntervention,
@@ -45,6 +47,20 @@ export default function MessageComposer({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { breakpoint } = useChatConsoleChrome();
+  const phone = breakpoint === 'phone';
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Growing reply box: follows its content, capped at half the thread height.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const thread = el.closest<HTMLElement>('[data-chat-thread]');
+    const max = thread && thread.clientHeight > 0 ? Math.floor(thread.clientHeight / 2) : 160;
+    el.style.height = `${Math.min(el.scrollHeight, max)}px`;
+    el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
+  }, [text]);
 
   const canSend = canGrant(permissions, 'chat:send');
   const showSendControls = permsLoading || canSend;
@@ -117,11 +133,14 @@ export default function MessageComposer({
         ? 'Escribí una respuesta…'
         : 'Tomá el control arriba a la derecha para responder';
 
+  const disabledAll = !hitl || sending || !canSend || permsLoading || !isLive;
+  const sendDisabled = disabledAll || text.trim().length === 0;
+
   return (
-    <div className="border-t border-border-subtle bg-surface px-4 py-3">
+    <div className="flex shrink-0 flex-col gap-1.5 border-t border-border-subtle bg-surface px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
       {takeBlockedByWindow && (
         <div
-          className="mb-2.5 px-3 py-2 bg-surface-alt border border-border-subtle text-text-muted text-xs rounded-lg"
+          className="rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-muted"
           role="status"
         >
           {WINDOW_EXPIRED_COPY}
@@ -129,107 +148,63 @@ export default function MessageComposer({
       )}
 
       {error && (
-        <div className="mb-2.5 px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-start gap-2">
-          <svg
-            className="w-4 h-4 mt-0.5 flex-shrink-0"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-            aria-hidden
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-            />
-          </svg>
-          <span>{error}</span>
+        <div
+          className="rounded-lg border border-status-danger bg-status-danger-soft px-3 py-2 text-xs text-status-danger"
+          role="alert"
+        >
+          {error}
         </div>
       )}
 
       {showSendControls ? (
-        <div className="flex items-end gap-2">
+        <>
           <label className="sr-only" htmlFor={`composer-${conversationId}`}>
             Mensaje
           </label>
-          <div className="flex-1 min-w-0 min-h-11 rounded-xl border border-border-subtle bg-surface-alt px-3.5 flex items-center focus-within:border-primary focus-within:bg-surface focus-within:ring-1 focus-within:ring-primary/30 transition-all">
+          <div className="rounded-xl border border-border-subtle bg-surface-alt px-2.5 py-1.5 transition-colors focus-within:border-primary focus-within:bg-surface">
             <textarea
+              ref={textareaRef}
               id={`composer-${conversationId}`}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKeyDown}
               rows={1}
               placeholder={composerPlaceholder}
-              disabled={!hitl || sending || !canSend || permsLoading || !isLive}
-              className="w-full bg-transparent border-none focus:ring-0 text-[14px] leading-5 py-2.5 px-0 resize-none placeholder:text-text-muted disabled:opacity-60 text-text-main max-h-28 overflow-y-auto"
+              disabled={disabledAll}
+              className={`block w-full resize-none border-0 bg-transparent p-0 text-text-main outline-none placeholder:text-text-placeholder disabled:cursor-not-allowed ${
+                phone ? 'min-h-6 text-base leading-6' : 'min-h-5 text-sm leading-5'
+              }`}
             />
           </div>
-
-          <button
-            type="button"
-            onClick={send}
-            disabled={
-              !hitl ||
-              sending ||
-              text.trim().length === 0 ||
-              !canSend ||
-              permsLoading ||
-              !isLive
-            }
-            className="flex-shrink-0 self-end h-11 w-11 bg-primary text-white rounded-xl hover:bg-primary/90 disabled:bg-slate-300 disabled:cursor-not-allowed transition-all flex items-center justify-center"
-            aria-label="Enviar mensaje"
-          >
-            {sending ? (
-              <svg
-                className="w-4 h-4 animate-spin"
-                fill="none"
-                viewBox="0 0 24 24"
-                aria-hidden
-              >
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                />
-                <path
-                  className="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                />
-              </svg>
-            ) : (
-              <svg
-                className="w-4 h-4"
-                fill="currentColor"
-                viewBox="0 0 24 24"
-                aria-hidden
-              >
-                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
-              </svg>
-            )}
-          </button>
-        </div>
+          <div className="flex items-center gap-2 text-xs text-text-muted">
+            <span className="min-w-0 flex-1">
+              Enter envía · Shift+Enter nueva línea
+              {hitl ? (
+                <>
+                  {' '}
+                  · <span className="font-medium text-text-main">Sesión humana</span>
+                </>
+              ) : null}
+            </span>
+            <button
+              type="button"
+              onClick={send}
+              disabled={sendDisabled}
+              aria-label="Enviar mensaje"
+              className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-primary bg-primary px-3 text-xs font-semibold text-text-main hover:bg-primary-soft disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-surface-alt disabled:text-text-muted ${
+                phone ? 'h-11 min-w-11 text-sm' : 'h-8'
+              }`}
+            >
+              <Send className="h-4 w-4" aria-hidden />
+              {sending ? 'Enviando…' : 'Enviar'}
+            </button>
+          </div>
+        </>
       ) : (
-        <p className="text-sm text-text-muted px-1 py-2">
+        <p className="px-1 py-2 text-sm text-text-muted">
           Solo lectura: no podés enviar mensajes en esta conversación.
         </p>
       )}
-
-      {showSendControls ? (
-        <p className="mt-1.5 text-[10px] text-text-muted px-0.5">
-          Enter envía · Shift+Enter nueva línea
-          {hitl ? (
-            <>
-              {' '}
-              · <span className="text-primary font-medium">Sesión humana</span>
-            </>
-          ) : null}
-        </p>
-      ) : null}
     </div>
   );
 }

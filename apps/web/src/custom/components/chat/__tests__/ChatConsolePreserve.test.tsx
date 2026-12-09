@@ -1,0 +1,225 @@
+// @vitest-environment jsdom
+
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ChatFolder, Conversation } from '@/custom/lib/chatClient';
+import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/sellium/chat-console/c1',
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}));
+vi.mock('@/core/auth/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => ({
+    permissions: new Set(),
+    roleKey: 'admin',
+    loading: false,
+    error: null,
+  }),
+}));
+
+const { default: ChatInboxSidebar } = await import('@/core/components/chat/ChatInboxSidebar');
+const { default: ChatConsoleLayout } = await import('../ChatConsoleLayout');
+const { default: ChatConversationBody } = await import('../ChatConversationBody');
+const { default: MessageComposer } = await import('../MessageComposer');
+
+const NOW = new Date().toISOString();
+const conv = (id: string, over: Partial<Conversation>): Conversation => ({
+  id,
+  manyChatId: id,
+  phoneNumber: null,
+  subscriberId: null,
+  displayName: `Contacto ${id}`,
+  channel: 'whatsapp',
+  isHumanInTheLoop: false,
+  needsHumanIntervention: false,
+  hadHumanIntervention: false,
+  isClosed: false,
+  closedAt: null,
+  lastMessageDate: NOW,
+  lastMessagePreview: `hola ${id}`,
+  folderId: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+  ...over,
+});
+const CONVS = [
+  conv('c1', { needsHumanIntervention: true }),
+  conv('c2', { isHumanInTheLoop: true }),
+  conv('c3', { isClosed: true }),
+];
+const FOLDER: ChatFolder = {
+  id: 'f1', key: 'reclamos', label: 'Reclamos', sortOrder: 10, archivedAt: null,
+  conversationCount: 0, createdAt: NOW, updatedAt: NOW,
+};
+
+const fetchMock = vi.fn();
+const ok = (body: unknown = {}) => ({ ok: true, status: 200, json: async () => body });
+
+beforeEach(() => {
+  installLayoutStubs();
+  clearPrefs();
+  setViewport(1600);
+  setFrameWidth(1600);
+  // jsdom has no Web Animations; the folder chip "received" flash calls animate().
+  Element.prototype.animate = (() => ({ cancel() {} })) as unknown as Element['animate'];
+  fetchMock.mockReset().mockResolvedValue(ok());
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const sidebar = () =>
+  render(
+    <ChatConsoleLayout userKey="u1" sidebar={<ChatInboxSidebar conversations={CONVS} folders={[FOLDER]} unfiledCount={3} />}>
+      <div />
+    </ChatConsoleLayout>,
+  );
+const rows = () => screen.getAllByRole('link').map((a) => a.textContent ?? '');
+
+describe('views computed from today\'s data', () => {
+  it('filters by view with counts and hides the views that need assignment or read data', () => {
+    sidebar();
+    expect(rows()).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Necesitan persona, 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Con el agente, 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Abiertas, 2' })).toBeTruthy();
+    for (const hidden of ['Mías', 'Sin asignar', 'No leídas']) {
+      expect(screen.queryByRole('button', { name: new RegExp(`^${hidden}`) })).toBeNull();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Necesitan persona, 1' }));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain('Contacto c1');
+    fireEvent.click(screen.getByRole('button', { name: 'Con el agente, 1' }));
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain('Contacto c1');
+    fireEvent.click(screen.getByRole('button', { name: 'Abiertas, 2' }));
+    expect(rows().join()).not.toContain('Contacto c3');
+  });
+
+  it('searches every loaded conversation regardless of the view', () => {
+    sidebar();
+    fireEvent.click(screen.getByRole('button', { name: 'Necesitan persona, 1' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'c3' } });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain('Contacto c3');
+    expect(screen.getByRole('status').textContent).toContain('1 resultado en todas');
+  });
+
+  it('renders dense rows with status icons', () => {
+    sidebar();
+    const first = screen.getByRole('link', { name: /Contacto c1/ });
+    expect(first.getAttribute('aria-current')).toBe('true');
+    expect(first.querySelector('[aria-label="Necesita una persona"]')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Contacto c2/ }).querySelector('[aria-label="Atiende una persona (HITL)"]')).toBeTruthy();
+  });
+});
+
+describe('folders and drag and drop keep working', () => {
+  it('files a dragged conversation into a folder through the BFF', async () => {
+    sidebar();
+    const store = new Map<string, string>();
+    const dataTransfer = {
+      setData: (k: string, v: string) => store.set(k, v),
+      getData: (k: string) => store.get(k) ?? '',
+      setDragImage: () => {},
+      effectAllowed: '',
+      dropEffect: '',
+    };
+    const row = screen.getByRole('link', { name: /Contacto c1/ }).closest('[draggable]') as HTMLElement;
+    fireEvent.dragStart(row, { dataTransfer });
+    const chip = screen.getByRole('button', { name: /Reclamos/ });
+    fireEvent.dragOver(chip, { dataTransfer });
+    fireEvent.drop(chip, { dataTransfer });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/chat/folder/c1');
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body)).toEqual({ folderId: 'f1' });
+  });
+});
+
+const body = () => (
+  <ChatConsoleLayout userKey="u1" sidebar={<div />}>
+    <ChatConversationBody
+      conversationId="c1"
+      initialMessages={[]}
+      isHumanInTheLoop={false}
+      lastMessageDate={NOW}
+      channel="whatsapp"
+      contactTitle="Carolina"
+      contactSubtitle={null}
+      rating={null}
+      needsHumanIntervention={false}
+      isClosed={false}
+    />
+  </ChatConsoleLayout>
+);
+
+describe('thread actions keep their endpoints', () => {
+  it('Tomar takes control through PUT /api/chat/hitl/:id and the banner appears', async () => {
+    render(body());
+    fireEvent.click(screen.getByRole('button', { name: 'Tomar' }));
+    await waitFor(() => expect(screen.getByTestId('hitl-thread-banner')).toBeTruthy());
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/chat/hitl/c1');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ isHumanInTheLoop: true });
+    expect(screen.getByRole('button', { name: 'Devolver' })).toBeTruthy();
+  });
+
+  it('rates from the Resumen tab through POST /api/chat/rating/:id', async () => {
+    render(body());
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Resumen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Calificar 4 de 5' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/chat/rating/c1');
+    expect(JSON.parse(init.body)).toEqual({ rating: 4 });
+  });
+
+  it('summarizes inside the Resumen tab (no modal)', async () => {
+    fetchMock.mockResolvedValue(ok({ summary: 'Reclama un pedido.', model: 'm', usage: { promptTokens: 1, completionTokens: 2 } }));
+    render(body());
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Resumen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Resumir con IA' }));
+    await waitFor(() => expect(screen.getByTestId('summary-body').textContent).toBe('Reclama un pedido.'));
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/chat/conversations/c1/summarize');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('growing reply box', () => {
+  function stubScrollHeight(px: number) {
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', { configurable: true, get: () => px });
+  }
+  const composer = () => render(<MessageComposer conversationId="c1" isHumanInTheLoop lastMessageDate={NOW} />);
+
+  it('follows its content up to a cap and then scrolls', () => {
+    composer();
+    const box = screen.getByLabelText('Mensaje') as HTMLTextAreaElement;
+    stubScrollHeight(120);
+    fireEvent.change(box, { target: { value: 'a\nb\nc\nd' } });
+    expect(box.style.height).toBe('120px');
+    stubScrollHeight(900);
+    fireEvent.change(box, { target: { value: 'x\n'.repeat(40) } });
+    expect(box.style.height).toBe('160px');
+    expect(box.style.overflowY).toBe('auto');
+  });
+
+  it('sends with Enter through POST /api/chat/messages/:id and clears the box', async () => {
+    composer();
+    const box = screen.getByLabelText('Mensaje') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'Hola' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(box.value).toBe(''));
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/chat/messages/c1');
+    expect(JSON.parse(init.body)).toEqual({ text: 'Hola' });
+  });
+});

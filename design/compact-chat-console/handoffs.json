@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "04-sellium-con-detalles.html",
+  "handoffs": {
+    "04-sellium-con-detalles.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-09T15:46:31.001Z",
+      "startedAt": "2026-12-09T15:46:38.412Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/rust-backend-migration.md",
+      "note": "T68: building the compact console in apps/web on current chat endpoints"
+    }
+  }
+}
