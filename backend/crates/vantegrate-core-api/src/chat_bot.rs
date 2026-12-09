@@ -96,8 +96,14 @@ pub fn parse_bot_reply(body: Option<&Value>) -> BotReply {
 /// `waId`, `displayName`, `wamids[]`, `userMsg`, `adjuntos[]`, `businessPhoneNumberId`) plus the
 /// hub's own ids. `userMsg` joins the burst with a single `\n` (what the dapsa receiver sends; its
 /// loop detector reads `[image]`-style lines with a multiline regex). `adjuntos` is always empty:
-/// media is not downloaded by the hub yet.
-pub fn bot_request(tenant_slug: &str, conversation: &ChatConversation, items: &[Value]) -> Value {
+/// media is not downloaded by the hub yet. `entorno` is the tenant's bot environment (T70, S41,
+/// D57; `prod` until it chooses).
+pub fn bot_request(
+    tenant_slug: &str,
+    environment: &str,
+    conversation: &ChatConversation,
+    items: &[Value],
+) -> Value {
     let strings = |key: &str| -> Vec<String> {
         items
             .iter()
@@ -118,6 +124,7 @@ pub fn bot_request(tenant_slug: &str, conversation: &ChatConversation, items: &[
         "channel": conversation.channel,
         "conversationId": conversation.id,
         "tenant": tenant_slug,
+        "entorno": environment,
     })
 }
 
@@ -181,13 +188,14 @@ async fn handle(ctx: JobContext, outbound: Outbound) -> Result<(), JobError> {
 
     let mut tx = store.begin_tenant(&tenant).await?;
     let conversation = tx.find_chat_conversation(conversation_id).await?;
+    let environment = tx.bot_environment().await?;
     drop(tx); // never hold a transaction across the n8n call
     let Some(conversation) = conversation.filter(|c| !human_has_it(c)) else {
         tracing::info!(event = "chat.bot.skipped", tenant = %tenant.slug(), conversation = %conversation_id);
         return Ok(());
     };
 
-    let request = bot_request(tenant.slug(), &conversation, &items);
+    let request = bot_request(tenant.slug(), &environment, &conversation, &items);
     let client = outbound.n8n().map_err(|e| fail("n8n", e))?;
     let answer = client.post(&request).await.map_err(|e| fail("n8n", e))?;
     let reply = parse_bot_reply(answer.body.as_ref());
@@ -310,7 +318,7 @@ mod tests {
             json!({ "wamid": "w1", "text": "hola", "phoneNumberId": "PN1" }),
             json!({ "wamid": "w2", "text": "tengo una duda", "phoneNumberId": "PN1" }),
         ];
-        let body = bot_request("acme", &conversation, &items);
+        let body = bot_request("acme", "dev", &conversation, &items);
         assert_eq!(
             body,
             json!({
@@ -323,6 +331,7 @@ mod tests {
                 "channel": "Whatsapp",
                 "conversationId": Uuid::nil(),
                 "tenant": "acme",
+                "entorno": "dev",
             })
         );
     }

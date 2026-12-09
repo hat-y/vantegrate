@@ -49,6 +49,7 @@ async fn tenant_settings_forces_rls_with_the_policy_pair_and_minimal_grants() {
     }
     for (column, expected) in [
         ("default_currency", true),
+        ("bot_environment", true),
         ("updated_at", true),
         ("tenant_id", false),
     ] {

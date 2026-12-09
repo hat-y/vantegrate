@@ -198,6 +198,11 @@ export interface AssignmentsResponse {
 	assignments: Assignment[];
 }
 
+/** The `entorno` the tenant's bot receives (`GET`/`PUT /api/v1/admin/settings/bot-environment`). */
+export interface BotEnvironmentSettingDto {
+	environment: string;
+}
+
 /** One entry of the `GET /api/categories` array (a bare array, as the TS backend answered). */
 export interface CatalogCategoryDto {
 	id: string;
@@ -972,6 +977,11 @@ export interface UpdateAppRequest {
 	label?: string;
 	icon?: string | null;
 	isActive?: boolean;
+}
+
+/** Body of `PUT /api/v1/admin/settings/bot-environment`: `{ "environment": "dev" }` and nothing else. */
+export interface UpdateBotEnvironmentRequest {
+	environment: string;
 }
 
 /** `PATCH .../lines/{id}` body: only these two members can change. */

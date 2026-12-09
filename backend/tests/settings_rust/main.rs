@@ -9,6 +9,7 @@
 //! hard-deleted).
 
 mod audit;
+mod bot_environment;
 mod currency;
 mod products;
 
@@ -215,14 +216,20 @@ struct AuditRecord {
 }
 
 pub(crate) async fn audit_rows(slug: &str) -> Vec<AuditRow> {
+    audit_rows_for(slug, "default_currency").await
+}
+
+/// The `setup_audit_trail` rows of one setting (`target_key`).
+pub(crate) async fn audit_rows_for(slug: &str, target_key: &str) -> Vec<AuditRow> {
     let pool = sql().await;
     let rows: Vec<AuditRecord> = sqlx::query_as(
         "SELECT action, before::text AS before, after::text AS after, actor_id \
          FROM setup_audit_trail \
-         WHERE tenant_id = $1 AND section = 'settings' AND target_key = 'default_currency' \
+         WHERE tenant_id = $1 AND section = 'settings' AND target_key = $2 \
          ORDER BY created_at, id",
     )
     .bind(tenant_id(&pool, slug).await)
+    .bind(target_key)
     .fetch_all(&pool)
     .await
     .unwrap();

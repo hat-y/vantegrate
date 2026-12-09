@@ -60,6 +60,7 @@ async fn a_burst_of_three_messages_is_one_bot_call_with_the_joined_text() {
             "channel": "Whatsapp",
             "conversationId": conv.id,
             "tenant": "acme",
+            "entorno": "prod",
         })
     );
 
@@ -90,6 +91,49 @@ async fn a_burst_of_three_messages_is_one_bot_call_with_the_joined_text() {
     })
     .await;
     assert_eq!(stub::calls_for(&conv.id.to_string()).len(), 1);
+}
+
+const BOT_ENV: &str = "/api/v1/admin/settings/bot-environment";
+
+async fn bot_environment(host: &str, token: &str) -> String {
+    let res = api(Method::GET, host, BOT_ENV, Some(token), None).await;
+    res.assert_status(200);
+    res.json()["environment"].as_str().unwrap().to_string()
+}
+
+async fn set_bot_environment(host: &str, token: &str, environment: &str) {
+    let body = json!({ "environment": environment });
+    api(Method::PUT, host, BOT_ENV, Some(token), Some(body))
+        .await
+        .assert_status(200);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_bot_call_carries_the_tenants_entorno() {
+    let line = new_line(ACME).await;
+    let token = admin(ACME).await;
+    let original = bot_environment(ACME, &token).await;
+
+    set_bot_environment(ACME, &token, "dev").await;
+    let (wa_dev, wa_prod) = (wa_id(), wa_id());
+    let dev = first_message(ACME, &line, &wa_dev, "SILENT hola dev").await;
+    wait_until("the dev bot call", 30, || async {
+        !stub::calls_for(&dev.id.to_string()).is_empty()
+    })
+    .await;
+    // changing it between calls changes the next call: it is read per job, not cached
+    set_bot_environment(ACME, &token, "prod").await;
+    let prod = first_message(ACME, &line, &wa_prod, "SILENT hola prod").await;
+    wait_until("the prod bot call", 30, || async {
+        !stub::calls_for(&prod.id.to_string()).is_empty()
+    })
+    .await;
+    set_bot_environment(ACME, &token, &original).await; // shared tenant: restore
+
+    assert_eq!(stub::calls_for(&dev.id.to_string())[0]["entorno"], "dev");
+    assert_eq!(stub::calls_for(&prod.id.to_string())[0]["entorno"], "prod");
+    assert_eq!(bot_environment(ACME, &token).await, original);
 }
 
 #[tokio::test]
