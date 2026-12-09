@@ -738,3 +738,50 @@ async fn a_view_may_name_the_record_name_without_a_field_grant() {
         .await
         .assert_problem(422, "VIEW_FIELD_UNKNOWN");
 }
+
+// ── T29 ──────────────────────────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_new_object_gives_every_administrator_set_full_access_and_nobody_else() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    // A second administrator through its own set, and a user without setup:manage.
+    let other_admin = new_user(&host, &admin).await;
+    grant(&host, &admin, &other_admin, &["setup:manage".to_string()]).await;
+    let plain = new_user(&host, &admin).await;
+    let obj = object(&host, &admin, &[]).await;
+
+    for t in [&admin, &other_admin] {
+        let made = create(&host, t, &obj, json!({ "Name": "Mine" })).await;
+        made.assert_status(201);
+        let id = id_of(&made);
+        patch(&host, t, &obj, &id, json!({ "Name": "Edited" }))
+            .await
+            .assert_status(200);
+        let page = call(Method::GET, &host, &records(&obj), Some(t), None).await;
+        page.assert_status(200);
+        action(&host, t, &obj, &id, "delete")
+            .await
+            .assert_status(204);
+    }
+    // view_all/modify_all: an administrator reaches a record another administrator owns.
+    let theirs = id_of(&create(&host, &other_admin, &obj, json!({ "Name": "Theirs" })).await);
+    get(&host, &admin, &obj, &theirs).await.assert_status(200);
+    patch(&host, &admin, &obj, &theirs, json!({ "Name": "Both" }))
+        .await
+        .assert_status(200);
+    // No grant for a user without setup:manage, and none for a set that gains it later.
+    call(Method::GET, &host, &records(&obj), Some(&plain), None)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    let late = new_user(&host, &admin).await;
+    let before = object(&host, &admin, &[]).await;
+    grant(&host, &admin, &late, &["setup:manage".to_string()]).await;
+    call(Method::GET, &host, &records(&before), Some(&late), None)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    call(Method::GET, &host, &records(&obj), Some(&late), None)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+}

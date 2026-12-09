@@ -386,13 +386,32 @@ impl TenantTx {
         resource_key: &str,
         grants: &[(Uuid, ActionMask)],
     ) -> Result<(), StoreError> {
+        self.replace_grants("field", resource_key, grants).await
+    }
+
+    /// Same for the object grant `resource_key` (an object's permission resource, T29).
+    pub async fn replace_object_grants(
+        &mut self,
+        resource_key: &str,
+        grants: &[(Uuid, ActionMask)],
+    ) -> Result<(), StoreError> {
+        self.replace_grants("object", resource_key, grants).await
+    }
+
+    async fn replace_grants(
+        &mut self,
+        resource_type: &str,
+        resource_key: &str,
+        grants: &[(Uuid, ActionMask)],
+    ) -> Result<(), StoreError> {
         let ids: Vec<Uuid> = grants.iter().map(|(id, _)| *id).collect();
         sqlx::query(
             "DELETE FROM permission_set_grants WHERE permission_set_id = ANY($1) \
-             AND resource_type = 'field' AND resource_key = $2",
+             AND resource_type = $3 AND resource_key = $2",
         )
         .bind(&ids)
         .bind(resource_key)
+        .bind(resource_type)
         .execute(&mut **self)
         .await?;
         let rows: Vec<(Uuid, Uuid, i32)> = grants
@@ -406,7 +425,7 @@ impl TenantTx {
         sqlx::query(
             "INSERT INTO permission_set_grants \
                (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
-             SELECT i, $1, s, 'field', $2, m FROM unnest($3::uuid[], $4::uuid[], $5::int4[]) \
+             SELECT i, $1, s, $6, $2, m FROM unnest($3::uuid[], $4::uuid[], $5::int4[]) \
                AS x(i, s, m)",
         )
         .bind(self.tenant_id)
@@ -414,6 +433,7 @@ impl TenantTx {
         .bind(rows.iter().map(|r| r.0).collect::<Vec<_>>())
         .bind(rows.iter().map(|r| r.1).collect::<Vec<_>>())
         .bind(rows.iter().map(|r| r.2).collect::<Vec<_>>())
+        .bind(resource_type)
         .execute(&mut **self)
         .await?;
         Ok(())

@@ -31,9 +31,12 @@ async fn every_action_needs_its_own_object_capability() {
     let res = resource(&obj);
     let record = id_of(&create_as_owner(&host, &admin, &obj).await);
 
-    // `setup:manage` is not a record capability: the fixture admin has no grant on this object.
+    // `setup:manage` is not a record capability: a set that gains it after the object exists has
+    // no grant on it (the creation-time default of T29 does not reach it).
+    let late = new_user(&host, &admin).await;
+    grant(&host, &admin, &late, &["setup:manage".to_string()]).await;
     for (route, action) in ROUTES {
-        let denied = call_route(&host, &admin, &obj, route, &record).await;
+        let denied = call_route(&host, &late, &obj, route, &record).await;
         denied.assert_problem(403, "FORBIDDEN");
         let detail = denied.body["detail"].as_str().unwrap();
         assert!(

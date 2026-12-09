@@ -430,6 +430,32 @@ pub(crate) async fn grant_name_access(
         .map_err(|e| internal(&e))
 }
 
+/// A new object: every set holding `setup:manage` gets every object action on it (T29, S29:
+/// Salesforce's administrator profile reaches each new custom object), like the field default.
+pub(crate) async fn grant_object_access(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+) -> Result<(), ApiError> {
+    let full = ActionMask::of(&[
+        Action::Read,
+        Action::Create,
+        Action::Edit,
+        Action::Delete,
+        Action::ViewAll,
+        Action::ModifyAll,
+    ]);
+    let masks: Vec<(Uuid, ActionMask)> = tx
+        .setup_manager_sets()
+        .await
+        .map_err(|e| internal(&e))?
+        .into_iter()
+        .map(|(id, _)| (id, full))
+        .collect();
+    tx.replace_object_grants(&object.permission_resource, &masks)
+        .await
+        .map_err(|e| internal(&e))
+}
+
 fn already_exists() -> ApiError {
     ApiError::conflict(
         "FIELD_ALREADY_EXISTS",

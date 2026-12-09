@@ -276,10 +276,11 @@ async fn listing_needs_the_read_capability_and_an_active_non_order_object() {
             .unwrap()
             .contains(&format!("{}:read", resource(&w.obj)))
     );
-    // `setup:manage` is not a record capability.
-    page(&w, &w.admin, "")
-        .await
-        .assert_problem(403, "FORBIDDEN");
+    // `setup:manage` is not a record capability (a set that gains it after the object was created
+    // has no grant on it, T29).
+    let late = new_user(&w.host, &w.admin).await;
+    grant(&w.host, &w.admin, &late, &["setup:manage".to_string()]).await;
+    page(&w, &late, "").await.assert_problem(403, "FORBIDDEN");
     let anonymous = call(Method::GET, &w.host, &records(&w.obj), None, None).await;
     assert_eq!(anonymous.status.as_u16(), 401);
     let missing = call(
