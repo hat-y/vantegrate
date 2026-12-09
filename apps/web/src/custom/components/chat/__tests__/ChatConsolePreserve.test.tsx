@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({
-    permissions: new Set(),
+    permissions: new Set(['chat:send', 'tool.chat-console-read:execute', 'tool.chat-console-take-control:execute', 'tool.chat-console-return-control:execute']),
     roleKey: 'admin',
     loading: false,
     error: null,

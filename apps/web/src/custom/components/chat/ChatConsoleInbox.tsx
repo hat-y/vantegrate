@@ -5,12 +5,15 @@
  * through the BFF with react-query: the list of the selected view (T61
  * filters), the view bar counts, and the folders (T62, as `GET /api/chat/folders`
  * exposes them). It hands the result to the core inbox sidebar, which keeps the
- * folder rail, drag and drop, search and rendering.
+ * folder rail, drag and drop and rendering. Search (debounced) and "Cargar más"
+ * paging go to the API.
  */
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import ChatInboxSidebar from '@/core/components/chat/ChatInboxSidebar';
 import {
+  invalidateConsole,
   useConversationsQuery,
   useFoldersQuery,
   useViewCountsQuery,
@@ -22,32 +25,50 @@ import {
 import { ChatViewsContext } from './ChatViewsContext';
 import type { ChatViewKey } from './chatConsoleModel';
 
+/** Pause after the last keystroke before the API is asked. */
+export const SEARCH_DEBOUNCE_MS = 300;
+
 export default function ChatConsoleInbox({ headerActions }: { headerActions?: ReactNode }) {
+  const queryClient = useQueryClient();
   const [view, setView] = useState<ChatViewKey>('all');
-  const list = useConversationsQuery(view);
+  const [search, setSearch] = useState('');
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(() => setTerm(search.trim()), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [search]);
+  // A search looks in every conversation: the view filters do not apply to it.
+  const list = useConversationsQuery(term ? 'all' : view, term);
   const counts = useViewCountsQuery();
   const folders = useFoldersQuery();
 
   const conversations = useMemo(
     () =>
-      (list.data?.conversations ?? []).map((c) =>
-        toConsoleConversation(c, { assignedToMe: view === 'mine' }),
-      ),
-    [list.data, view],
+      (list.data?.pages ?? [])
+        .flatMap((page) => page.conversations)
+        .map((c) => toConsoleConversation(c, { assignedToMe: view === 'mine' && !term })),
+    [list.data, view, term],
   );
   const folderList = useMemo(
     () => (folders.data?.folders ?? []).map((f) => toConsoleFolder(f, '')),
     [folders.data],
   );
-  // `GET /api/chat/folders` has no unfiled total (only the admin list does):
-  // count the loaded conversations that are in no folder.
-  const unfiled = useMemo(
-    () => conversations.filter((c) => c.folderId == null).length,
-    [conversations],
+  const state = useMemo(
+    () => ({
+      counts: counts.data,
+      select: setView,
+      search,
+      setSearch,
+      hasMore: list.hasNextPage,
+      loadingMore: list.isFetchingNextPage,
+      loadMoreFailed: list.isFetchNextPageError,
+      loadMore: () => void list.fetchNextPage(),
+      refresh: () => void invalidateConsole(queryClient),
+    }),
+    [counts.data, search, list, queryClient],
   );
-  const state = useMemo(() => ({ counts: counts.data, select: setView }), [counts.data]);
 
-  const problem = list.isError
+  const problem = list.isError && !list.isFetchNextPageError
     ? 'No se pudo cargar la lista de conversaciones.'
     : list.isPending
       ? 'Cargando conversaciones…'
@@ -68,7 +89,7 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
           <ChatInboxSidebar
             conversations={conversations}
             folders={folderList}
-            unfiledCount={unfiled}
+            unfiledCount={folders.data?.unfiledCount ?? 0}
             headerActions={headerActions}
           />
         </div>

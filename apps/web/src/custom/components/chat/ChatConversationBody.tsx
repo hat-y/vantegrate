@@ -7,7 +7,7 @@
  * thread's own width.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ChatConversationDto } from '@vantegrate/api-types';
 import type { Message } from '@/custom/lib/chatClient';
@@ -58,10 +58,18 @@ export default function ChatConversationBody({
     setAssignee({ id: assignedUserId, name: assignedUserName });
   }
 
-  // Opening an unread conversation moves the caller's read marker (T61).
+  // Opening an unread conversation moves the caller's read marker (T61). One
+  // post per (conversation, last message): a refetch that still says unread
+  // (the marker only covers inbound messages) or a failed post must not loop.
+  // A failure is dropped; the next new message posts again.
   const markReadNow = markRead.mutate;
+  const postedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (isUnread && lastMessageDate) markReadNow(lastMessageDate);
+    if (!isUnread || !lastMessageDate) return;
+    const key = `${conversationId}|${lastMessageDate}`;
+    if (postedRef.current === key) return;
+    postedRef.current = key;
+    markReadNow(lastMessageDate, { onError: () => {} });
   }, [conversationId, isUnread, lastMessageDate, markReadNow]);
 
   function onConversation(conversation: ChatConversationDto) {

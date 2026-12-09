@@ -46,3 +46,13 @@ export function assignErrorMessage(err: unknown): string {
   }
   return common(err) ?? `No se pudo asignar la conversación (HTTP ${err.status}).`;
 }
+
+/** `GET /api/chat/operators` (D63): who the conversation can be assigned to. */
+export function operatorsErrorMessage(err: unknown): string {
+  if (err instanceof ChatNetworkError) return NETWORK;
+  if (!(err instanceof ChatApiError)) return 'No se pudo cargar la lista de operadores.';
+  if (err.status === 403 && err.code !== 'MODULE_NOT_LICENSED') {
+    return 'No tenés permiso para ver la lista de operadores.';
+  }
+  return common(err) ?? `No se pudo cargar la lista de operadores (HTTP ${err.status}).`;
+}

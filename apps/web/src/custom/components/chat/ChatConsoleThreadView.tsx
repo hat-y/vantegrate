@@ -6,7 +6,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ChatConversationDto } from '@vantegrate/api-types';
-import { chatClient, type Conversation, type Message } from '@/custom/lib/chatClient';
+import { chatClient, type Message } from '@/custom/lib/chatClient';
+import { getConversationServer } from '@/custom/lib/chat/chatServer';
+import { toConsoleConversation } from '@/custom/lib/chat/consoleConversation';
 import { extractPhoneFromMessages, getContactDisplay } from '@/custom/lib/format';
 import ChatConversationBody from './ChatConversationBody';
 
@@ -17,18 +19,17 @@ export default async function ChatConsoleThreadView({
 }: {
   conversationId: string;
 }) {
-  let conversation: Conversation | null = null;
+  let conversation: ChatConversationDto | null = null;
   let messages: Message[] = [];
   let error: string | null = null;
 
   try {
-    const [threadResult, listResult] = await Promise.all([
+    const [threadResult, found] = await Promise.all([
       chatClient.listMessages(conversationId, { limit: 100 }),
-      chatClient.listConversations({ limit: 50 }),
+      getConversationServer(conversationId),
     ]);
     messages = threadResult.messages;
-    conversation =
-      listResult.conversations.find((c) => c.id === conversationId) ?? null;
+    conversation = found;
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
   }
@@ -53,11 +54,8 @@ export default async function ChatConsoleThreadView({
     );
   }
 
-  // The list helper still types the legacy shape; the body is the T61 DTO.
-  const assignment: Partial<Pick<ChatConversationDto, 'assignedUserId' | 'assignedUserName' | 'isUnread'>> =
-    (conversation ?? {}) as Partial<ChatConversationDto>;
   const contact = conversation
-    ? getContactDisplay(conversation)
+    ? getContactDisplay(toConsoleConversation(conversation))
     : { title: 'Sin nombre', subtitle: '' };
   const subtitle =
     contact.subtitle || (messages.length > 0 ? extractPhoneFromMessages(messages) : null);
@@ -74,9 +72,9 @@ export default async function ChatConsoleThreadView({
       rating={typeof conversation?.rating === 'number' ? conversation.rating : null}
       needsHumanIntervention={conversation?.needsHumanIntervention ?? false}
       isClosed={conversation?.isClosed ?? false}
-      assignedUserId={assignment.assignedUserId ?? null}
-      assignedUserName={assignment.assignedUserName ?? null}
-      isUnread={assignment.isUnread ?? false}
+      assignedUserId={conversation?.assignedUserId ?? null}
+      assignedUserName={conversation?.assignedUserName ?? null}
+      isUnread={conversation?.isUnread ?? false}
     />
   );
 }

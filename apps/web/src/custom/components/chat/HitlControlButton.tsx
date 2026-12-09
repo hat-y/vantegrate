@@ -14,11 +14,7 @@ import {
   isLiveForIntervention,
   WINDOW_EXPIRED_COPY,
 } from '@/custom/lib/chatInterventionWindow';
-
-function canGrant(permissions: ReadonlySet<string>, key: string): boolean {
-  if (permissions.size === 0) return true;
-  return permissions.has(key);
-}
+import { CHAT_TOOL, canUseChatTool } from '@/custom/lib/chat/chatToolGate';
 
 export interface HitlControlButtonProps {
   conversationId: string;
@@ -42,7 +38,8 @@ export default function HitlControlButton({
   const router = useRouter();
   const { breakpoint } = useChatConsoleChrome();
   const touch = breakpoint === 'phone';
-  const { permissions, loading: permsLoading } = useEffectivePermissions();
+  const perms = useEffectivePermissions();
+  const permsLoading = perms.loading;
   const [hitl, setHitl] = useState(initialHitl);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,9 +51,7 @@ export default function HitlControlButton({
     setHitl(initialHitl);
   }
 
-  const canTakeControl = canGrant(permissions, 'chat:take_control');
-  const canReturnControl = canGrant(permissions, 'chat:return_control');
-  const canToggle = hitl ? canReturnControl : canTakeControl;
+  const canToggle = canUseChatTool(perms, hitl ? CHAT_TOOL.returnControl : CHAT_TOOL.takeControl);
   if (!permsLoading && !canToggle) return null;
 
   const isLive = isLiveForIntervention(lastMessageDate);

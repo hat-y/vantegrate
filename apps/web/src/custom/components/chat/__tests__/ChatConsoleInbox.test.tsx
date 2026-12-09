@@ -35,7 +35,7 @@ function backend(url: string) {
   const u = new URL(url, 'http://localhost');
   if (u.pathname === '/api/chat/conversations') return reply(listReply(u.searchParams));
   if (u.pathname === '/api/chat/views/counts') return reply({ body: COUNTS });
-  if (u.pathname === '/api/chat/folders') return reply({ body: { folders: [FOLDER] } });
+  if (u.pathname === '/api/chat/folders') return reply({ body: { folders: [FOLDER], unfiledCount: 7 } });
   return reply({ status: 404, body: {} });
 }
 const listCalls = () =>
@@ -61,17 +61,15 @@ const inbox = () =>
       <div />
     </ChatConsoleLayout>,
   );
+const searchBox = () => screen.getByRole('searchbox', { name: 'Buscar en todas las conversaciones' });
 const rows = () => screen.getAllByRole('link').map((a) => a.textContent ?? '');
 
 describe('view bar wired to the T61 API', () => {
-  it('shows the counts of GET /api/chat/views/counts and no number for Todas', async () => {
+  it('shows the counts of GET /api/chat/views/counts, with Todas showing the open count', async () => {
     inbox();
-    for (const name of ['Mías, 2', 'Sin asignar, 3', 'Necesitan persona, 1', 'Con el agente, 4', 'No leídas, 1', 'Abiertas, 5']) {
+    for (const name of ['Todas, 5', 'Mías, 2', 'Sin asignar, 3', 'Necesitan persona, 1', 'Con el agente, 4', 'No leídas, 1', 'Abiertas, 5']) {
       expect(await screen.findByRole('button', { name })).toBeTruthy();
     }
-    // The API has no total: the bar shows no number instead of the loaded page size.
-    const bar = within(screen.getByRole('navigation', { name: 'Vistas de la bandeja' }));
-    expect(bar.getByRole('button', { name: 'Todas' }).textContent).toBe('Todas');
   });
 
   it('selecting a view re-queries the list with its filters and shows only those rows', async () => {
@@ -107,6 +105,12 @@ describe('view bar wired to the T61 API', () => {
     expect(await screen.findByRole('button', { name: /Reclamos/ })).toBeTruthy();
   });
 
+  it('shows the API unfiledCount on the rail, not the loaded page count', async () => {
+    inbox();
+    // 3 loaded rows are in no folder; the API says 7 conversations are.
+    expect(await screen.findByRole('button', { name: /Sin carpeta · 7/ })).toBeTruthy();
+  });
+
   it('says so when the list cannot be loaded', async () => {
     listReply = () => problem(503, 'MODULE_NOT_LICENSED', 'no licence');
     inbox();
@@ -128,5 +132,80 @@ describe('unread and assignee in the dense list', () => {
     const badge = assigned.querySelector('[aria-label="Asignada a Ana Molina"]');
     expect(badge?.textContent).toBe('AM');
     expect(read.querySelector('[aria-label^="Asignada a"]')).toBeNull();
+  });
+});
+
+describe('paging with nextCursor', () => {
+  const PAGE2 = [conversationDto('c4'), conversationDto('c5')];
+
+  it('"Cargar más" asks for the next page with the cursor and appends it; no button on the last page', async () => {
+    listReply = (p) =>
+      p.get('cursor') === 'cur1' ? { body: { conversations: PAGE2 } } : { body: { conversations: ALL, nextCursor: 'cur1' } };
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(listCalls()[0].searchParams.get('cursor')).toBeNull();
+    expect(listCalls()[0].searchParams.get('limit')).toBe('100');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect(listCalls().at(-1)!.searchParams.get('cursor')).toBe('cur1');
+    expect(rows()[3]).toContain('Contacto c4');
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).toBeNull();
+  });
+
+  it('has no "Cargar más" when the API sends no nextCursor', async () => {
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).toBeNull();
+  });
+
+  it('keeps the loaded rows and offers a retry when a page fails, without retrying by itself', async () => {
+    listReply = (p) =>
+      p.get('cursor') === 'cur1' ? problem(503, 'UPSTREAM_ERROR', 'boom') : { body: { conversations: ALL, nextCursor: 'cur1' } };
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
+    expect((await screen.findByText('No se pudieron cargar más conversaciones.')).getAttribute('role')).toBe('alert');
+    expect(rows()).toHaveLength(3);
+    const failed = listCalls().filter((u) => u.searchParams.get('cursor') === 'cur1').length;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(listCalls().filter((u) => u.searchParams.get('cursor') === 'cur1')).toHaveLength(failed);
+
+    listReply = () => ({ body: { conversations: PAGE2 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(rows()).toHaveLength(5));
+  });
+});
+
+describe('search goes to the API', () => {
+  it('sends the typed text as `search` (debounced, over all conversations) and shows what the API returns', async () => {
+    // The API matches on more than the name (message text): the row has no "mi pedido" in its name.
+    listReply = (p) =>
+      p.get('search') === 'mi pedido' ? { body: { conversations: [ALL[2]] } } : { body: { conversations: ALL } };
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole('button', { name: 'Mías, 2' }));
+    await waitFor(() => expect(listCalls().some((u) => u.searchParams.get('assigned_to') === 'me')).toBe(true));
+    const before = listCalls().length;
+
+    fireEvent.change(searchBox(), { target: { value: 'mi ' } });
+    fireEvent.change(searchBox(), { target: { value: 'mi pedido' } });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0]).toContain('Contacto c3');
+    const searches = listCalls().slice(before).filter((u) => u.searchParams.has('search'));
+    // One request for the final text; the view filters do not apply to a search.
+    expect(searches.map((u) => u.searchParams.get('search'))).toEqual(['mi pedido']);
+    expect(searches[0].searchParams.get('assigned_to')).toBeNull();
+  });
+
+  it('clearing the search returns to the selected view', async () => {
+    listReply = (p) => ({ body: { conversations: p.get('search') ? [ALL[2]] : ALL } });
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.change(searchBox(), { target: { value: 'zzz' } });
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar búsqueda' }));
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(listCalls().at(-1)!.searchParams.has('search')).toBe(false);
   });
 });

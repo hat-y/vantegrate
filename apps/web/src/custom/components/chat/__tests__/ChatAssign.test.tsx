@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
-import { NOW, USERS, conversationDto, problem, reply, type Reply } from './chatApiFixtures';
+import { NOW, OPERATORS, conversationDto, problem, reply, type Reply } from './chatApiFixtures';
 
 const refresh = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -13,22 +13,25 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh, push: vi.fn() }),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
-  useEffectivePermissions: () => ({ permissions: new Set(), roleKey: 'admin', loading: false, error: null }),
+  useEffectivePermissions: () => ({ permissions: new Set(['tool.chat-console-read:execute', 'tool.chat-console-take-control:execute', 'tool.chat-console-return-control:execute']), roleKey: 'admin', loading: false, error: null }),
 }));
 
 const { default: ChatConsoleLayout } = await import('../ChatConsoleLayout');
 const { default: ChatConversationBody } = await import('../ChatConversationBody');
 
-const ANA = USERS[0];
+const ANA = OPERATORS.operators[0];
+const BRUNO = OPERATORS.operators[1];
 const fetchMock = vi.fn();
 let assignReply: Reply;
 let hitlReply: Reply;
+let operatorsReply: Reply;
+let readReply: Reply;
 
 function backend(url: string) {
-  if (url === '/api/core/v1/users') return reply({ body: { users: USERS } });
+  if (url === '/api/chat/operators') return reply(operatorsReply);
   if (url === '/api/chat/conversations/c1/assign') return reply(assignReply);
   if (url === '/api/chat/hitl/c1') return reply(hitlReply);
-  if (url === '/api/chat/conversations/c1/read') return reply({ body: { id: 'c1', isUnread: false } });
+  if (url === '/api/chat/conversations/c1/read') return reply(readReply);
   return reply({ status: 404, body: {} });
 }
 const calls = (url: string) => fetchMock.mock.calls.filter(([u]) => u === url);
@@ -39,8 +42,10 @@ beforeEach(() => {
   setViewport(1600);
   setFrameWidth(1600);
   refresh.mockReset();
-  assignReply = { body: conversationDto('c1', { assignedUserId: ANA.id, assignedUserName: ANA.displayName }) };
-  hitlReply = { body: conversationDto('c1', { isHumanInTheLoop: true, assignedUserId: USERS[1].id, assignedUserName: USERS[1].displayName }) };
+  operatorsReply = { body: OPERATORS };
+  readReply = { body: { id: 'c1', isUnread: false } };
+  assignReply = { body: conversationDto('c1', { assignedUserId: ANA.id, assignedUserName: ANA.name }) };
+  hitlReply = { body: conversationDto('c1', { isHumanInTheLoop: true, assignedUserId: BRUNO.id, assignedUserName: BRUNO.name }) };
   fetchMock.mockReset().mockImplementation(async (url: string) => backend(url));
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -76,13 +81,12 @@ async function openAssign() {
 }
 
 describe('Asignar', () => {
-  it('lists the active users, calls the assign route and the header shows the assignee', async () => {
+  it('lists the chat operators, calls the assign route and the header shows the assignee', async () => {
     thread();
     expect(screen.queryByTestId('assignee-tag')).toBeNull();
     const panel = await openAssign();
     expect(await within(panel).findByRole('button', { name: 'Ana Molina' })).toBeTruthy();
     expect(within(panel).getByRole('button', { name: 'Bruno Paz' })).toBeTruthy();
-    expect(within(panel).queryByRole('button', { name: 'Carla Baja' })).toBeNull();
     expect(within(panel).queryByRole('button', { name: 'Sin asignar' })).toBeNull();
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Ana Molina' }));
@@ -91,6 +95,40 @@ describe('Asignar', () => {
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ userId: ANA.id });
     expect(screen.queryByRole('dialog', { name: 'Asignar conversación' })).toBeNull();
+  });
+
+  it('"Asignarme" assigns the caller (currentUserId) and is not offered when already theirs', async () => {
+    assignReply = { body: conversationDto('c1', { assignedUserId: BRUNO.id, assignedUserName: BRUNO.name }) };
+    thread();
+    const panel = await openAssign();
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Asignarme' }));
+    await waitFor(() => expect(screen.getByTestId('assignee-tag').textContent).toBe('Asignada a Bruno Paz'));
+    expect(JSON.parse(calls('/api/chat/conversations/c1/assign')[0][1].body)).toEqual({ userId: BRUNO.id });
+
+    const again = await openAssign();
+    await within(again).findByRole('button', { name: 'Sin asignar' });
+    expect(within(again).queryByRole('button', { name: 'Asignarme' })).toBeNull();
+  });
+
+  it('asks the chat operators route, never the core users route', async () => {
+    thread();
+    const panel = await openAssign();
+    await within(panel).findByRole('button', { name: 'Ana Molina' });
+    expect(calls('/api/chat/operators')).toHaveLength(1);
+    expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/core/v1/users'))).toBe(false);
+  });
+
+  it.each([
+    [403, 'FORBIDDEN', 'forbidden', 'No tenés permiso para ver la lista de operadores.'],
+    [403, 'MODULE_NOT_LICENSED', 'module not licensed', 'El módulo de chat no está habilitado para tu organización.'],
+    [500, 'INTERNAL', 'boom', 'No se pudo cargar la lista de operadores (HTTP 500).'],
+  ])('says in Spanish why the operators cannot load (%i %s)', async (status, code, detail, spanish) => {
+    operatorsReply = problem(status, code, detail);
+    thread();
+    const panel = await openAssign();
+    expect((await within(panel).findByRole('alert')).textContent).toBe(spanish);
+    expect(within(panel).queryByRole('button', { name: 'Asignarme' })).toBeNull();
+    expect(screen.queryByText(detail)).toBeNull();
   });
 
   it('shows the assignee in the Detalles tab too', async () => {
@@ -104,7 +142,7 @@ describe('Asignar', () => {
 
   it('"Sin asignar" clears the assignment with userId null', async () => {
     assignReply = { body: conversationDto('c1') };
-    thread({ assignedUserId: ANA.id, assignedUserName: ANA.displayName });
+    thread({ assignedUserId: ANA.id, assignedUserName: ANA.name });
     expect(screen.getByTestId('assignee-tag').textContent).toBe('Asignada a Ana Molina');
     const panel = await openAssign();
     fireEvent.click(await within(panel).findByRole('button', { name: 'Sin asignar' }));
@@ -155,6 +193,49 @@ describe('read marker', () => {
     thread({ isUnread: true });
     await waitFor(() => expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1));
     expect(JSON.parse(calls('/api/chat/conversations/c1/read')[0][1].body)).toEqual({ upTo: NOW });
+  });
+
+  it('posts once per (conversation, last message): a re-render with the same data does not repost', async () => {
+    const view = thread({ isUnread: true });
+    await waitFor(() => expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1));
+    view.rerender(
+      <ChatConsoleLayout userKey="u1" sidebar={<div />}>
+        <ChatConversationBody
+          conversationId="c1" initialMessages={[]} isHumanInTheLoop={false} lastMessageDate={NOW}
+          channel="Whatsapp" contactTitle="Carolina Benítez" contactSubtitle={null} rating={null}
+          needsHumanIntervention={false} isClosed={false} isUnread
+        />
+      </ChatConsoleLayout>,
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1);
+  });
+
+  it('does not retry a failed marker post, and the thread keeps working', async () => {
+    readReply = problem(503, 'UPSTREAM_ERROR', 'boom');
+    thread({ isUnread: true });
+    await waitFor(() => expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tomar' })).toBeTruthy();
+  });
+
+  it('posts again for a newer last message', async () => {
+    const view = thread({ isUnread: true });
+    await waitFor(() => expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1));
+    const later = new Date(Date.now() + 60_000).toISOString();
+    view.rerender(
+      <ChatConsoleLayout userKey="u1" sidebar={<div />}>
+        <ChatConversationBody
+          conversationId="c1" initialMessages={[]} isHumanInTheLoop={false} lastMessageDate={later}
+          channel="Whatsapp" contactTitle="Carolina Benítez" contactSubtitle={null} rating={null}
+          needsHumanIntervention={false} isClosed={false} isUnread
+        />
+      </ChatConsoleLayout>,
+    );
+    await waitFor(() => expect(calls('/api/chat/conversations/c1/read')).toHaveLength(2));
+    expect(JSON.parse(calls('/api/chat/conversations/c1/read')[1][1].body)).toEqual({ upTo: later });
   });
 
   it('does not touch the marker of a conversation that is already read', async () => {

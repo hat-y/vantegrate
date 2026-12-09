@@ -12,6 +12,8 @@ import * as assign from '../conversations/[id]/assign/route';
 import * as read from '../conversations/[id]/read/route';
 import * as list from '../conversations/route';
 import * as counts from '../views/counts/route';
+import * as single from '../conversations/[id]/route';
+import * as operators from '../operators/route';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;
 let stub: Stub;
@@ -142,5 +144,94 @@ describe('the other console routes', () => {
     const res = await counts.GET(incoming('GET', '/api/chat/views/counts'));
     expect(await res.json()).toEqual(body);
     expect(stub.requests[0].url).toBe('/api/chat/views/counts');
+  });
+});
+
+describe('single conversation and operators (D63)', () => {
+  it('GET conversations/[id] relays the conversation with Host and cookie, id encoded', async () => {
+    backendReply = { body: JSON.stringify({ id: ID, isUnread: false }) };
+    const res = await single.GET(incoming('GET', `/api/chat/conversations/${ID}`), ctx());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: ID, isUnread: false });
+    expect(stub.requests[0].method).toBe('GET');
+    expect(stub.requests[0].url).toBe(`/api/chat/conversations/${ID}`);
+    expect(stub.requests[0].headers.host).toBe('sapsa.localhost:3000');
+    expect(stub.requests[0].headers.cookie).toBe('vantegrate_session=tok');
+
+    await single.GET(incoming('GET', '/api/chat/conversations/x'), ctx('../../v1/users'));
+    expect(stub.requests[1].url).toBe('/api/chat/conversations/..%2F..%2Fv1%2Fusers');
+  });
+
+  it('GET conversations/[id] relays a 404 problem', async () => {
+    backendReply = {
+      status: 404,
+      headers: { 'content-type': 'application/problem+json' },
+      body: JSON.stringify({ title: 'Not Found', status: 404, detail: 'conversation not found', code: 'CONVERSATION_NOT_FOUND' }),
+    };
+    const res = await single.GET(incoming('GET', `/api/chat/conversations/${ID}`), ctx());
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: 'CONVERSATION_NOT_FOUND' });
+  });
+
+  it('GET operators relays {operators, currentUserId}', async () => {
+    const body = { operators: [{ id: ID, name: 'Ana Molina', email: 'ana@acme.test' }], currentUserId: ID };
+    backendReply = { body: JSON.stringify(body) };
+    const res = await operators.GET(incoming('GET', '/api/chat/operators'));
+    expect(await res.json()).toEqual(body);
+    expect(stub.requests[0].url).toBe('/api/chat/operators');
+    expect(stub.requests[0].headers.host).toBe('sapsa.localhost:3000');
+    expect(stub.requests[0].headers.cookie).toBe('vantegrate_session=tok');
+  });
+
+  it('GET operators relays a 403 problem keeping status and code', async () => {
+    backendReply = {
+      status: 403,
+      headers: { 'content-type': 'application/problem+json' },
+      body: JSON.stringify({ title: 'Forbidden', status: 403, detail: 'missing tool', code: 'FORBIDDEN' }),
+    };
+    const res = await operators.GET(incoming('GET', '/api/chat/operators'));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('session check first: 401 and no backend call', () => {
+  beforeEach(() => {
+    authorize.mockResolvedValue({ ok: false, response: NextResponse.json({ error: 'No autorizado.' }, { status: 401 }) });
+  });
+
+  it.each([
+    ['assign', () => assign.POST(incoming('POST', `/api/chat/conversations/${ID}/assign`, { body: '{"userId":null}' }), ctx())],
+    ['read', () => read.POST(incoming('POST', `/api/chat/conversations/${ID}/read`, { body: '{"upTo":"2026-01-01T10:00:00Z"}' }), ctx())],
+    ['list', () => list.GET(incoming('GET', '/api/chat/conversations?limit=100'))],
+    ['counts', () => counts.GET(incoming('GET', '/api/chat/views/counts'))],
+    ['single', () => single.GET(incoming('GET', `/api/chat/conversations/${ID}`), ctx())],
+    ['operators', () => operators.GET(incoming('GET', '/api/chat/operators'))],
+  ])('%s', async (_name, call) => {
+    const res = await call();
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'No autorizado.' });
+    expect(stub.requests).toHaveLength(0);
+  });
+});
+
+describe('methods the routes do not export', () => {
+  it.each([
+    ['assign', assign],
+    ['read', read],
+    ['summarize', summarize],
+  ])('%s is POST-only: no GET handler (Next answers 405)', (_name, mod) => {
+    expect((mod as Record<string, unknown>).GET).toBeUndefined();
+    expect(typeof (mod as Record<string, unknown>).POST).toBe('function');
+  });
+
+  it.each([
+    ['list', list],
+    ['counts', counts],
+    ['single', single],
+    ['operators', operators],
+  ])('%s is GET-only: no POST handler', (_name, mod) => {
+    expect((mod as Record<string, unknown>).POST).toBeUndefined();
+    expect(typeof (mod as Record<string, unknown>).GET).toBe('function');
   });
 });

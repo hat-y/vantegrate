@@ -10,26 +10,23 @@
 
 import { Sparkles } from 'lucide-react';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { CHAT_TOOL, canUseChatTool } from '@/custom/lib/chat/chatToolGate';
 import { summarizeErrorMessage } from '@/custom/lib/chat/chatMessages';
 import { useSummarizeMutation } from '@/custom/lib/chat/chatConsoleQueries';
-
-function canGrant(permissions: ReadonlySet<string>, key: string): boolean {
-  if (permissions.size === 0) return true;
-  return permissions.has(key);
-}
 
 export interface SummarizeButtonProps {
   conversationId: string;
 }
 
 export default function SummarizeButton({ conversationId }: SummarizeButtonProps) {
-  const { permissions, loading: permsLoading } = useEffectivePermissions();
+  const perms = useEffectivePermissions();
+  const permsLoading = perms.loading;
   const summarize = useSummarizeMutation(conversationId);
   const result = summarize.data ?? null;
   const error = summarize.isError ? summarizeErrorMessage(summarize.error) : null;
   const pending = summarize.isPending;
 
-  const canSummarize = canGrant(permissions, 'chat:read');
+  const canSummarize = canUseChatTool(perms, CHAT_TOOL.read);
   if (!permsLoading && !canSummarize) return null;
 
   const disabled = pending || permsLoading;

@@ -3,7 +3,8 @@
 /**
  * Link between the view bar (rendered by the core inbox sidebar) and the
  * server-driven console: the counts come from `GET /api/chat/views/counts`
- * and a selection re-queries the list with the view's T61 filters. Without a
+ * a selection re-queries the list with the view's T61 filters, and search and
+ * paging are server-side too. Without a
  * provider the bar keeps counting the loaded conversations.
  */
 
@@ -14,6 +15,16 @@ import type { ChatViewKey } from './chatConsoleModel';
 export interface ChatViewsState {
   counts: ChatViewCountsDto | undefined;
   select: (key: ChatViewKey) => void;
+  /** Text typed in the search box. The API does the search (`search` param). */
+  search: string;
+  setSearch: (value: string) => void;
+  /** More pages exist (`nextCursor`). */
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreFailed: boolean;
+  loadMore: () => void;
+  /** Re-queries the console (the "Refrescar" button). */
+  refresh: () => void;
 }
 
 export const ChatViewsContext = createContext<ChatViewsState | null>(null);

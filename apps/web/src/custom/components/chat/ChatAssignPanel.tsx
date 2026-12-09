@@ -1,15 +1,15 @@
 'use client';
 
 /**
- * ChatAssignPanel — "Asignar" popover of the thread header. Lists the tenant's
- * active users (`GET /api/v1/users`) and calls the T61 assign route; the header
+ * ChatAssignPanel — "Asignar" popover of the thread header. Lists the chat
+ * operators (`GET /api/chat/operators`, with "Asignarme" from `currentUserId`) and calls the T61 assign route; the header
  * reflects the conversation the backend answers. "Sin asignar" clears it.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import type { ChatConversationDto } from '@vantegrate/api-types';
-import { assignErrorMessage } from '@/custom/lib/chat/chatMessages';
-import { useAssignMutation, useAssignableUsersQuery } from '@/custom/lib/chat/chatConsoleQueries';
+import { assignErrorMessage, operatorsErrorMessage } from '@/custom/lib/chat/chatMessages';
+import { useAssignMutation, useOperatorsQuery } from '@/custom/lib/chat/chatConsoleQueries';
 
 export interface ChatAssignPanelProps {
   conversationId: string;
@@ -24,7 +24,7 @@ export default function ChatAssignPanel({
   onAssigned,
   onClose,
 }: ChatAssignPanelProps) {
-  const users = useAssignableUsersQuery(true);
+  const operators = useOperatorsQuery(true);
   const [error, setError] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const assign = useAssignMutation(conversationId, (conversation) => {
@@ -34,7 +34,7 @@ export default function ChatAssignPanel({
 
   useEffect(() => {
     panelRef.current?.querySelector<HTMLElement>('button')?.focus();
-  }, [users.isSuccess]);
+  }, [operators.isSuccess]);
 
   function choose(userId: string | null) {
     setError(null);
@@ -58,13 +58,13 @@ export default function ChatAssignPanel({
       className="absolute right-2 top-full z-50 mt-1 w-64 rounded-lg border border-border-subtle bg-surface p-1 shadow-modal"
     >
       <p className="px-2 py-1 text-xs font-medium tracking-wide text-text-muted">Asignar a</p>
-      {users.isPending ? (
+      {operators.isPending ? (
         <p role="status" className="px-2 py-2 text-xs text-text-muted">
-          Cargando usuarios…
+          Cargando operadores…
         </p>
-      ) : users.isError ? (
+      ) : operators.isError ? (
         <p role="alert" className="px-2 py-2 text-xs text-status-danger">
-          No se pudo cargar la lista de usuarios.
+          {operatorsErrorMessage(operators.error)}
         </p>
       ) : (
         <ul className="max-h-64 overflow-auto">
@@ -75,9 +75,19 @@ export default function ChatAssignPanel({
               </button>
             </li>
           ) : null}
-          {users.data
-            .filter((u) => u.isActive)
-            .map((u) => (
+          {operators.data.currentUserId && operators.data.currentUserId !== assignedUserId ? (
+            <li>
+              <button
+                type="button"
+                className={item}
+                disabled={assign.isPending}
+                onClick={() => choose(operators.data.currentUserId)}
+              >
+                Asignarme
+              </button>
+            </li>
+          ) : null}
+          {operators.data.operators.map((u) => (
               <li key={u.id}>
                 <button
                   type="button"
@@ -86,7 +96,7 @@ export default function ChatAssignPanel({
                   disabled={assign.isPending}
                   onClick={() => choose(u.id)}
                 >
-                  {u.displayName}
+                  {u.name}
                 </button>
               </li>
             ))}

@@ -3,6 +3,7 @@
 /** react-query hooks of the compact console (data layer, T31). */
 
 import {
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -13,19 +14,20 @@ import type { ChatViewKey } from '@/custom/components/chat/chatConsoleModel';
 import {
   assignConversation,
   getViewCounts,
-  listAssignableUsers,
   listConversations,
   listFolders,
+  listOperators,
   markConversationRead,
   summarizeConversation,
 } from './chatApi';
 
 export const chatKeys = {
   all: ['chat-console'] as const,
-  conversations: (view: ChatViewKey) => ['chat-console', 'conversations', view] as const,
+  conversations: (view: ChatViewKey, search: string) =>
+    ['chat-console', 'conversations', view, search] as const,
   counts: ['chat-console', 'view-counts'] as const,
   folders: ['chat-console', 'folders'] as const,
-  users: ['chat-console', 'assignable-users'] as const,
+  operators: ['chat-console', 'operators'] as const,
 };
 
 /** Inbox refresh cadence (replaces the old `router.refresh()` poll). */
@@ -33,10 +35,14 @@ export const POLL_MS = 5_000;
 
 const poll = { refetchInterval: POLL_MS, refetchIntervalInBackground: false } as const;
 
-export function useConversationsQuery(view: ChatViewKey) {
-  return useQuery({
-    queryKey: chatKeys.conversations(view),
-    queryFn: () => listConversations(view),
+/** Keyset pages of the list (`nextCursor`); `search` is the API's own text search. */
+export function useConversationsQuery(view: ChatViewKey, search = '') {
+  const term = search.trim();
+  return useInfiniteQuery({
+    queryKey: chatKeys.conversations(view, term),
+    queryFn: ({ pageParam }) => listConversations({ view, search: term, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
     ...poll,
   });
 }
@@ -49,8 +55,8 @@ export function useFoldersQuery() {
   return useQuery({ queryKey: chatKeys.folders, queryFn: listFolders, ...poll });
 }
 
-export function useAssignableUsersQuery(enabled: boolean) {
-  return useQuery({ queryKey: chatKeys.users, queryFn: listAssignableUsers, enabled });
+export function useOperatorsQuery(enabled: boolean) {
+  return useQuery({ queryKey: chatKeys.operators, queryFn: listOperators, enabled });
 }
 
 /** Lists and counts change with assignment, take/return control and reads. */

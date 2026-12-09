@@ -5,11 +5,13 @@
  */
 
 import type {
-  AssignableUser,
+  ChatAssignRequestDto,
   ChatConversationDto,
   ChatConversationPageDto,
   ChatFoldersDto,
+  ChatOperatorsDto,
   ChatReadDto,
+  ChatReadRequestDto,
   ChatSummaryDto,
   ChatViewCountsDto,
 } from '@vantegrate/api-types';
@@ -90,9 +92,28 @@ export function viewListParams(view: ChatViewKey): Record<string, string> {
 /** `limit` of the console list (T61 maximum). */
 export const LIST_LIMIT = 100;
 
-export function listConversations(view: ChatViewKey): Promise<ChatConversationPageDto> {
+export interface ListConversationsArgs {
+  view: ChatViewKey;
+  /** Server-side text search (`search` param of the list route). */
+  search?: string;
+  /** `nextCursor` of the previous page. */
+  cursor?: string;
+}
+
+export function listConversations({
+  view,
+  search,
+  cursor,
+}: ListConversationsArgs): Promise<ChatConversationPageDto> {
   const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...viewListParams(view) });
+  const term = search?.trim();
+  if (term) qs.set('search', term);
+  if (cursor) qs.set('cursor', cursor);
   return chatFetch(`/api/chat/conversations?${qs}`);
+}
+
+export function getConversation(id: string): Promise<ChatConversationDto> {
+  return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}`);
 }
 
 export function getViewCounts(): Promise<ChatViewCountsDto> {
@@ -103,22 +124,28 @@ export function listFolders(): Promise<ChatFoldersDto> {
   return chatFetch('/api/chat/folders');
 }
 
-/** Assignable operators: `GET /api/v1/users` through the core BFF. */
-export async function listAssignableUsers(): Promise<AssignableUser[]> {
-  const body = await chatFetch<{ users: AssignableUser[] }>('/api/core/v1/users');
-  return body.users;
+/** People the conversation can be assigned to, and who the caller is (D63). */
+export function listOperators(): Promise<ChatOperatorsDto> {
+  return chatFetch('/api/chat/operators');
 }
 
-/** `userId: null` clears the assignment (T61). */
+/**
+ * Body of the assign route. typeshare renders the nullable `userId` as optional;
+ * the API requires the member and `null` clears the assignment (T61).
+ */
+type AssignBody = Omit<ChatAssignRequestDto, 'userId'> & { userId: string | null };
+
 export function assignConversation(
   id: string,
   userId: string | null,
 ): Promise<ChatConversationDto> {
-  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/assign`, { userId });
+  const body: AssignBody = { userId };
+  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/assign`, body);
 }
 
 export function markConversationRead(id: string, upTo: string): Promise<ChatReadDto> {
-  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/read`, { upTo });
+  const body: ChatReadRequestDto = { upTo };
+  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/read`, body);
 }
 
 export function summarizeConversation(id: string): Promise<ChatSummaryDto> {

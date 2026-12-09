@@ -10,6 +10,7 @@
 
 import Link from 'next/link';
 import {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -38,6 +39,7 @@ import ChannelAvatar from '@/custom/components/chat/ChannelAvatar';
 import ChatFilterPanelTrigger from '@/custom/components/chat/ChatFilterPanelTrigger';
 import { useChatConsoleChrome } from '@/custom/components/chat/ChatConsoleChrome';
 import ChatViewBar from '@/custom/components/chat/ChatViewBar';
+import { ChatViewsContext } from '@/custom/components/chat/ChatViewsContext';
 import {
   availableViews,
   conversationExtras,
@@ -186,7 +188,12 @@ export default function ChatInboxSidebar({
     setUnfiled(unfiledCount);
   }
 
-  const [searchQuery, setSearchQuery] = useState('');
+  // Wired to the API (compact console): the search box and the paging belong to
+  // the server list. Standalone, the loaded rows are searched locally.
+  const server = useContext(ChatViewsContext);
+  const [localSearch, setLocalSearch] = useState('');
+  const searchQuery = server ? server.search : localSearch;
+  const setSearchQuery = server ? server.setSearch : setLocalSearch;
   const [view, setView] = useState<ChatViewKey>('all');
   const { breakpoint, listWidth } = useChatConsoleChrome();
   const phone = breakpoint === 'phone';
@@ -250,33 +257,6 @@ export default function ChatInboxSidebar({
     };
   }, [folderMenu]);
 
-  // Poll the inbox so a new conversation from an external session
-  // (a visitor opening the widget in a new incognito) appears
-  // without requiring the operator to hit the Refresh button. Uses
-  // router.refresh() to re-fetch the RSC payload; the data here is
-  // RSC-owned (ChatConsoleShell's server fetch), not a client
-  // store. Gated on document.visibility so a backgrounded tab
-  // doesn't hammer the back, and catches up on visibilitychange
-  // so the operator sees new traffic the moment they return.
-  useEffect(() => {
-    const POLL_MS = 5_000;
-    const tick = () => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      startTransition(() => {
-        router.refresh();
-      });
-    };
-    const onVisibility = () => {
-      if (typeof document !== "undefined" && !document.hidden) tick();
-    };
-    const intervalId = window.setInterval(tick, POLL_MS);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [router, startTransition]);
-
   const setFolderDrop = (index: number | null) => {
     lastFolderDropRef.current = index;
     setFolderDropIndex(index);
@@ -291,7 +271,7 @@ export default function ChatInboxSidebar({
       // A search looks in every loaded conversation; the view only applies without one.
       const viewDef = views.find((v) => v.key === view);
       if (!q && viewDef && !viewDef.match(c)) return false;
-      if (q) {
+      if (q && !server) {
         const name = (c.displayName ?? '').toLowerCase();
         const phoneRaw = c.phoneNumber?.toLowerCase() ?? '';
         const phoneDigits = (c.phoneNumber ?? '').replace(/\D/g, '');
@@ -305,7 +285,7 @@ export default function ChatInboxSidebar({
       }
       return true;
     });
-  }, [conversations, searchQuery, appliedCriteria, view, views]);
+  }, [conversations, searchQuery, appliedCriteria, view, views, server]);
 
   function setFolderChip(value: FolderFilter) {
     setFolderFilter(value);
@@ -431,7 +411,10 @@ export default function ChatInboxSidebar({
     if (refreshing) return;
     setRefreshing(true);
     startTransition(() => {
-      router.refresh();
+      // The console re-queries the API (react-query polls it too); standalone
+      // the page's server data is refreshed.
+      if (server) server.refresh();
+      else router.refresh();
       // Local spin cue; props re-sync when the RSC payload lands.
       window.setTimeout(() => setRefreshing(false), 700);
     });
@@ -670,8 +653,8 @@ export default function ChatInboxSidebar({
           />
           <span className="min-w-0 flex-1 truncate" role="status">
             {searching
-              ? `${filtered.length} ${filtered.length === 1 ? 'resultado' : 'resultados'} en todas`
-              : `${filtered.length} ${filtered.length === 1 ? 'conversación' : 'conversaciones'}`}
+              ? `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'resultado' : 'resultados'} en todas`
+              : `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'conversación' : 'conversaciones'}`}
           </span>
           {headerActions}
           <button
@@ -1265,6 +1248,25 @@ export default function ChatInboxSidebar({
             );
           })
         )}
+        {server?.hasMore ? (
+          <div className="flex flex-col items-center gap-1 p-3">
+            {server.loadMoreFailed ? (
+              <p className="text-xs text-status-danger" role="alert">
+                No se pudieron cargar más conversaciones.
+              </p>
+            ) : null}
+            <button
+              type="button"
+              disabled={server.loadingMore}
+              onClick={server.loadMore}
+              className={`inline-flex items-center justify-center rounded-lg border border-border-strong px-3 text-sm font-semibold text-text-main hover:bg-surface-alt disabled:opacity-60 ${
+                phone ? 'h-11' : 'h-8'
+              }`}
+            >
+              {server.loadingMore ? 'Cargando…' : server.loadMoreFailed ? 'Reintentar' : 'Cargar más'}
+            </button>
+          </div>
+        ) : null}
       </div>
       <div
         ref={dragGhostRef}

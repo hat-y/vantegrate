@@ -4,7 +4,7 @@
  */
 
 import type {
-  AssignableUser,
+  ChatOperatorsDto,
   ChatConversationDto,
   ChatFolderDto,
   ChatViewCountsDto,
@@ -51,11 +51,17 @@ export const FOLDER: ChatFolderDto = {
   conversationCount: 2,
 };
 
-export const USERS: AssignableUser[] = [
-  { id: '0190f3c2-0000-7000-8000-000000000001', email: 'ana@acme.test', displayName: 'Ana Molina', isActive: true, createdAt: NOW },
-  { id: '0190f3c2-0000-7000-8000-000000000002', email: 'bruno@acme.test', displayName: 'Bruno Paz', isActive: true, createdAt: NOW },
-  { id: '0190f3c2-0000-7000-8000-000000000003', email: 'carla@acme.test', displayName: 'Carla Baja', isActive: false, createdAt: NOW },
-];
+const ANA_ID = '0190f3c2-0000-7000-8000-000000000001';
+const BRUNO_ID = '0190f3c2-0000-7000-8000-000000000002';
+
+/** `GET /api/chat/operators`: the caller is Bruno. */
+export const OPERATORS: ChatOperatorsDto = {
+  operators: [
+    { id: ANA_ID, name: 'Ana Molina', email: 'ana@acme.test' },
+    { id: BRUNO_ID, name: 'Bruno Paz', email: 'bruno@acme.test' },
+  ],
+  currentUserId: BRUNO_ID,
+};
 
 export interface Reply {
   status?: number;

@@ -43,11 +43,10 @@ export const CHAT_DATA_CAPABILITIES = {
   readMarker: true,
 } as const;
 
-/** Count the API reports for a view; `null` for "Todas" (T61 has no total). */
+/** Count the API reports for a view; "Todas" shows every open conversation (`open`, D63). */
 export function viewCount(key: ChatViewKey, counts: ChatViewCountsDto): number | null {
   switch (key) {
     case 'all':
-      return null;
     case 'open':
       return counts.open;
     case 'needs':
