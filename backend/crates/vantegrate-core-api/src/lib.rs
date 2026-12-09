@@ -28,6 +28,7 @@ pub mod record_list;
 pub mod records;
 pub mod request_context;
 pub mod roles;
+pub mod settings;
 pub mod sharing;
 pub mod sharing_rules;
 pub mod shutdown;

@@ -14,6 +14,7 @@ pub mod orders;
 pub mod permission_sets;
 pub mod problem;
 pub mod roles;
+pub mod settings;
 pub mod sharing;
 pub mod views;
 

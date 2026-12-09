@@ -19,6 +19,7 @@ import {
 import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGroupsPage';
 import { ProfilesPage } from '@/core/setup/components/ProfilesPage';
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
+import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { chatClient } from '@/custom/lib/chatClient';
 import type {
@@ -111,6 +112,10 @@ export default async function SetupItemPage({
     knownItem.ID === 'permission-sets'
   ) {
     return await renderPermissionSetsPage(query);
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'moneda') {
+    return <CurrencySettingsPage />;
   }
 
   if (

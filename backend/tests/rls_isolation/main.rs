@@ -15,6 +15,7 @@ mod navigation;
 mod orders;
 mod orders_store;
 mod records;
+mod settings;
 mod setup_audit;
 mod sharing;
 mod stored_objects;
@@ -680,6 +681,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "stock_movements",
             "stored_objects",
             "tenant_modules",
+            "tenant_settings",
             "tenants",
             "user_permission_set_groups",
             "user_permission_sets",

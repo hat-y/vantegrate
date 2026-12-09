@@ -157,3 +157,10 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-uti
 
 [lints]
 workspace = true
+
+# Tenant default currency (T59, ADR-0001 D51): `/api/v1/admin/settings/currency` behind setup:manage,
+# its audit row, and the default given to Products created without `currency`; serial, the tenants
+# are shared (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL).
+[[test]]
+name = "settings_rust"
+path = "settings_rust/main.rs"

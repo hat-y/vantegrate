@@ -341,6 +341,11 @@ export interface CreateTabRequest {
 	moduleKey?: string;
 }
 
+/** The tenant default currency (`"ARS"` or `"USD"`). */
+export interface CurrencySettingDto {
+	currency: string;
+}
+
 /** `PATCH /api/v1/users/:id/permission-sets/:key` body: the member must be present, `null` clears. */
 export interface ExpirationRequest {
 	expirationDate?: string;
@@ -795,6 +800,11 @@ export interface UpdateAppRequest {
 	label?: string;
 	icon?: string | null;
 	isActive?: boolean;
+}
+
+/** Body of `PUT /api/v1/admin/settings/currency`: `{ "currency": "USD" }` and nothing else. */
+export interface UpdateCurrencyRequest {
+	currency: string;
 }
 
 /** `PUT /api/v1/permission-set-groups/:key` body: only the members present change. */

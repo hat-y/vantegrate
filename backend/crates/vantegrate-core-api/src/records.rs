@@ -170,6 +170,31 @@ fn create_keys(fields: &[RecordField], given: Vec<String>) -> Vec<String> {
     keys
 }
 
+/// The payload key of the builtin Product currency field.
+const PRODUCT: &str = "Product";
+const CURRENCY_KEY: &str = "currency";
+
+/// T59 (S34): the builtin Product's `currency` default is the tenant default currency, so a create
+/// without `currency` stores it in the record data. Only the default of the field definition
+/// used by this create changes: an explicit `currency` in the body wins and goes through the
+/// field's own validation (the picklist), and no stored record is touched. A default filled by
+/// the system is not a caller write, so field-level security is unaffected (see `given_keys`).
+async fn apply_tenant_currency(
+    tx: &mut TenantTx,
+    object: &ObjectRow,
+    fields: &mut [RecordField],
+) -> Result<(), ApiError> {
+    if !object.is_system || object.api_name != PRODUCT {
+        return Ok(());
+    }
+    let Some(field) = fields.iter_mut().find(|f| f.key() == CURRENCY_KEY) else {
+        return Ok(());
+    };
+    let currency = tx.default_currency().await.map_err(|e| internal(&e))?;
+    field.default_value = Value::String(currency);
+    Ok(())
+}
+
 fn record_error(e: RecordError) -> ApiError {
     let detail = e
         .issues
@@ -399,10 +424,11 @@ async fn create(
     if order {
         orders::reject_read_only(&input)?;
     }
-    let fields = tx
+    let mut fields = tx
         .record_fields(object.id)
         .await
         .map_err(|e| internal(&e))?;
+    apply_tenant_currency(&mut tx, &object, &mut fields).await?;
     let given = records::given_keys(&fields, &input).map_err(record_error)?;
     check_writable(&principal, &object, create_keys(&fields, given).into_iter())?;
     let data = records::prepare_create(&fields, &input).map_err(record_error)?;

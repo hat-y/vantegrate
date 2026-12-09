@@ -34,6 +34,18 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
       ],
     },
     {
+      ID: 'general',
+      LABEL: 'General',
+      items: [
+        {
+          ID: 'moneda',
+          LABEL: 'Moneda',
+          DESCRIPTION:
+            'Elegí la moneda por defecto de la organización (ARS o USD) para los productos nuevos.',
+        },
+      ],
+    },
+    {
       ID: 'chat-console',
       LABEL: 'Chat Console',
       items: [
