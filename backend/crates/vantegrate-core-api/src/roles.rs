@@ -250,7 +250,8 @@ async fn rename(
 }
 
 /// Answers 204. Refused with 409 (`ROLE_HAS_CHILDREN`, `ROLE_HAS_USERS`; ADR-0001 D23): the hierarchy
-/// is never orphaned and no user silently loses a role; move or reassign first.
+/// is never orphaned and no user silently loses a role; move or reassign first. The sharing rules
+/// that target the role are deleted with it, each with a `delete` audit row (T24).
 async fn delete(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
@@ -258,7 +259,12 @@ async fn delete(
 ) -> Result<Response, ApiError> {
     existing_key(&key)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
-    match tx.delete_role(&key).await.map_err(|e| internal(&e))? {
+    let actor = guard.principal.user.id;
+    match tx
+        .delete_role(&key, actor)
+        .await
+        .map_err(|e| internal(&e))?
+    {
         DeleteRole::Deleted => {}
         DeleteRole::NotFound => return Err(ApiError::role_not_found(&key)),
         DeleteRole::HasChildren => {

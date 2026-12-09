@@ -281,3 +281,42 @@ impl TenantTx {
         Ok(())
     }
 }
+
+impl TenantTx {
+    /// One `delete` audit row per sharing rule that targets the role, before the role delete
+    /// cascades them away (T24); same shape as the rule routes' audit (`target_type`
+    /// `sharing_rule`, `record_id` = the rule id, the old wire snapshot).
+    pub(crate) async fn audit_rules_targeting_role(
+        &mut self,
+        role_id: Uuid,
+        actor: Uuid,
+    ) -> Result<(), StoreError> {
+        let targets: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT id, object_id FROM sharing_rules WHERE target_role_id = $1 \
+             ORDER BY id FOR UPDATE",
+        )
+        .bind(role_id)
+        .fetch_all(&mut **self)
+        .await?;
+        for (rule_id, object_id) in targets {
+            let (Some(object), Some(rule)) = (
+                self.find_object(object_id, false).await?,
+                self.find_rule(object_id, rule_id, false).await?,
+            ) else {
+                continue;
+            };
+            self.insert_audit(&crate::custom_objects::AuditEntry {
+                record_id: rule_id,
+                object_id,
+                target_type: "sharing_rule",
+                operation: "delete",
+                old_value: serde_json::to_value(rule.dto(&object.api_name)).ok(),
+                new_value: None,
+                actor: Some(actor),
+                object_version: object.version,
+            })
+            .await?;
+        }
+        Ok(())
+    }
+}

@@ -294,7 +294,19 @@ async fn check_lookups(
             .await
             .map_err(|e| internal(&e))?;
         let live = match (parse_id(raw), target_object) {
-            (Some(id), Some(target_object)) => {
+            // Salesforce: a lookup needs `read` (or `view_all` / `modify_all`, which imply it) on the target object as well as a visible target
+            // record (T24); without it the answer is the same 422 as a missing target.
+            (Some(id), Some(target_object))
+                if [Action::Read, Action::ViewAll, Action::ModifyAll]
+                    .into_iter()
+                    .any(|a| {
+                        principal.capabilities.allows(
+                            ResourceType::Object,
+                            &target_object.permission_resource,
+                            a,
+                        )
+                    }) =>
+            {
                 let visibility = record_visibility_predicate(
                     principal.user.id,
                     &principal.capabilities,

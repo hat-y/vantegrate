@@ -339,7 +339,7 @@ async fn create(
     Ok((StatusCode::CREATED, Json(RuleResponse { rule: dto })))
 }
 
-/// 200 `{rule}` with the members present changed. Changing only the type or only the id resolves
+/// 200 `{rule}` with the members present changed; a PUT that changes nothing writes no audit row. Changing only the type or only the id resolves
 /// the pair as it would be stored (a user id is no role key: 400 `UNKNOWN_TARGET`).
 async fn update(
     State(state): State<AppState>,
@@ -391,6 +391,19 @@ async fn update(
         created_by: guard.principal.user.id,
     };
     let active = input.active.unwrap_or(rule.active);
+    // A PUT that changes nothing writes nothing: no update (`updatedAt` stays) and no audit row.
+    let unchanged = name == rule.name
+        && criteria == rule.criteria()
+        && kind == rule.target_type
+        && user == rule.target_user_id
+        && role == rule.target_role_id
+        && level == rule.access_level
+        && active == rule.active;
+    if unchanged {
+        let dto = rule.dto(&object.api_name);
+        tx.commit().await.map_err(|e| internal(&e))?;
+        return Ok(Json(RuleResponse { rule: dto }));
+    }
     tx.update_rule(rule.id, &merged, active)
         .await
         .map_err(|e| internal(&e))?;

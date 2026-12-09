@@ -259,7 +259,10 @@ impl TenantTx {
     /// `insert_role`/`move_role`, and locks the role row before the user check, so a concurrent
     /// assignment (whose foreign-key check needs a share lock on that row) either committed
     /// before the check or fails after the delete.
-    pub async fn delete_role(&mut self, key: &str) -> Result<DeleteRole, StoreError> {
+    /// Deletes the role. The sharing rules that target it go with it (FK cascade); each one gets a
+    /// `delete` audit row by `actor` first (T24). The role row is locked, so no new rule can
+    /// target it before the delete.
+    pub async fn delete_role(&mut self, key: &str, actor: Uuid) -> Result<DeleteRole, StoreError> {
         self.lock_roles().await?;
         let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM roles WHERE key = $1 FOR UPDATE")
             .bind(key)
@@ -284,6 +287,7 @@ impl TenantTx {
         if has_users {
             return Ok(DeleteRole::HasUsers);
         }
+        self.audit_rules_targeting_role(id, actor).await?;
         sqlx::query("DELETE FROM roles WHERE id = $1")
             .bind(id)
             .execute(&mut **self)

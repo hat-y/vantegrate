@@ -325,3 +325,184 @@ async fn the_fixture_admin_holds_every_action_on_every_builtin_object() {
         }
     }
 }
+
+// ── T24 ──────────────────────────────────────────────────────────────────────────────────────
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_lookup_needs_read_on_the_target_object_too() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let target_obj = object(&host, &admin, &[]).await;
+    let lookup = json!({ "apiName": "Ref", "label": "Ref", "kind": "lookup",
+                         "config": { "objectApiName": stored(&target_obj) } });
+    let obj = object(&host, &admin, &[lookup]).await;
+    let (owner, _) = actor(&host, &admin, &target_obj, None, &ALL).await;
+    let (user, user_id) = actor(&host, &admin, &obj, None, &["create", "read", "edit"]).await;
+    let target = id_of(&create(&host, &owner, &target_obj, json!({ "Name": "T" })).await);
+    // The record is shared with the user, but the user holds no capability on the target object.
+    share(&host, &owner, &target_obj, &target, user_id, "read").await;
+    let missing = Uuid::now_v7().to_string();
+    let a = create(&host, &user, &obj, json!({ "Name": "A", "Ref": target })).await;
+    let b = create(&host, &user, &obj, json!({ "Name": "A", "Ref": missing })).await;
+    a.assert_problem(422, "LOOKUP_TARGET_MISSING");
+    b.assert_problem(422, "LOOKUP_TARGET_MISSING");
+    assert_eq!(
+        (a.body["detail"].clone(), a.pointers()),
+        (b.body["detail"].clone(), b.pointers())
+    );
+    let own = id_of(&create(&host, &user, &obj, json!({ "Name": "B" })).await);
+    patch(&host, &user, &obj, &own, json!({ "Ref": target }))
+        .await
+        .assert_problem(422, "LOOKUP_TARGET_MISSING");
+    assert_eq!(
+        get(&host, &user, &obj, &own).await.body["data"].get("Ref"),
+        None
+    );
+    // With `read` on the target object the same reference is accepted.
+    grant_on(&host, &admin, &user, &resource(&target_obj), &["read"]).await;
+    create(&host, &user, &obj, json!({ "Name": "A", "Ref": target }))
+        .await
+        .assert_status(201);
+    patch(&host, &user, &obj, &own, json!({ "Ref": target }))
+        .await
+        .assert_status(200);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_rule_put_that_changes_nothing_writes_no_audit_row() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let obj = object(&host, &admin, &[tier_field()]).await;
+    let (_, uid) = actor(&host, &admin, &obj, None, &ALL).await;
+    let made = rule(
+        &host,
+        &admin,
+        &obj,
+        rule_body(json!("VIP"), "user", &uid.to_string(), "read"),
+    )
+    .await;
+    let rid = rule_id(&made);
+    let before = made.body["rule"].clone();
+    let path = format!("{}/{rid}", rules(&obj));
+    for body in [
+        json!({ "accessLevel": "read" }),
+        json!({ "active": true, "name": "R" }),
+        json!({ "criteria": criteria(json!("VIP")), "sharedWithType": "user", "sharedWithId": uid.to_string() }),
+    ] {
+        let put = call(Method::PUT, &host, &path, Some(&admin), Some(body.clone())).await;
+        put.assert_status(200);
+        assert_eq!(put.body["rule"], before, "{body}");
+    }
+    let ops: Vec<String> = rule_audit(&rid).await.into_iter().map(|r| r.0).collect();
+    assert_eq!(ops, ["create"]);
+    // A real change is still audited.
+    call(
+        Method::PUT,
+        &host,
+        &path,
+        Some(&admin),
+        Some(json!({ "accessLevel": "edit" })),
+    )
+    .await
+    .assert_status(200);
+    let ops: Vec<String> = rule_audit(&rid).await.into_iter().map(|r| r.0).collect();
+    assert_eq!(ops, ["create", "update"]);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn deleting_a_role_audits_every_rule_it_takes_with_it() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let obj = object(&host, &admin, &[tier_field()]).await;
+    let key = base("t24-gone-");
+    role(&host, &admin, &key, None).await;
+    let mut ids = Vec::new();
+    for (kind, level) in [("role", "read"), ("role_and_subordinates", "edit")] {
+        let made = rule(
+            &host,
+            &admin,
+            &obj,
+            rule_body(json!("VIP"), kind, &key, level),
+        )
+        .await;
+        ids.push(rule_id(&made));
+    }
+    let path = format!("/api/v1/roles/{key}");
+    call(Method::DELETE, &host, &path, Some(&admin), None)
+        .await
+        .assert_status(204);
+    let left = call(Method::GET, &host, &rules(&obj), Some(&admin), None).await;
+    assert_eq!(left.body["rules"], json!([]), "{}", left.body);
+    for rid in &ids {
+        let rows = rule_audit(rid).await;
+        let ops: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+        assert_eq!(ops, ["create", "delete"], "{rid}");
+        let gone = &rows[1];
+        assert_eq!(gone.1.as_ref().unwrap()["sharedWithId"], key.as_str());
+        assert_eq!(gone.2, None);
+        assert_eq!(gone.3, Some(sub(&admin)));
+    }
+}
+
+/// The L70 verifier matrix, pinned (T24): one rule per object, the tree top > mid > low plus a
+/// peer branch top > peer, and two users in `mid` (same-role peers). Salesforce: a `role` target
+/// reaches the role and the roles above; `role_and_subordinates` also the roles below; a `user`
+/// target reaches the user and everybody above (Grant Access Using Hierarchies), never same-role
+/// peers or other branches.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn rule_targets_reach_exactly_the_salesforce_roles() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let top = base("t24-top-");
+    let (mid, low, peer) = (
+        format!("{top}-mid"),
+        format!("{top}-low"),
+        format!("{top}-peer"),
+    );
+    role(&host, &admin, &top, None).await;
+    role(&host, &admin, &mid, Some(&top)).await;
+    role(&host, &admin, &low, Some(&mid)).await;
+    role(&host, &admin, &peer, Some(&top)).await;
+
+    for (kind, want) in [
+        ("role", [true, true, true, false, false]),
+        ("role_and_subordinates", [true, true, true, true, false]),
+        ("user", [true, true, false, false, false]),
+    ] {
+        let obj = object(&host, &admin, &[tier_field()]).await;
+        let (owner, _) = actor(&host, &admin, &obj, None, &ALL).await;
+        let mut users = Vec::new();
+        for r in [&top, &mid, &mid, &low, &peer] {
+            users.push(actor(&host, &admin, &obj, Some(r), &["read"]).await);
+        }
+        let target = match kind {
+            "user" => users[1].1.to_string(),
+            _ => mid.clone(),
+        };
+        rule_id(
+            &rule(
+                &host,
+                &admin,
+                &obj,
+                rule_body(json!("VIP"), kind, &target, "read"),
+            )
+            .await,
+        );
+        let hit = tier_record(&host, &owner, &obj, "VIP").await;
+        let miss = tier_record(&host, &owner, &obj, "Basic").await;
+        let names = ["top", "mid", "mid (same role)", "low", "peer"];
+        for ((name, (t, _)), expected) in names.iter().zip(&users).zip(want) {
+            let seen = status_of(&host, t, &obj, &hit).await == 200;
+            assert_eq!(seen, expected, "{kind} -> {name}");
+            assert_eq!(
+                status_of(&host, t, &obj, &miss).await,
+                404,
+                "{kind} -> {name} (no match)"
+            );
+        }
+    }
+}
