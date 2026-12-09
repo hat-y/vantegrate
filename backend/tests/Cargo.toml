@@ -132,6 +132,13 @@ path = "orders_rust/main.rs"
 name = "orders_n8n_rust"
 path = "orders_n8n_rust/main.rs"
 
+# Legacy catalog and customer routes for external consumers (T44, ADR-0001 D49): public
+# `/api/products`, `/api/products/{slug}`, `/api/categories` and the n8n `/api/customers/from-agent`
+# over HTTP (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + N8N_PROVIDER_*).
+[[test]]
+name = "catalog_rust"
+path = "catalog_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 hmac.workspace = true

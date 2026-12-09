@@ -52,6 +52,13 @@ export interface AdminNavigationDto {
 	apps: AdminAppDto[];
 }
 
+/** `POST /api/customers/from-agent`: 201 when the customer was created, 200 when it existed. */
+export interface AgentCustomerDto {
+	id: string;
+	name: string;
+	created: boolean;
+}
+
 /**
  * Body of `POST /api/v1/arconte/process`. The server also accepts the legacy wrapper
  * `{ file: { base64, type } }` (`arconte.routes.ts:56-61`); this is the canonical flat shape.
@@ -189,6 +196,81 @@ export interface Assignment {
 /** `GET /api/v1/permission-sets/:key/assignments` response. */
 export interface AssignmentsResponse {
 	assignments: Assignment[];
+}
+
+/** One entry of the `GET /api/categories` array (a bare array, as the TS backend answered). */
+export interface CatalogCategoryDto {
+	id: string;
+	name: string;
+	slug: string;
+	description?: string;
+	displayOrder: number;
+	productCount: number;
+}
+
+/** `{id, name, slug}` of the category a product belongs to. */
+export interface CatalogCategoryRefDto {
+	id: string;
+	name: string;
+	slug: string;
+}
+
+/**
+ * Metadata of one product image (T45 fills it from object storage; empty until then). Never the
+ * bytes.
+ */
+export interface CatalogMediaDto {
+	id: string;
+	mimeType: string;
+	byteLength: number;
+	width: number;
+	height: number;
+	createdAt: string;
+}
+
+/**
+ * `GET /api/products/{slug}`: the item plus the long description; `status` is always `active`
+ * (only active products are public) and `stock` is always present.
+ */
+export interface CatalogProductDetailDto {
+	id: string;
+	sku: string;
+	name: string;
+	slug: string;
+	category: CatalogCategoryRefDto;
+	shortDescription: string;
+	priceCents: number;
+	priceDisplay: string;
+	currency: string;
+	imageKeys: string[];
+	media: CatalogMediaDto[];
+	longDescription: string;
+	status: string;
+	stock: number;
+}
+
+/** One item of `GET /api/products`. `stock` is present only when the product has an inventory row. */
+export interface CatalogProductItemDto {
+	id: string;
+	sku: string;
+	name: string;
+	slug: string;
+	category: CatalogCategoryRefDto;
+	shortDescription: string;
+	priceCents: number;
+	priceDisplay: string;
+	currency: string;
+	imageKeys: string[];
+	media: CatalogMediaDto[];
+	stock?: number;
+}
+
+/** `GET /api/products`: one page. */
+export interface CatalogProductPageDto {
+	items: CatalogProductItemDto[];
+	total: number;
+	page: number;
+	pageSize: number;
 }
 
 /** A set that is a component of a group. */

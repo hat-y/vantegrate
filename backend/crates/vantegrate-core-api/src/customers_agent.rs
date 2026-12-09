@@ -1,0 +1,210 @@
+//! `POST /api/customers/from-agent` (T44, S2, S31, ADR-0001 D49): the n8n workflow calls it
+//! (`workflow-sellium.json:770`, `BRAVIK_BACKEND_URL` = `https://<host>/api`) to guarantee a
+//! Customer before it drafts an order. Port of braviktools-back `customers.routes.ts:78-110`,
+//! `UpsertAgentCustomerSchema` (`customers.schema.ts:60-71`) and `upsertCustomerForAgent`
+//! (`catalog/co-customers.ts:176-250`). Behind [`ProviderAuth`] (T36); the tenant is the Host's.
+//!
+//! The match key is the exact `phone` among the tenant's live Customer records. A match is
+//! returned untouched (200, `created: false`: TS never updated it); otherwise a record is created
+//! (201) owned by `X-Agent-Session-User` when the header is present (TS: optional). Same-phone
+//! calls are serialized with the record-unique advisory lock, so two concurrent first calls make
+//! one customer. No module licence: Customer is a core builtin object.
+
+use axum::extract::{Extension, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+use vantegrate_core_store::TenantContext;
+use vantegrate_core_store::custom_objects::AuditEntry;
+use vantegrate_core_types::catalog::AgentCustomerDto;
+
+use crate::app::AppState;
+use crate::custom_objects::parse_id;
+use crate::error::{ApiError, code};
+use crate::permission_sets::{begin, internal};
+use crate::provider_auth::ProviderAuth;
+use crate::validation::Fields;
+
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/api/customers/from-agent", post(from_agent))
+}
+
+struct AgentCustomer {
+    session_id: Option<String>,
+    channel: String,
+    display_name: String,
+    phone: String,
+    id: Option<Uuid>,
+}
+
+/// A required, trimmed text member of 1..=`max` characters (zod `.trim().min(1).max(n)`).
+fn text(map: &Map<String, Value>, key: &str, max: usize, f: &mut Fields) -> String {
+    let at = format!("/{key}");
+    match map.get(key) {
+        Some(Value::String(s)) => {
+            let t = s.trim();
+            f.check(!t.is_empty(), &at, &format!("{key} is required"));
+            f.check(
+                t.chars().count() <= max,
+                &at,
+                &format!("{key} must be at most {max} characters"),
+            );
+            f.check(
+                !t.contains('\0'),
+                &at,
+                &format!("{key} must not contain NUL characters"),
+            );
+            t.to_string()
+        }
+        _ => {
+            f.check(false, &at, &format!("{key} is required and must be text"));
+            String::new()
+        }
+    }
+}
+
+fn parse(map: &Map<String, Value>) -> Result<AgentCustomer, ApiError> {
+    let mut f = Fields::new();
+    let display_name = text(map, "displayName", 200, &mut f);
+    let channel = text(map, "channel", 50, &mut f);
+    let phone = text(map, "phone", 50, &mut f);
+    let session_id = match map.get("sessionId") {
+        None => None,
+        Some(Value::String(_)) => Some(text(map, "sessionId", usize::MAX, &mut f)),
+        Some(_) => {
+            f.check(false, "/sessionId", "sessionId must be text");
+            None
+        }
+    };
+    let id = match map.get("id") {
+        None => None,
+        Some(v) => {
+            let id = v.as_str().and_then(parse_id);
+            f.check(id.is_some(), "/id", "id must be a UUID");
+            id
+        }
+    };
+    f.finish()?;
+    Ok(AgentCustomer {
+        session_id,
+        channel,
+        display_name,
+        phone,
+        id,
+    })
+}
+
+/// 201 `{id, name, created: true}` for a new customer, 200 `{.., created: false}` for an existing
+/// one. Order of answers: gate 401, `X-Agent-Session-User` 400, body 400 `VALIDATION_ERROR`,
+/// Customer object missing 404 `CUSTOMER_OBJECT_NOT_FOUND` (TS), agent user not an active user of
+/// the tenant 400 (TS failed on the foreign key with a 500), pinned `id` taken 409 `CONFLICT`
+/// (TS: 500).
+async fn from_agent(
+    State(state): State<AppState>,
+    Extension(tenant): Extension<TenantContext>,
+    auth: ProviderAuth,
+) -> Result<Response, ApiError> {
+    let Value::Object(map) = auth.json::<Value>()? else {
+        return Err(ApiError::bad_request(
+            code::VALIDATION_ERROR,
+            "request body must be a JSON object",
+        ));
+    };
+    let input = parse(&map)?;
+    let mut tx = begin(&state, &tenant).await?;
+    let object = tx
+        .find_object_by_api_name("Customer")
+        .await
+        .map_err(|e| internal(&e))?
+        .filter(|o| o.is_active)
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                "CUSTOMER_OBJECT_NOT_FOUND",
+                "Customer object is not defined in this environment",
+            )
+        })?;
+    if let Some(agent) = auth.agent_user {
+        let active = tx
+            .find_user_by_id(agent)
+            .await
+            .map_err(|e| internal(&e))?
+            .is_some_and(|u| u.is_active);
+        if !active {
+            let mut err = ApiError::bad_request(
+                code::VALIDATION_ERROR,
+                "X-Agent-Session-User is not an active user of this tenant",
+            );
+            err.errors = vec![vantegrate_core_types::FieldError {
+                pointer: "/headers/x-agent-session-user".into(),
+                detail: err.detail.clone(),
+            }];
+            return Err(err);
+        }
+    }
+    tx.lock_unique_value(object.id, "phone", &json!(input.phone))
+        .await
+        .map_err(|e| internal(&e))?;
+    if let Some(row) = tx
+        .find_record_by_phone(object.id, &input.phone)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        let data = row.data();
+        let name = match data.get("Name").or_else(|| data.get("name")) {
+            Some(Value::String(s)) if !s.trim().is_empty() => s.trim().to_string(),
+            _ => "Cliente".to_string(),
+        };
+        let dto = AgentCustomerDto {
+            id: row.id.to_string(),
+            name,
+            created: false,
+        };
+        return Ok(Json(dto).into_response());
+    }
+    let mut data = Map::new();
+    data.insert("Name".into(), json!(input.display_name));
+    data.insert("status".into(), json!("activo"));
+    if let Some(s) = input.session_id.as_ref().filter(|s| !s.is_empty()) {
+        data.insert("sessionId".into(), json!(s));
+    }
+    data.insert("channel".into(), json!(input.channel));
+    data.insert("phone".into(), json!(input.phone));
+    let row = match tx
+        .insert_agent_record(object.id, input.id, &data, auth.agent_user)
+        .await
+    {
+        Ok(row) => row,
+        Err(e) if e.is_unique_violation() => {
+            return Err(ApiError::conflict(code::CONFLICT, "id is already in use"));
+        }
+        Err(e) => return Err(internal(&e)),
+    };
+    let entry = AuditEntry {
+        record_id: row.id,
+        object_id: object.id,
+        target_type: "record",
+        operation: "create",
+        old_value: None,
+        new_value: Some(Value::Object(row.data())),
+        actor: auth.agent_user,
+        object_version: object.version,
+    };
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    tracing::info!(
+        event = "customers.agent.upsert",
+        customer_id = %row.id,
+        channel = %input.channel,
+        created = true,
+    );
+    let dto = AgentCustomerDto {
+        id: row.id.to_string(),
+        name: input.display_name,
+        created: true,
+    };
+    Ok((StatusCode::CREATED, Json(dto)).into_response())
+}

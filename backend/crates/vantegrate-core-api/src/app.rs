@@ -48,11 +48,18 @@ pub fn router(state: AppState) -> Router {
         .fallback(|| async { ApiError::not_found() })
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 
+    // Legacy paths for external consumers (T44, D49): same tenancy and hardening, own prefix.
+    let legacy = Router::new()
+        .merge(crate::catalog::routes())
+        .merge(crate::customers_agent::routes())
+        .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
+
     let routes = Router::new()
         .route("/health", get(health::health))
         .route("/livez", get(health::livez))
         .route("/readyz", get(health::readyz))
         .nest("/api/v1", v1)
+        .merge(legacy)
         .fallback(|| async { ApiError::not_found() });
     hardening::harden(routes, &state.config.limits).with_state(state)
 }

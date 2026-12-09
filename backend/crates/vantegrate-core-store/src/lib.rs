@@ -3,6 +3,7 @@
 
 pub mod arconte;
 pub mod auth;
+pub mod catalog;
 pub mod custom_objects;
 pub mod groups;
 pub mod jobs;

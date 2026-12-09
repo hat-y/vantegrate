@@ -2,6 +2,7 @@
 
 pub mod arconte;
 pub mod auth;
+pub mod catalog;
 pub mod custom_objects;
 pub mod email;
 pub mod grants;
