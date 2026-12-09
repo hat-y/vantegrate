@@ -85,6 +85,10 @@ pub mod code {
     pub const FOLDER_NOT_FOUND: &str = "FOLDER_NOT_FOUND";
     /// The target folder is archived.
     pub const FOLDER_ARCHIVED: &str = "FOLDER_ARCHIVED";
+    /// A folder key is already taken in the tenant (TS `DUPLICATE_FOLDER_KEY`, T62).
+    pub const DUPLICATE_FOLDER_KEY: &str = "DUPLICATE_FOLDER_KEY";
+    /// No chat folder rule with that id in the tenant (T62).
+    pub const FOLDER_RULE_NOT_FOUND: &str = "FOLDER_RULE_NOT_FOUND";
     /// The user to assign is inactive.
     pub const USER_INACTIVE: &str = "USER_INACTIVE";
     /// An app slug is already taken (navigation admin, ADR-0001 D40).

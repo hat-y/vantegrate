@@ -210,3 +210,64 @@ pub struct ChatReadDto {
     #[serde(rename = "isUnread")]
     pub is_unread: bool,
 }
+
+/// Longest folder key (TS `folderKey`); `^[a-z][a-z0-9_-]*$`, at least 2 characters.
+pub const MAX_FOLDER_KEY_CHARS: usize = 64;
+/// Longest folder label and rule name, in characters.
+pub const MAX_FOLDER_LABEL_CHARS: usize = 120;
+
+/// A folder as the admin sees it (T62, ADR-0001 D58): archived ones included.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatFolderAdminDto {
+    pub id: String,
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "sortOrder")]
+    pub sort_order: i32,
+    #[serde(rename = "archivedAt")]
+    pub archived_at: Option<String>,
+    /// Live conversations filed in the folder; only on the list (TS `listFolders`).
+    #[serde(rename = "conversationCount", skip_serializing_if = "Option::is_none")]
+    #[typeshare(serialized_as = "Option<u32>")]
+    pub conversation_count: Option<i64>,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatFoldersAdminDto {
+    pub folders: Vec<ChatFolderAdminDto>,
+    /// Live conversations in no folder.
+    #[serde(rename = "unfiledCount")]
+    #[typeshare(serialized_as = "u32")]
+    pub unfiled_count: i64,
+}
+
+/// An auto-filing rule: every non-null `match*` must equal the conversation's value.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatFolderRuleDto {
+    pub id: String,
+    #[serde(rename = "folderId")]
+    pub folder_id: String,
+    pub name: String,
+    /// `Whatsapp`, `Instagram`, `TikTok` or `Web`.
+    #[serde(rename = "matchChannel")]
+    pub match_channel: Option<String>,
+    #[serde(rename = "matchNeedsHuman")]
+    pub match_needs_human: Option<bool>,
+    #[serde(rename = "matchIsHitl")]
+    pub match_is_hitl: Option<bool>,
+    #[serde(rename = "matchIsClosed")]
+    pub match_is_closed: Option<bool>,
+    pub enabled: bool,
+    pub priority: i32,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+}

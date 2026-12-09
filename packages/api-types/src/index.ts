@@ -356,6 +356,19 @@ export interface ChatDisplayNameDto {
 	displayName: string;
 }
 
+/** A folder as the admin sees it (T62, ADR-0001 D58): archived ones included. */
+export interface ChatFolderAdminDto {
+	id: string;
+	key: string;
+	label: string;
+	sortOrder: number;
+	archivedAt?: string;
+	/** Live conversations filed in the folder; only on the list (TS `listFolders`). */
+	conversationCount?: number;
+	createdAt: string;
+	updatedAt: string;
+}
+
 export interface ChatFolderDto {
 	id: string;
 	key: string;
@@ -368,6 +381,28 @@ export interface ChatFolderDto {
 export interface ChatFolderMoveDto {
 	id: string;
 	folderId?: string;
+}
+
+/** An auto-filing rule: every non-null `match*` must equal the conversation's value. */
+export interface ChatFolderRuleDto {
+	id: string;
+	folderId: string;
+	name: string;
+	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
+	matchChannel?: string;
+	matchNeedsHuman?: boolean;
+	matchIsHitl?: boolean;
+	matchIsClosed?: boolean;
+	enabled: boolean;
+	priority: number;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface ChatFoldersAdminDto {
+	folders: ChatFolderAdminDto[];
+	/** Live conversations in no folder. */
+	unfiledCount: number;
 }
 
 export interface ChatFoldersDto {
