@@ -392,25 +392,38 @@ async fn publishing_replaces_the_previous_published_row_and_leaves_exactly_one()
         "rejected publishes write no audit row"
     );
 
-    // Two publishes racing for one bot still leave exactly one published row.
-    let c = create(ACME, &token, &bot, "Tres", TEMPLATE).await.id();
-    let d = create(ACME, &token, &bot, "Cuatro", TEMPLATE).await.id();
-    let (rc, rd) = tokio::join!(
-        post(&token, &c, "publish", None),
-        post(&token, &d, "publish", None)
-    );
-    assert_eq!(
-        (rc.status.as_u16(), rd.status.as_u16()),
-        (200, 200),
-        "{} {}",
-        rc.body,
-        rd.body
-    );
-    let published = statuses(&list(&token, &bot).await)
-        .into_iter()
-        .filter(|(_, s)| s == "published")
-        .count();
-    assert_eq!(published, 1);
+    // Eight publishes racing for one bot, over several rounds, all succeed and still leave
+    // exactly one published row.
+    for round in 0..4 {
+        let mut drafts = Vec::new();
+        for n in 0..8 {
+            drafts.push(
+                create(
+                    ACME,
+                    &token,
+                    &bot,
+                    &format!("Carrera {round}-{n}"),
+                    TEMPLATE,
+                )
+                .await
+                .id(),
+            );
+        }
+        let mut racers = tokio::task::JoinSet::new();
+        for id in drafts {
+            let token = token.clone();
+            racers.spawn(async move { post(&token, &id, "publish", None).await });
+        }
+        while let Some(res) = racers.join_next().await {
+            let res = res.expect("publish task");
+            assert_eq!(res.status.as_u16(), 200, "round {round}: {}", res.body);
+        }
+        let published = statuses(&list(&token, &bot).await)
+            .into_iter()
+            .filter(|(_, s)| s == "published")
+            .count();
+        assert_eq!(published, 1, "round {round}");
+    }
 }
 
 #[tokio::test]
