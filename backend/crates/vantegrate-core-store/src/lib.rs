@@ -22,6 +22,7 @@ pub mod muting;
 pub mod navigation;
 pub mod orders;
 pub mod permission_sets;
+pub mod product_media;
 pub mod rbac;
 pub mod records;
 pub mod secrets;

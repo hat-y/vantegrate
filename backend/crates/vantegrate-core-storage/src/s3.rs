@@ -93,8 +93,21 @@ impl ObjectStore for S3Store {
         content_type: &str,
         body: &[u8],
     ) -> Result<PutOutcome, StorageError> {
+        let key = ObjectKey::generate(scope);
+        self.put_at(scope, &key, policy, content_type, body).await
+    }
+
+    async fn put_at(
+        &self,
+        scope: &Scope,
+        key: &ObjectKey,
+        policy: &UploadPolicy<'_>,
+        content_type: &str,
+        body: &[u8],
+    ) -> Result<PutOutcome, StorageError> {
+        key.ensure_in(scope)?;
         let essence = check_upload(policy, self.max_object_bytes, content_type, body.len())?;
-        let object_key = ObjectKey::generate(scope);
+        let object_key = key.clone();
         let path = object_key.to_string();
         let mut action = self.bucket.put_object(Some(&self.credentials), &path);
         action.headers_mut().insert("content-type", essence.clone());
@@ -183,5 +196,61 @@ impl ObjectStore for S3Store {
             .get_object(Some(&self.credentials), &key.to_string())
             .sign(expires)
             .to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const POLICY: UploadPolicy<'static> = UploadPolicy {
+        max_bytes: 8,
+        allowed_content_types: &["image/png"],
+    };
+
+    /// A store whose endpoint refuses connections: an answer other than `Upstream` never reached
+    /// the network.
+    fn unreachable_store() -> S3Store {
+        let lookup = |name: &str| {
+            match name {
+                "STORAGE_S3_ENDPOINT" => Some("http://127.0.0.1:1"),
+                "STORAGE_S3_BUCKET" => Some("nowhere"),
+                "STORAGE_S3_ACCESS_KEY_ID" => Some("k"),
+                "STORAGE_S3_SECRET_ACCESS_KEY" => Some("s"),
+                "STORAGE_S3_PATH_STYLE" => Some("true"),
+                "STORAGE_TIMEOUT_MS" => Some("2000"),
+                _ => None,
+            }
+            .map(str::to_owned)
+        };
+        S3Store::new(&StorageConfig::from_lookup(&lookup).unwrap().unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn put_at_refuses_a_key_of_another_scope_and_bad_uploads_before_any_request() {
+        let store = unreachable_store();
+        let scope = Scope::new(uuid::Uuid::now_v7(), "media").unwrap();
+        let other_tenant = ObjectKey::generate(&Scope::new(uuid::Uuid::now_v7(), "media").unwrap());
+        let other_module = ObjectKey::generate(&Scope::new(scope.tenant_id(), "arconte").unwrap());
+        for key in [other_tenant, other_module] {
+            let r = store.put_at(&scope, &key, &POLICY, "image/png", b"x").await;
+            assert_eq!(r, Err(StorageError::InvalidKey));
+        }
+        let key = ObjectKey::generate(&scope);
+        assert_eq!(
+            store.put_at(&scope, &key, &POLICY, "text/html", b"x").await,
+            Err(StorageError::ContentTypeNotAllowed)
+        );
+        assert_eq!(
+            store
+                .put_at(&scope, &key, &POLICY, "image/png", &[0; 9])
+                .await,
+            Err(StorageError::TooLarge { limit: 8 })
+        );
+        // A valid call does reach the (dead) endpoint: that is the only `Upstream` answer.
+        assert!(matches!(
+            store.put_at(&scope, &key, &POLICY, "image/png", b"x").await,
+            Err(StorageError::Upstream(_))
+        ));
     }
 }

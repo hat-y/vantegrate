@@ -58,6 +58,20 @@ impl ObjectStore for Storage {
         }
     }
 
+    async fn put_at(
+        &self,
+        scope: &Scope,
+        key: &ObjectKey,
+        policy: &UploadPolicy<'_>,
+        content_type: &str,
+        body: &[u8],
+    ) -> Result<PutOutcome, StorageError> {
+        match self {
+            Self::NotConfigured => Err(StorageError::NotConfigured),
+            Self::S3(s) => s.put_at(scope, key, policy, content_type, body).await,
+        }
+    }
+
     async fn get(&self, scope: &Scope, key: &ObjectKey) -> Result<FetchedObject, StorageError> {
         match self {
             Self::NotConfigured => Err(StorageError::NotConfigured),

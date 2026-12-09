@@ -45,6 +45,19 @@ pub trait ObjectStore: Send + Sync {
         body: &[u8],
     ) -> impl Future<Output = Result<PutOutcome, StorageError>> + Send;
 
+    /// Like [`put`](Self::put) but under a key the caller generated (`ObjectKey::generate`) and
+    /// keeps. A caller that must not leak objects knows the key even when the upload fails (a
+    /// timeout can leave the object stored) and can `delete` it (T45, ADR-0001 D62). The key must
+    /// belong to the scope (`InvalidKey` otherwise).
+    fn put_at(
+        &self,
+        scope: &Scope,
+        key: &ObjectKey,
+        policy: &UploadPolicy<'_>,
+        content_type: &str,
+        body: &[u8],
+    ) -> impl Future<Output = Result<PutOutcome, StorageError>> + Send;
+
     fn get(
         &self,
         scope: &Scope,

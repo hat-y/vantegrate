@@ -19,6 +19,7 @@ mod modules;
 mod navigation;
 mod orders;
 mod orders_store;
+mod product_media;
 mod records;
 mod settings;
 mod setup_audit;
@@ -685,6 +686,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "permission_set_group_components",
             "permission_set_groups",
             "permission_sets",
+            "product_media",
             "product_stock",
             "profiles",
             "record_shares",

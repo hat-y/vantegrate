@@ -6,6 +6,10 @@
 use serde::Serialize;
 use typeshare::typeshare;
 
+/// Lifetime of the presigned image URLs in the catalog (T45): long enough for a page view and the
+/// browser cache, short enough that a deleted image stops being served soon.
+pub const CATALOG_MEDIA_URL_TTL_SECS: u64 = 3600;
+
 /// `{id, name, slug}` of the category a product belongs to.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -15,8 +19,9 @@ pub struct CatalogCategoryRefDto {
     pub slug: String,
 }
 
-/// Metadata of one product image (T45 fills it from object storage; empty until then). Never the
-/// bytes.
+/// Metadata of one live product image (T45, ADR-0001 D62), in upload order. `url` is a presigned
+/// GET URL of the image in object storage (valid `CATALOG_MEDIA_URL_TTL_SECS` seconds), additive
+/// to the TS shape, which had no way to fetch an image anonymously. Never the bytes.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CatalogMediaDto {
@@ -29,6 +34,9 @@ pub struct CatalogMediaDto {
     pub height: i32,
     #[serde(rename = "createdAt")]
     pub created_at: String,
+    pub url: String,
+    #[serde(rename = "altText", skip_serializing_if = "Option::is_none")]
+    pub alt_text: Option<String>,
 }
 
 /// One item of `GET /api/products`. `stock` is present only when the product has an inventory row.
