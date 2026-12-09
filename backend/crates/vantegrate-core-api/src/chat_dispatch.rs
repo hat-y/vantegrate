@@ -1,0 +1,389 @@
+//! Outbound dispatcher of the chat hub (T66, S36, S39, ADR-0001 D56): the only sender of bot and
+//! operator replies. It drains the outbox of `chat_outbound_messages` (D52):
+//!
+//! 1. per tenant, in a tenant transaction, claim due rows (`FOR UPDATE SKIP LOCKED`, so any number
+//!    of server instances can run it) and load what delivery needs (text, addresses, the tenant's
+//!    Meta line and decrypted token); COMMIT: the claim is now visible to everyone and holds no
+//!    transaction open while the network is used;
+//! 2. deliver outside any transaction (the Meta call can take seconds);
+//! 3. one short transaction per row records the outcome: `sent` with the wamid, `failed` (retry
+//!    with capped exponential backoff) or `dead`.
+//!
+//! **Why its own loop and not the T38 job runner:** the outbox row already is the queue entry (it
+//! has its own claim, lease, attempts, backoff and dead state, and the console shows them);
+//! running it through `jobs` would need a second row per message with its own retry counters and
+//! a way to keep the two in step. The loop copies the runner's shape (per tenant claims, shutdown
+//! stops claiming and lets running deliveries finish within the drain) and is registered in
+//! `background.rs`.
+//!
+//! Routing: `Whatsapp` -> Meta Cloud API with the tenant's active `meta_cloud` line (the earliest
+//! one; a conversation does not record the line it arrived on) and its `access_token`, to the
+//! customer's original Meta number (`subscriber_id`, falling back to the normalized session key);
+//! `Web` -> marked `sent` at once (the widget reads the history); anything else -> `dead`
+//! (`channel not supported`). Missing integration, line or token -> `failed` with a clear
+//! `last_error` and backoff (an admin can fix it; the row keeps retrying until `MAX_ATTEMPTS`).
+//! A text over 4096 characters is split in bubbles sent one after another; the row keeps the LAST
+//! wamid, and a retry after a later bubble failed resends the earlier ones (one outbox row per
+//! bubble is out of scope).
+//!
+//! Delivery is at-least-once: a crash after Meta accepted a message and before `sent` is recorded
+//! lets the lease expire and the message be sent again. Neither the token nor message text is
+//! ever logged.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use chrono::Utc;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+use uuid::Uuid;
+use vantegrate_core_outbound::{MetaError, Outbound, Secret, split_bubbles};
+use vantegrate_core_store::channel_integrations::PROVIDER_META_CLOUD;
+use vantegrate_core_store::chat_outbound::{ChatOutbound, DeliveryTarget, WINDOW_CLOSED_PREFIX};
+use vantegrate_core_store::secrets::SecretKeys;
+use vantegrate_core_store::{Store, StoreError, TenantContext, TenantTx};
+
+/// Rows claimed per tenant per poll (they are delivered one after another).
+pub const CLAIM_BATCH: i64 = 10;
+/// Attempts of a retryable failure before the row is `dead`.
+pub const MAX_ATTEMPTS: i32 = 5;
+/// A `sending` row untouched for this long (its claimer died) is claimed again; longer than a
+/// full batch of slow Meta calls.
+pub const STALE_AFTER_SECS: i64 = 600;
+/// `last_error` of a 131047 refusal; starts with the code so the retry route recognizes it.
+pub const WINDOW_CLOSED_ERROR: &str = "131047: outside the 24 h window";
+
+#[derive(Debug, Clone)]
+pub struct DispatchConfig {
+    /// `CHAT_DISPATCH_ENABLED` (default true). Every instance of a deployment normally runs it;
+    /// a test harness that shares one database between several servers turns it off on the ones
+    /// that must not touch the outbox.
+    pub enabled: bool,
+    /// `CHAT_DISPATCH_POLL_MS`: sleep between polls when nothing was claimed (default 1000).
+    pub poll_interval: Duration,
+    /// `CHAT_DISPATCH_BACKOFF_BASE_MS`: first retry delay, doubling per attempt up to one hour
+    /// (default 30000).
+    pub backoff_base: Duration,
+}
+
+impl Default for DispatchConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            poll_interval: Duration::from_secs(1),
+            backoff_base: Duration::from_secs(30),
+        }
+    }
+}
+
+/// What happened to one claimed row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    Sent(Option<String>),
+    /// Try again later (the text is the row's `last_error`).
+    Retry(String),
+    /// Never again.
+    Dead(String),
+}
+
+/// What a tenant needs to talk to Meta, or why it cannot.
+type MetaAccess = Result<MetaLine, String>;
+
+struct MetaLine {
+    phone_number_id: String,
+    token: Secret,
+}
+
+#[derive(Clone)]
+pub struct Dispatcher {
+    store: Store,
+    outbound: Outbound,
+    keys: Option<Arc<SecretKeys>>,
+    cfg: DispatchConfig,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DispatchOutcome {
+    Drained,
+    DrainTimedOut,
+}
+
+impl Dispatcher {
+    pub fn new(
+        store: Store,
+        outbound: Outbound,
+        keys: Option<Arc<SecretKeys>>,
+        cfg: DispatchConfig,
+    ) -> Self {
+        Self {
+            store,
+            outbound,
+            keys,
+            cfg,
+        }
+    }
+
+    /// Runs until `shutdown` turns true, then lets running deliveries finish for at most `drain`.
+    pub async fn run(
+        self,
+        mut shutdown: watch::Receiver<bool>,
+        drain: Duration,
+    ) -> DispatchOutcome {
+        let mut work = Box::pin(self.work(shutdown.clone()));
+        tokio::select! {
+            () = &mut work => DispatchOutcome::Drained,
+            () = async {
+                let _ = shutdown.wait_for(|stop| *stop).await;
+                tokio::time::sleep(drain).await;
+            } => DispatchOutcome::DrainTimedOut,
+        }
+    }
+
+    async fn work(&self, mut shutdown: watch::Receiver<bool>) {
+        while !*shutdown.borrow() {
+            if self.poll_once(&shutdown).await == 0 {
+                tokio::select! {
+                    () = tokio::time::sleep(self.cfg.poll_interval) => {}
+                    _ = shutdown.changed() => {}
+                }
+            }
+        }
+        tracing::info!("chat dispatcher stopped");
+    }
+
+    /// One pass over the active tenants; returns how many rows were claimed.
+    pub async fn poll_once(&self, shutdown: &watch::Receiver<bool>) -> usize {
+        let tenants = match self.store.list_active_tenants().await {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::error!(error = %e, "chat dispatcher: listing tenants failed");
+                return 0;
+            }
+        };
+        let mut tasks: JoinSet<usize> = JoinSet::new();
+        for tenant in tenants {
+            if *shutdown.borrow() {
+                break;
+            }
+            let this = self.clone();
+            tasks.spawn(async move { this.drain_tenant(&tenant).await });
+        }
+        let mut claimed = 0;
+        while let Some(done) = tasks.join_next().await {
+            claimed += done.unwrap_or_else(|e| {
+                tracing::error!(error = %e, "chat dispatcher: a tenant task failed");
+                0
+            });
+        }
+        claimed
+    }
+
+    /// Claim (committed), deliver, record, for one tenant. Returns the rows claimed.
+    async fn drain_tenant(&self, tenant: &TenantContext) -> usize {
+        let (rows, targets, access) = match self.claim(tenant).await {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::error!(tenant = %tenant.slug(), error = %e, "chat dispatcher: claim failed");
+                return 0;
+            }
+        };
+        for row in &rows {
+            let target = targets.iter().find(|t| t.message_id == row.message_id);
+            let verdict = self.deliver(row, target, &access).await;
+            if let Err(e) = self.record(tenant, row, &verdict).await {
+                // The lease expires and the row is claimed again: nothing is lost.
+                tracing::error!(tenant = %tenant.slug(), outbound = %row.id, error = %e,
+                    "chat dispatcher: recording the outcome failed");
+            }
+        }
+        rows.len()
+    }
+
+    async fn claim(
+        &self,
+        tenant: &TenantContext,
+    ) -> Result<(Vec<ChatOutbound>, Vec<DeliveryTarget>, MetaAccess), StoreError> {
+        let mut tx = self.store.begin_tenant(tenant).await?;
+        let rows = tx
+            .claim_due_chat_outbound(Utc::now(), STALE_AFTER_SECS, MAX_ATTEMPTS, CLAIM_BATCH)
+            .await?;
+        let ids: Vec<Uuid> = rows.iter().map(|r| r.message_id).collect();
+        let targets = if rows.is_empty() {
+            Vec::new()
+        } else {
+            tx.chat_delivery_targets(&ids).await?
+        };
+        let access = if rows.iter().any(|r| r.channel == "Whatsapp") {
+            self.meta_access(&mut tx).await?
+        } else {
+            Err(String::new())
+        };
+        tx.commit().await?;
+        Ok((rows, targets, access))
+    }
+
+    async fn meta_access(&self, tx: &mut TenantTx) -> Result<MetaAccess, StoreError> {
+        let Some(keys) = &self.keys else {
+            return Ok(Err(
+                "channel integrations are not configured on this server".into(),
+            ));
+        };
+        let line =
+            tx.list_channel_lines().await?.into_iter().find(|l| {
+                l.channel == "Whatsapp" && l.provider == PROVIDER_META_CLOUD && l.is_active
+            });
+        let Some(line) = line else {
+            return Ok(Err("no active WhatsApp line is configured".into()));
+        };
+        let credentials = match tx.load_channel_credentials(keys, PROVIDER_META_CLOUD).await {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::error!(error = %e, "chat dispatcher: opening the channel credentials failed");
+                return Ok(Err("the stored Meta credentials cannot be opened".into()));
+            }
+        };
+        Ok(match credentials.access_token {
+            Some(token) => Ok(MetaLine {
+                phone_number_id: line.external_line_id,
+                token: Secret::new(token.expose()),
+            }),
+            None => Err("no Meta access token is configured".into()),
+        })
+    }
+
+    /// Delivers one claimed row; no transaction is open.
+    async fn deliver(
+        &self,
+        row: &ChatOutbound,
+        target: Option<&DeliveryTarget>,
+        access: &MetaAccess,
+    ) -> Verdict {
+        match row.channel.as_str() {
+            // The widget reads the history: stored is delivered.
+            "Web" => Verdict::Sent(None),
+            "Whatsapp" => self.send_whatsapp(target, access).await,
+            _ => Verdict::Dead("channel not supported".into()),
+        }
+    }
+
+    async fn send_whatsapp(&self, target: Option<&DeliveryTarget>, access: &MetaAccess) -> Verdict {
+        let line = match access {
+            Ok(line) => line,
+            Err(reason) => return Verdict::Retry(reason.clone()),
+        };
+        let Some(target) = target else {
+            return Verdict::Dead("the message no longer exists".into());
+        };
+        // The customer's number as Meta first reported it; the session key is the normalized one.
+        let to = target
+            .subscriber_id
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&target.session_key);
+        let bubbles = split_bubbles(&target.text);
+        if bubbles.is_empty() {
+            return Verdict::Dead("the message is empty".into());
+        }
+        let mut wamid = None;
+        for (index, bubble) in bubbles.iter().enumerate() {
+            match self
+                .outbound
+                .meta()
+                .send_text(&line.phone_number_id, to, bubble, &line.token)
+                .await
+            {
+                Ok(id) => wamid = Some(id),
+                Err(e) => {
+                    if index > 0 {
+                        tracing::warn!(
+                            bubble = index + 1,
+                            of = bubbles.len(),
+                            "chat dispatcher: a later bubble failed after earlier ones were sent"
+                        );
+                    }
+                    return failure(&e);
+                }
+            }
+        }
+        Verdict::Sent(wamid)
+    }
+
+    async fn record(
+        &self,
+        tenant: &TenantContext,
+        row: &ChatOutbound,
+        verdict: &Verdict,
+    ) -> Result<(), StoreError> {
+        let now = Utc::now();
+        let mut tx = self.store.begin_tenant(tenant).await?;
+        let status = match verdict {
+            Verdict::Sent(wamid) => tx
+                .mark_chat_outbound_sent(row.id, wamid.as_deref(), now)
+                .await?
+                .then(|| "sent".to_string()),
+            Verdict::Retry(error) => {
+                tx.mark_chat_outbound_failed(
+                    row.id,
+                    error,
+                    now,
+                    MAX_ATTEMPTS,
+                    self.cfg.backoff_base.as_secs_f64(),
+                )
+                .await?
+            }
+            // `attempts >= 1` after any claim: a limit of 1 makes the row dead at once.
+            Verdict::Dead(error) => {
+                tx.mark_chat_outbound_failed(row.id, error, now, 1, 0.0)
+                    .await?
+            }
+        };
+        tx.commit().await?;
+        tracing::info!(tenant = %tenant.slug(), outbound = %row.id, channel = %row.channel,
+            attempt = row.attempts, status = status.as_deref().unwrap_or("unchanged"),
+            "chat outbound delivered");
+        Ok(())
+    }
+}
+
+/// Meta's refusal as a verdict: 131047 is dead with the window reason, any other permanent error
+/// is dead with its code and title, a retryable one is retried.
+pub fn failure(error: &MetaError) -> Verdict {
+    if error.is_window_closed() {
+        debug_assert!(WINDOW_CLOSED_ERROR.starts_with(WINDOW_CLOSED_PREFIX));
+        Verdict::Dead(WINDOW_CLOSED_ERROR.into())
+    } else if error.is_retryable() {
+        Verdict::Retry(error.to_string())
+    } else {
+        Verdict::Dead(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meta_refusals_map_to_the_row_outcome() {
+        let permanent = |code, title: &str| MetaError::Permanent {
+            status: 400,
+            code,
+            title: title.into(),
+        };
+        assert_eq!(
+            failure(&permanent(Some(131_047), "Re-engagement message")),
+            Verdict::Dead("131047: outside the 24 h window".into())
+        );
+        assert_eq!(
+            failure(&permanent(Some(190), "Invalid OAuth access token")),
+            Verdict::Dead("190: Invalid OAuth access token".into())
+        );
+        assert_eq!(
+            failure(&permanent(Some(131_026), "Message undeliverable")),
+            Verdict::Dead("131026: Message undeliverable".into())
+        );
+        assert_eq!(
+            failure(&MetaError::Retryable("Meta answered HTTP 500".into())),
+            Verdict::Retry("Meta answered HTTP 500".into())
+        );
+    }
+}

@@ -54,6 +54,13 @@ async fn serve() -> Result<(), String> {
     // Background jobs (T38): modules register their queue handlers in `background::runner`
     // (chat bot, T63). With none registered nothing is spawned.
     let jobs = background::runner(store.clone(), outbound.clone());
+    // Outbound chat dispatcher (T66): its own loop over the outbox, drained like the runner.
+    let dispatcher = background::dispatcher(
+        store.clone(),
+        outbound.clone(),
+        config.channel_keys.clone(),
+        config.chat_dispatch.clone(),
+    );
     let state = AppState {
         store,
         outbound,
@@ -65,6 +72,7 @@ async fn serve() -> Result<(), String> {
     let signalled =
         shutdown::signal_listener().map_err(|e| format!("install signal handlers: {e}"))?;
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let dispatch_task = dispatcher.map(|d| tokio::spawn(d.run(stop_rx.clone(), drain)));
     let jobs_task = (!jobs.is_empty()).then(|| tokio::spawn(jobs.run(stop_rx, drain)));
     let outcome = shutdown::serve(
         listener,
@@ -92,6 +100,17 @@ async fn serve() -> Result<(), String> {
                 tracing::warn!("job runner drain timed out, running jobs were released");
             }
             Err(e) => tracing::error!(error = %e, "job runner task failed"),
+        }
+    }
+    if let Some(task) = dispatch_task {
+        match task.await {
+            Ok(vantegrate_core_api::chat_dispatch::DispatchOutcome::Drained) => {
+                tracing::info!("chat dispatcher drained");
+            }
+            Ok(vantegrate_core_api::chat_dispatch::DispatchOutcome::DrainTimedOut) => {
+                tracing::warn!("chat dispatcher drain timed out, claimed rows will be reclaimed");
+            }
+            Err(e) => tracing::error!(error = %e, "chat dispatcher task failed"),
         }
     }
     match outcome {

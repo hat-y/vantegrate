@@ -107,6 +107,16 @@ pub struct ChatMessageDto {
     /// `null` for inbound messages.
     #[serde(rename = "deliveryStatus")]
     pub delivery_status: Option<String>,
+    /// When the provider reported the message delivered to the customer's device (ISO 8601).
+    #[serde(rename = "deliveredAt")]
+    pub delivered_at: Option<String>,
+    /// When the customer read it (ISO 8601).
+    #[serde(rename = "readAt")]
+    pub read_at: Option<String>,
+    /// Why delivery failed (`failed`: will be retried or needs a manual retry; `dead`: given up),
+    /// e.g. `131047: outside the 24 h window`; `null` otherwise.
+    #[serde(rename = "lastError")]
+    pub last_error: Option<String>,
 }
 
 #[typeshare]

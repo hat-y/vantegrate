@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod channel_integrations;
 pub mod chat_bot;
 pub mod chat_console;
+pub mod chat_dispatch;
 pub mod chat_provider;
 pub mod client_ip;
 pub mod config;

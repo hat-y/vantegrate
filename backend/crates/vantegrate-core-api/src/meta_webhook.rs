@@ -59,8 +59,9 @@ pub fn routes() -> Router<AppState> {
 /// Argentine mobile always spelled with the 9. Meta delivers the `wa_id` of Argentine mobiles as
 /// `549` + 10 digits, but the same number is often typed or stored as `54` + 10 digits (campaign
 /// lists, Salesforce). Both must be ONE conversation, so `54` + 10 digits (12 digits) becomes
-/// `549` + 10 digits; `549...` and every non-Argentine number stay as they are. (Sending goes the
-/// other way: Meta's send API wants `54` + 10 digits, T66.) `None` when nothing usable is left.
+/// `549` + 10 digits; `549...` and every non-Argentine number stay as they are. (The dispatcher, T66, sends to the number as Meta first
+/// reported it, kept in `subscriber_id`, like the dapsa flow; this key is only the conversation's
+/// identity.) `None` when nothing usable is left.
 pub fn normalize_wa_id(raw: &str) -> Option<String> {
     let digits: String = raw.chars().filter(char::is_ascii_digit).collect();
     if digits.is_empty() || digits.len() > 20 {
@@ -584,13 +585,14 @@ async fn apply_receipts(
     let mut tx = begin(state, tenant).await?;
     let now = Utc::now();
     for r in receipts {
-        let report = if r.status == "failed" {
-            DeliveryReport::Failed {
+        let report = match r.status.as_str() {
+            "failed" => DeliveryReport::Failed {
                 code: r.error_code.as_deref(),
                 title: r.error_title.as_deref(),
-            }
-        } else {
-            DeliveryReport::Progress
+            },
+            "delivered" => DeliveryReport::Delivered,
+            "read" => DeliveryReport::Read,
+            _ => DeliveryReport::Progress,
         };
         let outcome = tx
             .apply_chat_delivery_report(&r.wamid, &report, now)

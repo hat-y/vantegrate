@@ -385,6 +385,15 @@ export interface ChatMessageDto {
 	 * `null` for inbound messages.
 	 */
 	deliveryStatus?: string;
+	/** When the provider reported the message delivered to the customer's device (ISO 8601). */
+	deliveredAt?: string;
+	/** When the customer read it (ISO 8601). */
+	readAt?: string;
+	/**
+	 * Why delivery failed (`failed`: will be retried or needs a manual retry; `dead`: given up),
+	 * e.g. `131047: outside the 24 h window`; `null` otherwise.
+	 */
+	lastError?: string;
 }
 
 export interface ChatMessagePageDto {

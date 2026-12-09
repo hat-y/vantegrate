@@ -1,12 +1,29 @@
 //! Background job wiring (T38, ADR-0001 D44): the one place where modules register the handler of
 //! their queue. `serve` starts the runner only when a handler is registered.
 
+use std::sync::Arc;
 use vantegrate_core_jobs::{JobRunner, RunnerConfig};
 use vantegrate_core_outbound::Outbound;
+
 use vantegrate_core_store::Store;
+use vantegrate_core_store::secrets::SecretKeys;
+
+use crate::chat_dispatch::{DispatchConfig, Dispatcher};
 
 pub fn runner(store: Store, outbound: Outbound) -> JobRunner {
     let runner = JobRunner::new(store, RunnerConfig::default());
     // Chat bot (T63): one n8n call per debounced burst of inbound messages.
     crate::chat_bot::register(runner, outbound)
+}
+
+/// The outbound chat dispatcher (T66): the only sender of bot and operator replies. Not a job
+/// handler (see `chat_dispatch`): the outbox is its own queue. `None` when switched off.
+pub fn dispatcher(
+    store: Store,
+    outbound: Outbound,
+    keys: Option<Arc<SecretKeys>>,
+    cfg: DispatchConfig,
+) -> Option<Dispatcher> {
+    cfg.enabled
+        .then(|| Dispatcher::new(store, outbound, keys, cfg))
 }

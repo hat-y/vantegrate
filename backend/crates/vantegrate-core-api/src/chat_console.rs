@@ -38,6 +38,8 @@ use vantegrate_core_store::chat::{
     FolderFilter, MessageSource, MoveOutcome, NewMessage,
 };
 use vantegrate_core_store::chat_assign::{AssignOutcome, ViewCounts};
+use vantegrate_core_store::chat_console::DeliveryInfo;
+use vantegrate_core_store::chat_outbound::RetryOutcome;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::chat::{
     ChatConversationDto, ChatConversationPageDto, ChatDisplayNameDto, ChatFolderDto,
@@ -86,6 +88,10 @@ pub fn routes() -> Router<AppState> {
             get(list_messages).post(send_message),
         )
         .route(
+            "/api/chat/conversations/{id}/messages/{message_id}/retry",
+            post(retry_message),
+        )
+        .route(
             "/api/chat/conversations/{id}/human-in-the-loop",
             put(set_human_in_the_loop),
         )
@@ -113,6 +119,14 @@ fn conversation_not_found() -> ApiError {
         StatusCode::NOT_FOUND,
         code::CONVERSATION_NOT_FOUND,
         "conversation not found",
+    )
+}
+
+fn message_not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        code::MESSAGE_NOT_FOUND,
+        "message not found",
     )
 }
 
@@ -578,7 +592,16 @@ async fn one_conversation_dto(
     Ok(dtos.remove(0))
 }
 
-fn message_dto(m: ChatMessage, delivery_status: Option<String>) -> ChatMessageDto {
+fn message_dto(m: ChatMessage, delivery: Option<DeliveryInfo>) -> ChatMessageDto {
+    let (delivery_status, delivered_at, read_at, last_error) = match delivery {
+        Some(d) => (
+            Some(d.status),
+            d.delivered_at.map(iso),
+            d.read_at.map(iso),
+            d.last_error,
+        ),
+        None => (None, None, None, None),
+    };
     ChatMessageDto {
         id: m.id.to_string(),
         conversation_id: m.conversation_id.to_string(),
@@ -590,6 +613,9 @@ fn message_dto(m: ChatMessage, delivery_status: Option<String>) -> ChatMessageDt
         sent_date: iso(m.sent_date),
         source: m.source,
         delivery_status,
+        delivered_at,
+        read_at,
+        last_error,
     }
 }
 
@@ -975,8 +1001,67 @@ async fn send_message(
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok((
         StatusCode::CREATED,
-        Json(message_dto(stored, Some(outbound.status))),
+        Json(message_dto(
+            stored,
+            Some(DeliveryInfo {
+                status: outbound.status,
+                delivered_at: None,
+                read_at: None,
+                last_error: None,
+            }),
+        )),
     ))
+}
+
+/// Puts a failed or dead outgoing message back in the queue (the "Reintentar" button): `send`
+/// tool like the operator reply. 404 for an unknown conversation or a message without an outbox
+/// row, 409 `MESSAGE_NOT_RETRYABLE` unless it is `failed`/`dead`, 409 `OUTSIDE_MESSAGING_WINDOW`
+/// when Meta refused it with 131047 (the 24 h window is closed: it cannot succeed).
+async fn retry_message(
+    State(state): State<AppState>,
+    _licence: RequireModule<SelliumChat>,
+    guard: RequireCapability<ChatSend>,
+    Path((raw_id, raw_message)): Path<(String, String)>,
+) -> Result<Json<ChatMessageDto>, ApiError> {
+    let id = conversation_id(&raw_id)?;
+    let message_id = Uuid::parse_str(&raw_message).map_err(|_| message_not_found())?;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    tx.lock_chat_conversation(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(conversation_not_found)?;
+    match tx
+        .retry_chat_outbound(id, message_id, Utc::now())
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        RetryOutcome::Requeued => {}
+        RetryOutcome::NotFound => return Err(message_not_found()),
+        RetryOutcome::NotRetryable(status) => {
+            return Err(conflict(
+                code::MESSAGE_NOT_RETRYABLE,
+                &format!("Message is {status}: only failed or dead messages can be retried"),
+            ));
+        }
+        RetryOutcome::WindowClosed => {
+            return Err(conflict(
+                code::OUTSIDE_MESSAGING_WINDOW,
+                "Outside the 24 h window: the customer must write again before a reply can be sent",
+            ));
+        }
+    }
+    let message = tx
+        .find_chat_message(id, message_id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(message_not_found)?;
+    let delivery = tx
+        .chat_delivery_statuses(&[message_id])
+        .await
+        .map_err(|e| internal(&e))?
+        .remove(&message_id);
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(message_dto(message, delivery)))
 }
 
 async fn set_display_name(

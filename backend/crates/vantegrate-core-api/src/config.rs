@@ -14,6 +14,8 @@ use vantegrate_core_outbound::OutboundConfig;
 use vantegrate_core_storage::StorageConfig;
 use vantegrate_core_store::secrets::SecretKeys;
 
+use crate::chat_dispatch::DispatchConfig;
+
 use crate::client_ip::TrustedProxies;
 
 #[derive(Debug, thiserror::Error)]
@@ -104,6 +106,8 @@ pub struct Config {
     /// Debounce window of the chat bot queue (`CHAT_BATCH_WINDOW_MS`, default 1000 like the TS
     /// batcher): inbound messages of one conversation arriving within it become ONE bot call.
     pub chat_batch_window: Duration,
+    /// Outbound chat dispatcher (T66, ADR-0001 D56).
+    pub chat_dispatch: DispatchConfig,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -230,6 +234,16 @@ impl Config {
         })?;
         let chat_batch_window =
             Duration::from_millis(number(&get, "CHAT_BATCH_WINDOW_MS", 1000, 0)?);
+        let chat_dispatch = DispatchConfig {
+            enabled: flag(&get, "CHAT_DISPATCH_ENABLED", true)?,
+            poll_interval: Duration::from_millis(number(&get, "CHAT_DISPATCH_POLL_MS", 1000, 50)?),
+            backoff_base: Duration::from_millis(number(
+                &get,
+                "CHAT_DISPATCH_BACKOFF_BASE_MS",
+                30_000,
+                1,
+            )?),
+        };
         let channel_keys = SecretKeys::from_lookup(&get)
             .map_err(|e| ConfigError::Invalid {
                 name: e.name,
@@ -241,6 +255,7 @@ impl Config {
             storage,
             channel_keys,
             chat_batch_window,
+            chat_dispatch,
             provider_gate: Arc::new(provider_gate),
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
@@ -297,6 +312,23 @@ where
         })
 }
 
+/// Optional boolean variable (`true`/`false`/`1`/`0`).
+fn flag(
+    get: &impl Fn(&str) -> Option<String>,
+    name: &'static str,
+    default: bool,
+) -> Result<bool, ConfigError> {
+    match get(name).as_deref() {
+        None | Some("") => Ok(default),
+        Some("true" | "1") => Ok(true),
+        Some("false" | "0") => Ok(false),
+        Some(v) => Err(ConfigError::Invalid {
+            name,
+            reason: format!("'{v}' is not true or false"),
+        }),
+    }
+}
+
 fn required(
     get: &impl Fn(&str) -> Option<String>,
     name: &'static str,
@@ -324,6 +356,41 @@ mod tests {
         ("JWT_SECRET", "0123456789abcdef0123456789abcdef"),
         ("BASE_DOMAIN", "Vantegrate.COM"),
     ];
+
+    #[test]
+    fn the_chat_dispatcher_is_on_by_default_and_every_setting_is_validated() {
+        let c = Config::from_lookup(env(&OK)).unwrap();
+        let d = &c.chat_dispatch;
+        assert_eq!(
+            (d.enabled, d.poll_interval, d.backoff_base),
+            (true, Duration::from_secs(1), Duration::from_secs(30))
+        );
+        let mut vars = OK.to_vec();
+        vars.extend([
+            ("CHAT_DISPATCH_ENABLED", "false"),
+            ("CHAT_DISPATCH_POLL_MS", "250"),
+            ("CHAT_DISPATCH_BACKOFF_BASE_MS", "500"),
+        ]);
+        let d = Config::from_lookup(env(&vars)).unwrap().chat_dispatch;
+        assert_eq!(
+            (d.enabled, d.poll_interval, d.backoff_base),
+            (
+                false,
+                Duration::from_millis(250),
+                Duration::from_millis(500)
+            )
+        );
+        for (name, bad) in [
+            ("CHAT_DISPATCH_ENABLED", "maybe"),
+            ("CHAT_DISPATCH_POLL_MS", "10"),
+            ("CHAT_DISPATCH_BACKOFF_BASE_MS", "0"),
+        ] {
+            let mut vars = OK.to_vec();
+            vars.push((name, bad));
+            let err = Config::from_lookup(env(&vars)).unwrap_err();
+            assert!(err.to_string().contains(name), "{name}: {err}");
+        }
+    }
 
     #[test]
     fn loads_with_defaults_and_normalizes_base_domain() {

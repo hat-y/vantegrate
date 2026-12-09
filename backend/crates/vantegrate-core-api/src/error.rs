@@ -67,6 +67,12 @@ pub mod code {
     pub const CONVERSATION_NOT_FOUND: &str = "CONVERSATION_NOT_FOUND";
     /// The conversation is closed: it cannot be taken or answered.
     pub const CONVERSATION_CLOSED: &str = "CONVERSATION_CLOSED";
+    /// No message with that id in the conversation (or it has nothing to deliver).
+    pub const MESSAGE_NOT_FOUND: &str = "MESSAGE_NOT_FOUND";
+    /// Only a failed or dead outgoing message can be retried (T66, ADR-0001 D56).
+    pub const MESSAGE_NOT_RETRYABLE: &str = "MESSAGE_NOT_RETRYABLE";
+    /// Meta refused the message with 131047: the 24 h customer-service window is closed.
+    pub const OUTSIDE_MESSAGING_WINDOW: &str = "OUTSIDE_MESSAGING_WINDOW";
     /// More than 24 h since the last activity: it cannot be taken or answered.
     pub const CONVERSATION_NOT_LIVE: &str = "CONVERSATION_NOT_LIVE";
     /// Taking control of a conversation a human already controls.
