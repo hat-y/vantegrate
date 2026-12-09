@@ -59,6 +59,19 @@ describe('proxyToBackend: expired access token', () => {
     expect(setCookieLines(res).join('\n')).toMatch(/vantegrate_refresh=next/);
   });
 
+  it('a retry that still gets 401 is relayed without a second refresh', async () => {
+    const res = await run(
+      () => ({ body: JSON.stringify({ accessToken: 'still-rejected', refreshToken: 'next-2', expiresIn: 900 }) }),
+      'px-twice',
+    );
+    expect(res.status).toBe(401);
+    expect(stub.requests.map((r) => r.url)).toEqual([
+      '/api/v1/orders',
+      '/api/v1/auth/refresh',
+      '/api/v1/orders',
+    ]);
+  });
+
   it('refused refresh: the 401 is relayed and both cookies are cleared', async () => {
     const res = await run(() => ({ status: 401, body: '{}' }), 'px-dead');
     expect(res.status).toBe(401);

@@ -83,7 +83,16 @@ describe('GET /api/auth/refresh?next= (page redirect after a refused session)', 
 
   it('only same-site paths: an absolute next goes to /dashboard', async () => {
     await start(json(200, refreshBody('acc-5', 'ref-5')));
-    for (const next of ['https://evil.example/x', '//evil.example', '/\\evil']) {
+    for (const next of [
+      'https://evil.example/x',
+      '//evil.example',
+      '/\\evil',
+      // URL parsing strips tab, LF and CR, so these would become //evil.example.
+      '/\t/evil.example',
+      '/\n/evil.example',
+      '/\r/evil.example',
+      '/\u0000/evil.example',
+    ]) {
       const res = await GET(req(`/api/auth/refresh?next=${encodeURIComponent(next)}`, { cookie: cookie(`t-open-${next.length}`) }));
       expect(new URL(res.headers.get('location')!).pathname).toBe('/dashboard');
       expect(new URL(res.headers.get('location')!).host).toBe('localhost:3000');

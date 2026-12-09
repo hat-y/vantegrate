@@ -135,10 +135,17 @@ export function refreshSession(source: HostSource, refreshToken: string): Promis
 
 /** Only same-site relative paths survive; anything else becomes /dashboard. */
 export function safeNextPath(raw: string | null | undefined): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) {
+  // Control characters are rejected outright: URL parsing strips tab, LF and CR, so `/\t/evil`
+  // would become the protocol-relative `//evil` once resolved.
+  // eslint-disable-next-line no-control-regex
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\') || /[\u0000-\u001f\u007f]/.test(raw)) {
     return '/dashboard';
   }
-  return raw;
+  // Defence in depth: the resolved URL must stay on the same origin.
+  const base = 'http://same-origin.invalid';
+  const resolved = new URL(raw, base);
+  if (resolved.origin !== base) return '/dashboard';
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
 }
 
 export function refreshRedirectPath(next: string): string {
