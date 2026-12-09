@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { hasAdminClaims, verifyToken } from '@/core/auth/jwt';
+import { resolveBackBaseUrl } from '@/core/lib/backBaseUrl';
+import { proxyToBackend } from '@/core/lib/backend/proxy';
 
 /**
  * Shared auth + upstream helpers for Setup → Permisos BFF routes.
@@ -42,69 +44,26 @@ export async function authorizeSetupAdmin(): Promise<
   };
 }
 
-export function upstreamBaseUrl(): string {
-  const url = process.env.BACK_URL ?? process.env.BRAVIK_BACK_URL ?? 'http://localhost:3001';
-  return url.replace(/\/$/, '');
-}
+export const upstreamBaseUrl = resolveBackBaseUrl;
 
-const TIMEOUT_MS = 60_000;
-
-export async function proxyToBack(opts: {
+export function proxyToBack(opts: {
   cookieHeader: string;
   path: string;
   method: string;
   bodyText?: string;
 }): Promise<NextResponse> {
-  const url = `${upstreamBaseUrl()}${opts.path.startsWith('/') ? opts.path : `/${opts.path}`}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
-  try {
-    const headers: Record<string, string> = {
-      Cookie: opts.cookieHeader,
-    };
-    if (opts.bodyText) headers['Content-Type'] = 'application/json';
-
-    const upstreamRes = await fetch(url, {
-      method: opts.method,
-      headers,
-      body: opts.bodyText || undefined,
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-
-    const responseHeaders = new Headers();
-    responseHeaders.set('Cache-Control', 'no-store');
-    const contentType = upstreamRes.headers.get('Content-Type');
-    if (
-      contentType &&
-      (contentType.startsWith('application/json') ||
-        contentType.startsWith('application/problem+json'))
-    ) {
-      responseHeaders.set('Content-Type', contentType);
-    } else {
-      responseHeaders.set('Content-Type', 'application/json');
-    }
-
-    const responseBody = await upstreamRes.text();
-    const safeBody = upstreamRes.status === 204 ? null : responseBody;
-    return new NextResponse(safeBody, {
-      status: upstreamRes.status,
-      headers: responseHeaders,
-    });
-  } catch (err: unknown) {
-    const isAbort =
-      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
-    return NextResponse.json(
-      {
-        error: isAbort
-          ? 'El backend no respondió a tiempo.'
-          : 'No se pudo contactar al backend.',
-      },
-      { status: isAbort ? 504 : 502 },
-    );
-  } finally {
-    clearTimeout(timer);
-  }
+  // Public Host comes from the ambient Next request (see backendFetch).
+  return proxyToBackend({
+    source: null,
+    path: opts.path,
+    method: opts.method,
+    bodyText: opts.bodyText ?? '',
+    search: '',
+    cookieHeader: opts.cookieHeader,
+    timeoutMs: 60_000,
+    messages: {
+      timeout: 'El backend no respondió a tiempo.',
+      unreachable: 'No se pudo contactar al backend.',
+    },
+  });
 }
-

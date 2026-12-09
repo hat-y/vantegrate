@@ -183,13 +183,25 @@ describe('/api/objects/[...path] BFF proxy', () => {
     expect(init.method).toBe('DELETE');
   });
 
-  // Case 7: PUT returns 405
-  it('rejects PUT with 405 before any upstream call', async () => {
+  // Case 7: PUT is forwarded with its body (Rust uses PUT for grants, parents and reorders)
+  it('forwards PUT with body', async () => {
     mockCookieGet.mockReturnValue({ value: 'valid-token' });
-    // PUT does not call proxy, so fetch shouldn't be used
-    const res = await PUT();
-    expect(res.status).toBe(405);
-    expect(globalFetch).not.toHaveBeenCalled();
+    const fetchSpy = vi.fn(async () => {
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const body = JSON.stringify({ data: { email: 'x@y.com' } });
+    const req = makeRequest('PUT', 'http://localhost:3000/api/objects/Customer/records/abc', { body });
+    const res = await PUT(req, { params: Promise.resolve({ path: ['Customer', 'records', 'abc'] }) });
+
+    expect(res.status).toBe(200);
+    const init = (fetchSpy.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.method).toBe('PUT');
+    expect(init.body).toBe(body);
   });
 
   // Case 8: upstream unreachable → 502

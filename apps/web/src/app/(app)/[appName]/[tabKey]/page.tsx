@@ -1,3 +1,4 @@
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 import React from 'react';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/core/auth/jwt';
@@ -21,15 +22,9 @@ interface PageProps {
 async function fetchEffectivePermissions(
   cookieHeader: string,
 ): Promise<ReadonlySet<string>> {
-  const base = (
-    process.env.BACK_URL ??
-    process.env.BRAVIK_BACK_URL ??
-    'http://localhost:3001'
-  ).replace(/\/$/, '');
   try {
-    const res = await fetch(`${base}/api/auth/me`, {
+    const res = await backendFetch(null, '/api/auth/me', {
       headers: { Cookie: cookieHeader },
-      cache: 'no-store',
     });
     if (!res.ok) return new Set();
     const body = (await res.json()) as { user?: { permissions?: string[] } };

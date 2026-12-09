@@ -83,23 +83,36 @@ describe('/api/arconte/[...path] BFF proxy', () => {
     expect(res.status).toBe(401);
   });
 
-  it('rejects PUT with 405', async () => {
-    const { PUT } = await import('../[...path]/route');
-    const res = await PUT();
-    expect(res.status).toBe(405);
-  });
+  it.each(['PUT', 'PATCH', 'DELETE'] as const)(
+    'forwards %s with its body and If-Match to the upstream (previously 405)',
+    async (method) => {
+      mockAuthOk();
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response('{"ok":true}', {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
 
-  it('rejects PATCH with 405', async () => {
-    const { PATCH } = await import('../[...path]/route');
-    const res = await PATCH();
-    expect(res.status).toBe(405);
-  });
+      const route = await import('../[...path]/route');
+      const req = new NextRequest('http://localhost:3000/api/arconte/runs/r1?x=1', {
+        method,
+        headers: { 'if-match': '"e1"' },
+        ...(method === 'DELETE' ? {} : { body: '{"a":1}' }),
+      });
+      const res = await route[method](req as never, {
+        params: Promise.resolve({ path: ['runs', 'r1'] }),
+      });
 
-  it('rejects DELETE with 405', async () => {
-    const { DELETE } = await import('../[...path]/route');
-    const res = await DELETE();
-    expect(res.status).toBe(405);
-  });
+      expect(res.status).toBe(200);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('http://bravik-back:3000/api/arconte/runs/r1?x=1');
+      expect(init.method).toBe(method);
+      expect((init.headers as Record<string, string>)['if-match']).toBe('"e1"');
+      expect(init.body).toBe(method === 'DELETE' ? undefined : '{"a":1}');
+    },
+  );
 
   it('rejects HEAD with 405', async () => {
     const { HEAD } = await import('../[...path]/route');

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { signToken } from '@/core/auth/jwt';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 import {
   SESSION_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
@@ -27,20 +28,14 @@ import {
  *   no longer needs to write the cookie client-side.
  *
  * Env:
- *   - BACK_URL: canonical base URL of bravik-back (preferred). Mirrors the
- *     consolidated env name used by `src/custom/lib/backServerFetch.ts`.
- *     Default: http://localhost:3001 (the canonical local bravik-back port).
- *   - BRAVIK_BACK_URL: legacy alias still accepted during cutover; ignored
- *     when BACK_URL is set.
- *   - CHAT_BACKEND_URL: legacy alias still accepted during cutover; ignored
- *     when BACK_URL or BRAVIK_BACK_URL is set. Will be removed in a later
- *     Stage 7B slice.
+ *   - Backend base URL: resolved by `@/core/lib/backBaseUrl`
+ *     (BACK_URL > BRAVIK_BACK_URL > CHAT_BACKEND_URL > http://localhost:3001).
+ *   - The public Host of this request is forwarded to the backend
+ *     (`backendFetch`) so it can resolve the tenant by subdomain.
  *   - JWT_SECRET must match the back; the cookie is signed by the same
  *     secret via `verifyToken` consumers, so this is a load-bearing
  *     invariant (see src/core/auth/jwt.ts).
  *   - SESSION_TTL_SECONDS / REFRESH_TTL_SECONDS override the cookie maxAge.
- *
- * Precedence: BACK_URL > BRAVIK_BACK_URL > CHAT_BACKEND_URL > default(3001).
  */
 
 interface BravikLoginResponse {
@@ -79,25 +74,14 @@ interface NormalizedLoginResult {
   expiresIn: number;
 }
 
-function resolveBravikBaseUrl(): string {
-  const canonical = process.env.BACK_URL;
-  if (canonical && canonical.length > 0) return canonical.replace(/\/+$/, '');
-  const legacy = process.env.BRAVIK_BACK_URL;
-  if (legacy && legacy.length > 0) return legacy.replace(/\/+$/, '');
-  const deprecated = process.env.CHAT_BACKEND_URL;
-  if (deprecated && deprecated.length > 0) return deprecated.replace(/\/+$/, '');
-  return 'http://localhost:3001';
-}
-
-async function fetchAuthMe(baseUrl: string, token: string): Promise<NormalizedLoginResult['user'] | null> {
+async function fetchAuthMe(req: Request, token: string): Promise<NormalizedLoginResult['user'] | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetch(`${baseUrl}/api/auth/me`, {
+    const res = await backendFetch(req, '/api/auth/me', {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
       signal: controller.signal,
-      cache: 'no-store',
     });
     if (!res.ok) return null;
     const body = (await res.json()) as BravikAuthMeResponse;
@@ -162,17 +146,15 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const baseUrl = resolveBravikBaseUrl();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   let upstream: Response;
   try {
-    upstream = await fetch(`${baseUrl}/api/auth/login`, {
+    upstream = await backendFetch(req, '/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
       signal: controller.signal,
-      cache: 'no-store',
     });
   } catch (error) {
     clearTimeout(timer);
@@ -244,7 +226,7 @@ export async function POST(req: NextRequest) {
   const fetchedUser =
     payload.user?.username && payload.user?.role
       ? null
-      : await fetchAuthMe(baseUrl, payload.token);
+      : await fetchAuthMe(req, payload.token);
 
   const normalized = normalize(payload, fetchedUser);
 

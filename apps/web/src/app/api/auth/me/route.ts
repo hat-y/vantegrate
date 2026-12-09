@@ -1,16 +1,9 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { adaptProblemResponse } from '@/core/lib/backend/problem';
 
 export const dynamic = 'force-dynamic';
-
-function upstreamBaseUrl(): string {
-  const url =
-    process.env.BACK_URL ??
-    process.env.BRAVIK_BACK_URL ??
-    process.env.BRAVIK_API_URL ??
-    'http://localhost:3001';
-  return url.replace(/\/$/, '');
-}
 
 /**
  * GET /api/auth/me — BFF proxy to bravik-back /api/auth/me.
@@ -44,10 +37,11 @@ export async function GET(req: Request) {
   const rawCookieHeader = req.headers.get('cookie') ?? '';
 
   try {
-    const res = await fetch(`${upstreamBaseUrl()}/api/auth/me`, {
-      headers: { Cookie: rawCookieHeader },
-      cache: 'no-store',
-    });
+    const res = await adaptProblemResponse(
+      await backendFetch(req, '/api/auth/me', {
+        headers: { Cookie: rawCookieHeader },
+      }),
+    );
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       return NextResponse.json(

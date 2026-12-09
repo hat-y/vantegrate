@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 import {
   SESSION_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
@@ -44,21 +45,6 @@ import {
 
 const REFRESH_TIMEOUT_MS = 5_000;
 
-function resolveBravikBaseUrl(): string {
-  // Same precedence as the login BFF (BACK_URL > BRAVIK_BACK_URL >
-  // CHAT_BACKEND_URL > default :3001). Duplicated here intentionally so the
-  // refresh route does not introduce a circular dependency on the login
-  // module's internal helper. If the precedence ever changes, update both
-  // call sites consistently.
-  const canonical = process.env.BACK_URL;
-  if (canonical && canonical.length > 0) return canonical.replace(/\/+$/, '');
-  const legacy = process.env.BRAVIK_BACK_URL;
-  if (legacy && legacy.length > 0) return legacy.replace(/\/+$/, '');
-  const deprecated = process.env.CHAT_BACKEND_URL;
-  if (deprecated && deprecated.length > 0) return deprecated.replace(/\/+$/, '');
-  return 'http://localhost:3001';
-}
-
 interface BravikRefreshResponse {
   token?: string;
   accessToken?: string;
@@ -78,7 +64,7 @@ function normalizeRefreshPayload(
   return { accessToken, refreshToken, expiresIn };
 }
 
-export async function POST(_req: Request): Promise<NextResponse> {
+export async function POST(req: Request): Promise<NextResponse> {
   const cookieStore = await cookies();
   const refreshValue = cookieStore.get(REFRESH_COOKIE_NAME)?.value;
   if (!refreshValue) {
@@ -88,8 +74,6 @@ export async function POST(_req: Request): Promise<NextResponse> {
     );
   }
 
-  const baseUrl = resolveBravikBaseUrl();
-  const upstreamUrl = `${baseUrl}/api/auth/refresh`;
   const rawCookieHeader = `${REFRESH_COOKIE_NAME}=${refreshValue}`;
 
   const controller = new AbortController();
@@ -97,7 +81,7 @@ export async function POST(_req: Request): Promise<NextResponse> {
 
   let upstream: Response;
   try {
-    upstream = await fetch(upstreamUrl, {
+    upstream = await backendFetch(req, '/api/auth/refresh', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -107,7 +91,6 @@ export async function POST(_req: Request): Promise<NextResponse> {
       // older backends that only read `body.refreshToken` still work.
       body: JSON.stringify({ refreshToken: refreshValue }),
       signal: controller.signal,
-      cache: 'no-store',
     });
   } catch (error) {
     clearTimeout(timer);

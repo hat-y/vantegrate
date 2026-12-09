@@ -16,8 +16,11 @@
  *
  * Resolution order:
  *   1. explicit override (caller may pass one, e.g. tests).
- *   2. `BACK_URL` — the only canonical env var in the frontend .env.
+ *   2. `BACK_URL` (canonical), then the legacy aliases `BRAVIK_BACK_URL`
+ *      and `CHAT_BACKEND_URL`, first non-empty wins.
  *   3. fallback (caller-provided, defaults to `http://localhost:3001`).
+ *
+ * This is the ONLY place that reads those env vars. Never copy the chain.
  */
 
 const DEFAULT_FALLBACK = 'http://localhost:3001';
@@ -25,7 +28,7 @@ const DEFAULT_FALLBACK = 'http://localhost:3001';
 export interface ResolveBackBaseUrlOptions {
   /** Explicit override; useful for tests. */
   override?: string | null;
-  /** Fallback when `BACK_URL` is unset. Defaults to `:3001`. */
+  /** Fallback when no env var is set. Defaults to `:3001`. */
   fallback?: string;
 }
 
@@ -49,6 +52,10 @@ export function normalizeBackBaseUrl(raw: string): string {
 export function resolveBackBaseUrl(options: ResolveBackBaseUrlOptions = {}): string {
   const fallback = options.fallback ?? DEFAULT_FALLBACK;
   const override = options.override ?? undefined;
-  const raw = override ?? process.env.BACK_URL;
+  const raw =
+    override ??
+    [process.env.BACK_URL, process.env.BRAVIK_BACK_URL, process.env.CHAT_BACKEND_URL].find(
+      (v) => v !== undefined && v.length > 0,
+    );
   return normalizeBackBaseUrl(raw && raw.length > 0 ? raw : fallback);
 }

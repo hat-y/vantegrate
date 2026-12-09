@@ -2,6 +2,7 @@ import 'server-only';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { verifyToken } from '@/core/auth/jwt';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 
 import type { Capability, CapabilityMap } from '@/custom/lib/permissions/types';
 
@@ -14,11 +15,6 @@ const ALLOWED_CAPABILITIES: ReadonlySet<Capability> = new Set<Capability>([
 
 function isCapability(value: string): value is Capability {
   return ALLOWED_CAPABILITIES.has(value as Capability);
-}
-
-function upstreamBaseUrl(): string {
-  const url = process.env.BACK_URL ?? process.env.BRAVIK_BACK_URL ?? 'http://localhost:3001';
-  return url.replace(/\/$/, '');
 }
 
 export type AuthorizeResult =
@@ -66,14 +62,13 @@ export async function authorizePermissionsRequest(): Promise<AuthorizeResult> {
 export async function resolvePermissionsFromUpstream(
   profile: string,
 ): Promise<CapabilityMap> {
-  const url = `${upstreamBaseUrl()}/api/permissions/${encodeURIComponent(profile)}`;
+  const path = `/api/permissions/${encodeURIComponent(profile)}`;
 
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await backendFetch(null, path, {
       method: 'GET',
       headers: { Accept: 'application/json' },
-      cache: 'no-store',
     });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);

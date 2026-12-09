@@ -40,7 +40,7 @@
  */
 
 import 'server-only';
-import { resolveBackBaseUrl } from '@/core/lib/backBaseUrl';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 import { cookies } from 'next/headers';
 
 // Upstream `judge/flow` (gemini-2.5-pro) commonly lands between 8 and 12 s
@@ -48,16 +48,6 @@ import { cookies } from 'next/headers';
 // comfortable margin over the backend's chatCompletions ceiling (120 s).
 // Mirrors the timeout in `src/app/api/comparator/[...path]/route.ts`.
 const TIMEOUT_MS = 60_000;
-
-function getBackendUrl(): string {
-  // Stage 7B-3: prefer the canonical BRAVIK_BACK_URL (single source of
-  // truth, set by the deploy manifests). CHAT_BACKEND_URL remains a
-  // legacy alias only for environments that haven't migrated their
-  // compose env vars yet. `resolveBackBaseUrl` returns a host-only URL
-  // (any trailing `/api` is stripped defensively) so this file's own
-  // `/api/comparator/...` prefix produces a single-`/api` path.
-  return resolveBackBaseUrl();
-}
 
 async function getUserCookieHeader(): Promise<string> {
   const cookieStore = await cookies();
@@ -307,7 +297,6 @@ async function request<T>(
   body?: unknown,
   query?: Record<string, string | number | boolean>
 ): Promise<T> {
-  const baseUrl = getBackendUrl();
   const cookieHeader = await getUserCookieHeader();
 
   const searchParams = new URLSearchParams();
@@ -320,7 +309,7 @@ async function request<T>(
   }
   const qs = searchParams.toString();
   // Stage 7B-3: Bravik registers every comparator route under /api.
-  const url = `${baseUrl}/api/comparator${path}${qs ? `?${qs}` : ''}`;
+  const url = `/api/comparator${path}${qs ? `?${qs}` : ''}`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -333,12 +322,11 @@ async function request<T>(
       headers['Content-Type'] = 'application/json';
     }
 
-    const res = await fetch(url, {
+    const res = await backendFetch(null, url, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: controller.signal,
-      cache: 'no-store',
     });
 
     if (!res.ok) {

@@ -1,17 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/core/auth/jwt';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { adaptProblemResponse } from '@/core/lib/backend/problem';
 
 export const dynamic = 'force-dynamic';
-
-function upstreamBaseUrl(): string {
-  const url =
-    process.env.BACK_URL ??
-    process.env.BRAVIK_BACK_URL ??
-    process.env.BRAVIK_API_URL ??
-    'http://localhost:3001';
-  return url.replace(/\/$/, '');
-}
 
 async function sessionCookie(): Promise<string | null> {
   const cookieStore = await cookies();
@@ -39,17 +32,15 @@ export async function POST(
   }
 
   try {
-    const res = await fetch(
-      `${upstreamBaseUrl()}/api/orders/${encodeURIComponent(id)}/items`,
-      {
+    const res = await adaptProblemResponse(
+      await backendFetch(req, `/api/orders/${encodeURIComponent(id)}/items`, {
         method: 'POST',
         headers: {
           Cookie: cookieHeader,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(body),
-        cache: 'no-store',
-      },
+      }),
     );
     const text = await res.text();
     const payload = text ? JSON.parse(text) : {};

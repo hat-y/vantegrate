@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 
 /**
  * Effective grants for the current session: role ∪ permission sets ∪
@@ -9,18 +10,11 @@ import { cache } from 'react';
  */
 export const fetchEffectiveGrants = cache(
   async (cookieHeader: string): Promise<readonly string[]> => {
-    const base = (
-      process.env.BACK_URL ??
-      process.env.BRAVIK_BACK_URL ??
-      'http://localhost:3001'
-    ).replace(/\/$/, '');
-
-    const res = await fetch(`${base}/api/auth/me`, {
+    const res = await backendFetch(null, '/api/auth/me', {
       headers: {
         Cookie: cookieHeader,
         Accept: 'application/json',
       },
-      cache: 'no-store',
     });
 
     if (!res.ok) {

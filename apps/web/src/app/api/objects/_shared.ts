@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/core/auth/jwt';
+import { resolveBackBaseUrl } from '@/core/lib/backBaseUrl';
+import { isProxyMethod } from '@/core/lib/backend/proxy';
 
 // ---------------------------------------------------------------------------
 // Shared helpers for /api/objects and /api/admin/custom-objects BFF proxies.
@@ -42,11 +44,6 @@ export async function authorizeObjectsRequest(): Promise<
   };
 }
 
-function upstreamBaseUrl(): string {
-  const url = process.env.BACK_URL ?? process.env.BRAVIK_BACK_URL ?? 'http://localhost:3001';
-  return url.replace(/\/$/, '');
-}
-
 /**
  * Builds the full upstream URL preserving all query params from the incoming request.
  *
@@ -59,7 +56,7 @@ export function buildUpstreamUrl(
   pathSegments: string[],
   basePath: ObjectsBasePath,
 ): string {
-  const base = upstreamBaseUrl();
+  const base = resolveBackBaseUrl();
   const tail = pathSegments.map((s) => encodeURIComponent(s)).join('/');
   const url = new URL(`${base}${basePath}/${tail}`);
   const reqUrl = new URL(req.url);
@@ -71,11 +68,11 @@ export function buildUpstreamUrl(
 
 /**
  * Returns true for supported HTTP methods on the objects proxy.
- * GET, POST, PATCH pass through; DELETE is allowed per spec REQ-BFF-OBJ-001
- * (record soft-delete goes through POST, but DELETE is future-compatible).
+ * GET, POST, PATCH, PUT and DELETE pass through (PUT/DELETE + If-Match are
+ * used by the D33 view routes, ADR-0001).
  */
 export function isObjectsPathAllowed(method: string): boolean {
-  return method === 'GET' || method === 'POST' || method === 'PATCH' || method === 'DELETE';
+  return isProxyMethod(method);
 }
 
 /**

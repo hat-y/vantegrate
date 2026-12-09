@@ -24,15 +24,9 @@
 
 import 'server-only';
 import { cookies } from 'next/headers';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 
 const TIMEOUT_MS = 10_000;
-
-function getBackendUrl(): string {
-      // Prefer BACK_URL; aliases kept for legacy .env files.
-  const raw = process.env.BACK_URL ?? process.env.BRAVIK_BACK_URL ?? process.env.CHAT_BACKEND_URL;
-  const fallback = raw ?? 'http://localhost:3000';
-  return fallback.replace(/\/$/, '');
-}
 
 async function getUserCookieHeader(): Promise<string> {
   // RSC: async cookies() desde Next 15+. La sesión la setea
@@ -161,7 +155,6 @@ async function request<T>(
   body?: unknown,
   query?: Record<string, string | number | boolean>
 ): Promise<T> {
-  const baseUrl = getBackendUrl();
   const cookieHeader = await getUserCookieHeader();
 
   const searchParams = new URLSearchParams();
@@ -173,7 +166,7 @@ async function request<T>(
     }
   }
   const qs = searchParams.toString();
-  const url = `${baseUrl}${withApiPrefix(path)}${qs ? `?${qs}` : ''}`;
+  const url = `${withApiPrefix(path)}${qs ? `?${qs}` : ''}`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -186,12 +179,11 @@ async function request<T>(
       headers['Content-Type'] = 'application/json';
     }
 
-    const res = await fetch(url, {
+    const res = await backendFetch(null, url, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: controller.signal,
-      cache: 'no-store',
     });
 
     if (!res.ok) {

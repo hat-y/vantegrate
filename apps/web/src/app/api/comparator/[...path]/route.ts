@@ -29,28 +29,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeComparatorRequest } from '../_shared';
 import { resolveBackBaseUrl } from '@/core/lib/backBaseUrl';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 
 // Upstream `judge/flow` (gemini-2.5-pro) commonly lands between 8 and 12 s
 // and can spike further with long transcripts, so we give the proxy a
 // comfortable margin over the backend's chatCompletions ceiling (120 s).
 const TIMEOUT_MS = 60_000;
 
-function upstreamBaseUrl(): string {
-  // Host-only base URL; this proxy owns the `/comparator/...` prefix.
-  // `resolveBackBaseUrl` strips a trailing `/api` from misconfigured env
-  // values (see `backBaseUrl.ts`).
-  return resolveBackBaseUrl();
-}
-
-function buildUpstreamUrl(req: NextRequest, pathSegments: string[]): string {
-  const base = upstreamBaseUrl();
+function buildUpstreamPath(req: NextRequest, pathSegments: string[]): string {
   const tail = pathSegments.map((s) => encodeURIComponent(s)).join('/');
-  const url = new URL(`${base}/api/comparator/${tail}`);
   // Forward query string verbatim — the upstream uses limit/beforeTs/bankRunId.
-  req.nextUrl.searchParams.forEach((value, key) => {
-    url.searchParams.set(key, value);
-  });
-  return url.toString();
+  return `/api/comparator/${tail}${req.nextUrl.search}`;
 }
 
 /**
@@ -94,7 +83,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     );
   }
 
-  const upstreamUrl = buildUpstreamUrl(req, pathSegments);
+  const upstreamUrl = buildUpstreamPath(req, pathSegments);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -114,12 +103,11 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
       headers['Content-Type'] = 'application/json';
     }
 
-    const upstreamRes = await fetch(upstreamUrl, {
+    const upstreamRes = await backendFetch(req, upstreamUrl, {
       method: req.method,
       headers,
       body: bodyText || undefined,
       signal: controller.signal,
-      cache: 'no-store',
     });
 
     // Pass-through: copy upstream status + body verbatim. Use a fresh
@@ -159,7 +147,7 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
       console.warn(
         '[comparator-proxy] upstream returned HTML:',
         req.method,
-        upstreamUrl,
+        `${resolveBackBaseUrl()}${upstreamUrl}`,
         upstreamRes.status,
       );
       // Preserve upstream 4xx/5xx status when it's a valid HTTP code

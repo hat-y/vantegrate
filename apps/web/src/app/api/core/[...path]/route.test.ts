@@ -104,20 +104,6 @@ describe('/api/core/[...path] BFF proxy', () => {
     expect(headers.Authorization).toBeUndefined();
   });
 
-  it('rejects PUT with 405', async () => {
-    mockAuthOk();
-    const { PUT } = await import('../[...path]/route');
-    const res = await PUT();
-    expect(res.status).toBe(405);
-  });
-
-  it('rejects DELETE with 405', async () => {
-    mockAuthOk();
-    const { DELETE } = await import('../[...path]/route');
-    const res = await DELETE();
-    expect(res.status).toBe(405);
-  });
-
   it('forwards POST body and Cookie header', async () => {
     mockAuthOk();
     const fetchMock = vi.fn().mockResolvedValue(

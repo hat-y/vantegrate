@@ -5,17 +5,17 @@ import {
 } from './backBaseUrl';
 
 describe('backBaseUrl', () => {
-  const originalBackUrl = process.env.BACK_URL;
+  const KEYS = ['BACK_URL', 'BRAVIK_BACK_URL', 'CHAT_BACKEND_URL'] as const;
+  const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 
   beforeEach(() => {
-    delete process.env.BACK_URL;
+    for (const k of KEYS) delete process.env[k];
   });
 
   afterEach(() => {
-    if (originalBackUrl === undefined) {
-      delete process.env.BACK_URL;
-    } else {
-      process.env.BACK_URL = originalBackUrl;
+    for (const k of KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
     }
   });
 
@@ -101,6 +101,33 @@ describe('backBaseUrl', () => {
       expect(resolveBackBaseUrl({ fallback: 'http://staging:3001' })).toBe(
         'http://bravik-back:3000',
       );
+    });
+
+    it('prefers BACK_URL over BRAVIK_BACK_URL and CHAT_BACKEND_URL', () => {
+      process.env.BACK_URL = 'http://a:1';
+      process.env.BRAVIK_BACK_URL = 'http://b:2';
+      process.env.CHAT_BACKEND_URL = 'http://c:3';
+      expect(resolveBackBaseUrl()).toBe('http://a:1');
+    });
+
+    it('uses BRAVIK_BACK_URL when BACK_URL is unset or empty', () => {
+      process.env.BACK_URL = '';
+      process.env.BRAVIK_BACK_URL = 'http://b:2';
+      process.env.CHAT_BACKEND_URL = 'http://c:3';
+      expect(resolveBackBaseUrl()).toBe('http://b:2');
+    });
+
+    it('uses CHAT_BACKEND_URL as the last alias before the default', () => {
+      process.env.CHAT_BACKEND_URL = 'http://c:3';
+      expect(resolveBackBaseUrl()).toBe('http://c:3');
+    });
+
+    it('strips a trailing /api and slashes from an alias', () => {
+      process.env.BRAVIK_BACK_URL = 'http://b:2/api/';
+      expect(resolveBackBaseUrl()).toBe('http://b:2');
+      delete process.env.BRAVIK_BACK_URL;
+      process.env.CHAT_BACKEND_URL = 'http://c:3/api';
+      expect(resolveBackBaseUrl()).toBe('http://c:3');
     });
   });
 });

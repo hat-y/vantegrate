@@ -8,12 +8,14 @@ import {
 import { requireCapability } from '@/custom/lib/permissions/requireCapability';
 import { requireAppAccess } from '@/core/auth/requireAppAccess';
 import { CustomObjectError } from '@/custom/types/customObjects';
+import { proxyToBackend } from '@/core/lib/backend/proxy';
 
 /**
  * /api/objects/[...path]  --  BFF proxy for the custom-objects data plane.
  *
- * Forwards GET/POST/PATCH/DELETE to ${BACK_URL}/api/objects/* preserving:
- *   - vantegrate_session -> Authorization: Bearer
+ * Forwards GET/POST/PATCH/PUT/DELETE to ${BACK_URL}/api/objects/* preserving:
+ *   - vantegrate_session -> Cookie
+ *   - public Host (tenant by subdomain), If-Match/ETag
  *   - query string verbatim
  *   - JSON body verbatim
  *   - 60s timeout (AbortController)
@@ -44,6 +46,7 @@ function methodToCapability(method: string): Capability | null {
     case 'POST':
       return 'create';
     case 'PATCH':
+    case 'PUT':
       return 'edit';
     case 'DELETE':
       return 'delete';
@@ -117,61 +120,19 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
 
   const upstreamUrl = buildUpstreamUrl(req, pathSegments, '/api/objects');
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
-  let bodyText = '';
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    bodyText = await req.text();
-  }
-
-  try {
-    const headers: Record<string, string> = {
-      Cookie: auth.cookieHeader,
-    };
-    if (bodyText) headers['Content-Type'] = 'application/json';
-
-    const upstreamRes = await fetch(upstreamUrl, {
-      method: req.method,
-      headers,
-      body: bodyText || undefined,
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-
-    const responseHeaders = new Headers();
-    responseHeaders.set('Cache-Control', 'no-store');
-    const upstreamContentType = upstreamRes.headers.get('Content-Type');
-    if (
-      upstreamContentType &&
-      (upstreamContentType.startsWith('application/json') ||
-        upstreamContentType.startsWith('application/problem+json'))
-    ) {
-      responseHeaders.set('Content-Type', upstreamContentType);
-    } else {
-      responseHeaders.set('Content-Type', 'application/json');
-    }
-
-    const responseBody = await upstreamRes.text();
-    const safeBody = upstreamRes.status === 204 ? null : responseBody;
-    return new NextResponse(safeBody, {
-      status: upstreamRes.status,
-      headers: responseHeaders,
-    });
-  } catch (err: unknown) {
-    const isAbort =
-      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
-    return NextResponse.json(
-      {
-        error: isAbort
-          ? 'Backend: el servicio no respondio a tiempo.'
-          : 'Backend: no se pudo contactar el servicio.',
-      },
-      { status: isAbort ? 504 : 502 },
-    );
-  } finally {
-    clearTimeout(timer);
-  }
+  const upstream = new URL(buildUpstreamUrl(req, pathSegments, '/api/objects'));
+  return proxyToBackend({
+    source: req,
+    path: upstream.pathname,
+    search: upstream.search,
+    method: req.method,
+    cookieHeader: auth.cookieHeader,
+    timeoutMs: TIMEOUT_MS,
+    messages: {
+      timeout: 'Backend: el servicio no respondio a tiempo.',
+      unreachable: 'Backend: no se pudo contactar el servicio.',
+    },
+  });
 }
 
 export async function GET(
@@ -206,6 +167,10 @@ export async function DELETE(
   return proxy(req, path ?? []);
 }
 
-export async function PUT() {
-  return NextResponse.json({ error: 'Metodo no permitido.' }, { status: 405 });
+export async function PUT(
+  req: NextRequest,
+  ctx: { params: Promise<{ path: string[] }> },
+) {
+  const { path } = await ctx.params;
+  return proxy(req, path ?? []);
 }
