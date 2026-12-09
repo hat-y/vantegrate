@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod arconte;
+pub mod assistant_prompt;
+pub mod assistant_runtime;
 pub mod auth;
 pub mod background;
 pub mod capability;

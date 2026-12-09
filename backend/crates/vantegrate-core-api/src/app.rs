@@ -59,6 +59,7 @@ pub fn router(state: AppState) -> Router {
 
     // Legacy paths for external consumers (T44, D49): same tenancy and hardening, own prefix.
     let legacy = Router::new()
+        .merge(crate::assistant_runtime::routes())
         .merge(crate::catalog::routes())
         .merge(crate::customers_agent::routes())
         .merge(crate::chat_console::routes())

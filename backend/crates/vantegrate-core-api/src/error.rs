@@ -63,6 +63,12 @@ pub mod code {
     /// The tenant is not licensed for the module (T35, ADR-0001 D41): 403 on a module route, 422
     /// when an admin write names a module the tenant lacks.
     pub const MODULE_NOT_LICENSED: &str = "MODULE_NOT_LICENSED";
+    /// Assistant runtime (T43, ADR-0001 D61): only drafts are edited or published.
+    pub const CONFIG_NOT_EDITABLE: &str = "CONFIG_NOT_EDITABLE";
+    /// `chat-test-real` for a bot without a published config.
+    pub const CONFIG_NOT_PUBLISHED: &str = "CONFIG_NOT_PUBLISHED";
+    /// A template placeholder that is unknown or (preview) has no value: 422.
+    pub const UNRESOLVED_PLACEHOLDER: &str = "UNRESOLVED_PLACEHOLDER";
     /// No conversation with that id in the tenant (chat console, ADR-0001 D54).
     pub const CONVERSATION_NOT_FOUND: &str = "CONVERSATION_NOT_FOUND";
     /// The conversation is closed: it cannot be taken or answered.

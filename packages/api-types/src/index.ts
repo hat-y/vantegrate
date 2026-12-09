@@ -59,6 +59,71 @@ export interface AgentCustomerDto {
 	created: boolean;
 }
 
+export interface AssistantIdentity {
+	name: string;
+	role: string;
+}
+
+export interface AssistantCommunication {
+	language: string;
+	formality: string;
+	regionalStyle: string;
+	verbosity: string;
+	technicalLevel: string;
+	emojiPolicy: string;
+	baseStyle?: string;
+	warmth?: string;
+	enthusiasm?: string;
+	listsAndHeadings?: string;
+	emojiLevel?: string;
+}
+
+export interface AssistantConversation {
+	askNamePolicy: string;
+}
+
+export interface AssistantCommercial {
+	primaryCta: string;
+}
+
+/** Setup override of the personality fragments of each base style. */
+export interface BaseStylePrompts {
+	eficiente?: string;
+	profesional?: string;
+	amigable?: string;
+	franco?: string;
+	extravagante?: string;
+	cínico?: string;
+}
+
+/** Setup override of one trait's fragments (`más` / `menos`). */
+export interface TraitPrompts {
+	más?: string;
+	menos?: string;
+}
+
+export interface PromptLibrary {
+	baseStyles?: BaseStylePrompts;
+	warmth?: TraitPrompts;
+	enthusiasm?: TraitPrompts;
+	listsAndHeadings?: TraitPrompts;
+	emoji?: TraitPrompts;
+}
+
+/** The closed shape an operator edits (TS `assistantConfigSchema`). */
+export interface AssistantConfig {
+	identity: AssistantIdentity;
+	communication: AssistantCommunication;
+	conversation: AssistantConversation;
+	commercial: AssistantCommercial;
+	promptLibrary?: PromptLibrary;
+}
+
+/** Body of `POST /api/assistant-runtime-configs/published/personality`. */
+export interface ApplyPersonalityRequest {
+	assistantConfig: AssistantConfig;
+}
+
 /**
  * Body of `POST /api/v1/arconte/process`. The server also accepts the legacy wrapper
  * `{ file: { base64, type } }` (`arconte.routes.ts:56-61`); this is the canonical flat shape.
@@ -196,6 +261,88 @@ export interface Assignment {
 /** `GET /api/v1/permission-sets/:key/assignments` response. */
 export interface AssignmentsResponse {
 	assignments: Assignment[];
+}
+
+export interface AssistantChatMessageDto {
+	role: string;
+	content: string;
+}
+
+export interface AssistantChatTestDto {
+	responseText: string;
+	messages: AssistantChatMessageDto[];
+	model?: string;
+	renderedSystemPrompt: string;
+}
+
+/** `chat-test-real`: the same plus the synthetic session id (`arc-test-<id>-<uuid>`). */
+export interface AssistantChatTestRealDto {
+	responseText: string;
+	messages: AssistantChatMessageDto[];
+	model?: string;
+	renderedSystemPrompt: string;
+	sessionId: string;
+	/** Always `published`. */
+	usedConfig: string;
+}
+
+/** Body of `POST .../{id}/chat-test` and `.../chat-test-real`. */
+export interface AssistantChatTestRequest {
+	/** Placeholder values: `displayName`, `channel`, `pageType`, `pageUrl`, `currentProductName`. */
+	session: unknown;
+	message: string;
+	model?: string;
+}
+
+export interface AssistantPreviewDto {
+	renderedPrompt: string;
+	unrenderedPlaceholders: string[];
+	charCount: number;
+	versionOfTemplate: number;
+}
+
+export interface AssistantPublishDto {
+	configId: string;
+	previousPublishedId?: string;
+	/** Always `published`. */
+	status: string;
+}
+
+/** What n8n reads: `GET /api/assistant-runtime-configs/{botId}/published`. */
+export interface AssistantPublishedDto {
+	tenantId: string;
+	botId: string;
+	/** Always `published`. */
+	status: string;
+	version: number;
+	templateMarkdown: string;
+	assistantConfig: AssistantConfig;
+	systemPrompt: string;
+	updatedAt: string;
+	publishedAt: string;
+}
+
+/** One stored version of a bot's configuration. `tenantId` is the tenant's slug. */
+export interface AssistantRuntimeConfigDto {
+	id: string;
+	tenantId: string;
+	botId: string;
+	/** `draft`, `published` or `archived`. */
+	status: string;
+	version: number;
+	templateMarkdown: string;
+	assistantConfig: AssistantConfig;
+	createdAt: string;
+	updatedAt: string;
+	publishedAt?: string;
+	createdBy?: string;
+	updatedBy?: string;
+	approvedBy?: string;
+}
+
+export interface AssistantRuntimeConfigListDto {
+	items: AssistantRuntimeConfigDto[];
+	count: number;
 }
 
 /** The `entorno` the tenant's bot receives (`GET`/`PUT /api/v1/admin/settings/bot-environment`). */
@@ -509,6 +656,17 @@ export interface CreateAppRequest {
 	icon?: string;
 	/** A module the tenant is licensed for (422 `MODULE_NOT_LICENSED` otherwise). */
 	moduleKey?: string;
+}
+
+/**
+ * Body of `POST /api/assistant-runtime-configs`. `tenantId` is accepted and ignored (the tenant
+ * is the Host's); an empty `templateMarkdown` is generated from the configuration.
+ */
+export interface CreateAssistantConfigRequest {
+	tenantId?: string;
+	botId: string;
+	templateMarkdown?: string;
+	assistantConfig: AssistantConfig;
 }
 
 /** `POST /api/v1/admin/integrations/channels/lines` body. */
@@ -1029,6 +1187,12 @@ export interface UpdateAppRequest {
 	label?: string;
 	icon?: string | null;
 	isActive?: boolean;
+}
+
+/** Body of `PATCH /api/assistant-runtime-configs/{id}`: at least one member. */
+export interface UpdateAssistantConfigRequest {
+	templateMarkdown?: string;
+	assistantConfig?: AssistantConfig;
 }
 
 /** Body of `PUT /api/v1/admin/settings/bot-environment`: `{ "environment": "dev" }` and nothing else. */
