@@ -6,6 +6,7 @@ pub mod custom_objects;
 pub mod groups;
 pub mod list_records;
 pub mod muting;
+pub mod navigation;
 pub mod permission_sets;
 pub mod rbac;
 pub mod records;

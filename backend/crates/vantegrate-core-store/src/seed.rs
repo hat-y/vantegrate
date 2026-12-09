@@ -363,6 +363,8 @@ pub async fn dev(
         if let SeedOutcome::Conflict(api) = tx.seed_builtin_objects(None).await? {
             return Err(StoreError::SeedConflict(api));
         }
+        // T11a: the core apps and their tabs (after the objects their object tabs point to).
+        tx.seed_core_navigation().await?;
         tx.commit().await?;
     }
     Ok(())

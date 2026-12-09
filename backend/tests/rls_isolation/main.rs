@@ -7,6 +7,7 @@
 
 mod definitions;
 mod field_index;
+mod navigation;
 mod records;
 mod sharing;
 mod views;
@@ -646,6 +647,8 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "custom_object_record_audit",
             "custom_object_records",
             "field_definitions",
+            "meta_apps",
+            "meta_tabs",
             "muting_permission_set_grants",
             "muting_permission_sets",
             "object_definitions",

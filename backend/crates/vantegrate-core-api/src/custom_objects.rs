@@ -562,6 +562,8 @@ async fn seed_builtin(
         .map_err(|e| internal(&e))?
     {
         SeedOutcome::Done(report) => {
+            // T11a: the core navigation follows the system objects.
+            tx.seed_core_navigation().await.map_err(|e| internal(&e))?;
             tx.commit().await.map_err(|e| internal(&e))?;
             Ok(Json(report))
         }
