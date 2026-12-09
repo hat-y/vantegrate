@@ -1,0 +1,28 @@
+{
+  "title": "Consola compacta de chat",
+  "brief": "Consola de chat compacta de Sellium para operadores, siempre activa para todos (sin modo clásico), reconstruida sobre el design system de Vantegrate: barra de vistas con conteos que se pliega a riel, lista densa de ~56 px, línea divisoria arrastrable, encabezado de una línea con menú ⋮, hilo con mensajes cliente/agente/humano/sistema y evento de asignación, cuadro de respuesta que crece y búsqueda en todas las conversaciones.",
+  "feature": "odd/tasks/rust-backend-migration.md",
+  "artboards": [
+    {
+      "file": "01-tres-paneles-compacto.html",
+      "title": "Tres paneles compacto (fiel a Sellium v2.29)",
+      "tradeoff": "Reproduce la estructura de Sellium (barra de vistas plegable + lista + hilo) con filtros plegables: es lo que ya conocen los operadores y lo más barato de construir; el costo es que Resumen, Registro y Multimedia abren un modal y el detalle del contacto no está a la vista.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-riel-y-panel-detalles.html",
+      "title": "Riel de vistas + panel de detalles",
+      "tradeoff": "Arranca con las vistas en riel de íconos y suma un panel lateral de 480 px (contacto, asignación, pedido, notas, resumen, registro, multimedia) que reemplaza los modales; el operador no cambia de pantalla para resolver un reclamo, pero el hilo queda angosto (~516 px) y los botones del encabezado pasan a solo ícono.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-triaje-teclado.html",
+      "title": "Triaje con teclado (ultra denso)",
+      "tradeoff": "Vistas en pestañas horizontales con atajos 1–8, lista tipo tabla de 36 px con selección múltiple y asignación en lote, y barra de atajos J/K/T/A/E/R: máxima velocidad para quien vacía la cola, pero se aleja de Sellium, la tabla muestra menos texto por mensaje y no hay riel que plegar.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}
