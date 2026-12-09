@@ -34,6 +34,7 @@ pub fn router(state: AppState) -> Router {
     // Business routes are added here; everything under /api/v1 is tenant-scoped.
     let v1 = Router::new()
         .nest("/auth", auth::routes())
+        .nest("/arconte", crate::arconte::routes())
         .nest("/roles", roles::routes())
         .nest("/permission-sets", permission_sets::routes())
         .nest("/permission-set-groups", groups::routes())

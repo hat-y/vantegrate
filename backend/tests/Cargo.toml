@@ -109,6 +109,14 @@ path = "object_storage/main.rs"
 name = "job_queue"
 path = "job_queue/main.rs"
 
+# Arconte (T39, ADR-0001 D45): `/api/v1/arconte` with a local n8n stand-in (ARCONTE_STUB_ADDR), a
+# server without the webhook (ARCONTE_UNCONFIGURED_BASE_URL), licence/capability order, validation,
+# per-model failures and timeout, history and tenant isolation (TENANCY_BASE_URL +
+# TENANCY_ADMIN_DATABASE_URL). Serial: one test flips globex's `arconte` licence.
+[[test]]
+name = "arconte_rust"
+path = "arconte_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-auth.workspace = true

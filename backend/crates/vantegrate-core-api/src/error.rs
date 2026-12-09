@@ -58,6 +58,8 @@ pub mod code {
     pub const GROUP_HAS_MUTING_SET: &str = "GROUP_HAS_MUTING_SET";
     /// A muted permission is not granted by the group's component sets (TS `MUTED_KEY_NOT_IN_GROUP`).
     pub const MUTED_KEY_NOT_IN_GROUP: &str = "MUTED_KEY_NOT_IN_GROUP";
+    /// `GET /api/v1/arconte/runs/{runId}`: unknown, foreign or another tenant's run (TS code kept).
+    pub const ARCONTE_RUN_NOT_FOUND: &str = "ARCONTE_RUN_NOT_FOUND";
     /// The tenant is not licensed for the module (T35, ADR-0001 D41): 403 on a module route, 422
     /// when an admin write names a module the tenant lacks.
     pub const MODULE_NOT_LICENSED: &str = "MODULE_NOT_LICENSED";

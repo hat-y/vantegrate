@@ -1,0 +1,497 @@
+//! `POST /api/v1/arconte/process` (TS `arconte.routes.ts:45-72`, `arconte.service.ts:101-175`).
+
+use super::*;
+use std::time::Instant;
+
+async fn rows_of(
+    run_id: &str,
+) -> Vec<(
+    i16,
+    String,
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+)> {
+    sqlx::query_as(
+        "SELECT ordinal, model, is_error, cost_usd::text, error, response::text \
+         FROM arconte_run_results WHERE run_id = $1::text::uuid ORDER BY ordinal",
+    )
+    .bind(run_id)
+    .fetch_all(&sql().await)
+    .await
+    .unwrap()
+}
+
+async fn runs_of(user: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM arconte_runs WHERE created_by = $1")
+        .bind(user)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn n_models_fan_out_and_the_run_with_its_results_is_persisted() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let res = post_process(&t, process_body(&["ok/a", "ok/b", "ok/c"])).await;
+    res.assert_status(200);
+    assert!(res.content_type.starts_with("application/json"));
+    assert_eq!(res.body["ok"], true);
+    let run_id = res.body["runId"].as_str().unwrap().to_string();
+    assert_eq!(
+        Uuid::parse_str(&run_id).unwrap().get_version_num(),
+        7,
+        "UUIDv7 run id"
+    );
+    let results = res.body["results"].as_array().unwrap();
+    assert_eq!(results.len(), 3);
+    for (r, model) in results.iter().zip(["ok/a", "ok/b", "ok/c"]) {
+        assert_eq!(
+            (r["ok"].as_bool(), r["isError"].as_bool()),
+            (Some(true), Some(false))
+        );
+        assert_eq!(r["modelo"], model, "request order");
+        assert_eq!(r["error"], Value::Null);
+        assert_eq!(r["documento"]["model"], model);
+        let p = &r["procesamiento"];
+        assert_eq!(p["modelo"], model);
+        assert_eq!(p["tipo_archivo"], "pdf");
+        assert_eq!(
+            (&p["tokens_entrada"], &p["tokens_salida"], &p["latencia_ms"]),
+            (&json!(120), &json!(30), &json!(850))
+        );
+        assert_eq!(
+            p["costo_usd"], "0.00120000",
+            "costs are decimal strings, never floats"
+        );
+        assert_eq!(p["costo_por_1000_docs_usd"], "1.20000000");
+    }
+
+    // Persisted: one run of this user in acme, three results in order, no prompt stored.
+    let pool = sql().await;
+    let (tenant, created_by, prompt, hint, models): (Uuid, Uuid, String, Option<String>, Vec<String>) =
+        sqlx::query_as(
+            "SELECT tenant_id, created_by, prompt, schema_hint, models FROM arconte_runs WHERE id = $1::text::uuid",
+        )
+        .bind(&run_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let acme: Uuid = sqlx::query_scalar("SELECT id FROM tenants WHERE slug = 'acme'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (tenant, created_by),
+        (acme, sub(&t)),
+        "created_by comes from the token"
+    );
+    assert_eq!((prompt.as_str(), hint), ("", None));
+    assert_eq!(models, ["ok/a", "ok/b", "ok/c"]);
+    let rows = rows_of(&run_id).await;
+    assert_eq!(rows.len(), 3);
+    for (i, (position, model, is_error, cost, error, response)) in rows.iter().enumerate() {
+        assert_eq!(*position as usize, i);
+        assert_eq!(model, ["ok/a", "ok/b", "ok/c"][i]);
+        assert_eq!(
+            (*is_error, cost.as_deref(), error),
+            (false, Some("0.00120000"), &None)
+        );
+        assert!(response.as_deref().unwrap().contains("total"));
+    }
+
+    // It shows up in the history and its detail has the same three results.
+    let list = runs(&t, "").await;
+    list.assert_status(200);
+    let listed = list.body["runs"].as_array().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["runId"], run_id.as_str());
+    assert_eq!(listed[0]["models"], json!(["ok/a", "ok/b", "ok/c"]));
+    let detail = run(ACME, &t, &run_id).await;
+    detail.assert_status(200);
+    assert_eq!(detail.body["results"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_models_run_concurrently_not_one_after_another() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let started = Instant::now();
+    let res = post_process(
+        &t,
+        process_body(&["delay/700", "delay/700", "delay/700", "delay/700"]),
+    )
+    .await;
+    let elapsed = started.elapsed();
+    res.assert_status(200);
+    assert!(
+        res.body["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["ok"] == true)
+    );
+    assert!(
+        elapsed.as_millis() < 2400,
+        "4 x 700 ms in parallel, took {elapsed:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn one_model_failing_is_its_own_error_result_not_a_failed_run() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let models = ["ok/a", "fail/http500", "fail/okfalse", "fail/garbage"];
+    let res = post_process(&t, process_body(&models)).await;
+    res.assert_status(200);
+    assert_eq!(res.body["ok"], true);
+    let r = res.body["results"].as_array().unwrap();
+    assert_eq!(r.len(), 4);
+    assert_eq!(r[0]["ok"], true);
+    for (i, message) in [
+        (1, "n8n returned HTTP 500"),
+        (2, "rate limited"),
+        (3, "n8n returned an invalid response"),
+    ] {
+        assert_eq!(
+            (&r[i]["ok"], &r[i]["isError"]),
+            (&json!(false), &json!(true)),
+            "{i}"
+        );
+        assert_eq!(r[i]["documento"], Value::Null);
+        assert_eq!(r[i]["modelo"], models[i]);
+        assert!(
+            r[i]["error"].as_str().unwrap().contains(message),
+            "{i}: {}",
+            r[i]
+        );
+        assert!(r[i]["error"].as_str().unwrap().len() <= 1000);
+    }
+    // An n8n `ok: false` keeps the metrics it reported (service.ts:87-95); a transport failure has none.
+    assert_eq!(r[2]["procesamiento"]["latencia_ms"], 7);
+    assert_eq!(r[2]["procesamiento"]["tokens_entrada"], 5);
+    assert_eq!(r[1]["procesamiento"]["latencia_ms"], Value::Null);
+    assert_eq!(r[1]["procesamiento"]["costo_usd"], Value::Null);
+    assert_eq!(
+        r[1]["procesamiento"]["tipo_archivo"], "application/pdf",
+        "defaults to the request mime"
+    );
+
+    // All four are stored, the failures with their message and no document.
+    let rows = rows_of(res.body["runId"].as_str().unwrap()).await;
+    assert_eq!(
+        rows.iter().map(|r| r.2).collect::<Vec<_>>(),
+        [false, true, true, true]
+    );
+    assert!(rows[1].4.as_deref().unwrap().contains("HTTP 500"));
+    assert_eq!(
+        (rows[2].4.as_deref(), rows[2].5.as_deref()),
+        (Some("rate limited"), None)
+    );
+
+    // The detail shows the message too (new member `error`) and a null response.
+    let detail = run(ACME, &t, res.body["runId"].as_str().unwrap()).await;
+    let d = detail.body["results"].as_array().unwrap();
+    assert_eq!(d[0]["isError"], false);
+    assert_eq!(
+        (&d[2]["response"], &d[2]["isError"], &d[2]["error"]),
+        (&Value::Null, &json!(true), &json!("rate limited"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_upstream_timeout_is_a_per_model_error_and_the_run_still_answers_200() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let started = Instant::now();
+    let res = post_process(&t, process_body(&["slow/x", "ok/a"])).await;
+    res.assert_status(200);
+    assert!(
+        started.elapsed().as_secs() < 4,
+        "answered at the 1.5 s timeout, not after the 4 s stub"
+    );
+    let r = res.body["results"].as_array().unwrap();
+    assert_eq!(r[0]["ok"], false);
+    assert!(
+        r[0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("did not answer within its timeout"),
+        "{}",
+        r[0]
+    );
+    assert_eq!(r[1]["ok"], true);
+    assert_eq!(rows_of(res.body["runId"].as_str().unwrap()).await.len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_ok_without_a_documento_and_a_renamed_model_are_handled() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let res = post_process(&t, process_body(&["fail/nodoc", "rename/x"])).await;
+    res.assert_status(200);
+    let r = res.body["results"].as_array().unwrap();
+    assert_eq!(r[0]["ok"], false);
+    assert!(
+        r[0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("without a documento object")
+    );
+    // service.ts:83: the model n8n reports is the one shown and stored.
+    assert_eq!(
+        (r[1]["ok"].as_bool(), r[1]["modelo"].as_str()),
+        (Some(true), Some("reported/model"))
+    );
+    let rows = rows_of(res.body["runId"].as_str().unwrap()).await;
+    assert_eq!(rows[1].1, "reported/model");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_prompt_is_forwarded_trimmed_or_built_from_the_schema_hint_or_left_out() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let doc = |res: &Res| res.body["results"][0]["documento"].clone();
+
+    let mut body = process_body(&["echo/x"]);
+    body["prompt"] = json!("  extrae todo  ");
+    body["schemaHint"] = json!("{\"total\":0}");
+    let res = post_process(&t, body).await;
+    res.assert_status(200);
+    let d = doc(&res);
+    assert_eq!(d["prompt"], "extrae todo");
+    assert_eq!(d["keys"], json!(["base64", "mime", "model", "prompt"]));
+    assert_eq!(
+        (&d["mime"], &d["base64Len"]),
+        (&json!("application/pdf"), &json!(8))
+    );
+    let run_id = res.body["runId"].as_str().unwrap();
+    let (prompt, hint): (String, Option<String>) =
+        sqlx::query_as("SELECT prompt, schema_hint FROM arconte_runs WHERE id = $1::text::uuid")
+            .bind(run_id)
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
+    assert_eq!(
+        (prompt.as_str(), hint.as_deref()),
+        ("extrae todo", Some("{\"total\":0}"))
+    );
+
+    let mut body = process_body(&["echo/x"]);
+    body["prompt"] = json!("   ");
+    body["schemaHint"] = json!(" {\"total\":0} ");
+    let res = post_process(&t, body).await;
+    let d = doc(&res);
+    let prompt = d["prompt"].as_str().unwrap();
+    assert!(
+        prompt.starts_with("Sos un extractor de datos de documentos."),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("\n{\"total\":0}\nReglas: no inventes datos;"),
+        "{prompt}"
+    );
+
+    let res = post_process(&t, process_body(&["echo/x"])).await;
+    let d = doc(&res);
+    assert_eq!(
+        (&d["hasPrompt"], &d["keys"]),
+        (&json!(false), &json!(["base64", "mime", "model"]))
+    );
+    let (prompt,): (String,) =
+        sqlx::query_as("SELECT prompt FROM arconte_runs WHERE id = $1::text::uuid")
+            .bind(res.body["runId"].as_str().unwrap())
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
+    assert_eq!(prompt, "", "TS stored `prompt ?? ''`");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_legacy_file_wrapper_of_the_bff_is_accepted() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let body = json!({
+        "file": { "name": "a.png", "type": "image/png", "base64": "WFla" },
+        "models": ["echo/x"]
+    });
+    let res = post_process(&t, body).await;
+    res.assert_status(200);
+    let d = &res.body["results"][0]["documento"];
+    assert_eq!(
+        (&d["mime"], &d["base64Len"]),
+        (&json!("image/png"), &json!(4))
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn invalid_bodies_are_400_validation_errors_and_nothing_is_stored() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let me = sub(&t);
+    let five: Vec<&str> = vec!["ok/a", "ok/b", "ok/c", "ok/d", "ok/e"];
+    let long = "m".repeat(201);
+    let cases: Vec<(Value, Vec<&str>)> = vec![
+        (json!({}), vec!["/base64", "/mime", "/models"]),
+        (
+            json!({"base64": "", "mime": "", "models": []}),
+            vec!["/base64", "/mime", "/models"],
+        ),
+        (
+            json!({"base64": "x", "mime": "y", "models": five}),
+            vec!["/models"],
+        ),
+        (
+            json!({"base64": "x", "mime": "y", "models": ["ok/a", ""]}),
+            vec!["/models/1"],
+        ),
+        (
+            json!({"base64": "x", "mime": "y", "models": ["ok/a", 5]}),
+            vec!["/models/1"],
+        ),
+        (
+            json!({"base64": "x", "mime": "y", "models": [long]}),
+            vec!["/models/0"],
+        ),
+        (
+            json!({"base64": "x", "mime": "y", "models": "ok/a"}),
+            vec!["/models"],
+        ),
+        (
+            json!({"base64": "x", "mime": "y", "models": ["ok/a"], "prompt": "a\u{0}b"}),
+            vec!["/prompt"],
+        ),
+        (
+            json!({"base64": 5, "mime": "y", "models": ["ok/a"]}),
+            vec!["/base64"],
+        ),
+        (json!([1, 2]), vec!["/base64", "/mime", "/models"]),
+    ];
+    for (body, pointers) in cases {
+        let res = post_process(&t, body.clone()).await;
+        res.assert_problem(400, "VALIDATION_ERROR");
+        assert_eq!(res.pointers(), pointers, "{body}");
+    }
+    let res = post_process(&t, json!({"models": []})).await;
+    let messages: Vec<&str> = res.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["detail"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "El archivo base64 es inválido.",
+            "No se pudo inferir el tipo de archivo del base64.",
+            "Selecciona al menos un modelo."
+        ]
+    );
+    let path = format!("{API}/process");
+    let raw = send(
+        &env("TENANCY_BASE_URL"),
+        Method::POST,
+        ACME,
+        &path,
+        Some(&t),
+        Some(b"{not json".to_vec()),
+        None,
+    )
+    .await;
+    raw.assert_problem(400, "VALIDATION_ERROR");
+    assert_eq!(runs_of(me).await, 0, "a rejected request stores nothing");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, ARCONTE_STUB_ADDR and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_document_may_be_up_to_16_mib_far_above_the_global_1_mib_limit() {
+    stub::ensure();
+    let t = arconte_user().await;
+    let mut body = process_body(&["ok/a"]);
+    body["base64"] = json!("A".repeat(2 * 1024 * 1024));
+    let res = post_process(&t, body).await;
+    res.assert_status(200);
+    assert_eq!(
+        res.body["results"][0]["documento"]["base64Len"],
+        2 * 1024 * 1024
+    );
+
+    // A declared length over 16 MiB is a 413 problem+json (the TS bodyLimit) without reading the body.
+    let declared = |path: &str, bytes: usize| {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: {ACME}\r\nAuthorization: Bearer {t}\r\n\
+             Content-Type: application/json\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n"
+        )
+    };
+    let res =
+        raw_http::exchange(declared(&format!("{API}/process"), 16 * 1024 * 1024 + 1).as_bytes())
+            .await;
+    assert_eq!(res.status, 413);
+    assert_eq!(res.json()["code"], "PAYLOAD_TOO_LARGE");
+    // The larger limit belongs to this route only: 2 MiB on login keeps the global 1 MiB.
+    let res = raw_http::exchange(declared("/api/v1/auth/login", 2 * 1024 * 1024).as_bytes()).await;
+    assert_eq!(res.status, 413);
+    assert_eq!(res.json()["code"], "PAYLOAD_TOO_LARGE");
+}
+
+#[tokio::test]
+#[ignore = "requires ARCONTE_UNCONFIGURED_BASE_URL, TENANCY_ADMIN_DATABASE_URL and CONTRACT_*"]
+async fn without_the_webhook_a_valid_run_is_503_upstream_not_configured_and_validation_comes_first()
+{
+    let base = env("ARCONTE_UNCONFIGURED_BASE_URL");
+    let ip = format!("10.39.{}.{}", rand_octet(), rand_octet());
+    let t = login_on(&base, ACME, Some(&ip)).await;
+    let path = format!("{API}/process");
+    let post = |body: Value| {
+        let (base, t, ip) = (base.clone(), t.clone(), ip.clone());
+        let path = path.clone();
+        async move {
+            let bytes = Some(serde_json::to_vec(&body).unwrap());
+            send(&base, Method::POST, ACME, &path, Some(&t), bytes, Some(&ip)).await
+        }
+    };
+    // Other tests share this user, so compare the run count before and after.
+    let before = runs_of(sub(&t)).await;
+    // TS order: the body is validated (400) before the gate (503).
+    post(json!({}))
+        .await
+        .assert_problem(400, "VALIDATION_ERROR");
+    let res = post(process_body(&["ok/a"])).await;
+    res.assert_problem(503, "UPSTREAM_NOT_CONFIGURED");
+    assert!(
+        !res.body.to_string().contains("webhook"),
+        "no URL or path in the error: {}",
+        res.body
+    );
+    assert_eq!(
+        runs_of(sub(&t)).await,
+        before,
+        "nothing is stored when the service is unavailable"
+    );
+    // Reading the history needs no upstream.
+    let list = send(
+        &base,
+        Method::GET,
+        ACME,
+        &format!("{API}/runs"),
+        Some(&t),
+        None,
+        Some(&ip),
+    )
+    .await;
+    list.assert_status(200);
+}
+
+fn rand_octet() -> u8 {
+    (Uuid::now_v7().as_bytes()[15] % 250) + 1
+}

@@ -5,7 +5,7 @@
 #   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off; the
 #   contract user is the fixture admin and holds `setup:manage`, so it may register)
 #   (+ job_queue) plus a second server with the default limits -> rls_isolation + rbac_engine + tenant_resolution +
-#   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting, object-definition, record and navigation-admin and module-licence tests + object storage (MinIO) + rate-limit tests
+#   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting, object-definition, record, navigation-admin, module-licence and Arconte tests + object storage (MinIO) + rate-limit tests
 #   -> SIGTERM graceful-shutdown check.
 # Always stops both servers (whole process groups) and drops the database.
 # Env overrides: see lib-db.sh (PGUSER_NAME is the superuser used only to create/drop the database
@@ -16,6 +16,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PORT="${CONTRACT_PORT:-3918}"
 LIMITS_PORT=$((PORT + 1)) # second server with the default login rate limits (auth_limits)
+ARCONTE_STUB_PORT=$((PORT + 2)) # the arconte_rust test process serves a stand-in n8n workflow here
 HOST=127.0.0.1
 # shellcheck source=lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
@@ -80,7 +81,9 @@ SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
 start_server() {
   local name="$1" port="$2" log="$LOG_DIR/$1.log"; shift 2
   echo "[rust] starting $name server on $HOST:$port as $APP_ROLE"
-  env DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
+  # The Arconte webhook is set ONLY for the main server (never inherited from the caller's shell):
+  # the limits server stays without it, which arconte_rust uses for 503 UPSTREAM_NOT_CONFIGURED.
+  env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
     JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
     perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$log" 2>&1 &
@@ -100,7 +103,10 @@ start_server() {
 
 # Main server: the contract and auth suites log in dozens of times from one address, so the
 # login limits are effectively off; the contract user is the fixture admin (`setup:manage`, D16).
-start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000
+# N8N_ARCONTE_*: the Arconte webhook is the stand-in n8n of arconte_rust (a 1.5 s timeout keeps its
+# upstream-timeout case fast).
+start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
+  N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500
 SERVER_PID=$STARTED_PID
 SERVER_LOG="$LOG_DIR/main.log"
 # Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
@@ -180,6 +186,12 @@ echo "[rust] modules_rust (module licences: /me modules, navigation hides unlice
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test modules_rust -- --ignored --test-threads=1
+
+echo "[rust] arconte_rust (Arconte: licence then app grant, fan-out with a stand-in n8n, per-model failures and timeout, 503 without the webhook, 16 MiB body, history, tenant isolation)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" ARCONTE_UNCONFIGURED_BASE_URL="http://$HOST:$LIMITS_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test arconte_rust -- --ignored --test-threads=1
 
 echo "[rust] auth_limits (login rate limits, trusted proxy, register without setup:manage)"
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \

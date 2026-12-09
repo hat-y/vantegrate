@@ -204,3 +204,65 @@ async fn requests_within_every_limit_pass_through_untouched() {
         (StatusCode::OK, b"16".as_slice())
     );
 }
+
+// ---- Arconte process: the one route with a larger body (T39, ADR-0001 D45) ----
+
+fn arconte_app() -> Router {
+    use axum::extract::DefaultBodyLimit;
+    harden(
+        Router::new()
+            .route(
+                "/api/v1/arconte/process",
+                post(|body: Bytes| async move { body.len().to_string() })
+                    .layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+            )
+            .route(
+                "/api/v1/arconte/runs",
+                post(|body: Bytes| async move { body.len().to_string() }),
+            ),
+        &LIMITS,
+    )
+}
+
+#[tokio::test]
+async fn the_arconte_process_route_accepts_a_body_far_above_the_global_limit() {
+    // 5000 bytes against a global limit of 16: declared and streamed.
+    let body = vec![b'x'; 5000];
+    let req = Request::post("/api/v1/arconte/process")
+        .header(header::CONTENT_LENGTH, body.len())
+        .body(Body::from(body.clone()))
+        .unwrap();
+    let res = arconte_app().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(to_bytes(res.into_body(), usize::MAX).await.unwrap(), "5000");
+}
+
+#[tokio::test]
+async fn the_arconte_process_limit_is_16_mib_and_does_not_leak_to_other_routes() {
+    // A declared length over 16 MiB is refused before the handler.
+    let req = Request::post("/api/v1/arconte/process")
+        .header(header::CONTENT_LENGTH, 16 * 1024 * 1024 + 1)
+        .body(Body::from("x"))
+        .unwrap();
+    let res = arconte_app().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    // The same size on a sibling Arconte route, and a GET to the process path, keep the global limit.
+    for req in [
+        Request::post("/api/v1/arconte/runs")
+            .header(header::CONTENT_LENGTH, 5000)
+            .body(Body::from(vec![b'x'; 5000]))
+            .unwrap(),
+        Request::post("/api/v1/arconte/process-other")
+            .header(header::CONTENT_LENGTH, 5000)
+            .body(Body::from(vec![b'x'; 5000]))
+            .unwrap(),
+        Request::get("/api/v1/arconte/process")
+            .header(header::CONTENT_LENGTH, 5000)
+            .body(Body::from(vec![b'x'; 5000]))
+            .unwrap(),
+    ] {
+        let res = arconte_app().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+}

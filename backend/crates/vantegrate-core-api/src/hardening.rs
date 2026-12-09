@@ -10,11 +10,13 @@ use std::any::Any;
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use tower_http::catch_panic::CatchPanicLayer;
-use tower_http::timeout::TimeoutLayer;
+use vantegrate_core_types::arconte::PROCESS_BODY_LIMIT;
+
+use std::time::Duration;
 
 use crate::config::Limits;
 use crate::error::{ApiError, code};
@@ -28,15 +30,45 @@ where
 {
     router
         .layer(CatchPanicLayer::custom(panic_response))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            limits.request_timeout,
-        ))
+        .layer(from_fn_with_state(limits.clone(), enforce_deadline))
         // Bodies without a Content-Length (chunked) are cut off while the handler's extractor
         // reads them; the 413 it produces is rendered as problem+json by `request_context`.
         .layer(DefaultBodyLimit::max(limits.max_body_bytes))
         .layer(from_fn_with_state(limits.clone(), enforce_limits))
         .layer(from_fn(request_context::request_context))
+}
+
+/// `POST /api/v1/arconte/process` (T39, ADR-0001 D45): the one route that legitimately exceeds the
+/// global limits. TS gave it a route-scoped 16 MiB body (`arconte.routes.ts:51`) and no deadline;
+/// here it gets that body size and a deadline above the longest allowed n8n call
+/// (`N8N_ARCONTE_TIMEOUT_MS` <= 300 s).
+pub const ARCONTE_PROCESS_PATH: &str = "/api/v1/arconte/process";
+const ARCONTE_PROCESS_DEADLINE: Duration = Duration::from_secs(330);
+
+fn is_arconte_process(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == ARCONTE_PROCESS_PATH
+}
+
+/// Body limit of this request: the global one, or the route-scoped one of a large-body route.
+fn body_limit_for(req: &Request, limits: &Limits) -> usize {
+    if is_arconte_process(req) {
+        limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
+    } else {
+        limits.max_body_bytes
+    }
+}
+
+/// Handler deadline (408), longer only for the Arconte fan-out.
+async fn enforce_deadline(State(limits): State<Limits>, req: Request, next: Next) -> Response {
+    let deadline = if is_arconte_process(&req) {
+        limits.request_timeout.max(ARCONTE_PROCESS_DEADLINE)
+    } else {
+        limits.request_timeout
+    };
+    match tokio::time::timeout(deadline, next.run(req)).await {
+        Ok(res) => res,
+        Err(_) => ApiError::from_status(StatusCode::REQUEST_TIMEOUT).into_response(),
+    }
 }
 
 /// Rejects, before the handler runs, headers over `max_header_bytes` (431) and a declared
@@ -63,11 +95,12 @@ async fn enforce_limits(
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
-    if declared.is_some_and(|n| n > limits.max_body_bytes as u64) {
+    let max_body = body_limit_for(&req, &limits);
+    if declared.is_some_and(|n| n > max_body as u64) {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             code::PAYLOAD_TOO_LARGE,
-            format!("request body exceeds {} bytes", limits.max_body_bytes),
+            format!("request body exceeds {max_body} bytes"),
         ));
     }
     Ok(next.run(req).await)

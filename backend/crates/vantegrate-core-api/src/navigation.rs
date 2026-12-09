@@ -22,7 +22,7 @@ pub fn routes() -> Router<AppState> {
     Router::new().route("/", get(navigation))
 }
 
-fn app_visible(principal: &Principal, slug: &str) -> bool {
+pub(crate) fn app_visible(principal: &Principal, slug: &str) -> bool {
     let caps = &principal.capabilities;
     caps.allows(ResourceType::App, slug, Action::Visible)
         && !caps.allows(ResourceType::App, slug, Action::Hidden)
