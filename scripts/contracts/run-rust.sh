@@ -5,7 +5,7 @@
 #   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off; the
 #   contract user is the fixture admin and holds `setup:manage`, so it may register)
 #   (+ job_queue) plus a second server with the default limits -> rls_isolation + rbac_engine + tenant_resolution +
-#   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting, object-definition, record, navigation-admin, module-licence and Arconte tests + object storage (MinIO) + rate-limit tests
+#   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting, object-definition, record, navigation-admin, module-licence and Arconte tests + object storage (MinIO), product media + rate-limit tests
 #   -> SIGTERM graceful-shutdown check.
 # Always stops both servers (whole process groups) and drops the database.
 # Env overrides: see lib-db.sh (PGUSER_NAME is the superuser used only to create/drop the database
@@ -89,6 +89,23 @@ echo "[rust] seeding (as $MIGRATOR_ROLE)"
 MIGRATION_DATABASE_URL="$MIGRATOR_URL" SEED_PASSWORD="$CONTRACT_PASSWORD" \
 SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
 
+# Object storage (T37, D43; product media T45, D62): the compose MinIO (dev-only credentials of
+# docker-compose.yml) and its bucket are ready BEFORE the servers start, because the main server
+# stores product images in it. Only the main server gets the STORAGE_S3_* variables (the limits and
+# dispatch servers stay without storage: product_media_rust uses the limits one for the 503 case).
+STORAGE_S3_ENDPOINT="${STORAGE_S3_ENDPOINT:-http://127.0.0.1:9000}"
+STORAGE_S3_BUCKET="${STORAGE_S3_BUCKET:-vantegrate-dev}"
+STORAGE_S3_ACCESS_KEY_ID="${STORAGE_S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER:-minio_dev_user}}"
+STORAGE_S3_SECRET_ACCESS_KEY="${STORAGE_S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD:-minio_dev_secret}}"
+if ! curl -fsS --max-time 5 "$STORAGE_S3_ENDPOINT/minio/health/ready" >/dev/null 2>&1; then
+  echo "[rust] starting the compose MinIO (docker compose up -d minio)"
+  (cd "$REPO_ROOT" && kill_after 240 docker compose up -d --wait minio >/dev/null) \
+    || { echo "[rust] could not start MinIO (is OrbStack running?)" >&2; exit 1; }
+fi
+# One-shot bucket creation (idempotent: --ignore-existing).
+(cd "$REPO_ROOT" && kill_after 240 docker compose run --rm minio-init >/dev/null 2>&1) \
+  || { echo "[rust] minio-init (bucket creation) failed" >&2; exit 1; }
+
 # Starts a server in its own process group; sets STARTED_PID. Extra "VAR=value" arguments are the
 # server's environment on top of the common one.
 start_server() {
@@ -101,6 +118,8 @@ start_server() {
     -u COMPARATOR_OPENROUTER_URL -u COMPARATOR_OPENROUTER_KEY -u COMPARATOR_OPENROUTER_MODEL -u COMPARATOR_TIMEOUT_MS \
     -u CHANNEL_SECRETS_KEY -u CHANNEL_SECRETS_KEY_ID -u CHANNEL_SECRETS_PREVIOUS_KEYS \
     -u N8N_WEBHOOK_URL -u N8N_TIMEOUT_MS -u CHAT_BATCH_WINDOW_MS \
+    -u STORAGE_S3_ENDPOINT -u STORAGE_S3_BUCKET -u STORAGE_S3_ACCESS_KEY_ID -u STORAGE_S3_SECRET_ACCESS_KEY \
+    -u STORAGE_S3_REGION -u STORAGE_S3_PATH_STYLE -u STORAGE_TIMEOUT_MS -u STORAGE_MAX_OBJECT_BYTES \
     -u META_GRAPH_BASE_URL -u META_TIMEOUT_MS -u CHAT_DISPATCH_ENABLED -u CHAT_DISPATCH_POLL_MS \
     -u CHAT_DISPATCH_BACKOFF_BASE_MS -u WEB_CHAT_RATE_WINDOW_SECS -u WEB_CHAT_SEND_IP_MAX \
     -u WEB_CHAT_SEND_SESSION_MAX -u WEB_CHAT_READ_IP_MAX -u WEB_CHAT_READ_SESSION_MAX \
@@ -140,7 +159,10 @@ start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MA
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=2000 \
   META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false \
   WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \
-  WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000
+  WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000 \
+  STORAGE_S3_ENDPOINT="$STORAGE_S3_ENDPOINT" STORAGE_S3_BUCKET="$STORAGE_S3_BUCKET" \
+  STORAGE_S3_ACCESS_KEY_ID="$STORAGE_S3_ACCESS_KEY_ID" STORAGE_S3_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET_ACCESS_KEY" \
+  STORAGE_S3_PATH_STYLE=true
 SERVER_PID=$STARTED_PID
 SERVER_LOG="$LOG_DIR/main.log"
 # Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
@@ -324,25 +346,19 @@ N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HM
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test catalog_rust -- --ignored --test-threads=1
 
+echo "[rust] product_media_rust (product images on MinIO: upload/list/serve/delete at the TS legacy paths, content type from the bytes, 5 MiB limit, nothing left behind by a refusal or a failed database write, licence then capability then visibility, tenant isolation, public catalog media with presigned URLs, 503 on the limits server without storage)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
+STORAGE_S3_ENDPOINT="$STORAGE_S3_ENDPOINT" STORAGE_S3_BUCKET="$STORAGE_S3_BUCKET" \
+STORAGE_S3_ACCESS_KEY_ID="$STORAGE_S3_ACCESS_KEY_ID" STORAGE_S3_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET_ACCESS_KEY" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test product_media_rust -- --ignored --test-threads=1
+
 echo "[rust] auth_limits (login rate limits, trusted proxy, register without setup:manage)"
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_limits -- --ignored
 
 echo "[rust] object_storage (S3-compatible: put/get, limits, content types, delete, presigned URLs, tenant-scoped keys; compose MinIO)"
-# Dev-only MinIO credentials of docker-compose.yml; the same variables the server reads (D43).
-STORAGE_S3_ENDPOINT="${STORAGE_S3_ENDPOINT:-http://127.0.0.1:9000}"
-STORAGE_S3_BUCKET="${STORAGE_S3_BUCKET:-vantegrate-dev}"
-STORAGE_S3_ACCESS_KEY_ID="${STORAGE_S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER:-minio_dev_user}}"
-STORAGE_S3_SECRET_ACCESS_KEY="${STORAGE_S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD:-minio_dev_secret}}"
-if ! curl -fsS --max-time 5 "$STORAGE_S3_ENDPOINT/minio/health/ready" >/dev/null 2>&1; then
-  echo "[rust] starting the compose MinIO (docker compose up -d minio)"
-  (cd "$REPO_ROOT" && kill_after 240 docker compose up -d --wait minio >/dev/null) \
-    || { echo "[rust] could not start MinIO (is OrbStack running?)" >&2; exit 1; }
-fi
-# One-shot bucket creation (idempotent: --ignore-existing).
-(cd "$REPO_ROOT" && kill_after 240 docker compose run --rm minio-init >/dev/null 2>&1) \
-  || { echo "[rust] minio-init (bucket creation) failed" >&2; exit 1; }
 STORAGE_TESTS_REQUIRED=1 STORAGE_S3_ENDPOINT="$STORAGE_S3_ENDPOINT" STORAGE_S3_BUCKET="$STORAGE_S3_BUCKET" \
 STORAGE_S3_ACCESS_KEY_ID="$STORAGE_S3_ACCESS_KEY_ID" STORAGE_S3_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET_ACCESS_KEY" \
 STORAGE_S3_PATH_STYLE=true \

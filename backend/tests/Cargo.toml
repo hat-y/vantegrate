@@ -232,3 +232,13 @@ path = "assistant_runtime_rust/main.rs"
 [[test]]
 name = "chat_web_rust"
 path = "chat_web_rust/main.rs"
+
+# Product media on object storage (T45, ADR-0001 D62): `/api/admin/products/{id}/media` and
+# `/api/core/media/{id}` (upload limits, content types decided from the bytes, no leftovers on a
+# refusal or a failed database write, byte-exact serving, soft delete, licence, capability,
+# tenant isolation) and the images of the public catalog. Needs the server's STORAGE_S3_* values
+# (the tests list the bucket), TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL and LIMITS_BASE_URL
+# (a server without storage); serial.
+[[test]]
+name = "product_media_rust"
+path = "product_media_rust/main.rs"
