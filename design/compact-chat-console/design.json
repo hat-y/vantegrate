@@ -27,9 +27,23 @@
     {
       "file": "04-sellium-con-detalles.html",
       "title": "Sellium + panel de detalles",
-      "tradeoff": "Parte de 01 (fiel a Sellium v2.29: barra de vistas abierta por defecto y plegable, lista densa, línea arrastrable, encabezado de una línea) y suma el panel derecho de 02 (Detalles, Resumen, Registro, Multimedia; se abre con el botón de info o desde ⋮, se cierra con su X o Escape y devuelve el foco), así Resumen/Registro/Multimedia ya no abren modales (solo Bloquear conserva su confirmación). Contra 01 gana el contacto, el pedido y las notas a la vista; cuesta que, mientras el panel está abierto, la barra de vistas se pliega sola a riel (se restaura al cerrarlo) para que el hilo conserve ~496 px, y los botones del encabezado pasan a solo ícono por debajo de 700 px de contenedor. Contra 02 mantiene la barra abierta y la lista de 360 px en el uso normal con el panel cerrado, pero con el panel abierto pierde sus vistas con nombre (solo riel) y su lista más ancha que el hilo.",
+      "tradeoff": "Parte de 01 (fiel a Sellium v2.29: barra de vistas abierta por defecto y plegable, lista densa, línea arrastrable, encabezado de una línea) y suma el panel derecho de 02 (Detalles, Resumen, Registro, Multimedia; se abre con el botón de info o desde ⋮, se cierra con su X o Escape y devuelve el foco), así Resumen/Registro/Multimedia ya no abren modales (solo Bloquear conserva su confirmación). Contra 01 gana el contacto, el pedido y las notas a la vista; cuesta que, mientras el panel está abierto, la barra de vistas se pliega sola a riel (se restaura al cerrarlo) para que el hilo conserve ~496 px, y los botones del encabezado pasan a solo ícono por debajo de 700 px de contenedor. Contra 02 mantiene la barra abierta y la lista de 360 px en el uso normal con el panel cerrado, pero con el panel abierto pierde sus vistas con nombre (solo riel) y su lista más ancha que el hilo. Responsive (mismo archivo, media queries por viewport): laptop 1280–1439 arranca con la barra de vistas en riel, lista de 320 px (línea arrastrable) y el panel como superposición con velo; tablet 768–1279 usa lista de ancho fijo 280–320 sin línea y el mismo panel superpuesto; celular < 768 es de un solo panel (chips de vistas con conteos y búsqueda, hilo a pantalla completa con ‹, un botón principal y el resto en ⋮, detalles como hoja completa, cuadro de respuesta fijo abajo con safe-area y objetivos táctiles de 44 px). Costo: el celular no muestra el estado (Necesita persona / Atiende) en el encabezado y el riel de laptop solo deja ver íconos y conteos.",
       "width": 1440,
       "height": 900
+    },
+    {
+      "file": "05-sellium-con-detalles-laptop.html",
+      "title": "Sellium + panel de detalles · laptop 1366×768",
+      "tradeoff": "Es el mismo artboard que 04 (copia idéntica byte a byte) mostrado a 1366×768 para ver el comportamiento de laptop: barra de vistas plegada a riel, lista de 320 px con línea arrastrable, y el panel de detalles que se superpone al hilo con velo en lugar de empujarlo, así el hilo conserva su ancho (~950 px). Cuesta que, con el panel abierto, el hilo queda atenuado e inerte hasta cerrarlo. Si cambia 04, esta copia debe actualizarse idéntica.",
+      "width": 1366,
+      "height": 768
+    },
+    {
+      "file": "06-sellium-con-detalles-celular.html",
+      "title": "Sellium + panel de detalles · celular 390×844",
+      "tradeoff": "Es el mismo artboard que 04 (copia idéntica byte a byte) mostrado a 390×844 para ver el comportamiento de celular: un solo panel (lista con chips de vistas y conteos + búsqueda; al tocar una conversación se abre el hilo a pantalla completa con ‹ para volver), encabezado con nombre, canal y una acción principal (Tomar/Devolver) con el resto en ⋮, detalles como hoja a pantalla completa, cuadro de respuesta fijo abajo con safe-area y objetivos táctiles ≥ 44 px. Cuesta ver una sola cosa a la vez y que el estado de la conversación solo se lea dentro del hilo. Si cambia 04, esta copia debe actualizarse idéntica.",
+      "width": 390,
+      "height": 844
     }
   ]
 }
