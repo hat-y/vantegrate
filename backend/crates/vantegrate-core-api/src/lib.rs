@@ -12,6 +12,7 @@ pub mod chat_console;
 pub mod chat_dispatch;
 pub mod chat_folders_admin;
 pub mod chat_provider;
+pub mod chat_summary;
 pub mod chat_web;
 pub mod client_ip;
 pub mod config;

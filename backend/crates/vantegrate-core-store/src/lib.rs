@@ -11,6 +11,7 @@ pub mod chat_console;
 pub mod chat_folders;
 pub mod chat_ingest;
 pub mod chat_outbound;
+pub mod chat_summary;
 pub mod custom_objects;
 pub mod groups;
 pub mod jobs;

@@ -461,6 +461,23 @@ export interface ChatReadDto {
 	isUnread: boolean;
 }
 
+/** Token counts of the summary call (`null` when the provider did not report them). */
+export interface ChatSummaryUsageDto {
+	promptTokens?: number;
+	completionTokens?: number;
+}
+
+/**
+ * Answer of `POST /api/chat/conversations/{id}/summarize` (T65, ADR-0001 D60): plain text,
+ * generated on demand and never stored.
+ */
+export interface ChatSummaryDto {
+	summary: string;
+	/** The model the provider reports having used. */
+	model?: string;
+	usage: ChatSummaryUsageDto;
+}
+
 /** The view bar counts of the caller, over open conversations. */
 export interface ChatViewCountsDto {
 	/** Assigned to the caller ("Mías"). */

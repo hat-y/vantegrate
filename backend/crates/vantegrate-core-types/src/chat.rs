@@ -332,3 +332,24 @@ pub struct WebChatMessagesDto {
     #[serde(rename = "latestCursor")]
     pub latest_cursor: Option<String>,
 }
+
+/// Token counts of the summary call (`null` when the provider did not report them).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatSummaryUsageDto {
+    #[serde(rename = "promptTokens")]
+    pub prompt_tokens: Option<u32>,
+    #[serde(rename = "completionTokens")]
+    pub completion_tokens: Option<u32>,
+}
+
+/// Answer of `POST /api/chat/conversations/{id}/summarize` (T65, ADR-0001 D60): plain text,
+/// generated on demand and never stored.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatSummaryDto {
+    pub summary: String,
+    /// The model the provider reports having used.
+    pub model: Option<String>,
+    pub usage: ChatSummaryUsageDto,
+}
