@@ -881,9 +881,14 @@ async fn set_human_in_the_loop(
             .await
             .map_err(|e| internal(&e))?;
     }
-    tx.apply_chat_folder_rules(id)
+    // Non-fatal (as in TS): a rule failure is logged and the take/return still commits.
+    if let Err(rule_error) = tx
+        .apply_chat_folder_rules_isolated(id)
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| internal(&e))?
+    {
+        tracing::warn!(conversation = %id, error = %rule_error, "chat folder rules failed after a human-in-the-loop change");
+    }
     let dto = one_conversation_dto(&mut tx, id, principal.user.id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(dto))

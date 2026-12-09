@@ -26,6 +26,33 @@ impl TenantTx {
         .await?)
     }
 
+    /// Runs the folder rules inside a savepoint so a rule failure cannot poison the transaction:
+    /// the outer `Err` is a broken transaction (fatal); the inner `Err` is the rule failure, whose
+    /// partial writes were rolled back to the savepoint, so the caller may log it and commit the
+    /// rest (TS treated folder-rule failures as non-fatal).
+    pub async fn apply_chat_folder_rules_isolated(
+        &mut self,
+        conversation_id: Uuid,
+    ) -> Result<Result<Option<Uuid>, StoreError>, StoreError> {
+        sqlx::query("SAVEPOINT chat_folder_rules")
+            .execute(&mut **self)
+            .await?;
+        match self.apply_chat_folder_rules(conversation_id).await {
+            Ok(moved) => {
+                sqlx::query("RELEASE SAVEPOINT chat_folder_rules")
+                    .execute(&mut **self)
+                    .await?;
+                Ok(Ok(moved))
+            }
+            Err(rule_error) => {
+                sqlx::query("ROLLBACK TO SAVEPOINT chat_folder_rules")
+                    .execute(&mut **self)
+                    .await?;
+                Ok(Err(rule_error))
+            }
+        }
+    }
+
     /// Latest `Rating` event value per conversation (conversations never rated are absent).
     pub async fn latest_chat_ratings(
         &mut self,

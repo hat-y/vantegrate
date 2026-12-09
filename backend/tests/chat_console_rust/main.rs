@@ -8,6 +8,7 @@
 //! compared before/after.
 
 mod access;
+mod concurrency;
 mod isolation;
 mod mutations;
 mod reads;
