@@ -785,3 +785,68 @@ async fn a_new_object_gives_every_administrator_set_full_access_and_nobody_else(
         .await
         .assert_problem(403, "FORBIDDEN");
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_group_sourced_administrator_gets_new_objects_and_a_failed_create_grants_nothing() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let key = base("t30-grp-admin-set-");
+    let body = json!({ "key": key, "label": "Group admin set", "grants": ["setup:manage"] });
+    call(
+        Method::POST,
+        &host,
+        "/api/v1/permission-sets",
+        Some(&admin),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    let group = base("t30-grp-admin-");
+    let body = json!({ "key": group, "label": "Admins", "initialSets": [key] });
+    call(
+        Method::POST,
+        &host,
+        "/api/v1/permission-set-groups",
+        Some(&admin),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    let member = new_user(&host, &admin).await;
+    let path = format!(
+        "/api/v1/users/{}/permission-set-groups/{group}",
+        sub(&member)
+    );
+    let joined = call(Method::POST, &host, &path, Some(&admin), Some(json!({}))).await;
+    assert!(joined.status.is_success(), "{}", joined.body);
+
+    let obj = object(&host, &admin, &[]).await;
+    let theirs = id_of(&create(&host, &admin, &obj, json!({ "Name": "Admin's" })).await);
+    // view_all / modify_all through the group's component set.
+    get(&host, &member, &obj, &theirs).await.assert_status(200);
+    patch(&host, &member, &obj, &theirs, json!({ "Name": "Member" }))
+        .await
+        .assert_status(200);
+
+    // A refused create (duplicate api name) writes no grant row at all.
+    // Only this object's grants (other tests create objects concurrently).
+    let res = resource(&obj);
+    let count = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT coalesce(string_agg(id::text || ':' || actions_mask, ',' ORDER BY id), '') \
+             FROM permission_set_grants WHERE resource_key = $1 OR resource_key LIKE $1 || '.%'",
+        )
+        .bind(&res)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+    };
+    let before = count().await;
+    let dup = json!({ "apiName": stored(&obj).trim_end_matches("__c"), "label": "Dup", "pluralLabel": "Dups" });
+    let path = format!("{ADMIN_PATH}/objects");
+    call(Method::POST, &host, &path, Some(&admin), Some(dup))
+        .await
+        .assert_problem(409, "OBJECT_ALREADY_EXISTS");
+    assert_eq!(count().await, before);
+}

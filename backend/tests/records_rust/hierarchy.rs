@@ -545,3 +545,83 @@ async fn rule_targets_reach_exactly_the_salesforce_roles() {
         }
     }
 }
+
+// ── T30 ──────────────────────────────────────────────────────────────────────────────────────
+
+/// A rule create racing the delete of its target role: 201 (then audited away with the role) or
+/// 400 `UNKNOWN_TARGET`, never a 500, and never a rule left behind or unaudited.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_rule_create_racing_its_role_delete_is_201_or_400_never_500() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let obj = object(&host, &admin, &[tier_field()]).await;
+    for round in 0..10 {
+        let key = base(&format!("t30-race-{round}-"));
+        role(&host, &admin, &key, None).await;
+        let creates: Vec<_> = (0..4)
+            .map(|_| {
+                let (host, admin, obj, key) =
+                    (host.clone(), admin.clone(), obj.clone(), key.clone());
+                tokio::spawn(async move {
+                    rule(
+                        &host,
+                        &admin,
+                        &obj,
+                        rule_body(json!("VIP"), "role", &key, "read"),
+                    )
+                    .await
+                })
+            })
+            .collect();
+        let path = format!("/api/v1/roles/{key}");
+        call(Method::DELETE, &host, &path, Some(&admin), None)
+            .await
+            .assert_status(204);
+        for job in creates {
+            let res = job.await.unwrap();
+            match res.status.as_u16() {
+                201 => {
+                    let rid = rule_id(&res);
+                    let ops: Vec<String> =
+                        rule_audit(&rid).await.into_iter().map(|r| r.0).collect();
+                    assert_eq!(ops, ["create", "delete"], "round {round}: {rid}");
+                }
+                _ => {
+                    res.assert_problem(400, "UNKNOWN_TARGET");
+                }
+            }
+        }
+    }
+    let left = call(Method::GET, &host, &rules(&obj), Some(&admin), None).await;
+    assert_eq!(left.body["rules"], json!([]), "{}", left.body);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_same_criteria_in_another_order_are_no_change() {
+    let host = host("acme");
+    let admin = admin(&host).await;
+    let zone = json!({ "apiName": "Zone", "label": "Zone", "kind": "text" });
+    let obj = object(&host, &admin, &[tier_field(), zone]).await;
+    let (_, uid) = actor(&host, &admin, &obj, None, &ALL).await;
+    let a = json!({ "field": "Tier", "op": "eq", "value": "VIP" });
+    let b = json!({ "field": "Zone", "op": "eq", "value": "North" });
+    let body = json!({ "name": "R", "criteria": [a, b], "sharedWithType": "user",
+                       "sharedWithId": uid.to_string(), "accessLevel": "read" });
+    let made = rule(&host, &admin, &obj, body).await;
+    let rid = rule_id(&made);
+    let path = format!("{}/{rid}", rules(&obj));
+    let put = call(
+        Method::PUT,
+        &host,
+        &path,
+        Some(&admin),
+        Some(json!({ "criteria": [b, a] })),
+    )
+    .await;
+    put.assert_status(200);
+    assert_eq!(put.body["rule"], made.body["rule"]);
+    let ops: Vec<String> = rule_audit(&rid).await.into_iter().map(|r| r.0).collect();
+    assert_eq!(ops, ["create"]);
+}

@@ -172,6 +172,29 @@ fn unknown_target(detail: String) -> ApiError {
     err
 }
 
+/// A rule write whose target disappeared after it was resolved (a concurrent user or role delete:
+/// the composite FK refuses it) is the same 400 as a target that never existed (T30), not a 500.
+fn target_gone(e: &vantegrate_core_store::StoreError) -> ApiError {
+    if e.is_foreign_key_violation() {
+        unknown_target("sharedWithId does not name an existing target".into())
+    } else {
+        internal(e)
+    }
+}
+
+/// Criteria are a conjunction: the same conditions in another order are the same rule (T30).
+fn same_criteria(a: &Value, b: &Value) -> bool {
+    let sorted = |v: &Value| {
+        let mut items: Vec<String> = v
+            .as_array()
+            .map(|a| a.iter().map(Value::to_string).collect())
+            .unwrap_or_default();
+        items.sort();
+        items
+    };
+    sorted(a) == sorted(b)
+}
+
 /// The (user id, role id) a target names in this tenant (`UNKNOWN_TARGET` 400 when it does not
 /// exist or cannot be an id/key).
 async fn resolve_target(
@@ -322,7 +345,7 @@ async fn create(
             created_by: guard.principal.user.id,
         })
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| target_gone(&e))?;
     let actor = guard.principal.user.id;
     audit(
         &mut tx,
@@ -393,7 +416,7 @@ async fn update(
     let active = input.active.unwrap_or(rule.active);
     // A PUT that changes nothing writes nothing: no update (`updatedAt` stays) and no audit row.
     let unchanged = name == rule.name
-        && criteria == rule.criteria()
+        && same_criteria(&criteria, &rule.criteria())
         && kind == rule.target_type
         && user == rule.target_user_id
         && role == rule.target_role_id
@@ -406,7 +429,7 @@ async fn update(
     }
     tx.update_rule(rule.id, &merged, active)
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| target_gone(&e))?;
     let fresh = find(&mut tx, &object, &raw_id, false).await?;
     let actor = guard.principal.user.id;
     audit(
