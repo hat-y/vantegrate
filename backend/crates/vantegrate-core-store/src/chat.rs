@@ -496,8 +496,11 @@ impl TenantTx {
     /// The conversation of (channel, session key), created when missing. One statement on the
     /// unique (tenant, channel, session_key): two concurrent first messages of one session end in
     /// one row (TS selected then inserted and could create two). An existing one is bumped
-    /// (`last_message_date = now`, `display_name`/`subscriber_id` replaced only when given) and a
-    /// soft-deleted one is revived. Returns the row and whether it was created.
+    /// (`last_message_date` moves forward to `now`, never back: a late delivery keeps the newer
+    /// date, like `touch_chat_conversation`; `display_name`/`subscriber_id` replaced only when
+    /// given). A soft-deleted one is revived: `deleted_at` is cleared (the contact wrote again)
+    /// and the original row (id, `created_at`, history) is kept, so it reports `created = false`;
+    /// `created` is true only when this call inserted the row.
     pub async fn find_or_create_chat_conversation(
         &mut self,
         channel: ChatChannel,
@@ -518,7 +521,8 @@ impl TenantTx {
                  last_message_date, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $7) \
              ON CONFLICT (tenant_id, channel, session_key) DO UPDATE SET \
-                last_message_date = EXCLUDED.last_message_date, \
+                last_message_date = GREATEST(console_conversations.last_message_date, \
+                                             EXCLUDED.last_message_date), \
                 updated_at = EXCLUDED.updated_at, deleted_at = NULL, \
                 subscriber_id = COALESCE(EXCLUDED.subscriber_id, \
                                          console_conversations.subscriber_id), \

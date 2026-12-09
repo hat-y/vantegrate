@@ -1318,9 +1318,9 @@ async fn claiming_is_exclusive_across_transactions() {
         .execute(&mut *two)
         .await
         .unwrap();
-    let a = one.claim_due_chat_outbound(now, 600, 1).await.unwrap();
+    let a = one.claim_due_chat_outbound(now, 600, 3, 1).await.unwrap();
     let b = two
-        .claim_due_chat_outbound(now, 600, 1)
+        .claim_due_chat_outbound(now, 600, 3, 1)
         .await
         .expect("the second claimer skips locked rows instead of waiting on them");
     assert_eq!((a.len(), b.len()), (1, 1), "two due rows exist, one each");
@@ -1354,7 +1354,7 @@ async fn delivery_outcomes_back_off_then_die_and_stale_claims_are_retaken() {
         rows.into_iter().find(|r| r.id == id)
     };
     let t0 = at(base);
-    let claimed = tx.claim_due_chat_outbound(t0, 600, 1000).await.unwrap();
+    let claimed = tx.claim_due_chat_outbound(t0, 600, 3, 1000).await.unwrap();
     assert!(mine(claimed.clone(), row.id).is_some() && mine(claimed, ok.id).is_some());
     assert!(
         tx.mark_chat_outbound_sent(ok.id, Some("prov-1"), t0)
@@ -1374,7 +1374,7 @@ async fn delivery_outcomes_back_off_then_die_and_stale_claims_are_retaken() {
     assert_eq!(status.as_deref(), Some("failed"));
     assert!(
         mine(
-            tx.claim_due_chat_outbound(at(base + 5), 600, 1000)
+            tx.claim_due_chat_outbound(at(base + 5), 600, 3, 1000)
                 .await
                 .unwrap(),
             row.id
@@ -1382,7 +1382,7 @@ async fn delivery_outcomes_back_off_then_die_and_stale_claims_are_retaken() {
         .is_none()
     );
     let due = mine(
-        tx.claim_due_chat_outbound(at(base + 10), 600, 1000)
+        tx.claim_due_chat_outbound(at(base + 10), 600, 3, 1000)
             .await
             .unwrap(),
         row.id,
@@ -1405,7 +1405,7 @@ async fn delivery_outcomes_back_off_then_die_and_stale_claims_are_retaken() {
         "10 s * 2^(2-1) after the second failure"
     );
     let third = mine(
-        tx.claim_due_chat_outbound(at(base + 30), 600, 1000)
+        tx.claim_due_chat_outbound(at(base + 30), 600, 3, 1000)
             .await
             .unwrap(),
         row.id,
@@ -1419,7 +1419,7 @@ async fn delivery_outcomes_back_off_then_die_and_stale_claims_are_retaken() {
     assert_eq!(status.as_deref(), Some("dead"));
     assert!(
         mine(
-            tx.claim_due_chat_outbound(at(base + 9_000_000), 600, 1000)
+            tx.claim_due_chat_outbound(at(base + 9_000_000), 600, 3, 1000)
                 .await
                 .unwrap(),
             row.id
@@ -1442,14 +1442,14 @@ async fn delivery_outcomes_back_off_then_die_and_stale_claims_are_retaken() {
     let t1 = at(base + 2_000_000);
     assert!(
         mine(
-            tx.claim_due_chat_outbound(t1, 600, 1000).await.unwrap(),
+            tx.claim_due_chat_outbound(t1, 600, 3, 1000).await.unwrap(),
             lost.id
         )
         .is_some()
     );
     assert!(
         mine(
-            tx.claim_due_chat_outbound(at(base + 2_000_599), 600, 1000)
+            tx.claim_due_chat_outbound(at(base + 2_000_599), 600, 3, 1000)
                 .await
                 .unwrap(),
             lost.id
@@ -1457,11 +1457,110 @@ async fn delivery_outcomes_back_off_then_die_and_stale_claims_are_retaken() {
         .is_none()
     );
     let retaken = mine(
-        tx.claim_due_chat_outbound(at(base + 2_000_600), 600, 1000)
+        tx.claim_due_chat_outbound(at(base + 2_000_600), 600, 3, 1000)
             .await
             .unwrap(),
         lost.id,
     )
     .unwrap();
     assert_eq!(retaken.attempts, 2);
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn find_or_create_never_moves_the_date_back_and_revives_a_deleted_conversation() {
+    let (store, acme, _) = stores().await;
+    let session = tag();
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let (first, created) = tx
+        .find_or_create_chat_conversation(ChatChannel::Web, &session, None, None, at(100))
+        .await
+        .unwrap();
+    assert!(created);
+    let (late, created) = tx
+        .find_or_create_chat_conversation(ChatChannel::Web, &session, None, None, at(50))
+        .await
+        .unwrap();
+    assert!(!created && late.id == first.id);
+    assert_eq!(
+        late.last_message_date,
+        at(100),
+        "a late delivery keeps the newer date"
+    );
+
+    sqlx::query("UPDATE console_conversations SET deleted_at = clock_timestamp() WHERE id = $1")
+        .bind(first.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(tx.find_chat_conversation(first.id).await.unwrap().is_none());
+    let (revived, created) = tx
+        .find_or_create_chat_conversation(ChatChannel::Web, &session, None, None, at(200))
+        .await
+        .unwrap();
+    assert!(!created, "the original row is revived, not inserted");
+    assert_eq!(
+        (revived.id, revived.created_at),
+        (first.id, first.created_at)
+    );
+    assert_eq!(revived.last_message_date, at(200));
+    assert!(tx.find_chat_conversation(first.id).await.unwrap().is_some());
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_row_stuck_in_sending_dies_at_max_attempts_instead_of_being_reclaimed_forever() {
+    let (store, acme, _) = stores().await;
+    let id = conversation(&store, &acme, ChatChannel::Web, &tag(), 0).await;
+    // Far-past times, never committed: other tests' rows are untouched.
+    let base = -3_000_000_000_i64;
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let (_, row) = tx
+        .append_chat_message_for_delivery(id, &outbound("stuck", base - 1))
+        .await
+        .unwrap()
+        .unwrap();
+    let mine = |rows: Vec<vantegrate_core_store::chat_outbound::ChatOutbound>| {
+        rows.into_iter().find(|r| r.id == row.id)
+    };
+    for attempt in 1..=3 {
+        let claimed = mine(
+            tx.claim_due_chat_outbound(at(base + attempt * 1_000), 600, 3, 1000)
+                .await
+                .unwrap(),
+        )
+        .expect("below max attempts the stale row is handed out again");
+        assert_eq!(
+            (claimed.status.as_str(), claimed.attempts),
+            ("sending", attempt as i32)
+        );
+    }
+    assert!(
+        mine(
+            tx.claim_due_chat_outbound(at(base + 4_000), 600, 3, 1000)
+                .await
+                .unwrap()
+        )
+        .is_none(),
+        "attempts reached the max: not handed out"
+    );
+    let (status, error): (String, Option<String>) =
+        sqlx::query_as("SELECT status, last_error FROM chat_outbound_messages WHERE id = $1")
+            .bind(row.id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(
+        (status.as_str(), error.as_deref()),
+        ("dead", Some("claim lease expired"))
+    );
+    assert!(
+        mine(
+            tx.claim_due_chat_outbound(at(base + 9_000_000), 600, 3, 1000)
+                .await
+                .unwrap()
+        )
+        .is_none(),
+        "dead is final"
+    );
 }

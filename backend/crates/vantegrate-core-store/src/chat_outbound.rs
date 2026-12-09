@@ -4,7 +4,9 @@
 //!
 //! Lifecycle: `pending` -> claim -> `sending` -> `sent`, or -> `failed` (retry at
 //! `next_attempt_at`, exponential backoff) -> ... -> `dead` after `max_attempts`. A `sending` row
-//! whose claimer died is reclaimed after `stale_after_secs`.
+//! whose claimer died is reclaimed after `stale_after_secs`, unless it already used
+//! `max_attempts`: then it becomes `dead` ("claim lease expired") instead of being handed out
+//! forever.
 
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
@@ -90,26 +92,46 @@ impl TenantTx {
 
     /// Claims up to `limit` due rows (`pending`/`failed` with `next_attempt_at <= now`, plus
     /// `sending` rows untouched for `stale_after_secs`), oldest first, marking them `sending` and
-    /// counting the attempt. `FOR UPDATE SKIP LOCKED`: two workers never get the same row.
+    /// counting the attempt. `FOR UPDATE SKIP LOCKED`: two workers never get the same row. A stale
+    /// `sending` row that already used `max_attempts` (the same limit as
+    /// `mark_chat_outbound_failed`) is not handed out: it becomes `dead` with `last_error`
+    /// `claim lease expired`.
     pub async fn claim_due_chat_outbound(
         &mut self,
         now: DateTime<Utc>,
         stale_after_secs: i64,
+        max_attempts: i32,
         limit: i64,
     ) -> Result<Vec<ChatOutbound>, StoreError> {
+        sqlx::query(
+            "UPDATE chat_outbound_messages SET status = 'dead', \
+                last_error = 'claim lease expired', updated_at = $1 \
+             WHERE id IN ( \
+                SELECT id FROM chat_outbound_messages \
+                WHERE status = 'sending' AND attempts >= $3 \
+                  AND updated_at <= $1 - make_interval(secs => $2) \
+                FOR UPDATE SKIP LOCKED)",
+        )
+        .bind(now)
+        .bind(stale_after_secs as f64)
+        .bind(max_attempts)
+        .execute(&mut **self)
+        .await?;
         Ok(sqlx::query_as(&format!(
             "UPDATE chat_outbound_messages SET status = 'sending', attempts = attempts + 1, \
                 updated_at = $1 \
              WHERE id IN ( \
                 SELECT id FROM chat_outbound_messages \
                 WHERE (status IN ('pending', 'failed') AND next_attempt_at <= $1) \
-                   OR (status = 'sending' AND updated_at <= $1 - make_interval(secs => $2)) \
+                   OR (status = 'sending' AND attempts < $4 \
+                       AND updated_at <= $1 - make_interval(secs => $2)) \
                 ORDER BY next_attempt_at, id LIMIT $3 FOR UPDATE SKIP LOCKED) \
              RETURNING {OUTBOUND_COLS}"
         ))
         .bind(now)
         .bind(stale_after_secs as f64)
         .bind(limit.max(0))
+        .bind(max_attempts)
         .fetch_all(&mut **self)
         .await?)
     }
