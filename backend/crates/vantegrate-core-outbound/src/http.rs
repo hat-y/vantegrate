@@ -38,10 +38,35 @@ impl Transport {
         body: Vec<u8>,
         timeout: Duration,
     ) -> Result<(u16, Vec<u8>), OutboundError> {
+        self.post(target, url, bearer, body, timeout, false).await
+    }
+
+    /// Like [`Self::post_json`] but a non-2xx answer is returned too (status and bounded body):
+    /// Meta puts the reason of a refusal (error code and title) in the body.
+    pub(crate) async fn post_json_any_status(
+        &self,
+        target: Target,
+        url: &Url,
+        bearer: Option<&Secret>,
+        body: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<(u16, Vec<u8>), OutboundError> {
+        self.post(target, url, bearer, body, timeout, true).await
+    }
+
+    async fn post(
+        &self,
+        target: Target,
+        url: &Url,
+        bearer: Option<&Secret>,
+        body: Vec<u8>,
+        timeout: Duration,
+        any_status: bool,
+    ) -> Result<(u16, Vec<u8>), OutboundError> {
         let started = Instant::now();
         let mut status = None;
         let result = self
-            .exchange(target, url, bearer, body, timeout, &mut status)
+            .exchange(target, url, bearer, body, timeout, any_status, &mut status)
             .await;
         // Target, host, status, latency: never the URL (a webhook path is a credential), a body
         // or a header.
@@ -71,6 +96,7 @@ impl Transport {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn exchange(
         &self,
         target: Target,
@@ -78,6 +104,7 @@ impl Transport {
         bearer: Option<&Secret>,
         body: Vec<u8>,
         timeout: Duration,
+        any_status: bool,
         status_out: &mut Option<u16>,
     ) -> Result<(u16, Vec<u8>), OutboundError> {
         let mut request = self
@@ -92,7 +119,7 @@ impl Transport {
         let mut response = request.send().await.map_err(|e| classify(target, &e))?;
         let status = response.status();
         *status_out = Some(status.as_u16());
-        if !status.is_success() {
+        if !status.is_success() && !any_status {
             return Err(OutboundError::Status {
                 target,
                 status: status.as_u16(),

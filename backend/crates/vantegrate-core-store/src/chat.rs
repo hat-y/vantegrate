@@ -167,7 +167,7 @@ pub(crate) const CONV_COLS: &str = "id, channel, session_key, subscriber_id, dis
     is_human_in_the_loop, needs_human_intervention, had_human_intervention, had_error, is_closed, \
     closed_at, follow_up_sent, last_message_date, last_message_preview, folder_id, assigned_user_id, \
     assignment_group_key, assigned_at, created_at";
-const MESSAGE_COLS: &str = "id, conversation_id, text, is_inbound, is_agent_message, \
+pub(crate) const MESSAGE_COLS: &str = "id, conversation_id, text, is_inbound, is_agent_message, \
     is_human_message, display_name, sent_date, external_id, source";
 const EVENT_COLS: &str = "id, conversation_id, related_message_id, event_type, event_detail, \
     performed_by, performed_by_name, rating, previous_value, new_value, source_system, \

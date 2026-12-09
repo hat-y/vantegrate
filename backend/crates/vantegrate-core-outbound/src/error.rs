@@ -9,6 +9,7 @@ use std::fmt;
 pub enum Target {
     OpenRouter,
     N8n,
+    Meta,
 }
 
 impl Target {
@@ -16,6 +17,7 @@ impl Target {
         match self {
             Self::OpenRouter => "OpenRouter",
             Self::N8n => "n8n",
+            Self::Meta => "Meta",
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Outbox of the chat hub (T60, migration 0026, ADR-0001 D52): a message to deliver to its
 //! channel is queued in the SAME transaction that stores it; a worker claims due rows, delivers
-//! and marks them. Delivery itself (HTTP to the provider) belongs to the worker (T63+).
+//! and marks them. Delivery itself (HTTP to the provider) belongs to the dispatcher (T66,
+//! core-api `chat_dispatch`).
 //!
 //! Lifecycle: `pending` -> claim -> `sending` -> `sent`, or -> `failed` (retry at
 //! `next_attempt_at`, exponential backoff) -> ... -> `dead` after `max_attempts`. A `sending` row
@@ -12,7 +13,7 @@ use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::chat::{ChatChannel, ChatMessage, NewMessage};
+use crate::chat::{ChatChannel, ChatMessage, MESSAGE_COLS, NewMessage};
 use crate::{StoreError, TenantTx, new_id};
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -183,4 +184,102 @@ impl TenantTx {
         .fetch_optional(&mut **self)
         .await?)
     }
+
+    /// What a claimed row needs to be delivered: the text and the addresses of its conversation.
+    pub async fn chat_delivery_targets(
+        &mut self,
+        message_ids: &[Uuid],
+    ) -> Result<Vec<DeliveryTarget>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT m.id AS message_id, m.text, c.session_key, c.subscriber_id \
+             FROM console_messages m \
+             JOIN console_conversations c ON c.id = m.conversation_id AND c.tenant_id = m.tenant_id \
+             WHERE m.id = ANY($1)",
+        )
+        .bind(message_ids)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// A live message of a conversation.
+    pub async fn find_chat_message(
+        &mut self,
+        conversation_id: Uuid,
+        message_id: Uuid,
+    ) -> Result<Option<ChatMessage>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {MESSAGE_COLS} FROM console_messages \
+             WHERE conversation_id = $1 AND id = $2 AND deleted_at IS NULL"
+        ))
+        .bind(conversation_id)
+        .bind(message_id)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// Puts a `failed` or `dead` row of `message_id` (a message of `conversation_id`) back to
+    /// `pending`, due now, with a fresh attempt budget; the dispatcher delivers it again.
+    /// A row whose last error is Meta's 131047 (outside the 24 h window) is refused: resending
+    /// cannot succeed until the customer writes again.
+    pub async fn retry_chat_outbound(
+        &mut self,
+        conversation_id: Uuid,
+        message_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<RetryOutcome, StoreError> {
+        let row: Option<(Uuid, String, Option<String>)> = sqlx::query_as(
+            "SELECT id, status, last_error FROM chat_outbound_messages \
+             WHERE conversation_id = $1 AND message_id = $2 FOR UPDATE",
+        )
+        .bind(conversation_id)
+        .bind(message_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        let Some((id, status, last_error)) = row else {
+            return Ok(RetryOutcome::NotFound);
+        };
+        if !matches!(status.as_str(), "failed" | "dead") {
+            return Ok(RetryOutcome::NotRetryable(status));
+        }
+        if last_error
+            .as_deref()
+            .is_some_and(|e| e.starts_with(WINDOW_CLOSED_PREFIX))
+        {
+            return Ok(RetryOutcome::WindowClosed);
+        }
+        sqlx::query(
+            "UPDATE chat_outbound_messages SET status = 'pending', attempts = 0, \
+                next_attempt_at = $2, last_error = NULL, updated_at = $2 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(now)
+        .execute(&mut **self)
+        .await?;
+        Ok(RetryOutcome::Requeued)
+    }
+}
+
+/// Prefix of `last_error` for Meta's 131047 ("Re-engagement message": the 24 h window is closed),
+/// written by the dispatcher and by the failed-status receipt (`"<code>: <title>"`).
+pub const WINDOW_CLOSED_PREFIX: &str = "131047";
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct DeliveryTarget {
+    pub message_id: Uuid,
+    pub text: String,
+    /// The conversation's session key (the normalized waId for WhatsApp).
+    pub session_key: String,
+    /// The provider's own id of the customer, as it first wrote it (the original Meta number).
+    pub subscriber_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RetryOutcome {
+    Requeued,
+    /// No outbox row for that message in that conversation.
+    NotFound,
+    /// The row is not `failed`/`dead` (the current status).
+    NotRetryable(String),
+    /// Refused: the 24 h window is closed.
+    WindowClosed,
 }

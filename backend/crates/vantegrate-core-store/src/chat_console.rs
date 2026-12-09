@@ -3,12 +3,24 @@
 
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 use vantegrate_core_types::chat::CONSOLE_TOOLS;
 use vantegrate_core_types::grants::{Action, ActionMask};
 
 use crate::chat::{CONV_COLS, ChatConversation};
 use crate::{StoreError, TenantTx};
+
+/// What the console shows about the delivery of one outgoing message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryInfo {
+    /// `pending`, `sending`, `sent`, `failed` or `dead`.
+    pub status: String,
+    pub delivered_at: Option<DateTime<Utc>>,
+    pub read_at: Option<DateTime<Utc>>,
+    /// Why it failed; only for `failed` and `dead`.
+    pub last_error: Option<String>,
+}
 
 impl TenantTx {
     /// The conversation under a row lock (`None` when missing or deleted): the console reads the
@@ -82,18 +94,41 @@ impl TenantTx {
         Ok(rows.into_iter().collect())
     }
 
-    /// Outbox status per message (inbound messages have no row).
+    /// Outbox state per message (inbound messages have no row).
     pub async fn chat_delivery_statuses(
         &mut self,
         message_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, StoreError> {
-        let rows: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT message_id, status FROM chat_outbound_messages WHERE message_id = ANY($1)",
+    ) -> Result<HashMap<Uuid, DeliveryInfo>, StoreError> {
+        #[derive(sqlx::FromRow)]
+        struct Row {
+            message_id: Uuid,
+            status: String,
+            delivered_at: Option<DateTime<Utc>>,
+            read_at: Option<DateTime<Utc>>,
+            last_error: Option<String>,
+        }
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT message_id, status, delivered_at, read_at, \
+                CASE WHEN status IN ('failed', 'dead') THEN last_error END AS last_error \
+             FROM chat_outbound_messages WHERE message_id = ANY($1)",
         )
         .bind(message_ids)
         .fetch_all(&mut **self)
         .await?;
-        Ok(rows.into_iter().collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                (
+                    r.message_id,
+                    DeliveryInfo {
+                        status: r.status,
+                        delivered_at: r.delivered_at,
+                        read_at: r.read_at,
+                        last_error: r.last_error,
+                    },
+                )
+            })
+            .collect())
     }
 
     /// Grants the four console tools to every permission set holding `setup:manage` that does not

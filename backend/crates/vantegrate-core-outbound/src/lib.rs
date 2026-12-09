@@ -1,5 +1,5 @@
-//! Outbound HTTP for the client modules (T36, ADR-0001 D42): one hardened transport and two
-//! typed wrappers, [`OpenRouterClient`] and [`N8nClient`].
+//! Outbound HTTP for the client modules (T36, ADR-0001 D42): one hardened transport and typed
+//! wrappers, [`OpenRouterClient`], [`N8nClient`] and [`MetaCloudClient`] (T66).
 //!
 //! Own crate (not a core-api module): no axum/sqlx dependency, so the TLS/HTTP stack stays out of
 //! the crates that only need types, and handlers depend on a typed [`OutboundError`] instead of
@@ -13,6 +13,7 @@
 mod config;
 mod error;
 mod http;
+mod meta;
 mod n8n;
 mod openrouter;
 
@@ -24,6 +25,10 @@ pub use config::{
 pub use error::{
     OutboundError, Target, UPSTREAM_ERROR, UPSTREAM_MALFORMED, UPSTREAM_NOT_CONFIGURED,
     UPSTREAM_TIMEOUT,
+};
+pub use meta::{
+    DEFAULT_META_BASE_URL, DEFAULT_META_TIMEOUT, MAX_BUBBLE_CHARS, MetaCloudClient, MetaError,
+    WINDOW_CLOSED_CODE, split_bubbles,
 };
 pub use n8n::{N8nClient, N8nResponse, reply_text};
 pub use openrouter::{
@@ -37,6 +42,7 @@ pub struct Outbound {
     openrouter: Option<OpenRouterClient>,
     n8n: Option<N8nClient>,
     arconte: Option<N8nClient>,
+    meta: MetaCloudClient,
 }
 
 impl Outbound {
@@ -56,6 +62,11 @@ impl Outbound {
                 .arconte
                 .clone()
                 .map(|c| N8nClient::new(transport.clone(), c)),
+            meta: MetaCloudClient::new(
+                transport,
+                config.meta.base_url.clone(),
+                config.meta.timeout,
+            ),
         })
     }
 
@@ -70,6 +81,11 @@ impl Outbound {
         self.arconte
             .as_ref()
             .ok_or(OutboundError::NotConfigured(Target::N8n))
+    }
+
+    /// The WhatsApp Cloud API client (always present: the credentials are per tenant, T69).
+    pub fn meta(&self) -> &MetaCloudClient {
+        &self.meta
     }
 
     pub fn n8n(&self) -> Result<&N8nClient, OutboundError> {

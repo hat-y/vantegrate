@@ -10,9 +10,14 @@ use crate::{StoreError, TenantTx};
 /// A delivery receipt of the provider, already parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeliveryReport<'a> {
-    /// `sent`, `delivered` or `read`: nothing to record in the outbox (it has no state for them
-    /// beyond `sent`, which the dispatcher wrote when the provider accepted the message).
+    /// `sent`: nothing to record (the dispatcher wrote `sent` when the provider accepted the
+    /// message).
     Progress,
+    /// `delivered`: reached the customer's device. Sets `delivered_at` once.
+    Delivered,
+    /// `read`: the customer opened it. Sets `read_at` once (and `delivered_at` when a `delivered`
+    /// receipt was lost or arrived later: a read message was delivered).
+    Read,
     /// The provider could not deliver after accepting the message (e.g. 131047, outside the 24 h
     /// window).
     Failed {
@@ -27,6 +32,9 @@ pub enum DeliveryOutcome {
     NotFound,
     /// The row exists and keeps its state (progress receipt, or already dead).
     Unchanged,
+    /// A `delivered`/`read` receipt was applied (a replay or an older state changes nothing and
+    /// reports `Unchanged`).
+    Recorded,
     /// The row is now `failed` and will not be retried.
     MarkedFailed,
 }
@@ -56,7 +64,8 @@ impl TenantTx {
     /// Applies a receipt to the outbox row whose `provider_message_id` is `provider_message_id`.
     /// A `Failed` receipt turns a `sending`/`sent`/`failed` row into `failed` with
     /// `last_error = "<code>: <title>"` and removes it from the retry schedule; a `dead` row and
-    /// progress receipts change nothing. Replays are idempotent.
+    /// `sent` receipts change nothing. `Delivered`/`Read` set `delivered_at`/`read_at` once.
+    /// Replays are idempotent.
     pub async fn apply_chat_delivery_report(
         &mut self,
         provider_message_id: &str,
@@ -73,8 +82,31 @@ impl TenantTx {
         let Some((id, status)) = row else {
             return Ok(DeliveryOutcome::NotFound);
         };
-        let DeliveryReport::Failed { code, title } = report else {
-            return Ok(DeliveryOutcome::Unchanged);
+        let (code, title) = match report {
+            DeliveryReport::Progress => return Ok(DeliveryOutcome::Unchanged),
+            DeliveryReport::Delivered | DeliveryReport::Read => {
+                // The first value wins: a replay or an out-of-order receipt never moves a
+                // timestamp, and `read` never leaves `delivered_at` empty.
+                let read = matches!(report, DeliveryReport::Read);
+                let changed = sqlx::query(
+                    "UPDATE chat_outbound_messages SET \
+                        delivered_at = COALESCE(delivered_at, $2), \
+                        read_at = CASE WHEN $3 THEN COALESCE(read_at, $2) ELSE read_at END, \
+                        updated_at = $2 \
+                     WHERE id = $1 AND (delivered_at IS NULL OR ($3 AND read_at IS NULL))",
+                )
+                .bind(id)
+                .bind(now)
+                .bind(read)
+                .execute(&mut **self)
+                .await?;
+                return Ok(if changed.rows_affected() == 1 {
+                    DeliveryOutcome::Recorded
+                } else {
+                    DeliveryOutcome::Unchanged
+                });
+            }
+            DeliveryReport::Failed { code, title } => (code, title),
         };
         if status == "dead" {
             return Ok(DeliveryOutcome::Unchanged);

@@ -11,6 +11,8 @@
 //! | `N8N_TIMEOUT_MS` | new (TS: constant `CHAT_GATEWAY_TIMEOUT_MS`) | 25000 (1000..=120000) |
 //! | `N8N_ARCONTE_WEBHOOK_URL` | `arconte.service.ts:106` (required there) | not configured |
 //! | `N8N_ARCONTE_TIMEOUT_MS` | new (TS: no timeout) | 120000 (1000..=300000) |
+//! | `META_GRAPH_BASE_URL` | new (dapsa n8n: `graph.facebook.com/v25.0`) | `https://graph.facebook.com/v25.0` |
+//! | `META_TIMEOUT_MS` | new | 15000 (1000..=120000) |
 //! | `OUTBOUND_CONNECT_TIMEOUT_MS` | new | 5000 |
 //! | `OUTBOUND_MAX_RESPONSE_BYTES` | new | 1048576 |
 //!
@@ -98,6 +100,25 @@ impl fmt::Debug for N8nConfig {
     }
 }
 
+/// WhatsApp Cloud API endpoint (T66). Unlike the other upstreams it always exists: only the access
+/// token is per tenant, and it comes from the credential store.
+#[derive(Debug, Clone)]
+pub struct MetaConfig {
+    /// Includes the API version; the client appends `/{phone_number_id}/messages`.
+    pub base_url: Url,
+    pub timeout: Duration,
+}
+
+impl Default for MetaConfig {
+    fn default() -> Self {
+        Self {
+            base_url: Url::parse(crate::meta::DEFAULT_META_BASE_URL)
+                .expect("the default Meta URL is valid"),
+            timeout: crate::meta::DEFAULT_META_TIMEOUT,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct OutboundConfig {
     pub connect_timeout: Duration,
@@ -106,6 +127,7 @@ pub struct OutboundConfig {
     pub n8n: Option<N8nConfig>,
     /// The Arconte extraction workflow (`N8N_ARCONTE_WEBHOOK_URL`), a webhook of its own.
     pub arconte: Option<N8nConfig>,
+    pub meta: MetaConfig,
 }
 
 impl Default for OutboundConfig {
@@ -116,6 +138,7 @@ impl Default for OutboundConfig {
             openrouter: None,
             n8n: None,
             arconte: None,
+            meta: MetaConfig::default(),
         }
     }
 }
@@ -244,12 +267,26 @@ impl OutboundConfig {
             }),
             None => None,
         };
+        let meta = MetaConfig {
+            base_url: match first(&get, &["META_GRAPH_BASE_URL"]) {
+                Some((name, raw)) => http_url(name, raw.trim_end_matches('/'))?,
+                None => MetaConfig::default().base_url,
+            },
+            timeout: Duration::from_millis(number(
+                &get,
+                &["META_TIMEOUT_MS"],
+                crate::meta::DEFAULT_META_TIMEOUT.as_millis() as u64,
+                MIN_CALL_TIMEOUT_MS,
+                MAX_CALL_TIMEOUT_MS,
+            )?),
+        };
         Ok(Self {
             connect_timeout,
             max_response_bytes,
             openrouter,
             n8n,
             arconte,
+            meta,
         })
     }
 }
