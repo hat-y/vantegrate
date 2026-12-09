@@ -34,6 +34,7 @@ export interface ChatDetailsDrawerProps {
   channel: string | null | undefined;
   isHumanInTheLoop: boolean;
   lastActivity: string | null;
+  assignedUserName?: string | null;
   rating: number | null;
 }
 
@@ -163,6 +164,8 @@ export default function ChatDetailsDrawer(props: ChatDetailsDrawerProps) {
               <dd>{getChannelLabel(props.channel) || 'Sin canal'}</dd>
               <dt className="text-xs leading-5 text-text-muted">Atiende</dt>
               <dd>{props.isHumanInTheLoop ? 'Una persona' : 'El agente'}</dd>
+              <dt className="text-xs leading-5 text-text-muted">Asignada a</dt>
+              <dd>{props.assignedUserName ?? 'Sin asignar'}</dd>
               {props.lastActivity ? (
                 <>
                   <dt className="text-xs leading-5 text-text-muted">Última actividad</dt>

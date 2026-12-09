@@ -4,6 +4,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ChatFolder, Conversation } from '@/custom/lib/chatClient';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 
 vi.mock('next/navigation', () => ({
@@ -80,16 +81,17 @@ const sidebar = () =>
   );
 const rows = () => screen.getAllByRole('link').map((a) => a.textContent ?? '');
 
-describe('views computed from today\'s data', () => {
-  it('filters by view with counts and hides the views that need assignment or read data', () => {
+describe('views computed from the loaded conversations (no server counts)', () => {
+  it('filters by view with local counts, including the assignment and unread views', () => {
     sidebar();
     expect(rows()).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Necesitan persona, 1' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Con el agente, 1' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Abiertas, 2' })).toBeTruthy();
-    for (const hidden of ['Mías', 'Sin asignar', 'No leídas']) {
-      expect(screen.queryByRole('button', { name: new RegExp(`^${hidden}`) })).toBeNull();
-    }
+    // None of these fixtures carries an assignee or an unread flag.
+    expect(screen.getByRole('button', { name: 'Mías, 0' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sin asignar, 2' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'No leídas, 0' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Necesitan persona, 1' }));
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toContain('Contacto c1');
@@ -161,7 +163,7 @@ const body = () => (
 
 describe('thread actions keep their endpoints', () => {
   it('Tomar takes control through PUT /api/chat/hitl/:id and the banner appears', async () => {
-    render(body());
+    renderWithQuery(body());
     fireEvent.click(screen.getByRole('button', { name: 'Tomar' }));
     await waitFor(() => expect(screen.getByTestId('hitl-thread-banner')).toBeTruthy());
     const [url, init] = fetchMock.mock.calls[0];
@@ -172,7 +174,7 @@ describe('thread actions keep their endpoints', () => {
   });
 
   it('rates from the Resumen tab through POST /api/chat/rating/:id', async () => {
-    render(body());
+    renderWithQuery(body());
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resumen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Calificar 4 de 5' }));
@@ -184,7 +186,7 @@ describe('thread actions keep their endpoints', () => {
 
   it('summarizes inside the Resumen tab (no modal)', async () => {
     fetchMock.mockResolvedValue(ok({ summary: 'Reclama un pedido.', model: 'm', usage: { promptTokens: 1, completionTokens: 2 } }));
-    render(body());
+    renderWithQuery(body());
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resumen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Resumir con IA' }));

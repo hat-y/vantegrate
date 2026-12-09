@@ -5,15 +5,18 @@
  * tag + "+N", Tomar/Devolver, info button, ⋮ menu. Labels collapse by the
  * thread's width (container queries). On phone: back | name + channel | take | ⋮.
  *
- * Asignar is hidden until T61 provides assignment; Cerrar is omitted because no
- * endpoint closes a conversation today.
+ * Asignar lives in the ⋮ menu (T61 assign route) and the assignee shows as a
+ * tag; Cerrar is omitted because no endpoint closes a conversation today.
  */
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, Info } from 'lucide-react';
+import type { ChatConversationDto } from '@vantegrate/api-types';
 import { getChannelLabel } from '@/custom/lib/format';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { getChannelIconSrc } from './ChannelGlyph';
+import ChatAssignPanel from './ChatAssignPanel';
 import ChatThreadMenu from './ChatThreadMenu';
 import HitlControlButton from './HitlControlButton';
 import { conversationStatuses, type StatusTag } from './chatConsoleModel';
@@ -29,6 +32,10 @@ export interface ChatThreadHeaderProps {
   isClosed: boolean;
   latestActivity: string | null;
   onHitlChange: (next: boolean) => void;
+  assignedUserId: string | null;
+  assignedUserName: string | null;
+  /** The conversation the backend answered to an assign / take / return. */
+  onConversation: (conversation: ChatConversationDto) => void;
 }
 
 const TONE: Record<StatusTag['key'], string> = {
@@ -51,10 +58,11 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const allTitle = statuses.map((s) => s.label).join(' · ');
   const channelIcon = getChannelIconSrc(props.channel);
   const channelLabel = getChannelLabel(props.channel) || 'Canal';
+  const [assigning, setAssigning] = useState(false);
 
   return (
     <header
-      className={`flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface ${
+      className={`relative flex shrink-0 items-center gap-2 border-b border-border-subtle bg-surface ${
         phone ? 'min-h-14 px-1 py-1.5' : 'h-12 pl-3 pr-2'
       }`}
     >
@@ -84,6 +92,15 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
             ) : null}
             <span>{channelLabel}</span>
           </span>
+          {props.assignedUserName ? (
+            <span
+              data-testid="assignee-tag"
+              title={`Asignada a ${props.assignedUserName}`}
+              className={`${TAG} border-primary bg-primary-soft text-text-main`}
+            >
+              Asignada a {props.assignedUserName}
+            </span>
+          ) : null}
           {phone ? null : (
             <>
               <span
@@ -120,6 +137,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
           isHumanInTheLoop={props.isHumanInTheLoop}
           lastMessageDate={props.latestActivity}
           onHitlChange={props.onHitlChange}
+          onConversation={props.onConversation}
         />
         {phone ? null : (
           <button
@@ -140,8 +158,16 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
             <Info className="h-4 w-4" aria-hidden />
           </button>
         )}
-        <ChatThreadMenu heading={props.contactTitle} />
+        <ChatThreadMenu heading={props.contactTitle} onAssign={() => setAssigning(true)} />
       </div>
+      {assigning ? (
+        <ChatAssignPanel
+          conversationId={props.conversationId}
+          assignedUserId={props.assignedUserId}
+          onAssigned={props.onConversation}
+          onClose={() => setAssigning(false)}
+        />
+      ) : null}
     </header>
   );
 }

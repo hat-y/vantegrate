@@ -7,12 +7,15 @@
  * thread's own width.
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import type { ChatConversationDto } from '@vantegrate/api-types';
 import type { Message } from '@/custom/lib/chatClient';
 import ChatDetailsDrawer from './ChatDetailsDrawer';
 import ChatThread from './ChatThread';
 import ChatThreadHeader from './ChatThreadHeader';
 import MessageComposer from './MessageComposer';
+import { invalidateConsole, useMarkReadMutation } from '@/custom/lib/chat/chatConsoleQueries';
 
 export interface ChatConversationBodyProps {
   conversationId: string;
@@ -25,6 +28,10 @@ export interface ChatConversationBodyProps {
   rating: number | null;
   needsHumanIntervention: boolean;
   isClosed: boolean;
+  /** Assignment and read marker of the caller, as the API sent them (T61). */
+  assignedUserId?: string | null;
+  assignedUserName?: string | null;
+  isUnread?: boolean;
 }
 
 export default function ChatConversationBody({
@@ -38,7 +45,33 @@ export default function ChatConversationBody({
   rating,
   needsHumanIntervention,
   isClosed,
+  assignedUserId = null,
+  assignedUserName = null,
+  isUnread = false,
 }: ChatConversationBodyProps) {
+  const queryClient = useQueryClient();
+  const markRead = useMarkReadMutation(conversationId);
+  const [assignee, setAssignee] = useState({ id: assignedUserId, name: assignedUserName });
+  const [prevAssignee, setPrevAssignee] = useState({ id: assignedUserId, name: assignedUserName });
+  if (prevAssignee.id !== assignedUserId || prevAssignee.name !== assignedUserName) {
+    setPrevAssignee({ id: assignedUserId, name: assignedUserName });
+    setAssignee({ id: assignedUserId, name: assignedUserName });
+  }
+
+  // Opening an unread conversation moves the caller's read marker (T61).
+  const markReadNow = markRead.mutate;
+  useEffect(() => {
+    if (isUnread && lastMessageDate) markReadNow(lastMessageDate);
+  }, [conversationId, isUnread, lastMessageDate, markReadNow]);
+
+  function onConversation(conversation: ChatConversationDto) {
+    setAssignee({
+      id: conversation.assignedUserId ?? null,
+      name: conversation.assignedUserName ?? null,
+    });
+    void invalidateConsole(queryClient);
+  }
+
   const [latestActivity, setLatestActivity] = useState<string | null>(
     lastMessageDate,
   );
@@ -72,6 +105,9 @@ export default function ChatConversationBody({
           isClosed={isClosed}
           latestActivity={latestActivity}
           onHitlChange={setHitl}
+          assignedUserId={assignee.id}
+          assignedUserName={assignee.name}
+          onConversation={onConversation}
         />
 
         {/* The bot is muted while a person has control: say it in the thread. */}
@@ -103,6 +139,7 @@ export default function ChatConversationBody({
         channel={channel}
         isHumanInTheLoop={hitl}
         lastActivity={latestActivity}
+        assignedUserName={assignee.name}
         rating={rating}
       />
     </>

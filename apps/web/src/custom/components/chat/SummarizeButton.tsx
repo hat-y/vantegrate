@@ -8,9 +8,10 @@
  * Click → POST /api/chat/conversations/:id/summarize.
  */
 
-import { useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { summarizeErrorMessage } from '@/custom/lib/chat/chatMessages';
+import { useSummarizeMutation } from '@/custom/lib/chat/chatConsoleQueries';
 
 function canGrant(permissions: ReadonlySet<string>, key: string): boolean {
   if (permissions.size === 0) return true;
@@ -21,57 +22,21 @@ export interface SummarizeButtonProps {
   conversationId: string;
 }
 
-interface SummaryResponse {
-  summary: string;
-  model: string | null;
-  usage: { promptTokens: number | null; completionTokens: number | null };
-}
-
 export default function SummarizeButton({ conversationId }: SummarizeButtonProps) {
   const { permissions, loading: permsLoading } = useEffectivePermissions();
-  const [pending, setPending] = useState(false);
-  const [result, setResult] = useState<SummaryResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const inFlightRef = useRef(false);
+  const summarize = useSummarizeMutation(conversationId);
+  const result = summarize.data ?? null;
+  const error = summarize.isError ? summarizeErrorMessage(summarize.error) : null;
+  const pending = summarize.isPending;
 
   const canSummarize = canGrant(permissions, 'chat:read');
   if (!permsLoading && !canSummarize) return null;
 
   const disabled = pending || permsLoading;
 
-  async function trigger() {
-    if (inFlightRef.current || disabled) return;
-    inFlightRef.current = true;
-    setPending(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/chat/conversations/${conversationId}/summarize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { message?: string };
-        setError(
-          data.message ||
-            (res.status === 502
-              ? 'El servicio de IA no respondió. Reintentá en un momento.'
-              : res.status === 503
-                ? 'El servicio de resumen no está configurado. Avisale al administrador.'
-                : `No se pudo generar el resumen (HTTP ${res.status}).`),
-        );
-        return;
-      }
-      setResult((await res.json()) as SummaryResponse);
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? `Error de red: ${err.message}`
-          : 'Error de red desconocido.',
-      );
-    } finally {
-      setPending(false);
-      inFlightRef.current = false;
-    }
+  function trigger() {
+    if (disabled) return;
+    summarize.mutate();
   }
 
   return (
@@ -106,10 +71,10 @@ export default function SummarizeButton({ conversationId }: SummarizeButtonProps
           {error}
         </p>
       ) : null}
-      {result && (result.model || result.usage.promptTokens !== null) ? (
+      {result && (result.model || result.usage.promptTokens != null) ? (
         <p className="text-xs text-text-muted">
           {result.model ? <span className="font-mono">{result.model}</span> : null}
-          {result.usage.promptTokens !== null || result.usage.completionTokens !== null
+          {result.usage.promptTokens != null || result.usage.completionTokens != null
             ? ` · ${result.usage.promptTokens ?? '?'} in · ${result.usage.completionTokens ?? '?'} out`
             : null}
         </p>

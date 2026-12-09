@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { EllipsisVertical, FileText, Image as ImageIcon, Info, ListTree } from 'lucide-react';
+import { EllipsisVertical, FileText, Image as ImageIcon, Info, ListTree, UserPlus } from 'lucide-react';
 import { useChatConsoleChrome, type DrawerTab } from './ChatConsoleChrome';
 
 const ITEMS: { tab: DrawerTab; label: string; Icon: typeof Info; phoneOnly?: boolean }[] = [
@@ -17,7 +17,14 @@ const ITEMS: { tab: DrawerTab; label: string; Icon: typeof Info; phoneOnly?: boo
   { tab: 'multimedia', label: 'Multimedia', Icon: ImageIcon },
 ];
 
-export default function ChatThreadMenu({ heading }: { heading?: string }) {
+export default function ChatThreadMenu({
+  heading,
+  onAssign,
+}: {
+  heading?: string;
+  /** Opens the assign panel; no "Asignar" item without it. */
+  onAssign?: () => void;
+}) {
   const { breakpoint, openDrawer } = useChatConsoleChrome();
   const phone = breakpoint === 'phone';
   const [open, setOpen] = useState(false);
@@ -93,6 +100,22 @@ export default function ChatThreadMenu({ heading }: { heading?: string }) {
           >
             {phone && heading ? (
               <p className="px-2 py-2 text-xs font-medium tracking-wide text-text-muted">{heading}</p>
+            ) : null}
+            {onAssign ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  close(true);
+                  onAssign();
+                }}
+                className={`flex w-full items-center gap-2 rounded text-left hover:bg-surface-alt focus-visible:bg-surface-alt ${
+                  phone ? 'h-11 px-2 text-base' : 'h-8 px-2 text-sm'
+                }`}
+              >
+                <UserPlus className="h-4 w-4" aria-hidden />
+                Asignar
+              </button>
             ) : null}
             {ITEMS.filter((it) => phone || !it.phoneOnly).map(({ tab, label, Icon }) => (
               <button

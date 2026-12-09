@@ -11,24 +11,33 @@ import {
   ChevronLeft,
   ChevronRight,
   List,
+  MailOpen,
   MessageCircle,
   TriangleAlert,
+  UserCheck,
+  UserRound,
   type LucideIcon,
 } from 'lucide-react';
+import { useContext } from 'react';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
-import type { ChatViewKey } from './chatConsoleModel';
+import { ChatViewsContext } from './ChatViewsContext';
+import { viewCount, type ChatViewKey } from './chatConsoleModel';
 
 const VIEW_ICON: Partial<Record<ChatViewKey, LucideIcon>> = {
   all: List,
   open: MessageCircle,
   needs: TriangleAlert,
   agent: Bot,
+  mine: UserCheck,
+  unassigned: UserRound,
+  unread: MailOpen,
 };
 
 export interface ChatViewBarItem {
   key: ChatViewKey;
   label: string;
-  count: number;
+  /** `null`: no count to show. */
+  count: number | null;
 }
 
 export interface ChatViewBarProps {
@@ -45,6 +54,11 @@ export default function ChatViewBar({
 }: ChatViewBarProps) {
   const { breakpoint, rail, toggleRail } = useChatConsoleChrome();
   const phone = breakpoint === 'phone';
+  // With the inbox wired to the API the counts come from the server (T61), not
+  // from the loaded page; `null` (no number) until they arrive.
+  const server = useContext(ChatViewsContext);
+  const countOf = (v: ChatViewBarItem): number | null =>
+    server ? (server.counts ? viewCount(v.key, server.counts) : null) : v.count;
 
   return (
     <nav
@@ -90,6 +104,7 @@ export default function ChatViewBar({
         }
       >
         {views.map((v) => {
+          const count = countOf(v);
           const Icon = VIEW_ICON[v.key];
           const active = current === v.key;
           return (
@@ -97,9 +112,12 @@ export default function ChatViewBar({
               <button
                 type="button"
                 aria-current={active ? 'true' : undefined}
-                aria-label={`${v.label}, ${v.count}`}
+                aria-label={count === null ? v.label : `${v.label}, ${count}`}
                 title={v.label}
-                onClick={() => onSelect(v.key)}
+                onClick={() => {
+                  onSelect(v.key);
+                  server?.select(v.key);
+                }}
                 className={`relative flex w-full items-center text-left text-sm ${
                   phone
                     ? 'h-11 gap-1.5 whitespace-nowrap rounded-full border px-3.5'
@@ -116,14 +134,16 @@ export default function ChatViewBar({
               >
                 {!phone && Icon ? <Icon className="h-4 w-4 shrink-0" aria-hidden /> : null}
                 {rail ? null : <span className="min-w-0 flex-1 truncate">{v.label}</span>}
-                <span
-                  aria-hidden
-                  className={`text-xs font-semibold tabular-nums ${
-                    active ? 'text-text-main' : 'text-text-muted'
-                  } ${rail ? 'min-w-4 text-center' : ''}`}
-                >
-                  {v.count}
-                </span>
+                {count === null ? null : (
+                  <span
+                    aria-hidden
+                    className={`text-xs font-semibold tabular-nums ${
+                      active ? 'text-text-main' : 'text-text-muted'
+                    } ${rail ? 'min-w-4 text-center' : ''}`}
+                  >
+                    {count}
+                  </span>
+                )}
               </button>
             </li>
           );
@@ -131,7 +151,7 @@ export default function ChatViewBar({
       </ul>
       {phone || rail ? null : (
         <p className="mt-auto border-t border-border-subtle px-3 py-2 text-xs text-text-muted">
-          Conteos de las conversaciones cargadas.
+          {server ? 'Conteos de las conversaciones abiertas.' : 'Conteos de las conversaciones cargadas.'}
         </p>
       )}
     </nav>

@@ -3,6 +3,7 @@
  * No React, no I/O — everything here is unit-testable.
  */
 
+import type { ChatViewCountsDto } from '@vantegrate/api-types';
 import type { Conversation } from '@/custom/lib/chatClient';
 
 // ---------------------------------------------------------------------------
@@ -14,19 +15,20 @@ export type ChatViewKey =
   | 'open'
   | 'needs'
   | 'agent'
-  // Extension point (T61): these need assignment / read-marker data.
+  // T61: assignment and read-marker views.
   | 'mine'
   | 'unassigned'
   | 'unread';
 
 /**
- * Fields the backend will add in T61 (assignment + per-user read marker).
- * They do not exist today; every reader goes through `conversationExtras`
- * so wiring T61 is a change in this file and in `CHAT_DATA_CAPABILITIES`.
+ * Fields the console list adds to a conversation from the T61 DTO (assignment +
+ * per-user read marker). Every reader goes through `conversationExtras`.
  */
 export interface ConversationExtras {
   isUnread?: boolean;
+  /** Set only on rows fetched with `assigned_to=me` (the API has no "me" id). */
   assignedToMe?: boolean;
+  assigneeId?: string | null;
   assigneeName?: string | null;
   assigneeInitials?: string | null;
 }
@@ -35,11 +37,31 @@ export function conversationExtras(c: Conversation): ConversationExtras {
   return c as Conversation & ConversationExtras;
 }
 
-/** Flip these when T61 exposes the data. No view below is shown while false. */
+/** The T61 API exposes assignment and the read marker: no view is hidden. */
 export const CHAT_DATA_CAPABILITIES = {
-  assignment: false,
-  readMarker: false,
+  assignment: true,
+  readMarker: true,
 } as const;
+
+/** Count the API reports for a view; `null` for "Todas" (T61 has no total). */
+export function viewCount(key: ChatViewKey, counts: ChatViewCountsDto): number | null {
+  switch (key) {
+    case 'all':
+      return null;
+    case 'open':
+      return counts.open;
+    case 'needs':
+      return counts.needsHuman;
+    case 'agent':
+      return counts.withAgent;
+    case 'mine':
+      return counts.mine;
+    case 'unassigned':
+      return counts.unassigned;
+    case 'unread':
+      return counts.unread;
+  }
+}
 
 export interface ChatViewDef {
   key: ChatViewKey;
@@ -51,8 +73,8 @@ export interface ChatViewDef {
 const open = (c: Conversation) => !c.isClosed;
 
 /**
- * Display order. Views with `requires` are the T61 EXTENSION POINT: declared
- * here, hidden until their capability in `CHAT_DATA_CAPABILITIES` is true.
+ * Display order. A view with `requires` is hidden while its capability in
+ * `CHAT_DATA_CAPABILITIES` is false.
  */
 const ALL_VIEWS: ChatViewDef[] = [
   { key: 'all', label: 'Todas', match: () => true },
@@ -66,7 +88,7 @@ const ALL_VIEWS: ChatViewDef[] = [
     key: 'unassigned',
     label: 'Sin asignar',
     requires: 'assignment',
-    match: (c) => open(c) && !conversationExtras(c).assigneeName,
+    match: (c) => open(c) && !conversationExtras(c).assigneeId,
   },
   {
     key: 'needs',

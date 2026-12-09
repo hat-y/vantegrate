@@ -6,6 +6,7 @@
 
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import type { ChatConversationDto } from '@vantegrate/api-types';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import {
@@ -24,6 +25,11 @@ export interface HitlControlButtonProps {
   isHumanInTheLoop: boolean;
   lastMessageDate: string | null;
   onHitlChange?: (next: boolean) => void;
+  /**
+   * The conversation the backend answered after take/return (T61, S37: taking
+   * assigns it to the actor). The UI only reflects it.
+   */
+  onConversation?: (conversation: ChatConversationDto) => void;
 }
 
 export default function HitlControlButton({
@@ -31,6 +37,7 @@ export default function HitlControlButton({
   isHumanInTheLoop: initialHitl,
   lastMessageDate,
   onHitlChange,
+  onConversation,
 }: HitlControlButtonProps) {
   const router = useRouter();
   const { breakpoint } = useChatConsoleChrome();
@@ -109,6 +116,8 @@ export default function HitlControlButton({
         if (windowMsg) throw new Error(windowMsg);
         throw new Error(data.error || `Error ${res.status}`);
       }
+      const answered = (await res.json().catch(() => null)) as ChatConversationDto | null;
+      if (answered && typeof answered.id === 'string') onConversation?.(answered);
       router.refresh();
     } catch (err: unknown) {
       setHitl(!next);

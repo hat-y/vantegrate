@@ -1,51 +1,26 @@
 /**
- * ChatConsoleShellView — server side of the compact console: loads the inbox
- * and the folders once and hands them to the client frame. Lives in the
- * sellium/chat-console layout so list scroll, filters and the view bar stay
- * mounted while a conversation is opened.
+ * ChatConsoleShellView — frame of the compact console: the list side loads its
+ * own data on the client (ChatConsoleInbox, react-query over the BFF) and stays
+ * mounted while a conversation is opened, so scroll, filters and the view bar
+ * survive navigation.
  */
 
 import type { ReactNode } from 'react';
-import { chatClient, type Conversation } from '@/custom/lib/chatClient';
-import ChatInboxSidebar from '@/core/components/chat/ChatInboxSidebar';
 import AgentPersonalityControl from './AgentPersonalityControl';
+import ChatConsoleInbox from './ChatConsoleInbox';
 import ChatConsoleLayout from './ChatConsoleLayout';
 
-export default async function ChatConsoleShellView({
+export default function ChatConsoleShellView({
   children,
   userKey,
 }: {
   children: ReactNode;
   userKey?: string;
 }) {
-  let conversations: Conversation[] = [];
-  let foldersResult: Awaited<ReturnType<typeof chatClient.listFolders>> = {
-    folders: [],
-    unfiledCount: 0,
-  };
-
-  try {
-    const [listResult, folders] = await Promise.all([
-      chatClient.listConversations({ limit: 50 }),
-      chatClient.listFolders().catch(() => ({ folders: [], unfiledCount: 0 })),
-    ]);
-    conversations = listResult.conversations;
-    foldersResult = folders;
-  } catch {
-    conversations = [];
-  }
-
   return (
     <ChatConsoleLayout
       userKey={userKey}
-      sidebar={
-        <ChatInboxSidebar
-          conversations={conversations}
-          folders={foldersResult.folders}
-          unfiledCount={foldersResult.unfiledCount ?? 0}
-          headerActions={<AgentPersonalityControl />}
-        />
-      }
+      sidebar={<ChatConsoleInbox headerActions={<AgentPersonalityControl />} />}
     >
       {children}
     </ChatConsoleLayout>

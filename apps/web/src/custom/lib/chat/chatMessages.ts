@@ -1,0 +1,48 @@
+/**
+ * Spanish copy for the problem+json errors of the chat API. The backend
+ * `detail` is English and never shown to the operator; the HTTP status (and the
+ * stable `code` where the status is shared) picks the message.
+ */
+
+import { ChatApiError, ChatNetworkError } from './chatApi';
+
+const NETWORK = 'No hay conexión con el servidor. Revisá tu red y reintentá.';
+
+/** Statuses every chat route can answer. */
+function common(err: ChatApiError): string | null {
+  if (err.status === 401) return 'Tu sesión expiró. Iniciá sesión de nuevo.';
+  if (err.status === 403) {
+    return err.code === 'MODULE_NOT_LICENSED'
+      ? 'El módulo de chat no está habilitado para tu organización.'
+      : 'No tenés permiso para hacer esto.';
+  }
+  if (err.status === 404) return 'La conversación ya no existe.';
+  return null;
+}
+
+/** `POST /api/chat/conversations/{id}/summarize` (T65, ADR-0001 D60). */
+export function summarizeErrorMessage(err: unknown): string {
+  if (err instanceof ChatNetworkError) return NETWORK;
+  if (!(err instanceof ChatApiError)) return 'No se pudo generar el resumen.';
+  switch (err.status) {
+    case 503:
+      return 'El resumen con IA no está configurado. Avisale al administrador.';
+    case 502:
+      return 'El servicio de IA no respondió bien. Reintentá en un momento.';
+    case 504:
+      return 'El servicio de IA tardó demasiado en responder. Reintentá en un momento.';
+    default:
+      return common(err) ?? `No se pudo generar el resumen (HTTP ${err.status}).`;
+  }
+}
+
+/** `POST /api/chat/conversations/{id}/assign` (T61, ADR-0001 D54). */
+export function assignErrorMessage(err: unknown): string {
+  if (err instanceof ChatNetworkError) return NETWORK;
+  if (!(err instanceof ChatApiError)) return 'No se pudo asignar la conversación.';
+  if (err.status === 404 && err.code === 'USER_NOT_FOUND') return 'Ese usuario ya no existe.';
+  if (err.status === 409 && err.code === 'USER_INACTIVE') {
+    return 'Ese usuario está desactivado y no puede recibir conversaciones.';
+  }
+  return common(err) ?? `No se pudo asignar la conversación (HTTP ${err.status}).`;
+}

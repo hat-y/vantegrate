@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 
 const refresh = vi.fn();
@@ -60,7 +61,7 @@ const selectedTab = () =>
 
 describe('one-line header', () => {
   it('shows the most urgent status and collapses the rest into +N', () => {
-    render(thread({ needsHumanIntervention: true, isHumanInTheLoop: true }));
+    renderWithQuery(thread({ needsHumanIntervention: true, isHumanInTheLoop: true }));
     expect(screen.getByTestId('status-tag').textContent).toBe('Necesita persona');
     const more = screen.getByRole('img', { name: 'Otros estados: Atiende una persona' });
     expect(more.textContent).toBe('+1');
@@ -69,21 +70,23 @@ describe('one-line header', () => {
   });
 
   it('shows a single status with no "+N" chip when there is nothing else to say', () => {
-    render(thread({ isClosed: true, needsHumanIntervention: true }));
+    renderWithQuery(thread({ isClosed: true, needsHumanIntervention: true }));
     expect(screen.getByTestId('status-tag').textContent).toBe('Cerrada');
     expect(screen.queryByRole('img', { name: /Otros estados/ })).toBeNull();
   });
 
-  it('has no Asignar and no Cerrar until their endpoints exist', () => {
-    render(thread());
-    expect(screen.queryByRole('button', { name: /asignar/i })).toBeNull();
+  it('offers Asignar in the ⋮ menu and still has no Cerrar (no endpoint closes a conversation)', () => {
+    renderWithQuery(thread());
     expect(screen.queryByRole('button', { name: /cerrar/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    expect(screen.getByRole('menuitem', { name: 'Asignar' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /cerrar/i })).toBeNull();
   });
 });
 
 describe('details drawer', () => {
   it('opens from the info button on Detalles, closes with Escape and returns focus', () => {
-    render(thread());
+    renderWithQuery(thread());
     expect(screen.queryByTestId('chat-details-drawer')).toBeNull();
     const info = screen.getByRole('button', { name: 'Detalles del contacto' });
     info.focus();
@@ -97,7 +100,7 @@ describe('details drawer', () => {
   });
 
   it('opens from the ⋮ menu on the chosen tab and the X returns focus to ⋮', () => {
-    render(thread());
+    renderWithQuery(thread());
     const more = screen.getByRole('button', { name: 'Más acciones' });
     fireEvent.click(more);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Registro' }));
@@ -111,7 +114,7 @@ describe('details drawer', () => {
   });
 
   it('moves between tabs with the arrow keys', () => {
-    render(thread());
+    renderWithQuery(thread());
     fireEvent.click(screen.getByRole('button', { name: 'Detalles del contacto' }));
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Detalles' }), { key: 'ArrowRight' });
     expect(selectedTab()).toBe('Resumen');
@@ -122,7 +125,7 @@ describe('details drawer', () => {
   it('overlays the thread with a scrim on a laptop and a click on the scrim closes it', () => {
     setViewport(1366);
     setFrameWidth(1366);
-    render(thread());
+    renderWithQuery(thread());
     fireEvent.click(screen.getByRole('button', { name: 'Detalles del contacto' }));
     fireEvent.click(screen.getByTestId('chat-drawer-scrim'));
     expect(screen.queryByTestId('chat-details-drawer')).toBeNull();
@@ -131,7 +134,7 @@ describe('details drawer', () => {
   it('on phone the info button is gone and ⋮ offers Detalles', () => {
     setViewport(390);
     setFrameWidth(390);
-    render(thread());
+    renderWithQuery(thread());
     expect(screen.queryByRole('button', { name: 'Detalles del contacto' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Volver a las conversaciones' }).getAttribute('href')).toBe('/sellium/chat-console');
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
