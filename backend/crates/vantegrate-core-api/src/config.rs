@@ -11,6 +11,7 @@ use vantegrate_core_auth::webhook::{
     DEFAULT_HMAC_TOLERANCE_SECS, GateConfigError, ProviderGateConfig,
 };
 use vantegrate_core_outbound::OutboundConfig;
+use vantegrate_core_storage::StorageConfig;
 
 use crate::client_ip::TrustedProxies;
 
@@ -91,6 +92,8 @@ pub struct Config {
     pub trusted_proxies: TrustedProxies,
     /// Outbound HTTP (OpenRouter, n8n); every part optional (ADR-0001 D42).
     pub outbound: OutboundConfig,
+    /// S3-compatible object storage (T37, ADR-0001 D43); `None` = not configured.
+    pub storage: Option<StorageConfig>,
     /// n8n provider gate secrets (`N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY`); with no token
     /// configured the gate refuses every call.
     pub provider_gate: Arc<ProviderGateConfig>,
@@ -214,8 +217,13 @@ impl Config {
             name: e.name,
             reason: e.reason,
         })?;
+        let storage = StorageConfig::from_lookup(&get).map_err(|e| ConfigError::Invalid {
+            name: e.name,
+            reason: e.reason,
+        })?;
         Ok(Self {
             outbound,
+            storage,
             provider_gate: Arc::new(provider_gate),
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
@@ -463,6 +471,32 @@ mod tests {
         let c = Config::from_lookup(env(&OK)).unwrap();
         let dbg = format!("{c:?}");
         assert!(!dbg.contains("0123456789abcdef") && !dbg.contains("app@localhost"));
+    }
+
+    #[test]
+    fn storage_is_optional_validated_and_never_printed() {
+        let c = Config::from_lookup(env(&OK)).unwrap();
+        assert!(c.storage.is_none());
+        let mut vars = OK.to_vec();
+        vars.extend([
+            ("STORAGE_S3_ENDPOINT", "http://127.0.0.1:9000"),
+            ("STORAGE_S3_BUCKET", "vantegrate-dev"),
+            ("STORAGE_S3_ACCESS_KEY_ID", "access-id-xyz"),
+            ("STORAGE_S3_SECRET_ACCESS_KEY", "secret-value-xyz"),
+            ("STORAGE_S3_PATH_STYLE", "true"),
+        ]);
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert!(c.storage.as_ref().is_some_and(|s| s.path_style));
+        assert!(!format!("{c:?}").contains("secret-value-xyz"));
+        let mut bad = vec![("STORAGE_S3_PATH_STYLE", "maybe")];
+        bad.extend(vars.iter().filter(|(k, _)| *k != "STORAGE_S3_PATH_STYLE"));
+        assert!(matches!(
+            Config::from_lookup(env(&bad)),
+            Err(ConfigError::Invalid {
+                name: "STORAGE_S3_PATH_STYLE",
+                ..
+            })
+        ));
     }
 
     #[test]

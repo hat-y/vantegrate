@@ -6,6 +6,7 @@ use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use vantegrate_core_auth::LoginLimiter;
 use vantegrate_core_outbound::Outbound;
+use vantegrate_core_storage::Storage;
 use vantegrate_core_store::Store;
 
 use crate::config::Config;
@@ -24,6 +25,8 @@ pub struct AppState {
     /// OpenRouter and n8n clients (T36); a section that is not configured answers
     /// `UPSTREAM_NOT_CONFIGURED` when used.
     pub outbound: Outbound,
+    /// Object storage (T37); not configured answers `STORAGE_NOT_CONFIGURED` (503) when used.
+    pub storage: Storage,
     pub started: Instant,
 }
 

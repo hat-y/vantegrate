@@ -9,6 +9,7 @@ use vantegrate_core_api::config::{AdminConfig, Config};
 use vantegrate_core_api::{shutdown, telemetry};
 use vantegrate_core_auth::LoginLimiter;
 use vantegrate_core_outbound::Outbound;
+use vantegrate_core_storage::Storage;
 use vantegrate_core_store::{Store, seed};
 
 #[tokio::main]
@@ -45,9 +46,15 @@ async fn serve() -> Result<(), String> {
     let drain = config.shutdown_drain;
     let outbound =
         Outbound::new(&config.outbound).map_err(|e| format!("outbound HTTP client: {e}"))?;
+    let storage =
+        Storage::new(config.storage.as_ref()).map_err(|e| format!("object storage client: {e}"))?;
+    if !storage.is_configured() {
+        tracing::info!("object storage is not configured (STORAGE_S3_*)");
+    }
     let state = AppState {
         store,
         outbound,
+        storage,
         limiter: Arc::new(LoginLimiter::new(config.rate_limit.clone())),
         config: Arc::new(config),
         started: Instant::now(),

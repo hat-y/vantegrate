@@ -54,5 +54,12 @@ Dos roles fijos, creados **una sola vez por entorno** por un superusuario con `b
 
 `bootstrap.sql` también revoca `CREATE` sobre `public` y `TEMP` sobre la base (a `PUBLIC` y al rol app), otorga `CONNECT` + `USAGE` al rol app y fija su `search_path` en esa base. Ese endurecimiento por base vive en `backend/db/harden_database.sql`, que los runners reutilizan para bases descartables. Las migraciones solo crean tablas, índices, políticas RLS y `GRANT`s al rol ya existente. Como `FORCE ROW LEVEL SECURITY` aplica también al dueño, el seed pasa por `Store::begin_tenant`. Local: `docker compose up -d` (Postgres 17 en el puerto 5433), ver `backend/tests/README.md`.
 
+## Almacenamiento de objetos (archivos, media)
+Los binarios no viven en Postgres: van a un bucket **S3-compatible** (MinIO en local, cualquier proveedor S3/R2 en producción) a través del crate `vantegrate-core-storage` (trait `ObjectStore`: `put`, `get`, `delete`, `presign_get`). La tabla `stored_objects` (RLS + `FORCE`, mismo par de políticas) guarda solo metadatos: `module_key`, `object_key`, `content_type`, `size_bytes`, `sha256`, `created_by`, `deleted_at`. El rol app puede `SELECT`, `INSERT` y `UPDATE (deleted_at)`; nunca `DELETE`.
+- **Claves por construcción:** `<tenant_id>/<module>/<uuidv7>`, generadas por el crate; ninguna ruta acepta un path del cliente, y toda operación rechaza claves de otro tenant o módulo. Un `CHECK` de la tabla repite el prefijo.
+- **Política de subida del llamador:** límite de bytes y lista de `content-type` permitidos, validados antes de tocar la red (413 / 415).
+- **Sin configuración:** `STORAGE_S3_*` ausente = "no configurado" (503 `STORAGE_NOT_CONFIGURED`), nunca un fallo de arranque; fallos del proveedor = 502 `STORAGE_ERROR`. Variables y decisión: ADR-0001 D43. Local: `docker compose up -d minio minio-init`.
+- **Orden de escritura:** subir el objeto, luego registrar la fila en la transacción del tenant; al borrar, marcar `deleted_at` y después eliminar el objeto del bucket (un objeto huérfano es recuperable, una fila sin objeto no).
+
 ## Modo Offline (Desktop Tauri 2.0 / Mobile UniFFI)
 SQLite/libSQL embebido replicando exclusivamente los datos del `tenant_id` autenticado con protocolo bidireccional `push()`/`pull()` ([Turso Sync](https://turso.tech/blog/turso-sync-local-first-sqlite-with-push-and-pull)) o cola *outbox* local con resolución determinista y *tombstones*.

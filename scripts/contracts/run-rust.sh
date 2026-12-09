@@ -5,7 +5,7 @@
 #   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off; the
 #   contract user is the fixture admin and holds `setup:manage`, so it may register)
 #   plus a second server with the default limits -> rls_isolation + rbac_engine + tenant_resolution +
-#   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting, object-definition, record and navigation-admin and module-licence tests + rate-limit tests
+#   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting, object-definition, record and navigation-admin and module-licence tests + object storage (MinIO) + rate-limit tests
 #   -> SIGTERM graceful-shutdown check.
 # Always stops both servers (whole process groups) and drops the database.
 # Env overrides: see lib-db.sh (PGUSER_NAME is the superuser used only to create/drop the database
@@ -177,6 +177,25 @@ echo "[rust] auth_limits (login rate limits, trusted proxy, register without set
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_limits -- --ignored
+
+echo "[rust] object_storage (S3-compatible: put/get, limits, content types, delete, presigned URLs, tenant-scoped keys; compose MinIO)"
+# Dev-only MinIO credentials of docker-compose.yml; the same variables the server reads (D43).
+STORAGE_S3_ENDPOINT="${STORAGE_S3_ENDPOINT:-http://127.0.0.1:9000}"
+STORAGE_S3_BUCKET="${STORAGE_S3_BUCKET:-vantegrate-dev}"
+STORAGE_S3_ACCESS_KEY_ID="${STORAGE_S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER:-minio_dev_user}}"
+STORAGE_S3_SECRET_ACCESS_KEY="${STORAGE_S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD:-minio_dev_secret}}"
+if ! curl -fsS --max-time 5 "$STORAGE_S3_ENDPOINT/minio/health/ready" >/dev/null 2>&1; then
+  echo "[rust] starting the compose MinIO (docker compose up -d minio)"
+  (cd "$REPO_ROOT" && perl -e 'alarm 240; exec @ARGV' docker compose up -d --wait minio >/dev/null) \
+    || { echo "[rust] could not start MinIO (is OrbStack running?)" >&2; exit 1; }
+fi
+# One-shot bucket creation (idempotent: --ignore-existing).
+(cd "$REPO_ROOT" && perl -e 'alarm 240; exec @ARGV' docker compose run --rm minio-init >/dev/null 2>&1) \
+  || { echo "[rust] minio-init (bucket creation) failed" >&2; exit 1; }
+STORAGE_TESTS_REQUIRED=1 STORAGE_S3_ENDPOINT="$STORAGE_S3_ENDPOINT" STORAGE_S3_BUCKET="$STORAGE_S3_BUCKET" \
+STORAGE_S3_ACCESS_KEY_ID="$STORAGE_S3_ACCESS_KEY_ID" STORAGE_S3_SECRET_ACCESS_KEY="$STORAGE_S3_SECRET_ACCESS_KEY" \
+STORAGE_S3_PATH_STYLE=true \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test object_storage -- --ignored
 
 # Last: SIGTERM must stop the server gracefully (the log line proves the drain path ran).
 echo "[rust] graceful shutdown on SIGTERM"

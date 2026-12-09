@@ -313,6 +313,16 @@ impl From<vantegrate_core_outbound::OutboundError> for ApiError {
     }
 }
 
+/// 503 `STORAGE_NOT_CONFIGURED`, 502 `STORAGE_ERROR`, 413 `STORAGE_OBJECT_TOO_LARGE`, 415
+/// `STORAGE_CONTENT_TYPE_NOT_ALLOWED`, 404 `STORAGE_OBJECT_NOT_FOUND`, 400 `STORAGE_INVALID_KEY` /
+/// `STORAGE_INVALID_EXPIRY` (ADR-0001 D43). The detail never carries endpoints, keys or signed URLs.
+impl From<vantegrate_core_storage::StorageError> for ApiError {
+    fn from(e: vantegrate_core_storage::StorageError) -> Self {
+        let status = StatusCode::from_u16(e.http_status()).unwrap_or(StatusCode::BAD_GATEWAY);
+        Self::new(status, e.code(), e.to_string())
+    }
+}
+
 impl IntoResponse for ApiError {
     /// An empty response carrying the error as an extension; `request_context` renders it.
     fn into_response(self) -> Response {
@@ -323,5 +333,40 @@ impl IntoResponse for ApiError {
         }
         res.extensions_mut().insert(self);
         res
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vantegrate_core_storage::StorageError;
+
+    #[test]
+    fn storage_errors_map_to_their_status_and_stable_code() {
+        for (err, status, code) in [
+            (StorageError::NotConfigured, 503, "STORAGE_NOT_CONFIGURED"),
+            (
+                StorageError::TooLarge { limit: 5 },
+                413,
+                "STORAGE_OBJECT_TOO_LARGE",
+            ),
+            (
+                StorageError::ContentTypeNotAllowed,
+                415,
+                "STORAGE_CONTENT_TYPE_NOT_ALLOWED",
+            ),
+            (StorageError::NotFound, 404, "STORAGE_OBJECT_NOT_FOUND"),
+            (StorageError::InvalidKey, 400, "STORAGE_INVALID_KEY"),
+            (StorageError::InvalidExpiry, 400, "STORAGE_INVALID_EXPIRY"),
+            (
+                StorageError::Upstream("provider unreachable"),
+                502,
+                "STORAGE_ERROR",
+            ),
+        ] {
+            let api = ApiError::from(err.clone());
+            assert_eq!((api.status.as_u16(), api.code), (status, code), "{err:?}");
+            assert_eq!(api.detail, err.to_string());
+        }
     }
 }

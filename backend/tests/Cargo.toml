@@ -98,6 +98,11 @@ path = "navigation_admin_rust/main.rs"
 name = "modules_rust"
 path = "modules_rust/main.rs"
 
+# Object storage (T37, ADR-0001 D43) against the compose MinIO (STORAGE_S3_* variables, run-rust.sh).
+[[test]]
+name = "object_storage"
+path = "object_storage/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-auth.workspace = true
@@ -106,6 +111,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 serde_json = "1"
 sqlx.workspace = true
 uuid.workspace = true
+vantegrate-core-storage.workspace = true
 vantegrate-core-store.workspace = true
 vantegrate-core-types.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }

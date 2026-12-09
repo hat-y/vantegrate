@@ -2,6 +2,7 @@
 # brew Postgres may own 5432 and must not be used by our scripts.
 #   docker compose up -d      # first start runs backend/db/bootstrap.sql (roles) via initdb
 #   docker compose down -v    # wipe the volume to re-run initdb
+#   docker compose up -d minio minio-init   # S3-compatible storage (T37, D43)
 # Dev-only credentials; override through the environment.
 services:
   postgres:
@@ -22,5 +23,46 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+
+  # T37 (D43): S3-compatible object storage for local dev. API on 127.0.0.1:9000, console on
+  # 127.0.0.1:9001, never exposed on other interfaces. DEV-ONLY credentials below (override through
+  # the environment); production uses any S3 provider with its own keys.
+  minio:
+    # Upstream minio/minio images left Docker Hub and Quay (2025); bitnamilegacy keeps the frozen
+    # 2025.4.22 build available. Dev-only: production uses a managed S3 provider, not this image.
+    image: bitnamilegacy/minio:2025.4.22
+    entrypoint: ["minio"]
+    command: ["server", "/bitnami/minio/data", "--console-address", ":9001"]
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio_dev_user}           # DEV ONLY
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_dev_secret} # DEV ONLY
+    volumes:
+      - vantegrate_miniodata:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  # One-shot: creates the bucket (idempotent) once MinIO is healthy, then exits 0.
+  minio-init:
+    image: bitnamilegacy/minio-client:2025.4.16
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio_dev_user}           # DEV ONLY
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_dev_secret} # DEV ONLY
+      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-vantegrate-dev}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc mb --ignore-existing "local/$$STORAGE_S3_BUCKET"
 volumes:
   vantegrate_pgdata:
+  vantegrate_miniodata:

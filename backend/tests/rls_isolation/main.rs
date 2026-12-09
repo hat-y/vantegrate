@@ -13,6 +13,7 @@ mod navigation;
 mod records;
 mod setup_audit;
 mod sharing;
+mod stored_objects;
 mod views;
 
 use sqlx::postgres::PgPoolOptions;
@@ -666,6 +667,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "roles",
             "setup_audit_trail",
             "sharing_rules",
+            "stored_objects",
             "tenant_modules",
             "tenants",
             "user_permission_set_groups",

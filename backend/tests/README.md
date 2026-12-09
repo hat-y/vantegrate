@@ -1,9 +1,9 @@
 # vantegrate-integration-tests
 
-Twelve ignored-by-default test targets (plain `cargo test --workspace` stays green with no
+Ignored-by-default test targets (plain `cargo test --workspace` stays green with no
 database or server): `api_contracts` (HTTP conformance, below), `rls_isolation` (SQL as the app
 role), `rbac_engine` (RBAC engine, below), `tenant_resolution` (HTTP, Host header, tenant cache), `http_hardening` (raw TCP:
-malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below), `roles_rust` (Rust-only role hierarchy checks, below), `permission_sets_rust` (Rust-only permission set checks, below), `groups_rust` (Rust-only group checks, below), `muting_rust` (Rust-only muting set checks, below), `custom_objects_rust` (Rust-only object/field definition checks, below), `records_rust` (Rust-only record and visibility/sharing checks, below), `navigation_admin_rust` (Rust-only navigation admin checks, below) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
+malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below), `roles_rust` (Rust-only role hierarchy checks, below), `permission_sets_rust` (Rust-only permission set checks, below), `groups_rust` (Rust-only group checks, below), `muting_rust` (Rust-only muting set checks, below), `custom_objects_rust` (Rust-only object/field definition checks, below), `records_rust` (Rust-only record and visibility/sharing checks, below), `navigation_admin_rust` (Rust-only navigation admin checks, below) `object_storage` (S3-compatible storage against the compose MinIO: `docker compose up -d minio minio-init`, `STORAGE_S3_*` variables, `STORAGE_TESTS_REQUIRED=1` makes a missing service a failure; D43) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
 them against a throwaway database of the compose Postgres (see "Local Postgres").
 
 ## Local Postgres (Docker / OrbStack, S20)

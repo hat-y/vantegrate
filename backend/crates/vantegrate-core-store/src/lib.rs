@@ -14,6 +14,7 @@ pub mod records;
 pub mod seed;
 pub mod setup_audit;
 pub mod sharing;
+pub mod stored_objects;
 pub mod tenant;
 pub mod view_preferences;
 
