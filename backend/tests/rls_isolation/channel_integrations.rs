@@ -642,3 +642,67 @@ async fn credentials_roundtrip_through_postgres_and_stay_bound_to_tenant_and_key
     ));
     // The transaction is dropped: globex's real row is untouched.
 }
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
+async fn the_migrator_exemption_covers_lines_only_never_credentials() {
+    // The resolve function needs the migrator to read `channel_lines` across tenants; the same
+    // exemption on `channel_credentials` would let any migrator session read every tenant's
+    // ciphertext. Seed a credential through the app role, then look as the migrator.
+    // Sealed with the store and a real (fake-key) cipher, so other tests that open every
+    // credential of the tenant keep working with this row present.
+    let app = pool(1).await;
+    let acme = tenant_id(&app, "acme").await;
+    let actor = a_user(&app, acme).await;
+    let (store, acme_ctx, _) = stores().await;
+    let a = keys(KEY_A, "v1");
+    let mut tx = store.begin_tenant(&acme_ctx).await.unwrap();
+    tx.put_channel_credential(
+        &a,
+        PROVIDER_META_CLOUD,
+        "verify_token",
+        "FAKE-verify-token-0001",
+        actor,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = tx_as(&app, acme).await;
+    let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_credentials")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    drop(tx);
+    assert!(visible >= 1, "the tenant sees its own credentials");
+
+    let migrator = migrator_pool(1).await;
+    let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_credentials")
+        .fetch_one(&migrator)
+        .await
+        .unwrap();
+    assert_eq!(
+        seen, 0,
+        "a migrator session without a tenant reads no credentials"
+    );
+    let err = sqlx::query(
+        "INSERT INTO channel_credentials (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
+         VALUES ($1, 'meta_cloud', 'app_secret', $2, $3, 'v1', 'fake')",
+    )
+    .bind(acme)
+    .bind(vec![7u8; 30])
+    .bind(vec![1u8; 12])
+    .execute(&migrator)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        sqlstate(&err).as_deref(),
+        Some("42501"),
+        "migrator writes are refused: {err}"
+    );
+    // Lines, by contrast, are readable by the migrator (that is what resolve_channel_line uses).
+    let lines: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_lines")
+        .fetch_one(&migrator)
+        .await
+        .unwrap();
+    assert!(lines >= 0);
+}
