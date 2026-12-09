@@ -182,6 +182,14 @@ path = "settings_rust/main.rs"
 name = "chat_console_rust"
 path = "chat_console_rust/main.rs"
 
+# Chat folder administration (T62, ADR-0001 D58): `/api/chat/folders/admin`, `/api/chat/folders/{id}` and
+# `/api/chat/folder-rules[/{id}]` behind the sellium-chat licence then `setup:manage` (folders and rules
+# CRUD, matcher validation, archived-folder 409, audit rows, no-op PATCH, tenant isolation) over HTTP
+# (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Serial: one test flips globex's licence.
+[[test]]
+name = "chat_folders_rust"
+path = "chat_folders_rust/main.rs"
+
 # Chat ingestion (T63, ADR-0001 D55): Meta's webhook `/webhooks/meta/{tenant}` (verification, signature,
 # messages, statuses), the debounced bot job against a stand-in n8n (CHAT_STUB_ADDR), HITL routing,
 # idempotency, tenant/line ownership and the n8n tool routes over HTTP (TENANCY_BASE_URL +
