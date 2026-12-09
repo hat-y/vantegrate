@@ -6,6 +6,7 @@
 //! `RLS_DATABASE_URL=... cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored`
 
 mod arconte;
+mod assistant_runtime;
 mod audit_order;
 mod channel_integrations;
 mod chat;
@@ -658,6 +659,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
         [
             "arconte_run_results",
             "arconte_runs",
+            "assistant_runtime_configs",
             "channel_credentials",
             "channel_lines",
             "chat_folder_rules",
