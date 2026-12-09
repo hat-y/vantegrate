@@ -193,6 +193,11 @@ ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" ARCONTE_UNCONFIGURED_BASE_URL="http
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test arconte_rust -- --ignored --test-threads=1
 
+echo "[rust] orders_rust (Order records + actions: lines, numbering, state machine, stock ledger, OWD/capabilities, concurrent confirms, tenant isolation)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test orders_rust -- --ignored
+
 echo "[rust] auth_limits (login rate limits, trusted proxy, register without setup:manage)"
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \

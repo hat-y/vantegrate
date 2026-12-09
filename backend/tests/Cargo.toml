@@ -117,6 +117,14 @@ path = "job_queue/main.rs"
 name = "arconte_rust"
 path = "arconte_rust/main.rs"
 
+# Orders (T57, ADR-0001 D47): the builtin Order object through the records API plus the order
+# actions (lines, numbering, state machine, stock with its ledger, OWD/capabilities, concurrent
+# confirms, tenant isolation) over HTTP (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Tests use
+# their own customers and products, so they can run in parallel on the shared tenants.
+[[test]]
+name = "orders_rust"
+path = "orders_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-auth.workspace = true

@@ -263,6 +263,10 @@ Field creation (module `field_access` of `custom_objects_rust`): a new field and
 
 Fixtures: since fail-closed FLS, the `records_rust` helper `grant_on` also grants `read` + `edit` on every field the object has at that moment (read from SQL), so the other modules, which test capabilities and visibility, keep their meaning; a field added after the grant needs another `grant_on`. The shared `api_contracts` adapter does the same for `records_actor` (Rust only) and `assert_schema_fields_without_field_grants` states the one shared-test difference: a custom object's schema is empty for a caller without field grants on Rust and complete on TS (fail-open). `rls_isolation` pins the fixture admin at `1 + 4*6 + 2*29` effective capabilities (T23 had `1 + 4*6`; +58 = read and edit on 29 builtin fields).
 
+## `orders_rust`
+
+Orders (T57, ADR-0001 D47, S27, S33) over HTTP (`TENANCY_BASE_URL`, `TENANCY_ADMIN_DATABASE_URL` for ledger/stock reads by the ids the test made, `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`). Every test makes its own customer and products, so the tests run in parallel on `acme`/`globex` and never assume absolute counts. Modules: `create` (lines, `ORD-YYYY-NNN` numbering per tenant and year, price snapshot, totals, validation that stores nothing, read-only `orderNumber`/`status` on create and PATCH, list, tenant isolation), `transitions` (each valid and each invalid transition, audit rows, unknown actions), `stock` (confirm with ledger rows, shortage 409 changing nothing, cancel/rollback restore, draft cancel/ship/deliver do not move stock, concurrent confirms never oversell), `lines` (`add-item`/`remove-item`, draft only, `ORDER_EMPTY`, concurrent line edits), `access` (404 for an invisible order on every action, `orders:edit` vs `orders:modify_all` for rollback, field security with `orderNumber` always readable).
+
 ## `auth_limits`
 
 `LIMITS_BASE_URL` = the second server (default S18 limits, `TRUSTED_PROXIES=127.0.0.1`),
