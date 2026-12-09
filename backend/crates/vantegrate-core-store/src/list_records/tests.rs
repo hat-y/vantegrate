@@ -158,7 +158,9 @@ fn numbers_and_dates_are_bound_as_text_with_a_cast() {
     .unwrap();
     let sql = &built.page.sql;
     assert!(
-        sql.contains("::numeric >= $") && sql.contains("::timestamptz < $"),
+        sql.contains("::numeric END) >= $")
+            && sql.contains("::timestamptz END) < $")
+            && sql.contains("pg_input_is_valid("),
         "{sql}"
     );
     assert!(sql.contains("BETWEEN"), "{sql}");
@@ -313,7 +315,7 @@ fn keyset_uses_the_row_comparison_for_built_in_keys_and_an_or_chain_with_custom_
     .unwrap();
     let sql = &built.page.sql;
     assert!(
-        sql.contains("::numeric DESC NULLS LAST, r.id DESC"),
+        sql.contains("::numeric END) DESC NULLS LAST, r.id DESC"),
         "{sql}"
     );
     assert!(
@@ -332,7 +334,10 @@ fn keyset_uses_the_row_comparison_for_built_in_keys_and_an_or_chain_with_custom_
     )
     .unwrap();
     assert!(
-        built.page.sql.contains("::numeric IS NULL AND r.id < $"),
+        built
+            .page
+            .sql
+            .contains("::numeric END) IS NULL AND r.id < $"),
         "{}",
         built.page.sql
     );

@@ -408,3 +408,68 @@ async fn pages_stay_consistent_while_records_are_created_and_deleted() {
         }
     }
 }
+
+/// T25: a stored value that does not parse as its field's kind (hand-written or legacy data; the
+/// API never writes one) sorts with the NULLs and matches no comparison, on every page, instead
+/// of failing the list.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_stored_value_that_does_not_parse_sorts_last_and_never_fails_the_list() {
+    let fx = fixture().await;
+    let gamma: Uuid = fx.id("Gamma").to_string().parse().unwrap();
+    sqlx::query(
+        "UPDATE custom_object_records \
+         SET data = data || '{\"Qty\": \"abc\", \"Day\": \"garbage\"}'::jsonb WHERE id = $1",
+    )
+    .bind(gamma)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+
+    for (sort, head) in [
+        ("Qty", ["Alpha", "Beta", "Epsilon"]),
+        ("-Qty", ["Epsilon", "Beta", "Alpha"]),
+    ] {
+        let mut seen = Vec::new();
+        for limit in [1, 2, 5] {
+            let names = walk(&fx, &fx.actor, &[("sort", sort)], limit).await;
+            assert_eq!(names[..3], head, "sort {sort} limit {limit}: {names:?}");
+            let mut tail = names[3..].to_vec();
+            tail.sort();
+            assert_eq!(tail, ["Delta", "Gamma"], "sort {sort} limit {limit}");
+            seen.push(names);
+        }
+        assert!(
+            seen.windows(2).all(|w| w[0] == w[1]),
+            "pages agree: {seen:?}"
+        );
+    }
+    for sort in ["Day", "-Day"] {
+        let names = walk(&fx, &fx.actor, &[("sort", sort)], 2).await;
+        assert_eq!(names.len(), 5, "{sort}: {names:?}");
+        let at = names.iter().position(|n| n == "Gamma").unwrap();
+        assert!(at >= 3, "{sort}: Gamma sorts with the NULLs: {names:?}");
+    }
+    // Comparisons skip it; the count and the legacy envelope still answer.
+    for (key, value) in [("filter[Qty__gt]", "0"), ("filter[Day__lt]", "2100-01-01")] {
+        let res = fx.list(&fx.actor, &qs(&[(key, value)])).await;
+        res.assert_status(200);
+        let names: Vec<&str> = res.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["data"]["Name"].as_str().unwrap())
+            .collect();
+        assert!(!names.contains(&"Gamma"), "{key}: {names:?}");
+    }
+    let res = fx
+        .list(&fx.actor, &qs(&[("sort", "Qty"), ("total", "true")]))
+        .await;
+    res.assert_status(200);
+    assert_eq!(res.body["total"], 5, "{}", res.body);
+    let res = fx
+        .list(&fx.actor, &qs(&[("sort", "Qty"), ("legacy", "offset")]))
+        .await;
+    res.assert_status(200);
+    assert_eq!(res.body["total"], 5, "{}", res.body);
+}

@@ -138,6 +138,17 @@ fn cast_of(kind: FieldKind) -> Option<&'static str> {
     }
 }
 
+/// `expr` cast to `cast`, or NULL when the stored text is not a valid `cast` (T25): a hand-written
+/// or legacy value that does not parse sorts with the NULLs and matches no comparison, instead of
+/// failing the whole list (Postgres 16+ `pg_input_is_valid`). `text` needs no check.
+fn safe_cast(expr: &str, cast: &str) -> String {
+    if cast == "text" {
+        format!("{expr}::text")
+    } else {
+        format!("(CASE WHEN pg_input_is_valid({expr}, '{cast}') THEN {expr}::{cast} END)")
+    }
+}
+
 /// A JSON number token with no loss for integers (`f64` otherwise; the operand is finite).
 fn json_number(raw: &str) -> String {
     match raw.parse::<i64>() {
@@ -209,11 +220,11 @@ fn leaf_sql(ctx: &mut Ctx, leaf: &Leaf) -> String {
                 FilterOp::Gte => ">=",
                 _ => "<=",
             };
-            let lhs = format!("{}::{}", ctx.text(field), cast.unwrap_or("text"));
+            let lhs = safe_cast(&ctx.text(field), cast.unwrap_or("text"));
             format!("({lhs} {op} {})", typed(ctx, o))
         }
         (FilterOp::Between, FilterValue::Range(low, high)) => {
-            let lhs = format!("{}::{}", ctx.text(field), cast.unwrap_or("text"));
+            let lhs = safe_cast(&ctx.text(field), cast.unwrap_or("text"));
             let (low, high) = (typed(ctx, low), typed(ctx, high));
             format!("({lhs} BETWEEN {low} AND {high})")
         }
@@ -292,7 +303,7 @@ fn sort_expr(ctx: &mut Ctx, target: &SortTarget) -> SortExpr {
         SortTarget::Field { name, .. } => {
             let base = ctx.text(name);
             let typed = |cast: &'static str| {
-                let expr = format!("{base}::{cast}");
+                let expr = safe_cast(&base, cast);
                 SortExpr {
                     text: format!("{expr}::text"),
                     expr,
@@ -302,7 +313,7 @@ fn sort_expr(ctx: &mut Ctx, target: &SortTarget) -> SortExpr {
             match target.ty() {
                 SortType::Number => typed("numeric"),
                 SortType::Boolean => typed("boolean"),
-                SortType::Timestamp => timestamp(format!("{base}::timestamptz")),
+                SortType::Timestamp => timestamp(safe_cast(&base, "timestamptz")),
                 _ => SortExpr {
                     text: base.clone(),
                     expr: base,
