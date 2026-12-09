@@ -303,7 +303,8 @@ impl TenantTx {
                 self.find_object(object_id, false).await?,
                 self.find_rule(object_id, rule_id, false).await?,
             ) else {
-                continue;
+                // Both rows exist (FK, row locks held): failing beats an unaudited cascade.
+                return Err(StoreError::Db(sqlx::Error::RowNotFound));
             };
             self.insert_audit(&crate::custom_objects::AuditEntry {
                 record_id: rule_id,

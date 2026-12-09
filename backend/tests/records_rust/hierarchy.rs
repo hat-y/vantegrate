@@ -397,6 +397,28 @@ async fn a_rule_put_that_changes_nothing_writes_no_audit_row() {
     }
     let ops: Vec<String> = rule_audit(&rid).await.into_iter().map(|r| r.0).collect();
     assert_eq!(ops, ["create"]);
+    // Same for a role target (the key resolves to the stored role id).
+    let key = base("t24-noop-");
+    role(&host, &admin, &key, None).await;
+    let made = rule(
+        &host,
+        &admin,
+        &obj,
+        rule_body(json!("VIP"), "role", &key, "read"),
+    )
+    .await;
+    let role_rule = rule_id(&made);
+    let role_path = format!("{}/{role_rule}", rules(&obj));
+    let same = json!({ "sharedWithType": "role", "sharedWithId": key, "accessLevel": "read" });
+    let put = call(Method::PUT, &host, &role_path, Some(&admin), Some(same)).await;
+    put.assert_status(200);
+    assert_eq!(put.body["rule"], made.body["rule"]);
+    let ops: Vec<String> = rule_audit(&role_rule)
+        .await
+        .into_iter()
+        .map(|r| r.0)
+        .collect();
+    assert_eq!(ops, ["create"]);
     // A real change is still audited.
     call(
         Method::PUT,
@@ -430,6 +452,23 @@ async fn deleting_a_role_audits_every_rule_it_takes_with_it() {
         .await;
         ids.push(rule_id(&made));
     }
+    // A rule on an object disabled afterwards is audited too.
+    let off = object(&host, &admin, &[tier_field()]).await;
+    let made = rule(
+        &host,
+        &admin,
+        &off,
+        rule_body(json!("VIP"), "role", &key, "read"),
+    )
+    .await;
+    ids.push(rule_id(&made));
+    let disable = format!(
+        "{ADMIN_PATH}/objects/{}/disable",
+        off["id"].as_str().unwrap()
+    );
+    call(Method::POST, &host, &disable, Some(&admin), None)
+        .await
+        .assert_status(204);
     let path = format!("/api/v1/roles/{key}");
     call(Method::DELETE, &host, &path, Some(&admin), None)
         .await
