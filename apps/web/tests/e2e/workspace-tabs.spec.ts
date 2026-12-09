@@ -41,7 +41,6 @@ test.describe('Workspace tabs navigation', () => {
     await expect(page.getByRole('link', { name: 'Productos' }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Pedidos' }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Chat Console' }).first()).toBeVisible();
-    await expect(page.getByRole('link', { name: 'A/B Benchmark' }).first()).toBeVisible();
   });
 
   test('clicking a tab pill navigates to that tab', async ({ page, context }) => {

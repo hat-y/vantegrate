@@ -11,7 +11,6 @@ import {
   resolveAssistantRuntimeTarget,
 } from '@/custom/lib/assistantRuntimeTarget';
 import { listAssistantRuntimeConfigs } from '@/custom/lib/assistantRuntimeClient';
-import ComparatorPage from '@/core/components/sellium/comparator/ComparatorPage';
 import { PermissionSetsPage } from '@/core/setup/components/PermissionSetsPage';
 import {
   parseDetailPane,
@@ -105,10 +104,6 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'agentes' && knownItem.ID === 'general') {
     return await renderAssistantRuntimePage();
-  }
-
-  if (knownSection.ID === 'agentes' && knownItem.ID === 'comparator') {
-    return <ComparatorPage />;
   }
 
   if (

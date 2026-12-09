@@ -63,8 +63,8 @@ export type RunDetail = Omit<ArconteRunDetail, 'schemaHint' | 'results'> & {
 
 /**
  * ArconteApiError — thrown by the `call<T>` helper on non-2xx upstream
- * responses. Mirrors `ComparatorApiError` so callers can use a single
- * try/catch path and recover specific status codes (e.g. 404/502/503
+ * responses. Callers can use a single
+ * try/catch path to recover specific status codes (e.g. 404/502/503
  * mean "backend not deployed" — show the graceful UX).
  */
 export class ArconteApiError extends Error {

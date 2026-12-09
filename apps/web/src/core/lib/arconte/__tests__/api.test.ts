@@ -266,7 +266,7 @@ describe('arconte client api', () => {
     expect(res!.prompt).toBe('Extract…');
   });
 
-  it('getRun returns null on 404 (matching comparator pattern)', async () => {
+  it('getRun returns null on 404 (run deleted or never existed)', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       makeResponse('Not Found', { status: 404, contentType: 'text/plain' }),
     );

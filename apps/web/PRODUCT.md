@@ -35,7 +35,7 @@ The current live product model includes:
 - a login flow backed by a session cookie
 - a dashboard entry point
 - app and tab navigation inspired by Salesforce-style consoles
-- product-specific tools such as Sellium surfaces and specialized workflows like comparator and document-processing flows
+- product-specific tools such as Sellium surfaces and specialized workflows like document-processing flows
 
 ## Capabilities and Constraints
 

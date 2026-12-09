@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Unit coverage for EmptyState — the centered card shown when a list has
 // no rows (used by ResponsiveTable when rows=[], and directly on the
-// comparator/results page when no comparables match the filter).
+// results page when no comparables match the filter).
 // Contracts exercised:
 //
 //   (a) Renders the title text.

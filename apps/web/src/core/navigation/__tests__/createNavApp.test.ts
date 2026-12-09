@@ -14,7 +14,7 @@ describe('createNavApp', () => {
       icon: 'chat_bubble',
       tabs: [
         { id: 'chat-console', label: 'Chat Console', slug: 'chat-console', componentKey: 'SelliumChatConsolePage' },
-        { id: 'comparator', label: 'A/B Benchmark', slug: 'comparator', componentKey: 'ComparatorPage' },
+        { id: 'customers', label: 'Clientes', slug: 'customers', componentKey: 'CustomerPage' },
       ],
     });
 
@@ -34,12 +34,12 @@ describe('createNavApp', () => {
     expect(app.tabs[0].SLUG).toBe('chat-console');
 
     // Second tab
-    expect(app.tabs[1].ID).toBe('tab-sellium-comparator');
+    expect(app.tabs[1].ID).toBe('tab-sellium-customers');
     expect(app.tabs[1].APP_ID).toBe('app-sellium');
-    expect(app.tabs[1].LABEL).toBe('A/B Benchmark');
-    expect(app.tabs[1].COMPONENT_KEY).toBe('ComparatorPage');
+    expect(app.tabs[1].LABEL).toBe('Clientes');
+    expect(app.tabs[1].COMPONENT_KEY).toBe('CustomerPage');
     expect(app.tabs[1].SORT_ORDER).toBe(2);
-    expect(app.tabs[1].SLUG).toBe('comparator');
+    expect(app.tabs[1].SLUG).toBe('customers');
   });
 
   it('passes requiredPermission through as REQUIRED_PERMISSION', () => {

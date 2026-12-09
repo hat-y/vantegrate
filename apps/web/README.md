@@ -43,27 +43,13 @@ visual, considerá si el cambio es **de tokens** (entonces va en
 `core/design-system/`) o **de layout/markup** (entonces va en
 `src/custom/`).
 
-#### Documented exception: `src/core/components/comparator/` and `src/core/lib/comparator/` (added: feat(core): promote-comparator)
+#### Removed in the Rust migration (T46): comparator
 
-After the `feat(core): promote-comparator` change, the comparator
-surface (UI components, type-safe backend client, lightweight RSC
-client) ships as core functionality of the template. Forks do **not**
-need to copy any code into `src/custom/`. The shipping model:
-
-- `src/core/components/comparator/` — components are core.
-- `src/core/lib/comparator/` — backend client is core.
-- `src/core/registry/componentRegistry.ts` declares the route under the
-  `COMPONENT_KEY` `ComparatorPage`.
-- Per-fork customization goes through `src/custom/lib/nav.ts` (which
-  tabs are visible) and the persisted `localStorage` state (model ID
-  defaults). No compat shim is needed — there is no `src/custom/
-  components/comparator/*` shadow anymore; everything comparator is
-  pure core.
-
-Like the design-system exception, changes to these comparator paths
-belong in the upstream template. Forks should keep client-specific
-navigation and persisted defaults in their custom layer rather than
-forking the core comparator implementation.
+The comparator surface (`src/core/components/comparator/`,
+`src/core/lib/comparator/`, the `ComparatorPage` component key, the
+`/api/comparator/*` BFF route and the `comparator` feature/nav slug) was
+removed in the Rust migration (T46). `ModelCombobox` now lives in
+`src/core/components/forms/ModelCombobox.tsx`.
 
 ### ¿Cómo agregar una página propia para un cliente?
 1. **Crear el componente**: Cree el archivo React (ej: `MyCustomPage.tsx`) dentro de `src/custom/pages/`.

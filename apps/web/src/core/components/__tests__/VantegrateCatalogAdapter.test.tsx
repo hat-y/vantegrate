@@ -126,14 +126,6 @@ function makeSelliumNav(): NavApp {
         SLUG: 'chat-console',
       },
       {
-        ID: 'tab-sellium-comparator',
-        APP_ID: 'app-sellium',
-        LABEL: 'A/B Benchmark',
-        COMPONENT_KEY: 'ComparatorPage',
-        SORT_ORDER: 2,
-        SLUG: 'comparator',
-      },
-      {
         ID: 'tab-sellium-orders',
         APP_ID: 'app-sellium',
         LABEL: 'Pedidos',
@@ -207,7 +199,7 @@ describe('VantegrateCatalogAdapter.onCloseApp route-awareness', () => {
     mockTabsState = {
       tabs: [
         makeTab({ id: 'tab-chat', tabSlug: 'chat-console' }),
-        makeTab({ id: 'tab-comp', tabSlug: 'comparator' }),
+        makeTab({ id: 'tab-comp', tabSlug: 'customers' }),
       ],
     };
 

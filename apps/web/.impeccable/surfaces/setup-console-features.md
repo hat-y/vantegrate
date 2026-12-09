@@ -12,7 +12,7 @@ related_targets:
 # Setup → Console feature permissions (Permission Sets)
 
 ## Scope and mode
-Operate. Admin edits Tab Settings + feature grants for console tools (A/B Benchmark, Chat Console, Procesar, …) in the same Object Settings drill-down used for objects.
+Operate. Admin edits Tab Settings + feature grants for console tools (Chat Console, Procesar, …) in the same Object Settings drill-down used for objects.
 
 ## Audience and job
 Org admin configures what a Permission Set can see (Available/Visible) and do (feature `:read|:write|:run|:send`) for console tools that are not CRM objects.
@@ -25,7 +25,6 @@ Org admin configures what a Permission Set can see (Available/Visible) and do (f
 - Same Guardar persists tab + feature grants without wiping object/field grants.
 
 ## Confirmed feature map (front)
-- `comparator` ← tab `comparator`: read, run
 - `chat` ← tab `chat-console`: read, send, take_control, return_control — see [chat-console-actions](chat-console-actions.md)
 - `process` ← tab `process`: read, run
 - `assistant_runtime`: read, write (no nav tab yet)
@@ -35,4 +34,4 @@ Org admin configures what a Permission Set can see (Available/Visible) and do (f
 - Do not invent feature actions the backend does not seed/enforce.
 - Fail-open for Tab Settings when no `tab.*` in effective perms.
 - Profiles Tab Settings / feature matrices remain out of this slice unless asked.
-- Backend must seed `chat:read`, `chat:take_control`, `chat:return_control`, `process:read`, `process:run` (and keep existing comparator/assistant/`chat:send` keys) or PS save will 400 UNKNOWN_PERMISSION.
+- Backend must seed `chat:read`, `chat:take_control`, `chat:return_control`, `process:read`, `process:run` (and keep existing assistant/`chat:send` keys) or PS save will 400 UNKNOWN_PERMISSION.

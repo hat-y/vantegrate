@@ -134,7 +134,7 @@ describe('reducer', () => {
       };
       const after = reducer(state, {
         type: 'OPEN',
-        tab: makeTab({ id: 'b', tabSlug: 'comparator' }),
+        tab: makeTab({ id: 'b', tabSlug: 'customers' }),
       });
       expect(after.capModalPending).toBeNull();
     });

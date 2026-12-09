@@ -861,7 +861,7 @@ function PermissionSetDetailInner({
           <li>
             <RelatedLink
               title="Configuración de objetos"
-              description="Objetos (permisos + tabs) y tabs del console como Procesar o A/B Benchmark."
+              description="Objetos (permisos + tabs) y tabs del console como Procesar."
               onClick={() => setPane({ id: 'object-settings' })}
             />
           </li>

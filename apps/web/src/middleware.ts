@@ -25,12 +25,6 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(url, 308);
   }
 
-  if (pathname === '/sellium/comparator' || pathname === '/agentes/comparator') {
-    const url = req.nextUrl.clone();
-    url.pathname = '/setup/agentes/comparator';
-    return NextResponse.redirect(url, 308);
-  }
-
   // Define public paths
   const isPublicPath =
     pathname === '/login' ||

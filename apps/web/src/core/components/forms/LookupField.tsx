@@ -9,11 +9,11 @@
 // so every generic combobox behaves the same.
 //
 // Why a wrapper around ModelCombobox:
-//   The comparator's ModelCombobox is the only in-house combobox with
-//   proper ARIA semantics. We re-export it under forms/ and wrap it here
+//   ModelCombobox is the only in-house combobox with
+//   proper ARIA semantics. It lives under forms/ and is wrapped here
 //   so the lookup-specific concerns (label-to-id mapping, target lookup,
 //   dev-warning fallback) live in their own file. The wrapper never
-//   modifies the comparator's behaviour; it only translates inputs and
+//   modifies ModelCombobox's behaviour; it only translates inputs and
 //   outputs.
 //
 // Target resolution:
@@ -75,7 +75,7 @@ export default function LookupField({
   const resolvedOptions = useLookupOptions(target, options);
 
   // Map id -> label so the input can show the resolved label, not the
-  // raw id. The comparator's input is text-bound; we want the user to
+  // raw id. ModelCombobox's input is text-bound; we want the user to
   // see something meaningful.
   const labelByValue = useMemo(() => {
     const map = new Map<string, string>();
@@ -98,7 +98,7 @@ export default function LookupField({
     [resolvedOptions],
   );
 
-  // The value the comparator shows in its input. When the id has a
+  // The value the combobox shows in its input. When the id has a
   // matching label, prefer the label; otherwise keep the raw id so an
   // orphan reference remains visible until the user picks a catalogue row.
   const displayValue = labelByValue.get(currentId) ?? currentId;

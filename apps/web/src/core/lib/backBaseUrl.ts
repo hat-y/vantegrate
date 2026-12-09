@@ -4,8 +4,8 @@
  *
  * The convention across the front is: **the code owns the `/api`
  * prefix.** Every URL builder (`backServerFetch`, `chatClient`, the
- * `/api/auth/*` BFF, the `/api/comparator/*` and `/api/core/*` BFF
- * proxies, `core/lib/comparator/backend.ts`) appends `/api/<route>` to
+ * `/api/auth/*` BFF, the `/api/core/*` BFF
+ * proxy) appends `/api/<route>` to
  * the base returned here. The env var must therefore be host-only, e.g.
  * `http://platform-backend-1:3000`, NOT `http://.../api`.
  *

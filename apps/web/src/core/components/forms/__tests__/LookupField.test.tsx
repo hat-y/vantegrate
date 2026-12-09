@@ -130,7 +130,7 @@ describe('LookupField', () => {
     );
 
     const input = screen.getByRole('combobox');
-    // The input shows the current label (Alice) by default. The comparator
+    // The input shows the current label (Alice) by default. The combobox
     // filters the dropdown by the query text, so we clear the query first
     // to see the full option list — this matches the real-world UX where
     // the user clears the input to see all options.
@@ -155,10 +155,10 @@ describe('LookupField', () => {
     );
 
     const input = screen.getByRole('combobox');
-    // Clear the query so the comparator surfaces the full option list.
+    // Clear the query so the combobox surfaces the full option list.
     fireEvent.change(input, { target: { value: '' } });
     const bobOption = screen.getByRole('option', { name: /Bob/ });
-    // The comparator shows the selected option with a check mark; the
+    // The combobox shows the selected option with a check mark; the
     // input text also reflects the picked label.
     expect(bobOption.textContent).toContain('✓');
   });

@@ -12,10 +12,9 @@ import { filterNavByRequiredPermission } from '@/core/navigation/filterNavByRequ
 /**
  * Apps whose tab URL lives at the root (`/<slug>`) instead of under the
  * app prefix (`/<appName>/<slug>`). Currently unused — CRM object tabs
- * use redirects into `/sellium/...` routes. Workspace tabs (chat-console,
- * comparator) keep `/<appName>/<slug>` because their page modules live
- * `app/(app)/sellium/...`. Workspace tools that moved to Setup (e.g.
- * A/B Benchmark) are not NavApp tabs.
+ * use redirects into `/sellium/...` routes. Workspace tabs (chat-console) keep
+ * `/<appName>/<slug>` because their page modules live
+ * `app/(app)/sellium/...`.
  */
 export const ROOT_LEVEL_SLUGS = new Set<string>();
 

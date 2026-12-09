@@ -27,7 +27,7 @@ export interface NavTab {
   SLUG: string;
   /**
    * Effective permission key required to see/open this tab
-   * (e.g. `customers:read`, `comparator:read`). Distinct from Tab Settings
+   * (e.g. `customers:read`, `chat:read`). Distinct from Tab Settings
    * Available/Visible (`tab.*` grants).
    */
   REQUIRED_PERMISSION?: string;

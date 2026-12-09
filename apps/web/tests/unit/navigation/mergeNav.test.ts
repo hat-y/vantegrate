@@ -37,19 +37,11 @@ function staticNav(): NavApp[] {
           SLUG: 'chat-console',
         },
         {
-          ID: 'tab-sellium-comparator',
-          APP_ID: 'app-sellium',
-          LABEL: 'A/B Benchmark',
-          COMPONENT_KEY: 'ComparatorPage',
-          SORT_ORDER: 2,
-          SLUG: 'comparator',
-        },
-        {
           ID: 'tab-sellium-customers',
           APP_ID: 'app-sellium',
           LABEL: 'Clientes',
           COMPONENT_KEY: 'CustomerPage',
-          SORT_ORDER: 3,
+          SORT_ORDER: 2,
           SLUG: 'customers',
         },
         {
@@ -57,7 +49,7 @@ function staticNav(): NavApp[] {
           APP_ID: 'app-sellium',
           LABEL: 'Productos',
           COMPONENT_KEY: 'ProductPage',
-          SORT_ORDER: 4,
+          SORT_ORDER: 3,
           SLUG: 'products',
         },
         {
@@ -65,7 +57,7 @@ function staticNav(): NavApp[] {
           APP_ID: 'app-sellium',
           LABEL: 'Categorías',
           COMPONENT_KEY: 'CategoryPage',
-          SORT_ORDER: 5,
+          SORT_ORDER: 4,
           SLUG: 'categories',
           REQUIRED_PERMISSION: 'categories:read',
         },
@@ -74,7 +66,7 @@ function staticNav(): NavApp[] {
           APP_ID: 'app-sellium',
           LABEL: 'Pedidos',
           COMPONENT_KEY: 'OrderPage',
-          SORT_ORDER: 6,
+          SORT_ORDER: 5,
           SLUG: 'orders',
         },
       ],
@@ -161,9 +153,9 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
   it('returns static-only nav when customObjects is empty', () => {
     const merged = mergeCustomObjectsIntoNav(staticNav(), [], Date.now());
     const sellium = merged.find((a) => a.NAME === 'sellium')!;
-    // 6 built-in sellium tabs (chat-console, comparator, customers,
+    // 5 built-in sellium tabs (chat-console, customers,
     // products, categories, orders); no dynamic entries appended.
-    expect(sellium.tabs).toHaveLength(6);
+    expect(sellium.tabs).toHaveLength(5);
   });
 
   it('appends one tile per active custom object after static tabs', () => {
@@ -173,10 +165,10 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     ];
     const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
     const sellium = merged.find((a) => a.NAME === 'sellium')!;
-    // 6 built-in tabs + 2 dynamic entries (Leads, Tickets).
-    expect(sellium.tabs).toHaveLength(8);
-    // Dynamic entries begin at index 6 (after the 6 built-in tabs).
-    const dynamicTabs = sellium.tabs.slice(6);
+    // 5 built-in tabs + 2 dynamic entries (Leads, Tickets).
+    expect(sellium.tabs).toHaveLength(7);
+    // Dynamic entries begin at index 5 (after the 5 built-in tabs).
+    const dynamicTabs = sellium.tabs.slice(5);
     expect(dynamicTabs[0].LABEL).toBe('Leads');
     expect(dynamicTabs[0].SLUG).toBe('leads');
     expect(dynamicTabs[0].COMPONENT_KEY).toBe('EntityScreen');
@@ -191,19 +183,19 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     ];
     const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
     const sellium = merged.find((a) => a.NAME === 'sellium')!;
-    // 6 built-in + 1 dynamic (Actives); Inactives is filtered out.
-    expect(sellium.tabs).toHaveLength(7);
-    expect(sellium.tabs[6].LABEL).toBe('Actives');
+    // 5 built-in + 1 dynamic (Actives); Inactives is filtered out.
+    expect(sellium.tabs).toHaveLength(6);
+    expect(sellium.tabs[5].LABEL).toBe('Actives');
   });
 
   it('LABEL priority: pluralLabel > label > apiName (REQ-DYN-004)', () => {
-    // pluralLabel wins. Dynamic entries begin at index 6 (after 6 built-in).
+    // pluralLabel wins. Dynamic entries begin at index 5 (after 5 built-in).
     const a: ObjectLike[] = [
       { apiName: 'Lead__c', pluralLabel: 'Leads', label: 'Lead' },
     ];
     expect(
       mergeCustomObjectsIntoNav(staticNav(), a, Date.now()).find((x) => x.NAME === 'sellium')!
-        .tabs[6].LABEL,
+        .tabs[5].LABEL,
     ).toBe('Leads');
 
     // label fallback
@@ -212,7 +204,7 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     ];
     expect(
       mergeCustomObjectsIntoNav(staticNav(), b, Date.now()).find((x) => x.NAME === 'sellium')!
-        .tabs[6].LABEL,
+        .tabs[5].LABEL,
     ).toBe('Custom Object');
 
     // apiName fallback
@@ -221,7 +213,7 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     ];
     expect(
       mergeCustomObjectsIntoNav(staticNav(), c, Date.now()).find((x) => x.NAME === 'sellium')!
-        .tabs[6].LABEL,
+        .tabs[5].LABEL,
     ).toBe('Custom__c');
   });
 
@@ -230,9 +222,9 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
       { apiName: 'Lead__c', pluralLabel: '  Leads  ', label: 'Lead' },
     ];
     const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
-    // Dynamic entries begin at index 6 (after 6 built-in sellium tabs).
+    // Dynamic entries begin at index 5 (after 5 built-in sellium tabs).
     expect(
-      merged.find((x) => x.NAME === 'sellium')!.tabs[6].LABEL,
+      merged.find((x) => x.NAME === 'sellium')!.tabs[5].LABEL,
     ).toBe('Leads');
   });
 
@@ -241,8 +233,8 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
       { apiName: 'Lead__c', pluralLabel: 'Leads' },
     ];
     const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
-    // Dynamic entries begin at index 6 (after 6 built-in sellium tabs).
-    const tab = merged.find((x) => x.NAME === 'sellium')!.tabs[6];
+    // Dynamic entries begin at index 5 (after 5 built-in sellium tabs).
+    const tab = merged.find((x) => x.NAME === 'sellium')!.tabs[5];
     expect(tab.ID).toBe('tab-dynamic-Lead__c');
     expect(tab.REQUIRED_PERMISSION).toBe('lead:read');
     expect(tab.COMPONENT_KEY).toBe('EntityScreen');
@@ -254,8 +246,8 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     ];
     const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
     const sellium = merged.find((x) => x.NAME === 'sellium')!;
-    // Last built-in tab has SORT_ORDER=6, so the first dynamic tab is 7.
-    expect(sellium.tabs[6].SORT_ORDER).toBe(7);
+    // Last built-in tab has SORT_ORDER=5, so the first dynamic tab is 6.
+    expect(sellium.tabs[5].SORT_ORDER).toBe(6);
   });
 
   // ---- Determinism & non-mutation (REQ-DYN-002) ----
@@ -292,7 +284,6 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     const sellium = merged.find((x) => x.NAME === 'sellium')!;
     expect(sellium.tabs.map((t) => t.SLUG)).toEqual([
       'chat-console',
-      'comparator',
       'customers',
       'products',
       'categories',
@@ -309,9 +300,9 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
       ];
       const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
       const sellium = merged.find((x) => x.NAME === 'sellium')!;
-      // Static nav now has 6 sellium tabs (includes built-in `orders`);
-      // the colliding dynamic entry is dropped, so length stays at 6.
-      expect(sellium.tabs).toHaveLength(6); // not added
+      // Static nav now has 5 sellium tabs (includes built-in `orders`);
+      // the colliding dynamic entry is dropped, so length stays at 5.
+      expect(sellium.tabs).toHaveLength(5); // not added
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('collides with a built-in tab'),
       );
@@ -327,9 +318,9 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     ];
     const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
     const sellium = merged.find((x) => x.NAME === 'sellium')!;
-    // Dynamic entries begin at index 6 (after 6 built-in sellium tabs).
-    expect(sellium.tabs[6].SLUG).toBe('leads');
-    expect(sellium.tabs[7].SLUG).toBe('leads-2');
+    // Dynamic entries begin at index 5 (after 5 built-in sellium tabs).
+    expect(sellium.tabs[5].SLUG).toBe('leads');
+    expect(sellium.tabs[6].SLUG).toBe('leads-2');
   });
 
   it('increments collision suffix correctly for three-way collision', () => {
@@ -340,10 +331,10 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     ];
     const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
     const sellium = merged.find((x) => x.NAME === 'sellium')!;
-    // Dynamic entries begin at index 6 (after 6 built-in sellium tabs).
-    expect(sellium.tabs[6].SLUG).toBe('leads');
-    expect(sellium.tabs[7].SLUG).toBe('leads-2');
-    expect(sellium.tabs[8].SLUG).toBe('leads-3');
+    // Dynamic entries begin at index 5 (after 5 built-in sellium tabs).
+    expect(sellium.tabs[5].SLUG).toBe('leads');
+    expect(sellium.tabs[6].SLUG).toBe('leads-2');
+    expect(sellium.tabs[7].SLUG).toBe('leads-3');
   });
 
   it('empty pluralLabel falls back to apiName slug', () => {
@@ -352,8 +343,8 @@ describe('mergeCustomObjectsIntoNav (REQ-DYN-001/002/004/005/008)', () => {
     ];
     const merged = mergeCustomObjectsIntoNav(staticNav(), objects, Date.now());
     const sellium = merged.find((x) => x.NAME === 'sellium')!;
-    // Dynamic entries begin at index 6 (after 6 built-in sellium tabs).
-    expect(sellium.tabs[6].SLUG).toBe('custom__c');
+    // Dynamic entries begin at index 5 (after 5 built-in sellium tabs).
+    expect(sellium.tabs[5].SLUG).toBe('custom__c');
   });
 });
 

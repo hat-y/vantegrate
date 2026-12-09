@@ -21,7 +21,7 @@ Org admin decides which console tabs a Permission Set makes Available / Visible.
 ## Direction
 - Permission Set overview → Aplicaciones → **Configuración de objetos** (lista unificada):
   - **Objetos** → drill-down with object + field + one canonical Tab Settings row.
-  - **Tabs sin objeto** (Procesar, A/B Benchmark, Chat Console, …) → same list as Tipo “Tab”; drill-down is Tab Settings only.
+  - **Tabs sin objeto** (Procesar, Chat Console, …) → same list as Tipo “Tab”; drill-down is Tab Settings only.
 - One tab per entity: do not show Clientes + customers duplicates (built-in slug wins; mergeNav skips Customer/Product/Order apiNames).
 - Visible implica Available.
 - Grant keys: `tab.<app>.<tabSlugNormalized>:available|visible` (hyphens → underscores).

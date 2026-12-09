@@ -1,5 +1,5 @@
 /**
- * Console feature permissions (non-object tools): comparator, chat, process, …
+ * Console feature permissions (non-object tools): chat, process, …
  *
  * Keys are backend-owned `resource:action` (no dots in resource).
  * Tab Settings (`tab.*`) stay separate; this matrix is the “qué puede hacer”
@@ -33,17 +33,6 @@ export type FeatureCapabilityRow = {
  * Keep in sync with bravik-back seed (scripts/seed-rbac-only.ts).
  */
 export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
-  {
-    id: 'comparator',
-    resource: 'comparator',
-    label: 'Agentes · A/B Benchmark',
-    // Lives under Setup → Agentes, not a workspace NavApp tab.
-    tabSlugs: [],
-    actions: [
-      { action: 'read', label: 'Leer' },
-      { action: 'run', label: 'Ejecutar' },
-    ],
-  },
   {
     id: 'chat',
     resource: 'chat',

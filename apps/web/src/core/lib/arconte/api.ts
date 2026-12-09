@@ -101,7 +101,7 @@ export const arconteApi = {
     adaptRunResponse(await call<ArconteProcessResponse>('POST', ['process'], req)),
 
   /**
-   * List recent runs (most-recent-first). Mirrors the comparator
+   * List recent runs (most-recent-first). Mirrors the standard list
    * `listRuns` pattern: GET `/api/arconte/runs` with optional
    * `?limit=N` query param.
    */
@@ -111,7 +111,7 @@ export const arconteApi = {
   /**
    * Fetch the full detail for a single past run, including the prompt,
    * schema hint, and per-model result rows. Returns `null` on 404
-   * (matching the comparator pattern — the run was deleted or never
+   * (the run was deleted or never
    * persisted). Other non-2xx statuses throw `ArconteApiError`.
    */
   getRun: async (runId: string): Promise<RunDetail | null> => {

@@ -8,15 +8,14 @@ El registro conecta tres decisiones: qué tabs existen, qué URL abre cada tab y
 
 ## Grafo estático actual
 
-[`SELLIUM_NAV`](../../src/core/navigation/sellium.ts) es hoy la única `NavApp`. Contiene cinco tabs:
+[`SELLIUM_NAV`](../../src/core/navigation/sellium.ts) es hoy la única `NavApp`. Contiene cuatro tabs:
 
 | Orden | Label         | `COMPONENT_KEY`          | `SLUG`         | Ruta canónica           |
 | ----: | ------------- | ------------------------ | -------------- | ----------------------- |
 |     1 | Chat Console  | `SelliumChatConsolePage` | `chat-console` | `/sellium/chat-console` |
-|     2 | A/B Benchmark | `ComparatorPage`         | `comparator`   | `/sellium/comparator`   |
-|     3 | Clientes      | `CustomerPage`           | `customers`    | `/customers`            |
-|     4 | Productos     | `ProductPage`            | `products`     | `/products`             |
-|     5 | Pedidos       | `OrderPage`              | `orders`       | `/orders`               |
+|     2 | Clientes      | `CustomerPage`           | `customers`    | `/customers`            |
+|     3 | Productos     | `ProductPage`            | `products`     | `/products`             |
+|     4 | Pedidos       | `OrderPage`              | `orders`       | `/orders`               |
 
 Los IDs, labels y órdenes son datos estáticos en código; no proceden de una base de datos.
 
@@ -95,8 +94,8 @@ SLUG en ROOT_LEVEL_SLUGS -> /<slug>
 otro SLUG                  -> /<appName>/<slug>
 ```
 
-`ROOT_LEVEL_SLUGS` contiene `customers`, `products` y `orders`. Chat Console y
-Comparator conservan el prefijo `/sellium/`.
+`ROOT_LEVEL_SLUGS` contiene `customers`, `products` y `orders`. Chat Console
+conserva el prefijo `/sellium/`.
 
 Dashboard es una excepción fija: `DASHBOARD_HREF` vale `/dashboard`. La tab
 fijada guarda `appName='core'` y `tabSlug='dashboard'`, por lo que no debe

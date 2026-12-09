@@ -110,8 +110,7 @@ Los handlers de `src/app/api/` cumplen responsabilidades de borde:
   timeouts/errores de red en respuestas controladas.
 
 Hay handlers dedicados y proxies catch-all verificados, por ejemplo
-[`api/core/[...path]/route.ts`](../../src/app/api/core/%5B...path%5D/route.ts) y
-[`api/comparator/[...path]/route.ts`](../../src/app/api/comparator/%5B...path%5D/route.ts).
+[`api/core/[...path]/route.ts`](../../src/app/api/core/%5B...path%5D/route.ts).
 Esta documentación no convierte esos ejemplos en un contrato general ni enumera
 endpoints internos del backend.
 
@@ -119,7 +118,7 @@ endpoints internos del backend.
 
 | Camino        | Uso                                                                      | Resolución                                                                                                                                                  |
 | ------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Ruta concreta | Existe un `page.tsx` literal, como `/customers` o `/sellium/comparator`. | La página controla obtención de datos, Suspense y composición de su UI.                                                                                     |
+| Ruta concreta | Existe un `page.tsx` literal, como `/customers` o `/sellium/chat-console`. | La página controla obtención de datos, Suspense y composición de su UI.                                                                                     |
 | Ruta dinámica | Coincide `/<appName>/<tabKey>` sin una ruta literal más específica.      | Verifica sesión, busca el tab con `findTabInNav`, resuelve su `COMPONENT_KEY` en `mergedRegistry` y usa `TabPlaceholder` si falta acceso, tab o componente. |
 
 Flujo compacto de una apertura desde el launcher:

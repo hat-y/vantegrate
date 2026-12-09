@@ -81,7 +81,6 @@ to resolve the merged nav.
 | `tab-sellium-products` | `getRegisteredComponent(tab.COMPONENT_KEY)` | Yes (static) |
 | `tab-sellium-orders` | `getRegisteredComponent(tab.COMPONENT_KEY)` | Yes (static) |
 | `tab-sellium-chat-console` | `getRegisteredComponent(tab.COMPONENT_KEY)` | Yes (static) |
-| `tab-sellium-comparator` | `getRegisteredComponent(tab.COMPONENT_KEY)` | Yes (static) |
 | `tab-arconte-process` | `getRegisteredComponent(tab.COMPONENT_KEY)` | Yes (static) |
 | `tab-dynamic-*` | `resolveDynamicTab({ appName, tabKey, tab })` | **No** (bypass) |
 

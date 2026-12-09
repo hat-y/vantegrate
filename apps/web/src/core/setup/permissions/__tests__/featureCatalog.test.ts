@@ -19,20 +19,20 @@ describe('featureCatalog', () => {
   it('round-trips feature grants without wiping unrelated keys', () => {
     const existing = [
       'customers:read',
-      'comparator:read',
+      'chat:read',
       'tab.sellium.chat-console:available',
     ];
     const matrix = grantsToFeatureMatrix(existing).map((row) =>
-      row.resource === 'comparator'
-        ? { ...row, enabled: { ...row.enabled, read: true, run: true } }
+      row.resource === 'chat'
+        ? { ...row, enabled: { ...row.enabled, read: true, send: true } }
         : row,
     );
     const withFeatures = featureMatrixToGrants(matrix, existing);
     expect(withFeatures).toContain('customers:read');
-    expect(withFeatures).toContain('comparator:read');
-    expect(withFeatures).toContain('comparator:run');
+    expect(withFeatures).toContain('chat:read');
+    expect(withFeatures).toContain('chat:send');
     expect(withFeatures).toContain('tab.sellium.chat-console:available');
-    expect(isConsoleFeatureGrantKey('comparator:run')).toBe(true);
+    expect(isConsoleFeatureGrantKey('chat:send')).toBe(true);
     expect(isConsoleFeatureGrantKey('customers:read')).toBe(false);
   });
 

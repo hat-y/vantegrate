@@ -8,7 +8,7 @@
 
 La navegación es un objeto estático en código:
 
-- `SELLIUM_NAV` se exporta desde [`src/core/navigation/sellium.ts`](../../src/core/navigation/sellium.ts) como una constante `NavApp` con cinco `NavTab` (Chat Console, A/B Benchmark, Clientes, Productos, Pedidos).
+- `SELLIUM_NAV` se exporta desde [`src/core/navigation/sellium.ts`](../../src/core/navigation/sellium.ts) como una constante `NavApp` con cuatro `NavTab` (Chat Console, Clientes, Productos, Pedidos).
 - [`src/core/navigation/resolveNavigation.ts`](../../src/core/navigation/resolveNavigation.ts) expone `resolveCoreNavigation(profile)` y `findTabInNav(nav, appName, tabKey)`. **Hoy ignora `profile`** y devuelve siempre `[SELLIUM_NAV]`.
 - No existe ningún endpoint `/api/navigation`. Las rutas presentes bajo `src/app/api/` cumplen otras responsabilidades y no proveen el catálogo de navegación.
 
@@ -55,7 +55,7 @@ Nada de esto está decidido. Cualquier plan debe partir de cero o validar contra
 - **Origen de datos**: PostgreSQL es el backend planificado para la navegación, pero todavía no está integrado. La forma de persistir y consultar `NavApp`/`NavTab` deberá definirse cuando se diseñe ese backend.
 - **Esquema de tablas**: no existe. Las tablas `APPS`, `TABS`, `APP_PROFILES`, `TAB_PROFILES` mencionadas en documentos viejos no están implementadas en este repositorio y no deberían darse por ciertas.
 - **Endpoint**: no existe. Hace falta diseñar ruta, método, autenticación y versionado.
-- **Capa de acceso**: el repositorio no incluye un ORM ni usa `Drizzle`. `src/core/lib/comparator/backend.ts` y `src/custom/types/back.ts` solo mencionan tipos inferidos por Drizzle en comentarios que remiten a un backend externo; no existe una dependencia, generación local de tipos ni uso en tiempo de ejecución. La elección de la capa de acceso, las migraciones y la conexión forma parte del trabajo pendiente.
+- **Capa de acceso**: el repositorio no incluye un ORM ni usa `Drizzle`. `src/custom/types/back.ts` solo menciona tipos inferidos por Drizzle en comentarios que remiten a un backend externo; no existe una dependencia, generación local de tipos ni uso en tiempo de ejecución. La elección de la capa de acceso, las migraciones y la conexión forma parte del trabajo pendiente.
 - **Frecuencia de refresco**: el launcher y el bar consumen `catalog` en `useMemo` con `[]` como dependencias. Hoy nunca se vuelve a llamar. Decidir cuándo invalidar (login, cambio de perfil, *poll*, *push*) es parte del diseño.
 - **Cacheo**: el `WorkspaceTabBar` mantiene el grafo recibido en su cierre. Si el backend cambia la lista mientras hay pestañas abiertas, hay que decidir cómo migrar el workspace (cerrar huérfanas, mantenerlas, mostrar *placeholder*).
 

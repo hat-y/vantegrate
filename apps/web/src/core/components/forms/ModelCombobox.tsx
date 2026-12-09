@@ -5,7 +5,7 @@
  *
  * Why a custom component:
  *   The page receives a model catalog (list of string ids) from
- *   `GET /api/comparator/models/candidates`. With ~27 entries today
+ *   an upstream catalog. With ~27 entries today
  *   and the catalog likely to grow, a plain `<select>` becomes
  *   unwieldy. GitHub/Linear/Notion solve this with a
  *   *combobox-with-typeahead*: a text input that filters a dropdown

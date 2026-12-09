@@ -64,14 +64,14 @@ describe('filterNavByRequiredPermission', () => {
   it('tabAllowedByRequiredPermission respects exact key', () => {
     expect(
       tabAllowedByRequiredPermission(
-        { REQUIRED_PERMISSION: 'comparator:read' },
-        new Set(['comparator:read']),
+        { REQUIRED_PERMISSION: 'chat:read' },
+        new Set(['chat:read']),
       ),
     ).toBe(true);
     expect(
       tabAllowedByRequiredPermission(
-        { REQUIRED_PERMISSION: 'comparator:read' },
-        new Set(['comparator:run']),
+        { REQUIRED_PERMISSION: 'chat:read' },
+        new Set(['chat:send']),
       ),
     ).toBe(false);
   });

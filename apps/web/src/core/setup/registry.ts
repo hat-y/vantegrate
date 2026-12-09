@@ -22,12 +22,6 @@ export const SETUP_REGISTRY: SetupSection[] = [
           'Prompt del sistema, temperatura y parámetros base de los agentes de IA.',
       },
       {
-        ID: 'comparator',
-        LABEL: 'A/B Benchmark',
-        DESCRIPTION:
-          'Compará respuestas de modelos y jueces para evaluar agentes.',
-      },
-      {
         ID: 'modelos',
         LABEL: 'Modelos de Lenguaje',
         DESCRIPTION:

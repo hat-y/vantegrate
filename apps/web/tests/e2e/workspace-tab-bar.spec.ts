@@ -211,7 +211,7 @@ test.describe('Workspace tab bar', () => {
     await context.addInitScript((key: string) => {
       const tabs = [
         { id: 'seed-1', kind: 'route-resolved', appName: 'sellium', tabSlug: 'chat-console', componentKey: 'SelliumChatConsolePage', label: 'Chat Console', pinned: false, openedAt: 1, lastAccessedAt: 1 },
-        { id: 'seed-2', kind: 'route-resolved', appName: 'sellium', tabSlug: 'comparator', componentKey: 'ComparatorPage', label: 'A/B Benchmark', pinned: false, openedAt: 1, lastAccessedAt: 2 },
+        { id: 'seed-2', kind: 'route-resolved', appName: 'sellium', tabSlug: 'customers', componentKey: 'CustomerPage', label: 'Clientes', pinned: false, openedAt: 1, lastAccessedAt: 2 },
       ];
       try { window.localStorage.setItem(key, JSON.stringify({ schemaVersion: 'v1', tabs, activeTabId: 'seed-1' })); } catch {}
     }, STORAGE_KEY);
@@ -251,7 +251,7 @@ test.describe('Workspace tab bar', () => {
           tabs: [
             { id: 'pinned-dashboard', kind: 'route-fixed', appName: 'core', tabSlug: 'dashboard', componentKey: 'DashboardPage', label: 'Dashboard', pinned: true, openedAt: 0, lastAccessedAt: 0 },
             { id: 'open-1', kind: 'route-resolved', appName: 'sellium', tabSlug: 'chat-console', componentKey: 'SelliumChatConsolePage', label: 'Chat Console', pinned: false, openedAt: 1, lastAccessedAt: 5 },
-            { id: 'open-2', kind: 'route-resolved', appName: 'sellium', tabSlug: 'comparator', componentKey: 'ComparatorPage', label: 'A/B Benchmark', pinned: false, openedAt: 2, lastAccessedAt: 10 },
+            { id: 'open-2', kind: 'route-resolved', appName: 'sellium', tabSlug: 'customers', componentKey: 'CustomerPage', label: 'Clientes', pinned: false, openedAt: 2, lastAccessedAt: 10 },
           ],
           activeTabId: 'open-2',
         }),
@@ -265,7 +265,7 @@ test.describe('Workspace tab bar', () => {
 
     const tabs = page.locator('a[data-tab-id]');
     await expect(tabs.nth(0)).toContainText('Dashboard');
-    await expect(tabs.nth(1)).toContainText('A/B Benchmark');
+    await expect(tabs.nth(1)).toContainText('Clientes');
     await expect(tabs.nth(2)).toContainText('Chat Console');
   });
 
@@ -341,9 +341,9 @@ test.describe('Workspace tab bar', () => {
         id: `seed-${i}`,
         kind: 'route-resolved',
         appName: 'sellium',
-        tabSlug: `comparator`,
-        componentKey: `ComparatorPage`,
-        label: `A/B Benchmark ${i}`,
+        tabSlug: `customers`,
+        componentKey: `CustomerPage`,
+        label: `Clientes ${i}`,
         pinned: false,
         openedAt: 1,
         lastAccessedAt: 1,
