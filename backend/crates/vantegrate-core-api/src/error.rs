@@ -58,6 +58,18 @@ pub mod code {
     pub const GROUP_HAS_MUTING_SET: &str = "GROUP_HAS_MUTING_SET";
     /// A muted permission is not granted by the group's component sets (TS `MUTED_KEY_NOT_IN_GROUP`).
     pub const MUTED_KEY_NOT_IN_GROUP: &str = "MUTED_KEY_NOT_IN_GROUP";
+    /// An app slug is already taken (navigation admin, ADR-0001 D40).
+    pub const DUPLICATE_APP: &str = "DUPLICATE_APP";
+    /// A tab slug is already taken inside the app.
+    pub const DUPLICATE_TAB: &str = "DUPLICATE_TAB";
+    /// An app slug (path) names no app of the tenant.
+    pub const APP_NOT_FOUND: &str = "APP_NOT_FOUND";
+    /// A tab slug (path) names no tab of the app.
+    pub const TAB_NOT_FOUND: &str = "TAB_NOT_FOUND";
+    /// `objectApiName` names no object of the tenant, or an inactive one (422).
+    pub const INVALID_OBJECT: &str = "INVALID_OBJECT";
+    /// A reorder list is not exactly the current set of slugs (422).
+    pub const INVALID_ORDER: &str = "INVALID_ORDER";
     /// Too many login attempts (ADR-0001 D15); the response carries `Retry-After`.
     pub const RATE_LIMITED: &str = "RATE_LIMITED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
@@ -150,6 +162,35 @@ impl ApiError {
             code::SET_NOT_FOUND,
             format!("Permission set '{shown}' not found"),
         )
+    }
+
+    pub fn app_not_found(slug: &str) -> Self {
+        let shown: String = slug.chars().filter(|c| !c.is_control()).take(80).collect();
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::APP_NOT_FOUND,
+            format!("App '{shown}' not found"),
+        )
+    }
+
+    pub fn tab_not_found(slug: &str) -> Self {
+        let shown: String = slug.chars().filter(|c| !c.is_control()).take(80).collect();
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::TAB_NOT_FOUND,
+            format!("Tab '{shown}' not found"),
+        )
+    }
+
+    /// 422 with one entry per offending member.
+    pub fn unprocessable(
+        code: &'static str,
+        detail: impl Into<String>,
+        errors: Vec<FieldError>,
+    ) -> Self {
+        let mut e = Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, detail);
+        e.errors = errors;
+        e
     }
 
     pub fn user_not_found() -> Self {

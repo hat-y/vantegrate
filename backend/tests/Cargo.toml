@@ -84,6 +84,13 @@ path = "custom_objects_rust/main.rs"
 name = "records_rust"
 path = "records_rust/main.rs"
 
+# Navigation admin (T34, T11c): `/api/v1/admin/navigation` (gate, create/edit/disable apps and tabs,
+# grants for setup managers, immutable slugs, reorder, setup audit trail). Serial: the tests share
+# one tenant's app list (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL).
+[[test]]
+name = "navigation_admin_rust"
+path = "navigation_admin_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-auth.workspace = true

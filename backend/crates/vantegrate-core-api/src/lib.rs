@@ -13,6 +13,7 @@ pub mod hardening;
 pub mod health;
 pub mod muting;
 pub mod navigation;
+pub mod navigation_admin;
 pub mod objects;
 pub mod permission_sets;
 pub mod record_list;
