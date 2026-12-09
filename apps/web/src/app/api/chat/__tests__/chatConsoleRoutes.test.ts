@@ -14,6 +14,7 @@ import * as list from '../conversations/route';
 import * as counts from '../views/counts/route';
 import * as single from '../conversations/[id]/route';
 import * as operators from '../operators/route';
+import * as folders from '../folders/route';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;
 let stub: Stub;
@@ -195,6 +196,31 @@ describe('single conversation and operators (D63)', () => {
   });
 });
 
+describe('GET /api/chat/folders (chatProxy)', () => {
+  it('relays {folders, unfiledCount} with Host and cookie', async () => {
+    const body = { folders: [{ id: ID, key: 'reclamos', label: 'Reclamos', sortOrder: 10, conversationCount: 2 }], unfiledCount: 7 };
+    backendReply = { body: JSON.stringify(body) };
+    const res = await folders.GET(incoming('GET', '/api/chat/folders'));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(body);
+    expect(stub.requests[0].method).toBe('GET');
+    expect(stub.requests[0].url).toBe('/api/chat/folders');
+    expect(stub.requests[0].headers.host).toBe('sapsa.localhost:3000');
+    expect(stub.requests[0].headers.cookie).toBe('vantegrate_session=tok');
+  });
+
+  it('relays a 403 problem keeping status and code', async () => {
+    backendReply = {
+      status: 403,
+      headers: { 'content-type': 'application/problem+json' },
+      body: JSON.stringify({ title: 'Forbidden', status: 403, detail: 'missing tool', code: 'FORBIDDEN' }),
+    };
+    const res = await folders.GET(incoming('GET', '/api/chat/folders'));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'FORBIDDEN', message: 'missing tool' });
+  });
+});
+
 describe('session check first: 401 and no backend call', () => {
   beforeEach(() => {
     authorize.mockResolvedValue({ ok: false, response: NextResponse.json({ error: 'No autorizado.' }, { status: 401 }) });
@@ -207,6 +233,7 @@ describe('session check first: 401 and no backend call', () => {
     ['counts', () => counts.GET(incoming('GET', '/api/chat/views/counts'))],
     ['single', () => single.GET(incoming('GET', `/api/chat/conversations/${ID}`), ctx())],
     ['operators', () => operators.GET(incoming('GET', '/api/chat/operators'))],
+    ['folders', () => folders.GET(incoming('GET', '/api/chat/folders'))],
   ])('%s', async (_name, call) => {
     const res = await call();
     expect(res.status).toBe(401);
@@ -230,6 +257,7 @@ describe('methods the routes do not export', () => {
     ['counts', counts],
     ['single', single],
     ['operators', operators],
+    ['folders', folders],
   ])('%s is GET-only: no POST handler', (_name, mod) => {
     expect((mod as Record<string, unknown>).POST).toBeUndefined();
     expect(typeof (mod as Record<string, unknown>).GET).toBe('function');

@@ -2,14 +2,16 @@
 
 /** react-query hooks of the compact console (data layer, T31). */
 
+import { useEffect } from 'react';
 import {
   useInfiniteQuery,
+  type InfiniteData,
   useMutation,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import type { ChatConversationDto } from '@vantegrate/api-types';
+import type { ChatConversationDto, ChatConversationPageDto } from '@vantegrate/api-types';
 import type { ChatViewKey } from '@/custom/components/chat/chatConsoleModel';
 import {
   assignConversation,
@@ -35,16 +37,75 @@ export const POLL_MS = 5_000;
 
 const poll = { refetchInterval: POLL_MS, refetchIntervalInBackground: false } as const;
 
-/** Keyset pages of the list (`nextCursor`); `search` is the API's own text search. */
+type ConversationPages = InfiniteData<ChatConversationPageDto, string | undefined>;
+
+/**
+ * Folds a freshly fetched first page into the loaded pages. Its rows lead the
+ * first page; rows the old first page had beyond them stay (they may have
+ * shifted past the fresh page), and a row that moved up is dropped from the
+ * deeper pages so nothing shows twice. Page cursors are kept when more pages
+ * are loaded, so "Cargar más" keeps its place.
+ */
+export function mergeFirstPage(
+  data: ConversationPages | undefined,
+  fresh: ChatConversationPageDto,
+): ConversationPages | undefined {
+  if (!data || data.pages.length === 0) return data;
+  const [first, ...rest] = data.pages;
+  const freshIds = new Set(fresh.conversations.map((c) => c.id));
+  const kept = first.conversations.filter((c) => !freshIds.has(c.id));
+  const merged: ChatConversationPageDto = {
+    ...first,
+    conversations: [...fresh.conversations, ...kept],
+    nextCursor: rest.length > 0 ? first.nextCursor : fresh.nextCursor,
+  };
+  const deeper = rest.map((page) => ({
+    ...page,
+    conversations: page.conversations.filter((c) => !freshIds.has(c.id)),
+  }));
+  return { ...data, pages: [merged, ...deeper] };
+}
+
+/**
+ * Keyset pages of the list (`nextCursor`); `search` is the API's own text
+ * search. The 5 s poll refreshes only the first page (merged into the loaded
+ * ones), so its cost does not grow with "Cargar más" (react-query's own
+ * `refetchInterval` would refetch every loaded page).
+ */
 export function useConversationsQuery(view: ChatViewKey, search = '') {
   const term = search.trim();
-  return useInfiniteQuery({
-    queryKey: chatKeys.conversations(view, term),
+  const queryClient = useQueryClient();
+  const queryKey = chatKeys.conversations(view, term);
+  const query = useInfiniteQuery({
+    queryKey,
     queryFn: ({ pageParam }) => listConversations({ view, search: term, cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    ...poll,
   });
+
+  const key = queryKey.join('|');
+  useEffect(() => {
+    let stopped = false;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      listConversations({ view, search: term })
+        .then((fresh) => {
+          if (stopped) return;
+          queryClient.setQueryData<ConversationPages>(queryKey, (data) => mergeFirstPage(data, fresh));
+        })
+        .catch(() => {
+          // The next tick tries again; the loaded rows stay.
+        });
+    }, POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+    // `key` stands for the query key (a new array each render).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, view, term, key]);
+
+  return query;
 }
 
 export function useViewCountsQuery() {

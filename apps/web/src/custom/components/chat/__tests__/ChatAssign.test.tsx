@@ -238,6 +238,36 @@ describe('read marker', () => {
     expect(JSON.parse(calls('/api/chat/conversations/c1/read')[1][1].body)).toEqual({ upTo: later });
   });
 
+  const body = (over: Partial<React.ComponentProps<typeof ChatConversationBody>>) => (
+    <ChatConsoleLayout userKey="u1" sidebar={<div />}>
+      <ChatConversationBody
+        conversationId="c1" initialMessages={[]} isHumanInTheLoop={false} lastMessageDate={NOW}
+        channel="Whatsapp" contactTitle="Carolina Benítez" contactSubtitle={null} rating={null}
+        needsHumanIntervention={false} isClosed={false} {...over}
+      />
+    </ChatConsoleLayout>
+  );
+
+  it('dedupes per (conversation, last message) when the effect re-runs (unread flips off and on, same last message)', async () => {
+    const view = thread({ isUnread: true });
+    await waitFor(() => expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1));
+    view.rerender(body({ isUnread: false, contactTitle: 'Otro' }));
+    view.rerender(body({ isUnread: true, contactTitle: 'Otro 2' }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1);
+  });
+
+  it('does not retry a failed post when the effect re-runs for the same last message', async () => {
+    readReply = problem(503, 'UPSTREAM_ERROR', 'boom');
+    const view = thread({ isUnread: true });
+    await waitFor(() => expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 30));
+    view.rerender(body({ isUnread: false }));
+    view.rerender(body({ isUnread: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls('/api/chat/conversations/c1/read')).toHaveLength(1);
+  });
+
   it('does not touch the marker of a conversation that is already read', async () => {
     thread({ isUnread: false });
     await new Promise((r) => setTimeout(r, 20));

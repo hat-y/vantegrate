@@ -2,24 +2,20 @@
 
 /**
  * ConversationRating — 1–5 stars in the thread header.
- * Always visible on every chat. Requires chat:send (same as back).
- * Empty permissions → fail-open.
+ * Always visible on every chat. Requires tool.chat-console-send:execute,
+ * fail-closed (loading, /me error or empty set is not a grant).
  */
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { CHAT_TOOL, canUseChatTool } from '@/custom/lib/chat/chatToolGate';
 
 interface ConversationRatingProps {
   conversationId: string;
   initialRating: number | null;
   /** Align under contact name (thread) or previous end/center uses. */
   align?: 'end' | 'center' | 'start';
-}
-
-function canGrant(permissions: ReadonlySet<string>, key: string): boolean {
-  if (permissions.size === 0) return true;
-  return permissions.has(key);
 }
 
 function StarIcon({ filled }: { filled: boolean }) {
@@ -41,7 +37,8 @@ export default function ConversationRating({
   align = 'end',
 }: ConversationRatingProps) {
   const router = useRouter();
-  const { permissions, loading: permsLoading } = useEffectivePermissions();
+  const perms = useEffectivePermissions();
+  const permsLoading = perms.loading;
   const [rating, setRating] = useState<number | null>(initialRating);
   const [hover, setHover] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
@@ -53,7 +50,7 @@ export default function ConversationRating({
     setRating(initialRating);
   }
 
-  const canRate = canGrant(permissions, 'chat:send');
+  const canRate = canUseChatTool(perms, CHAT_TOOL.send);
   const display = hover ?? rating ?? 0;
   const label =
     rating != null

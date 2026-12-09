@@ -43,6 +43,17 @@ describe('core ChatInboxSidebar', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it('renders standalone without a folders prop and stays stable (no re-render loop)', () => {
+    const rows = [toConsoleConversation(conversationDto('c1', { displayName: 'Ana Molina' }))];
+    const view = render(<ChatInboxSidebar conversations={rows} />);
+    expect(screen.getByText('Ana Molina')).toBeTruthy();
+    view.rerender(<ChatInboxSidebar conversations={rows} />);
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(screen.getByText('Ana Molina')).toBeTruthy();
+  });
+
   it('standalone (no console data layer) it still searches the loaded rows and refreshes on demand', () => {
     const rows = [
       toConsoleConversation(conversationDto('c1', { displayName: 'Ana Molina' })),

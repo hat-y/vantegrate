@@ -110,6 +110,9 @@ function conversationIdFromPath(pathname: string | null): string | undefined {
   return match?.[1];
 }
 
+/** Stable default: a fresh `[]` per render would re-sync the folders state forever. */
+const NO_FOLDERS: ChatFolder[] = [];
+
 interface ChatInboxSidebarProps {
   conversations: Conversation[];
   folders?: ChatFolder[];
@@ -152,7 +155,7 @@ function sameFolderId(
 
 export default function ChatInboxSidebar({
   conversations: initialConversations,
-  folders: foldersProp = [],
+  folders: foldersProp = NO_FOLDERS,
   unfiledCount = 0,
   activeConversationId,
   headerActions,

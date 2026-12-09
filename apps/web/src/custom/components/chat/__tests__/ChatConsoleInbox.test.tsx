@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ChatConversationDto } from '@vantegrate/api-types';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
@@ -174,6 +174,60 @@ describe('paging with nextCursor', () => {
     listReply = () => ({ body: { conversations: PAGE2 } });
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => expect(rows()).toHaveLength(5));
+  });
+});
+
+describe('polling cost does not grow with "Cargar más"', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('a poll after loading 3 pages requests only the first page and keeps the loaded rows', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    listReply = (p) => {
+      const cursor = p.get('cursor');
+      if (cursor === 'cur2') return { body: { conversations: [conversationDto('c6')] } };
+      if (cursor === 'cur1') return { body: { conversations: [conversationDto('c4'), conversationDto('c5')], nextCursor: 'cur2' } };
+      return { body: { conversations: ALL, nextCursor: 'cur1' } };
+    };
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(rows()).toHaveLength(6));
+
+    const before = listCalls().length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const polled = listCalls().slice(before);
+    expect(polled.length).toBeGreaterThan(0);
+    expect(polled.every((u) => u.searchParams.get('cursor') === null)).toBe(true);
+    expect(rows()).toHaveLength(6);
+  });
+
+  it('a poll brings a new first-page conversation to the top without duplicating loaded rows', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let first = ALL;
+    listReply = (p) =>
+      p.get('cursor') === 'cur1' ? { body: { conversations: [conversationDto('c4')] } } : { body: { conversations: first, nextCursor: 'cur1' } };
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
+    await waitFor(() => expect(rows()).toHaveLength(4));
+
+    first = [conversationDto('c9'), ...ALL.slice(0, 2)];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    await waitFor(() => expect(rows()[0]).toContain('Contacto c9'));
+    const names = rows().map((r) => /Contacto c\d/.exec(r)![0]);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toContain('Contacto c3');
+    expect(names).toContain('Contacto c4');
   });
 });
 

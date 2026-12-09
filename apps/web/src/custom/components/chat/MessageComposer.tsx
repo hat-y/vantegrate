@@ -8,8 +8,8 @@
  *   - HITL se toma desde el header (HitlControlButton).
  *   - Hay un cooldown de 30s entre mensajes del mismo agente.
  *
- * RBAC: chat:send gates the composer + send button.
- * Empty permissions set → fail-open (same as App Launcher).
+ * RBAC: tool.chat-console-send:execute gates the composer + send button,
+ * fail-closed (loading, /me error or empty set is not a grant).
  */
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
@@ -17,6 +17,7 @@ import { Send } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
+import { CHAT_TOOL, canUseChatTool } from '@/custom/lib/chat/chatToolGate';
 import {
   interventionWindowErrorMessage,
   isLiveForIntervention,
@@ -29,21 +30,14 @@ interface MessageComposerProps {
   lastMessageDate: string | null;
 }
 
-function canGrant(
-  permissions: ReadonlySet<string>,
-  key: string,
-): boolean {
-  if (permissions.size === 0) return true;
-  return permissions.has(key);
-}
-
 export default function MessageComposer({
   conversationId,
   isHumanInTheLoop: hitl,
   lastMessageDate,
 }: MessageComposerProps) {
   const router = useRouter();
-  const { permissions, loading: permsLoading } = useEffectivePermissions();
+  const perms = useEffectivePermissions();
+  const permsLoading = perms.loading;
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +56,7 @@ export default function MessageComposer({
     el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
   }, [text]);
 
-  const canSend = canGrant(permissions, 'chat:send');
+  const canSend = canUseChatTool(perms, CHAT_TOOL.send);
   const showSendControls = permsLoading || canSend;
   const isLive = isLiveForIntervention(lastMessageDate);
   const takeBlockedByWindow = !hitl && !isLive;
