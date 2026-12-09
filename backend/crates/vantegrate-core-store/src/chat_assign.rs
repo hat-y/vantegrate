@@ -54,7 +54,25 @@ pub struct ViewCounts {
     pub open: i64,
 }
 
+/// An active user of the tenant (candidate to be an operator).
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ChatUserRow {
+    pub id: Uuid,
+    pub display_name: String,
+    pub email: String,
+}
+
 impl TenantTx {
+    /// Active users of the tenant by (display name, id): the candidates of the operators list (the
+    /// caller keeps those whose effective capabilities include a console tool).
+    pub async fn list_active_chat_users(&mut self) -> Result<Vec<ChatUserRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, display_name, email FROM users WHERE is_active ORDER BY display_name, id",
+        )
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
     /// Assigns the conversation to `user` (or to nobody with `None`) and/or a group key. Under a
     /// row lock: when neither the user nor the group changes nothing is written (no event, same
     /// `assigned_at`); otherwise the three columns and an `Assignment` event (previous/new value =

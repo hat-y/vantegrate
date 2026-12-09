@@ -75,6 +75,9 @@ fn routes(id: Uuid) -> Vec<(Method, String, Option<Value>, &'static str)> {
             Some(json!({ "isHumanInTheLoop": false })),
             RETURN,
         ),
+        // Appended last: the tests above index into this list.
+        (Method::GET, format!("{API}/conversations/{id}"), None, READ),
+        (Method::GET, format!("{API}/operators"), None, READ),
     ]
 }
 

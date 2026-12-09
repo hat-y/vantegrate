@@ -426,3 +426,27 @@ async fn invalid_patches_unknown_and_malformed_ids_change_nothing() {
     assert_eq!(folder_row(id).await, row);
     assert_eq!(counts(ACME).await, before);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_console_folders_read_route_reports_the_same_unfiled_count_as_the_admin_list() {
+    let t = admin(ACME).await;
+    let unfiled = |path: &'static str, t: String| async move {
+        let res = get(ACME, path, &t).await;
+        assert_eq!(res.status, 200, "{}", res.body);
+        res.body["unfiledCount"].as_i64().expect("unfiledCount")
+    };
+    let read = "/api/chat/folders";
+    let before = unfiled(read, t.clone()).await;
+    assert_eq!(before, unfiled(FOLDERS, t.clone()).await);
+    seed_conversation(ACME, None, "Web").await;
+    assert_eq!(unfiled(read, t.clone()).await, before + 1);
+    assert_eq!(unfiled(FOLDERS, t.clone()).await, before + 1);
+    let (folder, _) = create_folder(ACME, &t, "Read count").await;
+    seed_conversation(ACME, Some(folder), "Web").await;
+    assert_eq!(
+        unfiled(read, t.clone()).await,
+        before + 1,
+        "a filed one is not unfiled"
+    );
+}

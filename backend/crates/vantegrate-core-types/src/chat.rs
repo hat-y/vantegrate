@@ -1,7 +1,7 @@
 //! Chat console contract (T61, S35, S37, ADR-0001 D54): the DTOs of `/api/chat/*` and the
 //! capability keys that gate it. Responses only; request bodies are parsed by the API.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
 /// Tool keys of the console. The TS permissions `chat:{read,send,take_control,return_control}`
@@ -174,6 +174,50 @@ pub struct ChatFolderDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChatFoldersDto {
     pub folders: Vec<ChatFolderDto>,
+    /// Live conversations in no folder (T68, D63); computed in SQL (closed ones included, soft-deleted not).
+    #[serde(rename = "unfiledCount")]
+    #[typeshare(serialized_as = "u32")]
+    pub unfiled_count: i64,
+}
+
+/// A person a conversation can be assigned to (T68, D63): an active user of the tenant holding
+/// `tool.chat-console-send:execute` or `tool.chat-console-take-control:execute`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatOperatorDto {
+    pub id: String,
+    pub name: String,
+    pub email: String,
+}
+
+/// Answer of `GET /api/chat/operators`; `currentUserId` lets the UI offer "assign to me".
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatOperatorsDto {
+    pub operators: Vec<ChatOperatorDto>,
+    #[serde(rename = "currentUserId")]
+    pub current_user_id: String,
+}
+
+/// Body of `POST /api/chat/conversations/{id}/assign`. `userId` is required: a user id or `null`
+/// (unassign). `group` is optional: absent keeps the current group, `null` clears it, text sets it.
+/// (typeshare renders both as optional members; `userId` may not be omitted.) Parsed strictly by
+/// the API (unknown members are 400); this type documents the contract.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatAssignRequestDto {
+    #[serde(rename = "userId")]
+    pub user_id: Option<String>,
+    pub group: Option<String>,
+}
+
+/// Body of `POST /api/chat/conversations/{id}/read`: `upTo` is the RFC 3339 `sentDate` of the
+/// newest inbound message the user has seen.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatReadRequestDto {
+    #[serde(rename = "upTo")]
+    pub up_to: String,
 }
 
 #[typeshare]

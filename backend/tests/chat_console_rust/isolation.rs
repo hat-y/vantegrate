@@ -58,6 +58,7 @@ async fn another_tenant_gets_404_on_every_route_and_changes_nothing() {
     };
     let calls = [
         (Method::GET, path(id, "messages"), None),
+        (Method::GET, format!("{API}/conversations/{id}"), None),
         (
             Method::PUT,
             path(id, "human-in-the-loop"),

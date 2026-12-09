@@ -465,6 +465,17 @@ export interface ChannelIntegrationsDto {
 	credentials: ChannelCredentialStatusDto[];
 }
 
+/**
+ * Body of `POST /api/chat/conversations/{id}/assign`. `userId` is required: a user id or `null`
+ * (unassign). `group` is optional: absent keeps the current group, `null` clears it, text sets it.
+ * (typeshare renders both as optional members; `userId` may not be omitted.) Parsed strictly by
+ * the API (unknown members are 400); this type documents the contract.
+ */
+export interface ChatAssignRequestDto {
+	userId?: string;
+	group?: string;
+}
+
 export interface ChatConversationDto {
 	id: string;
 	/** The channel's identifier of the contact (phone number, subscriber or web session). */
@@ -557,6 +568,8 @@ export interface ChatFoldersAdminDto {
 
 export interface ChatFoldersDto {
 	folders: ChatFolderDto[];
+	/** Live conversations in no folder (T68, D63); computed in SQL (closed ones included, soft-deleted not). */
+	unfiledCount: number;
 }
 
 export interface ChatMessageDto {
@@ -598,6 +611,22 @@ export interface ChatMessagePageDto {
 	latestCursor?: string;
 }
 
+/**
+ * A person a conversation can be assigned to (T68, D63): an active user of the tenant holding
+ * `tool.chat-console-send:execute` or `tool.chat-console-take-control:execute`.
+ */
+export interface ChatOperatorDto {
+	id: string;
+	name: string;
+	email: string;
+}
+
+/** Answer of `GET /api/chat/operators`; `currentUserId` lets the UI offer "assign to me". */
+export interface ChatOperatorsDto {
+	operators: ChatOperatorDto[];
+	currentUserId: string;
+}
+
 export interface ChatRatingDto {
 	id: string;
 	conversationId: string;
@@ -609,6 +638,14 @@ export interface ChatReadDto {
 	id: string;
 	/** Still unread for the caller after the marker moved (newer inbound messages exist). */
 	isUnread: boolean;
+}
+
+/**
+ * Body of `POST /api/chat/conversations/{id}/read`: `upTo` is the RFC 3339 `sentDate` of the
+ * newest inbound message the user has seen.
+ */
+export interface ChatReadRequestDto {
+	upTo: string;
 }
 
 /** Token counts of the summary call (`null` when the provider did not report them). */

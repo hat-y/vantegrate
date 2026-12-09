@@ -9,6 +9,7 @@
 
 mod access;
 mod concurrency;
+mod console_api;
 mod isolation;
 mod mutations;
 mod reads;

@@ -9,7 +9,9 @@
 //! |---|---|---|
 //! | `GET /conversations` | read | 200 page + `nextCursor` |
 //! | `GET /views/counts` | read | 200 counts of the caller |
-//! | `GET /folders` | read | 200 folders |
+//! | `GET /conversations/{id}` | read | 200 one conversation (the list DTO) |
+//! | `GET /operators` | read | 200 assignable users + `currentUserId` |
+//! | `GET /folders` | read | 200 folders + `unfiledCount` |
 //! | `GET /conversations/{id}/messages` | read | 200 page, oldest first |
 //! | `PUT /conversations/{id}/human-in-the-loop` | take-control (on) / return-control (off) | 200 conversation |
 //! | `POST /conversations/{id}/messages` | send | 201 message (stored + outbox row) |
@@ -43,10 +45,10 @@ use vantegrate_core_store::chat_outbound::RetryOutcome;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::chat::{
     ChatConversationDto, ChatConversationPageDto, ChatDisplayNameDto, ChatFolderDto,
-    ChatFolderMoveDto, ChatFoldersDto, ChatMessageDto, ChatMessagePageDto, ChatRatingDto,
-    ChatReadDto, ChatViewCountsDto, INTERVENTION_WINDOW_HOURS, MAX_COMMENT_CHARS,
-    MAX_DISPLAY_NAME_CHARS, MAX_GROUP_CHARS, MAX_MESSAGE_CHARS, TOOL_READ, TOOL_RETURN_CONTROL,
-    TOOL_SEND, TOOL_TAKE_CONTROL,
+    ChatFolderMoveDto, ChatFoldersDto, ChatMessageDto, ChatMessagePageDto, ChatOperatorDto,
+    ChatOperatorsDto, ChatRatingDto, ChatReadDto, ChatViewCountsDto, INTERVENTION_WINDOW_HOURS,
+    MAX_COMMENT_CHARS, MAX_DISPLAY_NAME_CHARS, MAX_GROUP_CHARS, MAX_MESSAGE_CHARS, TOOL_READ,
+    TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL,
 };
 use vantegrate_core_types::grants::{Action, ResourceType};
 
@@ -81,6 +83,8 @@ console_tool!(
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/chat/conversations", get(list_conversations))
+        .route("/api/chat/conversations/{id}", get(get_conversation))
+        .route("/api/chat/operators", get(list_operators))
         .route("/api/chat/views/counts", get(view_counts))
         .route("/api/chat/folders", get(list_folders))
         .route(
@@ -710,6 +714,56 @@ async fn list_conversations(
     }))
 }
 
+/// One conversation in the list DTO (404 for unknown, foreign-tenant or malformed ids).
+async fn get_conversation(
+    State(state): State<AppState>,
+    _licence: RequireModule<SelliumChat>,
+    guard: RequireCapability<ChatRead>,
+    Path(raw_id): Path<String>,
+) -> Result<Json<ChatConversationDto>, ApiError> {
+    let id = conversation_id(&raw_id)?;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    Ok(Json(
+        one_conversation_dto(&mut tx, id, guard.principal.user.id).await?,
+    ))
+}
+
+/// Users a conversation can be assigned to: active users whose effective capabilities hold the
+/// `send` or the `take-control` tool (D63). The caller's own id comes along ("assign to me"); `/me`
+/// carries no chat data, so it is not added there.
+async fn list_operators(
+    State(state): State<AppState>,
+    _licence: RequireModule<SelliumChat>,
+    guard: RequireCapability<ChatRead>,
+) -> Result<Json<ChatOperatorsDto>, ApiError> {
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let users = tx
+        .list_active_chat_users()
+        .await
+        .map_err(|e| internal(&e))?;
+    let mut operators = Vec::new();
+    for user in users {
+        let caps = tx
+            .effective_capabilities(user.id)
+            .await
+            .map_err(|e| internal(&e))?;
+        let assignable = [TOOL_SEND, TOOL_TAKE_CONTROL]
+            .iter()
+            .any(|tool| caps.allows(ResourceType::Tool, tool, Action::Execute));
+        if assignable {
+            operators.push(ChatOperatorDto {
+                id: user.id.to_string(),
+                name: user.display_name,
+                email: user.email,
+            });
+        }
+    }
+    Ok(Json(ChatOperatorsDto {
+        operators,
+        current_user_id: guard.principal.user.id.to_string(),
+    }))
+}
+
 async fn view_counts(
     State(state): State<AppState>,
     _licence: RequireModule<SelliumChat>,
@@ -747,7 +801,12 @@ async fn list_folders(
         .list_chat_folders(false)
         .await
         .map_err(|e| internal(&e))?;
+    let unfiled_count = tx
+        .count_unfiled_chat_conversations()
+        .await
+        .map_err(|e| internal(&e))?;
     Ok(Json(ChatFoldersDto {
+        unfiled_count,
         folders: folders
             .into_iter()
             .map(|f| ChatFolderDto {
