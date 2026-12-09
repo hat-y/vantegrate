@@ -20,6 +20,7 @@ ARCONTE_STUB_PORT=$((PORT + 2)) # the arconte_rust test process serves a stand-i
 CHAT_STUB_PORT=$((PORT + 3)) # the chat_ingest_rust test process serves a stand-in n8n chat bot here
 DISPATCH_PORT=$((PORT + 4)) # third server, started only around chat_dispatch_rust: the one with the dispatcher on
 META_STUB_PORT=$((PORT + 5)) # the chat_dispatch_rust test process serves a stand-in for graph.facebook.com here
+OPENROUTER_STUB_PORT=$((PORT + 6)) # the chat_summary_rust test process serves a stand-in OpenRouter here
 HOST=127.0.0.1
 # shellcheck source=lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
@@ -43,6 +44,8 @@ N8N_PROVIDER_HMAC_KEY="0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbcc
 # Master key of the channel credentials (T69, D53): obviously fake, dev-only (base64 of 32 bytes
 # 0x00..0x1f); ONLY the main server gets it, the limits server stays without (the 503 case).
 CHANNEL_SECRETS_KEY_FAKE="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+# OpenRouter key of the main server (T65, D42): fake, >= 20 chars; the summary test expects it as the bearer.
+OPENROUTER_KEY_FAKE="openrouter-key-for-rust-tests-0123"
 CONTRACT_USERNAME="admin@example.test"
 CONTRACT_PASSWORD="Contract-Pass-1!"
 
@@ -94,6 +97,8 @@ start_server() {
   # The Arconte webhook is set ONLY for the main server (never inherited from the caller's shell):
   # the limits server stays without it, which arconte_rust uses for 503 UPSTREAM_NOT_CONFIGURED.
   env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY \
+    -u CHAT_OPENROUTER_URL -u CHAT_OPENROUTER_KEY -u CHAT_OPENROUTER_MODEL -u CHAT_OPENROUTER_TIMEOUT_MS \
+    -u COMPARATOR_OPENROUTER_URL -u COMPARATOR_OPENROUTER_KEY -u COMPARATOR_OPENROUTER_MODEL -u COMPARATOR_TIMEOUT_MS \
     -u CHANNEL_SECRETS_KEY -u CHANNEL_SECRETS_KEY_ID -u CHANNEL_SECRETS_PREVIOUS_KEYS \
     -u N8N_WEBHOOK_URL -u N8N_TIMEOUT_MS -u CHAT_BATCH_WINDOW_MS \
     -u META_GRAPH_BASE_URL -u META_TIMEOUT_MS -u CHAT_DISPATCH_ENABLED -u CHAT_DISPATCH_POLL_MS \
@@ -130,6 +135,8 @@ start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MA
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
+  CHAT_OPENROUTER_URL="http://$HOST:$OPENROUTER_STUB_PORT" CHAT_OPENROUTER_KEY="$OPENROUTER_KEY_FAKE" \
+  CHAT_OPENROUTER_MODEL="stub/summary-model" CHAT_OPENROUTER_TIMEOUT_MS=2000 \
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=2000 \
   META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false \
   WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \
@@ -250,6 +257,12 @@ LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_POR
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_ingest_rust -- --ignored --test-threads=1
+
+echo "[rust] chat_summary_rust (AI summary: auth, licence then read tool, 404 for unknown/malformed/foreign ids, prompt and configured model sent to a stand-in OpenRouter, visible messages only in order, 100-message bound, empty conversation, nothing stored, 502/504 without upstream text, 503 on the limits server without OpenRouter)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_summary_rust -- --ignored --test-threads=1
 
 echo "[rust] chat_web_rust (public web chat: POST /api/chat/send 202 at once + Idempotency-Key + HITL + licence + validation, GET /api/chat/messages cursor polling, unknown session empty, no leak of system lines/other channels/other tenants, per-IP and per-session 429 with Retry-After on the limits server)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \

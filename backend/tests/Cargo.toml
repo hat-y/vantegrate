@@ -207,6 +207,13 @@ path = "chat_ingest_rust/main.rs"
 name = "chat_dispatch_rust"
 path = "chat_dispatch_rust/main.rs"
 
+# AI summary (T65, ADR-0001 D60): `POST /api/chat/conversations/{id}/summarize` against a stand-in OpenRouter
+# (OPENROUTER_STUB_ADDR; the main server's CHAT_OPENROUTER_* point at it, the limits server has none).
+# Serial: one test flips globex's `sellium-chat` licence and the stub's call log is read by position.
+[[test]]
+name = "chat_summary_rust"
+path = "chat_summary_rust/main.rs"
+
 # Public web chat on the hub (T64, ADR-0001 D59): `POST /api/chat/send` (202, async bot through the
 # queue, Idempotency-Key, HITL, licence, validation) and `GET /api/chat/messages` (cursor polling,
 # unknown session, no leaks of system lines, other channels or tenants) against the main server
