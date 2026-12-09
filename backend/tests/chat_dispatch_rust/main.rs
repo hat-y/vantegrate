@@ -15,6 +15,7 @@
 mod delivery;
 mod meta_stub;
 mod receipts;
+mod rules;
 #[allow(dead_code)] // only part of the n8n stand-in is used here
 #[path = "../chat_ingest_rust/stub.rs"]
 mod stub;

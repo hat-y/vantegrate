@@ -131,7 +131,7 @@ async fn a_receipt_for_an_unknown_provider_id_is_a_no_op() {
 // ---- Retry route -------------------------------------------------------------------------------
 
 /// A message of `conversation` with an outbox row in the given state, as the dispatcher leaves it.
-async fn seeded_outgoing(
+pub(crate) async fn seeded_outgoing(
     host: &str,
     conversation: Uuid,
     status: &str,

@@ -5,6 +5,11 @@
 //! - contains `META_131047`: HTTP 400, Meta error 131047 ("Re-engagement message");
 //! - contains `META_190`: HTTP 401, Meta error 190 (invalid token);
 //! - contains `META_500_ONCE`: HTTP 500 the first time that exact text arrives, then 200;
+//! - contains `META_HTTP500_ONCE` / `META_HTTP502_ONCE`: HTTP 500 with an EMPTY body / HTTP 502
+//!   with an HTML body (no Meta error object at all) the first time that exact text arrives, then
+//!   200: retryability must come from the HTTP status alone;
+//! - contains `META_HOLD`: the request stays open (no answer) until the test calls `release` for
+//!   its tag; `wait_held` tells when it arrived. Then HTTP 200 with a fresh wamid;
 //! - anything else: HTTP 200 with a fresh wamid.
 
 use std::collections::HashSet;
@@ -39,6 +44,10 @@ impl Call {
 struct State {
     calls: Vec<Call>,
     failed_once: HashSet<String>,
+    /// Texts of requests currently held open.
+    held: HashSet<String>,
+    /// Tags whose held requests may answer.
+    released: HashSet<String>,
 }
 
 fn state() -> &'static Mutex<State> {
@@ -54,6 +63,26 @@ pub(crate) fn calls_with(tag: &str) -> Vec<Call> {
         .filter(|c| c.text().contains(tag))
         .cloned()
         .collect()
+}
+
+/// Lets every held request whose text contains `tag` answer.
+pub(crate) fn release(tag: &str) {
+    state().lock().unwrap().released.insert(tag.to_string());
+}
+
+/// Waits until a request whose text contains `tag` is held open by the stub.
+pub(crate) async fn wait_held(tag: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        if state().lock().unwrap().held.iter().any(|t| t.contains(tag)) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Meta never received {tag}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
 }
 
 /// Binds the stub once per test process and serves it on its own thread.
@@ -124,6 +153,24 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         .strip_prefix("/v25.0/")
         .and_then(|p| p.strip_suffix("/messages"))
         .map(str::to_string);
+    let held_text = body["text"]["body"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    if line.is_some() && held_text.contains("META_HOLD") {
+        state().lock().unwrap().held.insert(held_text.clone());
+        loop {
+            let go = {
+                let s = state().lock().unwrap();
+                s.released.iter().any(|t| held_text.contains(t.as_str()))
+            };
+            if go {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        state().lock().unwrap().held.remove(&held_text);
+    }
     let (status, text) = match line {
         Some(line) => answer(line, header("authorization").unwrap_or_default(), body),
         None => (404, "{}".to_string()),
@@ -159,6 +206,10 @@ fn answer(line: String, authorization: String, body: Value) -> (u16, String) {
             json!({ "error": { "message": "boom", "code": 1 } }).to_string(),
             None,
         )
+    } else if text.contains("META_HTTP500_ONCE") && s.failed_once.insert(text.clone()) {
+        (500, String::new(), None)
+    } else if text.contains("META_HTTP502_ONCE") && s.failed_once.insert(text.clone()) {
+        (502, "<html>Bad Gateway</html>".to_string(), None)
     } else {
         let wamid = format!("wamid.STUB{}", Uuid::now_v7().simple());
         let ok = json!({ "messaging_product": "whatsapp", "messages": [{ "id": wamid }] });
