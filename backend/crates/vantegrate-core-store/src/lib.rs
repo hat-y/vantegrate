@@ -4,6 +4,9 @@
 pub mod arconte;
 pub mod auth;
 pub mod catalog;
+pub mod chat;
+pub mod chat_assign;
+pub mod chat_outbound;
 pub mod custom_objects;
 pub mod groups;
 pub mod jobs;

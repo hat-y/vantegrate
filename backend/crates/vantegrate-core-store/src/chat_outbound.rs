@@ -1,0 +1,164 @@
+//! Outbox of the chat hub (T60, migration 0026, ADR-0001 D52): a message to deliver to its
+//! channel is queued in the SAME transaction that stores it; a worker claims due rows, delivers
+//! and marks them. Delivery itself (HTTP to the provider) belongs to the worker (T63+).
+//!
+//! Lifecycle: `pending` -> claim -> `sending` -> `sent`, or -> `failed` (retry at
+//! `next_attempt_at`, exponential backoff) -> ... -> `dead` after `max_attempts`. A `sending` row
+//! whose claimer died is reclaimed after `stale_after_secs`.
+
+use chrono::{DateTime, Utc};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use crate::chat::{ChatChannel, ChatMessage, NewMessage};
+use crate::{StoreError, TenantTx, new_id};
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ChatOutbound {
+    pub id: Uuid,
+    pub conversation_id: Uuid,
+    pub message_id: Uuid,
+    pub channel: String,
+    pub status: String,
+    pub attempts: i32,
+    pub next_attempt_at: DateTime<Utc>,
+    pub last_error: Option<String>,
+    pub provider_message_id: Option<String>,
+}
+
+const OUTBOUND_COLS: &str = "id, conversation_id, message_id, channel, status, attempts, \
+    next_attempt_at, last_error, provider_message_id";
+
+/// Backoff of a failed attempt: `base_secs * 2^(attempts - 1)`, capped at one hour.
+pub const MAX_BACKOFF_SECS: f64 = 3600.0;
+
+impl TenantTx {
+    /// Queues `message_id` for delivery on `channel`, due at `now`. One row per message: queueing
+    /// twice returns the existing row. Call it in the transaction that inserted the message.
+    pub async fn enqueue_chat_outbound(
+        &mut self,
+        conversation_id: Uuid,
+        message_id: Uuid,
+        channel: ChatChannel,
+        now: DateTime<Utc>,
+    ) -> Result<ChatOutbound, StoreError> {
+        let inserted: Option<ChatOutbound> = sqlx::query_as(&format!(
+            "INSERT INTO chat_outbound_messages (id, tenant_id, conversation_id, message_id, \
+                channel, next_attempt_at, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $6, $6) \
+             ON CONFLICT (message_id) DO NOTHING RETURNING {OUTBOUND_COLS}"
+        ))
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(conversation_id)
+        .bind(message_id)
+        .bind(channel.as_str())
+        .bind(now)
+        .fetch_optional(&mut **self)
+        .await?;
+        if let Some(row) = inserted {
+            return Ok(row);
+        }
+        Ok(sqlx::query_as(&format!(
+            "SELECT {OUTBOUND_COLS} FROM chat_outbound_messages WHERE message_id = $1"
+        ))
+        .bind(message_id)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// Appends an operator/bot message and queues it for the conversation's channel, both in this
+    /// transaction (a rollback leaves neither). `None` when the conversation does not exist.
+    pub async fn append_chat_message_for_delivery(
+        &mut self,
+        conversation_id: Uuid,
+        message: &NewMessage,
+    ) -> Result<Option<(ChatMessage, ChatOutbound)>, StoreError> {
+        let Some(conversation) = self.find_chat_conversation(conversation_id).await? else {
+            return Ok(None);
+        };
+        let channel = ChatChannel::parse(&conversation.channel)
+            .expect("channel is constrained by a CHECK to the known values");
+        let Some(stored) = self.append_chat_message(conversation_id, message).await? else {
+            return Ok(None);
+        };
+        let outbound = self
+            .enqueue_chat_outbound(conversation_id, stored.id, channel, message.sent_date)
+            .await?;
+        Ok(Some((stored, outbound)))
+    }
+
+    /// Claims up to `limit` due rows (`pending`/`failed` with `next_attempt_at <= now`, plus
+    /// `sending` rows untouched for `stale_after_secs`), oldest first, marking them `sending` and
+    /// counting the attempt. `FOR UPDATE SKIP LOCKED`: two workers never get the same row.
+    pub async fn claim_due_chat_outbound(
+        &mut self,
+        now: DateTime<Utc>,
+        stale_after_secs: i64,
+        limit: i64,
+    ) -> Result<Vec<ChatOutbound>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "UPDATE chat_outbound_messages SET status = 'sending', attempts = attempts + 1, \
+                updated_at = $1 \
+             WHERE id IN ( \
+                SELECT id FROM chat_outbound_messages \
+                WHERE (status IN ('pending', 'failed') AND next_attempt_at <= $1) \
+                   OR (status = 'sending' AND updated_at <= $1 - make_interval(secs => $2)) \
+                ORDER BY next_attempt_at, id LIMIT $3 FOR UPDATE SKIP LOCKED) \
+             RETURNING {OUTBOUND_COLS}"
+        ))
+        .bind(now)
+        .bind(stale_after_secs as f64)
+        .bind(limit.max(0))
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Marks a claimed row delivered, with the provider's id for it. Only a `sending` row
+    /// changes; whether it did.
+    pub async fn mark_chat_outbound_sent(
+        &mut self,
+        id: Uuid,
+        provider_message_id: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "UPDATE chat_outbound_messages SET status = 'sent', provider_message_id = $2, \
+                last_error = NULL, updated_at = $3 WHERE id = $1 AND status = 'sending'",
+        )
+        .bind(id)
+        .bind(provider_message_id)
+        .bind(now)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Records a failed attempt of a claimed row: `dead` when `attempts >= max_attempts`, else
+    /// `failed` due after `backoff_base_secs * 2^(attempts - 1)` (capped). Returns the new
+    /// status, `None` when the row was not `sending`.
+    pub async fn mark_chat_outbound_failed(
+        &mut self,
+        id: Uuid,
+        error: &str,
+        now: DateTime<Utc>,
+        max_attempts: i32,
+        backoff_base_secs: f64,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "UPDATE chat_outbound_messages SET last_error = $2, updated_at = $3, \
+                status = CASE WHEN attempts >= $4 THEN 'dead' ELSE 'failed' END, \
+                next_attempt_at = $3 + make_interval(secs => \
+                    LEAST($5::float8 * power(2::float8, GREATEST(attempts - 1, 0)), $6::float8)) \
+             WHERE id = $1 AND status = 'sending' RETURNING status",
+        )
+        .bind(id)
+        .bind(error)
+        .bind(now)
+        .bind(max_attempts)
+        .bind(backoff_base_secs)
+        .bind(MAX_BACKOFF_SECS)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+}
