@@ -15,6 +15,7 @@ use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use tower_http::catch_panic::CatchPanicLayer;
 use vantegrate_core_types::arconte::PROCESS_BODY_LIMIT;
+use vantegrate_core_types::media::MEDIA_UPLOAD_BODY_LIMIT;
 
 use std::time::Duration;
 
@@ -49,10 +50,18 @@ fn is_arconte_process(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == ARCONTE_PROCESS_PATH
 }
 
+/// `POST /api/admin/products/{id}/media` (T45, ADR-0001 D62): an image of up to 5 MiB plus the
+/// multipart framing, so its declared body limit is `MEDIA_UPLOAD_BODY_LIMIT`, not the global one.
+fn is_media_upload(req: &Request) -> bool {
+    req.method() == Method::POST && crate::media::is_upload_path(req.uri().path())
+}
+
 /// Body limit of this request: the global one, or the route-scoped one of a large-body route.
 fn body_limit_for(req: &Request, limits: &Limits) -> usize {
     if is_arconte_process(req) {
         limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
+    } else if is_media_upload(req) {
+        limits.max_body_bytes.max(MEDIA_UPLOAD_BODY_LIMIT)
     } else {
         limits.max_body_bytes
     }

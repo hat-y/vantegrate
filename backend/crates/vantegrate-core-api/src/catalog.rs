@@ -11,19 +11,24 @@
 //! raw record `data`, owner, audit or any non-catalog field). Prices are integer cents.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use axum::extract::{Extension, Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use chrono::SecondsFormat;
 use serde_json::{Map, Value};
-use vantegrate_core_store::TenantContext;
+use uuid::Uuid;
+use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
 use vantegrate_core_store::catalog::{CatalogCategoryRow, CatalogProductRow, CatalogQuery};
+use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::catalog::{
-    CatalogCategoryDto, CatalogCategoryRefDto, CatalogProductDetailDto, CatalogProductItemDto,
-    CatalogProductPageDto,
+    CATALOG_MEDIA_URL_TTL_SECS, CatalogCategoryDto, CatalogCategoryRefDto, CatalogMediaDto,
+    CatalogProductDetailDto, CatalogProductItemDto, CatalogProductPageDto,
 };
+use vantegrate_core_types::modules;
 
 use crate::app::AppState;
 use crate::error::ApiError;
@@ -214,7 +219,7 @@ fn category_ref(row: &CatalogProductRow) -> CatalogCategoryRefDto {
     }
 }
 
-fn item(row: &CatalogProductRow) -> CatalogProductItemDto {
+fn item(row: &CatalogProductRow, media: Vec<CatalogMediaDto>) -> CatalogProductItemDto {
     let data = row.data();
     let name = or_default(read_string(&data, &["Name", "name"]), "Product");
     let slug = or_default(read_string(&data, &["slug", "Slug"]), &slugify(&name));
@@ -230,8 +235,7 @@ fn item(row: &CatalogProductRow) -> CatalogProductItemDto {
         price_display: price_display(cents, &currency),
         image_keys: image_keys(&data),
         category: category_ref(row),
-        // Product images come from object storage in T45; until then the list is empty.
-        media: Vec::new(),
+        media,
         stock: row.stock.map(|s| s.max(0)),
         price_cents: cents,
         currency,
@@ -240,9 +244,9 @@ fn item(row: &CatalogProductRow) -> CatalogProductItemDto {
     }
 }
 
-fn detail(row: &CatalogProductRow) -> CatalogProductDetailDto {
+fn detail(row: &CatalogProductRow, media: Vec<CatalogMediaDto>) -> CatalogProductDetailDto {
     let data = row.data();
-    let it = item(row);
+    let it = item(row, media);
     CatalogProductDetailDto {
         long_description: or_default(
             read_string(&data, &["longDescription", "LongDescription"]),
@@ -291,6 +295,48 @@ fn category(row: &CatalogCategoryRow) -> CatalogCategoryDto {
         description,
         name,
     }
+}
+
+/// The live images of the products of one page, by product id (T45, ADR-0001 D62): `{id,
+/// mimeType, byteLength, width, height, createdAt}` as TS plus a presigned GET `url` (the public
+/// route cannot serve bytes to an anonymous caller any other way) and the alt text, first image
+/// first. No images, an unconfigured storage or an image whose URL cannot be signed leave the list
+/// empty: the catalog keeps serving, as TS did when the media projection failed.
+async fn product_images(
+    state: &AppState,
+    tenant: &TenantContext,
+    tx: &mut TenantTx,
+    rows: &[CatalogProductRow],
+) -> Result<HashMap<Uuid, Vec<CatalogMediaDto>>, ApiError> {
+    let mut out: HashMap<Uuid, Vec<CatalogMediaDto>> = HashMap::new();
+    if !state.storage.is_configured() {
+        return Ok(out);
+    }
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let media = tx.product_media_for(&ids).await.map_err(|e| internal(&e))?;
+    let Ok(scope) = Scope::new(tenant.id(), modules::MEDIA) else {
+        return Ok(out);
+    };
+    let ttl = Duration::from_secs(CATALOG_MEDIA_URL_TTL_SECS);
+    for m in media {
+        let url = ObjectKey::parse(&m.object_key)
+            .and_then(|key| state.storage.presign_get(&scope, &key, ttl));
+        let Ok(url) = url else {
+            tracing::warn!(media_id = %m.id, "catalog image skipped: its URL could not be signed");
+            continue;
+        };
+        out.entry(m.product_id).or_default().push(CatalogMediaDto {
+            id: m.id.to_string(),
+            mime_type: m.content_type,
+            byte_length: i32::try_from(m.size_bytes).unwrap_or(i32::MAX),
+            width: m.width,
+            height: m.height,
+            created_at: m.created_at.to_rfc3339_opts(SecondsFormat::Millis, true),
+            url,
+            alt_text: m.alt_text,
+        });
+    }
+    Ok(out)
 }
 
 // ── Query string (TS `ProductListQuerySchema`) ─────────────────────────────────────────────────
@@ -392,8 +438,12 @@ async fn list_products(
         })
         .await
         .map_err(|e| internal(&e))?;
+    let mut images = product_images(&state, &tenant, &mut tx, &rows).await?;
     let body = CatalogProductPageDto {
-        items: rows.iter().map(item).collect(),
+        items: rows
+            .iter()
+            .map(|r| item(r, images.remove(&r.id).unwrap_or_default()))
+            .collect(),
         total,
         page: args.page,
         page_size: args.page_size,
@@ -420,7 +470,9 @@ async fn product_by_slug(
         .await
         .map_err(|e| internal(&e))?;
     let row = rows.first().ok_or_else(ApiError::not_found)?;
-    Ok(Json(detail(row)).into_response())
+    let mut images = product_images(&state, &tenant, &mut tx, &rows).await?;
+    let media = images.remove(&row.id).unwrap_or_default();
+    Ok(Json(detail(row, media)).into_response())
 }
 
 /// 200 with a BARE array (the TS body; braviktools-front reads `.items`, which stays undefined

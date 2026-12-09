@@ -368,8 +368,9 @@ export interface CatalogCategoryRefDto {
 }
 
 /**
- * Metadata of one product image (T45 fills it from object storage; empty until then). Never the
- * bytes.
+ * Metadata of one live product image (T45, ADR-0001 D62), in upload order. `url` is a presigned
+ * GET URL of the image in object storage (valid `CATALOG_MEDIA_URL_TTL_SECS` seconds), additive
+ * to the TS shape, which had no way to fetch an image anonymously. Never the bytes.
  */
 export interface CatalogMediaDto {
 	id: string;
@@ -378,6 +379,8 @@ export interface CatalogMediaDto {
 	width: number;
 	height: number;
 	createdAt: string;
+	url: string;
+	altText?: string;
 }
 
 /**
@@ -1001,6 +1004,22 @@ export interface Problem {
 	traceId: string;
 	errors: FieldError[];
 	code: string;
+}
+
+/**
+ * One product image as the admin sees it (TS `MediaResponse` plus `productId`, `position` and
+ * `altText`). `GET /api/core/media/{id}` serves the bytes.
+ */
+export interface ProductMediaDto {
+	id: string;
+	productId: string;
+	mimeType: string;
+	byteLength: number;
+	width: number;
+	height: number;
+	position: number;
+	altText?: string;
+	createdAt: string;
 }
 
 /** `PUT .../credentials/{kind}` body: `{ "value": "<the credential>" }`. Not `Debug`. */

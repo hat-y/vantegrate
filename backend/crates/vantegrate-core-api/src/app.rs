@@ -67,6 +67,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::chat_provider::routes())
         .merge(crate::chat_summary::routes())
         .merge(crate::chat_web::routes())
+        .merge(crate::media::routes())
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 
     let routes = Router::new()
