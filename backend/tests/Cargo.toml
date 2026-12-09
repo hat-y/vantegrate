@@ -103,6 +103,12 @@ path = "modules_rust/main.rs"
 name = "object_storage"
 path = "object_storage/main.rs"
 
+# Job queue (T38, ADR-0001 D44): debounce, claim/lease/retry/dead, runner, shutdown drain
+# (RLS_DATABASE_URL, app role).
+[[test]]
+name = "job_queue"
+path = "job_queue/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 vantegrate-core-auth.workspace = true
@@ -111,10 +117,11 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 serde_json = "1"
 sqlx.workspace = true
 uuid.workspace = true
+vantegrate-core-jobs.workspace = true
 vantegrate-core-storage.workspace = true
 vantegrate-core-store.workspace = true
 vantegrate-core-types.workspace = true
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync"] }
 
 [lints]
 workspace = true

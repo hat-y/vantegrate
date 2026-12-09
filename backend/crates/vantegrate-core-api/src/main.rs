@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use vantegrate_core_api::app::{AppState, router};
 use vantegrate_core_api::config::{AdminConfig, Config};
-use vantegrate_core_api::{shutdown, telemetry};
+use vantegrate_core_api::{background, shutdown, telemetry};
 use vantegrate_core_auth::LoginLimiter;
 use vantegrate_core_outbound::Outbound;
 use vantegrate_core_storage::Storage;
@@ -51,6 +51,9 @@ async fn serve() -> Result<(), String> {
     if !storage.is_configured() {
         tracing::info!("object storage is not configured (STORAGE_S3_*)");
     }
+    // Background jobs (T38): modules register their queue handlers in `background::runner`
+    // (T42 adds chat). With none registered nothing is spawned.
+    let jobs = background::runner(store.clone());
     let state = AppState {
         store,
         outbound,
@@ -61,6 +64,8 @@ async fn serve() -> Result<(), String> {
     };
     let signalled =
         shutdown::signal_listener().map_err(|e| format!("install signal handlers: {e}"))?;
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let jobs_task = (!jobs.is_empty()).then(|| tokio::spawn(jobs.run(stop_rx, drain)));
     let outcome = shutdown::serve(
         listener,
         router(state),
@@ -71,11 +76,24 @@ async fn serve() -> Result<(), String> {
                 drain_secs = drain.as_secs(),
                 "shutdown requested, draining"
             );
+            let _ = stop_tx.send(true);
         },
         drain,
     )
     .await
     .map_err(|e| e.to_string())?;
+    if let Some(task) = jobs_task {
+        // The runner drains concurrently with the HTTP server and honours the same timeout.
+        match task.await {
+            Ok(vantegrate_core_jobs::RunOutcome::Drained) => {
+                tracing::info!("job runner drained");
+            }
+            Ok(vantegrate_core_jobs::RunOutcome::DrainTimedOut) => {
+                tracing::warn!("job runner drain timed out, running jobs were released");
+            }
+            Err(e) => tracing::error!(error = %e, "job runner task failed"),
+        }
+    }
     match outcome {
         shutdown::Outcome::Drained => tracing::info!("graceful shutdown complete"),
         shutdown::Outcome::DrainTimedOut => {

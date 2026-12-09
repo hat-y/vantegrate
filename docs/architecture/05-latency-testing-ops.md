@@ -17,6 +17,13 @@ Invalidación de caché atómica incrementando `meta_version` en la misma transa
 - **Noisy Neighbor & Observabilidad:** rate limiting y cuotas LLM por `tenant_id`; logs JSON + trazas OpenTelemetry con `tenant_id`, `user_id`, `request_id`; tareas > 2 s en cola asíncrona con `idempotency_key` y Dead-Letter Queue.
 - **Migraciones Zero-Downtime:** patrón estricto Expand & Contract; backups PITR + exportación lógica por `tenant_id`.
 
+### Trabajos en segundo plano (cola en Postgres, T38, ADR-0001 D44)
+
+- **Una sola cola:** tabla `jobs` (tenant-scoped, RLS + FORCE como el resto) con `queue`, `dedupe_key`, `payload`, `run_at`, `attempts/max_attempts`, lease en `locked_until` y estado `pending → running → done | dead`. Productores: `TenantTx::enqueue_job` y `enqueue_debounced` (mismo `(tenant, queue, grupo)` dentro de la ventana se agrega al `payload` array del job pendiente; `max_batch` cierra el lote y el siguiente ítem abre otro job). Handlers por nombre de cola en `vantegrate-core-api::background`; el runner vive en `vantegrate-core-jobs`.
+- **Sin camino cross-tenant:** el worker lista tenants activos y reclama **por tenant** dentro de `begin_tenant` (`FOR UPDATE SKIP LOCKED`); no hay rol extra ni función `SECURITY DEFINER`. El rol de la app solo cambia columnas mutables (nunca `tenant_id`, `queue`, `dedupe_key`).
+- **Garantías:** entrega *at-least-once* (los handlers deben ser idempotentes), un grupo nunca corre dos jobs a la vez ni fuera de orden, reintentos con backoff exponencial + jitter hasta `max_attempts` y luego `dead` con `last_error`; si un worker cae, el lease vence y otro reclama el job (el worker viejo queda fenced por el número de intento). Con SIGTERM el runner deja de reclamar, espera a los handlers hasta `SHUTDOWN_DRAIN_SECS` y devuelve los que sigan corriendo sin contar el intento.
+- **Operación:** los `done` se purgan a las 24 h y los `dead` a los 7 días (job periódico del runner); `dead` es la Dead-Letter Queue de arriba: revisar `last_error` y reencolar a mano. Tests: suite `job_queue` + `rls_isolation::jobs` contra Postgres real.
+
 ## 3. Organización Modular de `tests/` y Política de Qué Tests SÍ y NO se Permiten
 Basado en el **Testing Trophy** ([Dev.to](https://dev.to/craftedwithintent/understanding-the-testing-pyramid-and-testing-trophy-tools-strategies-and-challenges-k1j)): el objetivo es **máxima confianza con la menor cantidad de tests lentos o frágiles**.
 

@@ -56,6 +56,8 @@ Dos roles fijos, creados **una sola vez por entorno** por un superusuario con `b
 
 ## Almacenamiento de objetos (archivos, media)
 Los binarios no viven en Postgres: van a un bucket **S3-compatible** (MinIO en local, cualquier proveedor S3/R2 en producción) a través del crate `vantegrate-core-storage` (trait `ObjectStore`: `put`, `get`, `delete`, `presign_get`). La tabla `stored_objects` (RLS + `FORCE`, mismo par de políticas) guarda solo metadatos: `module_key`, `object_key`, `content_type`, `size_bytes`, `sha256`, `created_by`, `deleted_at`. El rol app puede `SELECT`, `INSERT` y `UPDATE (deleted_at)`; nunca `DELETE`.
+
+La cola de trabajos en segundo plano es la tabla `jobs` (migración 0022, RLS + `FORCE`, mismo par de políticas): el rol app hace `SELECT`/`INSERT`/`DELETE` (purga de retención) y `UPDATE` solo de `payload`, `run_at`, `attempts`, `locked_until`, `last_error`, `state`, `batch_open`, `updated_at`; el worker reclama por tenant dentro de `begin_tenant`, sin rol ni función cross-tenant. Ver sección *Trabajos en segundo plano* en `05-latency-testing-ops.md` y ADR-0001 D44.
 - **Claves por construcción:** `<tenant_id>/<module>/<uuidv7>`, generadas por el crate; ninguna ruta acepta un path del cliente, y toda operación rechaza claves de otro tenant o módulo. Un `CHECK` de la tabla repite el prefijo.
 - **Política de subida del llamador:** límite de bytes y lista de `content-type` permitidos, validados antes de tocar la red (413 / 415).
 - **Sin configuración:** `STORAGE_S3_*` ausente = "no configurado" (503 `STORAGE_NOT_CONFIGURED`), nunca un fallo de arranque; fallos del proveedor = 502 `STORAGE_ERROR`. Variables y decisión: ADR-0001 D43. Local: `docker compose up -d minio minio-init`.

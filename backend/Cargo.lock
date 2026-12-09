@@ -2810,6 +2810,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "vantegrate-core-auth",
+ "vantegrate-core-jobs",
  "vantegrate-core-metadata",
  "vantegrate-core-outbound",
  "vantegrate-core-storage",
@@ -2831,6 +2832,16 @@ dependencies = [
  "subtle",
  "thiserror",
  "vantegrate-core-types",
+]
+
+[[package]]
+name = "vantegrate-core-jobs"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+ "tracing",
+ "uuid",
+ "vantegrate-core-store",
 ]
 
 [[package]]
@@ -2913,6 +2924,7 @@ dependencies = [
  "tokio",
  "uuid",
  "vantegrate-core-auth",
+ "vantegrate-core-jobs",
  "vantegrate-core-storage",
  "vantegrate-core-store",
  "vantegrate-core-types",

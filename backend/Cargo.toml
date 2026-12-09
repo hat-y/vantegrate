@@ -42,6 +42,7 @@ tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 vantegrate-core-auth = { path = "crates/vantegrate-core-auth" }
 vantegrate-core-outbound = { path = "crates/vantegrate-core-outbound" }
+vantegrate-core-jobs = { path = "crates/vantegrate-core-jobs" }
 vantegrate-core-metadata = { path = "crates/vantegrate-core-metadata" }
 vantegrate-core-storage = { path = "crates/vantegrate-core-storage" }
 vantegrate-core-store = { path = "crates/vantegrate-core-store" }

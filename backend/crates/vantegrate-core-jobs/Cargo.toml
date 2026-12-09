@@ -1,0 +1,16 @@
+[package]
+name = "vantegrate-core-jobs"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+vantegrate-core-store.workspace = true
+
+[lints]
+workspace = true

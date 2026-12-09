@@ -18,6 +18,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 vantegrate-core-auth.workspace = true
+vantegrate-core-jobs.workspace = true
 vantegrate-core-storage.workspace = true
 vantegrate-core-store.workspace = true
 vantegrate-core-metadata.workspace = true

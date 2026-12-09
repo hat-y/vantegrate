@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod auth;
+pub mod background;
 pub mod capability;
 pub mod client_ip;
 pub mod config;
