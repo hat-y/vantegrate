@@ -430,6 +430,8 @@ pub struct ConversationFilter {
     pub assigned_to: Option<Uuid>,
     /// Only conversations nobody is assigned to.
     pub unassigned: bool,
+    /// Only conversations assigned to anybody (`assigned=true`, "Equipo"); false is no filter.
+    pub assigned: bool,
     /// Only conversations unread for this user (see `chat_assign::unread_sql`).
     pub unread_for: Option<Uuid>,
     pub after: Option<ConversationCursor>,
@@ -688,6 +690,7 @@ impl TenantTx {
                         last_message_date, id) < ($8::int, $9::timestamptz, $10::uuid)) \
                AND ($12::uuid IS NULL OR assigned_user_id = $12) \
                AND (NOT $13 OR assigned_user_id IS NULL) \
+               AND (NOT $15 OR assigned_user_id IS NOT NULL) \
                AND ($14::uuid IS NULL OR {unread}) \
              ORDER BY (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END) DESC, \
                       last_message_date DESC, id DESC \
@@ -707,6 +710,7 @@ impl TenantTx {
         .bind(filter.assigned_to)
         .bind(filter.unassigned)
         .bind(filter.unread_for)
+        .bind(filter.assigned)
         .fetch_all(&mut **self)
         .await?;
         Ok(Page::from_rows(rows, limit))

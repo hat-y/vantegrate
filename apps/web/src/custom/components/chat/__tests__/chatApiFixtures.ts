@@ -37,6 +37,7 @@ export function conversationDto(
 export const COUNTS: ChatViewCountsDto = {
   mine: 2,
   unassigned: 3,
+  assigned: 6,
   needsHuman: 1,
   withAgent: 4,
   unread: 1,

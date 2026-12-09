@@ -670,6 +670,8 @@ export interface ChatViewCountsDto {
 	/** Assigned to the caller ("Mías"). */
 	mine: number;
 	unassigned: number;
+	/** Assigned to anybody ("Equipo"). */
+	assigned: number;
 	needsHuman: number;
 	/** Human-in-the-loop off ("Con el agente"). */
 	withAgent: number;

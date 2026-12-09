@@ -44,6 +44,8 @@ pub struct ViewCounts {
     pub mine: i64,
     /// Assigned to nobody ("Sin asignar").
     pub unassigned: i64,
+    /// Assigned to anybody ("Equipo").
+    pub assigned: i64,
     /// The agent asked for a human ("Necesitan persona").
     pub needs_human: i64,
     /// The bot is in control: human-in-the-loop is off ("Con el agente").
@@ -196,6 +198,7 @@ impl TenantTx {
         Ok(sqlx::query_as(&format!(
             "SELECT count(*) FILTER (WHERE c.assigned_user_id = $1) AS mine, \
                     count(*) FILTER (WHERE c.assigned_user_id IS NULL) AS unassigned, \
+                    count(*) FILTER (WHERE c.assigned_user_id IS NOT NULL) AS assigned, \
                     count(*) FILTER (WHERE c.needs_human_intervention) AS needs_human, \
                     count(*) FILTER (WHERE NOT c.is_human_in_the_loop) AS with_agent, \
                     count(*) FILTER (WHERE {unread}) AS unread, \

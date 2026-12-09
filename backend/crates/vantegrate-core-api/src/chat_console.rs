@@ -696,6 +696,13 @@ async fn list_conversations(
         })?),
     };
     filter.unassigned = params.flag(&["unassigned"])?.unwrap_or(false);
+    filter.assigned = params.flag(&["assigned"])?.unwrap_or(false);
+    if filter.assigned && filter.unassigned {
+        return Err(ApiError::validation(vec![field(
+            "/assigned",
+            "assigned=true and unassigned=true exclude each other",
+        )]));
+    }
     filter.unread_for = params.flag(&["unread"])?.filter(|v| *v).map(|_| me);
 
     let mut tx = begin(&state, &guard.principal.tenant).await?;
@@ -773,6 +780,7 @@ async fn view_counts(
     let ViewCounts {
         mine,
         unassigned,
+        assigned,
         needs_human,
         with_agent,
         unread,
@@ -784,6 +792,7 @@ async fn view_counts(
     Ok(Json(ChatViewCountsDto {
         mine,
         unassigned,
+        assigned,
         needs_human,
         with_agent,
         unread,

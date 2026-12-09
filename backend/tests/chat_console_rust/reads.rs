@@ -109,6 +109,12 @@ async fn list_filters_return_exactly_the_matching_rows() {
         ("&assigned_to=me", vec![b]),
         ("&unassigned=true", vec![a, d]),
         ("&unassigned=false", vec![a, b, c, d]),
+        ("&assigned=true", vec![b, c]),
+        ("&assigned=false", vec![a, b, c, d]),
+        ("&assigned=true&is_closed=false", vec![b]),
+        ("&assigned=true&is_closed=true", vec![c]),
+        ("&assigned=true&assigned_to=me", vec![b]),
+        ("&assigned=true&needs_human=true", vec![]),
         ("&unread=true", vec![a]),
         ("&channel=Whatsapp", vec![a]),
         ("&folder=none", vec![a, b, c, d]),
@@ -215,6 +221,71 @@ async fn the_list_puts_needs_human_first_then_newest_and_pages_without_gaps() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn assigned_true_lists_every_assigned_row_once_across_pages_and_tenants() {
+    let s = seed_set().await;
+    let t = &s.me;
+    // Before/after deltas on the shared tenant: a new assigned row moves `assigned` by one.
+    let before = get(ACME, &format!("{API}/views/counts"), t).await.body["assigned"]
+        .as_i64()
+        .unwrap();
+    let extra = seed_conversation(
+        ACME,
+        &Spec {
+            assigned: Some(s.other),
+            age_secs: 50,
+            ..Spec::new(&s.tag)
+        },
+    )
+    .await;
+    let after = get(ACME, &format!("{API}/views/counts"), t).await.body["assigned"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(after - before, 1);
+
+    // Exactly the assigned rows of the tag (hitl, closed, extra); never the unassigned ones.
+    let expect = sorted(vec![s.hitl, s.closed, extra]);
+    assert_eq!(sorted_ids(t, &s.tag, "&assigned=true").await, expect);
+    // The count is the open assigned rows, equal to that list's total.
+    let open_total = list_all(ACME, t, "&assigned=true&is_closed=false")
+        .await
+        .len() as i64;
+    assert_eq!(after, open_total);
+
+    // Keyset paging with limit=1 returns each row exactly once.
+    let mut paged = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let mut q = format!("{API}/conversations?limit=1&assigned=true&search={}", s.tag);
+        if let Some(c) = &cursor {
+            q.push_str(&format!("&cursor={c}"));
+        }
+        let res = get(ACME, &q, t).await;
+        res.assert_status(200);
+        assert_eq!(res.ids().len(), 1);
+        paged.extend(res.ids());
+        match res.body["nextCursor"].as_str() {
+            Some(c) => cursor = Some(c.to_string()),
+            None => break,
+        }
+    }
+    paged.sort();
+    assert_eq!(paged, expect);
+
+    // Tenant isolation: the other tenant sees none of them.
+    let foreign = admin(GLOBEX).await;
+    assert!(
+        list_all(
+            GLOBEX,
+            &foreign,
+            &format!("&assigned=true&search={}", s.tag)
+        )
+        .await
+        .is_empty()
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn bad_query_values_are_400_with_a_pointer() {
     let t = user_with(ACME, &[READ]).await;
     for (query, pointer) in [
@@ -222,6 +293,8 @@ async fn bad_query_values_are_400_with_a_pointer() {
         ("is_closed=1", "/is_closed"),
         ("needs_human=", "/needs_human"),
         ("unassigned=maybe", "/unassigned"),
+        ("assigned=maybe", "/assigned"),
+        ("assigned=true&unassigned=true", "/assigned"),
         ("unread=2", "/unread"),
         ("limit=0", "/limit"),
         ("limit=101", "/limit"),
@@ -248,6 +321,7 @@ async fn the_view_counts_equal_the_list_totals_of_each_view_for_a_fresh_user() {
     let views = [
         ("mine", "&assigned_to=me&is_closed=false"),
         ("unassigned", "&unassigned=true&is_closed=false"),
+        ("assigned", "&assigned=true&is_closed=false"),
         ("needsHuman", "&needs_human=true&is_closed=false"),
         ("withAgent", "&is_hitl=false&is_closed=false"),
         ("unread", "&unread=true&is_closed=false"),
@@ -268,6 +342,7 @@ async fn the_view_counts_equal_the_list_totals_of_each_view_for_a_fresh_user() {
     for (name, query, n) in [
         ("mine", "&assigned_to=me&is_closed=false", 1),
         ("unassigned", "&unassigned=true&is_closed=false", 2),
+        ("assigned", "&assigned=true&is_closed=false", 1),
         ("needsHuman", "&needs_human=true&is_closed=false", 1),
         ("withAgent", "&is_hitl=false&is_closed=false", 2),
         ("unread", "&unread=true&is_closed=false", 1),
@@ -283,6 +358,7 @@ async fn the_view_counts_equal_the_list_totals_of_each_view_for_a_fresh_user() {
     for (name, delta) in [
         ("mine", 0),
         ("unassigned", 1),
+        ("assigned", 0),
         ("needsHuman", 0),
         ("withAgent", 1),
         ("unread", 0),

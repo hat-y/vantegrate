@@ -162,10 +162,23 @@ describe('Cerradas view', () => {
     expect(screen.getByRole('button', { name: 'Cerradas' }).getAttribute('aria-current')).toBe('true');
   });
 
-  it('keeps Todas and documents the Equipo gap: no "Equipo" view without a list filter', () => {
+  it('offers Equipo and asks the API for assigned=true over open conversations, with its count', async () => {
+    renderWithQuery(
+      <ChatConsoleLayout userKey="u1" sidebar={<ChatConsoleInbox />}>
+        <div />
+      </ChatConsoleLayout>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Equipo, 6' }));
+    await waitFor(() => {
+      const last = fetchMock.mock.calls
+        .map(([u]) => new URL(u as string, 'http://localhost'))
+        .filter((u) => u.pathname === '/api/chat/conversations')
+        .at(-1)!;
+      expect(last.searchParams.get('assigned')).toBe('true');
+      expect(last.searchParams.get('is_closed')).toBe('false');
+    });
     const labels = availableViews().map((v) => v.label);
     expect(labels).toContain('Todas');
-    expect(labels).toContain('Cerradas');
-    expect(labels).not.toContain('Equipo');
+    expect(labels).toContain('Equipo');
   });
 });

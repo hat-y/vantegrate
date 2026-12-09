@@ -18,6 +18,8 @@ export type ChatViewKey =
   // T61: assignment and read-marker views.
   | 'mine'
   | 'unassigned'
+  // Assigned to any operator (list filter `assigned=true`).
+  | 'team'
   | 'unread'
   // Closed conversations (list filter `is_closed=true`).
   | 'closed';
@@ -59,6 +61,8 @@ export function viewCount(key: ChatViewKey, counts: ChatViewCountsDto): number |
       return counts.mine;
     case 'unassigned':
       return counts.unassigned;
+    case 'team':
+      return counts.assigned;
     case 'unread':
       return counts.unread;
     case 'closed':
@@ -112,10 +116,12 @@ const ALL_VIEWS: ChatViewDef[] = [
   },
   { key: 'open', label: 'Abiertas', match: open },
   { key: 'closed', label: 'Cerradas', match: (c) => c.isClosed },
-  // GAP ("Equipo" = assigned to anyone): the list API cannot filter it —
-  // `unassigned=false` is "no filter" and there is no `assigned=true` — so the
-  // view is not offered until the backend adds it (client-side filtering of
-  // paged results would be wrong).
+  {
+    key: 'team',
+    label: 'Equipo',
+    requires: 'assignment',
+    match: (c) => open(c) && !!conversationExtras(c).assigneeId,
+  },
 ];
 
 export function availableViews(

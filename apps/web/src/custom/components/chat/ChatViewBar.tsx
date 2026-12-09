@@ -17,6 +17,7 @@ import {
   TriangleAlert,
   UserCheck,
   UserRound,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import { useContext } from 'react';
@@ -31,6 +32,7 @@ const VIEW_ICON: Partial<Record<ChatViewKey, LucideIcon>> = {
   agent: Bot,
   mine: UserCheck,
   unassigned: UserRound,
+  team: Users,
   unread: MailOpen,
   closed: CheckCheck,
 };

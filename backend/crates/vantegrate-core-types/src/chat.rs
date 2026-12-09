@@ -142,6 +142,9 @@ pub struct ChatViewCountsDto {
     pub mine: i64,
     #[typeshare(serialized_as = "u32")]
     pub unassigned: i64,
+    /// Assigned to anybody ("Equipo").
+    #[typeshare(serialized_as = "u32")]
+    pub assigned: i64,
     #[serde(rename = "needsHuman")]
     #[typeshare(serialized_as = "u32")]
     pub needs_human: i64,
