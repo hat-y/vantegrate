@@ -23,6 +23,13 @@
       "tradeoff": "Vistas en pestañas horizontales con atajos 1–8, lista tipo tabla de 36 px con selección múltiple y asignación en lote, y barra de atajos J/K/T/A/E/R: máxima velocidad para quien vacía la cola, pero se aleja de Sellium, la tabla muestra menos texto por mensaje y no hay riel que plegar.",
       "width": 1440,
       "height": 900
+    },
+    {
+      "file": "04-sellium-con-detalles.html",
+      "title": "Sellium + panel de detalles",
+      "tradeoff": "Parte de 01 (fiel a Sellium v2.29: barra de vistas abierta por defecto y plegable, lista densa, línea arrastrable, encabezado de una línea) y suma el panel derecho de 02 (Detalles, Resumen, Registro, Multimedia; se abre con el botón de info o desde ⋮, se cierra con su X o Escape y devuelve el foco), así Resumen/Registro/Multimedia ya no abren modales (solo Bloquear conserva su confirmación). Contra 01 gana el contacto, el pedido y las notas a la vista; cuesta que, mientras el panel está abierto, la barra de vistas se pliega sola a riel (se restaura al cerrarlo) para que el hilo conserve ~496 px, y los botones del encabezado pasan a solo ícono por debajo de 700 px de contenedor. Contra 02 mantiene la barra abierta y la lista de 360 px en el uso normal con el panel cerrado, pero con el panel abierto pierde sus vistas con nombre (solo riel) y su lista más ancha que el hilo.",
+      "width": 1440,
+      "height": 900
     }
   ]
 }
