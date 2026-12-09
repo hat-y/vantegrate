@@ -44,6 +44,7 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 - **S38** Compact console direction (user, after reviewing the mockup): "Quiero que sea fiel al sellium pero agregando el panel de detalles que siento que esta bueno" -> artboard 01 (faithful to Sellium v2.29) plus the right details panel of artboard 02.
 - **S39** Channel provider and order of work (user): "Dejamos de usar Manychat igual si no me equivoco, lo podes ver en el n8n de dapsa. Me gustaria ver todo terminado primero antes de entrar a la web" -> WhatsApp goes through Meta Cloud API (graph.facebook.com), not ManyChat; finish the backend before any more web work. Answers: inbound "Webhook de Meta directo al backend (recomendado)"; bot outbound "El backend (recomendado)"; credentials "En la base, cifrados por tenant (recomendado)".
 - **S40** Meta webhook endpoint (user): "Una URL por tenant (recomendado)" -> each client configures /webhooks/meta/<tenant> in its Meta app, verified with that tenant's verify token and signed with its app secret (T69 credentials).
+- **S41** Bot environment field (user): DAPSA's n8n parent flow also receives `entorno`; answer "Mandarlo por tenant (recomendado)" -> a per-tenant value (default "prod") sent on every bot call.
 
 ## Tasks
 
@@ -111,6 +112,7 @@ Port `~/projects/braviktools-back` (Fastify + Drizzle) to Rust (Axum) inside thi
 | T67 | S37 | Compact chat console mockup (gentle-design, design/<slug>/) based on Sellium v2.29: view bar with counts, dense list with assignee initials, resizable list/thread divider, one-line thread header with ⋮ menu, growing reply box; shown to the user before any UI code | parent | |
 | T68 | S2, S37, S38 | Compact chat console in apps/web from artboard design/compact-chat-console/04-sellium-con-detalles.html (always on): layout, view bar/rail, dense list, divider, one-line header, details drawer (Detalles/Resumen/Registro/Multimedia), responsive laptop/tablet/phone, on the current chat data and endpoints; views/counts/assignment/unread wired when T61 exposes them; internal notes not built (deferred) | worker | |
 | T69 | S2, S39 | Per-tenant channel integrations: table of channel lines (channel, phone_number_id, display name) and encrypted credentials (Meta System User token, app secret for webhook signatures; key from the environment), setup:manage API to manage them, audited | worker | 1a2f6d7 + fc63bda + b67cf06 ✅ (L153) |
+| T70 | S2, S41 | Per-tenant bot `entorno`: tenant_settings column (default prod, setup:manage API next to the currency setting, audited) sent as `entorno` in the T63 bot request | | |
 | T12 | S6, S7, S9 | F7: client modules, core vs custom decided per module with the user | ask | |
 | T13 | S2 | F8: frontend adaptation (typeshare types, problem+json, `/api/v1`, e2e against Rust) | | |
 | T14 | S7, S8, S9 | Frontend core/custom reorganization, reviewed one by one with the user | ask | |
