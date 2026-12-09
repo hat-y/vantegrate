@@ -214,6 +214,16 @@ path = "chat_dispatch_rust/main.rs"
 name = "chat_summary_rust"
 path = "chat_summary_rust/main.rs"
 
+# Assistant runtime (T43, ADR-0001 D61): `/api/assistant-runtime-configs*` (draft lifecycle, publish
+# replacing the previous published row, archive, duplicate, preview, personality, chat-test against a
+# stand-in OpenRouter (OPENROUTER_STUB_ADDR), chat-test-real against a stand-in n8n (CHAT_STUB_ADDR))
+# and the n8n published read behind the provider gate (N8N_PROVIDER_TOKEN/HMAC_KEY), against the
+# main server (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + CONTRACT_USERNAME/PASSWORD). Serial:
+# one test flips globex's `assistant-runtime` licence and the stubs' logs are read by position.
+[[test]]
+name = "assistant_runtime_rust"
+path = "assistant_runtime_rust/main.rs"
+
 # Public web chat on the hub (T64, ADR-0001 D59): `POST /api/chat/send` (202, async bot through the
 # queue, Idempotency-Key, HITL, licence, validation) and `GET /api/chat/messages` (cursor polling,
 # unknown session, no leaks of system lines, other channels or tenants) against the main server

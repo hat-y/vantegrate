@@ -264,6 +264,13 @@ LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROU
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_summary_rust -- --ignored --test-threads=1
 
+echo "[rust] assistant_runtime_rust (assistant runtime: licence then setup:manage, draft lifecycle + generated template + validation, preview, publish replaces the previous published row, archive, duplicate, personality, chat-test against a stand-in OpenRouter with the draft prompt, chat-test-real against a stand-in n8n with the published prompt, n8n published read behind the provider gate, audit rows, tenant isolation)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
+N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test assistant_runtime_rust -- --ignored --test-threads=1
+
 echo "[rust] chat_web_rust (public web chat: POST /api/chat/send 202 at once + Idempotency-Key + HITL + licence + validation, GET /api/chat/messages cursor polling, unknown session empty, no leak of system lines/other channels/other tenants, per-IP and per-session 429 with Retry-After on the limits server)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \
