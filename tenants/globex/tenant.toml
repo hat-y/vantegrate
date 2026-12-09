@@ -41,6 +41,9 @@ label = "System Administrator"
 description = "setup:manage plus every action on every fixture object and field"
 grants = [
     "setup:manage",
+    # Chat console (T61): read, send, take and return control.
+    "tool.chat-console-read:execute", "tool.chat-console-send:execute",
+    "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "categories:read",
     "categories:create",
     "categories:edit",

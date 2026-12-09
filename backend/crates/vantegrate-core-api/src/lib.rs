@@ -7,6 +7,7 @@ pub mod background;
 pub mod capability;
 pub mod catalog;
 pub mod channel_integrations;
+pub mod chat_console;
 pub mod client_ip;
 pub mod config;
 pub mod custom_fields;

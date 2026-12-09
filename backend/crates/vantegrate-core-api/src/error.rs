@@ -63,6 +63,24 @@ pub mod code {
     /// The tenant is not licensed for the module (T35, ADR-0001 D41): 403 on a module route, 422
     /// when an admin write names a module the tenant lacks.
     pub const MODULE_NOT_LICENSED: &str = "MODULE_NOT_LICENSED";
+    /// No conversation with that id in the tenant (chat console, ADR-0001 D54).
+    pub const CONVERSATION_NOT_FOUND: &str = "CONVERSATION_NOT_FOUND";
+    /// The conversation is closed: it cannot be taken or answered.
+    pub const CONVERSATION_CLOSED: &str = "CONVERSATION_CLOSED";
+    /// More than 24 h since the last activity: it cannot be taken or answered.
+    pub const CONVERSATION_NOT_LIVE: &str = "CONVERSATION_NOT_LIVE";
+    /// Taking control of a conversation a human already controls.
+    pub const HUMAN_CONTROL_ALREADY_TAKEN: &str = "HUMAN_CONTROL_ALREADY_TAKEN";
+    /// Returning control of a conversation the agent already controls.
+    pub const HUMAN_CONTROL_NOT_TAKEN: &str = "HUMAN_CONTROL_NOT_TAKEN";
+    /// An operator message needs the conversation under human control.
+    pub const HUMAN_CONTROL_REQUIRED: &str = "HUMAN_CONTROL_REQUIRED";
+    /// No chat folder with that id in the tenant.
+    pub const FOLDER_NOT_FOUND: &str = "FOLDER_NOT_FOUND";
+    /// The target folder is archived.
+    pub const FOLDER_ARCHIVED: &str = "FOLDER_ARCHIVED";
+    /// The user to assign is inactive.
+    pub const USER_INACTIVE: &str = "USER_INACTIVE";
     /// An app slug is already taken (navigation admin, ADR-0001 D40).
     pub const DUPLICATE_APP: &str = "DUPLICATE_APP";
     /// The provider line already exists for this tenant, or belongs to another one (T69).

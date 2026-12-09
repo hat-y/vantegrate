@@ -1,0 +1,202 @@
+//! Chat console contract (T61, S35, S37, ADR-0001 D54): the DTOs of `/api/chat/*` and the
+//! capability keys that gate it. Responses only; request bodies are parsed by the API.
+
+use serde::Serialize;
+use typeshare::typeshare;
+
+/// Tool keys of the console. The TS permissions `chat:{read,send,take_control,return_control}`
+/// became four tools granted with `:execute` (a tool has one action; adding actions needs a
+/// migration of the grants CHECK). Granted to every set holding `setup:manage` by the seed.
+pub const TOOL_READ: &str = "chat-console-read";
+pub const TOOL_SEND: &str = "chat-console-send";
+pub const TOOL_TAKE_CONTROL: &str = "chat-console-take-control";
+pub const TOOL_RETURN_CONTROL: &str = "chat-console-return-control";
+pub const CONSOLE_TOOLS: [&str; 4] = [TOOL_READ, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_RETURN_CONTROL];
+
+/// Hours since the last activity during which a conversation can be taken or answered (TS
+/// `INTERVENTION_WINDOW_MS`).
+pub const INTERVENTION_WINDOW_HOURS: i64 = 24;
+/// Longest operator message, in characters (TS `HumanSendSchema`).
+pub const MAX_MESSAGE_CHARS: usize = 20_000;
+/// Longest contact display name, in characters.
+pub const MAX_DISPLAY_NAME_CHARS: usize = 200;
+/// Longest rating comment, in characters.
+pub const MAX_COMMENT_CHARS: usize = 2000;
+/// Longest assignment group key, in characters.
+pub const MAX_GROUP_CHARS: usize = 100;
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatConversationDto {
+    pub id: String,
+    /// The channel's identifier of the contact (phone number, subscriber or web session).
+    #[serde(rename = "sessionKey")]
+    pub session_key: String,
+    /// Same value as `sessionKey` (the TS name the web client reads).
+    #[serde(rename = "phoneNumber")]
+    pub phone_number: String,
+    #[serde(rename = "subscriberId")]
+    pub subscriber_id: Option<String>,
+    #[serde(rename = "displayName")]
+    pub display_name: Option<String>,
+    /// `Whatsapp`, `Instagram`, `TikTok` or `Web`.
+    pub channel: String,
+    #[serde(rename = "isHumanInTheLoop")]
+    pub is_human_in_the_loop: bool,
+    #[serde(rename = "needsHumanIntervention")]
+    pub needs_human_intervention: bool,
+    #[serde(rename = "hadHumanIntervention")]
+    pub had_human_intervention: bool,
+    #[serde(rename = "isClosed")]
+    pub is_closed: bool,
+    #[serde(rename = "closedAt")]
+    pub closed_at: Option<String>,
+    #[serde(rename = "lastMessageDate")]
+    pub last_message_date: String,
+    #[serde(rename = "lastMessagePreview")]
+    pub last_message_preview: Option<String>,
+    #[serde(rename = "folderId")]
+    pub folder_id: Option<String>,
+    /// Latest rating 1-5, `null` when never rated.
+    pub rating: Option<i16>,
+    /// Operator in charge (S37); `null` when nobody is.
+    #[serde(rename = "assignedUserId")]
+    pub assigned_user_id: Option<String>,
+    #[serde(rename = "assignedUserName")]
+    pub assigned_user_name: Option<String>,
+    #[serde(rename = "assignmentGroupKey")]
+    pub assignment_group_key: Option<String>,
+    #[serde(rename = "assignedAt")]
+    pub assigned_at: Option<String>,
+    /// Has an inbound message newer than the caller's read marker.
+    #[serde(rename = "isUnread")]
+    pub is_unread: bool,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatConversationPageDto {
+    pub conversations: Vec<ChatConversationDto>,
+    /// Pass it as `cursor` for the next page; `null` on the last page.
+    #[serde(rename = "nextCursor")]
+    pub next_cursor: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatMessageDto {
+    pub id: String,
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+    pub text: String,
+    #[serde(rename = "isInbound")]
+    pub is_inbound: bool,
+    #[serde(rename = "isAgentMessage")]
+    pub is_agent_message: bool,
+    #[serde(rename = "isHumanMessage")]
+    pub is_human_message: bool,
+    #[serde(rename = "displayName")]
+    pub display_name: Option<String>,
+    #[serde(rename = "sentDate")]
+    pub sent_date: String,
+    /// `channel`, `bot`, `human` or `system`.
+    pub source: String,
+    /// Outbox state of a message to deliver (`pending`, `sending`, `sent`, `failed`, `dead`);
+    /// `null` for inbound messages.
+    #[serde(rename = "deliveryStatus")]
+    pub delivery_status: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatMessagePageDto {
+    /// Oldest first.
+    pub messages: Vec<ChatMessageDto>,
+    /// More messages follow this page: pass it as `cursor`; `null` on the last page.
+    #[serde(rename = "nextCursor")]
+    pub next_cursor: Option<String>,
+    /// Position of the last message returned (`null` for an empty page): pass it as `cursor` to
+    /// poll for newer messages.
+    #[serde(rename = "latestCursor")]
+    pub latest_cursor: Option<String>,
+}
+
+/// The view bar counts of the caller, over open conversations.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ChatViewCountsDto {
+    /// Assigned to the caller ("Mías").
+    #[typeshare(serialized_as = "u32")]
+    pub mine: i64,
+    #[typeshare(serialized_as = "u32")]
+    pub unassigned: i64,
+    #[serde(rename = "needsHuman")]
+    #[typeshare(serialized_as = "u32")]
+    pub needs_human: i64,
+    /// Human-in-the-loop off ("Con el agente").
+    #[serde(rename = "withAgent")]
+    #[typeshare(serialized_as = "u32")]
+    pub with_agent: i64,
+    #[typeshare(serialized_as = "u32")]
+    pub unread: i64,
+    #[typeshare(serialized_as = "u32")]
+    pub open: i64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatFolderDto {
+    pub id: String,
+    pub key: String,
+    pub label: String,
+    #[serde(rename = "sortOrder")]
+    pub sort_order: i32,
+    #[serde(rename = "archivedAt")]
+    pub archived_at: Option<String>,
+    #[serde(rename = "conversationCount")]
+    #[typeshare(serialized_as = "u32")]
+    pub conversation_count: i64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatFoldersDto {
+    pub folders: Vec<ChatFolderDto>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatDisplayNameDto {
+    pub id: String,
+    #[serde(rename = "displayName")]
+    pub display_name: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatRatingDto {
+    pub id: String,
+    #[serde(rename = "conversationId")]
+    pub conversation_id: String,
+    pub rating: i16,
+    pub comment: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatFolderMoveDto {
+    pub id: String,
+    #[serde(rename = "folderId")]
+    pub folder_id: Option<String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatReadDto {
+    pub id: String,
+    /// Still unread for the caller after the marker moved (newer inbound messages exist).
+    #[serde(rename = "isUnread")]
+    pub is_unread: bool,
+}

@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod channel_integrations;
 pub mod chat;
 pub mod chat_assign;
+pub mod chat_console;
 pub mod chat_outbound;
 pub mod custom_objects;
 pub mod groups;

@@ -310,6 +310,120 @@ export interface ChannelIntegrationsDto {
 	credentials: ChannelCredentialStatusDto[];
 }
 
+export interface ChatConversationDto {
+	id: string;
+	/** The channel's identifier of the contact (phone number, subscriber or web session). */
+	sessionKey: string;
+	/** Same value as `sessionKey` (the TS name the web client reads). */
+	phoneNumber: string;
+	subscriberId?: string;
+	displayName?: string;
+	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
+	channel: string;
+	isHumanInTheLoop: boolean;
+	needsHumanIntervention: boolean;
+	hadHumanIntervention: boolean;
+	isClosed: boolean;
+	closedAt?: string;
+	lastMessageDate: string;
+	lastMessagePreview?: string;
+	folderId?: string;
+	/** Latest rating 1-5, `null` when never rated. */
+	rating?: number;
+	/** Operator in charge (S37); `null` when nobody is. */
+	assignedUserId?: string;
+	assignedUserName?: string;
+	assignmentGroupKey?: string;
+	assignedAt?: string;
+	/** Has an inbound message newer than the caller's read marker. */
+	isUnread: boolean;
+	createdAt: string;
+}
+
+export interface ChatConversationPageDto {
+	conversations: ChatConversationDto[];
+	/** Pass it as `cursor` for the next page; `null` on the last page. */
+	nextCursor?: string;
+}
+
+export interface ChatDisplayNameDto {
+	id: string;
+	displayName: string;
+}
+
+export interface ChatFolderDto {
+	id: string;
+	key: string;
+	label: string;
+	sortOrder: number;
+	archivedAt?: string;
+	conversationCount: number;
+}
+
+export interface ChatFolderMoveDto {
+	id: string;
+	folderId?: string;
+}
+
+export interface ChatFoldersDto {
+	folders: ChatFolderDto[];
+}
+
+export interface ChatMessageDto {
+	id: string;
+	conversationId: string;
+	text: string;
+	isInbound: boolean;
+	isAgentMessage: boolean;
+	isHumanMessage: boolean;
+	displayName?: string;
+	sentDate: string;
+	/** `channel`, `bot`, `human` or `system`. */
+	source: string;
+	/**
+	 * Outbox state of a message to deliver (`pending`, `sending`, `sent`, `failed`, `dead`);
+	 * `null` for inbound messages.
+	 */
+	deliveryStatus?: string;
+}
+
+export interface ChatMessagePageDto {
+	/** Oldest first. */
+	messages: ChatMessageDto[];
+	/** More messages follow this page: pass it as `cursor`; `null` on the last page. */
+	nextCursor?: string;
+	/**
+	 * Position of the last message returned (`null` for an empty page): pass it as `cursor` to
+	 * poll for newer messages.
+	 */
+	latestCursor?: string;
+}
+
+export interface ChatRatingDto {
+	id: string;
+	conversationId: string;
+	rating: number;
+	comment?: string;
+}
+
+export interface ChatReadDto {
+	id: string;
+	/** Still unread for the caller after the marker moved (newer inbound messages exist). */
+	isUnread: boolean;
+}
+
+/** The view bar counts of the caller, over open conversations. */
+export interface ChatViewCountsDto {
+	/** Assigned to the caller ("Mías"). */
+	mine: number;
+	unassigned: number;
+	needsHuman: number;
+	/** Human-in-the-loop off ("Con el agente"). */
+	withAgent: number;
+	unread: number;
+	open: number;
+}
+
 /** A set that is a component of a group. */
 export interface Component {
 	id: string;

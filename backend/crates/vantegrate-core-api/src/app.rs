@@ -57,6 +57,7 @@ pub fn router(state: AppState) -> Router {
     let legacy = Router::new()
         .merge(crate::catalog::routes())
         .merge(crate::customers_agent::routes())
+        .merge(crate::chat_console::routes())
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 
     let routes = Router::new()
