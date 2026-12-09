@@ -9,6 +9,7 @@
 import {
   Bot,
   ChevronLeft,
+  CheckCheck,
   ChevronRight,
   List,
   MailOpen,
@@ -31,6 +32,7 @@ const VIEW_ICON: Partial<Record<ChatViewKey, LucideIcon>> = {
   mine: UserCheck,
   unassigned: UserRound,
   unread: MailOpen,
+  closed: CheckCheck,
 };
 
 export interface ChatViewBarItem {

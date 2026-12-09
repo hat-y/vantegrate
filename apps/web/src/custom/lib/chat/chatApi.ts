@@ -87,6 +87,8 @@ export function viewListParams(view: ChatViewKey): Record<string, string> {
       return { unassigned: 'true', is_closed: 'false' };
     case 'unread':
       return { unread: 'true', is_closed: 'false' };
+    case 'closed':
+      return { is_closed: 'true' };
   }
 }
 

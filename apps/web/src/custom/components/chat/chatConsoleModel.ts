@@ -18,7 +18,9 @@ export type ChatViewKey =
   // T61: assignment and read-marker views.
   | 'mine'
   | 'unassigned'
-  | 'unread';
+  | 'unread'
+  // Closed conversations (list filter `is_closed=true`).
+  | 'closed';
 
 /**
  * Fields the console list adds to a conversation from the T61 DTO (assignment +
@@ -59,6 +61,9 @@ export function viewCount(key: ChatViewKey, counts: ChatViewCountsDto): number |
       return counts.unassigned;
     case 'unread':
       return counts.unread;
+    case 'closed':
+      // The counts API has no closed total: the bar shows no number.
+      return null;
   }
 }
 
@@ -106,6 +111,11 @@ const ALL_VIEWS: ChatViewDef[] = [
     match: (c) => open(c) && conversationExtras(c).isUnread === true,
   },
   { key: 'open', label: 'Abiertas', match: open },
+  { key: 'closed', label: 'Cerradas', match: (c) => c.isClosed },
+  // GAP ("Equipo" = assigned to anyone): the list API cannot filter it —
+  // `unassigned=false` is "no filter" and there is no `assigned=true` — so the
+  // view is not offered until the backend adds it (client-side filtering of
+  // paged results would be wrong).
 ];
 
 export function availableViews(
@@ -180,4 +190,27 @@ export function clampListWidth(value: number, max: number): number {
 /** Tablet keeps a fixed list: clamp(280, 30%, 320). */
 export function tabletListWidth(frameWidth: number): number {
   return Math.min(320, Math.max(280, Math.round(frameWidth * 0.3)));
+}
+
+// ---------------------------------------------------------------------------
+// Thread messages
+// ---------------------------------------------------------------------------
+
+export type MessageRole = 'client' | 'bot' | 'human' | 'system';
+
+export const MESSAGE_ROLE_LABEL: Record<Exclude<MessageRole, 'system'>, string> = {
+  client: 'Cliente',
+  bot: 'Agente IA',
+  human: 'Humano',
+};
+
+/** Who wrote a message, from the API flags (`source` decides system lines). */
+export function messageRole(m: {
+  source: string;
+  isInbound: boolean;
+  isHumanMessage: boolean;
+}): MessageRole {
+  if (m.source === 'system') return 'system';
+  if (m.isInbound) return 'client';
+  return m.isHumanMessage || m.source === 'human' ? 'human' : 'bot';
 }

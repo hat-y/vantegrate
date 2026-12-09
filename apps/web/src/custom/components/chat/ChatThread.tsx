@@ -9,16 +9,8 @@
  * - Auto-scroll al último mensaje cuando aparece uno nuevo.
  * - Separadores de día estilo WhatsApp (Hoy / Ayer / fecha larga).
  *
- * Inbound vs outbound:
- *   - inbound (cliente)    → bubble gris claro, alineado a la izquierda.
- *   - agentMessage         → bubble violeta, alineado a la derecha.
- *   - humanMessage (no-agent) → bubble violeta claro, derecha.
- *   - bot default          → bubble gris, izquierda (igual a inbound).
- *
- * No nos importa el nombre del modelo acá — diferenciamos por
- * `isInbound` y por `isHumanMessage` / `isAgentMessage`. Si el back
- * marca un mensaje humano outbound como `isHumanMessage=true`, lo
- * mostramos como mensaje del agente (derecha).
+ * Each message renders through ChatMessageItem (client / bot / human /
+ * system, artboard 04).
  */
 
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -26,11 +18,10 @@ import { useQuery } from '@tanstack/react-query';
 import { listMessages } from '@/custom/lib/chat/chatApi';
 import type { Message } from '@/custom/lib/chatClient';
 import {
-  formatMessageClock,
   formatThreadDayLabel,
   localDayKey,
 } from '@/custom/lib/chatInterventionWindow';
-import MarkdownText from './MarkdownText';
+import ChatMessageItem from './ChatMessageItem';
 
 interface ChatThreadProps {
   conversationId: string;
@@ -94,7 +85,7 @@ export default function ChatThread({
   return (
     <div
       ref={scrollRef}
-      className="flex-1 overflow-y-auto px-6 py-6 space-y-3 bg-background"
+      className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto bg-background px-4 py-3"
     >
       {messages.length === 0 ? (
         <div className="flex items-center justify-center h-full text-sm text-text-muted">
@@ -102,8 +93,6 @@ export default function ChatThread({
         </div>
       ) : (
         messages.map((m, idx) => {
-          const isOutbound = !m.isInbound;
-          const isFirstOutbound = isOutbound && idx === 0;
           const dayKey = localDayKey(m.sentDate);
           const prevDayKey =
             idx > 0 ? localDayKey(messages[idx - 1].sentDate) : null;
@@ -112,64 +101,16 @@ export default function ChatThread({
           return (
             <React.Fragment key={m.id}>
               {showDaySeparator && (
-                <div className="flex justify-center py-2" role="separator">
+                <div className="my-1 flex justify-center" role="separator">
                   <span
-                    className="inline-flex items-center rounded-full bg-surface border border-border-subtle px-3 py-1 text-[11px] font-medium text-text-muted shadow-sm"
+                    className="inline-flex items-center rounded-full border border-border-subtle bg-surface px-2.5 py-0.5 text-xs font-medium leading-4 text-text-muted"
                     suppressHydrationWarning
                   >
                     {formatThreadDayLabel(m.sentDate)}
                   </span>
                 </div>
               )}
-              <div
-                className={`flex ${isOutbound ? 'justify-end' : 'justify-start'} gap-3`}
-              >
-                {!isOutbound && (
-                  <div className="w-8 h-8 rounded bg-surface-alt shrink-0 mt-1 flex items-center justify-center text-[10px] font-bold text-text-muted">
-                    {(m.displayName && m.displayName.trim()[0]?.toUpperCase()) ||
-                      (m.text && m.text.trim()[0]?.toUpperCase()) ||
-                      '?'}
-                  </div>
-                )}
-                <div
-                  className={`relative max-w-[80%] rounded-2xl px-4 py-3.5 shadow-sm ${
-                    isOutbound
-                      ? 'bg-primary text-white rounded-br-md'
-                      : 'bg-surface text-text-main border border-border-subtle rounded-bl-md'
-                  }`}
-                >
-                  {!isOutbound && m.displayName && (
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-text-muted mb-1">
-                      {m.displayName}
-                    </div>
-                  )}
-                  <MarkdownText text={m.text} isOutbound={isOutbound} />
-                  <div
-                    className={`text-[10px] mt-1.5 ${
-                      isOutbound
-                        ? 'text-primary-soft/80'
-                        : 'text-text-muted text-right'
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    {formatMessageClock(m.sentDate)}
-                  </div>
-                  {isFirstOutbound && (
-                    <div
-                      className="absolute -right-8 top-1/2 -translate-y-1/2 bg-primary-soft p-1 rounded-full border border-primary/20"
-                      aria-label="Mensaje del bot"
-                    >
-                      <svg
-                        className="w-3.5 h-3.5 text-primary"
-                        fill="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path d="M13 2L4 14h7v8l9-12h-7V2z" />
-                      </svg>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <ChatMessageItem message={m} />
             </React.Fragment>
           );
         })

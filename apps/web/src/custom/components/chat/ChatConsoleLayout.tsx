@@ -55,6 +55,8 @@ export interface ChatConsoleLayoutProps {
   userKey?: string;
 }
 
+const FRAME_MIN_H = 400;
+
 const prefKey = (userKey: string, name: string) =>
   `vantegrate.chat.console.${userKey}.${name}`;
 
@@ -92,6 +94,21 @@ export default function ChatConsoleLayout({
     const ro = new ResizeObserver(() => setFrameWidth(el.clientWidth));
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // Full height: the frame takes whatever is left of the viewport below the app
+  // header and the Sellium tab bar (measured, so the chrome can change height).
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const fit = () => {
+      const top = el.getBoundingClientRect().top;
+      const viewport = window.visualViewport?.height ?? window.innerHeight;
+      el.style.height = `${Math.max(FRAME_MIN_H, Math.round(viewport - top))}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
   }, []);
 
   const drawerMode: DrawerMode = phone
@@ -164,9 +181,13 @@ export default function ChatConsoleLayout({
     <ChatConsoleChromeContext.Provider value={chrome}>
       <div
         ref={frameRef}
+        data-testid="chat-console-frame"
+        data-layout="full-bleed"
         data-accent="sellium"
         data-breakpoint={breakpoint}
-        className={`relative h-[calc(100dvh-200px)] min-h-[500px] w-full overflow-hidden ${
+        // Full-bleed: AppShell centers <main> (max-w-7xl + padding); this frame
+        // spans the viewport width and cancels the vertical padding instead.
+        className={`relative -my-8 ml-[calc(50%-50vw)] h-[calc(100dvh-8rem)] w-screen overflow-hidden ${
           phone ? 'grid grid-cols-1 grid-rows-[minmax(0,1fr)]' : 'flex'
         }`}
       >
