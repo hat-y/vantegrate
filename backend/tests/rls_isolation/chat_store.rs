@@ -1312,8 +1312,17 @@ async fn claiming_is_exclusive_across_transactions() {
     let now = at(100_000);
     let mut one = store.begin_tenant(&acme).await.unwrap();
     let mut two = store.begin_tenant(&acme).await.unwrap();
+    // Bounded: a claim that waits on the first claimer's lock (no SKIP LOCKED) must fail this
+    // test within seconds instead of hanging the suite.
+    sqlx::query("SET LOCAL lock_timeout = '2s'")
+        .execute(&mut *two)
+        .await
+        .unwrap();
     let a = one.claim_due_chat_outbound(now, 600, 1).await.unwrap();
-    let b = two.claim_due_chat_outbound(now, 600, 1).await.unwrap();
+    let b = two
+        .claim_due_chat_outbound(now, 600, 1)
+        .await
+        .expect("the second claimer skips locked rows instead of waiting on them");
     assert_eq!((a.len(), b.len()), (1, 1), "two due rows exist, one each");
     assert_ne!(
         a[0].id, b[0].id,
