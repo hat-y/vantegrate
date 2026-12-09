@@ -230,7 +230,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="pt-1.5">
                   <p className="text-sm text-text-main leading-tight">
-                    Campaña "Verano 2026" alcanzó el <span className="font-semibold">50% de conversión</span>
+                    Campaña &quot;Verano 2026&quot; alcanzó el <span className="font-semibold">50% de conversión</span>
                   </p>
                   <div className="flex items-center gap-1 mt-1 text-xs text-text-muted font-medium">
                     <Clock className="w-3 h-3" />

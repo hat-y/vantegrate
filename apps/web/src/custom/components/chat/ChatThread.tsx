@@ -21,7 +21,7 @@
  * mostramos como mensaje del agente (derecha).
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { Message } from '@/custom/lib/chatClient';
 import {
   formatMessageClock,
@@ -50,13 +50,17 @@ export default function ChatThread({
       ? initialMessages[initialMessages.length - 1].id
       : null,
   );
-  const onLatestActivityRef = useRef(onLatestActivity);
-  onLatestActivityRef.current = onLatestActivity;
+  // Effect Event keeps the latest `onLatestActivity` without mirroring it into a
+  // ref during render: the polling effect reads it, the identity change never
+  // re-arms the effect.
+  const notifyLatestActivity = useEffectEvent((sentDate: string) => {
+    onLatestActivity?.(sentDate);
+  });
 
   useEffect(() => {
     const last = messages[messages.length - 1];
     if (last?.sentDate) {
-      onLatestActivityRef.current?.(last.sentDate);
+      notifyLatestActivity(last.sentDate);
     }
   }, [messages]);
 

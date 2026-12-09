@@ -28,12 +28,15 @@ export default function DistributionDonutChart() {
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
 
-  let currentOffset = 0;
+  // Pure prefix sum: each slice starts where the previous ones end, so the
+  // offsets are derived without mutating a render-time accumulator.
   const slices = SEGMENTS.map((s, idx) => {
     const pct = s.count / total;
     const dash = pct * circumference;
-    const offset = currentOffset;
-    currentOffset += dash;
+    const offset = SEGMENTS.slice(0, idx).reduce(
+      (sum, previous) => sum + (previous.count / total) * circumference,
+      0,
+    );
     return { ...s, pct, dash, offset, idx };
   });
 
