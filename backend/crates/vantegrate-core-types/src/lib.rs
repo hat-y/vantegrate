@@ -3,6 +3,7 @@
 pub mod arconte;
 pub mod auth;
 pub mod catalog;
+pub mod channel_integrations;
 pub mod custom_objects;
 pub mod email;
 pub mod grants;

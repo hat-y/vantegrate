@@ -6,6 +6,7 @@ pub mod auth;
 pub mod background;
 pub mod capability;
 pub mod catalog;
+pub mod channel_integrations;
 pub mod client_ip;
 pub mod config;
 pub mod custom_fields;

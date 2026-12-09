@@ -12,6 +12,7 @@ use vantegrate_core_auth::webhook::{
 };
 use vantegrate_core_outbound::OutboundConfig;
 use vantegrate_core_storage::StorageConfig;
+use vantegrate_core_store::secrets::SecretKeys;
 
 use crate::client_ip::TrustedProxies;
 
@@ -97,6 +98,9 @@ pub struct Config {
     /// n8n provider gate secrets (`N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY`); with no token
     /// configured the gate refuses every call.
     pub provider_gate: Arc<ProviderGateConfig>,
+    /// Master key of the per-tenant channel credentials (T69, ADR-0001 D53); `None` = channel
+    /// integrations are not configured (their credential routes answer 503, nothing panics).
+    pub channel_keys: Option<Arc<SecretKeys>>,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -221,9 +225,16 @@ impl Config {
             name: e.name,
             reason: e.reason,
         })?;
+        let channel_keys = SecretKeys::from_lookup(&get)
+            .map_err(|e| ConfigError::Invalid {
+                name: e.name,
+                reason: e.reason,
+            })?
+            .map(Arc::new);
         Ok(Self {
             outbound,
             storage,
+            channel_keys,
             provider_gate: Arc::new(provider_gate),
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
@@ -371,6 +382,30 @@ mod tests {
         assert_eq!(c.shutdown_drain, Duration::from_secs(7));
         assert_eq!(c.tenant_cache_ttl, Duration::ZERO, "0 disables the cache");
         assert_eq!(c.tenant_cache_max_entries, 16);
+    }
+
+    // Obviously fake: base64 of the bytes 0..31.
+    const FAKE_CHANNEL_KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
+
+    #[test]
+    fn channel_keys_are_optional_but_never_malformed() {
+        let c = Config::from_lookup(env(&OK)).unwrap();
+        assert!(c.channel_keys.is_none(), "unset = not configured, no panic");
+
+        let mut vars = OK.to_vec();
+        vars.push(("CHANNEL_SECRETS_KEY", FAKE_CHANNEL_KEY));
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert_eq!(c.channel_keys.unwrap().current_key_id(), "v1");
+
+        let mut bad = OK.to_vec();
+        bad.push(("CHANNEL_SECRETS_KEY", "not-a-valid-key"));
+        match Config::from_lookup(env(&bad)) {
+            Err(ConfigError::Invalid { name, reason }) => {
+                assert_eq!(name, "CHANNEL_SECRETS_KEY");
+                assert!(!reason.contains("not-a-valid-key"));
+            }
+            other => panic!("expected a startup error, got {other:?}"),
+        }
     }
 
     #[test]

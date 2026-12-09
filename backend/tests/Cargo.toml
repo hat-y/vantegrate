@@ -139,6 +139,14 @@ path = "orders_n8n_rust/main.rs"
 name = "catalog_rust"
 path = "catalog_rust/main.rs"
 
+# Channel integrations (T69, ADR-0001 D53): `/api/v1/admin/integrations/channels` behind setup:manage
+# (lines, write-only credentials, ciphertext at rest, audit without values, global provider-line
+# uniqueness, resolve_channel_line); serial, the tenants are shared (TENANCY_BASE_URL +
+# TENANCY_ADMIN_DATABASE_URL + LIMITS_BASE_URL for the server without a master key).
+[[test]]
+name = "integrations_rust"
+path = "integrations_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 hmac.workspace = true

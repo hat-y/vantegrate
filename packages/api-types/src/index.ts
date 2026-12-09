@@ -273,6 +273,43 @@ export interface CatalogProductPageDto {
 	pageSize: number;
 }
 
+/** Whether one credential kind is stored. Never the value: only its last 4 characters. */
+export interface ChannelCredentialStatusDto {
+	/** `access_token`, `app_secret` or `verify_token`. */
+	kind: string;
+	configured: boolean;
+	/** Last 4 characters of the stored value; `null` when not configured. */
+	fingerprint?: string;
+	updatedAt?: string;
+}
+
+/** A provider line (for Meta Cloud API: one WhatsApp `phone_number_id`). */
+export interface ChannelLineDto {
+	id: string;
+	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
+	channel: string;
+	/** `meta_cloud`. */
+	provider: string;
+	/** The provider's id of the line (Meta `phone_number_id`). Immutable. */
+	externalLineId: string;
+	displayName: string;
+	isActive: boolean;
+	createdAt: string;
+	updatedAt: string;
+}
+
+/** `GET /api/v1/admin/integrations/channels`. */
+export interface ChannelIntegrationsDto {
+	/**
+	 * `false` when the server has no `CHANNEL_SECRETS_KEY`: lines can be managed but credentials
+	 * cannot be stored or used (503 `INTEGRATIONS_NOT_CONFIGURED`).
+	 */
+	encryptionEnabled: boolean;
+	lines: ChannelLineDto[];
+	/** One entry per kind, always all three, for the `meta_cloud` provider. */
+	credentials: ChannelCredentialStatusDto[];
+}
+
 /** A set that is a component of a group. */
 export interface Component {
 	id: string;
@@ -292,6 +329,13 @@ export interface CreateAppRequest {
 	icon?: string;
 	/** A module the tenant is licensed for (422 `MODULE_NOT_LICENSED` otherwise). */
 	moduleKey?: string;
+}
+
+/** `POST /api/v1/admin/integrations/channels/lines` body. */
+export interface CreateChannelLineRequest {
+	channel?: string;
+	externalLineId?: string;
+	displayName?: string;
 }
 
 /** `POST /api/v1/permission-set-groups` body. */
@@ -621,6 +665,11 @@ export interface Problem {
 	code: string;
 }
 
+/** `PUT .../credentials/{kind}` body: `{ "value": "<the credential>" }`. Not `Debug`. */
+export interface PutChannelCredentialRequest {
+	value?: string;
+}
+
 /**
  * A record (TS `RecordDTO`, T10b): `data` keyed by payload key (the field api name without `__c`).
  * `ownerId` / `lastModifiedBy` are `null` only when that user no longer exists.
@@ -799,6 +848,12 @@ export interface ShareResponse {
 export interface UpdateAppRequest {
 	label?: string;
 	icon?: string | null;
+	isActive?: boolean;
+}
+
+/** `PATCH .../lines/{id}` body: only these two members can change. */
+export interface UpdateChannelLineRequest {
+	displayName?: string;
 	isActive?: boolean;
 }
 

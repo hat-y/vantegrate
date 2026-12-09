@@ -46,6 +46,10 @@ pub fn router(state: AppState) -> Router {
         .nest("/navigation", crate::navigation::routes())
         .nest("/admin/navigation", crate::navigation_admin::routes())
         .nest("/admin/settings", crate::settings::routes())
+        .nest(
+            "/admin/integrations/channels",
+            crate::channel_integrations::routes(),
+        )
         .fallback(|| async { ApiError::not_found() })
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 

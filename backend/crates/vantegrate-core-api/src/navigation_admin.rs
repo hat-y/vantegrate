@@ -124,7 +124,7 @@ fn pointer_of(member: &str) -> String {
 
 /// Parses a JSON object body: members in `immutable` and members outside `allowed` are refused by
 /// name (400), so nothing the caller sent is silently ignored.
-fn parse_members<T: DeserializeOwned>(
+pub(crate) fn parse_members<T: DeserializeOwned>(
     body: &Bytes,
     allowed: &[&str],
     immutable: &[&str],

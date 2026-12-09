@@ -65,6 +65,12 @@ pub mod code {
     pub const MODULE_NOT_LICENSED: &str = "MODULE_NOT_LICENSED";
     /// An app slug is already taken (navigation admin, ADR-0001 D40).
     pub const DUPLICATE_APP: &str = "DUPLICATE_APP";
+    /// The provider line already exists for this tenant, or belongs to another one (T69).
+    pub const DUPLICATE_CHANNEL_LINE: &str = "DUPLICATE_CHANNEL_LINE";
+    /// No channel line with that id in the tenant (T69).
+    pub const CHANNEL_LINE_NOT_FOUND: &str = "CHANNEL_LINE_NOT_FOUND";
+    /// The server has no master key for channel credentials (T69, 503).
+    pub const INTEGRATIONS_NOT_CONFIGURED: &str = "INTEGRATIONS_NOT_CONFIGURED";
     /// A tab slug is already taken inside the app.
     pub const DUPLICATE_TAB: &str = "DUPLICATE_TAB";
     /// An app slug (path) names no app of the tenant.

@@ -1,0 +1,336 @@
+//! `/api/v1/admin/integrations/channels` (T69, S39, ADR-0001 D53): the provider lines of the
+//! tenant and the write-only credentials of the Meta Cloud API. Every route needs `setup:manage`
+//! (401 without a session, 403 without the capability).
+//!
+//! | Route | Success | Errors |
+//! |---|---|---|
+//! | `GET /` | 200 `{encryptionEnabled, lines, credentials}` | |
+//! | `POST /lines` | 201 line | 400, 409 `DUPLICATE_CHANNEL_LINE` |
+//! | `PATCH /lines/{id}` | 200 line | 400, 404 `CHANNEL_LINE_NOT_FOUND` |
+//! | `PUT /credentials/{kind}` | 200 `{kind, configured, fingerprint, updatedAt}` | 400, 404, 503 `INTEGRATIONS_NOT_CONFIGURED` |
+//!
+//! `kind` is `access_token`, `app_secret` or `verify_token`. A credential is write-only: no
+//! response, audit row or log line ever carries its value; the API shows `configured` and the
+//! last 4 characters. A line is disabled with `isActive: false` (never deleted); its channel and
+//! `externalLineId` are immutable. A PATCH that changes nothing writes nothing. Without the
+//! server's `CHANNEL_SECRETS_KEY` lines still work and credential writes answer 503.
+
+use axum::Json;
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, put};
+use serde_json::Value;
+use uuid::Uuid;
+use vantegrate_core_store::channel_integrations::{
+    ChannelLine, CreateLine, CredentialStatus, LineChanges, NewChannelLine, PROVIDER_META_CLOUD,
+    SECRET_KINDS,
+};
+use vantegrate_core_types::FieldError;
+use vantegrate_core_types::channel_integrations::{
+    CHANNELS, ChannelCredentialStatusDto, ChannelIntegrationsDto, ChannelLineDto,
+    CreateChannelLineRequest, UpdateChannelLineRequest,
+};
+
+use crate::app::AppState;
+use crate::capability::{RequireCapability, SetupManage};
+use crate::error::{ApiError, code};
+use crate::navigation_admin::parse_members;
+use crate::permission_sets::{begin, internal, iso};
+use crate::validation::Fields;
+
+const MAX_LINE_ID_CHARS: usize = 100;
+const MAX_DISPLAY_NAME_CHARS: usize = 120;
+const MIN_CREDENTIAL_BYTES: usize = 8;
+/// Largest accepted credential; the ciphertext CHECK of migration 0027 allows exactly this + 16.
+const MAX_CREDENTIAL_BYTES: usize = 4096;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/", get(list))
+        .route("/lines", axum::routing::post(create_line))
+        .route("/lines/{id}", patch(update_line))
+        .route("/credentials/{kind}", put(put_credential))
+}
+
+fn render_line(l: ChannelLine) -> ChannelLineDto {
+    ChannelLineDto {
+        id: l.id.to_string(),
+        channel: l.channel,
+        provider: l.provider,
+        external_line_id: l.external_line_id,
+        display_name: l.display_name,
+        is_active: l.is_active,
+        created_at: iso(l.created_at),
+        updated_at: iso(l.updated_at),
+    }
+}
+
+fn render_status(kind: &str, stored: Option<&CredentialStatus>) -> ChannelCredentialStatusDto {
+    ChannelCredentialStatusDto {
+        kind: kind.to_string(),
+        configured: stored.is_some(),
+        fingerprint: stored.map(|s| s.fingerprint.clone()),
+        updated_at: stored.map(|s| iso(s.updated_at)),
+    }
+}
+
+async fn list(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+) -> Result<Json<ChannelIntegrationsDto>, ApiError> {
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let lines = tx.list_channel_lines().await.map_err(|e| internal(&e))?;
+    let stored = tx
+        .channel_credential_statuses(PROVIDER_META_CLOUD)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(Json(ChannelIntegrationsDto {
+        encryption_enabled: state.config.channel_keys.is_some(),
+        lines: lines.into_iter().map(render_line).collect(),
+        credentials: SECRET_KINDS
+            .iter()
+            .map(|k| render_status(k, stored.iter().find(|s| s.kind == *k)))
+            .collect(),
+    }))
+}
+
+fn valid_line_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_LINE_ID_CHARS
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
+fn check_display_name(f: &mut Fields, name: &str) {
+    f.required_text(name, "/displayName", "displayName")
+        .max_chars(
+            name.trim(),
+            MAX_DISPLAY_NAME_CHARS,
+            "/displayName",
+            "displayName",
+        );
+}
+
+async fn create_line(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let (req, _): (CreateChannelLineRequest, _) =
+        parse_members(&body, &["channel", "externalLineId", "displayName"], &[])?;
+    let mut f = Fields::new();
+    f.check(
+        CHANNELS.contains(&req.channel.as_str()),
+        "/channel",
+        &format!("channel must be one of {}", CHANNELS.join(", ")),
+    );
+    f.check(
+        valid_line_id(&req.external_line_id),
+        "/externalLineId",
+        "externalLineId is required: 1-100 letters, digits, '.', '_' or '-' (Meta phone_number_id)",
+    );
+    check_display_name(&mut f, &req.display_name);
+    f.finish()?;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let new = NewChannelLine {
+        channel: &req.channel,
+        external_line_id: &req.external_line_id,
+        display_name: req.display_name.trim(),
+    };
+    match tx
+        .create_channel_line(&new, guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        CreateLine::Created(line) => {
+            tx.commit().await.map_err(|e| internal(&e))?;
+            Ok((StatusCode::CREATED, Json(render_line(line))).into_response())
+        }
+        CreateLine::Duplicate => Err(ApiError::conflict(
+            code::DUPLICATE_CHANNEL_LINE,
+            "that provider line is already registered",
+        )),
+    }
+}
+
+async fn update_line(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<ChannelLineDto>, ApiError> {
+    let (req, map): (UpdateChannelLineRequest, _) = parse_members(
+        &body,
+        &["displayName", "isActive"],
+        &["id", "channel", "provider", "externalLineId"],
+    )?;
+    if map.is_empty() {
+        return Err(ApiError::validation(vec![FieldError {
+            pointer: String::new(),
+            detail: "send at least one member to change".into(),
+        }]));
+    }
+    let mut f = Fields::new();
+    if let Some(name) = &req.display_name {
+        check_display_name(&mut f, name);
+    }
+    f.check(
+        !matches!(map.get("isActive"), Some(Value::Null)),
+        "/isActive",
+        "isActive must be true or false",
+    );
+    f.check(
+        !matches!(map.get("displayName"), Some(Value::Null)),
+        "/displayName",
+        "displayName must be text",
+    );
+    f.finish()?;
+    let Ok(id) = Uuid::parse_str(&id) else {
+        return Err(not_found());
+    };
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let changes = LineChanges {
+        display_name: req.display_name.as_deref().map(str::trim),
+        is_active: req.is_active,
+    };
+    let Some(line) = tx
+        .update_channel_line(id, &changes, guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Err(not_found());
+    };
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(render_line(line)))
+}
+
+fn not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        code::CHANNEL_LINE_NOT_FOUND,
+        "channel line not found",
+    )
+}
+
+/// `{ "value": "<credential>" }` and nothing else. Every complaint is generic: nothing the
+/// caller sent (a credential) is echoed back, not even inside a serde type error.
+fn parse_credential(body: &Bytes) -> Result<String, ApiError> {
+    let bad = |detail: &str| {
+        ApiError::validation(vec![FieldError {
+            pointer: "/value".into(),
+            detail: detail.into(),
+        }])
+    };
+    let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(body) else {
+        return Err(ApiError::validation(vec![FieldError {
+            pointer: String::new(),
+            detail: "request body must be a JSON object".into(),
+        }]));
+    };
+    if map.keys().any(|k| k != "value") {
+        return Err(ApiError::validation(vec![FieldError {
+            pointer: String::new(),
+            detail: "only the member value is accepted".into(),
+        }]));
+    }
+    let Some(Value::String(value)) = map.get("value") else {
+        return Err(bad("value is required and must be text"));
+    };
+    if value.len() < MIN_CREDENTIAL_BYTES || value.len() > MAX_CREDENTIAL_BYTES {
+        return Err(bad(&format!(
+            "value must be {MIN_CREDENTIAL_BYTES}-{MAX_CREDENTIAL_BYTES} characters"
+        )));
+    }
+    if !value.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(bad(
+            "value must be printable ASCII without spaces or control characters",
+        ));
+    }
+    Ok(value.clone())
+}
+
+async fn put_credential(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+    Path(kind): Path<String>,
+    body: Bytes,
+) -> Result<Json<ChannelCredentialStatusDto>, ApiError> {
+    let Some(kind) = SECRET_KINDS.iter().find(|k| **k == kind) else {
+        return Err(ApiError::not_found());
+    };
+    let value = parse_credential(&body)?;
+    let Some(keys) = state.config.channel_keys.clone() else {
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            code::INTEGRATIONS_NOT_CONFIGURED,
+            "channel integrations are not configured on this server",
+        ));
+    };
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let status = tx
+        .put_channel_credential(
+            &keys,
+            PROVIDER_META_CLOUD,
+            kind,
+            &value,
+            guard.principal.user.id,
+        )
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(render_status(kind, Some(&status))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(s: &str) -> Bytes {
+        Bytes::from(s.to_string())
+    }
+
+    #[test]
+    fn a_credential_is_one_printable_ascii_value_of_bounded_size() {
+        assert_eq!(
+            parse_credential(&body(r#"{"value":"fake-token-12345"}"#)).unwrap(),
+            "fake-token-12345"
+        );
+        let long = format!(r#"{{"value":"{}"}}"#, "x".repeat(MAX_CREDENTIAL_BYTES + 1));
+        for bad in [
+            r#"{"value":"short"}"#,
+            r#"{"value":"has a space inside"}"#,
+            r#"{"value":"line\nbreak-in-it"}"#,
+            r#"{"value":"nul\u0000in-the-value"}"#,
+            r#"{"value":"ünicode-not-allowed"}"#,
+            r#"{"value":12345678901}"#,
+            r#"{"value":null}"#,
+            r#"{}"#,
+            r#"{"value":"fake-token-12345","other":1}"#,
+            r#"[]"#,
+            r#"nope"#,
+            long.as_str(),
+        ] {
+            let err = parse_credential(&body(bad)).unwrap_err();
+            assert_eq!(err.status, StatusCode::BAD_REQUEST, "{bad}");
+            assert!(
+                !err.detail.contains("12345678901")
+                    && err.errors.iter().all(|e| !e.detail.contains("12345678901")),
+                "the credential is never echoed"
+            );
+        }
+        let max = format!(r#"{{"value":"{}"}}"#, "x".repeat(MAX_CREDENTIAL_BYTES));
+        assert!(parse_credential(&body(&max)).is_ok());
+    }
+
+    #[test]
+    fn line_ids_are_plain_provider_ids() {
+        assert!(valid_line_id("109876543210987"));
+        for bad in ["", "a b", "a/b", "x\0y", &"9".repeat(101)] {
+            assert!(!valid_line_id(bad), "{bad:?}");
+        }
+    }
+}

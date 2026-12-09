@@ -36,6 +36,9 @@ JWT_SECRET="contract-secret-that-is-at-least-32-chars-long"
 # n8n provider gate of the main server and of orders_n8n_rust (dev-only, T58): bearer + 32-byte hex HMAC key.
 N8N_PROVIDER_TOKEN="n8n-provider-token-for-rust-tests-0123"
 N8N_PROVIDER_HMAC_KEY="0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0"
+# Master key of the channel credentials (T69, D53): obviously fake, dev-only (base64 of 32 bytes
+# 0x00..0x1f); ONLY the main server gets it, the limits server stays without (the 503 case).
+CHANNEL_SECRETS_KEY_FAKE="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 CONTRACT_USERNAME="admin@example.test"
 CONTRACT_PASSWORD="Contract-Pass-1!"
 
@@ -86,7 +89,8 @@ start_server() {
   echo "[rust] starting $name server on $HOST:$port as $APP_ROLE"
   # The Arconte webhook is set ONLY for the main server (never inherited from the caller's shell):
   # the limits server stays without it, which arconte_rust uses for 503 UPSTREAM_NOT_CONFIGURED.
-  env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
+  env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY \
+    -u CHANNEL_SECRETS_KEY -u CHANNEL_SECRETS_KEY_ID -u CHANNEL_SECRETS_PREVIOUS_KEYS DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
     JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
     perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$log" 2>&1 &
@@ -111,7 +115,8 @@ start_server() {
 # bytes, hex HMAC key; fixed dev-only values, the tests sign with the same ones).
 start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
-  N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY"
+  N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
+  CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE"
 SERVER_PID=$STARTED_PID
 SERVER_LOG="$LOG_DIR/main.log"
 # Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
@@ -191,6 +196,12 @@ echo "[rust] settings_rust (tenant default currency: setup:manage gate, validati
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test settings_rust -- --ignored --test-threads=1
+
+echo "[rust] integrations_rust (channel integrations: setup:manage gate, lines, write-only credentials, ciphertext at rest, audit without values, global provider-line uniqueness, resolve_channel_line, 503 without a master key)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test integrations_rust -- --ignored --test-threads=1
 
 echo "[rust] modules_rust (module licences: /me modules, navigation hides unlicensed apps and tabs, admin licensed flag and 422, seed)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \

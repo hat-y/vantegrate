@@ -1,0 +1,105 @@
+//! Channel integrations (T69, S39, ADR-0001 D53): `/api/v1/admin/integrations/channels`.
+//! Credentials are write-only: no DTO here can carry a stored value back to a client.
+
+use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
+
+/// The channels a line can serve (mirrors the CHECK of migration 0027 and the chat channels).
+pub const CHANNELS: [&str; 4] = ["Whatsapp", "Instagram", "TikTok", "Web"];
+
+/// A provider line (for Meta Cloud API: one WhatsApp `phone_number_id`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelLineDto {
+    pub id: String,
+    /// `Whatsapp`, `Instagram`, `TikTok` or `Web`.
+    pub channel: String,
+    /// `meta_cloud`.
+    pub provider: String,
+    /// The provider's id of the line (Meta `phone_number_id`). Immutable.
+    #[serde(rename = "externalLineId")]
+    pub external_line_id: String,
+    #[serde(rename = "displayName")]
+    pub display_name: String,
+    #[serde(rename = "isActive")]
+    pub is_active: bool,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: String,
+}
+
+/// Whether one credential kind is stored. Never the value: only its last 4 characters.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelCredentialStatusDto {
+    /// `access_token`, `app_secret` or `verify_token`.
+    pub kind: String,
+    pub configured: bool,
+    /// Last 4 characters of the stored value; `null` when not configured.
+    pub fingerprint: Option<String>,
+    #[serde(rename = "updatedAt")]
+    pub updated_at: Option<String>,
+}
+
+/// `GET /api/v1/admin/integrations/channels`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChannelIntegrationsDto {
+    /// `false` when the server has no `CHANNEL_SECRETS_KEY`: lines can be managed but credentials
+    /// cannot be stored or used (503 `INTEGRATIONS_NOT_CONFIGURED`).
+    #[serde(rename = "encryptionEnabled")]
+    pub encryption_enabled: bool,
+    pub lines: Vec<ChannelLineDto>,
+    /// One entry per kind, always all three, for the `meta_cloud` provider.
+    pub credentials: Vec<ChannelCredentialStatusDto>,
+}
+
+/// `POST /api/v1/admin/integrations/channels/lines` body.
+#[typeshare]
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CreateChannelLineRequest {
+    #[serde(default)]
+    pub channel: String,
+    #[serde(default, rename = "externalLineId")]
+    pub external_line_id: String,
+    #[serde(default, rename = "displayName")]
+    pub display_name: String,
+}
+
+/// `PATCH .../lines/{id}` body: only these two members can change.
+#[typeshare]
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct UpdateChannelLineRequest {
+    #[serde(default, rename = "displayName")]
+    pub display_name: Option<String>,
+    #[serde(default, rename = "isActive")]
+    pub is_active: Option<bool>,
+}
+
+/// `PUT .../credentials/{kind}` body: `{ "value": "<the credential>" }`. Not `Debug`.
+#[typeshare]
+#[derive(Clone, Default, Deserialize)]
+pub struct PutChannelCredentialRequest {
+    #[serde(default)]
+    pub value: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_status_dto_has_no_member_that_could_hold_a_value() {
+        let status = ChannelCredentialStatusDto {
+            kind: "access_token".into(),
+            configured: true,
+            fingerprint: Some("abcd".into()),
+            updated_at: None,
+        };
+        let json = serde_json::to_value(&status).unwrap();
+        let mut members: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+        members.sort();
+        assert_eq!(members, ["configured", "fingerprint", "kind", "updatedAt"]);
+    }
+}
