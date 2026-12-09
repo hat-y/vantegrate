@@ -6,6 +6,7 @@ Adaptación moderna del Universal Data Dictionary ([Salesforce Architects](https
 1. **Navegación y Permisos:**
    - `meta_apps (id, tenant_id, slug, label, icon, sort_order, is_active, is_system)`: el slug es inmutable; una app se desactiva (`is_active`), nunca se borra.
    - `meta_tabs (id, tenant_id, app_id, slug, label, icon, component_key, object_id, config, sort_order, is_active, is_system)`: sin `route_path`; una pestaña renderiza un componente (`component_key`), un objeto (`object_id`, pestaña de objeto) o ambos; `config` es JSONB (objeto). La administración (`/api/v1/admin/navigation`) deja una fila por cambio en `setup_audit_trail (id, tenant_id, actor_id, action, section, target_type, target_key, before, after, created_at)`, solo-inserción para el rol de la app (ADR-0001 D40).
+   - Las tablas de auditoría solo-inserción (`setup_audit_trail`, `custom_object_record_audit`) fijan `created_at` con `clock_timestamp()` (no `now()`, que es el inicio de la transacción), para que el orden de auditoría siga el orden real de escritura (migración 0020).
    - `meta_profiles (id, tenant_id, name, default_app_id, session_policy_json)` — perfil mínimo base: **sin grants** (solo app por defecto y política de sesión).
    - `meta_permission_sets (id, tenant_id, slug, label)` y `meta_permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)`.
    - `meta_permission_set_groups (id, tenant_id, key, label)` + `..._group_components (group_id, permission_set_id)`.

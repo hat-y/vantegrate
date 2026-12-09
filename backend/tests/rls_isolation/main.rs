@@ -5,6 +5,7 @@
 //! Run: `scripts/contracts/run-rust.sh` (creates the database) or
 //! `RLS_DATABASE_URL=... cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored`
 
+mod audit_order;
 mod definitions;
 mod field_index;
 mod modules;
