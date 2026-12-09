@@ -125,8 +125,17 @@ path = "arconte_rust/main.rs"
 name = "orders_rust"
 path = "orders_rust/main.rs"
 
+# n8n order routes (T58, ADR-0001 D48): `/api/v1/n8n/orders/{from-agent,preview}` behind the provider
+# gate (N8N_PROVIDER_TOKEN + N8N_PROVIDER_HMAC_KEY, the server's values) over HTTP
+# (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Serial: one test flips globex's licence.
+[[test]]
+name = "orders_n8n_rust"
+path = "orders_n8n_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
+hmac.workspace = true
+sha2.workspace = true
 vantegrate-core-auth.workspace = true
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }

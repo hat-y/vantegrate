@@ -27,6 +27,7 @@ use vantegrate_core_store::records::record_visibility_predicate;
 use vantegrate_core_store::records::{AccessMode, RecordRow, Visibility};
 use vantegrate_core_store::{StoreError, TenantTx};
 use vantegrate_core_types::FieldError;
+use vantegrate_core_types::custom_objects::RecordDto;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::orders::{OrderDto, OrderLineDto};
 
@@ -51,7 +52,7 @@ pub(crate) fn is_order(object: &ObjectRow) -> bool {
 
 /// Money in cents from a Product record: `priceCents` or `price` (TS `coercePriceCents`): a
 /// non-negative number truncated, 0 otherwise.
-fn price_cents(data: &Map<String, Value>) -> i64 {
+pub(crate) fn price_cents(data: &Map<String, Value>) -> i64 {
     let raw = data.get("priceCents").or_else(|| data.get("price"));
     match raw {
         Some(Value::Number(n)) => n
@@ -210,7 +211,11 @@ pub(crate) fn render(
     projection: Option<&[String]>,
     lines: &[OrderLine],
 ) -> OrderDto {
-    let record = shape(principal, object, row, projection);
+    assemble(shape(principal, object, row, projection), lines)
+}
+
+/// The order DTO from an already shaped record (FLS applied by the caller) and its lines.
+pub(crate) fn assemble(record: RecordDto, lines: &[OrderLine]) -> OrderDto {
     let items: Vec<OrderLineDto> = lines.iter().map(line_dto).collect();
     let total = items
         .iter()

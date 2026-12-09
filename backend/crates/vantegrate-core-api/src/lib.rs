@@ -19,6 +19,7 @@ pub mod navigation;
 pub mod navigation_admin;
 pub mod objects;
 pub mod orders;
+pub mod orders_n8n;
 pub mod permission_sets;
 pub mod provider_auth;
 pub mod record_list;

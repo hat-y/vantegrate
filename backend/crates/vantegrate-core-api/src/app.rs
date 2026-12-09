@@ -42,6 +42,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/users", users::routes())
         .nest("/admin/custom-objects", custom_objects::routes())
         .nest("/objects", objects::routes())
+        .nest("/n8n/orders", crate::orders_n8n::routes())
         .nest("/navigation", crate::navigation::routes())
         .nest("/admin/navigation", crate::navigation_admin::routes())
         .fallback(|| async { ApiError::not_found() })

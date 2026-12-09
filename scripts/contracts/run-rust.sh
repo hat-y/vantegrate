@@ -33,6 +33,9 @@ export MISE_AUTO_INSTALL=0
 TENANT_CACHE_TTL_MS=1000
 
 JWT_SECRET="contract-secret-that-is-at-least-32-chars-long"
+# n8n provider gate of the main server and of orders_n8n_rust (dev-only, T58): bearer + 32-byte hex HMAC key.
+N8N_PROVIDER_TOKEN="n8n-provider-token-for-rust-tests-0123"
+N8N_PROVIDER_HMAC_KEY="0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0"
 CONTRACT_USERNAME="admin@example.test"
 CONTRACT_PASSWORD="Contract-Pass-1!"
 
@@ -83,7 +86,7 @@ start_server() {
   echo "[rust] starting $name server on $HOST:$port as $APP_ROLE"
   # The Arconte webhook is set ONLY for the main server (never inherited from the caller's shell):
   # the limits server stays without it, which arconte_rust uses for 503 UPSTREAM_NOT_CONFIGURED.
-  env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
+  env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_ARCONTE_TIMEOUT_MS -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
     JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
     perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$log" 2>&1 &
@@ -104,9 +107,11 @@ start_server() {
 # Main server: the contract and auth suites log in dozens of times from one address, so the
 # login limits are effectively off; the contract user is the fixture admin (`setup:manage`, D16).
 # N8N_ARCONTE_*: the Arconte webhook is the stand-in n8n of arconte_rust (a 1.5 s timeout keeps its
-# upstream-timeout case fast).
+# upstream-timeout case fast). N8N_PROVIDER_*: the provider gate of orders_n8n_rust (token >= 16
+# bytes, hex HMAC key; fixed dev-only values, the tests sign with the same ones).
 start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
-  N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500
+  N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
+  N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY"
 SERVER_PID=$STARTED_PID
 SERVER_LOG="$LOG_DIR/main.log"
 # Second server: the default S18 limits, this machine as a trusted proxy (the tests pick their
@@ -197,6 +202,12 @@ echo "[rust] orders_rust (Order records + actions: lines, numbering, state machi
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test orders_rust -- --ignored
+
+echo "[rust] orders_n8n_rust (n8n order routes: provider gate 401, HMAC, agent header, draft owned by the agent user, preview read-only, licence, tenant isolation)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test orders_n8n_rust -- --ignored --test-threads=1
 
 echo "[rust] auth_limits (login rate limits, trusted proxy, register without setup:manage)"
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \

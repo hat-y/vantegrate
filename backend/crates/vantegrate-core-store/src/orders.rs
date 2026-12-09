@@ -268,6 +268,28 @@ impl TenantTx {
         Ok(existing.map(|s| (s, false)))
     }
 
+    /// READ-ONLY availability of products for the n8n preview (T58): the stock row when there is
+    /// one, else the value `ensure_product_stock` WOULD seed from the Product record's `stock`
+    /// (same truncate/clamp), so a preview agrees with the confirm that follows and writes no
+    /// stock row and no ledger row. Ids that are not records of this tenant are absent.
+    pub async fn product_availability(
+        &mut self,
+        product_ids: &[Uuid],
+    ) -> Result<Vec<(Uuid, i32)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT p.id, COALESCE(s.quantity, \
+               LEAST(GREATEST(trunc(CASE WHEN jsonb_typeof(p.data -> 'stock') = 'number' \
+                 THEN (p.data ->> 'stock')::numeric ELSE 0 END), 0), 2147483647)::int) \
+             FROM custom_object_records p \
+             LEFT JOIN product_stock s ON s.tenant_id = p.tenant_id AND s.product_id = p.id \
+             WHERE p.tenant_id = $1 AND p.id = ANY($2)",
+        )
+        .bind(self.tenant_id)
+        .bind(product_ids)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
     /// Locks (`FOR UPDATE`) the stock rows of a set of products and returns them. The ids are
     /// sorted and de-duplicated first and the rows are locked in that order, so two transactions
     /// asking for {A, B} and {B, A} queue instead of deadlocking. Products without a stock row

@@ -65,3 +65,44 @@ pub struct RemoveOrderItemRequest {
     #[serde(rename = "itemId")]
     pub item_id: String,
 }
+
+/// One line of the n8n order preview (T58). Money in integer cents, `*Display` es-AR text.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderPreviewItemDto {
+    #[serde(rename = "productId")]
+    pub product_id: String,
+    pub qty: i32,
+    pub name: String,
+    #[serde(rename = "priceCents")]
+    #[typeshare(serialized_as = "i32")]
+    pub price_cents: i64,
+    #[serde(rename = "priceDisplay")]
+    pub price_display: String,
+    #[serde(rename = "lineTotalCents")]
+    #[typeshare(serialized_as = "i32")]
+    pub line_total_cents: i64,
+    #[serde(rename = "lineTotalDisplay")]
+    pub line_total_display: String,
+    #[serde(rename = "stockAvailable")]
+    pub stock_available: i32,
+    #[serde(rename = "stockOk")]
+    pub stock_ok: bool,
+}
+
+/// `POST /api/v1/n8n/orders/preview` (T58): what the order would cost and whether the stock
+/// covers it; nothing is stored.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderPreviewDto {
+    pub currency: String,
+    pub items: Vec<OrderPreviewItemDto>,
+    #[serde(rename = "subtotalCents")]
+    #[typeshare(serialized_as = "i32")]
+    pub subtotal_cents: i64,
+    #[serde(rename = "subtotalDisplay")]
+    pub subtotal_display: String,
+    #[serde(rename = "allItemsOk")]
+    pub all_items_ok: bool,
+    pub warnings: Vec<String>,
+}

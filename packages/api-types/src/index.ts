@@ -477,6 +477,32 @@ export interface OrderItemInput {
 	qty: number;
 }
 
+/** One line of the n8n order preview (T58). Money in integer cents, `*Display` es-AR text. */
+export interface OrderPreviewItemDto {
+	productId: string;
+	qty: number;
+	name: string;
+	priceCents: number;
+	priceDisplay: string;
+	lineTotalCents: number;
+	lineTotalDisplay: string;
+	stockAvailable: number;
+	stockOk: boolean;
+}
+
+/**
+ * `POST /api/v1/n8n/orders/preview` (T58): what the order would cost and whether the stock
+ * covers it; nothing is stored.
+ */
+export interface OrderPreviewDto {
+	currency: string;
+	items: OrderPreviewItemDto[];
+	subtotalCents: number;
+	subtotalDisplay: string;
+	allItemsOk: boolean;
+	warnings: string[];
+}
+
 /**
  * A permission set as every set route renders it. `createdBy` / `lastModifiedBy` are display
  * names; `description` is `null` when empty.
