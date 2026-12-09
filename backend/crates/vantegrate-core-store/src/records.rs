@@ -311,12 +311,23 @@ impl TenantTx {
         Ok(row)
     }
 
-    /// Recomputes the typed index rows of the record (T10e1, migration 0015): one upserted row per
-    /// field of its object with `is_indexed`, the value in the column of the field's kind (NULL when
-    /// missing or not parseable) and the record's soft-delete state. Every record write calls it in
-    /// its transaction, so the index can never drift from the data.
+    /// Recomputes the typed index rows of the record (T10e1, migrations 0015/0016): one upserted
+    /// row per field of its object with `is_indexed`, the value in the column of the field's kind
+    /// (NULL when missing or not parseable; text keeps a 512-character prefix so a row always fits
+    /// a btree entry) and the record's soft-delete state. Every record write calls it in its
+    /// transaction, so the index can never drift from the data.
     pub async fn sync_field_index(&mut self, record_id: Uuid) -> Result<(), StoreError> {
-        sqlx::query(
+        self.upsert_field_index("r.id = $1", record_id).await
+    }
+
+    /// The index rows of a new indexed field for every record its object already has (T10e1),
+    /// so "one row per (record, indexed field)" holds from the field's creation.
+    pub async fn index_existing_records(&mut self, field_id: Uuid) -> Result<(), StoreError> {
+        self.upsert_field_index("f.id = $1", field_id).await
+    }
+
+    async fn upsert_field_index(&mut self, filter: &str, id: Uuid) -> Result<(), StoreError> {
+        sqlx::query(&format!(
             "INSERT INTO custom_object_field_index \
                (tenant_id, object_id, field_id, record_id, num_value, date_value, text_value, \
                 bool_value, deleted) \
@@ -325,20 +336,22 @@ impl TenantTx {
                     THEN (r.data ->> k.key)::numeric END, \
                CASE WHEN f.kind = 'date' AND pg_input_is_valid(r.data ->> k.key, 'timestamptz') \
                     THEN (r.data ->> k.key)::timestamptz END, \
-               CASE WHEN f.kind NOT IN ('number', 'date', 'boolean') THEN r.data ->> k.key END, \
+               CASE WHEN f.kind NOT IN ('number', 'date', 'boolean') \
+                    THEN left(r.data ->> k.key, 512) END, \
                CASE WHEN f.kind = 'boolean' AND pg_input_is_valid(r.data ->> k.key, 'boolean') \
                     THEN (r.data ->> k.key)::boolean END, \
                r.deleted_at IS NOT NULL \
              FROM custom_object_records r \
-             JOIN field_definitions f ON f.object_id = r.object_id AND f.is_indexed \
+             JOIN field_definitions f \
+               ON f.object_id = r.object_id AND f.tenant_id = r.tenant_id AND f.is_indexed \
              CROSS JOIN LATERAL (SELECT regexp_replace(f.api_name, '__c$', '') AS key) k \
-             WHERE r.id = $1 \
+             WHERE {filter} \
              ON CONFLICT (record_id, field_id) DO UPDATE SET \
                num_value = EXCLUDED.num_value, date_value = EXCLUDED.date_value, \
                text_value = EXCLUDED.text_value, bool_value = EXCLUDED.bool_value, \
-               deleted = EXCLUDED.deleted",
-        )
-        .bind(record_id)
+               deleted = EXCLUDED.deleted"
+        ))
+        .bind(id)
         .execute(&mut **self)
         .await?;
         Ok(())

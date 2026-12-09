@@ -361,6 +361,12 @@ async fn create(
     tx.replace_field_grants(&key, &masks)
         .await
         .map_err(|e| internal(&e))?;
+    // An indexed field starts with one index row per record the object already has (T10e1).
+    if input.is_indexed {
+        tx.index_existing_records(created.id)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
     let access = json!(
         grants
             .iter()

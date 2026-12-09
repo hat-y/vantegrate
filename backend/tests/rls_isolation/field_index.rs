@@ -125,3 +125,91 @@ async fn index_rows_stay_inside_their_tenant() {
         .unwrap();
     assert_eq!(none, 0, "no tenant context, no rows");
 }
+
+/// Migration 0016 (L105): the back-fill runs as the migrator, which has no tenant context and is
+/// subject to the forced RLS of the records and fields; it must still index every tenant's
+/// records. Run inside a rolled-back transaction on rows written without the store.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
+async fn the_back_fill_indexes_every_tenant_when_run_as_the_migrator() {
+    let owner = migrator_pool(1).await;
+    let a = tenant_id(&pool(1).await, "acme").await;
+    let mut tx = tx_as(&owner, a).await;
+    let object: Uuid =
+        sqlx::query_scalar("SELECT id FROM object_definitions WHERE api_name = 'Customer'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let owner_id: Uuid = sqlx::query_scalar("SELECT id FROM users ORDER BY email LIMIT 1")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let key = format!("T10e{}", &Uuid::now_v7().simple().to_string()[20..]);
+    let mut fields = Vec::new();
+    for (name, kind) in [
+        (format!("{key}N__c"), "number"),
+        (format!("{key}T__c"), "text"),
+    ] {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO field_definitions (id, tenant_id, object_id, api_name, label, kind, is_indexed) \
+             VALUES ($1, $2, $3, $4, 'L', $5, true)",
+        )
+        .bind(id)
+        .bind(a)
+        .bind(object)
+        .bind(&name)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        fields.push(id);
+    }
+    let long = "x".repeat(3000);
+    let record = Uuid::now_v7();
+    let data = serde_json::json!({ format!("{key}N"): 7, format!("{key}T"): long });
+    sqlx::query(
+        "INSERT INTO custom_object_records (id, tenant_id, object_id, data, owner_id, created_by, last_modified_by) \
+         VALUES ($1, $2, $3, $4::text::jsonb, $5, $5, $5)",
+    )
+    .bind(record)
+    .bind(a)
+    .bind(object)
+    .bind(data.to_string())
+    .bind(owner_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // A migration has no tenant context.
+    sqlx::query("SELECT set_config('app.tenant_id', '', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../migrations/0016_field_index_backfill.sql"
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(a.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let rows: Vec<(Uuid, Option<String>, Option<i32>)> = sqlx::query_as(
+        "SELECT field_id, num_value::text, length(text_value) FROM custom_object_field_index \
+         WHERE record_id = $1 ORDER BY field_id",
+    )
+    .bind(record)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (fields[0], Some("7".to_string()), None),
+            (fields[1], None, Some(512)),
+        ]
+    );
+    tx.rollback().await.unwrap();
+}
