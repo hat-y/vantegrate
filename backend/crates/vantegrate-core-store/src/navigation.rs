@@ -91,11 +91,22 @@ impl TenantTx {
                 .fetch_one(&mut **self)
                 .await?;
             for (j, t) in app.tabs.iter().enumerate() {
+                // An object tab whose object is missing fails the seed: silently creating it as a
+                // component-only tab would change how it is gated (T11b) and never be repaired.
+                let object_id: Option<Uuid> = match t.object {
+                    Some(api_name) => Some(
+                        sqlx::query_scalar("SELECT id FROM object_definitions WHERE api_name = $1")
+                            .bind(api_name)
+                            .fetch_optional(&mut **self)
+                            .await?
+                            .ok_or(StoreError::Db(sqlx::Error::RowNotFound))?,
+                    ),
+                    None => None,
+                };
                 let created: Option<Uuid> = sqlx::query_scalar(
                     "INSERT INTO meta_tabs \
                        (id, tenant_id, app_id, slug, label, component_key, object_id, sort_order, is_system) \
-                     VALUES ($1, $2, $3, $4, $5, $6, \
-                       (SELECT id FROM object_definitions WHERE api_name = $7), $8, true) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true) \
                      ON CONFLICT ON CONSTRAINT meta_tabs_slug_unique DO NOTHING RETURNING id",
                 )
                 .bind(new_id())
@@ -104,7 +115,7 @@ impl TenantTx {
                 .bind(t.slug)
                 .bind(t.label)
                 .bind(t.component_key)
-                .bind(t.object)
+                .bind(object_id)
                 .bind(j as i32 * 10)
                 .fetch_optional(&mut **self)
                 .await?;
