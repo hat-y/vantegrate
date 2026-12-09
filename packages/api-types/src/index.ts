@@ -52,6 +52,109 @@ export interface AdminNavigationDto {
 	apps: AdminAppDto[];
 }
 
+/**
+ * Body of `POST /api/v1/arconte/process`. The server also accepts the legacy wrapper
+ * `{ file: { base64, type } }` (`arconte.routes.ts:56-61`); this is the canonical flat shape.
+ */
+export interface ArconteProcessRequest {
+	/** Base64-encoded document (not decoded or inspected by the API). */
+	base64: string;
+	/** MIME type of the document. */
+	mime: string;
+	/** 1..4 model ids, one extraction each. */
+	models: string[];
+	/** Optional full prompt; blank = the n8n workflow's own default. */
+	prompt?: string;
+	/** Optional description of the expected `documento` shape (used when `prompt` is blank). */
+	schemaHint?: string;
+}
+
+/**
+ * Processing metadata of one model (`ProcessingInfoSchema`). Costs are decimal strings with 8
+ * fractional digits; unknown values are `null`.
+ */
+export interface ArconteProcessing {
+	modelo: string;
+	tipo_archivo: string;
+	tokens_entrada?: number;
+	tokens_salida?: number;
+	costo_usd?: string;
+	costo_por_1000_docs_usd?: string;
+	latencia_ms?: number;
+}
+
+/**
+ * One model's outcome. `ok = true`: `documento` is set and `error` is `null`; `ok = false`:
+ * `documento` is `null` and `error` holds the message. A failed model never fails the run.
+ */
+export interface ArconteResult {
+	ok: boolean;
+	modelo: string;
+	documento?: unknown;
+	error?: string;
+	isError: boolean;
+	procesamiento: ArconteProcessing;
+}
+
+/**
+ * Response of `POST /api/v1/arconte/process`: `results` has one entry per requested model, in
+ * request order.
+ */
+export interface ArconteProcessResponse {
+	ok: boolean;
+	runId: string;
+	results: ArconteResult[];
+}
+
+/** A stored per-model result (`RunResultRowSchema`, plus `error`). */
+export interface ArconteRunResultRow {
+	resultId: string;
+	model: string;
+	/** The extracted document; `null` for a failed model. */
+	response?: unknown;
+	/** The failure message of a failed model (new: TS kept it in `response`, then hid it). */
+	error?: string;
+	latencyMs?: number;
+	promptTokens?: number;
+	completionTokens?: number;
+	/** Decimal string with 8 fractional digits (TS: the same, from `numeric(12,8)`). */
+	costUsd?: string;
+	isError: boolean;
+	createdAt: string;
+}
+
+/** `GET /api/v1/arconte/runs/{runId}` (`RunDetailSchema`). */
+export interface ArconteRunDetail {
+	id: string;
+	runId: string;
+	runTs: string;
+	/** The prompt sent; `""` when the workflow default was used (TS stored `prompt ?? ''`). */
+	prompt: string;
+	schemaHint?: string;
+	models: string[];
+	createdBy: string;
+	createdAt: string;
+	results: ArconteRunResultRow[];
+}
+
+/**
+ * One row of the run history (`RunListItemSchema`). `id` and `runId` are the same UUID (TS had a
+ * bigserial `id` besides the `ar_` run id).
+ */
+export interface ArconteRunListItem {
+	id: string;
+	runId: string;
+	/** ISO-8601 UTC with milliseconds. */
+	runTs: string;
+	models: string[];
+	createdBy: string;
+}
+
+/** `{ "runs": [...] }` of `GET /api/v1/arconte/runs`. */
+export interface ArconteRunsResponse {
+	runs: ArconteRunListItem[];
+}
+
 /** `POST /api/v1/users/:id/permission-sets/:key` body (optional; no body = no expiration). */
 export interface AssignRequest {
 	expirationDate?: string;

@@ -1,6 +1,7 @@
 //! Postgres access layer. Handlers never run SQL: every tenant-scoped query goes through
 //! [`Store::begin_tenant`], which opens a transaction and sets `app.tenant_id` (RLS) first.
 
+pub mod arconte;
 pub mod auth;
 pub mod custom_objects;
 pub mod groups;

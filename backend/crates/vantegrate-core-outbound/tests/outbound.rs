@@ -529,3 +529,78 @@ fn debug_output_hides_keys_and_webhook_paths() {
     );
     assert!(shown.contains("n8n.test"));
 }
+
+// ───────────────────────────── Arconte webhook (T39, D45) ─────────────────────────────
+
+#[tokio::test]
+async fn the_arconte_webhook_is_its_own_url_and_not_the_chat_one() {
+    let arconte = serve(Reply::Json(StatusCode::OK, r#"{"ok":true}"#)).await;
+    let chat = serve(Reply::Json(StatusCode::OK, "{}")).await;
+    let o = outbound(&[
+        ("N8N_WEBHOOK_URL", &format!("{}/chat", chat.url)),
+        (
+            "N8N_ARCONTE_WEBHOOK_URL",
+            &format!("{}/webhook/arconte-secret", arconte.url),
+        ),
+    ]);
+
+    let got = o
+        .arconte()
+        .unwrap()
+        .post(&json!({"base64": "AAAA", "mime": "image/png", "model": "m/x"}))
+        .await
+        .unwrap();
+
+    assert_eq!(got.body, Some(json!({"ok": true})));
+    assert_eq!(arconte.last().path, "/webhook/arconte-secret");
+    assert_eq!(chat.hits(), 0, "the chat webhook is never used for Arconte");
+}
+
+#[test]
+fn the_arconte_webhook_defaults_and_validation() {
+    let c = cfg(&[("N8N_ARCONTE_WEBHOOK_URL", "https://n8n.test/webhook/a")]).unwrap();
+    let a = c.arconte.expect("configured");
+    assert_eq!(a.timeout, Duration::from_millis(120_000));
+    assert!(c.n8n.is_none(), "independent of N8N_WEBHOOK_URL");
+
+    let c = cfg(&[
+        ("N8N_ARCONTE_WEBHOOK_URL", "https://n8n.test/webhook/a"),
+        ("N8N_ARCONTE_TIMEOUT_MS", "5000"),
+    ])
+    .unwrap();
+    assert_eq!(c.arconte.unwrap().timeout, Duration::from_secs(5));
+
+    for (name, value) in [
+        ("N8N_ARCONTE_WEBHOOK_URL", "ftp://n8n.test/x"),
+        ("N8N_ARCONTE_TIMEOUT_MS", "999"),
+        ("N8N_ARCONTE_TIMEOUT_MS", "300001"),
+        ("N8N_ARCONTE_TIMEOUT_MS", "soon"),
+    ] {
+        let mut vars = vec![("N8N_ARCONTE_WEBHOOK_URL", "https://n8n.test/webhook/a")];
+        vars.retain(|(n, _)| *n != name);
+        vars.push((name, value));
+        assert_eq!(cfg(&vars).unwrap_err().name, name, "{value}");
+    }
+
+    // Absent or blank = not configured: 503 UPSTREAM_NOT_CONFIGURED, never a startup failure.
+    for vars in [vec![], vec![("N8N_ARCONTE_WEBHOOK_URL", "  ")]] {
+        let o = vantegrate_core_outbound::Outbound::new(&cfg(&vars).unwrap()).unwrap();
+        let e = o.arconte().err().expect("not configured");
+        assert_eq!(e, OutboundError::NotConfigured(Target::N8n));
+        assert_eq!(
+            (e.code(), e.http_status()),
+            ("UPSTREAM_NOT_CONFIGURED", 503)
+        );
+    }
+}
+
+#[test]
+fn the_arconte_webhook_path_never_shows_in_debug_output() {
+    let c = cfg(&[(
+        "N8N_ARCONTE_WEBHOOK_URL",
+        "https://n8n.test/webhook/arconte-secret",
+    )])
+    .unwrap();
+    let shown = format!("{c:?}");
+    assert!(!shown.contains("arconte-secret"), "{shown}");
+}

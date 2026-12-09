@@ -17,8 +17,9 @@ mod n8n;
 mod openrouter;
 
 pub use config::{
-    DEFAULT_CALL_TIMEOUT, DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MODEL,
-    MIN_API_KEY_LEN, N8nConfig, OpenRouterConfig, OutboundConfig, OutboundConfigError, Secret,
+    DEFAULT_ARCONTE_TIMEOUT, DEFAULT_CALL_TIMEOUT, DEFAULT_CONNECT_TIMEOUT,
+    DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MODEL, MIN_API_KEY_LEN, N8nConfig, OpenRouterConfig,
+    OutboundConfig, OutboundConfigError, Secret,
 };
 pub use error::{
     OutboundError, Target, UPSTREAM_ERROR, UPSTREAM_MALFORMED, UPSTREAM_NOT_CONFIGURED,
@@ -35,6 +36,7 @@ pub use openrouter::{
 pub struct Outbound {
     openrouter: Option<OpenRouterClient>,
     n8n: Option<N8nClient>,
+    arconte: Option<N8nClient>,
 }
 
 impl Outbound {
@@ -50,6 +52,10 @@ impl Outbound {
                 .n8n
                 .clone()
                 .map(|c| N8nClient::new(transport.clone(), c)),
+            arconte: config
+                .arconte
+                .clone()
+                .map(|c| N8nClient::new(transport.clone(), c)),
         })
     }
 
@@ -57,6 +63,13 @@ impl Outbound {
         self.openrouter
             .as_ref()
             .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
+    }
+
+    /// The Arconte extraction webhook (`N8N_ARCONTE_WEBHOOK_URL`), distinct from the chat one.
+    pub fn arconte(&self) -> Result<&N8nClient, OutboundError> {
+        self.arconte
+            .as_ref()
+            .ok_or(OutboundError::NotConfigured(Target::N8n))
     }
 
     pub fn n8n(&self) -> Result<&N8nClient, OutboundError> {

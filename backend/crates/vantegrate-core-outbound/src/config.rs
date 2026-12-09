@@ -9,6 +9,8 @@
 //! | `CHAT_OPENROUTER_TIMEOUT_MS`, falls back to `COMPARATOR_TIMEOUT_MS` | `openrouter.ts:22-25` | 25000 (1000..=120000) |
 //! | `N8N_WEBHOOK_URL` | `env.ts` (required there) | not configured |
 //! | `N8N_TIMEOUT_MS` | new (TS: constant `CHAT_GATEWAY_TIMEOUT_MS`) | 25000 (1000..=120000) |
+//! | `N8N_ARCONTE_WEBHOOK_URL` | `arconte.service.ts:106` (required there) | not configured |
+//! | `N8N_ARCONTE_TIMEOUT_MS` | new (TS: no timeout) | 120000 (1000..=300000) |
 //! | `OUTBOUND_CONNECT_TIMEOUT_MS` | new | 5000 |
 //! | `OUTBOUND_MAX_RESPONSE_BYTES` | new | 1048576 |
 //!
@@ -53,6 +55,9 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_millis(5_000);
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 /// `openrouter.ts:34`: a key shorter than this counts as not configured.
 pub const MIN_API_KEY_LEN: usize = 20;
+/// Arconte extractions are LLM calls over a whole document: longer than a chat turn (T39, D45).
+pub const DEFAULT_ARCONTE_TIMEOUT: Duration = Duration::from_millis(120_000);
+const MAX_ARCONTE_TIMEOUT_MS: u64 = 300_000;
 const MIN_CALL_TIMEOUT_MS: u64 = 1_000;
 const MAX_CALL_TIMEOUT_MS: u64 = 120_000;
 
@@ -99,6 +104,8 @@ pub struct OutboundConfig {
     pub max_response_bytes: usize,
     pub openrouter: Option<OpenRouterConfig>,
     pub n8n: Option<N8nConfig>,
+    /// The Arconte extraction workflow (`N8N_ARCONTE_WEBHOOK_URL`), a webhook of its own.
+    pub arconte: Option<N8nConfig>,
 }
 
 impl Default for OutboundConfig {
@@ -108,6 +115,7 @@ impl Default for OutboundConfig {
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
             openrouter: None,
             n8n: None,
+            arconte: None,
         }
     }
 }
@@ -223,11 +231,25 @@ impl OutboundConfig {
             }),
             None => None,
         };
+        let arconte = match first(&get, &["N8N_ARCONTE_WEBHOOK_URL"]) {
+            Some((name, raw)) => Some(N8nConfig {
+                webhook_url: http_url(name, &raw)?,
+                timeout: Duration::from_millis(number(
+                    &get,
+                    &["N8N_ARCONTE_TIMEOUT_MS"],
+                    DEFAULT_ARCONTE_TIMEOUT.as_millis() as u64,
+                    MIN_CALL_TIMEOUT_MS,
+                    MAX_ARCONTE_TIMEOUT_MS,
+                )?),
+            }),
+            None => None,
+        };
         Ok(Self {
             connect_timeout,
             max_response_bytes,
             openrouter,
             n8n,
+            arconte,
         })
     }
 }
