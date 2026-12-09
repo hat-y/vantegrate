@@ -24,6 +24,5 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
-      # Lint is not a gate yet: 35 pre-existing errors inherited from
-      # VantegrateCoreApp@d41c18c (see odd/tasks/rust-backend-migration.md, T16).
