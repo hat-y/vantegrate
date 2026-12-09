@@ -7,6 +7,9 @@
 
 mod arconte;
 mod audit_order;
+mod chat;
+mod chat_assign;
+mod chat_store;
 mod definitions;
 mod field_index;
 mod jobs;
@@ -654,6 +657,13 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
         [
             "arconte_run_results",
             "arconte_runs",
+            "chat_folder_rules",
+            "chat_folders",
+            "chat_outbound_messages",
+            "console_conversation_reads",
+            "console_conversations",
+            "console_events",
+            "console_messages",
             "custom_object_field_index",
             "custom_object_record_audit",
             "custom_object_records",
