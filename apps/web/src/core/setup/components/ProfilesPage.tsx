@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState, useTransition } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/core/components/ui/Toast';
@@ -87,8 +88,8 @@ export function ProfilesPage({
   );
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState(false);
-  const [tabCatalog, setTabCatalog] = useState<TabCatalogEntry[]>([]);
-  const [appRows, setAppRows] = useState<AppAccessRow[]>([]);
+  // Unsaved toggles by lower-cased app name; empty means "as granted".
+  const [accessEdits, setAccessEdits] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (initialError?.message) {
@@ -97,19 +98,15 @@ export function ProfilesPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- show once on mount
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    void fetchTabCatalog()
-      .then((tabs) => {
-        if (!cancelled) setTabCatalog(tabs.tabs);
-      })
-      .catch(() => {
-        /* keep empty until retry */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const tabCatalogQuery = useQuery({
+    queryKey: ['setup', 'tab-catalog'],
+    queryFn: fetchTabCatalog,
+    retry: false,
+  });
+  const tabCatalog = useMemo<TabCatalogEntry[]>(
+    () => tabCatalogQuery.data?.tabs ?? [],
+    [tabCatalogQuery.data],
+  );
 
   const active = useMemo(
     () => roles.find((r) => r.key === selected) ?? null,
@@ -126,20 +123,35 @@ export function ProfilesPage({
     [tabCatalog],
   );
 
-  useEffect(() => {
-    if (!active || editing) return;
-    setAppRows(
+  const baseAppRows = useMemo<AppAccessRow[]>(
+    () =>
       catalogApps.map((app) => ({
         appName: app.appName,
         appLabel: app.appLabel,
         tabCount: app.tabs.length,
         access: effectiveAppAccess(grantKeys, app.appName),
       })),
-    );
-  }, [active, editing, catalogApps, grantKeys]);
+    [catalogApps, grantKeys],
+  );
+  // Derived in render: granted access plus the in-progress edits.
+  const appRows = useMemo<AppAccessRow[]>(
+    () =>
+      !active
+        ? []
+        : baseAppRows.map((row) => {
+            const edited = accessEdits[row.appName.toLowerCase()];
+            return edited === undefined ? row : { ...row, access: edited };
+          }),
+    [active, baseAppRows, accessEdits],
+  );
+
+  const stopEditing = () => {
+    setEditing(false);
+    setAccessEdits({});
+  };
 
   const selectRole = (key: RoleKey) => {
-    setEditing(false);
+    stopEditing();
     setSelected(key);
     router.push(`/setup/administracion/profiles?key=${encodeURIComponent(key)}`);
   };
@@ -156,25 +168,12 @@ export function ProfilesPage({
 
   const cancelEdit = () => {
     if (!active) return;
-    setAppRows(
-      catalogApps.map((app) => ({
-        appName: app.appName,
-        appLabel: app.appLabel,
-        tabCount: app.tabs.length,
-        access: effectiveAppAccess(grantKeys, app.appName),
-      })),
-    );
-    setEditing(false);
+    setAccessEdits({});
+    stopEditing();
   };
 
   const toggleAccess = (appName: string, access: boolean) => {
-    setAppRows((prev) =>
-      prev.map((row) =>
-        row.appName.toLowerCase() === appName.toLowerCase()
-          ? { ...row, access }
-          : row,
-      ),
-    );
+    setAccessEdits((prev) => ({ ...prev, [appName.toLowerCase()]: access }));
   };
 
   const saveProfile = () => {
@@ -184,7 +183,7 @@ export function ProfilesPage({
     const patch = diffRoleGrants(desired, grantKeys, owned);
     if (patch.length === 0) {
       toast({ title: 'No hay cambios para guardar.', type: 'success' });
-      setEditing(false);
+      stopEditing();
       return;
     }
 
@@ -192,7 +191,7 @@ export function ProfilesPage({
       try {
         await replaceRolePermissions(selected, patch);
         await refreshRole(selected);
-        setEditing(false);
+        stopEditing();
         toast({ title: 'Perfil actualizado.', type: 'success' });
       } catch (err) {
         const msg =
@@ -225,7 +224,7 @@ export function ProfilesPage({
               <button
                 type="button"
                 onClick={() => {
-                  setEditing(false);
+                  stopEditing();
                   setSelected(null);
                   router.push('/setup/administracion/profiles');
                 }}

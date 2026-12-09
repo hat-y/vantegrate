@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 
 // All admin server actions are mocked at the module boundary so the client
 // panel can be tested without running real server actions.
@@ -345,6 +346,34 @@ describe('AdminCustomObjectsPanel', () => {
         expect.objectContaining({ type: 'success' }),
       );
     });
+  });
+
+  it('shows the new field in the table after a successful creation (list refetched)', async () => {
+    listAdminFieldsAction
+      .mockResolvedValueOnce({ ok: true, value: [] })
+      .mockResolvedValue({
+        ok: true,
+        value: [makeField({ apiName: 'newField', label: 'Campo recien creado' })],
+      });
+    createFieldAction.mockResolvedValueOnce({ ok: true, value: makeField() });
+
+    render(<AdminCustomObjectsPanel objects={[makeObject()]} />);
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('combobox').length).toBeGreaterThanOrEqual(2);
+    });
+    expect(screen.queryByText('Campo recien creado')).toBeNull();
+
+    fireEvent.change(screen.getByPlaceholderText('ej. websiteUrl'), {
+      target: { value: 'newField' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('ej. Sitio web'), {
+      target: { value: 'Campo recien creado' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Crear campo/ }));
+
+    expect(await screen.findByText('Campo recien creado', { selector: 'td, span, div' })).toBeTruthy();
+    expect(listAdminFieldsAction).toHaveBeenCalledTimes(2);
   });
 
   it('marks the disable-object button aria-busy while pending', async () => {

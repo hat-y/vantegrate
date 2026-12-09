@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 
 const useEffectivePermissions = vi.fn();
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
@@ -203,5 +204,33 @@ describe('AgentPersonalityControl', () => {
         }),
       );
     });
+  });
+
+  it('retries the load after an error and shows the personality', async () => {
+    getPublishedAssistantPersonalityAction
+      .mockResolvedValueOnce({ ok: false, error: 'sin conexion' })
+      .mockResolvedValue({ ok: true, value: { assistantConfig: personality, version: 3 } });
+    render(<AgentPersonalityControl />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Personalidad del agente' }),
+    );
+    await screen.findByText('sin conexion');
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByDisplayValue('Lina');
+    expect(getPublishedAssistantPersonalityAction).toHaveBeenCalledTimes(2);
+  });
+
+  it('reloads on every open and drops unsaved edits', async () => {
+    render(<AgentPersonalityControl />);
+    const gear = screen.getByRole('button', { name: 'Personalidad del agente' });
+    expect(getPublishedAssistantPersonalityAction).not.toHaveBeenCalled();
+    fireEvent.click(gear);
+    const name = await screen.findByDisplayValue('Lina');
+    fireEvent.change(name, { target: { value: 'Otra' } });
+    expect(screen.getByDisplayValue('Otra')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar personalidad' }));
+    fireEvent.click(gear);
+    await screen.findByDisplayValue('Lina');
+    expect(getPublishedAssistantPersonalityAction).toHaveBeenCalledTimes(2);
   });
 });

@@ -128,8 +128,6 @@ export function PermissionSetGroupsPage({
     }
     return { kind: 'list' };
   });
-  const modeRef = React.useRef(mode);
-  modeRef.current = mode;
   const [pending, startTransition] = useTransition();
   const [listFind, setListFind] = useState('');
   const detailPane = useMemo(
@@ -255,11 +253,10 @@ export function PermissionSetGroupsPage({
 
   const handleDetailPaneChange = useCallback(
     (pane: GroupDetailPane) => {
-      const current = modeRef.current;
-      if (current.kind !== 'detail') return;
-      pushDetailUrl(current.group.key, pane);
+      if (mode.kind !== 'detail') return;
+      pushDetailUrl(mode.group.key, pane);
     },
-    [pushDetailUrl],
+    [mode, pushDetailUrl],
   );
 
   const handleCreateSave = () => {

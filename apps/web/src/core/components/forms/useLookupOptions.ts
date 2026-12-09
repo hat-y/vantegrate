@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   fetchLookupOptions,
   type LookupOption,
 } from './lookupOptions';
+
+const EMPTY: ReadonlyArray<LookupOption> = [];
 
 /**
  * Prefer server-hydrated options. When the parent modal did not pass any
@@ -15,25 +17,12 @@ export function useLookupOptions(
   seeded: ReadonlyArray<LookupOption> | undefined,
 ): ReadonlyArray<LookupOption> {
   const seededReady = Boolean(seeded && seeded.length > 0);
-  const [fetched, setFetched] = useState<LookupOption[]>([]);
+  const { data } = useQuery({
+    queryKey: ['lookup-options', targetApiName],
+    queryFn: () => fetchLookupOptions(targetApiName as string).catch(() => [] as LookupOption[]),
+    enabled: !seededReady && Boolean(targetApiName),
+  });
 
-  useEffect(() => {
-    if (seededReady || !targetApiName) {
-      setFetched([]);
-      return;
-    }
-    let cancelled = false;
-    void fetchLookupOptions(targetApiName)
-      .then((options) => {
-        if (!cancelled) setFetched(options);
-      })
-      .catch(() => {
-        if (!cancelled) setFetched([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [targetApiName, seededReady]);
-
-  return seededReady && seeded ? seeded : fetched;
+  if (seededReady && seeded) return seeded;
+  return data ?? EMPTY;
 }

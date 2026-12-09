@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import {
   addPermissionSetToGroup,
@@ -72,7 +73,15 @@ export interface PermissionSetGroupDetailProps {
 /**
  * Permission Set Group detail: metadata + component Permission Sets + user assignments.
  */
-export function PermissionSetGroupDetail({
+export function PermissionSetGroupDetail(props: PermissionSetGroupDetailProps) {
+  const { group } = props;
+  // Remount when the group's metadata changes so the label/description
+  // drafts start from the saved values.
+  const resetKey = [group.key, group.label, group.description ?? ''].join('|');
+  return <PermissionSetGroupDetailInner key={resetKey} {...props} />;
+}
+
+function PermissionSetGroupDetailInner({
   group,
   pending,
   onPending,
@@ -85,24 +94,16 @@ export function PermissionSetGroupDetail({
   pane = { id: 'overview' },
   onPaneChange,
 }: PermissionSetGroupDetailProps) {
-  // Keep pane navigation callbacks stable so the nav-context effect does
-  // not re-fire every parent render (Maximum update depth).
-  const onPaneChangeRef = useRef(onPaneChange);
-  onPaneChangeRef.current = onPaneChange;
-
-  const setPane = useCallback((next: GroupDetailPane) => {
-    onPaneChangeRef.current?.(next);
-  }, []);
+  const setPane = useCallback(
+    (next: GroupDetailPane) => {
+      onPaneChange?.(next);
+    },
+    [onPaneChange],
+  );
 
   const [label, setLabel] = useState(group.label);
   const [description, setDescription] = useState(group.description ?? '');
   const [editingMeta, setEditingMeta] = useState(false);
-
-  useEffect(() => {
-    setLabel(group.label);
-    setDescription(group.description ?? '');
-    setEditingMeta(false);
-  }, [group]);
 
   const goOverview = useCallback(() => {
     setEditingMeta(false);
@@ -369,6 +370,10 @@ function MetaField({
   );
 }
 
+const EMPTY_SETS: PermissionSetDto[] = [];
+const EMPTY_GROUP_ASSIGNMENTS: PermissionSetGroupAssignmentDto[] = [];
+const EMPTY_USERS: AssignableUserDto[] = [];
+
 function GroupComponents({
   group,
   pending,
@@ -386,10 +391,15 @@ function GroupComponents({
   onError: (message: string | null) => void;
   onStatus: (message: string | null) => void;
 }) {
-  const [allSets, setAllSets] = useState<PermissionSetDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const setsQuery = useQuery({
+    queryKey: ['setup', 'permission-sets'],
+    queryFn: listPermissionSets,
+    retry: false,
+  });
+  const allSets: PermissionSetDto[] = setsQuery.data ?? EMPTY_SETS;
+  const loading = setsQuery.isPending;
   const [find, setFind] = useState('');
-  const [pickKey, setPickKey] = useState('');
+  const [pickChoice, setPickChoice] = useState('');
 
   const inGroup = useMemo(
     () => new Set(group.componentSets.map((c) => c.key)),
@@ -409,36 +419,19 @@ function GroupComponents({
     );
   }, [group.componentSets, find]);
 
+  const setsError = setsQuery.error;
+  const reportSetsError = useEffectEvent((err: unknown) => {
+    onError(errorMessage(err, 'No se pudieron cargar Permission Sets.'));
+  });
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    void listPermissionSets()
-      .then((sets) => {
-        if (!cancelled) setAllSets(sets);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          onError(errorMessage(err, 'No se pudieron cargar Permission Sets.'));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (setsError) reportSetsError(setsError);
+  }, [setsError]);
 
-  useEffect(() => {
-    if (available.length === 0) {
-      setPickKey('');
-      return;
-    }
-    if (!available.some((s) => s.key === pickKey)) {
-      setPickKey(available[0]?.key ?? '');
-    }
-  }, [available, pickKey]);
+  // Selection is clamped in render: a stale pick falls back to the first
+  // available set instead of being corrected by an effect.
+  const pickKey = available.some((item) => item.key === pickChoice)
+    ? pickChoice
+    : (available[0]?.key ?? '');
 
   const addSet = () => {
     if (!pickKey) return;
@@ -504,7 +497,7 @@ function GroupComponents({
           <select
             id="psg-add-set"
             value={pickKey}
-            onChange={(e) => setPickKey(e.target.value)}
+            onChange={(e) => setPickChoice(e.target.value)}
             disabled={pending || loading || available.length === 0}
             className={fieldClass}
           >
@@ -613,11 +606,21 @@ function ManageGroupAssignments({
   onError: (message: string | null) => void;
   onStatus: (message: string | null) => void;
 }) {
-  const [assignments, setAssignments] = useState<
-    PermissionSetGroupAssignmentDto[]
-  >([]);
-  const [users, setUsers] = useState<AssignableUserDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const assignmentsQuery = useQuery({
+    queryKey: ['setup', 'permission-set-group-assignments', groupKey],
+    queryFn: async () => {
+      const [assignments, users] = await Promise.all([
+        listPermissionSetGroupAssignments(groupKey),
+        listAssignableUsers(),
+      ]);
+      return { assignments, users };
+    },
+    retry: false,
+  });
+  const assignments: PermissionSetGroupAssignmentDto[] =
+    assignmentsQuery.data?.assignments ?? EMPTY_GROUP_ASSIGNMENTS;
+  const users: AssignableUserDto[] = assignmentsQuery.data?.users ?? EMPTY_USERS;
+  const loading = assignmentsQuery.isPending;
   const [find, setFind] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'activo' | 'inactivo'>(
     'activo',
@@ -685,32 +688,16 @@ function ManageGroupAssignments({
   }, [users, selectedIds, assignmentByUser]);
 
   const reload = async () => {
-    const [nextAssignments, nextUsers] = await Promise.all([
-      listPermissionSetGroupAssignments(groupKey),
-      listAssignableUsers(),
-    ]);
-    setAssignments(nextAssignments);
-    setUsers(nextUsers);
+    await assignmentsQuery.refetch({ throwOnError: true });
   };
 
+  const loadError = assignmentsQuery.error;
+  const reportLoadError = useEffectEvent((err: unknown) => {
+    onError(errorMessage(err, 'No se pudieron cargar las asignaciones.'));
+  });
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setSelectedIds(new Set());
-    reload()
-      .catch((err) => {
-        if (!cancelled) {
-          onError(errorMessage(err, 'No se pudieron cargar las asignaciones.'));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per group
-  }, [groupKey]);
+    if (loadError) reportLoadError(loadError);
+  }, [loadError]);
 
   const toggleSelected = (userId: string) => {
     setSelectedIds((prev) => {

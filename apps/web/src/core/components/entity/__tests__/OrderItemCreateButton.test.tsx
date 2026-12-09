@@ -10,7 +10,8 @@
 // ---------------------------------------------------------------------------
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 import React from 'react';
 
 // Mock next/navigation (useRouter for router.refresh after success).
@@ -37,7 +38,7 @@ const lookupOptions = [
 ];
 
 function renderButton() {
-  return render(
+  return renderWithQuery(
     withPermissions(
       <OrderItemCreateButton
         orderId={ORDER_ID}

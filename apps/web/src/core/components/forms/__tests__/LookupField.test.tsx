@@ -15,7 +15,8 @@
 
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 import LookupField from '@/core/components/forms/LookupField';
 import { resetLookupOptionsCache } from '@/core/components/forms/lookupOptions';
 import type { FieldDefinition } from '@/custom/types/customObjects';
@@ -76,7 +77,7 @@ describe('LookupField', () => {
 
   it('renders the supplied options in the dropdown after focus', () => {
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value=""
@@ -99,7 +100,7 @@ describe('LookupField', () => {
   it('emits the matching id when the user picks an option', () => {
     const onChange = vi.fn();
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value=""
@@ -119,7 +120,7 @@ describe('LookupField', () => {
   it('emits the id when the user picks a different option', () => {
     const onChange = vi.fn();
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value="rec-1"
@@ -144,7 +145,7 @@ describe('LookupField', () => {
 
   it('marks the option matching the current value as selected', () => {
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value="rec-2"
@@ -166,7 +167,7 @@ describe('LookupField', () => {
 
   it('renders an empty input when no options are supplied (no exception)', () => {
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value=""
@@ -197,7 +198,7 @@ describe('LookupField', () => {
       apiName: 'productId',
       config: { targetObjectKey: 'Product' },
     });
-    render(<LookupField field={field} value="" onChange={() => {}} />);
+    renderWithQuery(<LookupField field={field} value="" onChange={() => {}} />);
 
     const input = screen.getByRole('combobox');
     await waitFor(() => {
@@ -213,7 +214,7 @@ describe('LookupField', () => {
 
   it('does not fetch when the parent already hydrated options', () => {
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value=""
@@ -235,7 +236,7 @@ describe('LookupField', () => {
       config: {},
     });
 
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value=""
@@ -258,7 +259,7 @@ describe('LookupField', () => {
       config: { targetObjectKey: 'Account' },
     });
 
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value=""
@@ -279,7 +280,7 @@ describe('LookupField', () => {
 
   it('renders the error prop as an alert with the supplied message', () => {
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value=""
@@ -298,7 +299,7 @@ describe('LookupField', () => {
 
   it('shows the matching label in the input when a value matches an option', () => {
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value="rec-1"
@@ -313,7 +314,7 @@ describe('LookupField', () => {
 
   it('shows the raw id in the input when no option matches', () => {
     const field = makeField();
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value="rec-orphan"
@@ -338,7 +339,7 @@ describe('LookupField', () => {
       config: {},
     });
 
-    render(
+    renderWithQuery(
       <LookupField
         field={field}
         value=""
@@ -358,7 +359,7 @@ describe('LookupField', () => {
 
   it('renders an empty input when value is null', () => {
     const field = makeField();
-    const { container } = render(
+    const { container } = renderWithQuery(
       <LookupField
         field={field}
         value={null}

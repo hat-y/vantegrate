@@ -14,7 +14,8 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { screen, cleanup, fireEvent } from '@testing-library/react';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 
 // ---------------------------------------------------------------------------
 // Mocks — set up before imports that depend on these modules.
@@ -123,7 +124,7 @@ describe('EntityFormModal', () => {
   });
 
   it('(a) renders nothing when open=false', () => {
-    render(
+    renderWithQuery(
       <EntityFormModal
         open={false}
         onClose={() => {}}
@@ -139,7 +140,7 @@ describe('EntityFormModal', () => {
   });
 
   it('(b) renders metadata-driven title in create mode', () => {
-    render(
+    renderWithQuery(
       <EntityFormModal
         open
         onClose={() => {}}
@@ -156,7 +157,7 @@ describe('EntityFormModal', () => {
   });
 
   it('(b1) prefers Spanish schema labels over apiName', () => {
-    render(
+    renderWithQuery(
       <EntityFormModal
         open
         onClose={() => {}}
@@ -173,7 +174,7 @@ describe('EntityFormModal', () => {
   });
 
   it('(b2) renders metadata-driven title in edit mode', () => {
-    render(
+    renderWithQuery(
       <EntityFormModal
         open
         onClose={() => {}}
@@ -198,7 +199,7 @@ describe('EntityFormModal', () => {
     const onSuccess = vi.fn();
     const onClose = vi.fn();
 
-    render(
+    renderWithQuery(
       <EntityFormModal
         open
         onClose={onClose}
@@ -277,7 +278,7 @@ describe('EntityFormModal', () => {
   it('(f) onClose is wired — backdrop/X/Escape dismiss', () => {
     const onClose = vi.fn();
 
-    render(
+    renderWithQuery(
       <EntityFormModal
         open
         onClose={onClose}

@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
 import { Settings } from 'lucide-react';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
@@ -41,22 +42,76 @@ type SaveState =
   | { kind: 'saved' }
   | { kind: 'error'; message: string };
 
+type PersonalityLoad = Extract<LoadState, { kind: 'empty' | 'ready' | 'error' }>;
+
+const PERSONALITY_QUERY_KEY = ['assistant-personality', 'published'] as const;
+
+async function loadPublishedPersonality(): Promise<PersonalityLoad> {
+  const result = await getPublishedAssistantPersonalityAction();
+  if (!result.ok) return { kind: 'error', message: result.error };
+  if (!result.value) return { kind: 'empty' };
+  return {
+    kind: 'ready',
+    baseline: withPersonalityDials(result.value.assistantConfig),
+  };
+}
+
 export default function AgentPersonalityControl() {
   const { permissions, loading: permsLoading } = useEffectivePermissions();
   const canConfigure =
     !permsLoading && permissions.has(CONFIGURE_AGENT_GRANT);
 
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [reloadTick, setReloadTick] = useState(0);
-  const [load, setLoad] = useState<LoadState>({ kind: 'idle' });
-  const [draft, setDraft] = useState<AssistantConfig>(
-    createDefaultAssistantConfig,
-  );
-  const [save, setSave] = useState<SaveState>({ kind: 'idle' });
+  // Unsaved edits; null means "show the loaded baseline" (derived, no effect).
+  const [edited, setEdited] = useState<AssistantConfig | null>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
-  const loadGen = useRef(0);
+
+  const personalityQuery = useQuery({
+    queryKey: PERSONALITY_QUERY_KEY,
+    queryFn: loadPublishedPersonality,
+    enabled: open,
+    staleTime: 0,
+  });
+  const saveMutation = useMutation({
+    mutationFn: async (vars: { draft: AssistantConfig; baseline: AssistantConfig }) => {
+      const result = await applyAssistantPersonalityAction(
+        toClientPersonalityApply(vars.draft, vars.baseline),
+      );
+      if (!result.ok) throw new Error(result.error);
+      return withPersonalityDials(result.value.assistantConfig);
+    },
+    onSuccess: (hydrated) => {
+      queryClient.setQueryData<PersonalityLoad>(PERSONALITY_QUERY_KEY, {
+        kind: 'ready',
+        baseline: hydrated,
+      });
+      setEdited(null);
+    },
+  });
+
+  let load: LoadState;
+  if (personalityQuery.data) load = personalityQuery.data;
+  else if (personalityQuery.isError)
+    load = {
+      kind: 'error',
+      message:
+        personalityQuery.error instanceof Error
+          ? personalityQuery.error.message
+          : 'No se pudo cargar la personalidad.',
+    };
+  else load = { kind: open ? 'loading' : 'idle' };
+
+  const save: SaveState = saveMutation.isPending
+    ? { kind: 'saving' }
+    : saveMutation.isError
+      ? { kind: 'error', message: saveMutation.error.message }
+      : saveMutation.isSuccess
+        ? { kind: 'saved' }
+        : { kind: 'idle' };
 
   const baseline = load.kind === 'ready' ? load.baseline : null;
+  const draft = edited ?? baseline ?? createDefaultAssistantConfig();
   const dirty = baseline ? !isAssistantConfigEqual(draft, baseline) : false;
   const savable =
     dirty &&
@@ -85,50 +140,25 @@ export default function AgentPersonalityControl() {
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const gen = ++loadGen.current;
-    setLoad({ kind: 'loading' });
-    setSave({ kind: 'idle' });
-    void (async () => {
-      const result = await getPublishedAssistantPersonalityAction();
-      if (gen !== loadGen.current) return;
-      if (!result.ok) {
-        setLoad({ kind: 'error', message: result.error });
-        return;
-      }
-      if (!result.value) {
-        setLoad({ kind: 'empty' });
-        return;
-      }
-      const hydrated = withPersonalityDials(result.value.assistantConfig);
-      setDraft(hydrated);
-      setLoad({ kind: 'ready', baseline: hydrated });
-    })();
-  }, [open, reloadTick]);
-
   if (!canConfigure) return null;
 
-  async function onSave() {
+  function onSave() {
     if (!savable || !baseline) return;
-    setSave({ kind: 'saving' });
-    const result = await applyAssistantPersonalityAction(
-      toClientPersonalityApply(draft, baseline),
-    );
-    if (!result.ok) {
-      setSave({ kind: 'error', message: result.error });
-      return;
-    }
-    const hydrated = withPersonalityDials(result.value.assistantConfig);
-    setLoad({ kind: 'ready', baseline: hydrated });
-    setDraft(hydrated);
-    setSave({ kind: 'saved' });
+    saveMutation.mutate({ draft, baseline });
   }
 
   function onDiscard() {
     if (!baseline) return;
-    setDraft(baseline);
-    setSave({ kind: 'idle' });
+    setEdited(null);
+    saveMutation.reset();
+  }
+
+  function onOpen() {
+    // Every open starts from a fresh load and a clean draft.
+    setEdited(null);
+    saveMutation.reset();
+    void queryClient.resetQueries({ queryKey: PERSONALITY_QUERY_KEY });
+    setOpen(true);
   }
 
   return (
@@ -139,7 +169,7 @@ export default function AgentPersonalityControl() {
         aria-label="Personalidad del agente"
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen(true)}
+        onClick={onOpen}
         className="inline-flex h-8 w-8 items-center justify-center border border-border-subtle rounded-lg text-text-muted hover:bg-surface-alt hover:text-text-main transition-colors"
       >
         <Settings className="w-4 h-4" aria-hidden />
@@ -201,7 +231,7 @@ export default function AgentPersonalityControl() {
                       <p>{load.message}</p>
                       <button
                         type="button"
-                        onClick={() => setReloadTick((n) => n + 1)}
+                        onClick={() => void personalityQuery.refetch()}
                         className="mt-3 text-xs font-semibold underline underline-offset-2"
                       >
                         Reintentar
@@ -248,8 +278,8 @@ export default function AgentPersonalityControl() {
                       <AgentPersonalityFields
                         value={draft}
                         onChange={(next) => {
-                          setDraft(next);
-                          if (save.kind === 'saved') setSave({ kind: 'idle' });
+                          setEdited(next);
+                          if (save.kind === 'saved') saveMutation.reset();
                         }}
                         disabled={save.kind === 'saving'}
                       />
@@ -269,7 +299,7 @@ export default function AgentPersonalityControl() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void onSave()}
+                      onClick={onSave}
                       disabled={!savable}
                       aria-busy={save.kind === 'saving' || undefined}
                       className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-primary text-white hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"

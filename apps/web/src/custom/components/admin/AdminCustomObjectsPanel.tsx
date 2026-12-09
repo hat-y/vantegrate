@@ -30,7 +30,8 @@
 // fetching lives in the parent server component or server actions (actions.ts).
 // ---------------------------------------------------------------------------
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useMemo, useState, useTransition } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import type { FieldDefinition, ObjectDefinition, FieldKind } from '@/custom/types/customObjects';
 import {
@@ -63,6 +64,7 @@ interface AdminCustomObjectsPanelProps {
 
 export default function AdminCustomObjectsPanel({ objects }: AdminCustomObjectsPanelProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const [selectedApiName, setSelectedApiName] = useState<string>(
     objects[0]?.apiName ?? '',
@@ -144,7 +146,12 @@ export default function AdminCustomObjectsPanel({ objects }: AdminCustomObjectsP
           <CreateFieldForm
             objectApiName={selectedObject.apiName}
             objects={objects}
-            onCreated={() => handleActionResult({ ok: true, value: undefined }, 'Campo creado.')}
+            onCreated={() => {
+              void queryClient.invalidateQueries({
+                queryKey: ['admin-custom-object-fields', selectedObject.apiName],
+              });
+              handleActionResult({ ok: true, value: undefined }, 'Campo creado.');
+            }}
           />
         </section>
       ) : (
@@ -274,44 +281,40 @@ function FieldsTable({
   objectApiName: string;
   onActionResult: (result: ActionResult, fallback?: string) => void;
 }) {
-  const [fields, setFields] = useState<FieldDefinition[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const [pendingFieldId, setPendingFieldId] = useState<string | null>(null);
+  const fieldsKey = ['admin-custom-object-fields', objectApiName] as const;
 
-  // Reset field list when the parent object changes, then load through a
-  // server action. The action keeps the server-only admin client and
-  // request-cookie access out of this Client Component's module graph.
-  useEffect(() => {
-    setFields(null);
-    setError(null);
-    let cancelled = false;
-    (async () => {
-      try {
-        const result = await listAdminFieldsAction({ apiName: objectApiName });
-        if (!cancelled) {
-          if (result.ok) {
-            setFields(result.value);
-          } else {
-            setError(result.error || 'No se pudieron cargar los campos.');
-          }
-        }
-      } catch (e: unknown) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'No se pudieron cargar los campos.');
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [objectApiName]);
+  // The action keeps the server-only admin client and request-cookie access
+  // out of this Client Component's module graph. The key carries the object,
+  // so switching objects shows that object's own list (no manual reset).
+  const fieldsQuery = useQuery({
+    queryKey: fieldsKey,
+    queryFn: async () => {
+      const result = await listAdminFieldsAction({ apiName: objectApiName });
+      if (!result.ok) throw new Error(result.error || 'No se pudieron cargar los campos.');
+      return result.value;
+    },
+  });
+  const fields: FieldDefinition[] | null = fieldsQuery.data ?? null;
+  const error: string | null = fieldsQuery.isError
+    ? fieldsQuery.error instanceof Error
+      ? fieldsQuery.error.message
+      : 'No se pudieron cargar los campos.'
+    : null;
+
+  function setFieldActive(fieldId: string, isActive: boolean) {
+    queryClient.setQueryData<FieldDefinition[]>(fieldsKey, (prev) =>
+      prev?.map((f) => (f.id === fieldId ? { ...f, isActive } : f)),
+    );
+  }
 
   async function handleDisable(fieldId: string) {
     setPendingFieldId(fieldId);
     try {
       const result = await disableFieldAction({ apiName: objectApiName, fieldId });
       onActionResult(result, 'Campo desactivado.');
-      if (result.ok && fields) {
-        setFields(fields.map((f) => (f.id === fieldId ? { ...f, isActive: false } : f)));
-      }
+      if (result.ok) setFieldActive(fieldId, false);
     } finally {
       setPendingFieldId(null);
     }
@@ -322,9 +325,7 @@ function FieldsTable({
     try {
       const result = await restoreFieldAction({ apiName: objectApiName, fieldId });
       onActionResult(result, 'Campo restaurado.');
-      if (result.ok && fields) {
-        setFields(fields.map((f) => (f.id === fieldId ? { ...f, isActive: true } : f)));
-      }
+      if (result.ok) setFieldActive(fieldId, true);
     } finally {
       setPendingFieldId(null);
     }

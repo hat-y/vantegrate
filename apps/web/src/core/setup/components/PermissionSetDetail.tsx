@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { ObjectPermissionMatrix } from './ObjectPermissionMatrix';
 import { FieldPermissionMatrix } from './FieldPermissionMatrix';
@@ -107,7 +108,21 @@ export interface PermissionSetDetailProps {
  * Salesforce-shaped Permission Set detail (Vantegrate chrome):
  * Overview → Configuración de objetos → object Edit; Administrar asignaciones → Users.
  */
-export function PermissionSetDetail({
+export function PermissionSetDetail(props: PermissionSetDetailProps) {
+  const { set } = props;
+  // Remount when the set changes (save, reload, other set) so every draft
+  // (label, matrices, editing flags) starts from the new set.
+  const resetKey = [
+    set.key,
+    set.updatedAt ?? '',
+    set.label,
+    set.description ?? '',
+    set.grants.join(','),
+  ].join('|');
+  return <PermissionSetDetailInner key={resetKey} {...props} />;
+}
+
+function PermissionSetDetailInner({
   set,
   pending,
   onPending,
@@ -120,21 +135,55 @@ export function PermissionSetDetail({
   pane = { id: 'overview' },
   onPaneChange,
 }: PermissionSetDetailProps) {
-  const onPaneChangeRef = React.useRef(onPaneChange);
-  onPaneChangeRef.current = onPaneChange;
+  const setPane = useCallback(
+    (next: DetailPane) => {
+      onPaneChange?.(next);
+    },
+    [onPaneChange],
+  );
 
-  const setPane = useCallback((next: DetailPane) => {
-    onPaneChangeRef.current?.(next);
-  }, []);
-
-  const [catalog, setCatalog] = useState<SetupObjectCatalog>({
-    objects: [...FALLBACK_OBJECT_CATALOG],
-    fields: [],
+  const objectCatalogQuery = useQuery({
+    queryKey: ['setup', 'object-catalog'],
+    queryFn: fetchObjectCatalog,
+    retry: false,
   });
-  const [catalogReady, setCatalogReady] = useState(false);
-  const [tabCatalog, setTabCatalog] = useState<TabCatalogEntry[]>([]);
-  const [tabCatalogReady, setTabCatalogReady] = useState(false);
-  const [tabMatrix, setTabMatrix] = useState<TabSettingRow[]>([]);
+  const catalog = useMemo<SetupObjectCatalog>(
+    () =>
+      objectCatalogQuery.data ?? {
+        objects: [...FALLBACK_OBJECT_CATALOG],
+        fields: [],
+      },
+    [objectCatalogQuery.data],
+  );
+  const catalogReady = !objectCatalogQuery.isPending;
+
+  const tabCatalogQuery = useQuery({
+    queryKey: ['setup', 'tab-catalog'],
+    queryFn: fetchTabCatalog,
+    retry: false,
+  });
+  const tabCatalog = useMemo<TabCatalogEntry[]>(
+    () => tabCatalogQuery.data?.tabs ?? [],
+    [tabCatalogQuery.data],
+  );
+  const tabCatalogReady = !tabCatalogQuery.isPending;
+
+  // Matrices: derived from the set + catalogs until the user edits; an edit
+  // (or a saved result) is held as an override and dropped by the key reset.
+  const baseTabMatrix = useMemo(
+    () => grantsToTabMatrix(set.grants, tabCatalog),
+    [set.grants, tabCatalog],
+  );
+  const [tabMatrixEdit, setTabMatrixEdit] = useState<TabSettingRow[] | null>(null);
+  const tabMatrix = tabMatrixEdit ?? baseTabMatrix;
+  const setTabMatrix = (
+    u: TabSettingRow[] | ((prev: TabSettingRow[]) => TabSettingRow[]),
+  ) =>
+    setTabMatrixEdit((prev) => {
+      const cur = prev ?? baseTabMatrix;
+      return typeof u === 'function' ? u(cur) : u;
+    });
+
   const [featureMatrix, setFeatureMatrix] = useState<FeatureCapabilityRow[]>(
     () => grantsToFeatureMatrix(set.grants),
   );
@@ -142,63 +191,39 @@ export function PermissionSetDetail({
   const [label, setLabel] = useState(set.label);
   const [description, setDescription] = useState(set.description ?? '');
   const [editingMeta, setEditingMeta] = useState(false);
-  const [matrix, setMatrix] = useState(() =>
-    grantsToMatrix(set.grants, FALLBACK_OBJECT_CATALOG),
+
+  const baseMatrix = useMemo(
+    () => grantsToMatrix(set.grants, catalog.objects),
+    [set.grants, catalog.objects],
   );
-  const [fieldMatrix, setFieldMatrix] = useState(() =>
-    grantsToFieldMatrix(set.grants, []),
+  const [matrixEdit, setMatrixEdit] = useState<typeof baseMatrix | null>(null);
+  const matrix = matrixEdit ?? baseMatrix;
+  const setMatrix = (
+    u: typeof baseMatrix | ((prev: typeof baseMatrix) => typeof baseMatrix),
+  ) =>
+    setMatrixEdit((prev) => {
+      const cur = prev ?? baseMatrix;
+      return typeof u === 'function' ? u(cur) : u;
+    });
+
+  const baseFieldMatrix = useMemo(
+    () => grantsToFieldMatrix(set.grants, catalog.fields),
+    [set.grants, catalog.fields],
   );
+  const [fieldMatrixEdit, setFieldMatrixEdit] = useState<
+    typeof baseFieldMatrix | null
+  >(null);
+  const fieldMatrix = fieldMatrixEdit ?? baseFieldMatrix;
+  const setFieldMatrix = (
+    u:
+      | typeof baseFieldMatrix
+      | ((prev: typeof baseFieldMatrix) => typeof baseFieldMatrix),
+  ) =>
+    setFieldMatrixEdit((prev) => {
+      const cur = prev ?? baseFieldMatrix;
+      return typeof u === 'function' ? u(cur) : u;
+    });
   const [editingObject, setEditingObject] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchObjectCatalog()
-      .then((next) => {
-        if (cancelled) return;
-        setCatalog(next);
-        setMatrix(grantsToMatrix(set.grants, next.objects));
-        setFieldMatrix(grantsToFieldMatrix(set.grants, next.fields));
-        setCatalogReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) setCatalogReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // Load once; grants sync in the set effect below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchTabCatalog()
-      .then((next) => {
-        if (cancelled) return;
-        setTabCatalog(next.tabs);
-        setTabMatrix(grantsToTabMatrix(set.grants, next.tabs));
-        setTabCatalogReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) setTabCatalogReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    setLabel(set.label);
-    setDescription(set.description ?? '');
-    setMatrix(grantsToMatrix(set.grants, catalog.objects));
-    setFieldMatrix(grantsToFieldMatrix(set.grants, catalog.fields));
-    setTabMatrix(grantsToTabMatrix(set.grants, tabCatalog));
-    setFeatureMatrix(grantsToFeatureMatrix(set.grants));
-    setEditingMeta(false);
-    setEditingObject(false);
-    setEditingTabs(false);
-  }, [set, catalog, tabCatalog]);
 
   const objectLabelForPane = useMemo(() => {
     if (pane.id !== 'object') return undefined;
@@ -1151,6 +1176,9 @@ function ObjectSettingsList({
   );
 }
 
+const EMPTY_ASSIGNMENTS: PermissionSetAssignmentDto[] = [];
+const EMPTY_USERS: AssignableUserDto[] = [];
+
 function ManageAssignments({
   setKey,
   pending,
@@ -1166,11 +1194,21 @@ function ManageAssignments({
   onError: (message: string | null) => void;
   onStatus: (message: string | null) => void;
 }) {
-  const [assignments, setAssignments] = useState<PermissionSetAssignmentDto[]>(
-    [],
-  );
-  const [users, setUsers] = useState<AssignableUserDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const assignmentsQuery = useQuery({
+    queryKey: ['setup', 'permission-set-assignments', setKey],
+    queryFn: async () => {
+      const [assignments, users] = await Promise.all([
+        listPermissionSetAssignments(setKey),
+        listAssignableUsers(),
+      ]);
+      return { assignments, users };
+    },
+    retry: false,
+  });
+  const assignments: PermissionSetAssignmentDto[] =
+    assignmentsQuery.data?.assignments ?? EMPTY_ASSIGNMENTS;
+  const users: AssignableUserDto[] = assignmentsQuery.data?.users ?? EMPTY_USERS;
+  const loading = assignmentsQuery.isPending;
   const [find, setFind] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'activo' | 'inactivo'>(
     'activo',
@@ -1238,32 +1276,16 @@ function ManageAssignments({
   }, [users, selectedIds, assignmentByUser]);
 
   const reload = async () => {
-    const [nextAssignments, nextUsers] = await Promise.all([
-      listPermissionSetAssignments(setKey),
-      listAssignableUsers(),
-    ]);
-    setAssignments(nextAssignments);
-    setUsers(nextUsers);
+    await assignmentsQuery.refetch({ throwOnError: true });
   };
 
+  const loadError = assignmentsQuery.error;
+  const reportLoadError = useEffectEvent((err: unknown) => {
+    onError(errorMessage(err, 'No se pudieron cargar las asignaciones.'));
+  });
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setSelectedIds(new Set());
-    reload()
-      .catch((err) => {
-        if (!cancelled) {
-          onError(errorMessage(err, 'No se pudieron cargar las asignaciones.'));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per set
-  }, [setKey]);
+    if (loadError) reportLoadError(loadError);
+  }, [loadError]);
 
   const toggleSelected = (userId: string) => {
     setSelectedIds((prev) => {

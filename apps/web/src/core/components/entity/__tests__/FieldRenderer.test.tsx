@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { screen, cleanup } from '@testing-library/react';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 import FieldRenderer from '@/core/components/entity/FieldRenderer';
 import type { FieldDefinition } from '@/custom/types/customObjects';
 
@@ -41,14 +42,14 @@ describe('FieldRenderer', () => {
 
   it('renders FieldView when mode is view (REQ-GEN-005)', () => {
     const field = makeField({ kind: 'text' });
-    render(<FieldRenderer field={field} value="Hello" mode="view" />);
+    renderWithQuery(<FieldRenderer field={field} value="Hello" mode="view" />);
     // FieldView renders the value directly
     expect(screen.getByText('Hello')).toBeDefined();
   });
 
   it('renders FieldView em-dash for null in view mode', () => {
     const field = makeField({ kind: 'text' });
-    render(<FieldRenderer field={field} value={null} mode="view" />);
+    renderWithQuery(<FieldRenderer field={field} value={null} mode="view" />);
     expect(screen.getByText('—')).toBeDefined();
   });
 
@@ -56,7 +57,7 @@ describe('FieldRenderer', () => {
 
   it('renders FieldWidget when mode is edit', () => {
     const field = makeField({ kind: 'text' });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="Hello"
@@ -72,7 +73,7 @@ describe('FieldRenderer', () => {
 
   it('renders FieldWidget when mode is create', () => {
     const field = makeField({ kind: 'text' });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value=""
@@ -87,7 +88,7 @@ describe('FieldRenderer', () => {
   it('throws when edit/create mode is used without onChange', () => {
     const field = makeField({ kind: 'text' });
     expect(() => {
-      render(<FieldRenderer field={field} value="" mode="edit" />);
+      renderWithQuery(<FieldRenderer field={field} value="" mode="edit" />);
     }).toThrow(/onChange/);
   });
 
@@ -95,7 +96,7 @@ describe('FieldRenderer', () => {
 
   it('renders number input for kind=number in edit mode', () => {
     const field = makeField({ kind: 'number' });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value={42}
@@ -108,7 +109,7 @@ describe('FieldRenderer', () => {
 
   it('renders boolean select for kind=boolean in edit mode', () => {
     const field = makeField({ kind: 'boolean' });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value={true}
@@ -124,7 +125,7 @@ describe('FieldRenderer', () => {
       kind: 'picklist',
       config: { options: [{ value: 'a', label: 'A' }] },
     });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="a"
@@ -143,7 +144,7 @@ describe('FieldRenderer', () => {
       apiName: 'customerId',
       config: {},
     });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="id-1"
@@ -167,7 +168,7 @@ describe('FieldRenderer', () => {
       config: {},
     });
     const onChange = vi.fn();
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="id-1"
@@ -194,7 +195,7 @@ describe('FieldRenderer', () => {
       apiName: 'customerId',
       config: { maxLength: 60 },
     });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="id-1"
@@ -221,7 +222,7 @@ describe('FieldRenderer', () => {
       apiName: 'owner',
       config: {},
     });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value=""
@@ -245,7 +246,7 @@ describe('FieldRenderer', () => {
     } as unknown as FieldDefinition;
 
     expect(() => {
-      render(
+      renderWithQuery(
         <FieldRenderer
           field={field}
           value="x"
@@ -262,7 +263,7 @@ describe('FieldRenderer', () => {
       kind: 'unsupported',
     } as unknown as FieldDefinition;
 
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="x"
@@ -277,7 +278,7 @@ describe('FieldRenderer', () => {
 
   it('renders image link for kind=image in view mode', () => {
     const field = makeField({ kind: 'image', apiName: 'photoUrl' });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="https://example.com/x.png"
@@ -290,7 +291,7 @@ describe('FieldRenderer', () => {
 
   it('renders URL input for kind=image in edit mode', () => {
     const field = makeField({ kind: 'image', apiName: 'photoUrl' });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="https://example.com/x.png"
@@ -305,7 +306,7 @@ describe('FieldRenderer', () => {
 
   it('renders anchor for kind=link in view mode', () => {
     const field = makeField({ kind: 'link', apiName: 'website' });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="https://example.com/page"
@@ -318,7 +319,7 @@ describe('FieldRenderer', () => {
 
   it('renders URL input for kind=link in edit mode', () => {
     const field = makeField({ kind: 'link', apiName: 'website' });
-    render(
+    renderWithQuery(
       <FieldRenderer
         field={field}
         value="https://example.com/page"

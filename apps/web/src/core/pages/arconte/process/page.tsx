@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useEffectEvent, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Dropzone } from '@/core/components/arconte/Dropzone';
 import { ModelMultiSelect } from '@/core/components/arconte/ModelMultiSelect';
 import type { SelectMode } from '@/core/components/arconte/ModelMultiSelect';
@@ -105,40 +106,30 @@ export default function ArconteProcessPage() {
 
   const { busy, error, results, run, reset } = useProcessDocument();
 
-  // Keep latest values in refs so the Dropzone's `onFile` handler is stable.
-  const selectedFileRef = useRef(selectedFile);
-  selectedFileRef.current = selectedFile;
-
   // ── History state ────────────────────────────────────────────────────
-  const [historyRuns, setHistoryRuns] = useState<RunListItem[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const queryClient = useQueryClient();
+  const historyQuery = useQuery({
+    queryKey: ['arconte', 'runs', { limit: 10 }],
+    // History is best-effort UX: a failed load shows an empty list.
+    queryFn: () => arconteApi.listRuns({ limit: 10 }).then((res) => res.runs),
+  });
+  const historyRuns: RunListItem[] = historyQuery.data ?? [];
+  const historyLoading = historyQuery.isFetching;
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
   const [selectedRun, setSelectedRun] = useState<RunDetail | null>(null);
   const [expandedLoading, setExpandedLoading] = useState(false);
 
-  const refreshHistory = useCallback(async () => {
-    setHistoryLoading(true);
-    try {
-      const res = await arconteApi.listRuns({ limit: 10 });
-      setHistoryRuns(res.runs);
-    } catch {
-      // Silently ignore — history is best-effort UX.
-    } finally {
-      setHistoryLoading(false);
-    }
-  }, []);
+  const refreshHistory = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ['arconte', 'runs'] }),
+    [queryClient],
+  );
 
+  // Revoke any object URL on unmount (reads the latest file, not a stale one).
+  const revokeLatestPreview = useEffectEvent(() => {
+    if (selectedFile?.previewUrl) URL.revokeObjectURL(selectedFile.previewUrl);
+  });
   useEffect(() => {
-    refreshHistory();
-  }, [refreshHistory]);
-
-  // Revoke any object URLs on unmount.
-  useEffect(() => {
-    return () => {
-      if (selectedFileRef.current?.previewUrl) {
-        URL.revokeObjectURL(selectedFileRef.current.previewUrl);
-      }
-    };
+    return () => revokeLatestPreview();
   }, []);
 
   const handleSelectRun = useCallback(async (runId: string) => {
@@ -164,8 +155,8 @@ export default function ArconteProcessPage() {
   const handleFile = useCallback(
     async (file: File) => {
       // Drop any previous preview URL.
-      if (selectedFileRef.current?.previewUrl) {
-        URL.revokeObjectURL(selectedFileRef.current.previewUrl);
+      if (selectedFile?.previewUrl) {
+        URL.revokeObjectURL(selectedFile.previewUrl);
       }
       setIsConverting(true);
       setPageError(null);
@@ -181,16 +172,16 @@ export default function ArconteProcessPage() {
         setIsConverting(false);
       }
     },
-    [reset],
+    [reset, selectedFile],
   );
 
   const handleRemoveFile = useCallback(() => {
-    if (selectedFileRef.current?.previewUrl) {
-      URL.revokeObjectURL(selectedFileRef.current.previewUrl);
+    if (selectedFile?.previewUrl) {
+      URL.revokeObjectURL(selectedFile.previewUrl);
     }
     setSelectedFile(null);
     reset();
-  }, [reset]);
+  }, [reset, selectedFile]);
 
   // ── Process + UI state ──────────────────────────────────────────────
 
