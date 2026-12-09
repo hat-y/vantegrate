@@ -252,7 +252,7 @@ impl TenantTx {
         data: &Map<String, Value>,
         user: Uuid,
     ) -> Result<RecordRow, StoreError> {
-        Ok(sqlx::query_as(&format!(
+        let row: RecordRow = sqlx::query_as(&format!(
             "INSERT INTO custom_object_records \
              (id, tenant_id, object_id, data, owner_id, created_by, last_modified_by) \
              VALUES ($1, $2, $3, $4::text::jsonb, $5, $5, $5) RETURNING {RECORD_COLS}"
@@ -263,7 +263,9 @@ impl TenantTx {
         .bind(Value::Object(data.clone()).to_string())
         .bind(user)
         .fetch_one(&mut **self)
-        .await?)
+        .await?;
+        self.sync_field_index(row.id).await?;
+        Ok(row)
     }
 
     /// Replaces the data of a record (the caller holds its row lock) on behalf of `user`.
@@ -273,7 +275,7 @@ impl TenantTx {
         data: &Map<String, Value>,
         user: Uuid,
     ) -> Result<RecordRow, StoreError> {
-        Ok(sqlx::query_as(&format!(
+        let row: RecordRow = sqlx::query_as(&format!(
             "UPDATE custom_object_records SET data = $2::text::jsonb, last_modified_by = $3, \
              updated_at = now() WHERE id = $1 RETURNING {RECORD_COLS}"
         ))
@@ -281,7 +283,9 @@ impl TenantTx {
         .bind(Value::Object(data.clone()).to_string())
         .bind(user)
         .fetch_one(&mut **self)
-        .await?)
+        .await?;
+        self.sync_field_index(row.id).await?;
+        Ok(row)
     }
 
     /// Soft-deletes (`deleted = true`; the last editor stays) or restores (the restoring `user`
@@ -292,7 +296,7 @@ impl TenantTx {
         deleted: bool,
         user: Uuid,
     ) -> Result<RecordRow, StoreError> {
-        Ok(sqlx::query_as(&format!(
+        let row: RecordRow = sqlx::query_as(&format!(
             "UPDATE custom_object_records SET \
              deleted_at = CASE WHEN $2 THEN now() ELSE NULL END, \
              last_modified_by = CASE WHEN $2 THEN last_modified_by ELSE $3 END, \
@@ -302,7 +306,42 @@ impl TenantTx {
         .bind(deleted)
         .bind(user)
         .fetch_one(&mut **self)
-        .await?)
+        .await?;
+        self.sync_field_index(row.id).await?;
+        Ok(row)
+    }
+
+    /// Recomputes the typed index rows of the record (T10e1, migration 0015): one upserted row per
+    /// field of its object with `is_indexed`, the value in the column of the field's kind (NULL when
+    /// missing or not parseable) and the record's soft-delete state. Every record write calls it in
+    /// its transaction, so the index can never drift from the data.
+    pub async fn sync_field_index(&mut self, record_id: Uuid) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO custom_object_field_index \
+               (tenant_id, object_id, field_id, record_id, num_value, date_value, text_value, \
+                bool_value, deleted) \
+             SELECT r.tenant_id, r.object_id, f.id, r.id, \
+               CASE WHEN f.kind = 'number' AND pg_input_is_valid(r.data ->> k.key, 'numeric') \
+                    THEN (r.data ->> k.key)::numeric END, \
+               CASE WHEN f.kind = 'date' AND pg_input_is_valid(r.data ->> k.key, 'timestamptz') \
+                    THEN (r.data ->> k.key)::timestamptz END, \
+               CASE WHEN f.kind NOT IN ('number', 'date', 'boolean') THEN r.data ->> k.key END, \
+               CASE WHEN f.kind = 'boolean' AND pg_input_is_valid(r.data ->> k.key, 'boolean') \
+                    THEN (r.data ->> k.key)::boolean END, \
+               r.deleted_at IS NOT NULL \
+             FROM custom_object_records r \
+             JOIN field_definitions f ON f.object_id = r.object_id AND f.is_indexed \
+             CROSS JOIN LATERAL (SELECT regexp_replace(f.api_name, '__c$', '') AS key) k \
+             WHERE r.id = $1 \
+             ON CONFLICT (record_id, field_id) DO UPDATE SET \
+               num_value = EXCLUDED.num_value, date_value = EXCLUDED.date_value, \
+               text_value = EXCLUDED.text_value, bool_value = EXCLUDED.bool_value, \
+               deleted = EXCLUDED.deleted",
+        )
+        .bind(record_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
     }
 
     /// Serializes writers of one unique value (create, patch, restore) until the transaction

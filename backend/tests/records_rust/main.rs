@@ -9,6 +9,7 @@
 mod access;
 mod fls;
 mod hierarchy;
+mod indexing;
 mod lifecycle;
 mod list_filters;
 mod list_paging;

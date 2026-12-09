@@ -6,6 +6,7 @@
 //! `RLS_DATABASE_URL=... cargo test -p vantegrate-integration-tests --test rls_isolation -- --ignored`
 
 mod definitions;
+mod field_index;
 mod records;
 mod sharing;
 mod views;
@@ -641,6 +642,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
+            "custom_object_field_index",
             "custom_object_record_audit",
             "custom_object_records",
             "field_definitions",
