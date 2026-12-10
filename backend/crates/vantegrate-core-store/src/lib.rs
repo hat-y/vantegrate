@@ -55,6 +55,8 @@ pub enum StoreError {
     InvalidGrant(String),
     #[error("system object {0} cannot be seeded: a custom object already owns its capability key")]
     SeedConflict(&'static str),
+    #[error("password hashing failed: {0}")]
+    PasswordHash(String),
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }

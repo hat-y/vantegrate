@@ -37,7 +37,10 @@ pub enum FixtureError {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TenantFixture {
-    /// Must be `true`: the explicit "this is a dev/test fixture, not a production tenant" mark.
+    /// `true` is the explicit "this is a dev/test fixture, not a production tenant" mark that
+    /// `seed-dev` requires; a production file given to `provision` omits it (it is refused there
+    /// when `true`).
+    #[serde(default)]
     pub dev_fixture: bool,
     pub slug: String,
     pub name: String,
@@ -179,23 +182,7 @@ pub fn load_fixtures(dir: &Path) -> Result<LoadedFixtures, FixtureError> {
             continue;
         }
         let fixture: TenantFixture = toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
-        if !is_valid_slug(&fixture.slug) {
-            return Err(invalid(format!("'{}' is not a valid slug", fixture.slug)));
-        }
-        if entry.file_name().to_string_lossy() != fixture.slug {
-            return Err(invalid(format!(
-                "slug '{}' must equal its directory name",
-                fixture.slug
-            )));
-        }
-        if let Some(u) = fixture
-            .users
-            .iter()
-            .find(|u| canonical_email(&u.email).is_none() || u.display_name.trim().is_empty())
-        {
-            return Err(invalid(format!("user {u:?} has an empty field")));
-        }
-        check_references(&fixture).map_err(invalid)?;
+        validate_fixture(&fixture, &entry.file_name().to_string_lossy()).map_err(invalid)?;
         fixtures.push(fixture);
     }
     if fixtures.is_empty() {
@@ -205,6 +192,81 @@ pub fn load_fixtures(dir: &Path) -> Result<LoadedFixtures, FixtureError> {
     fixtures.sort_by(|a, b| a.slug.cmp(&b.slug));
     skipped.sort();
     Ok(LoadedFixtures { fixtures, skipped })
+}
+
+/// Slug, directory/file name, user fields and every reference of one fixture.
+fn validate_fixture(fixture: &TenantFixture, name: &str) -> Result<(), String> {
+    if !is_valid_slug(&fixture.slug) {
+        return Err(format!("'{}' is not a valid slug", fixture.slug));
+    }
+    if name != fixture.slug {
+        return Err(format!(
+            "slug '{}' must equal its directory name",
+            fixture.slug
+        ));
+    }
+    if let Some(u) = fixture
+        .users
+        .iter()
+        .find(|u| canonical_email(&u.email).is_none() || u.display_name.trim().is_empty())
+    {
+        return Err(format!("user {u:?} has an empty field"));
+    }
+    check_references(fixture)
+}
+
+/// Placeholder suffix of the email of a production tenant file that was not filled in yet.
+pub const PLACEHOLDER_EMAIL_SUFFIX: &str = "CHANGE-ME";
+
+/// Loads ONE production tenant file for `provision` (`<dir>/<slug>.toml`, the stem must equal
+/// the slug). Refused: `dev_fixture = true` (dev and production stay apart), an email ending in
+/// `CHANGE-ME` (case-insensitive: the placeholder was not replaced), a missing `modules` list
+/// (licences must be explicit: absent means "everything" for dev fixtures) and everything
+/// [`load_fixtures`] refuses.
+pub fn load_tenant_file(file: &Path) -> Result<TenantFixture, FixtureError> {
+    let invalid = |reason: String| FixtureError::Invalid {
+        path: file.to_path_buf(),
+        reason,
+    };
+    let text = std::fs::read_to_string(file).map_err(|source| FixtureError::Io {
+        path: file.to_path_buf(),
+        source,
+    })?;
+    let marker: FixtureMarker = toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+    if marker.dev_fixture {
+        return Err(invalid(
+            "dev_fixture = true: a dev fixture is never provisioned (use seed-dev for it)".into(),
+        ));
+    }
+    let fixture: TenantFixture = toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+    let stem = file
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    validate_fixture(&fixture, &stem)
+        .map_err(|e| invalid(e.replace("directory name", "file name")))?;
+    if fixture.modules.is_none() {
+        return Err(invalid(
+            "`modules` must be listed explicitly (use [] for none)".into(),
+        ));
+    }
+    if fixture.users.is_empty() {
+        return Err(invalid(
+            "at least one user (the initial admin) is required".into(),
+        ));
+    }
+    if let Some(u) = fixture.users.iter().find(|u| {
+        u.email
+            .trim()
+            .to_ascii_uppercase()
+            .ends_with(PLACEHOLDER_EMAIL_SUFFIX)
+    }) {
+        return Err(invalid(format!(
+            "email '{}' still has the {PLACEHOLDER_EMAIL_SUFFIX} placeholder: put the real address first",
+            u.email
+        )));
+    }
+    Ok(fixture)
 }
 
 /// Every reference between the entities of one fixture resolves, and every grant string parses.
@@ -287,6 +349,35 @@ pub async fn dev(
     fixtures: &[TenantFixture],
 ) -> Result<(), StoreError> {
     for fixture in fixtures {
+        apply_tenant(store, fixture, true, &mut |_| Ok(password_hash.to_string())).await?;
+    }
+    Ok(())
+}
+
+/// Production provisioning of ONE tenant (`provision` command), in one transaction: the same
+/// code path as [`dev`], except that an existing user is left completely untouched (no profile,
+/// role or assignment change) and a user that does not exist yet gets the hash returned by
+/// `new_password_hash(email)`, which the caller keeps the plaintext of. Returns the canonical
+/// emails of the users this call created (a user inserted by a concurrent run is not among them).
+pub async fn provision(
+    store: &Store,
+    fixture: &TenantFixture,
+    new_password_hash: &mut dyn FnMut(&str) -> Result<String, StoreError>,
+) -> Result<Vec<String>, StoreError> {
+    apply_tenant(store, fixture, false, new_password_hash).await
+}
+
+/// The sink for the hash of a user that has to be created.
+type NewHash<'a> = &'a mut dyn FnMut(&str) -> Result<String, StoreError>;
+
+async fn apply_tenant(
+    store: &Store,
+    fixture: &TenantFixture,
+    reconcile_existing_users: bool,
+    new_hash: NewHash<'_>,
+) -> Result<Vec<String>, StoreError> {
+    let mut created = Vec::new();
+    {
         let tenant_id: Uuid = sqlx::query(
             "INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3) \
              ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id",
@@ -348,17 +439,31 @@ pub async fn dev(
         }
         for user in &fixture.users {
             let email = canonical_email(&user.email).ok_or(StoreError::InvalidEmail)?;
-            sqlx::query(
-                "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
+            let exists = tx.find_user_by_email(&email).await?.is_some();
+            if exists && !reconcile_existing_users {
+                continue;
+            }
+            let inserted = if exists {
+                false
+            } else {
+                let password_hash = new_hash(&email)?;
+                sqlx::query(
+                    "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
                  VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, email) DO NOTHING",
-            )
-            .bind(new_id())
-            .bind(tenant_id)
-            .bind(&email)
-            .bind(password_hash)
-            .bind(&user.display_name)
-            .execute(&mut *tx)
-            .await?;
+                )
+                .bind(new_id())
+                .bind(tenant_id)
+                .bind(&email)
+                .bind(password_hash)
+                .bind(&user.display_name)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                    == 1
+            };
+            if inserted {
+                created.push(email.clone());
+            }
             let user_id = tx
                 .find_user_by_email(&email)
                 .await?
@@ -391,7 +496,7 @@ pub async fn dev(
         tx.link_core_navigation_modules().await?;
         tx.commit().await?;
     }
-    Ok(())
+    Ok(created)
 }
 
 /// Grants of a fixture list, merged per resource (`orders:read` + `orders:edit` = one row).
@@ -701,5 +806,59 @@ mod tests {
                 .iter()
                 .any(|g| g == "tool.chat-console-send:execute")
         );
+    }
+
+    #[test]
+    fn the_production_bravik_tool_file_needs_its_placeholder_replaced_and_matches_the_fixture() {
+        let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../deploy/tenants");
+        let file = deploy.join("bravik-tool.toml");
+        let refused = load_tenant_file(&file).unwrap_err().to_string();
+        assert!(refused.contains("CHANGE-ME placeholder"), "{refused}");
+
+        // Same text with a real address: a valid production tenant that licenses and grants what
+        // the dev fixture of the demo does.
+        let dir = std::env::temp_dir().join(format!("seed-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("admin@CHANGE-ME", "admin@bravik.example");
+        std::fs::write(dir.join("bravik-tool.toml"), text).unwrap();
+        let prod = load_tenant_file(&dir.join("bravik-tool.toml"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        let prod = prod.unwrap();
+        assert!(!prod.dev_fixture);
+
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
+        let dev = load_fixtures(&fixtures)
+            .unwrap()
+            .fixtures
+            .into_iter()
+            .find(|f| f.slug == "bravik-tool")
+            .unwrap();
+        assert_eq!(prod.modules, dev.modules);
+        assert_eq!(prod.roles, dev.roles);
+        assert_eq!(prod.permission_sets, dev.permission_sets);
+        assert_eq!(prod.users.len(), 1);
+    }
+
+    #[test]
+    fn a_production_file_refuses_dev_fixtures_placeholders_and_implicit_licences() {
+        let dir = std::env::temp_dir().join(format!("seed-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |text: &str| {
+            let f = dir.join("acme.toml");
+            std::fs::write(&f, text).unwrap();
+            load_tenant_file(&f).map_err(|e| e.to_string())
+        };
+        let ok = "slug = \"acme\"\nname = \"Acme\"\nmodules = []\n[[users]]\nemail = \"a@x.test\"\ndisplay_name = \"A\"\n";
+        assert!(load(ok).is_ok());
+        let dev = load(&format!("dev_fixture = true\n{ok}")).unwrap_err();
+        assert!(dev.contains("never provisioned"), "{dev}");
+        assert!(load(&format!("dev_fixture = false\n{ok}")).is_ok());
+        let mail = load(&ok.replace("a@x.test", "a@Change-Me")).unwrap_err();
+        assert!(mail.contains("CHANGE-ME placeholder"), "{mail}");
+        let mods = load(&ok.replace("modules = []\n", "")).unwrap_err();
+        assert!(mods.contains("`modules` must be listed"), "{mods}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

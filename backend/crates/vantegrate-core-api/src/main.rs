@@ -1,4 +1,4 @@
-//! Vantegrate API server. Subcommands: `serve` (default), `migrate`, `seed-dev`.
+//! Vantegrate API server. Subcommands: `serve` (default), `migrate`, `seed-dev`, `provision`.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -15,13 +15,15 @@ use vantegrate_core_store::{Store, seed};
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cmd = std::env::args().nth(1).unwrap_or_else(|| "serve".into());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = args.first().cloned().unwrap_or_else(|| "serve".into());
     let result = match cmd.as_str() {
         "serve" => serve().await,
         "migrate" => migrate().await,
         "seed-dev" => seed_dev().await,
+        "provision" => provision(&args[1..]).await,
         other => Err(format!(
-            "unknown command '{other}' (expected serve | migrate | seed-dev)"
+            "unknown command '{other}' (expected serve | migrate | seed-dev | provision)"
         )),
     };
     match result {
@@ -158,5 +160,22 @@ async fn seed_dev() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let slugs: Vec<_> = fixtures.iter().map(|f| f.slug.as_str()).collect();
     println!("seeded dev fixture tenants {}", slugs.join(", "));
+    Ok(())
+}
+
+/// Production tenant provisioning (see `provision.rs`): `provision --file <tenant.toml>`. Prints
+/// `email<TAB>password` on stdout once per user created by this run; everything else goes to stderr.
+async fn provision(args: &[String]) -> Result<(), String> {
+    let file = vantegrate_core_api::provision::parse_args(args)?;
+    let (store, _) = admin_store().await?;
+    let created = vantegrate_core_api::provision::run(&store, &file).await?;
+    for (email, password) in &created {
+        println!("{email}\t{password}");
+    }
+    eprintln!(
+        "provisioned {}: {} user(s) created (passwords above are shown once)",
+        file.display(),
+        created.len()
+    );
     Ok(())
 }

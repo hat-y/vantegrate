@@ -1,0 +1,118 @@
+# PRODUCTION tenant definition for the Bravik Tool demo (T15, L140/L164/L187). Applied with
+#   vantegrate-core-api provision --file deploy/tenants/bravik-tool.toml
+# (runbook: docs/runbooks/provisioning.md). Same roles, permission sets and licences as the dev
+# fixture tenants/bravik-tool/tenant.toml, but there is no `dev_fixture` key (provision refuses
+# `dev_fixture = true`), no password anywhere (the command prints a one-time password for each
+# NEW user) and only the initial admin: replace the CHANGE-ME placeholder below with the real
+# address BEFORE the first run; provision refuses an email ending in CHANGE-ME.
+slug = "bravik-tool"
+name = "Bravik Tool"
+
+# Module licences (exact keys of vantegrate-core-types::modules): chat console, orders, product
+# media and assistant runtime. Arconte is not used by this demo, so it is not licensed.
+modules = ["assistant-runtime", "media", "sellium-chat", "sellium-orders"]
+
+# --- RBAC fixtures (T9a, ADR-0002) ----------------------------------------------------------
+# Capabilities come ONLY from permission sets / groups minus muting sets; roles are a visibility
+# tree and carry no capabilities; a profile is just a default app + session policy.
+
+[[profiles]]
+slug = "default"
+label = "Default"
+default_app_slug = "sellium"
+
+# Role tree (record visibility only): ceo > operator.
+[[roles]]
+key = "ceo"
+label = "CEO"
+
+[[roles]]
+key = "operator"
+label = "Operator"
+parent = "ceo"
+
+# The admin capability is `setup:manage` (S23); full access to every object.
+[[permission_sets]]
+key = "system_administrator"
+label = "System Administrator"
+description = "setup:manage plus every action on every fixture object and field"
+grants = [
+    "setup:manage",
+    # Chat console (T61): read, send, take and return control.
+    "tool.chat-console-read:execute", "tool.chat-console-send:execute",
+    "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
+    "categories:read",
+    "categories:create",
+    "categories:edit",
+    "categories:delete",
+    "categories:view_all",
+    "categories:modify_all",
+    "customers:read",
+    "customers:create",
+    "customers:edit",
+    "customers:delete",
+    "customers:view_all",
+    "customers:modify_all",
+    "orders:read",
+    "orders:create",
+    "orders:edit",
+    "orders:delete",
+    "orders:view_all",
+    "orders:modify_all",
+    "products:read",
+    "products:create",
+    "products:edit",
+    "products:delete",
+    "products:view_all",
+    "products:modify_all",
+    # Field-level security is fail-closed (S28): read + edit on every builtin field.
+    "categories.Name:read", "categories.Name:edit",
+    "categories.slug:read", "categories.slug:edit",
+    "categories.description:read", "categories.description:edit",
+    "categories.displayOrder:read", "categories.displayOrder:edit",
+    "customers.Name:read", "customers.Name:edit",
+    "customers.email:read", "customers.email:edit",
+    "customers.phone:read", "customers.phone:edit",
+    "customers.identificacion:read", "customers.identificacion:edit",
+    "customers.direccion:read", "customers.direccion:edit",
+    "customers.status:read", "customers.status:edit",
+    "customers.notas:read", "customers.notas:edit",
+    "orders.Name:read", "orders.Name:edit",
+    "orders.customerId:read", "orders.customerId:edit",
+    "orders.status:read", "orders.status:edit",
+    "orders.notes:read", "orders.notes:edit",
+    "products.Name:read", "products.Name:edit",
+    "products.sku:read", "products.sku:edit",
+    "products.slug:read", "products.slug:edit",
+    "products.familyId:read", "products.familyId:edit",
+    "products.subcategory:read", "products.subcategory:edit",
+    "products.shortDescription:read", "products.shortDescription:edit",
+    "products.longDescription:read", "products.longDescription:edit",
+    "products.status:read", "products.status:edit",
+    "products.priceCents:read", "products.priceCents:edit",
+    "products.currency:read", "products.currency:edit",
+    "products.stock:read", "products.stock:edit",
+    "products.imageKeys:read", "products.imageKeys:edit",
+]
+
+[[permission_sets]]
+key = "operator"
+label = "Operator"
+description = "Chat console operator: reads and answers conversations, works orders"
+grants = [
+    "tool.chat-console-read:execute", "tool.chat-console-send:execute",
+    "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
+    "customers:read", "customers:edit",
+    "customers.phone:read", "customers.phone:edit",
+    "orders:read", "orders:create", "orders:edit",
+    "products:read",
+    "app.sellium:visible",
+    "tab.sellium.orders:visible",
+]
+
+[[users]]
+email = "admin@CHANGE-ME"
+display_name = "Bravik Tool Admin"
+profile = "default"
+role = "ceo"
+permission_sets = ["system_administrator"]

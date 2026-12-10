@@ -242,3 +242,12 @@ path = "chat_web_rust/main.rs"
 [[test]]
 name = "product_media_rust"
 path = "product_media_rust/main.rs"
+
+# Production tenant provisioning (T15, L187): the real `provision --file` binary (PROVISION_BIN, run as
+# the migrator via PROVISION_MIGRATION_DATABASE_URL): creates the tenant, roles, sets, licences,
+# navigation and users with one-time passwords that log in; a re-run is a no-op without output; a
+# dev_fixture file, a CHANGE-ME email or an invalid file is refused with nothing written; existing
+# users are untouched (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL).
+[[test]]
+name = "provision_rust"
+path = "provision_rust/main.rs"
