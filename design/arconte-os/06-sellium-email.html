@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sellium · Consola de chat · Email con Arconte (función futura)</title>
+<style>
+:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-lg:.5rem;--radius-xl:.75rem;--shadow-sm:0 1px 2px 0 rgba(0,0,0,.05);--duration-fast:150ms;--ease-standard:cubic-bezier(.4,0,.2,1)}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{min-height:100vh;font:400 14px/20px var(--font-body),'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i.s20{width:20px;height:20px}.i.s12{width:12px;height:12px}
+/* ---- shell: top bar (AppShell header) ---- */
+.top{position:sticky;top:0;z-index:50;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:var(--shadow-sm)}
+.top-in{max-width:1280px;margin:0 auto;height:56px;padding:0 32px;display:flex;align-items:center;gap:12px}
+.logo{display:block;flex:none;width:142px;height:36px;margin-right:4px}
+.logo text{font-family:var(--font-display),'Outfit','Avenir Next','Century Gothic',system-ui,sans-serif;font-weight:600;font-size:25px;fill:var(--color-text-main);letter-spacing:-.4px}
+.launch{position:relative}
+.launch>button{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);box-shadow:var(--shadow-sm);font-weight:600;transition:background-color var(--duration-fast) var(--ease-standard)}
+.launch>button:hover{background:var(--color-surface-alt)}
+.launch .i{color:var(--color-primary)}
+.launch .chev{color:var(--color-text-muted)}
+.menu{position:absolute;left:0;top:calc(100% + 8px);width:300px;padding:8px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08);z-index:60}
+.menu[hidden]{display:none}
+.menu a{display:flex;align-items:center;gap:12px;padding:8px;border-radius:var(--radius-lg)}
+.menu a:hover{background:var(--color-surface-alt)}
+.menu a[aria-current=true]{background:var(--color-primary-soft)}
+.menu .ic{width:28px;height:28px;display:grid;place-items:center;flex:none}
+.menu b{display:block;font-weight:600;line-height:18px}
+.menu span.d{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.sech{flex:1;min-width:0;display:flex;justify-content:center}
+.search{display:flex;align-items:center;gap:8px;width:256px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);box-shadow:var(--shadow-sm);color:var(--color-text-muted);text-align:left}
+.search:hover{background:var(--color-surface);border-color:var(--color-border-strong)}
+.search span{flex:1}
+.search kbd{display:inline-flex;align-items:center;gap:2px;font:600 12px/16px var(--font-body),system-ui,sans-serif;padding:0 6px;border:1px solid var(--color-border-subtle);border-radius:4px;background:var(--color-background);color:var(--color-text-muted)}
+.right{display:flex;align-items:center;gap:12px;flex:none}
+.gear{width:36px;height:36px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-lg);color:var(--color-text-main)}
+.gear:hover{background:var(--color-surface-alt)}
+.vr{width:1px;height:16px;background:var(--color-border-subtle)}
+.user{display:flex;align-items:center;gap:12px;padding:6px;border:0;background:transparent;border-radius:var(--radius-lg);text-align:left}
+.user:hover{background:var(--color-surface-alt)}
+.user .nm{text-align:right}
+.user .nm b{display:block;font-size:14px;line-height:14px;font-weight:700;margin-bottom:4px}
+.user .nm span{display:block;font-size:11px;line-height:11px;font-weight:500;color:var(--color-text-muted);letter-spacing:.025em}
+.av{width:36px;height:36px;border-radius:9999px;background:var(--color-primary-soft);color:var(--color-primary);font-weight:700;display:grid;place-items:center;border:1px solid var(--color-primary-soft);box-shadow:var(--shadow-sm)}
+/* ---- shell: app bar (workspace tab rail) ---- */
+.rail{position:sticky;top:57px;z-index:40;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle);box-shadow:var(--shadow-sm)}
+.rail-in{max-width:1280px;margin:0 auto;height:64px;padding:0 32px;display:flex;align-items:center;justify-content:center}
+.appb{display:flex;align-items:center;gap:8px;font-size:16px;line-height:24px;font-weight:700;white-space:nowrap;padding:0 4px}
+.appb svg{width:24px;height:24px}
+.appb-sep{color:var(--color-border-strong);font-weight:300;margin:0 8px;font-size:16px}
+.tabs{display:flex;align-items:center;height:64px}
+.tabs a{height:64px;display:flex;align-items:center;padding:0 36px;font-size:16px;line-height:24px;font-weight:500;color:var(--color-text-muted)}
+.tabs a:hover{color:var(--color-text-main)}
+.tabs a span{position:relative}
+.tabs a[aria-current=page]{font-weight:600;color:var(--color-text-main)}
+.tabs a[aria-current=page] span::after{content:"";position:absolute;left:0;right:0;bottom:-10px;height:4px;border-radius:4px 4px 0 0;background:var(--color-primary-strong)}
+:root{--color-sellium:#12B886;--color-sellium-strong:#0E8A66;--color-sellium-soft:#D1FAE5;--color-deep-navy:#060A2A;--radius-default:.25rem;--arc:#E5752A;--mono:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace}
+html,body{height:100%}
+body{display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.top,.rail{position:relative;top:auto;flex:none}
+button,input,textarea{font:inherit;color:inherit}
+input[type=search]::-webkit-search-cancel-button{display:none}
+[hidden]{display:none!important}
+:root{--color-focus:var(--color-text-main)}
+.i.fill{fill:currentColor;stroke:none}
+.chi{width:16px;height:16px;flex:none;border-radius:4px;display:block}
+/* ---- console (ChatConsoleShellView) ---- */
+.console{flex:1;min-height:0;display:grid;grid-template-columns:576px 12px minmax(0,1fr);padding:0 1px 1px}
+.pane{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-sm);min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.lw{flex-direction:row}
+.dv{display:grid;place-items:center}
+.dv::before{content:"";width:4px;height:40px;border-radius:2px;background:var(--color-border-strong)}
+.btn{height:32px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;box-shadow:none;transition:background-color var(--duration-fast) var(--ease-standard)}
+.btn:hover{background:var(--color-surface-alt)}
+.btn.on{background:var(--color-sellium-soft);border-color:var(--color-sellium)}
+.btn.pri{background:var(--color-sellium);border-color:var(--color-sellium)}
+.btn.pri:hover{background:var(--color-sellium-soft)}
+.btn:disabled{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-subtle);cursor:not-allowed}
+.btn.ib{width:32px;padding:0}
+.tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:var(--radius-default);border:1px solid var(--color-border-subtle);background:var(--color-surface-alt);color:var(--color-text-muted);font-size:12px;line-height:16px;font-weight:500;white-space:nowrap}
+.tag.warn{background:var(--color-status-warning-soft);color:var(--color-status-warning);border-color:var(--color-status-warning)}
+.tag.info{background:var(--color-status-info-soft);color:var(--color-status-info);border-color:var(--color-status-info)}
+.tag.ok{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:var(--color-status-success)}
+.tag.arc{background:var(--color-surface);color:var(--color-text-main);border-color:var(--color-border-strong)}
+/* vistas */
+.vb{width:216px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--color-border-subtle);min-height:0}
+.vb-head{height:40px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 8px 0 12px;border-bottom:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
+.vb-head button{width:28px;height:28px;border:0;background:transparent;border-radius:var(--radius-default);display:grid;place-items:center;color:var(--color-text-muted)}
+.vb-head button:hover{background:var(--color-surface-alt)}
+.vb ul{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.vi{width:100%;height:32px;display:flex;align-items:center;gap:8px;padding:0 8px;border:0;background:transparent;border-radius:var(--radius-lg);text-align:left;font-size:14px;line-height:20px}
+.vi:hover{background:var(--color-surface-alt)}
+.vi[aria-current=true]{background:var(--color-sellium-soft);box-shadow:inset 3px 0 0 0 var(--color-text-main);font-weight:600}
+.vi .lb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vi .n{font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-text-muted)}
+.vi[aria-current=true] .n{color:var(--color-text-main)}
+.vb-foot{margin-top:auto;padding:8px 12px;border-top:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+/* lista */
+.lp{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
+.lhead{padding:8px;display:flex;flex-direction:column;gap:8px}
+.srch{position:relative;display:flex;align-items:center}
+.srch .i{position:absolute;left:12px;color:var(--color-text-muted);pointer-events:none}
+.srch input{width:100%;height:36px;padding:0 12px 0 36px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);font-size:14px}
+.srch input::placeholder{color:var(--color-text-placeholder)}
+.srch input:focus{border-color:var(--color-text-main)}
+.lrow{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.lrow .btn.ib{width:36px;height:36px;position:relative}
+.lrow .cnt{flex:1}
+.lrow .dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:9999px;background:var(--color-status-info)}
+.fpanel{display:grid;gap:8px;padding:8px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);font-size:12px;line-height:16px}
+.fpanel .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fpanel .gl{font-weight:600;color:var(--color-text-main);width:44px}
+.chipb{height:28px;padding:0 8px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--color-border-strong);background:var(--color-surface);border-radius:var(--radius-default);font-size:12px;line-height:16px;font-weight:500}
+.chipb:hover{background:var(--color-surface-alt)}
+.chipb[aria-pressed=true]{background:var(--color-sellium-soft);border-color:var(--color-sellium);font-weight:600}
+.chipb .soon{font-size:11px;line-height:14px;font-weight:600;color:var(--color-status-warning)}
+.folders{border-top:1px solid var(--color-border-subtle);border-bottom:1px solid var(--color-border-subtle);padding:8px 8px 10px;display:flex;flex-direction:column;gap:6px}
+.fh{display:flex;align-items:center;justify-content:space-between;font-size:11px;line-height:16px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:var(--color-text-muted);padding:0 4px}
+.fh button{border:0;background:transparent;display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:16px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--color-text-main);padding:2px 4px;border-radius:var(--radius-default)}
+.fh button:hover{background:var(--color-surface-alt)}
+.fl{display:flex;gap:8px;flex-wrap:wrap;padding:0 4px}
+.fchip{height:28px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--color-border-subtle);background:var(--color-surface);border-radius:9999px;font-size:12px;line-height:16px;font-weight:600}
+.fchip:hover{background:var(--color-surface-alt)}
+.fchip[aria-pressed=true]{background:var(--color-sellium-soft);border-color:var(--color-sellium)}
+.lscroll{flex:1;min-height:0;overflow-y:auto;list-style:none;margin:0;padding:0}
+.row{width:100%;min-height:60px;display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:center;padding:6px 8px 6px 10px;border:0;border-bottom:1px solid var(--color-border-subtle);background:transparent;text-align:left;position:relative}
+.row:hover{background:var(--color-surface-alt)}
+.row[aria-current=true]{background:var(--color-sellium-soft);box-shadow:inset 3px 0 0 0 var(--color-text-main)}
+.row .chi{width:24px;height:24px;border-radius:6px}
+.rb{min-width:0;display:flex;flex-direction:column;gap:2px}
+.r1,.r2{display:flex;align-items:center;gap:8px;min-width:0}
+.nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;font-size:14px;line-height:20px}
+.row.unr .nm{font-weight:700}
+.row time{font-size:12px;line-height:16px;color:var(--color-text-muted);font-variant-numeric:tabular-nums;flex:none}
+.row.unr time{color:var(--color-text-main);font-weight:600}
+.pv{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.row.unr .pv{color:var(--color-text-main)}
+.mc{display:inline-flex;align-items:center;gap:8px;flex:none}
+.mc>span{display:inline-grid;place-items:center;width:16px;height:16px}
+.mc .needs{color:var(--color-status-warning)}
+.mc .hitl{color:var(--color-text-main)}
+.mc .udot{width:8px;height:8px;border-radius:9999px;background:var(--color-status-info)}
+.mc .arcx svg{width:16px;height:16px}
+.empty{padding:32px 16px;text-align:center;color:var(--color-text-muted);font-size:14px}
+/* hilo */
+.thread{container-type:inline-size;container-name:thr}
+.th{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 12px;min-width:0;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface)}
+.th h2{margin:0;font:600 16px/22px var(--font-body),'Inter',system-ui,sans-serif;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;min-width:96px}
+.th .tags{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}
+.th .tags>*{flex:none}
+.th .sp{flex:1;min-width:0}
+.th .acts{display:flex;align-items:center;gap:8px;flex:none}
+@container thr (max-width:900px){.th .lbl.opt{display:none}.th #btn-assign{padding:0 8px}}
+.msgs>*,.mails>*{flex:none}
+.msgs{flex:1;min-height:0;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:8px;background:var(--color-background)}
+.day{align-self:center;font-size:12px;line-height:16px;font-weight:500;color:var(--color-text-muted);background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:9999px;padding:2px 10px;margin:2px 0}
+.m{max-width:72%;display:flex;flex-direction:column;gap:2px}
+.m.wide{max-width:94%}
+.m .b{padding:6px 10px;border-radius:var(--radius-xl);font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.m .meta{display:flex;gap:8px;align-items:center;font-size:12px;line-height:16px;color:var(--color-text-muted);padding:0 4px;font-variant-numeric:tabular-nums}
+.m .meta .who{font-weight:600;color:var(--color-text-main)}
+.m.c{align-self:flex-start}
+.m.c .b{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-bottom-left-radius:var(--radius-default)}
+.m.bot,.m.h{align-self:flex-end;align-items:flex-end}
+.m.bot .b{background:var(--color-sellium-soft);border:1px solid var(--color-sellium);border-bottom-right-radius:var(--radius-default)}
+.m.h .b{background:var(--color-text-main);color:var(--color-surface);border-bottom-right-radius:var(--radius-default)}
+.m.bot .meta svg.ag{width:16px;height:16px}
+.sys{align-self:center;display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--color-text-muted);max-width:90%;text-align:center}
+.sys::before,.sys::after{content:"";height:1px;width:24px;background:var(--color-border-strong)}
+.attrow{display:flex;align-items:flex-end;gap:8px}
+.b.media{padding:4px}
+.photo{display:block;width:140px;height:176px;border-radius:8px}
+.cap{display:block;padding:4px 4px 0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.b.file{display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px;min-width:240px}
+.fic{width:40px;height:40px;border-radius:var(--radius-lg);background:var(--color-status-danger-soft);color:var(--color-status-danger);display:grid;place-items:center;font-size:11px;line-height:12px;font-weight:700;letter-spacing:.02em;flex:none}
+.file b{display:block;font-weight:600;font-size:14px;line-height:18px}
+.file span.s{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+/* tarjeta de Arconte */
+.acard{background:var(--color-surface);border:1px solid var(--color-border-strong);border-left:4px solid var(--arc);border-radius:var(--radius-lg);padding:8px 12px;display:flex;flex-direction:column;gap:6px;width:480px;max-width:100%;box-shadow:var(--shadow-sm)}
+.acard .ab{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.acard .ah{display:flex;align-items:center;gap:8px;font-size:13px;line-height:20px;flex-wrap:wrap}
+.acard .ah svg{width:20px;height:20px;flex:none}
+.acard .ah b{font-weight:600}
+.acard .ah .code{font:600 12px/16px var(--mono)}
+.acard .ah .sep{color:var(--color-text-muted)}
+.acard dl{width:100%;min-width:0;display:grid;grid-template-columns:84px 1fr;gap:2px 8px;margin:0;font-size:13px;line-height:18px}
+.acard dt{color:var(--color-text-muted)}
+.acard dd{margin:0;font-weight:500;min-width:0;overflow-wrap:anywhere}
+.acard dd.tot{font:700 13px/18px var(--mono)}
+.acard .go{align-self:flex-start;text-decoration:none}
+.acard .go:hover{background:var(--color-sellium-soft)}
+/* correo */
+.mails{flex:1;min-height:0;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:10px;background:var(--color-background)}
+.note{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;background:var(--color-status-info-soft);color:var(--color-status-info);border:1px solid var(--color-status-info);border-radius:var(--radius-lg);font-size:12px;line-height:16px;font-weight:500}
+.note .i{margin-top:0}
+.subj{display:flex;align-items:center;gap:8px;margin:0;font:600 16px/22px var(--font-body),'Inter',system-ui,sans-serif;letter-spacing:-.01em}
+.mail{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-sm);overflow:hidden}
+.mail.out{border-color:var(--color-sellium);box-shadow:inset 4px 0 0 0 var(--color-sellium),var(--shadow-sm)}
+.mh{padding:6px 14px;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface-alt);display:grid;grid-template-columns:52px 1fr 52px auto;gap:2px 8px;font-size:12px;line-height:18px;align-items:baseline}
+.mh dt{color:var(--color-text-muted)}
+.mh dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.mh dd.wide{grid-column:2 / -1}
+.mh dd.fe{white-space:nowrap}
+.mh b{font-weight:600}
+.mbody{padding:10px 14px;font-size:14px;line-height:20px}
+.mbody p{margin:0 0 8px}
+.mbody p:last-child{margin:0}
+.mtag{display:flex;align-items:center;gap:8px;padding:6px 14px 0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.mtag svg{width:16px;height:16px}
+.mtag b{color:var(--color-text-main);font-weight:600}
+.atts{border-top:1px solid var(--color-border-subtle);padding:8px 14px 10px;display:flex;flex-direction:column;gap:8px}
+.atts h3{margin:0;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.att{display:flex;align-items:flex-start;gap:10px}
+.att .fic{width:36px;height:36px}
+.att .fic.img{background:var(--color-status-info-soft);color:var(--color-status-info)}
+.att .fi{width:200px;flex:none}
+.att .fi b{display:block;font-weight:600;font-size:13px;line-height:18px;overflow-wrap:anywhere}
+.att .fi span{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.att .ign{font-size:12px;line-height:16px;color:var(--color-text-muted);align-self:center}
+/* compositor */
+.comp{flex:none;border-top:1px solid var(--color-border-subtle);background:var(--color-surface);padding:8px 12px;display:flex;flex-direction:column;gap:6px}
+.cbox{border:1px solid var(--color-border-subtle);background:var(--color-surface-alt);border-radius:var(--radius-xl);padding:6px 10px}
+.cbox:focus-within{border-color:var(--color-text-main);background:var(--color-surface)}
+.cbox textarea{display:block;width:100%;border:0;background:transparent;resize:none;font-size:14px;line-height:20px;padding:0;min-height:20px;outline:0}
+.cbox textarea::placeholder{color:var(--color-text-placeholder)}
+.cbox textarea:disabled{cursor:not-allowed}
+.cbar{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.cbar span.h{flex:1;min-width:0}
+.live{display:inline-flex;align-items:center;gap:8px}
+@media (max-width:1100px){.console{grid-template-columns:480px 8px minmax(0,1fr)}.vb{width:150px}.sech{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-cmd" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m7 7 10 10"/><path d="M17 7v10H7"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+<symbol id="i-okc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+<symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="m12 14 3-3"/><path d="M10 2h4"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-cash" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 16h5v5"/></symbol>
+<symbol id="a-arconte" viewBox="0 0 200 200"><circle cx="100" cy="100" r="82" fill="#E5752A"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="92" y1="58" x2="108" y2="58"/><line x1="82" y1="76" x2="118" y2="76"/><line x1="72" y1="94" x2="128" y2="94"/></g><line x1="70" y1="112" x2="130" y2="112" stroke="#FFD89E" stroke-width="9" stroke-linecap="round"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="55" y1="130" x2="82" y2="130"/><line x1="118" y1="130" x2="145" y2="130"/><line x1="48" y1="148" x2="78" y2="148"/><line x1="122" y1="148" x2="152" y2="148"/></g></symbol>
+</defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+<symbol id="i-usercheck" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/><path d="m16 11 2 2 4-4"/></symbol>
+<symbol id="i-adduser" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/><path d="M19 8v6M16 11h6"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.2 2.9 17.5a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17h.01"/></symbol>
+<symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></symbol>
+<symbol id="i-maile" viewBox="0 0 24 24"><path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0z"/><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+<symbol id="i-checks" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></symbol>
+<symbol id="i-groups" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M16 21v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1"/><path d="M16 4.2a4 4 0 0 1 0 7.6M22 21v-1a5 5 0 0 0-3.5-4.8"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z"/></symbol>
+<symbol id="i-chevl" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5M12 8h.01"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5h.01M12 12h.01M12 19h.01"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></symbol>
+<symbol id="i-open" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+<symbol id="i-take" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v1M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.4 16a2 2 0 0 1 3.2-2.4L8 15"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 16h5v5"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+</defs></svg>
+<header class="top"><div class="top-in">
+<a href="#" aria-label="Volver al inicio"><svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/></svg></a>
+<div class="launch"><button type="button" id="lbtn" aria-haspopup="menu" aria-expanded="false" aria-controls="lmenu"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones<svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
+<div class="menu" id="lmenu" role="menu" hidden>
+<a role="menuitem" href="01-mesa-de-entrada.html"><span class="ic"><svg width="26" height="26" aria-hidden="true"><use href="#a-arconte"/></svg></span><span><b>Arconte</b><span class="d">Facturas de proveedores</span></span></a>
+<a role="menuitem" href="05-sellium-whatsapp.html" aria-current="true"><span class="ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#12B886"/><text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="700" fill="#fff" style="fill:#fff;font-size:13px">$</text></svg></span><span><b>Sellium</b><span class="d">Pedidos, clientes y productos</span></span></a>
+</div></div>
+<div class="sech"><button type="button" class="search" aria-label="Buscar (⌘K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd><svg class="i s12" aria-hidden="true"><use href="#i-cmd"/></svg>K</kbd></button></div>
+<div class="right"><a class="gear" href="04-setup.html" aria-label="Configuración" title="Configuración"><svg class="i s20" aria-hidden="true"><use href="#i-gear"/></svg></a><span class="vr" aria-hidden="true"></span>
+<button type="button" class="user" aria-haspopup="menu" aria-label="Cuenta de Bravik Tool Admin, Administrador"><span class="nm"><b>Bravik Tool Admin</b><span>Administrador</span></span><span class="av" aria-hidden="true">B</span></button></div>
+</div></header>
+
+<nav class="rail" aria-label="Pestañas del workspace"><div class="rail-in">
+<div class="appb"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#12B886"/><text x="12" y="16.5" text-anchor="middle" font-size="13" font-weight="700" style="fill:#fff;font-size:13px">$</text></svg>Sellium</div><span class="appb-sep" aria-hidden="true">|</span>
+<div class="tabs"><a href="#"><span>Panel</span></a><a href="#" aria-current="page"><span>Consola de chat</span></a></div>
+</div></nav>
+<main class="console" aria-label="Consola de chat de Sellium">
+<div class="pane lw">
+<nav class="vb" aria-label="Vistas"><div class="vb-head"><span>Vistas</span><button type="button" aria-label="Plegar las vistas"><svg class="i" aria-hidden="true"><use href="#i-chevl"/></svg></button></div><ul id="views"></ul><div class="vb-foot">Conteos de las conversaciones abiertas.</div></nav>
+<section class="lp" aria-label="Lista de conversaciones">
+<div class="lhead">
+<div class="srch"><label class="sr" for="q">Buscar en todas las conversaciones</label><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Buscar en todas las conversaciones" autocomplete="off"></div>
+<div class="lrow"><button id="fbtn" class="btn ib" type="button" aria-expanded="false" aria-controls="fpanel" aria-label="Filtros" title="Filtros"><svg class="i" aria-hidden="true"><use href="#i-filter"/></svg><span class="dot" id="fdot" hidden></span></button><span class="cnt" id="lcount" role="status"></span><button id="rbtn" class="btn ib" type="button" aria-label="Actualizar la lista" title="Actualizar la lista"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
+<div id="fpanel" class="fpanel" hidden><div class="grp" role="group" aria-label="Canal"><span class="gl">Canal</span><span id="chips" style="display:contents"></span></div></div>
+</div>
+<div class="folders"><div class="fh"><span>Carpetas</span><button type="button" id="nf"><svg class="i s12" aria-hidden="true"><use href="#i-plus"/></svg>Nueva carpeta</button></div><div class="fl" role="group" aria-label="Carpetas"><button class="fchip" type="button" data-f="all" aria-pressed="true">Todas</button><button class="fchip" type="button" data-f="fact" aria-pressed="false">Facturas de proveedores</button><button class="fchip" type="button" data-f="none" aria-pressed="false">Sin carpeta</button></div></div>
+<ul id="list" class="lscroll" aria-label="Conversaciones"></ul>
+</section></div>
+<div class="dv" aria-hidden="true"></div>
+<section class="pane thread" id="thread" aria-label="Conversación seleccionada">
+<header class="th"><h2 id="h-name"></h2><div class="tags" id="h-tags"></div><span class="sp"></span><div class="acts"><button id="btn-take" class="btn" type="button"><svg class="i" aria-hidden="true"><use href="#i-take"/></svg><span class="lbl" id="take-l">Tomar</span></button><button class="btn" type="button" id="btn-assign" aria-haspopup="menu"><svg class="i" aria-hidden="true"><use href="#i-adduser"/></svg><span class="lbl opt">Asignar</span></button><button class="btn ib" type="button" aria-label="Detalles del contacto" title="Detalles del contacto"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button><button class="btn ib" type="button" aria-label="Más acciones" title="Más acciones"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button></div></header>
+<div id="body" class="mails" tabindex="0" role="log" aria-live="polite" aria-label="Mensajes de la conversación"></div>
+<div class="comp"><label class="sr" for="cmp">Mensaje</label><div class="cbox"><textarea id="cmp" rows="1" disabled placeholder="Tomá el control arriba a la derecha para responder"></textarea></div><div class="cbar"><span class="h">Enter envía · Shift+Enter nueva línea<span id="sesion"></span></span><button id="send" class="btn pri" type="button" disabled><svg class="i" aria-hidden="true"><use href="#i-send"/></svg>Enviar</button></div></div>
+</section>
+</main>
+
+<template id="tpl-feat"><div class="note" role="note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span><b>Función futura.</b> Hoy Sellium recibe WhatsApp, Instagram, TikTok y Web; el email como canal todavía no existe y se planifica aparte.</span></div>
+<article class="mail" aria-label="Email recibido el 11/06/2026"><dl class="mh"><dt>De</dt><dd class="wide"><b>Rodolfo Aguirre</b> · Papelera Los Andes S.A. &lt;facturacion@papelera-losandes.example&gt;</dd><dt>Para</dt><dd>facturas@comercialsur.example</dd><dt>Fecha</dt><dd class="fe">11/06/2026 08:47</dd><dt>Asunto</dt><dd class="wide"><b>Factura A 0012-00004871 – Junio 2026</b></dd></dl>
+<div class="mbody"><p>Estimados: adjuntamos la factura A 0012-00004871 por los pedidos de papel de mayo. Cualquier consulta, escríbannos.</p><p>Saludos, Rodolfo Aguirre.</p></div>
+<div class="atts"><h3>Adjuntos (2)</h3>
+<div class="att"><span class="fic" aria-hidden="true">PDF</span><span class="fi"><b>FA-0012-00004871.pdf</b><span>PDF · 184 KB</span></span><article class="acard" aria-label="Documento enviado a Arconte ARC-000146"><div class="ah"><svg aria-hidden="true"><use href="#a-arconte"/></svg><b>Enviado a Arconte</b><span class="sep" aria-hidden="true">·</span><span class="code">ARC-000146</span><span class="sep" aria-hidden="true">·</span><span class="tag warn">En revisión</span><span class="tag warn">Proveedor nuevo</span></div><div class="ab"><dl><dt>Proveedor</dt><dd>Papelera Los Andes S.A.</dd><dt>Comprobante</dt><dd>Factura A 0012-00004871</dd><dt>Total</dt><dd class="tot">$&nbsp;464.882,00</dd></dl><a class="btn go" href="02-revision-documento.html"><svg class="i" aria-hidden="true"><use href="#i-open"/></svg>Abrir en Arconte</a></div></article></div>
+<div class="att"><span class="fic img" aria-hidden="true">PNG</span><span class="fi"><b>firma-logo.png</b><span>PNG · 12 KB</span></span><span class="ign">No es un documento: no se envió a Arconte.</span></div></div></article>
+<article class="mail out" aria-label="Respuesta automática de Arconte enviada por email el 11/06/2026"><dl class="mh" style="background:none;border:0;padding-bottom:4px"><dt>De</dt><dd class="wide"><b>Arconte</b> <span class="tag arc">Respuesta automática</span> · Comercial Sur Austral S.R.L. &lt;facturas@comercialsur.example&gt;</dd><dt>Para</dt><dd>facturacion@papelera-losandes.example</dd><dt>Fecha</dt><dd class="fe">11/06/2026 08:48</dd><dt>Asunto</dt><dd class="wide"><b>Re: Factura A 0012-00004871 – Junio 2026</b></dd></dl>
+<div class="mbody" style="padding-top:0"><p>Recibimos su factura A 0012-00004871 de Papelera Los Andes S.A. por $&nbsp;464.882,00. La estamos revisando.</p><p>Este mensaje se envió automáticamente desde Arconte.</p></div></article></template>
+
+<script>
+(function(){
+var $=function(s){return document.querySelector(s)};
+var MODE='mail';
+var CHI={"wa": "<defs><clipPath id=\"__U__r\"><rect width=\"48\" height=\"48\" rx=\"12\" ry=\"12\"/></clipPath></defs><g clip-path=\"url(#__U__r)\"><rect width=\"48\" height=\"48\" fill=\"#25D366\"/><g transform=\"translate(8 8) scale(1.333)\"><path fill=\"#FFFFFF\" d=\"M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z\"/></g></g>", "ig": "<defs><linearGradient id=\"__U__g\" x1=\"0%\" y1=\"100%\" x2=\"100%\" y2=\"0%\"><stop offset=\"0%\" stop-color=\"#F58529\"/><stop offset=\"30%\" stop-color=\"#DD2A7B\"/><stop offset=\"60%\" stop-color=\"#8134AF\"/><stop offset=\"100%\" stop-color=\"#515BD4\"/></linearGradient><clipPath id=\"__U__r\"><rect width=\"48\" height=\"48\" rx=\"12\" ry=\"12\"/></clipPath></defs><g clip-path=\"url(#__U__r)\"><rect width=\"48\" height=\"48\" fill=\"url(#__U__g)\"/><g transform=\"translate(9 9) scale(1.25)\"><path fill=\"#FFFFFF\" d=\"M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077\"/></g></g>", "tt": "<defs><clipPath id=\"__U__r\"><rect width=\"48\" height=\"48\" rx=\"12\" ry=\"12\"/></clipPath></defs><g clip-path=\"url(#__U__r)\"><rect width=\"48\" height=\"48\" fill=\"#010101\"/><g transform=\"translate(10 10) scale(1.166)\"><path fill=\"#25F4EE\" transform=\"translate(-1.2 0.6)\" d=\"M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z\"/><path fill=\"#FE2C55\" transform=\"translate(1.2 -0.6)\" d=\"M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z\"/><path fill=\"#FFFFFF\" d=\"M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z\"/></g></g>", "web": "<defs><clipPath id=\"__U__r\"><rect width=\"48\" height=\"48\" rx=\"12\" ry=\"12\"/></clipPath></defs><g clip-path=\"url(#__U__r)\"><rect width=\"48\" height=\"48\" fill=\"#475569\"/><g fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"24\" cy=\"24\" r=\"11\"/><path d=\"M13 24h22\"/><path d=\"M24 13c3.5 3.8 3.5 18.2 0 22M24 13c-3.5 3.8-3.5 18.2 0 22\"/></g></g>"};
+CHI.em='<defs><clipPath id="__U__r"><rect width="48" height="48" rx="12" ry="12"/></clipPath></defs><g clip-path="url(#__U__r)"><rect width="48" height="48" fill="#1D4ED8"/><g fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="11" y="14" width="26" height="20" rx="3"/><path d="m12 17 12 9 12-9"/></g></g>';
+var CHN={wa:'WhatsApp',ig:'Instagram',tt:'TikTok',web:'Web',em:'Email'};
+var uid=0;
+function chi(k){uid++;return '<svg class="chi" viewBox="0 0 48 48" aria-hidden="true">'+CHI[k].replace(/__U__/g,'u'+uid+'_')+'</svg>'}
+function ic(n,c){return '<svg class="i '+(c||'')+'" aria-hidden="true"><use href="#i-'+n+'"/></svg>'}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+/* a: asignada a (me | other | null) · n: necesita persona · h: atiende una persona · u: no leída · c: cerrada · f: carpeta · arc: tiene documentos de Arconte */
+var ALL=[
+ {id:'pampa',name:'Distribuidora Pampa Norte S.R.L.',ch:'wa',t:'09:59',p:'Arconte: Recibimos tu factura A 0004-00012398 de Distribuidora Pampa Norte S.R.L.',arc:1,f:'fact',a:null,feat:'wa'},
+ {id:'lucia',name:'Lucía Benítez',ch:'wa',t:'09:40',p:'¿Tienen stock del kit de 12 unidades?',u:1,a:null},
+ {id:'alim',name:'Alimentos del Litoral S.A.',ch:'wa',t:'09:12',p:'Les mando la factura B 0015-00021412',arc:1,f:'fact',u:1,a:null},
+ {id:'martin',name:'Martín Ocampo',ch:'ig',t:'08:55',p:'Hola, ¿hacen envíos a Rosario?',n:1,u:1,a:null},
+ {id:'transp',name:'Transportes Mediterráneo S.R.L.',ch:'wa',t:'Ayer',p:'Adjunto el remito del viaje 4471',arc:1,f:'fact',a:'me'},
+ {id:'caro',name:'Carolina Duarte',ch:'web',t:'Ayer',p:'Quiero cambiar la dirección de entrega',h:1,a:'me'},
+ {id:'joaquin',name:'Joaquín Salvatierra',ch:'tt',t:'13/06/2026',p:'Vi el producto en el video, ¿cuánto sale el combo?',a:null},
+ {id:'papelera',name:'Papelera Los Andes S.A.',ch:'em',t:'11/06/2026',p:'Factura A 0012-00004871 – Junio 2026',arc:1,f:'fact',a:null,feat:'mail',mail:1},
+ {id:'ferreyra',name:'Estudio Ferreyra y Asociados',ch:'wa',t:'10/06/2026',p:'Buen día, ¿les llegaron los honorarios de mayo?',a:'other'},
+ {id:'lubri',name:'Lubricantes Patagonia S.A.',ch:'wa',t:'02/06/2026',p:'Gracias, quedó acreditada la nota de crédito.',c:1,a:'other'},
+ {id:'grafica',name:'Gráfica Tres Arroyos S.A.',ch:'em',t:'27/05/2026',p:'Factura A 0011-00007780 – Mayo 2026',arc:1,f:'fact',a:null,mail:1},
+ {id:'costa',name:'Servicios Informáticos Costa Atlántica S.A.',ch:'em',t:'26/05/2026',p:'Factura A 0003-00009927 – Mayo 2026',arc:1,f:'fact',a:null,mail:1},
+ {id:'insumos',name:'Insumos Médicos del Plata S.R.L.',ch:'em',t:'14/05/2026',p:'Factura A 0006-00002094 – Mayo 2026',arc:1,f:'fact',c:1,a:'other',mail:1}
+];
+var HAS_MAIL=MODE==='mail';
+var DATA=ALL.filter(function(c){return HAS_MAIL||!c.mail});
+var VIEWS=[['all','Todas','list',function(){return true},1],['mine','Mías','usercheck',function(c){return c.a==='me'&&!c.c},1],['un','Sin asignar','user',function(c){return !c.a&&!c.c},1],['need','Necesitan persona','alert',function(c){return c.n&&!c.c},1],['agent','Con el agente','bot',function(c){return !c.h&&!c.c},1],['unr','No leídas','maile',function(c){return c.u&&!c.c},1],['open','Abiertas','chat',function(c){return !c.c},1],['closed','Cerradas','checks',function(c){return c.c},0],['team','Equipo','groups',function(c){return c.a==='other'&&!c.c},1]];
+var st={view:'all',folder:'all',chan:'em',q:'',sel:'papelera',hitl:{}};
+var uset=function(c){return c.u};
+/* vistas */
+function renderViews(){
+ $('#views').innerHTML=VIEWS.map(function(v){var n=DATA.filter(v[3]).length;return '<li><button class="vi" type="button" data-v="'+v[0]+'" aria-current="'+(st.view===v[0])+'">'+ic(v[2])+'<span class="lb">'+v[1]+'</span>'+(v[4]?'<span class="n" aria-label="'+n+' conversaciones">'+n+'</span>':'')+'</button></li>'}).join('');
+}
+function renderChips(){
+ var cs=[['all','Todos'],['wa','WhatsApp'],['ig','Instagram'],['tt','TikTok'],['web','Web']];
+ if(HAS_MAIL)cs.push(['em','Email']);
+ $('#chips').innerHTML=cs.map(function(c){return '<button class="chipb" type="button" data-c="'+c[0]+'" aria-pressed="'+(st.chan===c[0])+'">'+(c[0]!=='all'?chi(c[0]):'')+c[1]+(c[0]==='em'?'<span class="soon">Futuro</span>':'')+'</button>'}).join('');
+ $('#fdot').hidden=st.chan==='all';
+}
+function visible(){
+ var v=VIEWS.filter(function(x){return x[0]===st.view})[0][3],q=st.q.trim().toLowerCase();
+ return DATA.filter(function(c){return v(c)&&(st.folder==='all'||(st.folder==='fact'?c.f==='fact':c.f!=='fact'))&&(st.chan==='all'||c.ch===st.chan)&&(!q||(c.name+' '+c.p).toLowerCase().indexOf(q)>-1)});
+}
+function renderList(){
+ var l=visible();
+ $('#lcount').textContent=l.length+(l.length===1?' conversación':' conversaciones');
+ $('#list').innerHTML=l.length?l.map(function(c){
+  var m='';
+  if(c.arc)m+='<span class="arcx" title="Con documentos enviados a Arconte"><svg aria-hidden="true"><use href="#a-arconte"/></svg><span class="sr">Con documentos enviados a Arconte</span></span>';
+  if(c.n)m+='<span class="needs" title="Necesita persona">'+ic('alert')+'<span class="sr">Necesita persona</span></span>';
+  if(c.h||st.hitl[c.id])m+='<span class="hitl" title="Atiende una persona">'+ic('user')+'<span class="sr">Atiende una persona</span></span>';
+  if(uset(c))m+='<span title="No leída"><span class="udot"></span><span class="sr">No leída</span></span>';
+  return '<li><button class="row'+(uset(c)?' unr':'')+'" type="button" data-id="'+c.id+'" aria-current="'+(st.sel===c.id)+'">'+chi(c.ch)+'<span class="rb"><span class="r1"><span class="nm">'+esc(c.name)+'</span><time>'+c.t+'</time></span><span class="r2"><span class="pv">'+esc(c.p)+'</span><span class="mc">'+m+'</span></span></span></button></li>'}).join(''):'<li class="empty">No hay conversaciones.</li>';
+}
+/* hilo */
+function conv(){return DATA.filter(function(c){return c.id===st.sel})[0]||ALL.filter(function(c){return c.id===st.sel})[0]}
+function renderHead(){
+ var c=conv(),h=c.h||st.hitl[c.id];
+ $('#h-name').textContent=c.name;
+ var tags='<span class="tag">'+chi(c.ch)+CHN[c.ch]+'</span>';
+ tags+=c.c?'<span class="tag">Cerrada</span>':c.n?'<span class="tag warn">Necesita persona</span>':h?'<span class="tag info">Atiende una persona</span>':'<span class="tag">Con el agente</span>';
+ if(c.arc)tags+='<span class="tag arc" title="'+(c.feat==='wa'?'2 documentos':'1 documento')+' en Arconte"><svg width="14" height="14" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · '+(c.feat==='wa'?'2':'1')+'<span class="sr"> '+(c.feat==='wa'?'documentos':'documento')+'</span></span>';
+ $('#h-tags').innerHTML=tags;
+ var tk=$('#btn-take');tk.querySelector('svg use').setAttribute('href',h?'#i-undo':'#i-take');
+ $('#take-l').textContent=h?'Devolver':'Tomar';
+ var on=!!h&&!c.c;
+ $('#cmp').disabled=!on;$('#cmp').placeholder=on?'Escribí una respuesta…':'Tomá el control arriba a la derecha para responder';
+ $('#sesion').innerHTML=on?' · <b style="color:var(--color-text-main);font-weight:500">Sesión humana</b>':'';
+ $('#send').disabled=!on||!$('#cmp').value.trim();
+}
+function renderBody(){
+ var c=conv(),b=$('#body');
+ if(c.feat===MODE){b.innerHTML=$('#tpl-feat').innerHTML}
+ else if(c.mail){
+  b.innerHTML='<div class="mail"><dl class="mh"><dt>De</dt><dd class="wide"><b>'+esc(c.name)+'</b></dd><dt>Para</dt><dd class="wide">facturas@comercialsur.example</dd><dt>Asunto</dt><dd class="wide">'+esc(c.p)+'</dd></dl><div class="mbody"><p>Estimados: adjuntamos la factura del período.</p><p>Saludos.</p></div></div><p class="sys">Este ejemplo no detalla esta conversación; la que sí está armada es la de Papelera Los Andes S.A.</p>';
+ }else{
+  b.innerHTML='<div class="m c"><div class="meta"><span class="who">'+esc(c.name)+'</span><span aria-hidden="true">·</span><span>Cliente</span><span aria-hidden="true">·</span><time>'+c.t+'</time></div><div class="b">'+esc(c.p)+'</div></div><p class="sys">Este ejemplo no detalla esta conversación; la que sí está armada es la de Distribuidora Pampa Norte S.R.L.</p>';
+ }
+ b.scrollTop=MODE==='wa'?b.scrollHeight:0;
+}
+function open(id){st.sel=id;var c=conv();c.u=0;renderHead();renderBody();renderList();renderViews();}
+/* eventos */
+$('#views').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;st.view=b.dataset.v;renderViews();renderList()});
+$('#list').addEventListener('click',function(e){var b=e.target.closest('.row');if(b)open(b.dataset.id)});
+$('#chips').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;st.chan=b.dataset.c;renderChips();renderList()});
+document.querySelector('.fl').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;st.folder=b.dataset.f;document.querySelectorAll('.fchip').forEach(function(x){x.setAttribute('aria-pressed',x===b)});renderList()});
+$('#q').addEventListener('input',function(e){st.q=e.target.value;renderList()});
+$('#rbtn').addEventListener('click',function(){renderList()});
+$('#fbtn').addEventListener('click',function(){var p=$('#fpanel'),o=p.hidden;p.hidden=!o;this.setAttribute('aria-expanded',o)});
+$('#btn-take').addEventListener('click',function(){var c=conv();st.hitl[c.id]=!(c.h||st.hitl[c.id]);if(c.h)c.h=0;renderHead();renderList()});
+$('#cmp').addEventListener('input',function(){$('#send').disabled=$('#cmp').disabled||!$('#cmp').value.trim()});
+function send(){var t=$('#cmp').value.trim();if(!t||$('#cmp').disabled)return;var b=$('#body'),c=conv(),h;
+ if(c.mail){h='<div class="mail out"><dl class="mh"><dt>De</dt><dd class="wide"><b>Bravik Tool Admin</b> · Comercial Sur Austral S.R.L.</dd><dt>Para</dt><dd class="wide">'+esc(c.name)+'</dd><dt>Asunto</dt><dd class="wide">Re: '+esc(c.p)+'</dd></dl><div class="mbody"><p>'+esc(t)+'</p></div></div>'}
+ else{h='<div class="m h"><div class="meta"><span class="who">Bravik Tool Admin</span><span aria-hidden="true">·</span><span>Humano</span><span aria-hidden="true">·</span><time>10:12</time></div><div class="b">'+esc(t)+'</div></div>'}
+ b.insertAdjacentHTML('beforeend',h);$('#cmp').value='';$('#send').disabled=true;b.scrollTop=b.scrollHeight}
+$('#send').addEventListener('click',send);
+$('#cmp').addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
+var lb=$('#lbtn'),lm=$('#lmenu');
+lb.addEventListener('click',function(){var o=lm.hidden;lm.hidden=!o;lb.setAttribute('aria-expanded',o)});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!lm.hidden){lm.hidden=true;lb.setAttribute('aria-expanded','false');lb.focus()}if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault();document.querySelector('.search').focus()}});
+document.addEventListener('mousedown',function(e){if(!lm.hidden&&!e.target.closest('.launch')){lm.hidden=true;lb.setAttribute('aria-expanded','false')}});
+if('em'!=='all'){$('#fpanel').hidden=false;$('#fbtn').setAttribute('aria-expanded','true')}
+renderViews();renderChips();renderList();renderHead();renderBody();
+})();
+</script></body></html>

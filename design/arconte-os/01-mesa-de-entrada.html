@@ -106,25 +106,50 @@ dialog input.q{width:100%;height:36px;padding:0 12px;border:1px solid var(--colo
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 
 /* ===== list view (EntityList) ===== */
-.intake{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;margin-bottom:20px}
-.drop{display:flex;align-items:center;gap:16px;padding:20px 24px;border:2px dashed var(--color-border-strong);border-radius:12px;background:var(--color-surface);transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
+.intake{display:flex;align-items:stretch;gap:12px;margin-bottom:16px}
+.drop{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:10px 16px;border:2px dashed var(--color-border-strong);border-radius:12px;background:var(--color-surface);transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
 .drop.over{background:var(--color-primary-soft);border-color:var(--color-primary);border-style:solid}
-.drop .ic{width:48px;height:48px;border-radius:9999px;background:var(--color-primary-soft);color:var(--color-primary);display:grid;place-items:center;flex:none}
-.drop .ic .i{width:22px;height:22px}
-.drop h2{margin:0;font:700 18px/24px var(--font-display);letter-spacing:-.01em}
-.drop p{margin:2px 0 0;font-size:14px;line-height:20px;color:var(--color-text-muted)}
+.drop .ic{width:36px;height:36px;border-radius:9999px;background:var(--color-primary-soft);color:var(--color-primary);display:grid;place-items:center;flex:none}
+.drop .ic .i{width:18px;height:18px}
+.drop h2{margin:0;font:700 16px/22px var(--font-display);letter-spacing:-.01em}
+.drop p{margin:0;font-size:13px;line-height:18px;color:var(--color-text-muted)}
 .drop .txt{flex:1;min-width:0}
-.chcard{padding:0}
-.chcard h2{margin:0;padding:10px 16px;font:700 14px/20px var(--font-display);letter-spacing:-.01em;border-bottom:1px solid var(--color-border-subtle);background:color-mix(in srgb,var(--color-surface-workspace) 40%,transparent)}
-.chrow{display:flex;flex-direction:column;padding:6px}
-.chip{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:4px 10px;border:1px solid transparent;border-radius:8px;background:transparent;text-align:left}
+.chcard{display:flex;align-items:center;gap:4px;padding:6px 8px 6px 14px;flex:none}
+.chcard h2{margin:0;font:600 12px/16px var(--font-body);color:var(--color-text-muted);white-space:nowrap}
+.chrow{display:flex;flex-direction:row;gap:4px}
+.chip{display:flex;align-items:center;gap:8px;width:auto;min-height:40px;padding:4px 10px;border:1px solid transparent;border-radius:8px;background:transparent;text-align:left}
 .chip:hover{background:var(--color-surface-alt)}
 .chip[aria-pressed=true]{background:var(--color-primary-soft);border-color:color-mix(in srgb,var(--color-primary) 40%,transparent)}
 .chip .gl{width:28px;height:28px;border-radius:9999px;background:var(--color-surface-alt);display:grid;place-items:center;flex:none}
 .chip[aria-pressed=true] .gl{background:var(--color-surface)}
 .chip .tx{flex:1;min-width:0}
-.chip b{display:block;font-size:14px;line-height:18px;font-weight:600}
-.chip small{display:block;font-size:12px;line-height:14px;color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip b{display:block;font-size:14px;line-height:18px;font-weight:600;white-space:nowrap}
+/* ===== panel de subida ===== */
+.upl{position:fixed;right:16px;bottom:16px;z-index:65;width:400px;max-height:min(60vh,420px);display:flex;flex-direction:column;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:12px;box-shadow:var(--shadow-modal);animation:enter var(--duration-base) var(--ease-standard) both}
+.upl[hidden]{display:none}
+.upl .uh{display:flex;align-items:center;gap:4px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--color-border-subtle);background:color-mix(in srgb,var(--color-surface-workspace) 40%,transparent);border-radius:12px 12px 0 0}
+.upl .uh h2{margin:0;font:700 14px/20px var(--font-display);flex:1}
+.upl .uh .sum{font-size:12px;line-height:16px;color:var(--color-text-muted);margin-right:4px}
+.upl.min .ul{display:none}
+.upl.min .uh{border-bottom:0;border-radius:12px}
+.ul{list-style:none;margin:0;padding:0;overflow:auto}
+.ul li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;padding:10px 16px;border-bottom:1px solid var(--color-border-subtle)}
+.ul li:last-child{border-bottom:0}
+.ul .ft{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:var(--color-primary-soft);color:var(--color-primary)}
+.ul li.rej .ft{background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.ul .l1{display:flex;align-items:baseline;gap:8px;min-width:0}
+.ul .nm{font-weight:600;font-size:13px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.ul .mt{font-size:12px;line-height:16px;color:var(--color-text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ul .pb{height:4px;margin:6px 0 4px;border-radius:9999px;background:var(--color-border-subtle);overflow:hidden}
+.ul .pb i{display:block;height:100%;width:0;background:var(--color-primary);transition:width 120ms linear}
+.ul li.ok .pb i{background:var(--color-status-success)}
+.ul li.rej .pb i{background:var(--color-status-danger)}
+.ul .rs{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.ul li.rej .rs{color:var(--color-status-danger);font-weight:500}
+.ul li.ok .rs{color:var(--color-status-success);font-weight:500}
+.ul li.read .rs{color:var(--color-status-info);font-weight:500}
+tr.fresh{background:color-mix(in srgb,var(--color-primary-soft) 55%,transparent)}
+.toast.up{right:auto;left:16px}
 .chip .n{font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;padding:0 8px;border-radius:6px;background:var(--color-surface-alt);border:1px solid var(--color-border-subtle)}
 .strip{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle);position:relative;z-index:10}
 .sbox{position:relative;flex:1;min-width:0}
@@ -154,7 +179,7 @@ button.fchip:hover{border-color:color-mix(in srgb,var(--color-primary) 40%,trans
 .fil:hover{border-color:color-mix(in srgb,var(--color-primary) 40%,transparent)}
 .fil[aria-pressed=true]{background:var(--color-primary);border-color:var(--color-primary);color:#fff}
 .fil .c{font-variant-numeric:tabular-nums;color:var(--color-text-muted);font-weight:600}
-.fil[aria-pressed=true] .c{color:#fff;opacity:.85}
+.fil[aria-pressed=true] .c{color:#fff}
 .dot{width:8px;height:8px;border-radius:9999px;flex:none;background:var(--color-border-strong)}
 .dot.info{background:var(--color-status-info)}.dot.warning{background:#D97706}.dot.primary{background:var(--color-primary)}.dot.success{background:var(--color-status-success)}.dot.danger{background:var(--color-status-danger)}.dot.neutral{background:var(--color-text-muted)}
 .fil[aria-pressed=true] .dot{box-shadow:0 0 0 2px #fff}
@@ -209,6 +234,9 @@ th.pick,td.pick{padding-left:16px;padding-right:0}
 <symbol id="i-filter" viewBox="0 0 24 24"><path d="M22 3H2l8 9.5V19l4 2v-8.5z"/></symbol>
 <symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+<symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
 </defs></svg>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
@@ -236,7 +264,7 @@ th.pick,td.pick{padding-left:16px;padding-right:0}
 </div></header>
 <nav class="wb" aria-label="Pestañas del workspace"><div class="wb-in">
  <div class="appbadge"><svg viewBox="0 0 200 200" role="img" aria-label="Arconte"><circle cx="100" cy="100" r="82" fill="#E5752A"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="92" y1="58" x2="108" y2="58"/><line x1="82" y1="76" x2="118" y2="76"/><line x1="72" y1="94" x2="128" y2="94"/></g><g stroke="#FFD89E" stroke-width="9" stroke-linecap="round"><line x1="70" y1="112" x2="130" y2="112"/></g><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="55" y1="130" x2="82" y2="130"/><line x1="118" y1="130" x2="145" y2="130"/><line x1="48" y1="148" x2="78" y2="148"/><line x1="122" y1="148" x2="152" y2="148"/></g></svg><span>Arconte</span><span class="sepb" aria-hidden="true">|</span></div>
- <div class="wt"><a href="01-mesa-de-entrada.html" aria-current="page">Mesa de entrada</a><a href="03-insights.html">Insights</a></div>
+ <div class="wt"><a href="01-mesa-de-entrada.html" aria-current="page">Mesa de entrada</a><a href="03-insights.html">Estadísticas</a></div>
 </div></nav>
 <dialog id="gsd" aria-labelledby="gst"><form method="dialog"><div class="mh"><h2 id="gst">Búsqueda global</h2></div><div class="mb"><p>Usá <b>Aplicaciones</b> para abrir una app o buscá directamente en cada lista con el atajo <kbd>/</kbd>.</p></div><div class="mf"><button class="btn" value="x" autofocus>Cerrar</button></div></form></dialog>
 
@@ -260,11 +288,12 @@ th.pick,td.pick{padding-left:16px;padding-right:0}
 <section class="intake" aria-label="Ingreso de documentos">
  <div class="drop" id="drop">
   <span class="ic" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
-  <div class="txt"><h2>Soltá los documentos acá</h2><p id="drophint">PDF, JPG, PNG o una foto del celular. Hasta 4 MB por archivo. Podés subir varios a la vez.</p></div>
+  <div class="txt"><h2>Soltá los documentos acá</h2><p id="drophint">PDF, JPG, PNG o WEBP · hasta 4 MB por archivo</p></div>
+  <button class="btn" id="demo" type="button">Ver ejemplo de subida</button>
   <input type="file" id="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" class="sr" tabindex="-1" aria-label="Elegir documentos">
  </div>
  <div class="card chcard" role="group" aria-labelledby="chh">
-  <h2 id="chh">Por dónde llegan · filtrar por origen</h2>
+  <h2 id="chh">Filtrar por origen</h2>
   <div class="chrow" id="chrow"></div>
  </div>
 </section>
@@ -299,6 +328,12 @@ th.pick,td.pick{padding-left:16px;padding-right:0}
  <div class="foot"><span id="cnt"></span><span id="kpi"></span></div>
 </section>
 </main>
+<section class="upl" id="upl" aria-labelledby="uplh" hidden>
+ <div class="uh"><h2 id="uplh">Subida de documentos</h2><span class="sum" id="uplsum" role="status" aria-live="polite"></span>
+  <button class="btn ib ghost sm" id="uplmin" type="button" aria-label="Minimizar panel de subida" aria-expanded="true"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button>
+  <button class="btn ib ghost sm" id="uplx" type="button" aria-label="Cerrar panel de subida"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+ <ul class="ul" id="ul"></ul>
+</section>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><b id="tt"></b><span id="td"></span></div>
 
 <script>
@@ -312,13 +347,13 @@ th.pick,td.pick{padding-left:16px;padding-right:0}
  document.getElementById('gsb').addEventListener('click',()=>document.getElementById('gsd').showModal());
 })();
 </script>
-<script>const DOCS=[{"id":1,"name":"ARC-000151","file":"WhatsApp Image 2026-06-15 at 09.41.jpg","status":"Processing","source":"WhatsApp","rec":"2026-06-15","alerts":[],"verified":false,"conf":null},{"id":2,"name":"ARC-000150","file":"factura-escaneada-0615.pdf","status":"Processing","source":"Upload","rec":"2026-06-15","alerts":[],"verified":false,"conf":null},{"id":3,"name":"ARC-000149","file":"scan_0034.pdf","status":"Error","source":"Email","rec":"2026-06-14","alerts":[],"verified":false,"conf":null,"err":"Arconte no pudo conectarse para leer el documento. Intentá de nuevo en unos minutos."},{"id":4,"name":"ARC-000148","file":"IMG_4471.heic","status":"Error","source":"WhatsApp","rec":"2026-06-14","alerts":[],"verified":false,"conf":null,"err":"Formato no soportado: .heic. Arconte lee PDF, PNG, JPG y WEBP."},{"id":5,"name":"ARC-000147","file":"WhatsApp Image 2026-06-12 at 16.05.jpg","status":"Review","source":"WhatsApp","rec":"2026-06-12","alerts":["AMOUNT","PRICE","DUE_SOON"],"verified":false,"conf":89,"type":"Factura","supplier":"Distribuidora Pampa Norte S.R.L.","cuit":"30-25179338-3","foreign":false,"number":"A 0004-00012345","date":"2026-06-02","total":2960224.5,"cur":"ARS"},{"id":6,"name":"ARC-000146","file":"FA-0012-00004871.pdf","status":"Review","source":"Email","rec":"2026-06-11","alerts":["NEW_SUPPLIER"],"verified":false,"conf":74,"type":"Factura","supplier":"Papelera Los Andes S.A.","cuit":"30-13584570-8","foreign":false,"number":"A 0012-00004871","date":"2026-06-09","total":464882.0,"cur":"ARS"},{"id":7,"name":"ARC-000145","file":"honorarios-mayo.jpg","status":"Review","source":"Upload","rec":"2026-06-10","alerts":[],"verified":false,"conf":69,"type":"Factura","supplier":"Estudio Ferreyra y Asociados","cuit":"20-15534786-5","foreign":false,"number":"C 0002-00000318","date":"2026-06-08","total":185000.0,"cur":"ARS"},{"id":8,"name":"ARC-000144","file":"Nordwind-INV-2026-0611.pdf","status":"Review","source":"Email","rec":"2026-06-09","alerts":["NEW_SUPPLIER"],"verified":false,"conf":77,"type":"Factura","supplier":"Nordwind Cloud GmbH","cuit":"","foreign":true,"number":"—","date":"2026-06-01","total":1240.0,"cur":"USD"},{"id":9,"name":"ARC-000143","file":"Factura A 0007-00031550.pdf","status":"Validated","source":"Upload","rec":"2026-06-08","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Ferretería Industrial Cuyana S.A.","cuit":"30-25923949-0","foreign":false,"number":"A 0007-00031550","date":"2026-06-05","total":759475.2,"cur":"ARS"},{"id":10,"name":"ARC-000142","file":"Costa-Atlantica-9926.pdf","status":"Validated","source":"Email","rec":"2026-06-05","alerts":["DUE_SOON"],"verified":true,"conf":94,"type":"Factura","supplier":"Servicios Informáticos Costa Atlántica S.A.","cuit":"30-22130691-7","foreign":false,"number":"A 0003-00009926","date":"2026-06-03","total":360580.0,"cur":"ARS"},{"id":11,"name":"ARC-000141","file":"WhatsApp Image 2026-06-04 at 11.22.jpg","status":"Validated","source":"WhatsApp","rec":"2026-06-04","alerts":[],"verified":true,"conf":91,"type":"Factura","supplier":"Alimentos del Litoral S.A.","cuit":"30-37068050-3","foreign":false,"number":"B 0015-00021407","date":"2026-06-02","total":173374.5,"cur":"ARS"},{"id":12,"name":"ARC-000140","file":"LRP-0021-00004412.pdf","status":"Approved","source":"Email","rec":"2026-06-03","alerts":[],"verified":true,"conf":98,"type":"Factura","supplier":"Logística Río de la Plata S.A.","cuit":"30-18690882-8","foreign":false,"number":"A 0021-00004412","date":"2026-05-30","total":1058750.0,"cur":"ARS"},{"id":13,"name":"ARC-000139","file":"nc-lubricantes-231.pdf","status":"Approved","source":"Upload","rec":"2026-06-02","alerts":[],"verified":true,"conf":97,"type":"NotaCredito","supplier":"Lubricantes Patagonia S.A.","cuit":"30-34253140-3","foreign":false,"number":"A 0009-00000231","date":"2026-05-29","total":116644.0,"cur":"ARS"},{"id":14,"name":"ARC-000138","file":"WhatsApp Image 2026-05-29 at 08.17.jpg","status":"Approved","source":"WhatsApp","rec":"2026-05-29","alerts":["PRICE"],"verified":true,"conf":93,"type":"Factura","supplier":"Transportes Mediterráneo S.R.L.","cuit":"30-16082239-9","foreign":false,"number":"A 0005-00018263","date":"2026-05-27","total":518666.5,"cur":"ARS"},{"id":15,"name":"ARC-000137","file":"Grafica-3A-7780.pdf","status":"Approved","source":"Email","rec":"2026-05-27","alerts":[],"verified":true,"conf":95,"type":"Factura","supplier":"Gráfica Tres Arroyos S.A.","cuit":"30-32720572-9","foreign":false,"number":"A 0011-00007780","date":"2026-05-26","total":173272.0,"cur":"ARS"},{"id":16,"name":"ARC-000136","file":"Costa-Atlantica-9927.pdf","status":"Review","source":"Email","rec":"2026-05-26","alerts":["TWIN","DUE_SOON"],"verified":false,"conf":88,"type":"Factura","supplier":"Servicios Informáticos Costa Atlántica S.A.","cuit":"30-22130691-7","foreign":false,"number":"A 0003-00009927","date":"2026-05-28","total":360580.0,"cur":"ARS"},{"id":17,"name":"ARC-000135","file":"insumos-medicos-2094.pdf","status":"Exported","source":"Upload","rec":"2026-05-14","alerts":[],"verified":true,"conf":97,"type":"Factura","supplier":"Insumos Médicos del Plata S.R.L.","cuit":"30-17012216-6","foreign":false,"number":"A 0006-00002094","date":"2026-05-12","total":590954.0,"cur":"ARS"},{"id":18,"name":"ARC-000134","file":"FA-0004-00012102.pdf","status":"Exported","source":"Email","rec":"2026-05-12","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Distribuidora Pampa Norte S.R.L.","cuit":"30-25179338-3","foreign":false,"number":"A 0004-00012102","date":"2026-05-08","total":2054218.1,"cur":"ARS"},{"id":19,"name":"ARC-000133","file":"WhatsApp Image 2026-05-08 at 17.40.jpg","status":"Exported","source":"WhatsApp","rec":"2026-05-08","alerts":[],"verified":false,"conf":92,"type":"Factura","supplier":"María Laura Quiroga","cuit":"27-14709988-1","foreign":false,"number":"C 0001-00000087","date":"2026-05-06","total":92000.0,"cur":"ARS"},{"id":20,"name":"ARC-000132","file":"ND-0007-00001209.pdf","status":"Exported","source":"Email","rec":"2026-05-05","alerts":[],"verified":true,"conf":95,"type":"NotaDebito","supplier":"Ferretería Industrial Cuyana S.A.","cuit":"30-25923949-0","foreign":false,"number":"B 0007-00001209","date":"2026-05-04","total":45798.5,"cur":"ARS"},{"id":21,"name":"ARC-000118","file":"Lubricantes-198.pdf","status":"Exported","source":"Email","rec":"2026-04-10","alerts":[],"verified":true,"conf":98,"type":"Factura","supplier":"Lubricantes Patagonia S.A.","cuit":"30-34253140-3","foreign":false,"number":"A 0009-00000198","date":"2026-04-08","total":1355200.0,"cur":"ARS"},{"id":22,"name":"ARC-000091","file":"LRP-3870.pdf","status":"Exported","source":"Upload","rec":"2026-02-18","alerts":[],"verified":true,"conf":97,"type":"Factura","supplier":"Logística Río de la Plata S.A.","cuit":"30-18690882-8","foreign":false,"number":"A 0021-00003870","date":"2026-02-16","total":834900.0,"cur":"ARS"},{"id":23,"name":"ARC-000064","file":"Alimentos-19822.pdf","status":"Exported","source":"Email","rec":"2026-01-21","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Alimentos del Litoral S.A.","cuit":"30-37068050-3","foreign":false,"number":"A 0015-00019822","date":"2026-01-19","total":499125.0,"cur":"ARS"}];
+<script>const DOCS=[{"id":1,"name":"ARC-000151","file":"IMG-20260615-WA0041.jpg","status":"Processing","source":"WhatsApp","rec":"2026-06-15","alerts":[],"verified":false,"conf":null},{"id":2,"name":"ARC-000150","file":"factura-escaneada-0615.pdf","status":"Processing","source":"Upload","rec":"2026-06-15","alerts":[],"verified":false,"conf":null},{"id":3,"name":"ARC-000149","file":"scan_0034.pdf","status":"Error","source":"Email","rec":"2026-06-14","alerts":[],"verified":false,"conf":null,"err":"Arconte no pudo conectarse para leer el documento. Intentá de nuevo en unos minutos."},{"id":4,"name":"ARC-000148","file":"IMG_4471.heic","status":"Error","source":"WhatsApp","rec":"2026-06-14","alerts":[],"verified":false,"conf":null,"err":"Formato no soportado: .heic. Arconte lee PDF, PNG, JPG y WEBP."},{"id":5,"name":"ARC-000147","file":"IMG-20260612-WA0027.jpg","status":"Review","source":"WhatsApp","rec":"2026-06-12","alerts":["AMOUNT","PRICE","DUE_SOON"],"verified":false,"conf":89,"type":"Factura","supplier":"Distribuidora Pampa Norte S.R.L.","cuit":"30-25179338-3","foreign":false,"number":"A 0004-00012345","date":"2026-06-02","total":2960224.5,"cur":"ARS"},{"id":6,"name":"ARC-000146","file":"FA-0012-00004871.pdf","status":"Review","source":"Email","rec":"2026-06-11","alerts":["NEW_SUPPLIER"],"verified":false,"conf":74,"type":"Factura","supplier":"Papelera Los Andes S.A.","cuit":"30-13584570-8","foreign":false,"number":"A 0012-00004871","date":"2026-06-09","total":464882.0,"cur":"ARS"},{"id":7,"name":"ARC-000145","file":"honorarios-mayo.jpg","status":"Review","source":"Upload","rec":"2026-06-10","alerts":[],"verified":false,"conf":69,"type":"Factura","supplier":"Estudio Ferreyra y Asociados","cuit":"20-15534786-5","foreign":false,"number":"C 0002-00000318","date":"2026-06-08","total":185000.0,"cur":"ARS"},{"id":8,"name":"ARC-000144","file":"Nordwind-INV-2026-0611.pdf","status":"Review","source":"Email","rec":"2026-06-09","alerts":["NEW_SUPPLIER"],"verified":false,"conf":77,"type":"Factura","supplier":"Nordwind Cloud GmbH","cuit":"","foreign":true,"number":"—","date":"2026-06-01","total":1240.0,"cur":"USD"},{"id":9,"name":"ARC-000143","file":"Factura A 0007-00031550.pdf","status":"Validated","source":"Upload","rec":"2026-06-08","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Ferretería Industrial Cuyana S.A.","cuit":"30-25923949-0","foreign":false,"number":"A 0007-00031550","date":"2026-06-05","total":759475.2,"cur":"ARS"},{"id":10,"name":"ARC-000142","file":"Costa-Atlantica-9926.pdf","status":"Validated","source":"Email","rec":"2026-06-05","alerts":["DUE_SOON"],"verified":true,"conf":94,"type":"Factura","supplier":"Servicios Informáticos Costa Atlántica S.A.","cuit":"30-22130691-7","foreign":false,"number":"A 0003-00009926","date":"2026-06-03","total":360580.0,"cur":"ARS"},{"id":11,"name":"ARC-000141","file":"IMG-20260604-WA0018.jpg","status":"Validated","source":"WhatsApp","rec":"2026-06-04","alerts":[],"verified":true,"conf":91,"type":"Factura","supplier":"Alimentos del Litoral S.A.","cuit":"30-37068050-3","foreign":false,"number":"B 0015-00021407","date":"2026-06-02","total":173374.5,"cur":"ARS"},{"id":12,"name":"ARC-000140","file":"LRP-0021-00004412.pdf","status":"Approved","source":"Email","rec":"2026-06-03","alerts":[],"verified":true,"conf":98,"type":"Factura","supplier":"Logística Río de la Plata S.A.","cuit":"30-18690882-8","foreign":false,"number":"A 0021-00004412","date":"2026-05-30","total":1058750.0,"cur":"ARS"},{"id":13,"name":"ARC-000139","file":"nc-lubricantes-231.pdf","status":"Approved","source":"Upload","rec":"2026-06-02","alerts":[],"verified":true,"conf":97,"type":"NotaCredito","supplier":"Lubricantes Patagonia S.A.","cuit":"30-34253140-3","foreign":false,"number":"A 0009-00000231","date":"2026-05-29","total":116644.0,"cur":"ARS"},{"id":14,"name":"ARC-000138","file":"IMG-20260529-WA0009.jpg","status":"Approved","source":"WhatsApp","rec":"2026-05-29","alerts":["PRICE"],"verified":true,"conf":93,"type":"Factura","supplier":"Transportes Mediterráneo S.R.L.","cuit":"30-16082239-9","foreign":false,"number":"A 0005-00018263","date":"2026-05-27","total":518666.5,"cur":"ARS"},{"id":15,"name":"ARC-000137","file":"Grafica-3A-7780.pdf","status":"Approved","source":"Email","rec":"2026-05-27","alerts":[],"verified":true,"conf":95,"type":"Factura","supplier":"Gráfica Tres Arroyos S.A.","cuit":"30-32720572-9","foreign":false,"number":"A 0011-00007780","date":"2026-05-26","total":173272.0,"cur":"ARS"},{"id":16,"name":"ARC-000136","file":"Costa-Atlantica-9927.pdf","status":"Review","source":"Email","rec":"2026-05-26","alerts":["TWIN","DUE_SOON"],"verified":false,"conf":88,"type":"Factura","supplier":"Servicios Informáticos Costa Atlántica S.A.","cuit":"30-22130691-7","foreign":false,"number":"A 0003-00009927","date":"2026-05-28","total":360580.0,"cur":"ARS"},{"id":17,"name":"ARC-000135","file":"insumos-medicos-2094.pdf","status":"Exported","source":"Upload","rec":"2026-05-14","alerts":[],"verified":true,"conf":97,"type":"Factura","supplier":"Insumos Médicos del Plata S.R.L.","cuit":"30-17012216-6","foreign":false,"number":"A 0006-00002094","date":"2026-05-12","total":590954.0,"cur":"ARS"},{"id":18,"name":"ARC-000134","file":"FA-0004-00012102.pdf","status":"Exported","source":"Email","rec":"2026-05-12","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Distribuidora Pampa Norte S.R.L.","cuit":"30-25179338-3","foreign":false,"number":"A 0004-00012102","date":"2026-05-08","total":2054218.1,"cur":"ARS"},{"id":19,"name":"ARC-000133","file":"IMG-20260508-WA0031.jpg","status":"Exported","source":"WhatsApp","rec":"2026-05-08","alerts":[],"verified":false,"conf":92,"type":"Factura","supplier":"María Laura Quiroga","cuit":"27-14709988-1","foreign":false,"number":"C 0001-00000087","date":"2026-05-06","total":92000.0,"cur":"ARS"},{"id":20,"name":"ARC-000132","file":"ND-0007-00001209.pdf","status":"Exported","source":"Email","rec":"2026-05-05","alerts":[],"verified":true,"conf":95,"type":"NotaDebito","supplier":"Ferretería Industrial Cuyana S.A.","cuit":"30-25923949-0","foreign":false,"number":"B 0007-00001209","date":"2026-05-04","total":45798.5,"cur":"ARS"},{"id":21,"name":"ARC-000118","file":"Lubricantes-198.pdf","status":"Exported","source":"Email","rec":"2026-04-10","alerts":[],"verified":true,"conf":98,"type":"Factura","supplier":"Lubricantes Patagonia S.A.","cuit":"30-34253140-3","foreign":false,"number":"A 0009-00000198","date":"2026-04-08","total":1355200.0,"cur":"ARS"},{"id":22,"name":"ARC-000091","file":"LRP-3870.pdf","status":"Exported","source":"Upload","rec":"2026-02-18","alerts":[],"verified":true,"conf":97,"type":"Factura","supplier":"Logística Río de la Plata S.A.","cuit":"30-18690882-8","foreign":false,"number":"A 0021-00003870","date":"2026-02-16","total":834900.0,"cur":"ARS"},{"id":23,"name":"ARC-000064","file":"Alimentos-19822.pdf","status":"Exported","source":"Email","rec":"2026-01-21","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Alimentos del Litoral S.A.","cuit":"30-37068050-3","foreign":false,"number":"A 0015-00019822","date":"2026-01-19","total":499125.0,"cur":"ARS"}];
 
 const TODAY=new Date('2026-06-15T12:00:00');
 const ST={Processing:['Procesando','info'],Review:['Revisión','warning'],Validated:['Validado','primary'],Approved:['Aprobado','success'],Exported:['Exportado','neutral'],Error:['Error','danger']};
 const FILTERS=[['all','Todos',''],['Review','Revisión','warning'],['Processing','Procesando','info'],['Validated','Validado','primary'],['Approved','Aprobado','success'],['Exported','Exportado','neutral'],['Error','Error','danger'],['alerts','Con alertas','warning']];
 const TYPES={Factura:'Factura',NotaCredito:'Nota de crédito',NotaDebito:'Nota de débito',Remito:'Remito',OrdenCompra:'Orden de compra',Recibo:'Recibo',Otro:'Otro'};
-const SRC={Upload:['Subida','upload'],WhatsApp:['WhatsApp','chat'],Email:['Email','mail']};
+const SRC={Upload:['Subida','upload'],WhatsApp:['WhatsApp','chat'],Email:['Correo','mail']};
 const ALERTS={FUTURE_DATE:'Fecha de emisión futura',OLD_DATE:'Documento antiguo',NEW_SUPPLIER:'Proveedor nuevo',TWIN:'Posible repetido',AMOUNT:'Importe superior al habitual',PRICE:'Subió el precio unitario',DUE_SOON:'Vence pronto'};
 const THRESHOLD=85;
 const RNG={30:'Últimos 30 días',60:'Últimos 60 días',90:'Últimos 90 días',365:'Último año'};
@@ -337,8 +372,8 @@ function visible(){const b=base();return st.filter==='all'?b:st.filter==='alerts
 function toast(t,d,kind){const e=$('#toast');$('#tt').textContent=t;$('#td').textContent=d||'';e.className='toast '+(kind||'');e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,5200);}
 function renderChannels(){
  const inR=DOCS.filter(inRange);
- const meta={Upload:['Subida manual','Arrastrar o elegir archivos'],WhatsApp:['WhatsApp','+54 9 11 5550-0142'],Email:['Email','facturas@surastral.example']};
- $('#chrow').innerHTML=Object.keys(meta).map(k=>{const n=inR.filter(d=>d.source===k).length;return `<button type="button" class="chip" data-o="${k}" aria-pressed="${st.origin===k}"><span class="gl">${icon(SRC[k][1])}</span><span class="tx"><b>${meta[k][0]}</b><small>${meta[k][1]}</small></span><span class="n" aria-label="${n} documentos">${n}</span></button>`;}).join('');
+ const meta={Upload:['Subida manual','Arrastrar o elegir archivos'],WhatsApp:['WhatsApp','+54 9 11 5550-0142'],Email:['Correo','facturas@surastral.example']};
+ $('#chrow').innerHTML=Object.keys(meta).map(k=>{const n=inR.filter(d=>d.source===k).length;return `<button type="button" class="chip" data-o="${k}" aria-pressed="${st.origin===k}" title="${meta[k][1]}"><span class="gl">${icon(SRC[k][1])}</span><span class="tx"><b>${meta[k][0]}</b></span><span class="n" aria-label="${n} documentos">${n}</span></button>`;}).join('');
 }
 function renderChips(){
  const c=[`<span class="fchip">Recibidos: ${RNG[st.range]}</span>`];
@@ -352,11 +387,12 @@ function renderFilters(){
   return (k==='alerts'?'<span class="vsep" aria-hidden="true"></span>':'')+`<button type="button" class="fil" data-k="${k}" aria-pressed="${st.filter===k}">${tone?`<span class="dot ${tone}" aria-hidden="true"></span>`:''}<span>${l}</span><span class="c">${n}</span></button>`;}).join('');
 }
 function badge(d){const [l,t]=ST[d.status];return `<span class="badge ${t}">${d.status==='Processing'?'<span class="pulse" aria-hidden="true"></span>':''}${l}</span>`;}
+const fresh=new Set();
 function row(d){
  const low=d.conf!==null&&d.conf<THRESHOLD;
  const sup=d.supplier?`<span title="${esc(d.supplier)}" style="font-weight:500">${esc(d.supplier)}</span><span class="sub2 mono" style="font-size:12px;line-height:16px">${d.foreign?'<span title="Proveedor del exterior, sin CUIT" style="font-family:var(--font-body)">Exterior</span>':esc(d.cuit)}</span>`:'<span class="muted">—</span>';
  const al=d.alerts.length?`<span class="alert" role="img" aria-label="${d.alerts.length===1?'1 alerta':d.alerts.length+' alertas'}: ${esc(d.alerts.map(a=>ALERTS[a]).join(', '))}" title="${esc(d.alerts.map(a=>ALERTS[a]).join('\n'))}">${icon('alert')}${d.alerts.length}</span>`:'';
- return `<tr data-id="${d.id}" class="${st.sel.has(d.id)?'sel':''}">
+ return `<tr data-id="${d.id}" class="${st.sel.has(d.id)?'sel':''}${fresh.has(d.id)?' fresh':''}">
  <td class="pick">${exportable(d)?`<input type="checkbox" data-id="${d.id}" ${st.sel.has(d.id)?'checked':''} aria-label="Seleccionar ${d.name} para exportar">`:''}</td>
  <td><a class="dn" href="02-revision-documento.html" title="Abrir ${d.name}">${d.name}${d.verified?`<span class="seal" role="img" aria-label="Verificado: coincide con el código impreso en el documento" title="Verificado: coincide con el código impreso en el documento">${icon('seal')}</span>`:''}</a><span class="df" title="Origen: ${SRC[d.source][0]}">${icon(SRC[d.source][1])}<span title="${esc(d.file)}">${esc(d.file)}</span></span></td>
  <td>${sup}</td>
@@ -421,20 +457,80 @@ $('#menu').addEventListener('click',e=>{
  DOCS.forEach(d=>{if(ids.includes(d.id))d.status='Exported';});st.sel.clear();render();
  toast('Archivo generado','Los '+ids.length+' documentos del archivo (.'+b.dataset.f.replace(';','')+') ahora figuran como exportados.');
 });
-let next=152;
-const OK=/\.(pdf|png|jpe?g|webp)$/i;
+let next=152,seq=0;
+const OK=/\.(pdf|png|jpe?g|webp)$/i,MAXB=4*1024*1024;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fsize=b=>b<1048576?Math.max(1,Math.round(b/1024)).toLocaleString('es-AR')+' KB':(b/1048576).toLocaleString('es-AR',{minimumFractionDigits:1,maximumFractionDigits:1})+' MB';
+const ext=n=>(n.split('.').pop()||'').toLowerCase();
+const ftype=n=>({pdf:'PDF',png:'Imagen PNG',jpg:'Imagen JPG',jpeg:'Imagen JPG',webp:'Imagen WEBP'})[ext(n)]||('Archivo '+ext(n).toUpperCase());
+const ficon=n=>ext(n)==='pdf'?'file':'img';
+/* lecturas simuladas: lo que devolvería Arconte al terminar */
+const POOL=[
+ {status:'Validated',type:'Factura',supplier:'Ferretería Industrial Cuyana S.A.',cuit:'30-25923949-0',number:'A 0007-00031602',date:'2026-06-12',total:412350,cur:'ARS',conf:95,alerts:[],verified:true},
+ {status:'Review',type:'Factura',supplier:'Papelera Los Andes S.A.',cuit:'30-13584570-8',number:'A 0012-00004903',date:'2026-06-11',total:638920.5,cur:'ARS',conf:76,alerts:['AMOUNT'],verified:false},
+ {status:'Validated',type:'Factura',supplier:'Alimentos del Litoral S.A.',cuit:'30-37068050-3',number:'B 0015-00021533',date:'2026-06-13',total:204780,cur:'ARS',conf:91,alerts:[],verified:false}
+];
+const upl={items:[]};
+function uplRender(){
+ const it=upl.items,rej=it.filter(x=>x.s==='rej').length,done=it.filter(x=>x.s==='ok').length;
+ $('#ul').innerHTML=it.map(x=>{
+  const cls=x.s==='up'?'':x.s;
+  const msg=x.s==='up'?`Subiendo… ${x.p}%`:x.s==='read'?'<span class="pulse" aria-hidden="true"></span>Aceptado · Leyendo con IA…':x.s==='ok'?`${icon('seal')}Listo · pasó a ${x.to}`:`${icon('x')}Rechazado: ${x.why}`;
+  return `<li class="${cls}"><span class="ft" aria-hidden="true"><svg class="i" style="width:18px;height:18px"><use href="#i-${ficon(x.name)}"/></svg></span><div><div class="l1"><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><span class="mt">${fsize(x.size)} · ${ftype(x.name)}</span></div><div class="pb" role="progressbar" aria-label="Progreso de ${esc(x.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${x.p}"><i style="width:${x.p}%"></i></div><div class="rs">${msg}</div></div></li>`;}).join('');
+ const busy=it.filter(x=>x.s==='up'||x.s==='read').length;
+ $('#uplsum').textContent=busy?`${busy} en curso`:`${done} listos${rej?' · '+rej+' rechazados':''}`;
+}
+function uplToast(t,d,k){toast(t,d,(k||'')+' up');}
+function finishRead(x,ok,hold){
+ const d=ok.doc,p=ok.p;
+ Object.assign(d,{status:p.status,type:p.type,supplier:p.supplier,cuit:p.cuit,number:p.number,date:p.date,total:p.total,cur:p.cur,conf:p.conf,alerts:p.alerts.slice(),verified:p.verified});
+ DOCS.sort((a,b)=>b.rec.localeCompare(a.rec)||b.name.localeCompare(a.name));
+ x.s='ok';x.to=p.status==='Review'?'Revisión':'Validado';render();uplRender();
+ setTimeout(()=>{fresh.delete(d.id);render();},9000);
+ hold.left--;hold.res[p.status]=(hold.res[p.status]||0)+1;
+ if(!hold.left){const r=hold.res,n=hold.n;uplToast(n===1?'Arconte terminó de leer el documento':'Arconte terminó de leer '+n+' documentos',[r.Validated?r.Validated+' en Validado':'',r.Review?r.Review+' en Revisión (confianza menor a '+THRESHOLD+'%)':''].filter(Boolean).join(' y ')+'.',r.Review?'warn':'');}
+}
 function intake(files){
- let added=0;
- [...files].forEach(f=>{
-  if(!OK.test(f.name)){const x=(f.name.split('.').pop()||'').toLowerCase();toast('No se pudo procesar el archivo','Formato no soportado: .'+x+'. Arconte lee PDF, PNG, JPG y WEBP.','danger');return;}
-  if(f.size>4*1024*1024){toast('No se pudo procesar el archivo','El archivo pesa más de 4 MB. Subilo con menor resolución.','danger');return;}
-  const id=Math.max(...DOCS.map(d=>d.id))+1;
-  DOCS.push({id,name:'ARC-'+String(next++).padStart(6,'0'),file:f.name,status:'Processing',source:'Upload',rec:'2026-06-15',alerts:[],verified:false,conf:null});added++;
+ const list=[...files];if(!list.length)return;
+ const batch=list.map(f=>({id:++seq,name:f.name,size:f.size,p:0,s:'up',why:'',to:''}));
+ upl.items=batch.concat(upl.items);
+ const u=$('#upl');u.hidden=false;u.classList.remove('min');$('#uplmin').setAttribute('aria-expanded','true');
+ uplRender();
+ const accepted=batch.filter(x=>{
+  if(!OK.test(x.name)){x.s='rej';x.why='formato no soportado (.'+ext(x.name)+')';x.hint='Arconte lee PDF, PNG, JPG y WEBP.';return false;}
+  if(x.size>MAXB){x.s='rej';x.why='pesa más de 4 MB ('+fsize(x.size)+')';x.hint='Subilo con menor resolución.';return false;}
+  return true;});
+ const hold={left:accepted.length,n:accepted.length,res:{}};
+ let ai=0;
+ batch.forEach((x,i)=>{
+  const step=reduce?100:7+i*2,tick=reduce?10:90;
+  const t=setInterval(()=>{
+   x.p=Math.min(100,x.p+step);
+   if(x.s==='rej'){x.p=100;}
+   if(x.p>=100){clearInterval(t);x.p=100;
+    if(x.s==='rej'){uplRender();return;}
+    x.s='read';
+    const id=Math.max(...DOCS.map(d=>d.id))+1;
+    const d={id,name:'ARC-'+String(next++).padStart(6,'0'),file:x.name,status:'Processing',source:'Upload',rec:'2026-06-15',alerts:[],verified:false,conf:null};
+    DOCS.push(d);fresh.add(id);
+    DOCS.sort((a,b)=>b.rec.localeCompare(a.rec)||b.name.localeCompare(a.name));
+    st.filter='all';st.q='';$('#q').value='';st.origin=null;render();
+    const p=POOL[(seq+ai++)%POOL.length],okd={doc:d,p};
+    setTimeout(()=>finishRead(x,okd,hold),reduce?800:3500+i*1600);
+   }
+   uplRender();
+  },tick);
  });
- if(added){DOCS.sort((a,b)=>b.rec.localeCompare(a.rec)||b.name.localeCompare(a.name));st.filter='all';st.q='';$('#q').value='';render();toast(added===1?'Arconte está leyendo el documento':'Arconte está leyendo '+added+' documentos','Los datos extraídos aparecen en unos segundos.','');}
+ setTimeout(()=>{
+  const na=accepted.length,nr=batch.length-na;
+  uplToast(na?(na===1?'Se aceptó 1 archivo':'Se aceptaron '+na+' archivos')+(nr?' y se rechazó '+nr:''):(nr===1?'Se rechazó el archivo':'Se rechazaron los '+nr+' archivos'),na?'Arconte está leyendo los documentos: aparecen arriba de la tabla en Procesando.':(()=>{const x=batch.find(y=>y.s==='rej');return x.name+': '+x.why+'. '+x.hint;})(),na?(nr?'warn':''):'danger');
+ },reduce?50:900);
 }
 $('#pick').addEventListener('click',()=>$('#file').click());
 $('#file').addEventListener('change',e=>{intake(e.target.files);e.target.value='';});
+$('#demo').addEventListener('click',()=>intake([{name:'factura-A-0004-00012390.pdf',size:842*1024},{name:'foto-remito-camioneta.jpg',size:2.4*1048576},{name:'IMG_4502.heic',size:3.1*1048576}]));
+$('#uplx').addEventListener('click',()=>{$('#upl').hidden=true;$('#demo').focus();});
+$('#uplmin').addEventListener('click',()=>{const m=$('#upl').classList.toggle('min');$('#uplmin').setAttribute('aria-expanded',!m);$('#uplmin').setAttribute('aria-label',m?'Expandir panel de subida':'Minimizar panel de subida');});
 const dz=$('#drop');
 ['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('over');}));
 ['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('over');}));

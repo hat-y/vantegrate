@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arconte · Insights</title>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arconte · Estadísticas</title>
 <style>
 :root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-lg:.5rem;--radius-xl:.75rem;--shadow-sm:0 1px 2px 0 rgba(0,0,0,.05);--duration-fast:150ms;--ease-standard:cubic-bezier(.4,0,.2,1)}
 *{box-sizing:border-box}
@@ -179,7 +179,7 @@ tfoot td{font-weight:700;background:#F6F8FA;border-bottom:0}
 </defs></svg>
 
 <header class="top"><div class="top-in">
-<a href="#" aria-label="Volver al Dashboard"><svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/></svg></a>
+<a href="#" aria-label="Volver al inicio"><svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/></svg></a>
 <div class="launch"><button type="button" id="lbtn" aria-haspopup="menu" aria-expanded="false" aria-controls="lmenu"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones<svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
 <div class="menu" id="lmenu" role="menu" hidden>
 <a role="menuitem" href="01-mesa-de-entrada.html" aria-current="true"><span class="ic"><svg width="26" height="26" aria-hidden="true"><use href="#a-arconte"/></svg></span><span><b>Arconte</b><span class="d">Facturas de proveedores</span></span></a>
@@ -192,11 +192,11 @@ tfoot td{font-weight:700;background:#F6F8FA;border-bottom:0}
 
 <nav class="rail" aria-label="Pestañas del workspace"><div class="rail-in">
 <div class="appb"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte</div><span class="appb-sep" aria-hidden="true">|</span>
-<div class="tabs"><a href="01-mesa-de-entrada.html"><span>Mesa de entrada</span></a><a href="03-insights.html" aria-current="page"><span>Insights</span></a></div>
+<div class="tabs"><a href="01-mesa-de-entrada.html"><span>Mesa de entrada</span></a><a href="03-insights.html" aria-current="page"><span>Estadísticas</span></a></div>
 </div></nav>
 
 <main class="page" aria-labelledby="t">
-<div class="head"><div><h1 id="t">Insights</h1><p>Qué hizo Arconte con los documentos recibidos de Comercial Sur Austral S.R.L.</p></div>
+<div class="head"><div><h1 id="t">Estadísticas</h1><p>Qué hizo Arconte con los documentos recibidos de Comercial Sur Austral S.R.L.</p></div>
 <div class="tools"><span id="fresh" class="fresh" role="status">Actualizado 10:42</span>
 <button class="btn" type="button" id="refresh"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar</button>
 <div class="seg" role="group" aria-label="Período de recepción" id="range"><button type="button" data-d="30" aria-pressed="true">30 días</button><button type="button" data-d="60" aria-pressed="false">60 días</button><button type="button" data-d="90" aria-pressed="false">90 días</button><button type="button" data-d="365" aria-pressed="false">1 año</button></div></div></div>
@@ -228,7 +228,7 @@ const $=s=>document.querySelector(s);
 const fmt=(n,d)=>{d=d==null?2:d;const s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'-':'')+s.join(',')};
 const money=n=>'$ '+fmt(n);
 const END=Date.UTC(2026,4,14),DAY=864e5;
-const dd=t=>{const d=new Date(t);return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')};
+const dd=t=>{const d=new Date(t);return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')+'/'+d.getUTCFullYear()};
 const V30=[9,9,10,2,1,12,9,8,9,10,2,1,10,10,9,8,2,1,2,12,9,10,9,8,3,1,12,10,9,7];
 const STAT=[['proc','Procesando',6],['rev','En revisión',17],['val','Validados',23],['apr','Aprobados',118],['exp','Exportados',41],['err','Con error',9]];
 const SUP=[['Distribuidora Pampeana S.A.',14280450.00,38],['Logística Andina S.R.L.',9865120.50,27],['Ferretería Industrial del Sur S.A.',7412380.00,21],['Alimentos del Litoral S.A.',6108740.25,19],['Agroinsumos Cuyo S.A.',4951230.00,14],['Papelera Río de la Plata S.A.',3327690.10,22]];

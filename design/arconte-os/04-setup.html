@@ -196,7 +196,7 @@ fieldset.fm legend{padding:0 0 4px;font-size:12px;line-height:16px;font-weight:6
 </defs></svg>
 
 <header class="top"><div class="top-in">
-<a href="#" aria-label="Volver al Dashboard"><svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/></svg></a>
+<a href="#" aria-label="Volver al inicio"><svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/></svg></a>
 <div class="launch"><button type="button" id="lbtn" aria-haspopup="menu" aria-expanded="false" aria-controls="lmenu"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones<svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button>
 <div class="menu" id="lmenu" role="menu" hidden>
 <a role="menuitem" href="01-mesa-de-entrada.html" aria-current="true"><span class="ic"><svg width="26" height="26" aria-hidden="true"><use href="#a-arconte"/></svg></span><span><b>Arconte</b><span class="d">Facturas de proveedores</span></span></a>
@@ -255,7 +255,7 @@ fieldset.fm legend{padding:0 0 4px;font-size:12px;line-height:16px;font-weight:6
 </section>
 
 <section data-view="alertas" class="fc" hidden aria-label="Alertas">
-<div class="row first"><div class="tx"><p class="lb">Alertas sobre lo leído</p><p class="hp">Apagadas, no se generan ni se cuentan en Insights.</p></div><button type="button" class="sw" role="switch" data-k="Alerts" aria-checked="true" aria-label="Alertas sobre lo leído"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="row first"><div class="tx"><p class="lb">Alertas sobre lo leído</p><p class="hp">Apagadas, no se generan ni se cuentan en Estadísticas.</p></div><button type="button" class="sw" role="switch" data-k="Alerts" aria-checked="true" aria-label="Alertas sobre lo leído"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
 <div class="fields" data-dep-off="Alerts">
 <div class="f"><label for="a1">Total por encima del promedio del proveedor (%)</label><input id="a1" type="number" inputmode="numeric" step="1" min="5" max="500" value="30" data-k="amountPercent" data-name="Total por encima del promedio del proveedor (%)" aria-describedby="a1-h a1-e"><p class="hp" id="a1-h">Entre 5 y 500.</p><p class="err" id="a1-e" role="alert" hidden></p></div>
 <div class="f"><label for="a2">Aumento del precio unitario (%)</label><input id="a2" type="number" inputmode="numeric" step="1" min="1" max="500" value="10" data-k="pricePercent" data-name="Aumento del precio unitario (%)" aria-describedby="a2-h a2-e"><p class="hp" id="a2-h">Entre 1 y 500.</p><p class="err" id="a2-e" role="alert" hidden></p></div>
@@ -264,14 +264,14 @@ fieldset.fm legend{padding:0 0 4px;font-size:12px;line-height:16px;font-weight:6
 </div></section>
 
 <section data-view="preguntas" class="fc" hidden aria-label="Preguntas">
-<div class="row first"><div class="tx"><p class="lb">Preguntas en lenguaje natural</p><p class="hp">El cuadro «Preguntale a Arconte» de Insights. Cada pregunta cuesta dos lecturas cortas.</p></div><button type="button" class="sw" role="switch" data-k="Ask" aria-checked="true" aria-label="Preguntas en lenguaje natural"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="row first"><div class="tx"><p class="lb">Preguntas en lenguaje natural</p><p class="hp">El cuadro «Preguntale a Arconte» de Estadísticas. Cada pregunta cuesta dos lecturas cortas.</p></div><button type="button" class="sw" role="switch" data-k="Ask" aria-checked="true" aria-label="Preguntas en lenguaje natural"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
 <div class="fields" data-dep-off="Ask"><div class="f wide"><label for="ob">Entidades sobre las que se puede preguntar (separadas por coma)</label><input id="ob" type="text" maxlength="255" value="arconte_documents, arconte_document_lines" data-k="askObjects" aria-describedby="ob-h"><p class="hp" id="ob-h">Por defecto: documentos y sus renglones. Solo lectura y siempre con los permisos de quien pregunta.</p></div></div></section>
 
 <section data-view="pantallas" class="fc" hidden aria-label="Pantallas y exportación">
 <div class="fields first">
 <div class="f"><label for="dd">Período que se muestra al abrir</label><select id="dd" data-k="defaultDays"><option value="30">Últimos 30 días</option><option value="60">Últimos 60 días</option><option value="90">Últimos 90 días</option><option value="365">Último año</option></select></div>
 <div class="f"><label for="ef">Formato de exportación que se ofrece primero</label><select id="ef" data-k="defaultExportFormat"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV, separado por comas (.csv)</option><option value="csv-semicolon">CSV para Excel en español, separado por punto y coma (.csv)</option><option value="tsv">Texto separado por tabulaciones (.tsv)</option></select></div>
-<div class="f"><label for="mm">Minutos que lleva cargar un documento a mano</label><input id="mm" type="number" inputmode="numeric" step="1" min="1" max="120" value="5" data-k="manualMinutes" data-name="Minutos que lleva cargar un documento a mano" aria-describedby="mm-h mm-e"><p class="hp" id="mm-h">Con esto Insights estima las horas ahorradas. Entre 1 y 120.</p><p class="err" id="mm-e" role="alert" hidden></p></div>
+<div class="f"><label for="mm">Minutos que lleva cargar un documento a mano</label><input id="mm" type="number" inputmode="numeric" step="1" min="1" max="120" value="5" data-k="manualMinutes" data-name="Minutos que lleva cargar un documento a mano" aria-describedby="mm-h mm-e"><p class="hp" id="mm-h">Con esto la pestaña Estadísticas estima las horas ahorradas. Entre 1 y 120.</p><p class="err" id="mm-e" role="alert" hidden></p></div>
 </div></section>
 </form>
 </div></main></div>
@@ -287,12 +287,12 @@ const ITEMS={
  fiscal:['Código fiscal del documento','Formatos fiscales que se cruzan con lo que leyó la IA (QR de ARCA en Argentina).'],
  lectura:['Lectura con IA y aprobación','La lectura corre en n8n: modelos, umbral de confianza, relectura, aprobación automática y duplicados.'],
  alertas:['Alertas','Comparan cada documento con el historial de su proveedor y avisan de vencimientos. Nunca frenan un documento.'],
- preguntas:['Preguntas','El cuadro «Preguntale a Arconte» de Insights y las entidades sobre las que puede consultar.'],
- pantallas:['Pantallas y exportación','Período al abrir Insights, formato de exportación y minutos de carga manual.']
+ preguntas:['Preguntas','El cuadro «Preguntale a Arconte» de Estadísticas y las entidades sobre las que puede consultar.'],
+ pantallas:['Pantallas y exportación','Período al abrir Estadísticas, formato de exportación y minutos de carga manual.']
 };
 const REG=[
- {id:'administracion',label:'Administración',groups:[{id:'usuario',label:'Usuario',items:[['Permission Sets'],['Permission Set Groups']]},{id:'general',label:'General',items:[['Moneda'],['Apps y pestañas']]},{id:'chat',label:'Chat Console',items:[['Carpetas']]}]},
- {id:'agentes',label:'Agentes',items:[['Configuración General'],['Modelos de Lenguaje','Pronto'],['Plantillas de Prompt','Pronto'],['Herramientas (Tools)','Pronto']]},
+ {id:'administracion',label:'Administración',groups:[{id:'usuario',label:'Usuario',items:[['Conjuntos de permisos'],['Grupos de conjuntos de permisos']]},{id:'general',label:'General',items:[['Moneda'],['Apps y pestañas']]},{id:'chat',label:'Consola de chat',items:[['Carpetas']]}]},
+ {id:'agentes',label:'Agentes',items:[['Configuración general'],['Modelos de Lenguaje','Pronto'],['Plantillas de Prompt','Pronto'],['Herramientas','Pronto']]},
  {id:'arconte',label:'Arconte',groups:[{id:'ingreso',label:'Ingreso',items:['canales','fiscal']},{id:'lectura',label:'Lectura',items:['lectura','alertas']},{id:'uso',label:'Uso',items:['preguntas','pantallas']}]}
 ];
 const ARC=['canales','fiscal','lectura','alertas','preguntas','pantallas'];

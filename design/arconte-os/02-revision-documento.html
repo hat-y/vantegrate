@@ -116,16 +116,16 @@ dialog input.q{width:100%;height:36px;padding:0 12px;border:1px solid var(--colo
 .meta b{color:var(--color-text-main);font-weight:600}
 .hacts{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
 .hacts .row{display:flex;align-items:center;gap:8px}
-.why{margin:0;max-width:380px;font-size:12px;line-height:16px;color:var(--color-status-danger);text-align:right}
+.why{margin:0;font-size:12px;line-height:16px;font-weight:500;color:var(--color-status-danger);text-align:right;white-space:nowrap}
 .why.dirty{color:var(--color-status-warning)}
 .why[hidden]{display:none}
-.pathw{padding:0 20px 20px;overflow-x:auto}
+.pathw{padding:0 20px 16px;overflow-x:auto}
 .path{display:flex;align-items:center;list-style:none;margin:0;padding:2px 0}
 .path li{display:flex;align-items:center}
-.seg{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 14px;border:1px solid var(--color-border-subtle);border-radius:8px;background:var(--color-surface);color:var(--color-text-muted);font:600 12px/16px var(--font-display);letter-spacing:.025em;white-space:nowrap}
+.seg{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;padding:0 10px;border:1px solid var(--color-border-subtle);border-radius:8px;background:var(--color-surface);color:var(--color-text-muted);font:600 11px/16px var(--font-display);letter-spacing:.025em;white-space:nowrap}
 .seg.done{background:var(--color-primary-soft);color:var(--color-primary);border-color:color-mix(in srgb,var(--color-primary) 25%,transparent)}
 .seg.cur{background:var(--color-primary);color:#fff;border-color:var(--color-primary);box-shadow:0 1px 2px rgba(0,0,0,.08)}
-.link{width:24px;height:1px;margin:0 6px;background:var(--color-border-subtle)}.link.on{background:color-mix(in srgb,var(--color-primary) 40%,transparent)}
+.link{width:16px;height:1px;margin:0 4px;background:var(--color-border-subtle)}.link.on{background:color-mix(in srgb,var(--color-primary) 40%,transparent)}
 .state{display:flex;align-items:center;gap:12px;padding:12px 16px;margin-bottom:16px;border:1px solid color-mix(in srgb,var(--color-status-info) 30%,transparent);background:var(--color-status-info-soft);color:var(--color-status-info);border-radius:12px;font-weight:500}
 .state[hidden]{display:none}
 .tabs{display:flex;align-items:flex-end;gap:4px;border-bottom:1px solid var(--color-border-subtle);margin-bottom:20px}
@@ -134,54 +134,141 @@ dialog input.q{width:100%;height:36px;padding:0 12px;border:1px solid var(--colo
 .tab[aria-selected=true]{color:var(--color-primary);font-weight:700;border-bottom-color:var(--color-primary)}
 .tab .bd{margin-left:6px;display:inline-flex;min-width:20px;justify-content:center;padding:2px 6px;border-radius:6px;background:var(--color-surface-alt);font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-text-muted)}
 [role=tabpanel][hidden]{display:none}
-.grid2{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:20px;align-items:start}
-.stack{display:flex;flex-direction:column;gap:20px;min-width:0}
-.side{position:sticky;top:140px;display:flex;flex-direction:column;gap:20px}
-.ch{display:flex;align-items:center;gap:8px;padding:12px 20px;border-bottom:1px solid var(--color-border-subtle)}
+.grid2{display:grid;grid-template-columns:minmax(0,10fr) minmax(0,11fr);gap:20px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.side{position:sticky;top:132px;height:calc(100dvh - 148px);min-height:440px;order:-1}
+.doc{height:100%;display:flex;flex-direction:column}
+.ch{display:flex;align-items:center;gap:8px;padding:12px 16px 12px 20px;border-bottom:1px solid var(--color-border-subtle);min-height:50px}
 .ch h2{margin:0;font:700 14px/20px var(--font-display);letter-spacing:-.01em;flex:1}
 .ch .th{font-size:12px;line-height:16px;color:var(--color-text-muted)}
 .sumrow{display:flex;gap:6px;align-items:center}
-.form{padding:20px;display:flex;flex-direction:column;gap:24px}
-fieldset{border:0;margin:0;padding:0;min-width:0}
-legend{padding:0 0 12px;font:700 14px/20px var(--font-display);letter-spacing:-.01em;color:var(--color-text-main)}
-fieldset+fieldset{border-top:1px solid var(--color-border-subtle);padding-top:20px}
-.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px 16px}
-.fld{min-width:0}
-.fh{display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;min-height:20px}
-.fh label{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.025em;text-transform:uppercase;color:var(--color-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fh label .req{color:var(--color-status-danger)}
-.chip{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;border:1px solid;font-size:11px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-.chip.high{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:color-mix(in srgb,var(--color-status-success) 25%,transparent)}
-.chip.low{background:var(--color-status-warning-soft);color:var(--color-status-warning);border-color:color-mix(in srgb,var(--color-status-warning) 40%,transparent)}
-.chip.edited{background:var(--color-status-info-soft);color:var(--color-status-info);border-color:color-mix(in srgb,var(--color-status-info) 25%,transparent)}
-.chip.empty{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-subtle)}
-input[type=text],input[type=date],input[type=number],select,textarea{width:100%;height:36px;padding:0 10px;border:1px solid var(--color-border-strong);border-radius:6px;background:var(--color-surface);font-size:14px;line-height:20px}
+.badge.bsm{padding:0 6px;font-size:12px;line-height:18px;letter-spacing:0;border-radius:4px}
+/* --- Para resolver --- */
+.pnl.bad{border-color:color-mix(in srgb,var(--color-status-danger) 35%,var(--color-border-subtle))}
+.pnl .ch{padding-left:16px}
+.pend{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--color-status-info-soft);color:var(--color-status-info);font-size:12px;line-height:16px;font-weight:500}
+.pend[hidden]{display:none}
+.pend span{flex:1}
+.ready{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--color-status-success-soft);color:var(--color-status-success)}
+.ready .i{width:20px;height:20px}
+.ready b{font:700 14px/20px var(--font-display)}
+.ready span{font-size:12px;line-height:16px}
+.ready div{display:flex;flex-direction:column}
+.plist{list-style:none;margin:0;padding:0}
+.prow{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 16px;border-top:1px solid var(--color-border-subtle)}
+.plist>.prow:first-child{border-top:0}
+.prow .i{width:16px;height:16px;align-self:start;margin-top:2px}
+.prow .rb{min-width:0}
+.prow .t{display:block;font-size:13px;line-height:18px;font-weight:600}
+.prow .d{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.prow.error{background:var(--color-status-danger-soft);box-shadow:inset 3px 0 0 0 var(--color-status-danger)}
+.prow.error .i{color:var(--color-status-danger)}
+.prow.error .t{color:var(--color-status-danger);font-size:14px}
+.prow.error .d{color:var(--color-text-main)}
+.prow.warn .i{color:var(--color-status-warning)}
+.prow.low .i{color:var(--color-text-muted)}
+.prow.low .t{font-weight:500;color:var(--color-text-main)}
+.prow.ok .i{color:var(--color-status-success)}
+.prow.ok .t{font-weight:500}
+.cl{margin:4px 4px 0 0;height:20px;padding:0 6px;border:1px solid color-mix(in srgb,var(--color-status-warning) 30%,transparent);border-radius:4px;background:var(--color-status-warning-soft);color:var(--color-status-warning);font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.cl:hover{border-color:var(--color-status-warning)}
+.grp{border-top:1px solid var(--color-border-subtle)}
+.grp>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:8px 16px;font-size:13px;line-height:20px;font-weight:600;color:var(--color-text-muted)}
+.grp>summary::-webkit-details-marker{display:none}
+.grp>summary:hover{background:var(--color-surface-alt)}
+.grp>summary .pre{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;font-size:12px}
+.grp>summary .chv{transition:transform var(--duration-fast) var(--ease-standard)}
+.grp[open]>summary .chv{transform:rotate(180deg)}
+.grp>summary .i:first-child{width:16px;height:16px}
+.grp.okg>summary .i:first-child{color:var(--color-status-success)}
+.grp .plist{border-top:1px solid var(--color-border-subtle);background:color-mix(in srgb,var(--color-surface-alt) 50%,transparent)}
+.pnote{margin:0;padding:8px 16px;border-top:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+/* --- Datos extraídos --- */
+.form{padding:20px}
+.sec{padding:18px 0;border-top:1px solid var(--color-border-subtle)}
+.sec:first-child{padding-top:0;border-top:0}
+.sec:last-child{padding-bottom:0}
+.sh{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;margin-bottom:10px}
+.sh h3{margin:0;font:700 14px/20px var(--font-display);letter-spacing:-.01em}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;align-items:start}
+.full{grid-column:1/-1}
+.split{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px}
+.fld{min-width:0;border-radius:8px;scroll-margin-top:150px}
+.fh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;min-height:20px}
+.fl{display:flex;align-items:center;gap:8px;min-width:0}
+.fl label,.rl label{font-size:13px;line-height:16px;font-weight:600;color:var(--color-text-main);white-space:nowrap}
+.req{color:var(--color-status-danger);font-weight:700}
+.chip{flex:none;display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:4px;font-size:12px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chip:empty{display:none}
+.chip.high{color:var(--color-text-muted);opacity:0;transition:opacity var(--duration-fast) var(--ease-standard)}
+.fld:hover .chip.high,.fld:focus-within .chip.high,.rrow:hover .chip.high,.rrow:focus-within .chip.high{opacity:1}
+.chip.low{background:var(--color-status-warning-soft);color:var(--color-status-warning);font-weight:600;border:1px solid color-mix(in srgb,var(--color-status-warning) 28%,transparent)}
+.chip.edited{color:var(--color-status-info);padding:0}
+.chip.empty{color:var(--color-text-muted);padding:0}
+.opt{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--color-text-muted);cursor:pointer;white-space:nowrap}
+.opt:hover{color:var(--color-text-main)}
+input[type=text],input[type=date],input[type=number],select,textarea{width:100%;height:36px;padding:0 12px;border:1px solid var(--color-border-strong);border-radius:8px;background:var(--color-surface);font-size:14px;line-height:20px}
 input[type=text]:focus,input[type=date]:focus,select:focus{outline:2px solid color-mix(in srgb,var(--color-primary) 40%,transparent);outline-offset:0;border-color:var(--color-primary)}
-input.doubt{border-color:var(--color-status-warning);box-shadow:inset 0 0 0 1px var(--color-status-warning)}
+input.doubt{border-color:var(--color-status-warning)}
+input.err,input.err.doubt{border-color:var(--color-status-danger);background:color-mix(in srgb,var(--color-status-danger-soft) 45%,var(--color-surface))}
 input.money{text-align:right;font-variant-numeric:tabular-nums}
 input.mono{font-family:var(--font-mono);font-size:13px}
-.fld.check{display:flex;align-items:flex-end;padding-bottom:6px}
-.fld.check label{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
 input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--color-primary)}
 .hint{margin:0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
-.list{list-style:none;margin:0;padding:0}
-.list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;padding:12px 20px;border-bottom:1px solid var(--color-border-subtle)}
-.list li:last-child{border-bottom:0}
-.list li.error{background:var(--color-status-danger-soft);box-shadow:inset 3px 0 0 0 var(--color-status-danger)}
-.list li .i{width:18px;height:18px;margin-top:1px}
-.list li.error .i{color:var(--color-status-danger)}.list li.warn .i{color:var(--color-status-warning)}.list li.ok .i{color:var(--color-status-success)}.list li.info .i{color:var(--color-status-info)}
-.list .t{font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.list .d{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted);margin-top:2px}
-.list li.error .d{color:var(--color-status-danger)}
-.code{font-family:var(--font-mono);font-size:11px;line-height:16px;font-weight:500;color:var(--color-text-muted);background:var(--color-surface-alt);border:1px solid var(--color-border-subtle);border-radius:4px;padding:0 4px}
-.list li.error .code{background:var(--color-surface)}
-.notes{margin:0;padding:12px 20px;border-top:1px solid var(--color-border-subtle);background:var(--color-surface-alt);font-size:12px;line-height:16px}
-.pv{max-height:560px;overflow:auto;background:var(--color-surface-alt);padding:12px;display:flex;justify-content:center;align-items:flex-start}
-.pv svg{display:block;width:100%;height:auto;flex:none;background:var(--color-surface);border:1px solid var(--color-border-strong);box-shadow:var(--shadow-card)}
-dl.sys{margin:0;padding:20px;display:flex;flex-direction:column;gap:16px}
-dl.sys dt{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.025em;text-transform:uppercase;color:var(--color-text-muted)}
-dl.sys dd{margin:2px 0 0;font-size:14px;line-height:20px;min-width:0;overflow-wrap:anywhere}
+.hint.err{color:var(--color-status-danger);margin-top:4px}
+.hint.err[hidden]{display:none}
+.fmsg{display:flex;align-items:flex-start;gap:6px 8px;flex-wrap:wrap;margin-top:4px;font-size:12px;line-height:16px}
+.fmsg[hidden]{display:none}
+.fmsg .i{width:14px;height:14px;margin-top:1px}
+.fmsg.err{color:var(--color-status-danger)}
+.fmsg.warn{color:var(--color-status-warning)}
+.fmsg .tx{flex:1;min-width:200px}
+.optcell{align-self:start;height:60px;padding-top:24px;display:flex;align-items:center}
+.optcell .opt{font-size:13px;color:var(--color-text-main)}
+.curf{display:flex;align-items:center;gap:8px}
+.curf label{font-size:12px;color:var(--color-text-muted);font-weight:500}
+.curf input{width:76px;height:28px;padding:0 8px;text-align:center;font-size:13px}
+.hl{outline:2px solid color-mix(in srgb,var(--color-primary) 45%,transparent);outline-offset:4px}
+.rrow.hl{outline-offset:-2px;background:var(--color-primary-soft)}
+.flash{animation:flash 1.8s var(--ease-standard)}
+@keyframes flash{0%,55%{box-shadow:0 0 0 6px color-mix(in srgb,var(--color-primary) 16%,transparent)}100%{box-shadow:0 0 0 6px transparent}}
+/* --- Importes: conciliación --- */
+.recon{border:1px solid var(--color-border-subtle);border-radius:10px;background:color-mix(in srgb,var(--color-surface-alt) 40%,var(--color-surface));overflow:hidden}
+.rrow{display:grid;grid-template-columns:minmax(0,1fr) 192px;align-items:center;column-gap:12px;padding:6px 12px;border-top:1px solid var(--color-border-subtle);scroll-margin-top:150px}
+.rrow.first{border-top:0}
+.rl{display:flex;align-items:center;gap:8px;min-width:0}
+.amt{position:relative}
+.amt .cur{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--color-text-muted);font-size:13px;pointer-events:none}
+.amt input{padding-left:28px}
+.rmsg{grid-column:1/-1;margin:2px 0 4px}
+.rsub{display:grid;grid-template-columns:minmax(0,1fr) 192px;column-gap:12px;padding:0 12px 4px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.rsub .a,.rsum .a,.rdiff .a{text-align:right;padding-right:13px;font-variant-numeric:tabular-nums}
+.rsub .l{padding-left:12px}
+.rsub.warnl{color:var(--color-status-warning)}
+.rsum{display:grid;grid-template-columns:minmax(0,1fr) 192px;column-gap:12px;align-items:center;padding:8px 12px;border-top:1px solid var(--color-border-strong);background:var(--color-surface-alt);font-weight:700;font-size:13px;line-height:20px}
+.rsum .a{font-size:14px}
+.rrow.tot{background:var(--color-surface)}
+.rrow.tot .rl label{font-size:14px;font-weight:700}
+.rrow.tot input{font-weight:700}
+.rdiff{display:grid;grid-template-columns:minmax(0,1fr) 192px;column-gap:12px;align-items:center;padding:8px 12px;border-top:1px solid var(--color-border-subtle);font-size:13px;line-height:20px;font-weight:600}
+.rdiff .l{display:flex;align-items:center;gap:8px}
+.rdiff.bad{background:var(--color-status-danger-soft);color:var(--color-status-danger);box-shadow:inset 3px 0 0 0 var(--color-status-danger)}
+.rdiff.bad .a{font-weight:700;font-size:14px}
+.rdiff.ok{background:var(--color-status-success-soft);color:var(--color-status-success)}
+.rdiff.na{color:var(--color-text-muted);font-weight:500}
+/* --- Documento original --- */
+.pv{flex:1;min-height:0;overflow:auto;background:var(--color-surface-alt);padding:0}
+.pv svg{display:block;width:100%;height:auto;margin:0 auto;background:var(--color-surface);box-shadow:var(--shadow-card)}
+.zl{min-width:52px;font-variant-numeric:tabular-nums}
+.dfoot{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px;padding:9px 16px;border-top:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted);background:var(--color-surface)}
+.dfoot b{font-weight:600;color:var(--color-text-main)}
 .srcc{display:inline-flex;align-items:center;gap:6px}
+.reg{fill:transparent;stroke:transparent;stroke-width:1.5;vector-effect:non-scaling-stroke;cursor:pointer;pointer-events:all;transition:fill var(--duration-fast) var(--ease-standard),stroke var(--duration-fast) var(--ease-standard)}
+.reg.warn{stroke:color-mix(in srgb,var(--color-status-warning) 70%,transparent);stroke-dasharray:3 3;stroke-width:1}
+.reg.err{stroke:var(--color-status-danger);stroke-dasharray:4 3;stroke-width:1.5;fill:color-mix(in srgb,var(--color-status-danger) 7%,transparent)}
+.reg:hover{stroke:var(--color-primary);stroke-dasharray:none;fill:color-mix(in srgb,var(--color-primary) 9%,transparent)}
+.reg.on{stroke:var(--color-primary);stroke-dasharray:none;stroke-width:2.5;fill:color-mix(in srgb,var(--color-primary) 12%,transparent)}
+/* --- Renglones --- */
 .tw{overflow-x:auto}
 table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:1000px;text-align:left}
 thead{background:color-mix(in srgb,var(--color-surface-alt) 60%,transparent)}
@@ -189,7 +276,7 @@ thead th{padding:12px;font-size:12px;line-height:16px;font-weight:600;letter-spa
 thead th.num{text-align:right}
 tbody td{padding:8px 12px;border-top:1px solid var(--color-border-subtle);vertical-align:middle}
 tbody td.n{color:var(--color-text-muted);font-size:12px;font-variant-numeric:tabular-nums}
-td input{height:32px}
+td input{height:32px;padding:0 8px}
 td input.r{text-align:right;font-variant-numeric:tabular-nums}
 .foot{display:flex;align-items:center;gap:12px;padding:14px 20px;border-top:1px solid var(--color-border-subtle)}
 .foot .sum{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}
@@ -243,7 +330,7 @@ td input.r{text-align:right;font-variant-numeric:tabular-nums}
 </div></header>
 <nav class="wb" aria-label="Pestañas del workspace"><div class="wb-in">
  <div class="appbadge"><svg viewBox="0 0 200 200" role="img" aria-label="Arconte"><circle cx="100" cy="100" r="82" fill="#E5752A"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="92" y1="58" x2="108" y2="58"/><line x1="82" y1="76" x2="118" y2="76"/><line x1="72" y1="94" x2="128" y2="94"/></g><g stroke="#FFD89E" stroke-width="9" stroke-linecap="round"><line x1="70" y1="112" x2="130" y2="112"/></g><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="55" y1="130" x2="82" y2="130"/><line x1="118" y1="130" x2="145" y2="130"/><line x1="48" y1="148" x2="78" y2="148"/><line x1="122" y1="148" x2="152" y2="148"/></g></svg><span>Arconte</span><span class="sepb" aria-hidden="true">|</span></div>
- <div class="wt"><a href="01-mesa-de-entrada.html" aria-current="page">Mesa de entrada</a><a href="03-insights.html">Insights</a></div>
+ <div class="wt"><a href="01-mesa-de-entrada.html" aria-current="page">Mesa de entrada</a><a href="03-insights.html">Estadísticas</a></div>
 </div></nav>
 <dialog id="gsd" aria-labelledby="gst"><form method="dialog"><div class="mh"><h2 id="gst">Búsqueda global</h2></div><div class="mb"><p>Usá <b>Aplicaciones</b> para abrir una app o buscá directamente en cada lista con el atajo <kbd>/</kbd>.</p></div><div class="mf"><button class="btn" value="x" autofocus>Cerrar</button></div></form></dialog>
 
@@ -253,7 +340,7 @@ td input.r{text-align:right;font-variant-numeric:tabular-nums}
  <div class="top2">
   <div style="min-width:0">
    <h1>ARC-000147</h1>
-   <p class="meta"><span class="mono" style="font-size:12px;line-height:16px">WhatsApp Image 2026-06-12 at 16.05.jpg</span><span>Confianza promedio <b>89%</b></span><span>leído en <b>4,2 s</b></span><span>Modelo <b>gpt-4.1-mini</b></span><span id="approval"></span></p>
+   <p class="meta"><span class="mono" style="font-size:12px;line-height:16px">IMG-20260612-WA0027.jpg</span><span>Confianza promedio <b>89%</b></span><span>leído en <b>4,2 s</b></span><span>Modelo <b>gpt-4.1-mini</b></span><span id="approval"></span></p>
   </div>
   <div class="hacts">
    <div class="row">
@@ -275,24 +362,21 @@ td input.r{text-align:right;font-variant-numeric:tabular-nums}
 <div role="tabpanel" id="pan-d" aria-labelledby="tab-d">
  <div class="grid2">
   <div class="stack">
+   <section class="card pnl" id="todo" aria-labelledby="ph">
+    <div class="ch"><h2 id="ph">Para resolver</h2><span class="sumrow" id="psum" role="status"></span></div>
+    <div class="pend" id="pend" hidden><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span>Hay cambios sin guardar. Las validaciones se recalculan al guardar.</span><button class="btn sm" id="pend-save" type="button">Guardar y revalidar</button></div>
+    <div id="pbody"></div>
+   </section>
    <section class="card" aria-labelledby="dh">
-    <div class="ch"><h2 id="dh">Datos extraídos</h2><span class="th">Umbral de confianza: 85%</span></div>
+    <div class="ch"><h2 id="dh">Datos extraídos</h2><span class="th">Se marcan los campos con confianza menor a 85%</span></div>
     <form class="form" id="form" autocomplete="off" onsubmit="return false"></form>
    </section>
-   <section class="card" aria-labelledby="vh">
-    <div class="ch"><h2 id="vh">Validaciones</h2><span class="sumrow" id="vsum"></span></div>
-    <ul class="list" id="checks"></ul>
-    <p class="notes"><b>Nota de Arconte:</b> La primera lectura no cuadraba (Subtotal + impuestos = total). Se leyó de nuevo y sigue sin cuadrar: hace falta una persona.</p>
-   </section>
-   <section class="card" aria-labelledby="ah">
-    <div class="ch"><h2 id="ah">Alertas</h2><span class="th" id="asum"></span></div>
-    <ul class="list" id="alerts"></ul>
-   </section>
   </div>
-  <aside class="side" aria-label="Documento original e información del sistema">
-   <section class="card" aria-labelledby="oh">
+  <aside class="side" aria-label="Documento original">
+   <section class="card doc" aria-labelledby="oh">
     <div class="ch"><h2 id="oh">Documento original</h2>
      <button class="btn ib ghost" id="zo" type="button" aria-label="Alejar vista previa" title="Alejar"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button>
+     <button class="btn ghost zl" id="zl" type="button" aria-label="Zoom 100 %. Ajustar a la página" title="Ajustar a la página">100%</button>
      <button class="btn ib ghost" id="zi" type="button" aria-label="Acercar vista previa" title="Acercar"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
      <button class="btn" id="open" type="button"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg>Abrir archivo</button>
     </div>
@@ -303,9 +387,9 @@ td input.r{text-align:right;font-variant-numeric:tabular-nums}
   <line x1="210" y1="16" x2="210" y2="102" class="ln"/>
   <rect x="193" y="16" width="34" height="34" fill="var(--color-surface)" class="ln"/>
   <text x="210" y="41" text-anchor="middle" font-size="24" font-weight="700" class="ink">A</text>
-  <text x="210" y="60" text-anchor="middle" font-size="6.5" class="ink">COD. 01</text>
-  <text x="24" y="38" font-size="11" font-weight="700" class="ink">DISTRIBUIDORA PAMPA NORTE</text>
-  <text x="24" y="50" font-size="11" font-weight="700" class="ink">S.R.L.</text>
+  <text x="210" y="58" text-anchor="middle" font-size="5.5" class="ink">COD. 01</text>
+  <text x="24" y="36" font-size="11" font-weight="700" class="ink">DISTRIBUIDORA</text>
+  <text x="24" y="49" font-size="11" font-weight="700" class="ink">PAMPA NORTE S.R.L.</text>
   <text x="24" y="66" font-size="7" class="mut">Av. Circunvalación 2450 · Rosario, Santa Fe</text>
   <text x="24" y="78" font-size="7" class="mut">Tel. (0341) 555-0189 · ventas@pampanorte.example</text>
   <text x="24" y="92" font-size="7" font-weight="600" class="ink">IVA Responsable Inscripto</text>
@@ -325,16 +409,29 @@ td input.r{text-align:right;font-variant-numeric:tabular-nums}
   <!-- items -->
   <rect x="16" y="162" width="388" height="14" fill="var(--color-surface-alt)" class="ln"/>
   <g font-size="6.5" font-weight="700" class="ink">
-   <text x="20" y="172">Código</text><text x="52" y="172">Producto / Servicio</text><text x="214" y="172" text-anchor="end">Cant.</text><text x="238" y="172">U. med.</text><text x="306" y="172" text-anchor="end">Precio unit.</text><text x="328" y="172" text-anchor="end">% IVA</text><text x="400" y="172" text-anchor="end">Subtotal</text>
+   <text x="20" y="172">Código</text><text x="54" y="172">Producto / Servicio</text><text x="206" y="172" text-anchor="end">Cant.</text><text x="212" y="172">U. med.</text><text x="294" y="172" text-anchor="end">Precio unit.</text><text x="324" y="172" text-anchor="end">% IVA</text><text x="400" y="172" text-anchor="end">Subtotal</text>
   </g>
-  <g font-size="7" class="ink">
-   <text x="20" y="190">AG-900</text><text x="52" y="190">Aceite de girasol 900 ml (caja x12)</text><text x="214" y="190" text-anchor="end">40,00</text><text x="238" y="190">caja</text><text x="306" y="190" text-anchor="end">31.450,00</text><text x="328" y="190" text-anchor="end">21,00</text><text x="400" y="190" text-anchor="end">1.258.000,00</text>
-   <text x="20" y="206">HA-1000</text><text x="52" y="206">Harina 000 1 kg (bulto x10)</text><text x="214" y="206" text-anchor="end">60,00</text><text x="238" y="206">bulto</text><text x="306" y="206" text-anchor="end">9.820,00</text><text x="328" y="206" text-anchor="end">10,50</text><text x="400" y="206" text-anchor="end">589.200,00</text>
-   <text x="20" y="222">AZ-050</text><text x="52" y="222">Azúcar refinada 1 kg (bulto x10)</text><text x="214" y="222" text-anchor="end">25,00</text><text x="238" y="222">bulto</text><text x="306" y="222" text-anchor="end">14.300,00</text><text x="328" y="222" text-anchor="end">10,50</text><text x="400" y="222" text-anchor="end">357.500,00</text>
-   <text x="20" y="238">FL-001</text><text x="52" y="238">Flete y entrega</text><text x="214" y="238" text-anchor="end">1,00</text><text x="238" y="238">unidad</text><text x="306" y="238" text-anchor="end">45.000,00</text><text x="328" y="238" text-anchor="end">21,00</text><text x="400" y="238" text-anchor="end">45.000,00</text>
+  <g font-size="6.5" class="ink">
+   <text x="20" y="190">AG-900</text><text x="54" y="190">Aceite de girasol 900 ml (caja x12)</text><text x="206" y="190" text-anchor="end">40,00</text><text x="212" y="190">caja</text><text x="294" y="190" text-anchor="end">31.450,00</text><text x="324" y="190" text-anchor="end">21,00</text><text x="400" y="190" text-anchor="end">1.258.000,00</text>
+   <text x="20" y="206">HA-1000</text><text x="54" y="206">Harina 000 1 kg (bulto x10)</text><text x="206" y="206" text-anchor="end">60,00</text><text x="212" y="206">bulto</text><text x="294" y="206" text-anchor="end">9.820,00</text><text x="324" y="206" text-anchor="end">10,50</text><text x="400" y="206" text-anchor="end">589.200,00</text>
+   <text x="20" y="222">AZ-050</text><text x="54" y="222">Azúcar refinada 1 kg (bulto x10)</text><text x="206" y="222" text-anchor="end">25,00</text><text x="212" y="222">bulto</text><text x="294" y="222" text-anchor="end">14.300,00</text><text x="324" y="222" text-anchor="end">10,50</text><text x="400" y="222" text-anchor="end">357.500,00</text>
+   <text x="20" y="238">FL-001</text><text x="54" y="238">Flete y entrega</text><text x="206" y="238" text-anchor="end">1,00</text><text x="212" y="238">unidad</text><text x="294" y="238" text-anchor="end">45.000,00</text><text x="324" y="238" text-anchor="end">21,00</text><text x="400" y="238" text-anchor="end">45.000,00</text>
   </g>
   <line x1="16" y1="196" x2="404" y2="196" class="lnl"/><line x1="16" y1="212" x2="404" y2="212" class="lnl"/><line x1="16" y1="228" x2="404" y2="228" class="lnl"/><line x1="16" y1="244" x2="404" y2="244" class="lnl"/>
-  <rect x="16" y="162" width="388" height="400" class="ln" style="display:none"/>
+  <line x1="16" y1="260" x2="404" y2="260" class="lnl"/><line x1="16" y1="276" x2="404" y2="276" class="lnl"/><line x1="16" y1="292" x2="404" y2="292" class="lnl"/>
+  <rect x="16" y="162" width="388" height="156" fill="none" class="ln"/>
+  <!-- observaciones -->
+  <rect x="16" y="330" width="200" height="132" class="ln"/>
+  <g font-size="7" class="ink">
+   <text x="22" y="344" font-weight="700" font-size="7.5">Observaciones</text>
+   <text x="22" y="358">Remito N° 0004-00044871</text>
+   <text x="22" y="370">Entrega en depósito, Rosario (planta baja)</text>
+   <text x="22" y="382">Cond. de venta: cuenta corriente 30 días</text>
+   <line x1="16" y1="394" x2="216" y2="394" class="lnl"/>
+   <text x="22" y="408" font-weight="700" font-size="7.5">Son pesos:</text>
+   <text x="22" y="421">dos millones seiscientos noventa mil</text>
+   <text x="22" y="433">doscientos veinticuatro con 50/100</text>
+  </g>
   <!-- totales -->
   <rect x="226" y="330" width="178" height="132" class="ln"/>
   <g font-size="7.5" class="ink">
@@ -347,7 +444,6 @@ td input.r{text-align:right;font-variant-numeric:tabular-nums}
   <line x1="226" y1="410" x2="404" y2="410" class="ln"/>
   <text x="232" y="428" font-size="9" font-weight="700" class="ink">Importe Total: $</text>
   <text x="400" y="428" text-anchor="end" font-size="11" font-weight="700" class="ink">2.690.224,50</text>
-  <rect x="226" y="414" width="178" height="22" fill="none" stroke="var(--color-status-warning)" stroke-width="1.6" stroke-dasharray="4 2"/>
   <text x="404" y="450" text-anchor="end" font-size="7" class="mut">Total impreso en el original</text>
   <!-- pie fiscal -->
   <g id="qr" transform="translate(16 470)"></g>
@@ -355,19 +451,21 @@ td input.r{text-align:right;font-variant-numeric:tabular-nums}
   <text x="112" y="500" font-size="8" class="ink">Fecha de Vto. de CAE: 12/06/2026</text>
   <text x="112" y="516" font-size="6.5" class="mut">Comprobante autorizado · Esta Administración Federal no se responsabiliza</text>
   <text x="112" y="526" font-size="6.5" class="mut">por los datos ingresados en el detalle de la operación.</text>
-  <text x="16" y="560" font-size="7" class="mut">Vencimiento de pago: 18/06/2026</text>
+  <text x="16" y="574" font-size="7" class="mut">Vencimiento de pago: 18/06/2026</text>
   <text x="404" y="580" text-anchor="end" font-size="7" class="mut">Pág. 1/1</text>
+   <g id="regs">
+   <rect class="reg" data-r="supplier" x="12" y="14" width="178" height="90" rx="3"><title>Proveedor</title></rect>
+   <rect class="reg" data-r="docno" x="193" y="16" width="209" height="48" rx="3"><title>Comprobante: tipo, letra, número y fecha</title></rect>
+   <rect class="reg" data-r="suptax" x="222" y="65" width="180" height="13" rx="3"><title>CUIT del proveedor</title></rect>
+   <rect class="reg" data-r="client" x="18" y="110" width="384" height="42" rx="3"><title>Cliente</title></rect>
+   <rect class="reg" data-r="totals" x="228" y="333" width="174" height="72" rx="3"><title>Importes</title></rect>
+   <rect class="reg" data-r="total" x="228" y="413" width="174" height="25" rx="3"><title>Total</title></rect>
+   <rect class="reg" data-r="cae" x="106" y="474" width="296" height="32" rx="3"><title>CAE y vencimiento del CAE</title></rect>
+   <rect class="reg" data-r="qr" x="12" y="466" width="92" height="92" rx="3"><title>Código QR fiscal</title></rect>
+   <rect class="reg" data-r="due" x="12" y="563" width="190" height="16" rx="3"><title>Vencimiento de pago</title></rect>
+  </g>
  </svg></div>
-   </section>
-   <section class="card" aria-labelledby="sh">
-    <div class="ch"><h2 id="sh">Información del sistema</h2></div>
-    <dl class="sys">
-     <div><dt>Origen</dt><dd><span class="srcc"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>WhatsApp · +54 9 11 5550-0142</span></dd></div>
-     <div><dt>Recibido</dt><dd>12/06/2026 16:05</dd></div>
-     <div><dt>Modelo</dt><dd>gpt-4.1-mini</dd></div>
-     <div><dt>Tiempo de lectura</dt><dd>4,2 s</dd></div>
-     <div><dt>Umbral de confianza</dt><dd>85%</dd></div>
-    </dl>
+    <div class="dfoot"><span class="srcc"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>Origen: <b>WhatsApp · +54 9 11 5550-0142</b></span><span>Recibido: <b>12/06/2026 16:05</b></span></div>
    </section>
   </aside>
  </div>
@@ -420,78 +518,171 @@ const conf={letter:99,pos:98,issue:96,due:78,supplier:97,supplierTax:95,buyer:93
 const corrected=['number'];
 const doc={...orig};
 const TYPES=[['Factura','Factura'],['NotaCredito','Nota de crédito'],['NotaDebito','Nota de débito'],['Remito','Remito'],['OrdenCompra','Orden de compra'],['Recibo','Recibo'],['Otro','Otro']];
-const FIELDS=[
- ['Comprobante',[['type','Tipo de documento','select',3],['letter','Letra','text',1],['pos','Punto de venta','text',2,'mono'],['number','Número','text',2,'mono'],['issue','Fecha de emisión','date',2,'',1],['due','Fecha de vencimiento','date',2],['terms','Condición de pago','text',3],['currency','Moneda','text',3]]],
- ['Proveedor',[['foreign','Proveedor del exterior','check',6],['supplier','Proveedor','text',4,'',1],['supplierTax','CUIT del proveedor','text',2,'mono',1]]],
- ['Cliente',[['buyer','Cliente','text',4],['buyerTax','CUIT del cliente','text',2,'mono']]],
- ['Importes',[['net','Neto gravado','money',2],['nontaxed','No gravado / exento','money',2],['vat','IVA','money',2],['perc','Retenciones y otros impuestos','money',3],['total','Total','money',3,'',1]]],
- ['Fiscal',[['cae','CAE','text',3,'mono'],['caeDue','Vencimiento del CAE','date',3]]]
-];
-const LABEL={};FIELDS.forEach(g=>g[1].forEach(f=>LABEL[f[0]]=f[1]));
-const edited=new Set();
+/* campo → etiqueta, tipo y región del documento donde se lee */
+const M={
+ type:{l:'Tipo de documento',t:'select',r:'docno'},letter:{l:'Letra',t:'text',cls:'mono',r:'docno'},pos:{l:'Punto de venta',t:'text',cls:'mono',r:'docno'},number:{l:'Número',t:'text',cls:'mono',r:'docno'},
+ issue:{l:'Fecha de emisión',t:'date',req:1,r:'docno'},due:{l:'Vencimiento',s:'Vencimiento',t:'date',r:'due'},terms:{l:'Condición de pago',t:'text',r:'client'},currency:{l:'Moneda',t:'text',r:'totals'},
+ supplier:{l:'Proveedor',t:'text',req:1,r:'supplier'},supplierTax:{l:'CUIT del proveedor',s:'CUIT del proveedor',t:'text',cls:'mono',req:1,r:'suptax'},
+ buyer:{l:'Cliente',t:'text',r:'client'},buyerTax:{l:'CUIT del cliente',t:'text',cls:'mono',r:'client'},
+ net:{l:'Neto gravado',t:'money',r:'totals'},nontaxed:{l:'No gravado / exento',t:'money',r:'totals'},vat:{l:'IVA',t:'money',r:'totals'},perc:{l:'Otros impuestos y percepciones',s:'Otros impuestos',t:'money',r:'totals'},
+ total:{l:'Total leído',s:'Total',t:'money',req:1,r:'total'},
+ cae:{l:'CAE',t:'text',cls:'mono',r:'cae'},caeDue:{l:'Vencimiento del CAE',t:'date',r:'cae'}
+};
+const short=k=>M[k].s||M[k].l;
+const edited=new Set(),stale=new Set();
 let lines=[
  {id:1,code:'AG-900',desc:'Aceite de girasol 900 ml (caja x12)',qty:40,unit:'caja',price:31450,vat:21,amount:1258000},
  {id:2,code:'HA-1000',desc:'Harina 000 1 kg (bulto x10)',qty:60,unit:'bulto',price:9820,vat:10.5,amount:589200},
  {id:3,code:'AZ-050',desc:'Azúcar refinada 1 kg (bulto x10)',qty:25,unit:'bulto',price:14300,vat:10.5,amount:357500},
  {id:4,code:'FL-001',desc:'Flete y entrega',qty:1,unit:'unidad',price:45000,vat:21,amount:45000}
 ];
-let nextLine=5,dirty=false,status='Review',locked=false,reading=false,approvedBy='';
+let nextLine=5,dirty=false,status='Review',locked=false,reading=false,approvedBy='',vres=[];
+const state={errors:0},open={av:false,ok:false};
+const r2=n=>Math.round(n*100)/100;
+const isEd=k=>edited.has(k)&&doc[k]!==orig[k];
+const isLow=k=>!isEd(k)&&!corrected.includes(k)&&doc[k]!=null&&doc[k]!==''&&conf[k]!=null&&conf[k]<THRESHOLD;
+/* conciliación: neto + no gravado + IVA + otros = calculado, contra el total leído */
+function recon(){
+ const calc=r2((doc.net||0)+(doc.nontaxed||0)+(doc.vat||0)+(doc.perc||0));
+ const applies=!(doc.net==null&&doc.vat==null);
+ const diff=doc.total==null?null:r2(doc.total-calc);
+ return{calc,applies,diff,bad:applies&&diff!==null&&Math.abs(diff)>1};
+}
+function rateRows(){const m=new Map();lines.forEach(l=>{if(l.vat==null||!l.amount)return;m.set(l.vat,(m.get(l.vat)||0)+l.amount*l.vat/100);});return[...m].sort((a,b)=>b[0]-a[0]).map(([r,v])=>[r,r2(v)]);}
 
 function chipFor(k){
- if(edited.has(k)&&doc[k]!==orig[k])return ['edited','editado'];
- if(corrected.includes(k))return ['edited','corregido'];
- const v=doc[k];if(v===null||v===''||v===undefined)return ['empty','vacío'];
+ if(isEd(k))return['edited','editado'];
+ if(corrected.includes(k))return['edited','corregido'];
+ const v=doc[k];if(v===null||v===''||v===undefined)return['empty','vacío'];
  const c=conf[k];if(c==null)return null;
- return [c<THRESHOLD?'low':'high',c+'%'];
+ return c<THRESHOLD?['low','Revisar · '+c+'%']:['high',c+'%'];
+}
+const chipHtml=k=>{const ch=chipFor(k);return `<span class="chip ${ch?ch[0]:''}" id="c-${k}" ${ch&&ch[0]==='high'?`title="Confianza de la lectura: ${ch[1]}"`:''}>${ch?ch[1]:''}</span>`;};
+const labelOf=k=>k==='supplierTax'&&doc.foreign?'Identificación fiscal del exterior':M[k].l;
+function control(k){
+ const m=M[k],ch=chipFor(k);
+ if(m.t==='select')return `<select id="f-${k}" data-k="${k}">${TYPES.map(([v,n])=>`<option value="${v}" ${doc[k]===v?'selected':''}>${n}</option>`).join('')}</select>`;
+ const val=m.t==='money'?fmt(doc[k]):m.t==='date'?dmy(doc[k]):(doc[k]??'');
+ return `<input id="f-${k}" data-k="${k}" data-t="${m.t}" type="text" ${m.t==='money'?'inputmode="decimal"':''} ${m.t==='date'?'inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa"':''} class="${m.cls||''} ${m.t==='money'?'money':''}${ch&&ch[0]==='low'?' doubt':''}" value="${esc(val)}" aria-describedby="m-${k}${m.t==='date'?' e-'+k:''}" ${m.req?'aria-required="true"':''}>`;
+}
+function fld(k,o={}){
+ const m=M[k];
+ return `<div class="fld ${o.cls||''}" data-r="${m.r}"><div class="fh"><span class="fl"><label for="f-${k}">${labelOf(k)}${m.req?'<span class="req" aria-hidden="true"> *</span>':''}</label>${chipHtml(k)}</span></div>${control(k)}${m.t==='date'?`<p class="hint err" id="e-${k}" role="alert" hidden>Fecha inválida. Usá dd/mm/aaaa.</p>`:''}<div class="fmsg" id="m-${k}" hidden></div></div>`;
+}
+function rrow(k,cls){
+ const m=M[k];
+ return `<div class="rrow ${cls||''}" data-r="${m.r}"><div class="rl"><label for="f-${k}">${m.l}</label>${chipHtml(k)}</div><div class="amt"><span class="cur" aria-hidden="true">$</span>${control(k)}</div><div class="fmsg rmsg" id="m-${k}" hidden></div></div>`;
 }
 function renderForm(){
- $('#form').innerHTML=FIELDS.map(([g,fs])=>`<fieldset><legend>${g}</legend><div class="grid">`+fs.map(([k,l,t,span,cls,req])=>{
-  const label=k==='supplierTax'&&doc.foreign?'Identificador del proveedor (exterior)':l;
-  const lab=`<label for="f-${k}" title="${label}">${label}${req?' <span class="req" aria-hidden="true">*</span>':''}</label>`;
-  if(t==='check')return `<div class="fld check" style="grid-column:span ${span}"><label><input type="checkbox" id="f-${k}" data-k="${k}" ${doc[k]?'checked':''}> ${l}</label></div>`;
-  const ch=chipFor(k);const chip=ch?`<span class="chip ${ch[0]}" id="c-${k}" ${ch[1].endsWith('%')?`title="Confianza de la lectura: ${ch[1]}"`:''}>${ch[1]}</span>`:'';
-  let ctl;
-  if(t==='select')ctl=`<select id="f-${k}" data-k="${k}">${TYPES.map(([v,n])=>`<option value="${v}" ${doc[k]===v?'selected':''}>${n}</option>`).join('')}</select>`;
-  else{
-   const val=t==='money'?fmt(doc[k]):(doc[k]??'');
-   const doubt=ch&&ch[0]==='low'?' doubt':'';
-   ctl=`<input id="f-${k}" data-k="${k}" data-t="${t}" type="${t==='date'?'date':'text'}" ${t==='money'?'inputmode="decimal"':''} class="${(cls||'').trim()} ${t==='money'?'money':''}${doubt}" value="${esc(val)}" ${k==='supplier'||req?'aria-required="true"':''}>`;
-  }
-  return `<div class="fld" style="grid-column:span ${span}"><div class="fh">${lab}${chip}</div>${ctl}</div>`;}).join('')+`</div></fieldset>`).join('');
+ $('#form').innerHTML=`
+ <section class="sec" aria-labelledby="s1"><div class="sh"><h3 id="s1">Proveedor</h3></div><div class="g2">
+  ${fld('supplier',{cls:'full'})}
+  ${fld('supplierTax')}
+  <div class="optcell"><label class="opt"><input type="checkbox" id="f-foreign" data-k="foreign" ${doc.foreign?'checked':''}>Proveedor del exterior</label></div>
+ </div></section>
+ <section class="sec" aria-labelledby="s2"><div class="sh"><h3 id="s2">Comprobante</h3></div><div class="g2">
+  ${fld('type')}
+  <div class="split">${fld('letter')}${fld('pos')}</div>
+  ${fld('number')}
+  ${fld('issue')}
+  ${fld('due')}
+  ${fld('terms')}
+ </div></section>
+ <section class="sec" aria-labelledby="s3"><div class="sh"><h3 id="s3">Cliente</h3></div><div class="g2">
+  ${fld('buyer')}
+  ${fld('buyerTax')}
+ </div></section>
+ <section class="sec" aria-labelledby="s4"><div class="sh"><h3 id="s4">Importes</h3><div class="curf" data-r="totals"><label for="f-currency">Moneda</label>${control('currency')}</div></div>
+  <div class="recon">
+   ${rrow('net','first')}
+   ${rrow('nontaxed')}
+   ${rrow('vat')}
+   <div id="r-sub"></div>
+   ${rrow('perc')}
+   <div class="rsum"><span>Suma calculada <span class="muted" style="font-weight:400;font-size:12px">· neto + no gravado + IVA + otros</span></span><span class="a" id="r-calc"></span></div>
+   ${rrow('total','tot')}
+   <div class="rdiff" id="r-diff"></div>
+  </div></section>
+ <section class="sec" aria-labelledby="s5"><div class="sh"><h3 id="s5">Datos fiscales</h3></div><div class="g2">
+  ${fld('cae')}
+  ${fld('caeDue')}
+ </div></section>`;
+ renderRecon();renderInline();updateRegions();
 }
 function updateChip(k){
- const el=$('#c-'+k),ch=chipFor(k);if(!el||!ch)return;el.className='chip '+ch[0];el.textContent=ch[1];
- const i=$('#f-'+k);if(i&&i.tagName==='INPUT')i.classList.toggle('doubt',ch[0]==='low');
+ const el=$('#c-'+k),ch=chipFor(k);if(!el)return;
+ el.className='chip '+(ch?ch[0]:'');el.textContent=ch?ch[1]:'';
+ const i=$('#f-'+k);if(i&&i.tagName==='INPUT')i.classList.toggle('doubt',!!ch&&ch[0]==='low');
+}
+function renderRecon(){
+ const R=recon(),rr=rateRows(),sr=r2(rr.reduce((a,x)=>a+x[1],0));
+ $('#r-calc').textContent=money(R.calc);
+ let h='';
+ if(rr.length&&doc.vat!=null){
+  if(Math.abs(sr-doc.vat)<=1)rr.forEach(([r,v])=>{h+=`<div class="rsub"><span class="l">IVA ${String(r).replace('.',',')}% · según renglones</span><span class="a">${fmt(v)}</span></div>`;});
+  else h=`<div class="rsub warnl" style="grid-template-columns:1fr"><span class="l">Los renglones suman ${money(sr)} de IVA y no coinciden con el IVA leído.</span></div>`;
+ }
+ $('#r-sub').innerHTML=h;
+ const d=$('#r-diff');
+ if(!R.applies||R.diff===null){d.className='rdiff na';d.innerHTML='<span class="l">Diferencia</span><span class="a">—</span>';}
+ else if(R.bad){d.className='rdiff bad';d.innerHTML=`<span class="l">${icon('err')}Diferencia (leído − calculado)</span><span class="a">${money(Math.abs(R.diff))}</span>`;}
+ else if(Math.abs(R.diff)<.005){d.className='rdiff ok';d.innerHTML=`<span class="l">${icon('ok')}El total coincide con la suma</span><span class="a">${money(0)}</span>`;}
+ else{d.className='rdiff ok';d.innerHTML=`<span class="l">${icon('ok')}Diferencia dentro de la tolerancia</span><span class="a">${money(Math.abs(R.diff))}</span>`;}
+}
+/* mensajes bajo cada campo: de la última validación + conciliación en vivo */
+function fieldMsgs(){
+ const m={};
+ vres.forEach(x=>{if(x.st==='OK'||!x.inline)return;x.inline.forEach(([k,t])=>{if(stale.has(k))return;const lv=x.st==='ERROR'?'err':'warn';if(!m[k]||lv==='err')m[k]={lv,text:t};});});
+ const R=recon();
+ if(R.bad)m.total={lv:'err',text:`No coincide con la suma: calculado ${money(R.calc)} · leído ${money(doc.total)} · diferencia ${money(Math.abs(R.diff))}`,calc:true};
+ return m;
+}
+function renderInline(){
+ const m=fieldMsgs();
+ document.querySelectorAll('.fmsg').forEach(el=>{
+  const k=el.id.slice(2),x=m[k],inp=$('#f-'+k);
+  if(x){el.hidden=false;el.className='fmsg '+x.lv+(el.classList.contains('rmsg')?' rmsg':'');el.innerHTML=`${icon(x.lv==='err'?'err':'warn')}<span class="tx">${esc(x.text)}</span>${x.calc?'<button class="btn sm" type="button" data-usecalc>Usar calculado</button>':''}`;}
+  else{el.hidden=true;el.innerHTML='';}
+  if(inp&&inp.tagName==='INPUT'){inp.classList.toggle('err',!!x&&x.lv==='err');if(!(inp.dataset.t==='date'))inp.setAttribute('aria-invalid',!!x&&x.lv==='err');}
+ });
+}
+function updateRegions(){
+ const sev={},bump=(r,s)=>{if(!r)return;if(s==='err'||!sev[r])sev[r]=s;};
+ Object.entries(fieldMsgs()).forEach(([k,x])=>bump(M[k].r,x.lv==='err'?'err':'warn'));
+ Object.keys(conf).forEach(k=>{if(isLow(k))bump(M[k].r,'warn');});
+ vres.forEach(x=>{if(x.st!=='OK'&&x.reg)bump(x.reg,'warn');});
+ document.querySelectorAll('.reg').forEach(el=>{const s=sev[el.dataset.r];el.classList.toggle('err',s==='err');el.classList.toggle('warn',s==='warn');});
 }
 /* validaciones: mismos códigos y estados que ArconteValidator */
 function validate(){
- const out=[],c=(code,label,st,detail)=>out.push({code,label,st,detail});
- const miss=[];
- if(!doc.supplier)miss.push('Proveedor');if(!doc.foreign&&!doc.supplierTax)miss.push('CUIT del proveedor');if(!doc.number)miss.push('Número');if(!doc.issue)miss.push('Fecha de emisión');if(doc.total==null)miss.push('Total');
- c('REQUIRED','Datos obligatorios',miss.length?'ERROR':'OK',miss.length?'No se pudo leer: '+miss.join(', ')+'.':'Están todos los datos obligatorios.');
- if(doc.foreign)c('SUPPLIER_TAX_ID','Identificador del proveedor (exterior)',doc.supplierTax?'OK':'WARN',doc.supplierTax?'Proveedor del exterior: tiene su propio identificador, no hay CUIT para controlar.':'Proveedor del exterior sin identificador en el documento: los duplicados se buscan por su nombre.');
- else c('SUPPLIER_TAX_ID','CUIT del proveedor',cuitOk(doc.supplierTax)?'OK':'ERROR',cuitOk(doc.supplierTax)?'El dígito verificador coincide.':'El dígito verificador no coincide: revisá el CUIT.');
- if(doc.buyerTax)c('BUYER_TAX_ID','CUIT del cliente',cuitOk(doc.buyerTax)?'OK':'WARN',cuitOk(doc.buyerTax)?'El dígito verificador coincide.':'El dígito verificador no coincide: revisá el CUIT.');
- const base=(doc.net||0)+(doc.nontaxed||0),tax=(doc.vat||0)+(doc.perc||0);
- if(doc.net==null&&doc.vat==null)c('TOTALS','Subtotal + impuestos = total','OK','El documento no desglosa impuestos: se toma el total tal cual.');
- else{const calc=Math.round((base+tax)*100)/100,diff=Math.abs(calc-(doc.total||0));
-  diff<=1?c('TOTALS','Subtotal + impuestos = total','OK',`${money(base)} + ${money(tax)} = ${money(calc)}.`)
-  :c('TOTALS','Subtotal + impuestos = total','ERROR',`${money(base)} + ${money(tax)} es ${money(calc)}, pero el total leído es ${money(doc.total||0)} (diferencia ${money(diff)}).`);}
- const sum=Math.round(lines.reduce((a,l)=>a+(l.amount||0),0)*100)/100;
- if(!lines.length)c('LINES','Suma de renglones','WARN','No se leyeron renglones.');
+ const out=[],c=(code,label,st,detail,x)=>out.push({code,label,st,detail,title:label,short:detail,...x});
+ const reqs=[['supplier','Proveedor',!doc.supplier],['supplierTax','CUIT del proveedor',!doc.foreign&&!doc.supplierTax],['number','Número',!doc.number],['issue','Fecha de emisión',!doc.issue],['total','Total',doc.total==null]].filter(r=>r[2]);
+ c('REQUIRED','Datos obligatorios',reqs.length?'ERROR':'OK',reqs.length?'No se pudo leer: '+reqs.map(r=>r[1]).join(', ')+'.':'Están todos los datos obligatorios.',reqs.length?{title:'Faltan datos obligatorios',field:reqs[0][0],inline:reqs.map(r=>[r[0],'Dato obligatorio sin completar.'])}:{});
+ if(doc.foreign)c('SUPPLIER_TAX_ID','Identificación fiscal del proveedor (exterior)',doc.supplierTax?'OK':'WARN',doc.supplierTax?'Proveedor del exterior: tiene su propia identificación fiscal, no hay CUIT para controlar.':'Proveedor del exterior sin identificación en el documento: los duplicados se buscan por su nombre.',{title:'Falta la identificación fiscal del exterior',short:'Los duplicados se buscan por el nombre del proveedor.',field:'supplierTax',inline:[['supplierTax','Sin identificación: los duplicados se buscan por nombre.']]});
+ else{const ok=cuitOk(doc.supplierTax);c('SUPPLIER_TAX_ID','CUIT del proveedor',ok?'OK':'ERROR',ok?'El dígito verificador coincide.':'El dígito verificador no coincide: revisá el CUIT.',{title:'CUIT del proveedor inválido',short:'El dígito verificador no coincide con el CUIT leído.',field:'supplierTax',inline:[['supplierTax','El dígito verificador no coincide: revisá el CUIT.']]});}
+ if(doc.buyerTax){const ok=cuitOk(doc.buyerTax);c('BUYER_TAX_ID','CUIT del cliente',ok?'OK':'WARN',ok?'El dígito verificador coincide.':'El dígito verificador no coincide: revisá el CUIT.',{title:'CUIT del cliente inválido',short:'El dígito verificador no coincide con el CUIT leído.',field:'buyerTax',inline:[['buyerTax','El dígito verificador no coincide: revisá el CUIT.']]});}
+ const base=(doc.net||0)+(doc.nontaxed||0),tax=(doc.vat||0)+(doc.perc||0),R=recon();
+ if(!R.applies)c('TOTALS','Subtotal + impuestos = total','OK','El documento no desglosa impuestos: se toma el total tal cual.');
+ else if(!R.bad)c('TOTALS','Subtotal + impuestos = total','OK',`${money(base)} + ${money(tax)} = ${money(R.calc)}.`);
+ else c('TOTALS','Subtotal + impuestos = total','ERROR',`${money(base)} + ${money(tax)} es ${money(R.calc)}, pero el total leído es ${money(doc.total||0)} (diferencia ${money(Math.abs(R.diff))}).`,{title:'El total no coincide con la suma de los importes',short:`Calculado ${money(R.calc)}, leído ${money(doc.total||0)}: difieren en ${money(Math.abs(R.diff))}.`,field:'total'});
+ const sum=r2(lines.reduce((a,l)=>a+(l.amount||0),0));
+ if(!lines.length)c('LINES','Suma de renglones','WARN','No se leyeron renglones.',{title:'No se leyeron renglones',short:'Agregalos en la pestaña Renglones.',tab:'l'});
  else if(Math.abs(sum-(doc.net||0))<=1)c('LINES','Suma de renglones','OK',`${lines.length} renglones suman ${money(sum)}, igual que el subtotal.`);
  else if(Math.abs(sum-(doc.total||0))<=1)c('LINES','Suma de renglones','OK',`${lines.length} renglones suman ${money(sum)}, igual que el total.`);
- else c('LINES','Suma de renglones','WARN',`${lines.length} renglones suman ${money(sum)} y no coinciden ni con el subtotal (${money(doc.net||0)}) ni con el total (${money(doc.total||0)}).`);
+ else c('LINES','Suma de renglones','WARN',`${lines.length} renglones suman ${money(sum)} y no coinciden ni con el subtotal (${money(doc.net||0)}) ni con el total (${money(doc.total||0)}).`,{title:'Los renglones no coinciden con los importes',short:`Suman ${money(sum)}; el neto es ${money(doc.net||0)} y el total ${money(doc.total||0)}.`,tab:'l'});
  const cae=String(doc.cae||'').replace(/\D/g,'');
- if(!cae)c('CAE','CAE','WARN','No se leyó el CAE del documento.');
- else if(cae.length!==14)c('CAE','CAE','WARN',`El CAE debería tener 14 dígitos y se leyeron ${cae.length}.`);
- else if(doc.caeDue&&doc.issue&&doc.caeDue<doc.issue)c('CAE','CAE','WARN','El CAE vence antes de la fecha de emisión.');
+ const caeBad=(t,s,f)=>c('CAE','CAE','WARN',s,{title:t,short:s,field:f||'cae',inline:[[f||'cae',s]]});
+ if(!cae)caeBad('No se leyó el CAE','No se leyó el CAE del documento.');
+ else if(cae.length!==14)caeBad('CAE incompleto',`Se leyeron ${cae.length} dígitos y debería tener 14.`);
+ else if(doc.caeDue&&doc.issue&&doc.caeDue<doc.issue)caeBad('CAE vencido al emitirse','El CAE vence antes de la fecha de emisión.','caeDue');
  else c('CAE','CAE','OK','CAE de 14 dígitos.');
  c('DUPLICATE','Duplicado','OK','Ningún otro documento tiene el mismo CUIT, tipo y número.');
- const low=Object.keys(conf).filter(k=>!(edited.has(k)&&doc[k]!==orig[k])&&!corrected.includes(k)&&doc[k]!=null&&doc[k]!==''&&conf[k]<THRESHOLD);
- low.length?c('CONFIDENCE','Confianza de la lectura','WARN',`Por debajo del umbral de ${THRESHOLD}%: ${low.map(k=>LABEL[k]+' ('+conf[k]+'%)').join(', ')}.`):c('CONFIDENCE','Confianza de la lectura','OK',`Todos los campos superan el umbral de ${THRESHOLD}%.`);
- c('QR','Código fiscal','WARN','No se encontró un código QR fiscal en la imagen: no se pudo cotejar con lo leído.');
- c('CONTROL','Lectura de control','WARN','Las dos lecturas difieren en: Total. Mirá el documento y después corregilo o aprobalo.');
+ const low=Object.keys(conf).filter(isLow).sort((a,b)=>conf[a]-conf[b]);
+ if(low.length)c('CONFIDENCE','Confianza de la lectura','WARN',`Por debajo del umbral de ${THRESHOLD}%: ${low.map(k=>M[k].l+' ('+conf[k]+'%)').join(', ')}.`,{title:low.length===1?'1 campo con confianza baja':low.length+' campos con confianza baja',short:`Menos de ${THRESHOLD}%: compará con el documento.`,chips:low.map(k=>`<button class="cl" type="button" data-go="${k}" aria-label="Ir al campo: ${esc(M[k].l)}">${esc(short(k))} · ${conf[k]}%</button>`).join('')});
+ else c('CONFIDENCE','Confianza de la lectura','OK',`Todos los campos superan el umbral de ${THRESHOLD}%.`);
+ c('QR','Código fiscal','WARN','No se encontró un código QR fiscal en la imagen: no se pudo cotejar con lo leído.',{title:'Sin código QR fiscal',short:'No se pudo cotejar el comprobante con lo leído.',reg:'qr'});
+ if(isEd('total'))c('CONTROL','Lectura de control','OK','Corregiste a mano el Total, que difería entre las dos lecturas.');
+ else c('CONTROL','Lectura de control','WARN','Las dos lecturas difieren en: Total. Mirá el documento y después corregilo o aprobalo.',{title:'Las dos lecturas difieren',short:'El Total no es igual en la lectura y en la de control.',field:'total'});
  return out;
 }
 function alertsList(){
@@ -503,20 +694,33 @@ function alertsList(){
   if(dd<0)a.push({code:'OVERDUE',lv:'warn',label:'Vencido',detail:dd===-1?'Venció ayer.':`Venció hace ${-dd} días.`});}
  return a;
 }
-const VI={OK:'ok',WARN:'warn',ERROR:'err'};
-const BT={OK:'success',WARN:'warning',ERROR:'danger'};
-function renderChecks(){
- const v=validate(),order={ERROR:0,WARN:1,OK:2};
- v.sort((a,b)=>order[a.st]-order[b.st]);
- $('#checks').innerHTML=v.map(x=>`<li class="${x.st==='ERROR'?'error':x.st==='WARN'?'warn':'ok'}">${icon(VI[x.st])}<div><span class="t">${x.label}<span class="code">${x.code}</span></span><span class="d">${esc(x.detail)}</span></div><span class="badge ${BT[x.st]}">${x.st}</span></li>`).join('');
- const n=s=>v.filter(x=>x.st===s).length;
- $('#vsum').innerHTML=`<span class="badge danger">${n('ERROR')} ERROR</span><span class="badge warning">${n('WARN')} WARN</span><span class="badge success">${n('OK')} OK</span>`;
- const a=alertsList();
- $('#alerts').innerHTML=a.map(x=>`<li class="${x.lv}">${icon(x.lv==='warn'?'warn':'info')}<div><span class="t">${x.label}<span class="code">${x.code}</span></span><span class="d">${esc(x.detail)}</span></div><span class="badge ${x.lv==='warn'?'warning':'info'}">${x.lv==='warn'?'ATENCIÓN':'AVISO'}</span></li>`).join('');
- $('#asum').textContent=a.length===1?'1 alerta en este documento':a.length+' alertas en este documento';
- state.errors=n('ERROR');
+/* panel "Para resolver": errores y advertencias de la validación + avisos + controles correctos, sin repetir */
+const WO={CONTROL:0,CAE:1,LINES:2,SUPPLIER_TAX_ID:3,BUYER_TAX_ID:4,CONFIDENCE:5,QR:6};
+function prow(x){
+ const err=x.st==='ERROR';
+ let act='';
+ if(x.field)act=`<button class="btn sm" type="button" data-go="${x.field}" aria-label="Ir al campo: ${esc(short(x.field))}">Ir al campo</button>`;
+ else if(x.reg)act=`<button class="btn sm" type="button" data-reg="${x.reg}">Ver en el documento</button>`;
+ else if(x.tab)act=`<button class="btn sm" type="button" data-tab="${x.tab}">Ver renglones</button>`;
+ return `<li class="prow ${err?'error':'warn'}">${icon(err?'err':'warn')}<div class="rb"><span class="t" title="Código técnico: ${x.code}">${esc(x.title)}</span><span class="d">${esc(x.short)}</span>${x.chips||''}</div>${act}</li>`;
 }
-const state={errors:0};
+function renderPanel(){
+ const errs=vres.filter(x=>x.st==='ERROR'),warns=vres.filter(x=>x.st==='WARN').sort((a,b)=>(WO[a.code]??9)-(WO[b.code]??9)),oks=vres.filter(x=>x.st==='OK'),av=alertsList();
+ $('#todo').classList.toggle('bad',errs.length>0);
+ $('#psum').innerHTML=(errs.length?`<span class="badge bsm danger">${errs.length} ${errs.length===1?'error':'errores'}</span>`:'')+(warns.length?`<span class="badge bsm warning">${warns.length} ${warns.length===1?'advertencia':'advertencias'}</span>`:'');
+ let h='';
+ if(!errs.length)h+=`<div class="ready">${icon('ok')}<div><b>${status==='Approved'?'Documento aprobado':'Listo para aprobar'}</b><span>${warns.length?`No hay errores que bloqueen. Quedan ${warns.length} ${warns.length===1?'advertencia':'advertencias'} para revisar, que no impiden aprobar.`:'No hay errores ni advertencias.'}</span></div></div>`;
+ const rows=[...errs,...warns];
+ if(rows.length)h+=`<ul class="plist">${rows.map(prow).join('')}</ul>`;
+ if(av.length)h+=`<details class="grp" data-g="av" ${open.av?'open':''}><summary>${icon('info')}<span>Avisos · ${av.length}</span><span class="pre">${av.map(x=>esc(x.label)).join(' · ')}</span>${icon('chev').replace('class="i"','class="i chv"')}</summary><ul class="plist">${av.map(x=>`<li class="prow low">${icon(x.lv==='warn'?'warn':'info')}<div class="rb"><span class="t" title="Código técnico: ${x.code}">${esc(x.label)}</span><span class="d">${esc(x.detail)}</span></div></li>`).join('')}</ul></details>`;
+ h+=`<details class="grp okg" data-g="ok" ${open.ok?'open':''}><summary>${icon('ok')}<span>${oks.length} ${oks.length===1?'control correcto':'controles correctos'}</span><span class="pre">${oks.map(x=>esc(x.label)).join(' · ')}</span>${icon('chev').replace('class="i"','class="i chv"')}</summary><ul class="plist">${oks.map(x=>`<li class="prow ok">${icon('ok')}<div class="rb"><span class="t" title="Código técnico: ${x.code}">${esc(x.label)}</span><span class="d">${esc(x.detail)}</span></div></li>`).join('')}</ul></details>`;
+ if(vres.some(x=>x.code==='TOTALS'&&x.st!=='OK'))h+=`<p class="pnote"><b>Nota de Arconte:</b> La primera lectura no cuadraba (Subtotal + impuestos = total). Se leyó de nuevo y sigue sin cuadrar: hace falta una persona.</p>`;
+ $('#pbody').innerHTML=h;
+ state.errors=errs.length;
+}
+const maskDate=v=>{const d=v.replace(/\D/g,'').slice(0,8);return d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;};
+const dateIso=v=>{const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v);if(!m)return null;const d=+m[1],mo=+m[2],y=+m[3],t=new Date(y,mo-1,d);return t.getFullYear()===y&&t.getMonth()===mo-1&&t.getDate()===d?`${m[3]}-${m[2]}-${m[1]}`:null;};
+function showDateErr(el,check){const bad=check&&el.value!==''&&!dateIso(el.value);el.setAttribute('aria-invalid',bad);$('#e-'+el.dataset.k).hidden=!bad;}
 function renderLines(){
  $('#lines').innerHTML=lines.map((l,i)=>`<tr data-id="${l.id}"><td class="n">Renglón ${i+1}</td>
  <td><input type="text" aria-label="Código, renglón ${i+1}" data-f="code" class="mono" value="${esc(l.code)}"></td>
@@ -549,23 +753,63 @@ function renderHead(){
  const blocked=state.errors>0,must=dirty;
  $('#approve').disabled=busy||locked||blocked||must;
  $('#reread').disabled=busy;$('#del').disabled=busy;$('#reading').hidden=!reading;
- const why=$('#why');
+ $('#pend').hidden=!(dirty&&!busy);
+ const why=$('#why'),n=state.errors;
+ let tip='Aprobar documento';
  if(!showApprove||busy){why.hidden=true;}
- else if(must){why.hidden=false;why.className='why dirty';why.textContent='Guardá los cambios para recalcular las validaciones antes de aprobar.';}
- else if(blocked){why.hidden=false;why.className='why';why.textContent=`No se puede aprobar: ${state.errors===1?'hay 1 validación en ERROR':'hay '+state.errors+' validaciones en ERROR'}. Corregí los datos y guardá.`;}
+ else if(must){why.hidden=false;why.className='why dirty';why.textContent='Guardá los cambios para aprobar';tip='Guardá los cambios para recalcular las validaciones';}
+ else if(blocked){why.hidden=false;why.className='why';why.textContent=n===1?'Hay 1 error por resolver':`Hay ${n} errores por resolver`;tip='Resolvé los errores del panel «Para resolver»';}
  else{why.hidden=true;}
+ $('#approve').title=tip;
 }
-function renderAll(){renderChecks();renderHead();}
-function setDirty(){dirty=true;renderHead();}
+function renderAll(){vres=validate();stale.clear();renderPanel();renderHead();renderInline();renderRecon();updateRegions();}
+function setDirty(){dirty=true;renderHead();renderRecon();renderInline();updateRegions();}
+/* vínculo documento ↔ campo */
+let vt;
+function revealRegion(r){
+ const el=document.querySelector('.reg[data-r="'+r+'"]'),pv=$('#pv');if(!el||!pv.clientHeight)return;
+ const a=el.getBoundingClientRect(),b=pv.getBoundingClientRect();
+ if(a.top<b.top+8||a.bottom>b.bottom-8||a.left<b.left||a.right>b.right)pv.scrollTo({top:pv.scrollTop+a.top-b.top-(b.height-a.height)/2,left:pv.scrollLeft+a.left-b.left-(b.width-a.width)/2,behavior:'smooth'});
+}
+function setActive(r){document.querySelectorAll('.reg').forEach(x=>x.classList.toggle('on',x.dataset.r===r));if(r)revealRegion(r);}
+function viewRegion(r){setActive(r);clearTimeout(vt);vt=setTimeout(()=>{if(!$('#form').contains(document.activeElement))setActive(null);},4000);}
+function goField(k){
+ if($('#pan-d').hidden)$('#tab-d').click();
+ const el=$('#f-'+k);if(!el)return;
+ const w=el.closest('.fld,.rrow')||el;
+ w.scrollIntoView({block:'center',behavior:'smooth'});
+ el.focus({preventScroll:true});
+ w.classList.remove('flash');void w.offsetWidth;w.classList.add('flash');
+}
+function hl(r){document.querySelectorAll('#form [data-r]').forEach(x=>x.classList.toggle('hl',!!r&&x.dataset.r===r));}
+$('#form').addEventListener('focusin',e=>{const w=e.target.closest('[data-r]');if(w)setActive(w.dataset.r);});
+$('#form').addEventListener('focusout',e=>{if(!e.relatedTarget||!$('#form').contains(e.relatedTarget))setActive(null);});
+$('#inv').addEventListener('mouseover',e=>{const r=e.target.closest('.reg');hl(r&&r.dataset.r);});
+$('#inv').addEventListener('mouseleave',()=>hl(null));
+$('#inv').addEventListener('click',e=>{const r=e.target.closest('.reg');if(!r)return;const t=document.querySelector('#form [data-r="'+r.dataset.r+'"] :is(input:not([type=checkbox]),select)');if(t)goField(t.dataset.k);else viewRegion(r.dataset.r);});
+$('#todo').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.go)goField(b.dataset.go);
+ else if(b.dataset.reg)viewRegion(b.dataset.reg);
+ else if(b.dataset.tab)$('#tab-l').click();
+ else if(b.id==='pend-save')$('#save').click();
+});
+$('#todo').addEventListener('toggle',e=>{const g=e.target.dataset&&e.target.dataset.g;if(g)open[g]=e.target.open;},true);
+$('#form').addEventListener('click',e=>{
+ if(!e.target.closest('[data-usecalc]'))return;
+ doc.total=recon().calc;edited.add('total');stale.add('total');
+ $('#f-total').value=fmt(doc.total);updateChip('total');setDirty();$('#f-total').focus();
+});
 /* eventos */
 $('#form').addEventListener('input',e=>{
  const el=e.target,k=el.dataset.k;if(!k)return;
- if(el.type==='checkbox'){doc[k]=el.checked;edited.add(k);renderForm();$('#f-'+k).focus();setDirty();return;}
- const t=el.dataset.t;doc[k]=t==='money'?parse(el.value):(t==='date'?el.value:el.value);
- if(t==='date'&&!el.value)doc[k]='';
- edited.add(k);updateChip(k);setDirty();
+ if(el.type==='checkbox'){doc[k]=el.checked;edited.add(k);stale.add('supplierTax');renderForm();$('#f-'+k).focus();setDirty();return;}
+ const t=el.dataset.t;
+ if(t==='date'){el.value=maskDate(el.value);doc[k]=dateIso(el.value)||'';showDateErr(el,el.value.length===10);}
+ else doc[k]=t==='money'?parse(el.value):el.value;
+ edited.add(k);stale.add(k);updateChip(k);setDirty();
 });
-$('#form').addEventListener('change',e=>{const el=e.target;if(el.dataset.t==='money'){el.value=fmt(doc[el.dataset.k]);}});
+$('#form').addEventListener('change',e=>{const el=e.target;if(el.dataset.t==='date')showDateErr(el,true);if(el.dataset.t==='money'){el.value=fmt(doc[el.dataset.k]);}});
 $('#lines').addEventListener('input',e=>{
  const el=e.target,tr=el.closest('tr'),l=lines.find(x=>x.id==tr.dataset.id),f=el.dataset.f;
  if(['qty','price','vat','amount'].includes(f))l[f]=parse(el.value);else l[f]=el.value;
@@ -575,7 +819,7 @@ $('#lines').addEventListener('input',e=>{
 $('#lines').addEventListener('change',e=>{const el=e.target,l=lines.find(x=>x.id==el.closest('tr').dataset.id),f=el.dataset.f;if(['qty','price','vat','amount'].includes(f))el.value=fmt(l[f]);});
 $('#lines').addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b)return;lines=lines.filter(l=>l.id!=b.dataset.rm);renderLines();setDirty();$('#add').focus();});
 $('#add').addEventListener('click',()=>{lines.push({id:nextLine++,code:'',desc:'',qty:1,unit:'unidad',price:0,vat:21,amount:0});renderLines();setDirty();const r=$('#lines').lastElementChild;if(r)r.querySelector('[data-f=code]').focus();});
-$('#save').addEventListener('click',()=>{dirty=false;renderAll();toast('Cambios guardados y validaciones recalculadas',state.errors?'Todavía hay '+state.errors+' validación en ERROR.':'No quedan validaciones en ERROR: ya podés aprobar.',state.errors?'warn':'');});
+$('#save').addEventListener('click',()=>{dirty=false;renderAll();toast('Cambios guardados y validaciones recalculadas',state.errors?'Todavía hay '+state.errors+(state.errors===1?' validación con error.':' validaciones con error.'):'No quedan validaciones con error: ya podés aprobar.',state.errors?'warn':'');});
 $('#approve').addEventListener('click',()=>{if($('#approve').disabled)return;status='Approved';approvedBy='Matías Rojas';renderHead();toast('Documento aprobado','Ya figura entre los documentos listos para exportar.');});
 $('#reread').addEventListener('click',()=>{
  reading=true;renderHead();window.scrollTo(0,0);
@@ -584,14 +828,18 @@ $('#reread').addEventListener('click',()=>{
 $('#del').addEventListener('click',()=>$('#dlg').showModal());
 $('#dlg').addEventListener('close',()=>{if($('#dlg').returnValue==='yes'){toast('Documento eliminado','ARC-000147 se quitó de la mesa de entrada.');}$('#del').focus();});
 $('#open').addEventListener('click',()=>toast('Abrir archivo','En la versión real se abre el original en una pestaña nueva.','warn'));
-let zoom=1;const setZ=z=>{zoom=Math.min(2,Math.max(.6,z));$('#inv').style.width=(zoom*100)+'%';$('#pv').style.justifyContent=zoom>1?'flex-start':'center';};
-$('#zi').addEventListener('click',()=>setZ(zoom+.2));$('#zo').addEventListener('click',()=>setZ(zoom-.2));
+let zoom=1,fit=1;
+const fitZoom=()=>{const pv=$('#pv');if(!pv.clientHeight)return zoom;return Math.min(1,Math.floor(pv.clientHeight/(pv.clientWidth*594/420)*100)/100);};
+const setZ=z=>{zoom=Math.min(3,Math.max(.5,Math.round(z*100)/100));$('#inv').style.width=(zoom*100)+'%';const p=Math.round(zoom*100);$('#zl').textContent=p+'%';$('#zl').setAttribute('aria-label','Zoom '+p+' %. Ajustar a la página');$('#zi').disabled=zoom>=3;$('#zo').disabled=zoom<=.5;};
+$('#zi').addEventListener('click',()=>setZ(zoom+.25));$('#zo').addEventListener('click',()=>setZ(zoom-.25));
+$('#zl').addEventListener('click',()=>{fit=fitZoom();setZ(fit);$('#pv').scrollTo(0,0);});
+addEventListener('resize',()=>{if(!$('#pv').clientHeight)return;if(zoom===fit){fit=fitZoom();setZ(fit);}});
 /* QR de ejemplo (patrón determinístico, no codifica nada) */
 (function(){let s=7,g='';const r=()=>(s=(s*1103515245+12345)&0x7fffffff)/0x7fffffff;const n=21,u=4;
  const finder=(x,y)=>`<rect x="${x*u}" y="${y*u}" width="${7*u}" height="${7*u}" class="ink"/><rect x="${(x+1)*u}" y="${(y+1)*u}" width="${5*u}" height="${5*u}" fill="var(--color-surface)"/><rect x="${(x+2)*u}" y="${(y+2)*u}" width="${3*u}" height="${3*u}" class="ink"/>`;
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){if((x<8&&y<8)||(x>12&&y<8)||(x<8&&y>12))continue;if(r()>.5)g+=`<rect x="${x*u}" y="${y*u}" width="${u}" height="${u}" class="ink"/>`;}
  $('#qr').innerHTML=`<rect x="-3" y="-3" width="${n*u+6}" height="${n*u+6}" fill="var(--color-surface)"/>`+g+finder(0,0)+finder(14,0)+finder(0,14);})();
-renderForm();renderLines();renderAll();
+vres=validate();renderForm();renderLines();renderAll();fit=fitZoom();setZ(fit);
 
 (function(){
  const tabs=[...document.querySelectorAll('[role=tab]')];
@@ -600,3 +848,4 @@ renderForm();renderLines();renderAll();
  document.querySelector('[role=tablist]').addEventListener('keydown',e=>{const i=tabs.indexOf(document.activeElement);if(i<0)return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();sel(tabs[(i+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length],true);}});
 })();
 </script></body></html>
+
