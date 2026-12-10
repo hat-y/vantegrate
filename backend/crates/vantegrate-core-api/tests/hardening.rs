@@ -95,7 +95,7 @@ async fn a_panicking_handler_is_a_generic_problem_500_and_leaks_nothing() {
         !text.contains("hunter2") && !text.contains("secret"),
         "panic payload leaked: {text}"
     );
-    assert_eq!(json["detail"], "internal server error");
+    assert_eq!(json["detail"], "Error interno del servidor");
 }
 
 #[tokio::test]

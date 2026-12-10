@@ -336,7 +336,7 @@ async fn customer_name(
             StatusCode::NOT_FOUND,
             "CUSTOMER_NOT_FOUND",
             "/customerId",
-            format!("Customer not found: {id}"),
+            format!("No se encontró el cliente: {id}"),
         )
     })?;
     Ok(row

@@ -93,7 +93,7 @@ label = "Default"
 
 [[permission_sets]]
 key = "system_administrator"
-label = "System Administrator"
+label = "Administrador del sistema"
 grants = ["setup:manage"]
 
 [[users]]

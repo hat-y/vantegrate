@@ -189,7 +189,7 @@ pub fn prepare_patch(
             code: "EMPTY_PATCH",
             issues: vec![Issue {
                 pointer: "/data".into(),
-                message: "Patch data must not be empty".into(),
+                message: "Los datos a modificar no pueden estar vacíos".into(),
             }],
         });
     }

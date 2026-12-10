@@ -270,13 +270,13 @@ async fn delete(
         DeleteRole::HasChildren => {
             return Err(ApiError::conflict(
                 code::ROLE_HAS_CHILDREN,
-                format!("Role '{key}' still has child roles"),
+                format!("El rol '{key}' todavía tiene roles hijos"),
             ));
         }
         DeleteRole::HasUsers => {
             return Err(ApiError::conflict(
                 code::ROLE_HAS_USERS,
-                format!("Role '{key}' still has users assigned"),
+                format!("El rol '{key}' todavía tiene usuarios asignados"),
             ));
         }
     }

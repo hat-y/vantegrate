@@ -45,7 +45,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 pub(crate) fn field_not_found() -> ApiError {
-    not_found("FIELD_NOT_FOUND", "Field not found")
+    not_found("FIELD_NOT_FOUND", "No se encontró el campo")
 }
 
 fn invalid(pointer: &str, detail: impl Into<String>) -> ApiError {
@@ -405,7 +405,7 @@ async fn access_grants(
         .map_err(|e| internal(&e))?;
     for (key, read, edit) in named {
         let Some((id, _)) = found.iter().find(|(_, k)| k == key) else {
-            return Err(not_found("SET_NOT_FOUND", "Permission set not found"));
+            return Err(not_found("SET_NOT_FOUND", "No se encontró el conjunto de permisos"));
         };
         let mut actions = Vec::new();
         if *read || *edit {
@@ -595,9 +595,9 @@ async fn set_active(
         .map_err(|e| internal(&e))?
     else {
         return Err(if active {
-            ApiError::conflict("FIELD_ALREADY_ACTIVE", "Field is already active")
+            ApiError::conflict("FIELD_ALREADY_ACTIVE", "El campo ya está activo")
         } else {
-            ApiError::conflict("FIELD_ALREADY_DISABLED", "Field is already disabled")
+            ApiError::conflict("FIELD_ALREADY_DISABLED", "El campo ya está deshabilitado")
         });
     };
     let operation = if active { "restore" } else { "disable" };

@@ -104,7 +104,7 @@ async fn a_tenant_without_the_sellium_orders_licence_gets_403_before_any_write()
         res.assert_problem(403, "MODULE_NOT_LICENSED");
         assert_eq!(
             res.body["detail"],
-            "module 'sellium-orders' is not licensed for this tenant"
+            "El módulo 'sellium-orders' no está habilitado para esta empresa"
         );
     }
     acme_res.assert_status(200);

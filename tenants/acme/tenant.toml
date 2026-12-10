@@ -16,29 +16,29 @@ name = "Acme Corp"
 
 [[profiles]]
 slug = "default"
-label = "Default"
+label = "Predeterminado"
 default_app_slug = "sellium"
 
 # Role tree (record visibility only): ceo > sales_manager > sales_agent.
 [[roles]]
 key = "ceo"
-label = "CEO"
+label = "Director general"
 
 [[roles]]
 key = "sales_manager"
-label = "Sales Manager"
+label = "Gerente de ventas"
 parent = "ceo"
 
 [[roles]]
 key = "sales_agent"
-label = "Sales Agent"
+label = "Agente de ventas"
 parent = "sales_manager"
 
 # The admin capability is `setup:manage` (S23); full access to every object.
 [[permission_sets]]
 key = "system_administrator"
-label = "System Administrator"
-description = "setup:manage plus every action on every fixture object and field"
+label = "Administrador del sistema"
+description = "setup:manage más todas las acciones sobre todos los objetos y campos del fixture"
 grants = [
     "setup:manage",
     # Chat console (T61): read, send, take and return control.
@@ -100,8 +100,8 @@ grants = [
 
 [[permission_sets]]
 key = "sales_agent"
-label = "Sales Agent"
-description = "Day-to-day sales work"
+label = "Agente de ventas"
+description = "Trabajo diario de ventas"
 grants = [
     "customers:read", "customers:edit",
     "customers.phone:read", "customers.phone:edit",
@@ -115,12 +115,12 @@ grants = [
 # muting lives inside the group, there is no user<->muting assignment.
 [[permission_set_groups]]
 key = "sales_team"
-label = "Sales Team"
+label = "Equipo de ventas"
 permission_sets = ["sales_agent"]
 
 [[muting_permission_sets]]
 key = "no_order_delete"
-label = "No order delete"
+label = "Sin borrado de pedidos"
 group = "sales_team"
 grants = ["orders:delete"]
 

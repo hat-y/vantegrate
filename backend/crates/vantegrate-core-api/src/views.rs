@@ -60,7 +60,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn view_not_found() -> ApiError {
-    not_found("VIEW_PREFERENCE_NOT_FOUND", "View preference not found")
+    not_found("VIEW_PREFERENCE_NOT_FOUND", "No se encontró la preferencia de vista")
 }
 
 /// The transaction, the active object and the fields the caller may read; see the module doc for

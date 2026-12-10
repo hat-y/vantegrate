@@ -117,7 +117,7 @@ async fn an_unlicensed_tenant_gets_403_module_not_licensed_before_any_capability
             res.assert_problem(403, "MODULE_NOT_LICENSED");
             assert_eq!(
                 res.body["detail"],
-                "module 'sellium-chat' is not licensed for this tenant"
+                "El módulo 'sellium-chat' no está habilitado para esta empresa"
             );
         }
     }

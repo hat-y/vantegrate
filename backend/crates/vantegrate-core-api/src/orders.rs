@@ -253,7 +253,7 @@ pub(crate) async fn respond(
 // ── Products and stock ─────────────────────────────────────────────────────────────────────────
 
 fn product_not_found(id: Uuid, pointer: &str) -> ApiError {
-    let detail = format!("Product not found: {id}");
+    let detail = format!("No se encontró el producto: {id}");
     let mut err = ApiError::new(StatusCode::NOT_FOUND, "PRODUCT_NOT_FOUND", detail.clone());
     err.errors = vec![FieldError {
         pointer: pointer.into(),
@@ -378,7 +378,7 @@ async fn move_stock(
     }
     for (product_id, qty) in per_product {
         let qty = i32::try_from(qty).map_err(|_| {
-            ApiError::conflict("STOCK_OVERFLOW", "The quantity exceeds the supported range")
+            ApiError::conflict("STOCK_OVERFLOW", "La cantidad supera el máximo admitido")
         })?;
         let change = StockChange {
             product_id,

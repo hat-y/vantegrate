@@ -17,24 +17,24 @@ modules = ["assistant-runtime", "media", "sellium-chat", "sellium-orders"]
 
 [[profiles]]
 slug = "default"
-label = "Default"
+label = "Predeterminado"
 default_app_slug = "sellium"
 
 # Role tree (record visibility only): ceo > operator.
 [[roles]]
 key = "ceo"
-label = "CEO"
+label = "Director general"
 
 [[roles]]
 key = "operator"
-label = "Operator"
+label = "Operador"
 parent = "ceo"
 
 # The admin capability is `setup:manage` (S23); full access to every object.
 [[permission_sets]]
 key = "system_administrator"
-label = "System Administrator"
-description = "setup:manage plus every action on every fixture object and field"
+label = "Administrador del sistema"
+description = "setup:manage más todas las acciones sobre todos los objetos y campos del fixture"
 grants = [
     "setup:manage",
     # Chat console (T61): read, send, take and return control.
@@ -96,8 +96,8 @@ grants = [
 
 [[permission_sets]]
 key = "operator"
-label = "Operator"
-description = "Chat console operator: reads and answers conversations, works orders"
+label = "Operador"
+description = "Operador de la consola de chat: lee y responde conversaciones y trabaja pedidos"
 grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",

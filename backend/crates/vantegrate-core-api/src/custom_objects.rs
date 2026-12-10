@@ -59,7 +59,7 @@ pub(crate) fn not_found(code: &'static str, detail: &str) -> ApiError {
 }
 
 pub(crate) fn object_not_found() -> ApiError {
-    not_found("OBJECT_NOT_FOUND", "Object not found")
+    not_found("OBJECT_NOT_FOUND", "No se encontró el objeto")
 }
 
 /// A canonical `8-4-4-4-12` UUID (any case, as the TS check); `None` for anything else.
@@ -509,9 +509,9 @@ async fn set_active(
         .map_err(|e| internal(&e))?
     else {
         return Err(if active {
-            ApiError::conflict("OBJECT_ALREADY_ACTIVE", "Object is already active")
+            ApiError::conflict("OBJECT_ALREADY_ACTIVE", "El objeto ya está activo")
         } else {
-            ApiError::conflict("OBJECT_ALREADY_DISABLED", "Object is already disabled")
+            ApiError::conflict("OBJECT_ALREADY_DISABLED", "El objeto ya está deshabilitado")
         });
     };
     audit(

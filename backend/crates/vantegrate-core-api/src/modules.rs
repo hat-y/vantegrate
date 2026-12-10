@@ -105,7 +105,7 @@ mod tests {
         assert_eq!(err.code, "MODULE_NOT_LICENSED");
         assert_eq!(
             err.detail,
-            "module 'sellium-chat' is not licensed for this tenant"
+            "El módulo 'sellium-chat' no está habilitado para esta empresa"
         );
         assert!(err.errors.is_empty());
         let err = require_module(&[], Arconte::KEY).unwrap_err();

@@ -85,7 +85,7 @@ parent = "boss"
 
 [[permission_sets]]
 key = "system_administrator"
-label = "System Administrator"
+label = "Administrador del sistema"
 grants = ["setup:manage", "orders:read", "orders:create"]
 
 [[permission_sets]]

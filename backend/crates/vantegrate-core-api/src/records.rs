@@ -58,7 +58,7 @@ pub fn routes() -> Router<AppState> {
 pub(crate) const ALWAYS_READABLE: &str = "Name";
 
 pub(crate) fn record_not_found() -> ApiError {
-    not_found("RECORD_NOT_FOUND", "Record not found")
+    not_found("RECORD_NOT_FOUND", "No se encontró el registro")
 }
 
 /// A record id from the path: anything that is not a UUID cannot exist (404, never a 500).

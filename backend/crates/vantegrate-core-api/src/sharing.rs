@@ -141,7 +141,7 @@ async fn create(
     let (target, level) = share_body(&body)?;
     let (mut tx, _, record) = open_shareable(&state, &principal, &api_name, &raw_id).await?;
     if !tx.user_exists(target).await.map_err(|e| internal(&e))? {
-        let mut err = ApiError::bad_request("UNKNOWN_TARGET", format!("User {target} not found"));
+        let mut err = ApiError::bad_request("UNKNOWN_TARGET", format!("No se encontró el usuario {target}"));
         err.errors = vec![vantegrate_core_types::FieldError {
             pointer: "/userId".into(),
             detail: "no such user".into(),
@@ -170,7 +170,7 @@ async fn revoke(
     Path((api_name, raw_id, raw_user)): Path<(String, String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let (mut tx, _, record) = open_shareable(&state, &principal, &api_name, &raw_id).await?;
-    let missing = || not_found("SHARE_NOT_FOUND", "Share not found");
+    let missing = || not_found("SHARE_NOT_FOUND", "No se encontró el recurso compartido");
     let user = parse_id(&raw_user).ok_or_else(missing)?;
     if !tx
         .delete_share(record.id, user)

@@ -154,14 +154,14 @@ impl ApiError {
     }
 
     pub fn not_found() -> Self {
-        Self::new(StatusCode::NOT_FOUND, code::NOT_FOUND, "resource not found")
+        Self::new(StatusCode::NOT_FOUND, code::NOT_FOUND, "No se encontró el recurso")
     }
 
     pub fn tenant_not_found() -> Self {
         Self::new(
             StatusCode::NOT_FOUND,
             code::TENANT_NOT_FOUND,
-            "no active tenant for this host",
+            "No hay una empresa activa para este dominio",
         )
     }
 
@@ -173,7 +173,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::ROLE_NOT_FOUND,
-            format!("Role '{key}' not found"),
+            format!("No se encontró el rol '{key}'"),
         )
     }
 
@@ -182,7 +182,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::PERMISSION_SET_NOT_FOUND,
-            format!("Permission set '{shown}' not found"),
+            format!("No se encontró el conjunto de permisos '{shown}'"),
         )
     }
 
@@ -191,7 +191,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::GROUP_NOT_FOUND,
-            format!("Permission set group '{shown}' not found"),
+            format!("No se encontró el grupo de conjuntos de permisos '{shown}'"),
         )
     }
 
@@ -200,7 +200,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::MUTING_SET_NOT_FOUND,
-            format!("Muting permission set '{shown}' not found"),
+            format!("No se encontró el conjunto de silenciado '{shown}'"),
         )
     }
 
@@ -209,7 +209,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::SET_NOT_FOUND,
-            format!("Permission set '{shown}' not found"),
+            format!("No se encontró el conjunto de permisos '{shown}'"),
         )
     }
 
@@ -218,7 +218,7 @@ impl ApiError {
         Self::new(
             StatusCode::FORBIDDEN,
             code::MODULE_NOT_LICENSED,
-            format!("module '{key}' is not licensed for this tenant"),
+            format!("El módulo '{key}' no está habilitado para esta empresa"),
         )
     }
 
@@ -227,7 +227,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::APP_NOT_FOUND,
-            format!("App '{shown}' not found"),
+            format!("No se encontró la aplicación '{shown}'"),
         )
     }
 
@@ -236,7 +236,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::TAB_NOT_FOUND,
-            format!("Tab '{shown}' not found"),
+            format!("No se encontró la pestaña '{shown}'"),
         )
     }
 
@@ -255,7 +255,7 @@ impl ApiError {
         Self::new(
             StatusCode::NOT_FOUND,
             code::USER_NOT_FOUND,
-            "user not found",
+            "No se encontró el usuario",
         )
     }
 
@@ -268,7 +268,7 @@ impl ApiError {
         Self::new(
             StatusCode::UNAUTHORIZED,
             code::PROVIDER_UNAUTHORIZED,
-            "invalid or missing provider credentials",
+            "Credenciales de proveedor inválidas o ausentes",
         )
     }
 
@@ -291,7 +291,7 @@ impl ApiError {
         Self::new(
             StatusCode::FORBIDDEN,
             code::PASSWORD_CHANGE_REQUIRED,
-            "a temporary password is in place: change it at POST /api/v1/auth/password",
+            "Tenés una contraseña temporal: cambiala antes de continuar (POST /api/v1/auth/password)",
         )
     }
 
@@ -308,7 +308,7 @@ impl ApiError {
         let mut e = Self::new(
             StatusCode::TOO_MANY_REQUESTS,
             code::RATE_LIMITED,
-            "too many login attempts, retry later",
+            "Demasiados intentos de inicio de sesión; intentá de nuevo más tarde",
         );
         e.retry_after = Some(retry_after_secs);
         e
@@ -326,7 +326,7 @@ impl ApiError {
         let mut e = Self::new(
             StatusCode::BAD_REQUEST,
             code::VALIDATION_ERROR,
-            "validation failed",
+            "Revisá los datos ingresados",
         );
         e.errors = errors;
         e
@@ -342,23 +342,23 @@ impl ApiError {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             code::INTERNAL_ERROR,
-            "internal server error",
+            "Error interno del servidor",
         )
     }
 
     /// Error for a bare status produced outside our handlers (router 405, panic guard, ...).
     pub fn from_status(status: StatusCode) -> Self {
         let (code, detail) = match status {
-            StatusCode::NOT_FOUND => (code::NOT_FOUND, "resource not found"),
-            StatusCode::METHOD_NOT_ALLOWED => (code::METHOD_NOT_ALLOWED, "method not allowed"),
-            StatusCode::REQUEST_TIMEOUT => (code::REQUEST_TIMEOUT, "request took too long"),
-            StatusCode::PAYLOAD_TOO_LARGE => (code::PAYLOAD_TOO_LARGE, "request body is too large"),
+            StatusCode::NOT_FOUND => (code::NOT_FOUND, "No se encontró el recurso"),
+            StatusCode::METHOD_NOT_ALLOWED => (code::METHOD_NOT_ALLOWED, "Método no permitido"),
+            StatusCode::REQUEST_TIMEOUT => (code::REQUEST_TIMEOUT, "La solicitud tardó demasiado"),
+            StatusCode::PAYLOAD_TOO_LARGE => (code::PAYLOAD_TOO_LARGE, "El cuerpo de la solicitud es demasiado grande"),
             StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE => (
                 code::REQUEST_HEADER_FIELDS_TOO_LARGE,
-                "request headers are too large",
+                "Los encabezados de la solicitud son demasiado grandes",
             ),
-            s if s.is_server_error() => (code::INTERNAL_ERROR, "internal server error"),
-            _ => ("BAD_REQUEST", "request could not be processed"),
+            s if s.is_server_error() => (code::INTERNAL_ERROR, "Error interno del servidor"),
+            _ => ("BAD_REQUEST", "No se pudo procesar la solicitud"),
         };
         Self::new(status, code, detail)
     }

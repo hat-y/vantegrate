@@ -205,7 +205,7 @@ fn check_module_key(f: &mut Fields, key: Option<&str>) {
 fn module_not_licensed(key: &str) -> ApiError {
     ApiError::unprocessable(
         code::MODULE_NOT_LICENSED,
-        format!("module '{key}' is not licensed for this tenant"),
+        format!("El módulo '{key}' no está habilitado para esta empresa"),
         vec![FieldError {
             pointer: "/moduleKey".into(),
             detail: "the tenant is not licensed for this module".into(),

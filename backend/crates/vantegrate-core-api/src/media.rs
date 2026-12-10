@@ -70,7 +70,7 @@ pub fn is_upload_path(path: &str) -> bool {
 }
 
 fn media_not_found() -> ApiError {
-    not_found("MEDIA_NOT_FOUND", "Media not found")
+    not_found("MEDIA_NOT_FOUND", "No se encontró el archivo")
 }
 
 fn media_id(raw: &str) -> Result<Uuid, ApiError> {

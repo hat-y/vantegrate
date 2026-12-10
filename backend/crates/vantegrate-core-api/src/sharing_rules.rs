@@ -48,7 +48,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn rule_not_found() -> ApiError {
-    not_found("RULE_NOT_FOUND", "Sharing rule not found")
+    not_found("RULE_NOT_FOUND", "No se encontró la regla de compartición")
 }
 
 /// The members of a create or update body that are present (shape checked, nothing resolved).

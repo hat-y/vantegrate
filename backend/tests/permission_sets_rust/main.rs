@@ -834,7 +834,7 @@ async fn the_user_catalog_lists_email_role_and_state_sorted_by_email() {
         .unwrap();
     assert_eq!(
         (&admin_row["roleKey"], &admin_row["roleLabel"]),
-        (&json!("ceo"), &json!("CEO"))
+        (&json!("ceo"), &json!("Director general"))
     );
     let fresh = users.iter().find(|u| u["id"] == uid.as_str()).unwrap();
     assert!(
