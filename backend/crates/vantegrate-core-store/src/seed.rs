@@ -813,22 +813,28 @@ mod tests {
     }
 
     #[test]
-    fn the_production_bravik_tool_file_needs_its_placeholder_replaced_and_matches_the_fixture() {
+    fn the_production_bravik_tool_file_refuses_a_placeholder_and_matches_the_fixture() {
         let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../deploy/tenants");
         let file = deploy.join("bravik-tool.toml");
-        let refused = load_tenant_file(&file).unwrap_err().to_string();
-        assert!(refused.contains("CHANGE-ME placeholder"), "{refused}");
 
-        // Same text with a real address: a valid production tenant that licenses and grants what
-        // the dev fixture of the demo does.
+        // The same text with the user email swapped for the placeholder is refused.
         let dir = std::env::temp_dir().join(format!("seed-test-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let text = std::fs::read_to_string(&file)
-            .unwrap()
-            .replace("admin@CHANGE-ME", "admin@bravik.example");
-        std::fs::write(dir.join("bravik-tool.toml"), text).unwrap();
-        let prod = load_tenant_file(&dir.join("bravik-tool.toml"));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let email_line = text
+            .lines()
+            .find(|l| l.trim_start().starts_with("email ="))
+            .expect("the production file has a user email");
+        let placeholder = text.replace(email_line, "email = \"admin@CHANGE-ME\"");
+        std::fs::write(dir.join("bravik-tool.toml"), placeholder).unwrap();
+        let refused = load_tenant_file(&dir.join("bravik-tool.toml"));
         std::fs::remove_dir_all(&dir).unwrap();
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.contains("CHANGE-ME placeholder"), "{refused}");
+
+        // The committed file is a valid production tenant that licenses and grants what the dev
+        // fixture of the demo does.
+        let prod = load_tenant_file(&file);
         let prod = prod.unwrap();
         assert!(!prod.dev_fixture);
 
