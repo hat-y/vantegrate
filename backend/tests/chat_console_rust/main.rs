@@ -11,6 +11,7 @@
 mod licence_guard;
 
 mod access;
+mod audit;
 mod concurrency;
 mod console_api;
 mod isolation;
