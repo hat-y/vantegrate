@@ -16,18 +16,20 @@ fn num(v: &Value) -> f64 {
 async fn a_clean_reading_fills_the_document_and_lines_and_validates_it() {
     stub::ensure();
     configure(&["read/good"], "ctrl/agree", json!({})).await;
-    let (t, id, bytes) = upload_one(&token("good-")).await;
+    let (cuit, number) = (valid_cuit(), fresh_number());
+    let marker = format!("{} cuit={cuit} number={number}", token("good-"));
+    let (t, id, bytes) = upload_one(&marker).await;
     let doc = wait_read(ACME, &t, &id).await;
     assert_eq!(doc["status"], "validated", "{doc}");
     assert_eq!(doc["errorMessage"], Value::Null);
     assert_eq!(doc["documentType"], "Factura");
     assert_eq!(doc["letter"], "A");
     assert_eq!(doc["supplierName"], "Ferretería Sur S.A.");
-    assert_eq!(doc["supplierTaxId"], "30-71234567-8");
+    assert_eq!(doc["supplierTaxId"], dashed(&cuit));
     assert_eq!(doc["buyerName"], "Comercial Sur Austral S.R.L.");
     assert_eq!(doc["buyerTaxId"], "30-36151743-8");
     assert_eq!(doc["pointOfSale"], "0004");
-    assert_eq!(doc["documentNumber"], "00001234");
+    assert_eq!(doc["documentNumber"], number);
     assert_eq!(doc["issueDate"], "2026-06-18");
     assert_eq!(doc["dueDate"], Value::Null);
     assert_eq!(doc["cae"], "70123456789012");
@@ -66,7 +68,10 @@ async fn a_clean_reading_fills_the_document_and_lines_and_validates_it() {
             .fetch_one(&sql().await)
             .await
             .unwrap();
-    assert_eq!(key.as_deref(), Some("30712345678|Factura|A|4|1234"));
+    assert_eq!(
+        key.as_deref(),
+        Some(format!("{cuit}|Factura|A|4|{}", number.trim_start_matches('0')).as_str())
+    );
 
     // What the server sent to n8n: the pilot's request, once (the confidence is high: no re-read).
     let sent = stub::requests_for(&bytes);
@@ -111,7 +116,24 @@ async fn a_doubtful_reading_goes_to_review_and_the_default_model_is_the_flows() 
         1,
         "no re-reading with Reread off"
     );
-    assert_eq!(doc["validation"], json!([]));
+    // The doubt is a validation: CONFIDENCE warns, and no second reading wrote a REREAD note.
+    let validation = doc["validation"].as_array().unwrap();
+    assert!(
+        validation.iter().all(|c| c["code"] != "REREAD"),
+        "{validation:?}"
+    );
+    let confidence = validation
+        .iter()
+        .find(|c| c["code"] == "CONFIDENCE")
+        .unwrap();
+    assert_eq!(confidence["severity"], "WARN");
+    assert!(
+        confidence["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Por debajo del umbral de 85%: "),
+        "{confidence}"
+    );
     reset_settings().await;
 }
 
@@ -142,7 +164,8 @@ async fn n8n_failures_end_in_error_with_a_spanish_message() {
         ),
     ];
     for (model, message) in cases {
-        configure(&[model], "ctrl/agree", json!({})).await;
+        // The wait per call is the tenant's `timeoutSec` (10 s at least): `slow/*` takes 12 s.
+        configure(&[model], "ctrl/agree", json!({"timeoutSec": 10})).await;
         let (t, id, _) = upload_one(&token("fail-")).await;
         let doc = wait_read(ACME, &t, &id).await;
         assert_eq!(doc["status"], "error", "{model}: {doc}");
@@ -249,7 +272,8 @@ async fn reprocess_reads_the_file_again() {
 async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
     stub::ensure();
     configure(&["read/low"], "ctrl/agree", json!({})).await;
-    let (t, id, bytes) = upload_one(&token("reread-")).await;
+    let number = fresh_number();
+    let (t, id, bytes) = upload_one(&format!("{} number={number}", token("reread-"))).await;
     let doc = wait_read(ACME, &t, &id).await;
     let sent = stub::requests_for(&bytes);
     let models: Vec<&str> = sent.iter().map(|r| r["model"].as_str().unwrap()).collect();
@@ -260,7 +284,10 @@ async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
     );
     let note = sent[1]["prompt"].as_str().unwrap();
     assert!(note.starts_with("Sos Arconte"), "the same prompt");
-    assert!(note.contains("numero (leído antes: 00001234)"), "{note}");
+    assert!(
+        note.contains(&format!("numero (leído antes: {number})")),
+        "{note}"
+    );
     assert!(!sent[0]["prompt"].as_str().unwrap().contains("leído antes"));
 
     // The first reading stays the document's value; the confidence moves per field.

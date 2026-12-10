@@ -5,6 +5,7 @@
 //! Needs `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` (the fixture admin holds `setup:manage`). Run with
 //! `--test-threads=1`: every test sets acme's reading models and resets them at its end.
 
+mod assessment;
 mod reading;
 mod stub;
 mod upload;
@@ -266,6 +267,34 @@ pub(crate) async fn upload_one(marker: &str) -> (String, String, Vec<u8>) {
     assert_eq!(res["files"][0]["accepted"], true, "{res}");
     let id = res["files"][0]["documentId"].as_str().unwrap().to_string();
     (t, id, bytes)
+}
+
+/// A fresh 8-digit document number (the stub reads it from the file, see `stub.rs`).
+pub(crate) fn fresh_number() -> String {
+    format!("{:08}", Uuid::now_v7().as_u128() % 100_000_000)
+}
+
+/// A fresh supplier CUIT (11 digits) with a valid check digit (modulo 11).
+pub(crate) fn valid_cuit() -> String {
+    const WEIGHTS: [u32; 10] = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+    let mut n = Uuid::now_v7().as_u128() % 100_000_000;
+    loop {
+        let base = format!("30{n:08}");
+        let sum: u32 = base
+            .chars()
+            .zip(WEIGHTS)
+            .map(|(c, w)| c.to_digit(10).unwrap() * w)
+            .sum();
+        match 11 - sum % 11 {
+            10 => n = (n + 1) % 100_000_000,
+            v => return format!("{base}{}", v % 11),
+        }
+    }
+}
+
+/// `30712345671` as stored: `30-71234567-1`.
+pub(crate) fn dashed(cuit: &str) -> String {
+    format!("{}-{}-{}", &cuit[..2], &cuit[2..10], &cuit[10..])
 }
 
 /// Polls the document until it leaves `processing` (the job runner polls every second).

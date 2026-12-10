@@ -3,11 +3,16 @@
 //! serves it. The model id of each request picks the behavior; every request body is kept so tests
 //! can assert what the server sent (`requests_for`).
 //!
-//! - `read/good`: a clean reading (every field confidence 95), two lines;
+//! - `read/good`: a clean reading (every field confidence 95), two lines. Its supplier CUIT
+//!   (30-71234567-1, valid) and its document number come from the file unless it carries the
+//!   markers `cuit=<11 digits>` / `number=<8 digits>` (tests that need a known supplier or a
+//!   known duplicate key); without a marker the number is derived from the file's bytes, so two
+//!   different files are never duplicates of each other;
+//! - `read/badtotal`: `read/good` with a total of 1300 (the parts add up to 1210), confidence 95;
 //! - `read/low`: the same document with every confidence at 70 and the number at 60;
 //! - `ctrl/agree`: a control reading: same values as `read/low` except the total (1200.00), the
 //!   number rated 95, the date rated 95;
-//! - `slow/*` waits 4 s (the server's timeout is 1.5 s); `fail/http500`, `fail/okfalse`,
+//! - `slow/*` waits 12 s (longer than the 10 s minimum of the `timeoutSec` setting); `fail/http500`, `fail/okfalse`,
 //!   `fail/garbage` (200 that is not JSON), `fail/nodoc` (`ok: true` without `campos`).
 
 use std::net::TcpListener as StdListener;
@@ -125,17 +130,48 @@ fn f(value: Value, confidence: i32) -> Value {
     json!({ "valor": value, "confianza": confidence })
 }
 
+/// The text after `key` in the file the request carries, when it is `len` digits.
+fn marker(body: &Value, key: &str, len: usize) -> Option<String> {
+    let file = base64::engine::general_purpose::STANDARD
+        .decode(body["base64"].as_str().unwrap_or_default())
+        .ok()?;
+    let text = String::from_utf8_lossy(&file).to_string();
+    let rest = text.split(key).nth(1)?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (digits.len() == len).then_some(digits)
+}
+
+/// `(document number, supplier CUIT)` of the invoice in the request's file.
+fn identity(body: &Value) -> (String, String) {
+    let number = marker(body, "number=", 8).unwrap_or_else(|| {
+        // FNV-1a of the file: stable per file, different between files.
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in body["base64"].as_str().unwrap_or_default().bytes() {
+            h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
+        }
+        format!("{:08}", h % 100_000_000)
+    });
+    let cuit = marker(body, "cuit=", 11).unwrap_or_else(|| "30712345671".to_string());
+    (number, cuit)
+}
+
 /// The invoice every reading describes; `base` is the confidence of most fields.
-fn invoice(base: i32, number: (&str, i32), date: (&str, i32), total: Value) -> Value {
+fn invoice(
+    base: i32,
+    id: &(String, String),
+    number_confidence: i32,
+    date: (&str, i32),
+    total: Value,
+) -> Value {
     json!({
         "tipoDocumento": "Factura", "letra": "A", "proveedorExterior": false, "codigoQr": false,
         "campos": {
             "proveedorRazonSocial": f(json!("Ferretería Sur S.A."), base),
-            "proveedorCuit": f(json!("30712345678"), base),
+            "proveedorCuit": f(json!(id.1), base),
             "compradorRazonSocial": f(json!("Comercial Sur Austral S.R.L."), base),
             "compradorCuit": f(json!("30-36151743-8"), base),
             "puntoVenta": f(json!("0004"), base),
-            "numero": f(json!(number.0), number.1),
+            "numero": f(json!(id.0), number_confidence),
             "fechaEmision": f(json!(date.0), date.1),
             "fechaVencimiento": f(Value::Null, 0),
             "condicionVenta": f(json!("Contado"), base),
@@ -160,19 +196,12 @@ fn invoice(base: i32, number: (&str, i32), date: (&str, i32), total: Value) -> V
 
 async fn answer(body: &Value) -> (u16, String) {
     let model = body["model"].as_str().unwrap_or_default();
+    let id = identity(body);
     match model {
-        "read/good" => ok(
-            invoice(95, ("00001234", 95), ("2026-06-18", 95), json!(1210)),
-            model,
-        ),
-        "read/low" => ok(
-            invoice(70, ("00001234", 60), ("2026-06-18", 70), json!(1210)),
-            model,
-        ),
-        "ctrl/agree" => ok(
-            invoice(70, ("00001234", 95), ("18/06/2026", 95), json!(1200)),
-            model,
-        ),
+        "read/good" => ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1210)), model),
+        "read/badtotal" => ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1300)), model),
+        "read/low" => ok(invoice(70, &id, 60, ("2026-06-18", 70), json!(1210)), model),
+        "ctrl/agree" => ok(invoice(70, &id, 95, ("18/06/2026", 95), json!(1200)), model),
         "fail/http500" => (500, json!({"error": "boom"}).to_string()),
         "fail/okfalse" => (
             200,
@@ -181,11 +210,8 @@ async fn answer(body: &Value) -> (u16, String) {
         "fail/garbage" => (200, "this is not json".to_string()),
         "fail/nodoc" => ok(json!({"total": 1}), model),
         m if m.starts_with("slow/") => {
-            tokio::time::sleep(Duration::from_secs(4)).await;
-            ok(
-                invoice(95, ("1", 95), ("2026-06-18", 95), json!(1210)),
-                model,
-            )
+            tokio::time::sleep(Duration::from_secs(12)).await;
+            ok(invoice(95, &id, 95, ("2026-06-18", 95), json!(1210)), model)
         }
         _ => (400, json!({"error": "unknown stub model"}).to_string()),
     }
