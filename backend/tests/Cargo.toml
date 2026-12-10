@@ -117,6 +117,15 @@ path = "job_queue/main.rs"
 name = "arconte_rust"
 path = "arconte_rust/main.rs"
 
+# Arconte documents (T6 of arconte-os): `/api/v1/arconte/documents` and `/settings` (list with
+# filters and counts, edit, approve, reprocess, soft delete, export csv/tsv/xlsx, settings,
+# per-tenant numbering, capabilities, tenant isolation) over HTTP; documents are inserted with
+# superuser SQL (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Serial: one test flips globex's
+# `arconte` licence and the settings tests reset acme's settings row.
+[[test]]
+name = "arconte_documents_rust"
+path = "arconte_documents_rust/main.rs"
+
 # Orders (T57, ADR-0001 D47): the builtin Order object through the records API plus the order
 # actions (lines, numbering, state machine, stock with its ledger, OWD/capabilities, concurrent
 # confirms, tenant isolation) over HTTP (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Tests use
