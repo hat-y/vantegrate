@@ -1,0 +1,28 @@
+{
+  "title": "Inicio de Vantegrate OS",
+  "brief": "Pantalla Inicio (reemplaza el falso Dashboard General): tarjetas de las aplicaciones habilitadas con resúmenes accionables reales, registros vistos recientemente y accesos rápidos para administradores; estados sin aplicaciones y empresa nueva. Español (Argentina), sin cifras inventadas.",
+  "feature": "odd/tasks/ui-espanol-inicio.md",
+  "artboards": [
+    {
+      "file": "01-inicio-con-apps.html",
+      "title": "Inicio con Sellium y Arconte",
+      "tradeoff": "Una tarjeta por aplicación con 4 pendientes accionables: se lee en segundos qué atender, pero cada aplicación necesita definir sus propios conteos reales",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-inicio-sin-apps.html",
+      "title": "Inicio sin aplicaciones habilitadas",
+      "tradeoff": "Un solo mensaje claro y una acción solo para quien puede resolverlo; el usuario común queda sin nada que hacer más que pedirlo",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-inicio-una-app-vacia.html",
+      "title": "Inicio con una app recién creada",
+      "tradeoff": "Guía de primeros pasos en lugar de ceros que no dicen nada; ocupa más lugar que una tarjeta de conteos y hay que decidir cuándo desaparece",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}
