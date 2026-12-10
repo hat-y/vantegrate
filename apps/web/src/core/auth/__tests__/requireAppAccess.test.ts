@@ -30,8 +30,11 @@ describe('requireAppAccess', () => {
   });
 
   it('maps core proxy heads to apps', () => {
-    expect(appNameForCorePath(['orders', 'abc'])).toBe('sellium');
     expect(appNameForCorePath(['arconte', 'run'])).toBe('arconte');
+    // Data routes are not gated by app visibility (S29): Rust decides by object grants.
+    for (const head of ['orders', 'objects', 'products', 'customers', 'categories', 'chat']) {
+      expect(appNameForCorePath([head, 'abc']), head).toBeNull();
+    }
     expect(appNameForCorePath(['auth', 'me'])).toBeNull();
   });
 
@@ -44,10 +47,37 @@ describe('requireAppAccess', () => {
     });
   });
 
-  it('allows access when the app is not hidden', async () => {
+  it('allows access only with app.<key>:visible (Rust app_visible)', async () => {
     mockCookiesGet.mockReturnValue({ value: 'tok' });
-    mockFetchEffectiveGrants.mockResolvedValue(['app.arconte:available']);
+    mockFetchEffectiveGrants.mockResolvedValue(['app.sellium:visible']);
     await expect(requireAppAccess('sellium')).resolves.toBeUndefined();
+  });
+
+  it('denies by default: no app grants, another app, or the old :available string', async () => {
+    mockCookiesGet.mockReturnValue({ value: 'tok' });
+    for (const grants of [
+      [],
+      ['customers:read', 'tab.sellium.customers:available'],
+      ['app.arconte:visible'],
+      ['app.sellium:available'],
+      ['app.sellium:visible', 'app.sellium:hidden'],
+    ]) {
+      mockFetchEffectiveGrants.mockResolvedValue(grants);
+      await expect(requireAppAccess('sellium'), grants.join(',')).rejects.toMatchObject({
+        statusCode: 403,
+        code: 'APP_DENIED',
+      });
+    }
+  });
+
+  it('page guard: redirects when the app has no visible grant', async () => {
+    mockCookiesGet.mockReturnValue({ value: 'tok' });
+    mockFetchEffectiveGrants.mockResolvedValue([]);
+    await expect(assertAppAccessOrRedirect('arconte')).rejects.toThrow(
+      'REDIRECT:/acceso-denegado?app=arconte',
+    );
+    mockFetchEffectiveGrants.mockResolvedValue(['app.arconte:visible']);
+    await expect(assertAppAccessOrRedirect('arconte')).resolves.toBeUndefined();
   });
 
   it('redirects deep links off a hidden app', async () => {

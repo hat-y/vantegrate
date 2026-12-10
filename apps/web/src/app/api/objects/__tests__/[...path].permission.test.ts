@@ -77,26 +77,30 @@ describe('/api/objects/[...path] permission enforcement', () => {
     });
   });
 
-  it('GET returns 403 APP_DENIED when Sellium is hidden', async () => {
+  it('GET does not depend on app visibility: object grants decide (S29)', async () => {
+    mockRequireCapability.mockResolvedValue({ profile: 'admin' });
+    // Would deny if the route still consulted the app gate.
     mockRequireAppAccess.mockRejectedValue(
-      Object.assign(new Error('denied'), {
-        statusCode: 403,
-        code: 'APP_DENIED',
+      Object.assign(new Error('denied'), { statusCode: 403, code: 'APP_DENIED' }),
+    );
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
       }),
     );
-    const fetchSpy = vi.fn();
-    global.fetch = fetchSpy;
 
     const req = new Request('http://localhost/api/objects/Customer/records');
     const res = await GET(req as never, {
       params: Promise.resolve({ path: ['Customer', 'records'] }),
     });
 
-    expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.code).toBe('APP_DENIED');
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(mockRequireCapability).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(mockRequireAppAccess).not.toHaveBeenCalled();
+    expect(mockRequireCapability).toHaveBeenCalledWith({
+      apiName: 'Customer',
+      capability: 'read',
+    });
   });
 
   it('GET on an unreadable table returns 404 and does NOT call upstream', async () => {

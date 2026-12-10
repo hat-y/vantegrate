@@ -1,16 +1,18 @@
 /**
  * Profile-level Vantegrate App access (separate from Tab Settings).
  *
- * Keys: `app.<appName>:available` | `app.<appName>:hidden`
+ * Keys are the Rust grant strings (core-types/src/grants.rs, ResourceType::App):
+ * `app.<appName>:visible` | `app.<appName>:hidden`.
  *
- * Fail-open: no `app.*` grants → every app stays visible.
- * Hidden wins over available.
- * Per-app fail-open: other apps are configured, this app has neither key → show.
+ * Default-deny, mirroring `app_visible` in core-api/src/navigation.rs: an app is
+ * accessible only with `:visible` and without `:hidden` (hidden wins). No grants,
+ * or grants for other apps only → no access. The module licence (T35) is checked
+ * by the backend, not here.
  */
 
 import { tabPermSegment } from '@/core/setup/permissions/tabCatalog';
 
-export type AppAccessAction = 'available' | 'hidden';
+export type AppAccessAction = 'visible' | 'hidden';
 
 export type AppAccessRow = {
   appName: string;
@@ -27,7 +29,7 @@ export function appGrantKey(
 export function isAppAccessGrantKey(key: string): boolean {
   return (
     key.startsWith('app.') &&
-    (key.endsWith(':available') || key.endsWith(':hidden'))
+    (key.endsWith(':visible') || key.endsWith(':hidden'))
   );
 }
 
@@ -51,28 +53,28 @@ export function isAppHidden(
   return list.has(appGrantKey(appName, 'hidden'));
 }
 
-export function isAppAvailable(
+export function isAppVisible(
   permissions: ReadonlySet<string> | ReadonlyArray<string>,
   appName: string,
 ): boolean {
   const list =
     permissions instanceof Set ? permissions : new Set(permissions);
   if (isAppHidden(list, appName)) return false;
-  return list.has(appGrantKey(appName, 'available'));
+  return list.has(appGrantKey(appName, 'visible'));
 }
 
-/** Profiles preview + launcher: show unless explicitly hidden. */
+/** Launcher, page and BFF guards: accessible only when visible and not hidden (default-deny). */
 export function effectiveAppAccess(
   grantKeys: ReadonlySet<string> | ReadonlyArray<string>,
   appName: string,
 ): boolean {
-  return !isAppHidden(grantKeys, appName);
+  return isAppVisible(grantKeys, appName);
 }
 
 export function appKeysForApps(appNames: ReadonlyArray<string>): Set<string> {
   const keys = new Set<string>();
   for (const name of appNames) {
-    keys.add(appGrantKey(name, 'available'));
+    keys.add(appGrantKey(name, 'visible'));
     keys.add(appGrantKey(name, 'hidden'));
   }
   return keys;
@@ -84,7 +86,7 @@ export function desiredAppGrantsFromAccess(
   return [
     ...new Set(
       rows.map((row) =>
-        appGrantKey(row.appName, row.access ? 'available' : 'hidden'),
+        appGrantKey(row.appName, row.access ? 'visible' : 'hidden'),
       ),
     ),
   ].sort();

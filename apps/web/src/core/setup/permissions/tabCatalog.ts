@@ -136,29 +136,27 @@ export function userHasTabGrantForApp(
   return false;
 }
 
+/**
+ * Default-deny (Rust `tab_access`, core-api/src/navigation.rs): `available` needs
+ * `tab.<app>.<slug>:available` or `:visible`. No grants → no access.
+ */
 export function isTabAvailable(
   permissions: ReadonlySet<string>,
   appName: string,
   tabSlug: string,
 ): boolean {
-  // Global fail-open (no Tab Settings deployed yet).
-  if (!userHasAnyTabGrant(permissions)) return true;
-  // Per-app fail-open: configuring Sellium must not hide Arconte until
-  // that app has its own tab.* grants.
-  if (!userHasTabGrantForApp(permissions, appName)) return true;
   return (
     permissions.has(tabGrantKey(appName, tabSlug, 'available')) ||
     permissions.has(tabGrantKey(appName, tabSlug, 'visible'))
   );
 }
 
+/** Default-deny: Default On needs `tab.<app>.<slug>:visible`. */
 export function isTabVisible(
   permissions: ReadonlySet<string>,
   appName: string,
   tabSlug: string,
 ): boolean {
-  if (!userHasAnyTabGrant(permissions)) return true;
-  if (!userHasTabGrantForApp(permissions, appName)) return true;
   return permissions.has(tabGrantKey(appName, tabSlug, 'visible'));
 }
 

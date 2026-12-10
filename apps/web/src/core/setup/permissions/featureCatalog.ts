@@ -61,11 +61,11 @@ export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
     id: 'assistant_runtime',
     resource: 'assistant_runtime',
     label: 'Vantegrate · Assistant Runtime',
-    // No dedicated nav tab yet — kept for grant round-trip / future tab.
+    // No dedicated nav tab yet. Rust has no `:write` action (grants.rs); the runtime is gated
+    // by `setup:manage` + the module licence, so only `read` is kept for the grant round-trip.
     tabSlugs: [],
     actions: [
       { action: 'read', label: 'Leer' },
-      { action: 'write', label: 'Escribir' },
     ],
   },
 ];

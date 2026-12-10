@@ -8,26 +8,22 @@ import { CustomObjectError } from '@/custom/types/customObjects';
 export const APP_DENIED_CODE = 'APP_DENIED';
 export const APP_DENIED_MESSAGE = 'No tenés acceso a esta aplicación.';
 
-const SELLIUM_CORE_HEADS = new Set([
-  'orders',
-  'objects',
-  'products',
-  'customers',
-  'categories',
-  'chat',
-]);
-
 export function appDeniedPath(appName: string): string {
   return `/acceso-denegado?app=${encodeURIComponent(tabPermSegment(appName))}`;
 }
 
-/** Map `/api/core/<head>/...` to a Vantegrate App, or null if ungated. */
+/**
+ * Map `/api/core/<head>/...` to the app whose visibility gates it, or null if ungated.
+ *
+ * Only Arconte: Rust requires `app:arconte:visible` for its routes. Data routes
+ * (orders, objects, products, customers, categories, chat) are NOT gated by app
+ * visibility (S29, Salesforce): Rust decides by object grants / chat tools.
+ */
 export function appNameForCorePath(
   segments: readonly string[],
 ): string | null {
   const head = segments[0]?.toLowerCase() ?? '';
   if (!head) return null;
-  if (SELLIUM_CORE_HEADS.has(head)) return 'sellium';
   if (head === 'arconte') return 'arconte';
   return null;
 }

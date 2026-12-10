@@ -222,9 +222,10 @@ describe('filterNavByTabSettings', () => {
     }),
   ];
 
-  it('fail-open when user has no tab grants', () => {
-    const filtered = filterNavByTabSettings(apps, new Set(['customers:read']));
-    expect(filtered[0]?.tabs).toHaveLength(2);
+  it('default-deny when user has no tab grants', () => {
+    expect(filterNavByTabSettings(apps, new Set(['customers:read']))).toEqual([]);
+    expect(filterNavByTabSettings(apps, new Set())).toEqual([]);
+    expect(isTabAvailable(new Set(), 'sellium', 'customers')).toBe(false);
   });
 
   it('filters to Available tabs when tab grants exist', () => {
@@ -237,7 +238,7 @@ describe('filterNavByTabSettings', () => {
     expect(isTabAvailable(perms, 'sellium', 'customers')).toBe(false);
   });
 
-  it('keeps apps without their own tab grants (per-app fail-open)', () => {
+  it('drops apps without their own tab grants (no per-app fail-open)', () => {
     const withArconte = [
       ...apps,
       createNavApp({
@@ -256,12 +257,7 @@ describe('filterNavByTabSettings', () => {
     ];
     const perms = new Set(['tab.sellium.chat_console:available']);
     const filtered = filterNavByTabSettings(withArconte, perms, 'available');
-    expect(filtered.map((a) => a.NAME)).toEqual(['sellium', 'arconte']);
-    expect(
-      filtered.find((a) => a.NAME === 'arconte')?.tabs.map((t) => t.SLUG),
-    ).toEqual(['process']);
-    expect(
-      filtered.find((a) => a.NAME === 'sellium')?.tabs.map((t) => t.SLUG),
-    ).toEqual(['chat-console']);
+    expect(filtered.map((a) => a.NAME)).toEqual(['sellium']);
+    expect(filtered[0].tabs.map((t) => t.SLUG)).toEqual(['chat-console']);
   });
 });

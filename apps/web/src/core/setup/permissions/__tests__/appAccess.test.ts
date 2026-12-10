@@ -5,37 +5,50 @@ import {
   desiredAppGrantsFromAccess,
   effectiveAppAccess,
   isAppAccessGrantKey,
-  isAppAvailable,
   isAppHidden,
+  isAppVisible,
   userHasAnyAppGrant,
 } from '@/core/setup/permissions/appAccess';
 
-describe('appAccess', () => {
-  it('normalizes app names into grant keys', () => {
+/**
+ * Mirrors `app_visible` in backend/crates/vantegrate-core-api/src/navigation.rs: an app is
+ * accessible with `app.<slug>:visible` and without `app.<slug>:hidden` (hidden wins). Rust's
+ * app actions are `visible` | `hidden` (grants.rs ResourceType::App).
+ */
+describe('appAccess (Rust grant strings, default-deny)', () => {
+  it('normalizes app names into Rust grant keys', () => {
     expect(appGrantKey('Sellium', 'hidden')).toBe('app.sellium:hidden');
-    expect(appGrantKey('arconte', 'available')).toBe('app.arconte:available');
+    expect(appGrantKey('arconte', 'visible')).toBe('app.arconte:visible');
     expect(isAppAccessGrantKey('app.sellium:hidden')).toBe(true);
+    expect(isAppAccessGrantKey('app.sellium:visible')).toBe(true);
+    expect(isAppAccessGrantKey('app.sellium:available')).toBe(false);
     expect(isAppAccessGrantKey('tab.sellium.customers:available')).toBe(false);
     expect(isAppAccessGrantKey('customers:read')).toBe(false);
   });
 
-  it('fail-open when no app.* grants exist', () => {
-    const grants = new Set(['customers:read', 'tab.sellium.customers:available']);
-    expect(userHasAnyAppGrant(grants)).toBe(false);
-    expect(effectiveAppAccess(grants, 'sellium')).toBe(true);
-    expect(effectiveAppAccess(grants, 'arconte')).toBe(true);
+  it('deny/allow matrix matches Rust app_visible', () => {
+    const cases: Array<[string[], boolean]> = [
+      [[], false],
+      [['customers:read', 'tab.sellium.customers:available'], false],
+      [['app.sellium:visible'], true],
+      [['app.sellium:hidden'], false],
+      [['app.sellium:visible', 'app.sellium:hidden'], false],
+      [['app.sellium:available'], false],
+      [['app.arconte:visible'], false],
+    ];
+    for (const [grants, expected] of cases) {
+      expect(effectiveAppAccess(grants, 'sellium'), grants.join(',')).toBe(expected);
+      expect(effectiveAppAccess(new Set(grants), 'sellium'), grants.join(',')).toBe(expected);
+    }
   });
 
-  it('hides only apps marked hidden; hidden wins over available', () => {
-    const grants = new Set([
-      'app.sellium:hidden',
-      'app.sellium:available',
-      'app.arconte:available',
-    ]);
+  it('keeps apps independent', () => {
+    const grants = new Set(['app.sellium:hidden', 'app.arconte:visible']);
     expect(isAppHidden(grants, 'sellium')).toBe(true);
-    expect(isAppAvailable(grants, 'sellium')).toBe(false);
-    expect(effectiveAppAccess(grants, 'sellium')).toBe(false);
+    expect(isAppVisible(grants, 'sellium')).toBe(false);
     expect(effectiveAppAccess(grants, 'arconte')).toBe(true);
+    expect(userHasAnyAppGrant(grants)).toBe(true);
+    expect(userHasAnyAppGrant(new Set(['customers:read']))).toBe(false);
   });
 
   it('builds the desired app grants without touching tab.*', () => {
@@ -43,8 +56,11 @@ describe('appAccess', () => {
       { appName: 'sellium', access: false },
       { appName: 'arconte', access: true },
     ]);
-    expect(desired).toEqual(['app.arconte:available', 'app.sellium:hidden']);
+    expect(desired).toEqual(['app.arconte:visible', 'app.sellium:hidden']);
     expect(desired.some((k) => k.startsWith('tab.'))).toBe(false);
-    expect(appKeysForApps(['sellium', 'arconte']).has('app.sellium:hidden')).toBe(true);
+    const keys = appKeysForApps(['sellium', 'arconte']);
+    expect(keys.has('app.sellium:hidden')).toBe(true);
+    expect(keys.has('app.sellium:visible')).toBe(true);
+    expect(keys.has('app.sellium:available')).toBe(false);
   });
 });

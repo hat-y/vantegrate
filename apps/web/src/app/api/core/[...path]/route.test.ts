@@ -16,7 +16,6 @@ vi.mock('@/core/auth/requireAppAccess', () => ({
   requireAppAccess: vi.fn().mockResolvedValue(undefined),
   appNameForCorePath: (segments: string[]) => {
     const head = segments[0]?.toLowerCase() ?? '';
-    if (head === 'orders' || head === 'objects') return 'sellium';
     if (head === 'arconte') return 'arconte';
     return null;
   },

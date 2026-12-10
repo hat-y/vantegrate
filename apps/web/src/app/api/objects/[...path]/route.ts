@@ -6,7 +6,6 @@ import {
   resolveApiNameFromPath,
 } from '../_shared';
 import { requireCapability } from '@/custom/lib/permissions/requireCapability';
-import { requireAppAccess } from '@/core/auth/requireAppAccess';
 import { CustomObjectError } from '@/custom/types/customObjects';
 import { proxyToBackend } from '@/core/lib/backend/proxy';
 
@@ -127,7 +126,6 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
   }
 
   try {
-    await requireAppAccess('sellium');
     await requireCapability({ apiName, capability });
   } catch (err) {
     return permissionErrorToResponse(err, isRecordLevelPath(pathSegments));

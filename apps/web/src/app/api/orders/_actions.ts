@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { requireAppAccess } from '@/core/auth/requireAppAccess';
 import { proxyToBackend } from '@/core/lib/backend/proxy';
 import { isOrderAction, sqlOrderActionPath } from '@/core/lib/registry/sqlOrderHelpers';
 import { fetchEffectiveGrants } from '@/custom/lib/permissions/fetchEffectiveGrants';
@@ -64,7 +63,6 @@ export async function handleOrderAction(
 
   let grants: readonly string[];
   try {
-    await requireAppAccess('sellium');
     grants = await fetchEffectiveGrants(auth.cookieHeader);
   } catch (err) {
     const status = Number((err as { statusCode?: unknown })?.statusCode ?? (err as { status?: unknown })?.status);

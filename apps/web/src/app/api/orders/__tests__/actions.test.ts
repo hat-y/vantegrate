@@ -145,7 +145,7 @@ describe('POST /api/orders/:id/actions/:action', () => {
     expect(stub.requests).toHaveLength(0);
   });
 
-  it('relays an app access denial', async () => {
+  it('does not depend on app visibility: order grants decide (S29)', async () => {
     requireAppAccess.mockRejectedValue(
       Object.assign(new Error('No tenés acceso a esta aplicación.'), {
         statusCode: 403,
@@ -153,9 +153,9 @@ describe('POST /api/orders/:id/actions/:action', () => {
       }),
     );
     const res = await actionPost(req(), ctx('confirm'));
-    expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ code: 'APP_DENIED' });
-    expect(stub.requests).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect(requireAppAccess).not.toHaveBeenCalled();
+    expect(stub.requests).toHaveLength(1);
   });
 
   it('STOCK_INSUFFICIENT shows Spanish copy and keeps the code and errors[]', async () => {

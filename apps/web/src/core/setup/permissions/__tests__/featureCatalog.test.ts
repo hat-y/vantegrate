@@ -10,6 +10,14 @@ import {
 import { tabMatrixToGrants } from '@/core/setup/permissions/tabCatalog';
 
 describe('featureCatalog', () => {
+  it('offers only actions the Rust grant model has (no :write)', () => {
+    const offered = CONSOLE_FEATURE_CATALOG.flatMap((f) => f.actions.map((a) => a.action));
+    expect(offered).not.toContain('write');
+    expect(
+      grantsToFeatureMatrix([]).every((row) => !('write' in row.enabled)),
+    ).toBe(true);
+  });
+
   it('maps tab slugs to feature defs', () => {
     expect(findFeatureForTabSlug('comparator')).toBeUndefined();
     expect(findFeatureForTabSlug('chat-console')?.resource).toBe('chat');
