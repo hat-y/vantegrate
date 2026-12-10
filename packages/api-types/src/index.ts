@@ -266,6 +266,55 @@ export interface ArconteExportRequest {
 	ids?: string[];
 }
 
+/** One slice of the Estadísticas charts: a status, a channel, a day/week, a supplier or a currency. */
+export interface ArconteInsightsSlice {
+	/** Status / channel key, `YYYY-MM-DD` (series), supplier name or currency code (totals). */
+	key: string;
+	total: number;
+	/** Approved/exported amount, NUMERIC as a decimal string (suppliers and totals only). */
+	amount?: string;
+	/** Currency of `amount` (suppliers only). */
+	currency?: string;
+}
+
+/**
+ * `GET /api/v1/arconte/insights?days=30|60|90|365`: the figures of the period for the tenant
+ * (port of the Salesforce `ArconteInsights.getImpact`).
+ */
+export interface ArconteInsights {
+	days: number;
+	/** `day` (up to 90 days) or `week` (365 days); the series has one entry per bucket, zeros included. */
+	granularity: string;
+	/** Everything that came in during the period. */
+	received: number;
+	/** Read: in review, validated, approved or exported. */
+	read: number;
+	/** Approved or exported with no human touch. */
+	untouched: number;
+	/** In `review` or `validated`. */
+	waiting: number;
+	/** In `error`. */
+	failed: number;
+	withAlerts: number;
+	/** Mean reading time in seconds (one decimal), absent without readings. */
+	averageSeconds?: string;
+	manualMinutes: number;
+	/** `untouched × manualMinutes / 60`, one decimal, as text. */
+	hoursSaved: string;
+	/** Sum of the approved/exported totals in `amountCurrency` (the currency with most documents). */
+	amountProcessed: string;
+	amountCurrency?: string;
+	/** Approved/exported amount per currency. */
+	totals: ArconteInsightsSlice[];
+	series: ArconteInsightsSlice[];
+	/** Top 6 suppliers by amount in `amountCurrency`. */
+	topSuppliers: ArconteInsightsSlice[];
+	/** One entry per status, zeros included. */
+	byStatus: ArconteInsightsSlice[];
+	/** One entry per channel, zeros included. */
+	bySource: ArconteInsightsSlice[];
+}
+
 /**
  * Body of `POST /api/v1/arconte/process`. The server also accepts the legacy wrapper
  * `{ file: { base64, type } }` (`arconte.routes.ts:56-61`); this is the canonical flat shape.

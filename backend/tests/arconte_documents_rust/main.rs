@@ -11,6 +11,7 @@ mod licence_guard;
 
 mod access;
 mod export;
+mod insights;
 mod list;
 mod settings;
 mod transitions;

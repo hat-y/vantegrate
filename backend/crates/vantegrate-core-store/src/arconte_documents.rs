@@ -166,6 +166,28 @@ pub struct ArconteSummaryRow {
     pub finished_untouched: i64,
 }
 
+/// `(key, documents, amount)` of one slice of the Estadísticas aggregates.
+pub type ArconteSliceRow = (String, i64, Option<String>);
+
+/// Raw aggregates of the Estadísticas page (see `arconte_insights`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArconteInsightsRow {
+    pub received: i64,
+    pub read: i64,
+    pub untouched: i64,
+    pub waiting: i64,
+    pub failed: i64,
+    pub with_alerts: i64,
+    /// Mean reading time in seconds, one decimal, as text.
+    pub average_seconds: Option<String>,
+    pub by_status: Vec<ArconteSliceRow>,
+    pub by_source: Vec<ArconteSliceRow>,
+    /// Approved/exported amount per currency, most documents first.
+    pub totals: Vec<ArconteSliceRow>,
+    /// Documents per bucket (`YYYY-MM-DD` of the day or of the Monday of the week), only buckets with some.
+    pub series: Vec<ArconteSliceRow>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct ArconteSettingsRow {
     /// jsonb as text: only the overrides.
@@ -294,6 +316,104 @@ impl TenantTx {
             finished,
             finished_untouched,
         })
+    }
+
+    /// The raw aggregates of the Estadísticas page for the documents created since `since`
+    /// (T10; port of the Salesforce `ArconteInsights.getImpact`). Days and weeks are UTC.
+    pub async fn arconte_insights(
+        &mut self,
+        since: DateTime<Utc>,
+        weekly: bool,
+    ) -> Result<ArconteInsightsRow, StoreError> {
+        let (received, read, untouched, waiting, failed, with_alerts, average_seconds): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+        ) = sqlx::query_as(
+            "SELECT count(*), \
+                    count(*) FILTER (WHERE status IN ('review', 'validated', 'approved', 'exported')), \
+                    count(*) FILTER (WHERE status IN ('approved', 'exported') AND NOT human_touched), \
+                    count(*) FILTER (WHERE status IN ('review', 'validated')), \
+                    count(*) FILTER (WHERE status = 'error'), \
+                    count(*) FILTER (WHERE alert_count > 0), \
+                    round(avg(processing_ms) FILTER (WHERE processing_ms IS NOT NULL \
+                      AND status IN ('review', 'validated', 'approved', 'exported')) / 1000.0, 1)::text \
+             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1",
+        )
+        .bind(since)
+        .fetch_one(&mut **self)
+        .await?;
+        let by_status = sqlx::query_as(
+            "SELECT status, count(*), NULL::text FROM arconte_documents \
+             WHERE deleted_at IS NULL AND created_at >= $1 GROUP BY status",
+        )
+        .bind(since)
+        .fetch_all(&mut **self)
+        .await?;
+        let by_source = sqlx::query_as(
+            "SELECT source, count(*), NULL::text FROM arconte_documents \
+             WHERE deleted_at IS NULL AND created_at >= $1 GROUP BY source",
+        )
+        .bind(since)
+        .fetch_all(&mut **self)
+        .await?;
+        let totals = sqlx::query_as(
+            "SELECT coalesce(currency, 'ARS'), count(*), sum(total_amount)::text \
+             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
+               AND status IN ('approved', 'exported') AND total_amount IS NOT NULL \
+             GROUP BY 1 ORDER BY count(*) DESC, 1",
+        )
+        .bind(since)
+        .fetch_all(&mut **self)
+        .await?;
+        let bucket = if weekly { "week" } else { "day" };
+        let series = sqlx::query_as(&format!(
+            "SELECT to_char(date_trunc('{bucket}', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD'), \
+                    count(*), NULL::text \
+             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
+             GROUP BY 1 ORDER BY 1"
+        ))
+        .bind(since)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(ArconteInsightsRow {
+            received,
+            read,
+            untouched,
+            waiting,
+            failed,
+            with_alerts,
+            average_seconds,
+            by_status,
+            by_source,
+            totals,
+            series,
+        })
+    }
+
+    /// Top suppliers by approved/exported amount in one currency (`limit` rows).
+    pub async fn arconte_top_suppliers(
+        &mut self,
+        since: DateTime<Utc>,
+        currency: &str,
+        limit: i64,
+    ) -> Result<Vec<(String, i64, Option<String>)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT supplier_name, count(*), sum(total_amount)::text FROM arconte_documents \
+             WHERE deleted_at IS NULL AND created_at >= $1 AND status IN ('approved', 'exported') \
+               AND supplier_name IS NOT NULL AND total_amount IS NOT NULL \
+               AND coalesce(currency, 'ARS') = $2 \
+             GROUP BY supplier_name ORDER BY sum(total_amount) DESC, supplier_name LIMIT $3",
+        )
+        .bind(since)
+        .bind(currency)
+        .bind(limit)
+        .fetch_all(&mut **self)
+        .await?)
     }
 
     /// Inserts an uploaded document in `processing` (the code is assigned by the trigger).

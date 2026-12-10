@@ -18,7 +18,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use chrono::{Duration, NaiveDate, Utc};
+use chrono::{Datelike, Duration, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
@@ -28,8 +28,8 @@ use vantegrate_core_store::arconte_documents::{
 };
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
-    ArconteDocumentSummary, ArconteExportRequest, ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS,
-    SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
+    ArconteDocumentSummary, ArconteExportRequest, ArconteInsights, ArconteInsightsSlice,
+    ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
 use vantegrate_core_types::modules;
@@ -62,6 +62,7 @@ pub fn routes() -> Router<AppState> {
         .route("/documents/{id}/approve", post(approve_document))
         .route("/documents/{id}/reprocess", post(reprocess_document))
         .route("/settings", get(get_settings).put(put_settings))
+        .route("/insights", get(get_insights))
 }
 
 // ── Capabilities ───────────────────────────────────────────────────────────────────────────────
@@ -692,6 +693,139 @@ async fn list_documents(
             ready_to_export: summary.ready_to_export,
             straight_through_pct: percent(summary.finished_untouched, summary.finished),
         },
+    }))
+}
+
+// ── Insights (T10) ─────────────────────────────────────────────────────────────────────────────
+
+const INSIGHT_PERIODS: [i64; 4] = [30, 60, 90, 365];
+const TOP_SUPPLIERS: i64 = 6;
+
+fn slice(
+    key: String,
+    total: i64,
+    amount: Option<String>,
+    currency: Option<&str>,
+) -> ArconteInsightsSlice {
+    ArconteInsightsSlice {
+        key,
+        total,
+        amount,
+        currency: currency.map(str::to_string),
+    }
+}
+
+/// One entry per key of `keys` (zeros included), in that order.
+fn fixed_slices(
+    keys: &[&str],
+    found: Vec<(String, i64, Option<String>)>,
+) -> Vec<ArconteInsightsSlice> {
+    keys.iter()
+        .map(|k| {
+            let n = found.iter().find(|(key, _, _)| key == k).map_or(0, |r| r.1);
+            slice((*k).to_string(), n, None, None)
+        })
+        .collect()
+}
+
+/// One entry per day (or Monday of the week) from `since` to `today`, zeros included.
+fn fill_series(
+    since: NaiveDate,
+    today: NaiveDate,
+    weekly: bool,
+    found: &[(String, i64, Option<String>)],
+) -> Vec<ArconteInsightsSlice> {
+    let monday = |d: NaiveDate| d - Duration::days(i64::from(d.weekday().num_days_from_monday()));
+    let (mut cursor, end, step) = if weekly {
+        (monday(since), monday(today), 7)
+    } else {
+        (since, today, 1)
+    };
+    let mut out = Vec::new();
+    while cursor <= end {
+        let key = cursor.format("%Y-%m-%d").to_string();
+        let n = found.iter().find(|r| r.0 == key).map_or(0, |r| r.1);
+        out.push(slice(key, n, None, None));
+        cursor += Duration::days(step);
+    }
+    out
+}
+
+/// `untouched × minutes / 60` rounded half up to one decimal, as text (`12.5`).
+fn hours_saved(untouched: i64, minutes: i32) -> String {
+    let tenths = (untouched * i64::from(minutes) * 10 + 30) / 60;
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
+async fn get_insights(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<ArconteInsights>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let mut f = Fields::new();
+    let mut requested = None;
+    if let Some(v) = query.get("days").filter(|v| !v.is_empty()) {
+        match v.parse::<i64>() {
+            Ok(n) if INSIGHT_PERIODS.contains(&n) => requested = Some(n),
+            _ => {
+                f.reject(
+                    "/query/days",
+                    "El período debe ser de 30, 60, 90 o 365 días.",
+                );
+            }
+        }
+    }
+    f.finish()?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let settings = load_settings(&mut tx).await?;
+    let days = requested.unwrap_or_else(|| i64::from(settings.default_days));
+    let weekly = days > 90;
+    let now = Utc::now();
+    let since = now - Duration::days(days);
+    let row = tx
+        .arconte_insights(since, weekly)
+        .await
+        .map_err(|e| internal(&e))?;
+    let main = row.totals.first().map(|t| t.0.clone());
+    let top = match &main {
+        Some(currency) => tx
+            .arconte_top_suppliers(since, currency, TOP_SUPPLIERS)
+            .await
+            .map_err(|e| internal(&e))?,
+        None => Vec::new(),
+    };
+    let amount_processed = row
+        .totals
+        .first()
+        .and_then(|t| t.2.clone())
+        .unwrap_or_else(|| "0".to_string());
+    Ok(Json(ArconteInsights {
+        days: days as i32,
+        granularity: if weekly { "week" } else { "day" }.to_string(),
+        received: row.received,
+        read: row.read,
+        untouched: row.untouched,
+        waiting: row.waiting,
+        failed: row.failed,
+        with_alerts: row.with_alerts,
+        average_seconds: row.average_seconds,
+        manual_minutes: settings.manual_minutes,
+        hours_saved: hours_saved(row.untouched, settings.manual_minutes),
+        amount_processed,
+        amount_currency: main.clone(),
+        totals: row
+            .totals
+            .into_iter()
+            .map(|(key, total, amount)| slice(key, total, amount, None))
+            .collect(),
+        series: fill_series(since.date_naive(), now.date_naive(), weekly, &row.series),
+        top_suppliers: top
+            .into_iter()
+            .map(|(key, total, amount)| slice(key, total, amount, main.as_deref()))
+            .collect(),
+        by_status: fixed_slices(&STATUSES, row.by_status),
+        by_source: fixed_slices(&SOURCES, row.by_source),
     }))
 }
 
@@ -1387,6 +1521,26 @@ mod tests {
         assert!(validation_has_error(
             r#"[{"code":"TOTALS","severity":"ERROR"}]"#
         ));
+    }
+
+    #[test]
+    fn insights_helpers_fill_the_series_and_round_the_hours() {
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let found = vec![("2026-06-03".to_string(), 4, None)];
+        let days = fill_series(d("2026-06-02"), d("2026-06-04"), false, &found);
+        let keys: Vec<_> = days.iter().map(|s| (s.key.as_str(), s.total)).collect();
+        assert_eq!(
+            keys,
+            [("2026-06-02", 0), ("2026-06-03", 4), ("2026-06-04", 0)]
+        );
+        // 2026-06-03 is a Wednesday: the weeks start on Monday 2026-06-01 and 2026-06-08.
+        let found = vec![("2026-06-01".to_string(), 2, None)];
+        let weeks = fill_series(d("2026-06-03"), d("2026-06-10"), true, &found);
+        let keys: Vec<_> = weeks.iter().map(|s| (s.key.as_str(), s.total)).collect();
+        assert_eq!(keys, [("2026-06-01", 2), ("2026-06-08", 0)]);
+        assert_eq!(hours_saved(0, 5), "0.0");
+        assert_eq!(hours_saved(7, 5), "0.6");
+        assert_eq!(hours_saved(30, 5), "2.5");
     }
 
     #[test]

@@ -263,3 +263,63 @@ pub struct ArconteSettings {
     pub control_model: String,
     pub timeout_sec: i32,
 }
+
+/// One slice of the Estadísticas charts: a status, a channel, a day/week, a supplier or a currency.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteInsightsSlice {
+    /// Status / channel key, `YYYY-MM-DD` (series), supplier name or currency code (totals).
+    pub key: String,
+    #[typeshare(serialized_as = "i32")]
+    pub total: i64,
+    /// Approved/exported amount, NUMERIC as a decimal string (suppliers and totals only).
+    pub amount: Option<String>,
+    /// Currency of `amount` (suppliers only).
+    pub currency: Option<String>,
+}
+
+/// `GET /api/v1/arconte/insights?days=30|60|90|365`: the figures of the period for the tenant
+/// (port of the Salesforce `ArconteInsights.getImpact`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteInsights {
+    pub days: i32,
+    /// `day` (up to 90 days) or `week` (365 days); the series has one entry per bucket, zeros included.
+    pub granularity: String,
+    /// Everything that came in during the period.
+    #[typeshare(serialized_as = "i32")]
+    pub received: i64,
+    /// Read: in review, validated, approved or exported.
+    #[typeshare(serialized_as = "i32")]
+    pub read: i64,
+    /// Approved or exported with no human touch.
+    #[typeshare(serialized_as = "i32")]
+    pub untouched: i64,
+    /// In `review` or `validated`.
+    #[typeshare(serialized_as = "i32")]
+    pub waiting: i64,
+    /// In `error`.
+    #[typeshare(serialized_as = "i32")]
+    pub failed: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub with_alerts: i64,
+    /// Mean reading time in seconds (one decimal), absent without readings.
+    pub average_seconds: Option<String>,
+    pub manual_minutes: i32,
+    /// `untouched × manualMinutes / 60`, one decimal, as text.
+    pub hours_saved: String,
+    /// Sum of the approved/exported totals in `amountCurrency` (the currency with most documents).
+    pub amount_processed: String,
+    pub amount_currency: Option<String>,
+    /// Approved/exported amount per currency.
+    pub totals: Vec<ArconteInsightsSlice>,
+    pub series: Vec<ArconteInsightsSlice>,
+    /// Top 6 suppliers by amount in `amountCurrency`.
+    pub top_suppliers: Vec<ArconteInsightsSlice>,
+    /// One entry per status, zeros included.
+    pub by_status: Vec<ArconteInsightsSlice>,
+    /// One entry per channel, zeros included.
+    pub by_source: Vec<ArconteInsightsSlice>,
+}
