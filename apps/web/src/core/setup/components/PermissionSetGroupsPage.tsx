@@ -592,8 +592,8 @@ export function PermissionSetGroupsPage({
             </div>
             {mode.cloneFrom ? (
               <p className="text-[12px] text-text-muted">
-                Se copiarán {cloneSetKeys.length} Conjunto de permisos
-                {cloneSetKeys.length === 1 ? '' : 's'} del grupo original.
+                Se copiará{cloneSetKeys.length === 1 ? '' : 'n'} {cloneSetKeys.length}{' '}
+                {cloneSetKeys.length === 1 ? 'conjunto' : 'conjuntos'} de permisos del grupo original.
               </p>
             ) : null}
           </div>

@@ -570,7 +570,7 @@ mod tests {
                 .permission_sets
                 .iter()
                 .find(|s| s.key == "system_administrator")
-                .unwrap_or_else(|| panic!("{}: Administrador del sistema set", f.slug));
+                .unwrap_or_else(|| panic!("{}: admin permission set", f.slug));
             assert_eq!(admin_set.label, "Administrador del sistema");
             assert!(admin_set.grants.iter().any(|g| g == "setup:manage"));
             let [admin, agent] = &f.users[..] else {

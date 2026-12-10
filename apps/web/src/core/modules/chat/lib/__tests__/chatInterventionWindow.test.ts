@@ -65,6 +65,9 @@ describe('localDayKey + clock', () => {
   it('formats HH:mm without locale am/pm', () => {
     expect(formatMessageClock(new Date(2026, 7, 11, 9, 5))).toBe('09:05');
     expect(formatMessageClock(new Date(2026, 7, 11, 16, 29))).toBe('16:29');
+    // Midnight in Buenos Aires stays 00:xx (h23), never 24:xx or a.m./p.m.
+    expect(formatMessageClock(new Date(Date.UTC(2026, 7, 11, 3, 30)))).toBe('00:30');
+    expect(formatMessageClock(new Date(Date.UTC(2026, 7, 11, 18, 5)))).toBe('15:05');
   });
 });
 
