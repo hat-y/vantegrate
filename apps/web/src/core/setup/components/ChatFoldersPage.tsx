@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Setup → Chat Console → Carpetas
+ * Setup → Consola de chat → Carpetas
  * Org-wide folder CRUD + simple auto-rules (core setup chrome).
  */
 
@@ -284,7 +284,7 @@ export function ChatFoldersPage({
     <div className="space-y-10 max-w-3xl" data-accent="sellium">
       <header>
         <h1 className="font-display text-2xl font-semibold text-text-main">
-          Carpetas de Chat Console
+          Carpetas de la consola de chat
         </h1>
         <p className="mt-2 text-sm text-text-muted">
           Definí colas org-wide (Ventas, Soporte, VIP…). Los operadores filtran y

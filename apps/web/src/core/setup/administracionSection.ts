@@ -47,7 +47,7 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
     },
     {
       ID: 'chat-console',
-      LABEL: 'Chat Console',
+      LABEL: 'Consola de chat',
       items: [
         {
           ID: 'carpetas',

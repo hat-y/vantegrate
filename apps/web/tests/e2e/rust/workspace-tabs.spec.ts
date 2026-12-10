@@ -58,7 +58,7 @@ test.describe('workspace tab bar', () => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       await openSelliumApp(page);
-      for (const label of ['Chat Console', 'Clientes', 'Productos', 'Pedidos']) {
+      for (const label of ['Consola de chat', 'Clientes', 'Productos', 'Pedidos']) {
         await expect(tabPill(page, label)).toBeVisible();
       }
 
@@ -67,7 +67,7 @@ test.describe('workspace tab bar', () => {
       await expect(page.getByRole('heading', { name: 'Pedidos' })).toBeVisible();
 
       await page.reload();
-      for (const label of ['Chat Console', 'Clientes', 'Productos', 'Pedidos']) {
+      for (const label of ['Consola de chat', 'Clientes', 'Productos', 'Pedidos']) {
         await expect(tabPill(page, label)).toBeVisible();
       }
       // The pinned Dashboard stays the first pill.

@@ -36,7 +36,7 @@ export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
   {
     id: 'chat',
     resource: 'chat',
-    label: 'Sellium · Chat Console',
+    label: 'Sellium · Consola de chat',
     tabSlugs: ['chat-console'],
     actions: [
       { action: 'read', label: 'Ver' },

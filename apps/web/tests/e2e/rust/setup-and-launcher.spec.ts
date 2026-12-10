@@ -56,7 +56,7 @@ test.describe('app launcher', () => {
       await expect(tabs).toContainText('Clientes');
       await expect(tabs).toContainText('Productos');
       await expect(tabs).toContainText('Pedidos');
-      for (const hidden of ['Categorías', 'Chat Console']) {
+      for (const hidden of ['Categorías', 'Consola de chat']) {
         await expect(tabs).not.toContainText(hidden);
       }
       await expect(launcher).not.toContainText('Arconte');
@@ -72,7 +72,7 @@ test.describe('app launcher', () => {
       await expect(launcher).toContainText('Arconte');
       const tabs = launcher.getByTestId('app-launcher-tabs');
       // The admin holds every object and tab grant, and acme licenses every module.
-      for (const shown of ['Clientes', 'Productos', 'Categorías', 'Pedidos', 'Chat Console']) {
+      for (const shown of ['Clientes', 'Productos', 'Categorías', 'Pedidos', 'Consola de chat']) {
         await expect(tabs).toContainText(shown);
       }
     } finally {
@@ -85,7 +85,7 @@ test.describe('app launcher', () => {
       const launcher = await openLauncher(bravik.page);
       await expect(launcher.getByTestId('app-launcher-tile')).toHaveCount(1);
       const tabs = launcher.getByTestId('app-launcher-tabs');
-      for (const shown of ['Chat Console', 'Clientes', 'Pedidos']) {
+      for (const shown of ['Consola de chat', 'Clientes', 'Pedidos']) {
         await expect(tabs).toContainText(shown);
       }
       await expect(launcher).not.toContainText('Arconte');
