@@ -20,8 +20,8 @@ Branch: feat/chat-console-permissions.
 | T1 | Map current state: how nav `requiredPermission` is evaluated, where capabilities reach the web, seed/grant locations, audit table | S3-S5 | explore | |
 | T2 | Unify permission keys (tab + gates + tests) | S3, S6 | worker | 6fc6a7b |
 | T3 | Split Transfer from Send (core-types, handler, grant migration/seed, web gate, tests) | S5, S6 | worker | a31be85 |
-| T4 | Audit rows for take/return/assign-transfer (+ tests) | S4, S6 | worker | |
-| T5 | Independent verification (security, high risk) + native review per commit | S1-S6 | verify | |
+| T4 | Audit rows for take/return/assign-transfer (+ tests) | S4, S6 | worker | 266b155 |
+| T5 | Independent verification (security, high risk) + native review per commit | S1-S6 | verify | (stale nav test fix, see L9) |
 
 Risk: item 2 (permissions/guards) on T2-T4 → each its own commit, independent verify.
 
@@ -34,4 +34,5 @@ Risk: item 2 (permissions/guards) on T2-T4 → each its own commit, independent 
 - **L5** T1 map (explore): tab gate `sellium.ts:26` evaluated by `filterNavByRequiredPermission` against `/api/auth/me` permissions (`auth.rs:683-700`), but no production caller found yet; other legacy gate `AgentPersonalityControl.tsx:30` (`chat:configure_agent`); tab grants `tab.sellium.chat-console:visible` seeded separately; assign handler `chat_console.rs:1276-1281` uses ChatSend; header always shows assign (`ChatThreadHeader.tsx:161`); grants seeded in `store/src/chat_console.rs:136-141` + tenant TOMLs; next migration 0035; audit table `setup_audit_trail` (0018, append-only, RLS) with writer `TenantTx::insert_setup_audit`.
 - **L6** (user choice, verbatim): "No, tomar el control alcanza" — "Tomar el control sigue auto-asignándote con su propio permiso. Transferir se exige solo para asignar a otra persona o reasignar desde el modal."
 - **L8** Native review of a31be85 flagged that migration 0035 also granted the read tool to every set holding the chat console tab grant (widens API access). User choice (verbatim): "Quitar ese backfill" — "Solo se otorga Transferir. Quien tenía la pestaña sin el permiso de lectura deja de verla (igual no podía usarla). No se amplía ningún acceso."
+- **L9** T5 verify: S3, S4, S5 met (R3-001 not a defect: repeat take/return is 409 before any audit row). S6 was unmet only because `records_rust/navigation.rs` granted the chat console tab without the read tool; fixed by adding `tool.chat-console-read:execute`. Full contract suite (CONTRACT_PORT=4818): 35 suites, 807 passed, 0 failed; clippy, cargo test (393), typeshare, tsc, eslint, vitest (2549) green. Note: another session pushed these commits to origin/main by mistake; the user restored main to 851b2f7.
 - **L7** Parent decisions: chat console tab key = `tool.chat-console-read:execute` (S3: read tool decides the tab; tab visibility grant stays a separate layer); `chat:configure_agent` is in S3 scope (map to the backend key that actually grants it, or report if none); audit reuses `setup_audit_trail` with section `chat_console`, target_type `conversation`, only on real changes (not `Unchanged`).
