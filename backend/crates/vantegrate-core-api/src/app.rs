@@ -59,15 +59,22 @@ pub fn router(state: AppState) -> Router {
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 
     // Legacy paths for external consumers (T44, D49): same tenancy and hardening, own prefix.
+    // Only the public routes the Bravik landing calls from the browser get CORS (D69); every
+    // other route (authenticated, console, n8n, webhooks) stays same-origin without headers.
+    let public_cors = crate::cors::apply(
+        Router::new()
+            .merge(crate::catalog::routes())
+            .merge(crate::chat_web::routes()),
+        &state.config.cors_allowed_origins,
+    );
     let legacy = Router::new()
         .merge(crate::assistant_runtime::routes())
-        .merge(crate::catalog::routes())
+        .merge(public_cors)
         .merge(crate::customers_agent::routes())
         .merge(crate::chat_console::routes())
         .merge(crate::chat_folders_admin::routes())
         .merge(crate::chat_provider::routes())
         .merge(crate::chat_summary::routes())
-        .merge(crate::chat_web::routes())
         .merge(crate::media::routes())
         .layer(from_fn_with_state(state.clone(), tenancy::resolve_tenant));
 

@@ -38,6 +38,7 @@ export MISE_AUTO_INSTALL=0
 TENANT_CACHE_TTL_MS=1000
 
 JWT_SECRET="contract-secret-that-is-at-least-32-chars-long"
+CORS_TEST_ORIGIN="https://landing.example.test" # the main server's CORS_ALLOWED_ORIGINS (cors_rust)
 # n8n provider gate of the main server and of orders_n8n_rust (dev-only, T58): bearer + 32-byte hex HMAC key.
 N8N_PROVIDER_TOKEN="n8n-provider-token-for-rust-tests-0123"
 N8N_PROVIDER_HMAC_KEY="0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0"
@@ -123,6 +124,7 @@ start_server() {
     -u META_GRAPH_BASE_URL -u META_TIMEOUT_MS -u CHAT_DISPATCH_ENABLED -u CHAT_DISPATCH_POLL_MS \
     -u CHAT_DISPATCH_BACKOFF_BASE_MS -u WEB_CHAT_RATE_WINDOW_SECS -u WEB_CHAT_SEND_IP_MAX \
     -u WEB_CHAT_SEND_SESSION_MAX -u WEB_CHAT_READ_IP_MAX -u WEB_CHAT_READ_SESSION_MAX \
+    -u CORS_ALLOWED_ORIGINS \
     DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
     JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
@@ -153,6 +155,7 @@ start_server() {
 start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
+  CORS_ALLOWED_ORIGINS="$CORS_TEST_ORIGIN" \
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
   CHAT_OPENROUTER_URL="http://$HOST:$OPENROUTER_STUB_PORT" CHAT_OPENROUTER_KEY="$OPENROUTER_KEY_FAKE" \
   CHAT_OPENROUTER_MODEL="stub/summary-model" CHAT_OPENROUTER_TIMEOUT_MS=2000 \
@@ -350,6 +353,10 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test catalog_rust -- --ignored --test-threads=1
+
+echo "[rust] cors_rust (CORS only on the public catalog + web chat routes: allowed origin reflected with Vary, preflight 204, other origin none, authenticated routes never, no credentials)"
+TENANCY_BASE_URL="http://$HOST:$PORT" CORS_TEST_ORIGIN="$CORS_TEST_ORIGIN" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test cors_rust -- --ignored --test-threads=1
 
 echo "[rust] product_media_rust (product images on MinIO: upload/list/serve/delete at the TS legacy paths, content type from the bytes, 5 MiB limit, nothing left behind by a refusal or a failed database write, licence then capability then visibility, tenant isolation, public catalog media with presigned URLs, 503 on the limits server without storage)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \

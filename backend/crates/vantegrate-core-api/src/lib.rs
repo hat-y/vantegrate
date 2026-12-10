@@ -18,6 +18,7 @@ pub mod chat_summary;
 pub mod chat_web;
 pub mod client_ip;
 pub mod config;
+pub mod cors;
 pub mod custom_fields;
 pub mod custom_objects;
 pub mod customers_agent;

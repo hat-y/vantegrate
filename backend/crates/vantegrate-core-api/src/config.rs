@@ -111,6 +111,9 @@ pub struct Config {
     pub chat_dispatch: DispatchConfig,
     /// Abuse limits of the public web chat (T64, ADR-0001 D59).
     pub web_chat_limits: WebChatLimits,
+    /// Exact origins allowed to call the public catalog and web chat routes from a browser
+    /// (`CORS_ALLOWED_ORIGINS`, ADR-0001 D69); empty = no CORS headers at all.
+    pub cors_allowed_origins: Vec<String>,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -267,7 +270,15 @@ impl Config {
                 reason: e.reason,
             })?
             .map(Arc::new);
+        let cors_allowed_origins = crate::cors::parse_origins(
+            &get("CORS_ALLOWED_ORIGINS").unwrap_or_default(),
+        )
+        .map_err(|reason| ConfigError::Invalid {
+            name: "CORS_ALLOWED_ORIGINS",
+            reason,
+        })?;
         Ok(Self {
+            cors_allowed_origins,
             outbound,
             storage,
             channel_keys,
@@ -407,6 +418,57 @@ mod tests {
             vars.push((name, bad));
             let err = Config::from_lookup(env(&vars)).unwrap_err();
             assert!(err.to_string().contains(name), "{name}: {err}");
+        }
+    }
+
+    #[test]
+    fn cors_origins_default_to_none_and_are_validated_with_the_variable_name() {
+        assert!(
+            Config::from_lookup(env(&OK))
+                .unwrap()
+                .cors_allowed_origins
+                .is_empty()
+        );
+        let mut vars = vec![("CORS_ALLOWED_ORIGINS", "")];
+        vars.extend(OK);
+        assert!(
+            Config::from_lookup(env(&vars))
+                .unwrap()
+                .cors_allowed_origins
+                .is_empty()
+        );
+        let mut vars = vec![(
+            "CORS_ALLOWED_ORIGINS",
+            "https://braviktools.vantegrateos.com, http://localhost:3000",
+        )];
+        vars.extend(OK);
+        assert_eq!(
+            Config::from_lookup(env(&vars))
+                .unwrap()
+                .cors_allowed_origins,
+            vec![
+                "https://braviktools.vantegrateos.com",
+                "http://localhost:3000"
+            ]
+        );
+        for bad in [
+            "*",
+            "example.com",
+            "https://example.com/x",
+            "https://ok.com,nope",
+        ] {
+            let mut vars = vec![("CORS_ALLOWED_ORIGINS", bad)];
+            vars.extend(OK);
+            assert!(
+                matches!(
+                    Config::from_lookup(env(&vars)),
+                    Err(ConfigError::Invalid {
+                        name: "CORS_ALLOWED_ORIGINS",
+                        ..
+                    })
+                ),
+                "{bad}"
+            );
         }
     }
 

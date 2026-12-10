@@ -25,6 +25,7 @@ BASE_DOMAIN=
 
 # --- Optional (blank = off / code default; see docker-compose.prod.yml for the rest) ---
 TRUSTED_PROXIES=
+CORS_ALLOWED_ORIGINS=
 N8N_PROVIDER_TOKEN=
 N8N_PROVIDER_HMAC_KEY=
 CHANNEL_SECRETS_KEY=

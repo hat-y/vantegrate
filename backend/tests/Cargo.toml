@@ -139,6 +139,12 @@ path = "orders_n8n_rust/main.rs"
 name = "catalog_rust"
 path = "catalog_rust/main.rs"
 
+# CORS on the public catalog and web chat routes only (ADR-0001 D69) over HTTP (TENANCY_BASE_URL,
+# the main server runs with CORS_ALLOWED_ORIGINS=$CORS_TEST_ORIGIN).
+[[test]]
+name = "cors_rust"
+path = "cors_rust/main.rs"
+
 # Channel integrations (T69, ADR-0001 D53): `/api/v1/admin/integrations/channels` behind setup:manage
 # (lines, write-only credentials, ciphertext at rest, audit without values, global provider-line
 # uniqueness, resolve_channel_line); serial, the tenants are shared (TENANCY_BASE_URL +
