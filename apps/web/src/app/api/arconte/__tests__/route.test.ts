@@ -18,6 +18,8 @@ vi.mock('@/core/auth/requireAppAccess', () => ({
 }));
 
 import { authorizeCoreRequest } from '../../core/_shared';
+import { requireAppAccess } from '@/core/auth/requireAppAccess';
+import { CustomObjectError } from '@/custom/types/customObjects';
 
 const originalFetch = global.fetch;
 
@@ -65,6 +67,46 @@ describe('/api/arconte/[...path] BFF proxy', () => {
     expect(res.status).toBe(401);
     const body = await res.json();
     expect(body.error).toBe('No autorizado.');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // App gate: the BFF must enforce access to the 'arconte' app itself.
+  it("checks requireAppAccess with 'arconte' before proxying", async () => {
+    mockAuthOk();
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }),
+    ) as unknown as typeof fetch;
+
+    const { POST } = await import('../[...path]/route');
+    const req = new NextRequest('http://localhost:3000/api/arconte/process', {
+      method: 'POST',
+      body: '{}',
+    });
+    await POST(req as never, { params: Promise.resolve({ path: ['process'] }) });
+
+    expect(requireAppAccess).toHaveBeenCalledWith('arconte');
+  });
+
+  it('returns 403 APP_DENIED when requireAppAccess rejects and never calls upstream', async () => {
+    mockAuthOk();
+    (requireAppAccess as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new CustomObjectError(403, 'APP_DENIED', 'No tenés acceso a esta aplicación.'),
+    );
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const { POST } = await import('../[...path]/route');
+    const req = new NextRequest('http://localhost:3000/api/arconte/process', {
+      method: 'POST',
+      body: '{"test":true}',
+    });
+    const res = await POST(req as never, {
+      params: Promise.resolve({ path: ['process'] }),
+    });
+
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe('APP_DENIED');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
