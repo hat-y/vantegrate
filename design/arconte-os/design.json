@@ -1,0 +1,11 @@
+{
+  "title": "Arconte en Vantegrate OS",
+  "brief": "Maqueta de Arconte (facturas de proveedores: entrada, lectura con IA vía n8n, validación, revisión, insights y setup) portado desde Salesforce a Vantegrate OS, con facturas argentinas ficticias",
+  "feature": "odd/tasks/arconte-os.md",
+  "artboards": [
+    { "file": "01-mesa-de-entrada.html", "title": "Mesa de entrada", "tradeoff": "Todo el flujo diario en una tabla densa; muchas columnas a 1440", "width": 1440, "height": 900 },
+    { "file": "02-revision-documento.html", "title": "Revisión de documento", "tradeoff": "Original y datos lado a lado; formulario largo en la columna derecha", "width": 1440, "height": 900 },
+    { "file": "03-insights.html", "title": "Insights", "tradeoff": "Panorama y preguntas en una vista; 8 indicadores compiten por atención", "width": 1440, "height": 900 },
+    { "file": "04-setup.html", "title": "Setup de Arconte", "tradeoff": "Toda la configuración en una página por secciones; larga para scrollear", "width": 1440, "height": 900 }
+  ]
+}

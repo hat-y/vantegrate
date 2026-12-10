@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arconte · Setup</title>
+<style>
+:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-default:0.25rem;--radius-lg-token:0.5rem;--radius-xl-token:0.75rem;--duration-fast:150ms;--ease-standard:cubic-bezier(.4,0,.2,1);--z-sticky:20}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:400 14px/20px var(--font-body),system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{height:100dvh;display:flex;flex-direction:column}
+.topbar{height:56px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);position:relative;z-index:var(--z-sticky)}
+.brand{font:700 20px/26px var(--font-display),var(--font-body),system-ui,sans-serif;letter-spacing:-.015em;display:flex;align-items:center;gap:8px;width:232px}
+.brand .mk{width:24px;height:24px;border-radius:6px;background:var(--color-primary);color:var(--color-surface);display:grid;place-items:center;font-size:12px;line-height:16px;font-weight:700}
+.crumbs{color:var(--color-text-muted);font-size:12px;line-height:16px}
+.crumbs b{color:var(--color-text-main);font-weight:600}
+.sp{flex:1}
+.me{width:32px;height:32px;border-radius:9999px;background:var(--color-primary-soft);border:1px solid var(--color-primary);display:grid;place-items:center;font-size:12px;font-weight:600}
+.body{flex:1;min-height:0;display:grid;grid-template-columns:248px minmax(0,1fr)}
+.side{background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:8px;overflow:auto;display:flex;flex-direction:column}
+.side h2{margin:12px 8px 4px;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
+.side ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.side a{height:32px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-lg-token);color:inherit;text-decoration:none;font-size:14px}
+.side a:hover{background:var(--color-surface-alt)}
+.side a[aria-current=page]{background:var(--color-primary-soft);box-shadow:inset 3px 0 0 0 var(--color-primary);font-weight:600}
+.side .foot{margin-top:auto;padding:8px;border-top:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 480px;gap:16px;padding:16px;min-height:0;height:100%}
+.col{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:2px}
+.head{display:flex;align-items:flex-start;gap:12px}
+.head h1{margin:0;font:700 28px/34px var(--font-body),system-ui,sans-serif;letter-spacing:-.02em}
+.head p{margin:2px 0 0;color:var(--color-text-muted);font-size:14px;line-height:20px}
+.head .tools{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none;padding-top:4px}
+.fresh{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.fresh.stale{color:var(--color-status-warning);font-weight:600}
+.btn{height:32px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;transition:background-color var(--duration-fast) var(--ease-standard)}
+.btn:hover{background:var(--color-surface-alt)}
+.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.btn.pri:hover{background:var(--color-primary-strong)}
+.btn:disabled{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-subtle);cursor:not-allowed}
+select.sel{height:32px;padding:0 28px 0 8px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:14px}
+.panel{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);box-shadow:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);padding:16px;min-width:0}
+.panel h2{margin:0;font:600 16px/22px var(--font-body),system-ui,sans-serif;letter-spacing:-.01em}
+.panel h2 small{font-size:12px;line-height:16px;font-weight:400;color:var(--color-text-muted);letter-spacing:0;margin-left:4px}
+.sub{margin:2px 0 0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tile{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);box-shadow:0 1px 2px rgba(15,23,42,.04);padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile.strong{background:var(--color-primary-soft);border-color:var(--color-primary)}
+.tile.warn{border-color:var(--color-status-warning)}
+.tile.bad{border-color:var(--color-status-danger)}
+.tile .l{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
+.tile.strong .l{color:var(--color-text-main)}
+.tile .v{font:700 28px/32px var(--font-body),system-ui,sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile.warn .v{color:var(--color-status-warning)}
+.tile.bad .v{color:var(--color-status-danger)}
+.tile .h{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.tile.strong .h{color:var(--color-text-main)}
+svg.chart{display:block;width:100%;height:auto;margin-top:8px;overflow:visible}
+svg text{font-family:var(--font-body),system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:var(--color-text-muted)}
+svg text.main{fill:var(--color-text-main)}
+svg text.strong{fill:var(--color-text-main);font-weight:600}
+svg .grid{stroke:var(--color-border-subtle);stroke-width:1}
+svg .track{fill:var(--color-surface-alt)}
+svg .bar{fill:var(--color-primary)}
+svg .bar.low{fill:var(--color-text-muted)}
+svg .s-proc{fill:var(--color-status-info)}svg .s-rev{fill:var(--color-status-warning)}svg .s-val{fill:var(--color-text-muted)}svg .s-apr{fill:var(--color-status-success)}svg .s-exp{fill:var(--color-primary)}svg .s-err{fill:var(--color-status-danger)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.legend{display:flex;gap:12px;align-items:center;font-size:12px;line-height:16px;color:var(--color-text-muted);margin-top:4px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+/* ask */
+.ask{display:flex;flex-direction:column;gap:12px;min-height:0}
+.ask-row{display:flex;gap:8px}
+.ask-row input{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface-alt);font-size:14px}
+.ask-row input::placeholder{color:var(--color-text-placeholder)}
+.ask-row input:focus{background:var(--color-surface);border-color:var(--color-primary)}
+.ask-row .btn{height:36px}
+.ex{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.chip{border:1px solid var(--color-border-strong);background:var(--color-surface);border-radius:var(--radius-default);padding:4px 8px;font-size:12px;line-height:16px;font-weight:500;text-align:left}
+.chip:hover{background:var(--color-primary-soft);border-color:var(--color-primary)}
+.chip:disabled{color:var(--color-text-muted);cursor:not-allowed;background:var(--color-surface-alt)}
+.reply{border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.reply p{margin:0}
+.reply .ans{font-size:14px;line-height:20px;font-weight:500}
+.reply .fail{color:var(--color-status-danger)}
+.think{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.spin{width:14px;height:14px;border:2px solid var(--color-border-strong);border-top-color:var(--color-primary);border-radius:9999px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tw{border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);overflow:auto;max-height:340px}
+table{width:100%;border-collapse:collapse;font-size:12px;line-height:16px}
+th{position:sticky;top:0;background:var(--color-surface-alt);text-align:left;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);padding:8px;border-bottom:1px solid var(--color-border-subtle)}
+td{padding:8px;border-bottom:1px solid var(--color-border-subtle);vertical-align:top}
+th.n,td.n{text-align:right;font-variant-numeric:tabular-nums}
+td.n{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px}
+tfoot td{font-weight:600;background:var(--color-surface-alt);border-bottom:0}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:var(--radius-default);border:1px solid var(--color-border-subtle);background:var(--color-surface-alt);color:var(--color-text-muted);font-size:12px;font-weight:500}
+.note{display:flex;gap:8px;align-items:flex-start;padding:8px;background:var(--color-status-info-soft);color:var(--color-status-info);border:1px solid var(--color-status-info);border-radius:var(--radius-lg-token);font-size:12px;line-height:16px;font-weight:500}
+@media (max-width:1100px){body{overflow:auto}.body{grid-template-columns:minmax(0,1fr)}.side{display:none}.cols{grid-template-columns:minmax(0,1fr);height:auto}.col{overflow:visible}.two{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.head{flex-wrap:wrap}.brand{width:auto}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+.page{height:100%;overflow-y:auto;padding:16px}
+.wrap{max-width:1144px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.head .state{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.head .state.dirty{color:var(--color-status-warning);font-weight:600}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+.colx{display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel>h2{margin-bottom:4px}
+.row{display:flex;align-items:center;gap:16px;padding:10px 0;border-top:1px solid var(--color-border-subtle)}
+.row:first-of-type{border-top:0}
+.row .tx{flex:1;min-width:0}
+.row .lb{margin:0;font-size:14px;line-height:20px;font-weight:500}
+.row .hp{margin:2px 0 0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.sw{position:relative;flex:none;display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;padding:0;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted);min-height:24px}
+.sw .trk{width:36px;height:20px;border-radius:9999px;background:var(--color-text-muted);position:relative;transition:background-color var(--duration-fast) var(--ease-standard)}
+.sw .trk::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:9999px;background:var(--color-surface);transition:transform var(--duration-fast) var(--ease-standard)}
+.sw[aria-checked=true]{color:var(--color-text-main)}
+.sw[aria-checked=true] .trk{background:var(--color-primary)}
+.sw[aria-checked=true] .trk::after{transform:translateX(16px)}
+.sw:disabled{cursor:not-allowed;opacity:.5}
+.sw .t{width:84px;text-align:left}
+.sub-card{margin:0 0 10px;padding:10px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface-alt);display:flex;align-items:center;gap:12px}
+.sub-card[hidden]{display:none}
+.sub-card .k{font-size:12px;line-height:16px;color:var(--color-text-muted);margin:0}
+.sub-card .vv{margin:0;font:500 14px/20px ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace}
+.sub-card .tx{flex:1;min-width:0}
+.fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:10px 0 4px;border-top:1px solid var(--color-border-subtle)}
+.f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f label{font-size:12px;line-height:16px;font-weight:600}
+.f .hp{font-size:12px;line-height:16px;color:var(--color-text-muted);margin:0}
+.f input,.f select{height:36px;padding:0 10px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:14px;width:100%}
+.f input:disabled,.f select:disabled{background:var(--color-surface-alt);color:var(--color-text-muted);cursor:not-allowed;border-color:var(--color-border-subtle)}
+.f input[aria-invalid=true]{border-color:var(--color-status-danger);background:var(--color-status-danger-soft)}
+.f .err{margin:0;font-size:12px;line-height:16px;font-weight:600;color:var(--color-status-danger)}
+.f.wide{grid-column:1/-1}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;padding:6px 0}
+.chk input{width:16px;height:16px;accent-color:var(--color-primary)}
+.tag.ok{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:var(--color-status-success)}
+.tag.pri{background:var(--color-primary-soft);color:var(--color-text-main);border-color:var(--color-primary)}
+.note.warn{background:var(--color-status-warning-soft);color:var(--color-status-warning);border-color:var(--color-status-warning)}
+.note label{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-weight:600;white-space:nowrap}
+.toast{position:fixed;right:16px;bottom:16px;min-width:300px;max-width:400px;padding:12px 16px;border-radius:var(--radius-xl-token);background:var(--color-surface);border:1px solid var(--color-border-subtle);box-shadow:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);z-index:60}
+.toast[hidden]{display:none}
+.toast b{display:block;font-size:14px;line-height:20px;font-weight:500}
+.toast span{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.toast.bad{border-color:var(--color-status-danger)}
+@media (max-width:1100px){.grid2,.fields{grid-template-columns:minmax(0,1fr)}.row{flex-wrap:wrap}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1 3h6l1-3h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4"/><path d="M4 20h16"/><path d="M8 16v-5M12 16V8M16 16v-3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14 4l2-2"/><path d="M20 20v-5h-5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+</defs></svg>
+<div class="app">
+<header class="topbar"><div class="brand"><span class="mk" aria-hidden="true">V</span>Vantegrate OS</div><span class="crumbs">Comercial Sur Austral · <b>Arconte</b> · Setup</span><span class="sp"></span><span class="me" role="img" aria-label="Matías Rojas, administración" title="Matías Rojas">MR</span></header>
+<div class="body">
+<nav class="side" aria-label="Navegación principal">
+<ul><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a></li><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>Consola de chat</a></li><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Contactos</a></li></ul>
+<h2>Arconte · Facturas de proveedores</h2>
+<ul><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>Mesa de entrada</a></li><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Revisión de documento</a></li><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>Insights</a></li><li><a href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg>Setup de Arconte</a></li></ul>
+<div class="foot">Comercial Sur Austral S.R.L. · CUIT 30-36151743-8<br>Datos de ejemplo, sin conexión</div>
+</nav>
+<main class="page" aria-labelledby="t"><div class="wrap">
+<header class="head"><div><h1 id="t">Setup de Arconte</h1><p>Qué hace Arconte por su cuenta y con qué valores. Los cambios valen para lo que se lea desde ahora.</p></div>
+<div class="tools"><span id="state" class="state" role="status">Sin cambios</span><button class="btn pri" type="button" id="save" disabled>Guardar</button></div></header>
+<div class="note" id="perm"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span id="permtxt">Cambiar esta configuración requiere el permiso «Arconte Admin» (Arconte_Manage). Tenés ese permiso: podés editar y guardar.</span>
+<label><input type="checkbox" id="asro"> Ver como usuario sin permiso</label></div>
+
+<form id="form" class="grid2" novalidate autocomplete="off">
+<div class="colx">
+
+<section class="panel" aria-labelledby="s-in"><h2 id="s-in">Canales de ingreso</h2><p class="sub">Cómo entran los documentos a la Mesa de entrada.</p>
+<div class="row"><div class="tx"><p class="lb">Subida manual</p><p class="hp">Se arrastran PDF o imágenes en la Mesa de entrada. No se puede apagar.</p></div><span class="tag pri">Siempre activo</span></div>
+<div class="row"><div class="tx"><p class="lb">WhatsApp: tomar los archivos que llegan</p><p class="hp">Cada PDF o foto que un contacto manda a la línea de la consola entra como documento. Vale para toda la línea, escriba quien escriba. Arranca apagado.</p></div><button type="button" class="sw" role="switch" data-k="WhatsAppIntake" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="sub-card" data-dep="WhatsAppIntake"><div class="tx"><p class="k">Línea de WhatsApp de Arconte</p><p class="vv" id="wa">+54 9 11 5550-3187</p></div><button type="button" class="btn" data-copy="wa">Copiar</button></div>
+<div class="row"><div class="tx"><p class="lb">WhatsApp: responder con el resultado</p><p class="hp">Al terminar la lectura, Arconte contesta en el mismo chat qué leyó y si quedó aprobado o espera a una persona. Arranca apagado.</p></div><button type="button" class="sw" role="switch" data-k="WhatsAppReply" aria-checked="true" data-needs="WhatsAppIntake"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="row"><div class="tx"><p class="lb">Email: tomar los adjuntos que llegan</p><p class="hp">Cada PDF o imagen enviado a la casilla de Arconte entra como documento.</p></div><button type="button" class="sw" role="switch" data-k="EmailIntake" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="sub-card" data-dep="EmailIntake"><div class="tx"><p class="k">Casilla de ingreso</p><p class="vv" id="em">facturas@surastral.arconte.example</p></div><button type="button" class="btn" data-copy="em">Copiar</button></div>
+</section>
+
+<section class="panel" aria-labelledby="s-rd"><h2 id="s-rd">Lectura con IA y aprobación</h2><p class="sub">La lectura corre en n8n: el backend llama al webhook una vez por modelo.</p>
+<div class="fields" style="border-top:0">
+<div class="f wide"><label for="flow">Flujo de n8n</label><input id="flow" value="arconte-lectura-factura (webhook)" readonly aria-describedby="flow-h"><p class="hp" id="flow-h">Solo lectura. El webhook y su credencial se cambian en la administración de la plataforma, no en esta pantalla.</p></div>
+<div class="f"><label for="m1">Modelo de lectura</label><select id="m1" data-k="model"><option>Gemini 2.5 Flash</option><option>Gemini 2.5 Pro</option><option>GPT-4.1 mini</option></select><p class="hp">Lee cada documento la primera vez.</p></div>
+<div class="f"><label for="m2">Modelo de control (relectura)</label><select id="m2" data-k="model2"><option>GPT-4.1 mini</option><option>Gemini 2.5 Pro</option><option>Gemini 2.5 Flash</option></select><p class="hp">Hace la segunda lectura. Conviene que sea otro modelo.</p></div>
+<div class="f"><label for="thr">Umbral de confianza (%)</label><input id="thr" type="number" inputmode="numeric" step="1" min="50" max="100" value="85" data-k="confidenceThreshold" data-name="Umbral de confianza (%)" aria-describedby="thr-h thr-e"><p class="hp" id="thr-h">Por debajo de esto, un valor se considera dudoso. Entre 50 y 100.</p><p class="err" id="thr-e" role="alert" hidden></p></div>
+<div class="f"><label for="to">Tiempo máximo de espera (s)</label><input id="to" type="number" inputmode="numeric" step="1" min="10" max="600" value="120" data-k="timeoutSec" data-name="Tiempo máximo de espera (s)" aria-describedby="to-h to-e"><p class="hp" id="to-h">Espera máxima de la respuesta de cada modelo. Entre 10 y 600.</p><p class="err" id="to-e" role="alert" hidden></p></div>
+</div>
+<div class="row"><div class="tx"><p class="lb">Aprobar solo lo que pasa todos los controles</p><p class="hp">Apagado: lo que pasa todo queda como Validado hasta que una persona lo apruebe.</p></div><button type="button" class="sw" role="switch" data-k="AutoApprove" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="row"><div class="tx"><p class="lb">Releer lo que no cierra</p><p class="hp">Antes de pedir una persona, el documento se lee por segunda vez con lo que falló a la vista. Cuesta una lectura más, solo para esos documentos.</p></div><button type="button" class="sw" role="switch" data-k="Reread" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="row"><div class="tx"><p class="lb">Confiar en un dato dudoso cuando dos lecturas coinciden</p><p class="hp">Apagado: un valor con poca confianza siempre va a una persona, aunque la segunda lectura diga lo mismo.</p></div><button type="button" class="sw" role="switch" data-k="Agreement" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="row"><div class="tx"><p class="lb">Leer dos veces lo que no tiene código fiscal</p><p class="hp">Un documento sin QR fiscal que lo respalde se lee de nuevo y se comparan número, punto de venta, fecha, CUIT y total. Cualquier diferencia va a una persona.</p></div><button type="button" class="sw" role="switch" data-k="ConfirmReading" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="row"><div class="tx"><p class="lb">Detectar duplicados</p><p class="hp">Un documento con el mismo CUIT, tipo, punto de venta y número que otro va a una persona.</p></div><button type="button" class="sw" role="switch" data-k="Duplicates" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+</section>
+</div>
+
+<div class="colx">
+<section class="panel" aria-labelledby="s-fi"><h2 id="s-fi">Código fiscal del documento</h2><p class="sub">Formatos fiscales que se cruzan con lo que leyó la IA.</p>
+<div class="row"><div class="tx"><p class="lb">Cruzar con el código del documento</p><p class="hp">El código legible por máquina (en Argentina, el QR de ARCA) se decodifica en el navegador y se compara con lo leído. No se hace en celulares ni con archivos de más de 2 MB.</p></div><button type="button" class="sw" role="switch" data-k="FiscalCode" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<fieldset style="border:0;margin:0;padding:0;min-width:0" data-dep-off="FiscalCode"><legend class="hp" style="padding:0 0 4px;font-size:12px;line-height:16px;font-weight:600">Formatos que se cruzan</legend>
+<label class="chk"><input type="checkbox" data-k="fmt-AR" checked> Argentina · QR de ARCA (RG 4892/2020)</label></fieldset>
+</section>
+
+<section class="panel" aria-labelledby="s-al"><h2 id="s-al">Alertas</h2><p class="sub">Comparan cada documento con el historial de su proveedor y avisan de vencimientos. Nunca frenan un documento.</p>
+<div class="row"><div class="tx"><p class="lb">Alertas sobre lo leído</p><p class="hp">Apagadas, no se generan ni se cuentan en Insights.</p></div><button type="button" class="sw" role="switch" data-k="Alerts" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="fields" data-dep-off="Alerts">
+<div class="f"><label for="a1">Total por encima del promedio del proveedor (%)</label><input id="a1" type="number" inputmode="numeric" step="1" min="5" max="500" value="30" data-k="amountPercent" data-name="Total por encima del promedio del proveedor (%)" aria-describedby="a1-e"><p class="hp">Entre 5 y 500.</p><p class="err" id="a1-e" role="alert" hidden></p></div>
+<div class="f"><label for="a2">Aumento del precio unitario (%)</label><input id="a2" type="number" inputmode="numeric" step="1" min="1" max="500" value="10" data-k="pricePercent" data-name="Aumento del precio unitario (%)" aria-describedby="a2-e"><p class="hp">Entre 1 y 500.</p><p class="err" id="a2-e" role="alert" hidden></p></div>
+<div class="f"><label for="a3">Días para considerar un documento antiguo</label><input id="a3" type="number" inputmode="numeric" step="1" min="30" max="3650" value="180" data-k="oldDays" data-name="Días para considerar un documento antiguo" aria-describedby="a3-e"><p class="hp">Entre 30 y 3650.</p><p class="err" id="a3-e" role="alert" hidden></p></div>
+<div class="f"><label for="a4">Días de anticipación para avisar un vencimiento</label><input id="a4" type="number" inputmode="numeric" step="1" min="1" max="60" value="7" data-k="dueSoonDays" data-name="Días de anticipación para avisar un vencimiento" aria-describedby="a4-e"><p class="hp">Entre 1 y 60.</p><p class="err" id="a4-e" role="alert" hidden></p></div>
+</div></section>
+
+<section class="panel" aria-labelledby="s-as"><h2 id="s-as">Preguntas</h2>
+<div class="row" style="border-top:0"><div class="tx"><p class="lb">Preguntas en lenguaje natural</p><p class="hp">El cuadro «Preguntale a Arconte» de Insights. Cada pregunta cuesta dos lecturas cortas.</p></div><button type="button" class="sw" role="switch" data-k="Ask" aria-checked="true"><span class="trk" aria-hidden="true"></span><span class="t">Activado</span></button></div>
+<div class="fields" data-dep-off="Ask"><div class="f wide"><label for="ob">Entidades sobre las que se puede preguntar (separadas por coma)</label><input id="ob" type="text" maxlength="255" value="arconte_documents, arconte_document_lines" data-k="askObjects" aria-describedby="ob-h"><p class="hp" id="ob-h">Por defecto: documentos y sus renglones. Solo lectura y siempre con los permisos de quien pregunta.</p></div></div></section>
+
+<section class="panel" aria-labelledby="s-sc"><h2 id="s-sc">Pantallas y exportación</h2>
+<div class="fields" style="border-top:0">
+<div class="f"><label for="dd">Período que se muestra al abrir</label><select id="dd" data-k="defaultDays"><option value="30">Últimos 30 días</option><option value="60">Últimos 60 días</option><option value="90">Últimos 90 días</option><option value="365">Último año</option></select></div>
+<div class="f"><label for="ef">Formato de exportación que se ofrece primero</label><select id="ef" data-k="defaultExportFormat"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV, separado por comas (.csv)</option><option value="csv-semicolon">CSV para Excel en español, separado por punto y coma (.csv)</option><option value="tsv">Texto separado por tabulaciones (.tsv)</option></select></div>
+<div class="f"><label for="mm">Minutos que lleva cargar un documento a mano</label><input id="mm" type="number" inputmode="numeric" step="1" min="1" max="120" value="5" data-k="manualMinutes" data-name="Minutos que lleva cargar un documento a mano" aria-describedby="mm-h mm-e"><p class="hp" id="mm-h">Con esto Insights estima las horas ahorradas. Entre 1 y 120.</p><p class="err" id="mm-e" role="alert" hidden></p></div>
+</div></section>
+</div>
+</form>
+</div>
+<div class="toast" id="toast" role="status" hidden><b id="tt"></b><span id="td"></span></div>
+</main></div></div>
+<script>
+(function(){
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const form=$('#form'),save=$('#save'),state=$('#state');
+const ctl=()=>$$('#form [data-k]');
+function snap(){return JSON.stringify(ctl().map(c=>[c.dataset.k,c.getAttribute('role')==='switch'?c.getAttribute('aria-checked'):c.type==='checkbox'?c.checked:c.value]))}
+let saved=snap(),ro=false,tmr;
+const on=k=>{const s=$(`.sw[data-k="${k}"]`);return s.getAttribute('aria-checked')==='true'};
+function setSw(b,v){b.setAttribute('aria-checked',v);b.querySelector('.t').textContent=v?'Activado':'Desactivado'}
+function refresh(){
+  // dependencias: lo que cuelga de un interruptor apagado se deshabilita
+  $$('[data-dep]').forEach(e=>e.hidden=!on(e.dataset.dep));
+  $$('[data-dep-off]').forEach(e=>{const off=!on(e.dataset.depOff);e.querySelectorAll('input,select').forEach(i=>i.disabled=off||ro);e.style.opacity=off?.6:1});
+  const wi=on('WhatsAppIntake'),r=$('.sw[data-k="WhatsAppReply"]');
+  if(!wi&&on('WhatsAppReply'))setSw(r,false);
+  r.disabled=ro||!wi;r.title=wi?'':'Para contestar por WhatsApp, primero prendé la toma de archivos de WhatsApp.';
+  $$('.sw').forEach(b=>{if(b!==r)b.disabled=ro});
+  $$('#form input:not([readonly]),#form select').forEach(i=>{const d=i.closest('[data-dep-off]');if(!d)i.disabled=ro});
+  $$('[data-copy]').forEach(b=>b.disabled=false);
+  const dirty=snap()!==saved;
+  save.disabled=ro||!dirty;
+  save.title=ro?'Necesitás el permiso «Arconte Admin» para guardar.':'';
+  state.textContent=ro?'Solo lectura':(dirty?'Cambios sin guardar':'Sin cambios');
+  state.className='state'+(dirty&&!ro?' dirty':'');
+}
+form.addEventListener('click',e=>{const b=e.target.closest('.sw');if(b&&!b.disabled){setSw(b,b.getAttribute('aria-checked')!=='true');refresh()}
+  const c=e.target.closest('[data-copy]');if(c){const v=$('#'+c.dataset.copy).textContent;try{navigator.clipboard&&navigator.clipboard.writeText(v)}catch(x){};c.textContent='Copiado';setTimeout(()=>c.textContent='Copiar',1500)}});
+form.addEventListener('input',()=>{ $$('.f .err').forEach(x=>x.hidden=true);$$('#form [aria-invalid]').forEach(x=>x.removeAttribute('aria-invalid'));refresh()});
+form.addEventListener('submit',e=>e.preventDefault());
+function toast(t,d,bad){const el=$('#toast');$('#tt').textContent=t;$('#td').textContent=d;el.className='toast'+(bad?' bad':'');el.hidden=false;clearTimeout(tmr);tmr=setTimeout(()=>el.hidden=true,4000)}
+save.addEventListener('click',()=>{
+  let first=null;
+  $$('#form input[type=number]').forEach(i=>{
+    if(i.disabled)return;
+    const v=Number(i.value),lo=+i.min,hi=+i.max,bad=i.value===''||!Number.isInteger(v)||v<lo||v>hi;
+    if(bad){i.setAttribute('aria-invalid','true');const er=i.parentElement.querySelector('.err');er.textContent=`${i.dataset.name} debe ser un número entero entre ${lo} y ${hi}.`;er.hidden=false;first=first||i}
+  });
+  if(first){toast('No se pudo guardar la configuración','Revisá los campos marcados.',true);first.focus();return}
+  saved=snap();refresh();toast('Configuración guardada','Los cambios valen para lo que se lea desde ahora.');
+});
+$('#asro').addEventListener('change',e=>{ro=e.target.checked;
+  $('#perm').className=ro?'note warn':'note';
+  $('#permtxt').textContent=ro?'Podés ver la configuración pero no cambiarla. Pedile a un administrador el permiso «Arconte Admin».':'Cambiar esta configuración requiere el permiso «Arconte Admin» (Arconte_Manage). Tenés ese permiso: podés editar y guardar.';
+  refresh()});
+$$('.side a').forEach(a=>a.addEventListener('click',e=>e.preventDefault()));
+refresh();
+})();
+</script></body></html>

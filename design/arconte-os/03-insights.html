@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arconte · Insights</title>
+<style>
+:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-default:0.25rem;--radius-lg-token:0.5rem;--radius-xl-token:0.75rem;--duration-fast:150ms;--ease-standard:cubic-bezier(.4,0,.2,1);--z-sticky:20}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:400 14px/20px var(--font-body),system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{height:100dvh;display:flex;flex-direction:column}
+.topbar{height:56px;flex:none;display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);position:relative;z-index:var(--z-sticky)}
+.brand{font:700 20px/26px var(--font-display),var(--font-body),system-ui,sans-serif;letter-spacing:-.015em;display:flex;align-items:center;gap:8px;width:232px}
+.brand .mk{width:24px;height:24px;border-radius:6px;background:var(--color-primary);color:var(--color-surface);display:grid;place-items:center;font-size:12px;line-height:16px;font-weight:700}
+.crumbs{color:var(--color-text-muted);font-size:12px;line-height:16px}
+.crumbs b{color:var(--color-text-main);font-weight:600}
+.sp{flex:1}
+.me{width:32px;height:32px;border-radius:9999px;background:var(--color-primary-soft);border:1px solid var(--color-primary);display:grid;place-items:center;font-size:12px;font-weight:600}
+.body{flex:1;min-height:0;display:grid;grid-template-columns:248px minmax(0,1fr)}
+.side{background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:8px;overflow:auto;display:flex;flex-direction:column}
+.side h2{margin:12px 8px 4px;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
+.side ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.side a{height:32px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-lg-token);color:inherit;text-decoration:none;font-size:14px}
+.side a:hover{background:var(--color-surface-alt)}
+.side a[aria-current=page]{background:var(--color-primary-soft);box-shadow:inset 3px 0 0 0 var(--color-primary);font-weight:600}
+.side .foot{margin-top:auto;padding:8px;border-top:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 480px;gap:16px;padding:16px;min-height:0;height:100%}
+.col{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:2px}
+.head{display:flex;align-items:flex-start;gap:12px}
+.head h1{margin:0;font:700 28px/34px var(--font-body),system-ui,sans-serif;letter-spacing:-.02em}
+.head p{margin:2px 0 0;color:var(--color-text-muted);font-size:14px;line-height:20px}
+.head .tools{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none;padding-top:4px}
+.fresh{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.fresh.stale{color:var(--color-status-warning);font-weight:600}
+.btn{height:32px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;transition:background-color var(--duration-fast) var(--ease-standard)}
+.btn:hover{background:var(--color-surface-alt)}
+.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.btn.pri:hover{background:var(--color-primary-strong)}
+.btn:disabled{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-subtle);cursor:not-allowed}
+select.sel{height:32px;padding:0 28px 0 8px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:14px}
+.panel{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);box-shadow:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);padding:16px;min-width:0}
+.panel h2{margin:0;font:600 16px/22px var(--font-body),system-ui,sans-serif;letter-spacing:-.01em}
+.panel h2 small{font-size:12px;line-height:16px;font-weight:400;color:var(--color-text-muted);letter-spacing:0;margin-left:4px}
+.sub{margin:2px 0 0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tile{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);box-shadow:0 1px 2px rgba(15,23,42,.04);padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tile.strong{background:var(--color-primary-soft);border-color:var(--color-primary)}
+.tile.warn{border-color:var(--color-status-warning)}
+.tile.bad{border-color:var(--color-status-danger)}
+.tile .l{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
+.tile.strong .l{color:var(--color-text-main)}
+.tile .v{font:700 28px/32px var(--font-body),system-ui,sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tile.warn .v{color:var(--color-status-warning)}
+.tile.bad .v{color:var(--color-status-danger)}
+.tile .h{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.tile.strong .h{color:var(--color-text-main)}
+svg.chart{display:block;width:100%;height:auto;margin-top:8px;overflow:visible}
+svg text{font-family:var(--font-body),system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:var(--color-text-muted)}
+svg text.main{fill:var(--color-text-main)}
+svg text.strong{fill:var(--color-text-main);font-weight:600}
+svg .grid{stroke:var(--color-border-subtle);stroke-width:1}
+svg .track{fill:var(--color-surface-alt)}
+svg .bar{fill:var(--color-primary)}
+svg .bar.low{fill:var(--color-text-muted)}
+svg .s-proc{fill:var(--color-status-info)}svg .s-rev{fill:var(--color-status-warning)}svg .s-val{fill:var(--color-text-muted)}svg .s-apr{fill:var(--color-status-success)}svg .s-exp{fill:var(--color-primary)}svg .s-err{fill:var(--color-status-danger)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.legend{display:flex;gap:12px;align-items:center;font-size:12px;line-height:16px;color:var(--color-text-muted);margin-top:4px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+/* ask */
+.ask{display:flex;flex-direction:column;gap:12px;min-height:0}
+.ask-row{display:flex;gap:8px}
+.ask-row input{flex:1;min-width:0;height:36px;padding:0 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface-alt);font-size:14px}
+.ask-row input::placeholder{color:var(--color-text-placeholder)}
+.ask-row input:focus{background:var(--color-surface);border-color:var(--color-primary)}
+.ask-row .btn{height:36px}
+.ex{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.chip{border:1px solid var(--color-border-strong);background:var(--color-surface);border-radius:var(--radius-default);padding:4px 8px;font-size:12px;line-height:16px;font-weight:500;text-align:left}
+.chip:hover{background:var(--color-primary-soft);border-color:var(--color-primary)}
+.chip:disabled{color:var(--color-text-muted);cursor:not-allowed;background:var(--color-surface-alt)}
+.reply{border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.reply p{margin:0}
+.reply .ans{font-size:14px;line-height:20px;font-weight:500}
+.reply .fail{color:var(--color-status-danger)}
+.think{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.spin{width:14px;height:14px;border:2px solid var(--color-border-strong);border-top-color:var(--color-primary);border-radius:9999px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tw{border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);overflow:auto;max-height:340px}
+table{width:100%;border-collapse:collapse;font-size:12px;line-height:16px}
+th{position:sticky;top:0;background:var(--color-surface-alt);text-align:left;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);padding:8px;border-bottom:1px solid var(--color-border-subtle)}
+td{padding:8px;border-bottom:1px solid var(--color-border-subtle);vertical-align:top}
+th.n,td.n{text-align:right;font-variant-numeric:tabular-nums}
+td.n{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px}
+tfoot td{font-weight:600;background:var(--color-surface-alt);border-bottom:0}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:var(--radius-default);border:1px solid var(--color-border-subtle);background:var(--color-surface-alt);color:var(--color-text-muted);font-size:12px;font-weight:500}
+.note{display:flex;gap:8px;align-items:flex-start;padding:8px;background:var(--color-status-info-soft);color:var(--color-status-info);border:1px solid var(--color-status-info);border-radius:var(--radius-lg-token);font-size:12px;line-height:16px;font-weight:500}
+@media (max-width:1100px){body{overflow:auto}.body{grid-template-columns:minmax(0,1fr)}.side{display:none}.cols{grid-template-columns:minmax(0,1fr);height:auto}.col{overflow:visible}.two{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.head{flex-wrap:wrap}.brand{width:auto}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1 3h6l1-3h5"/><path d="M5 5h14l2 8v6H3v-6z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4"/><path d="M4 20h16"/><path d="M8 16v-5M12 16V8M16 16v-3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14 4l2-2"/><path d="M20 20v-5h-5"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+</defs></svg>
+<div class="app">
+<header class="topbar"><div class="brand"><span class="mk" aria-hidden="true">V</span>Vantegrate OS</div><span class="crumbs">Comercial Sur Austral · <b>Arconte</b> · Insights</span><span class="sp"></span><span class="me" role="img" aria-label="Matías Rojas, administración" title="Matías Rojas">MR</span></header>
+<div class="body">
+<nav class="side" aria-label="Navegación principal">
+<ul><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>Inicio</a></li><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>Consola de chat</a></li><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg>Contactos</a></li></ul>
+<h2>Arconte · Facturas de proveedores</h2>
+<ul><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg>Mesa de entrada</a></li><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Revisión de documento</a></li><li><a href="#" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg>Insights</a></li><li><a href="#"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg>Setup de Arconte</a></li></ul>
+<div class="foot">Comercial Sur Austral S.R.L. · CUIT 30-36151743-8<br>Datos de ejemplo, sin conexión</div>
+</nav>
+<main class="cols" aria-labelledby="t">
+<div class="col" id="left">
+<header class="head"><div><h1 id="t">Insights</h1><p>Qué hizo Arconte con los documentos recibidos</p></div>
+<div class="tools"><span id="fresh" class="fresh" role="status">Actualizado 10:42</span>
+<button class="btn" type="button" id="refresh"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Actualizar</button>
+<label class="sr" for="range">Período de recepción</label>
+<select class="sel" id="range"><option value="30" selected>Últimos 30 días</option><option value="60">Últimos 60 días</option><option value="90">Últimos 90 días</option><option value="365">Último año</option></select></div></header>
+<section class="tiles" id="tiles" aria-label="Indicadores del período"></section>
+<section class="panel" aria-labelledby="h-vol"><h2 id="h-vol">Documentos recibidos <small id="volsub">por día</small></h2><svg class="chart" id="c-vol" viewBox="0 0 616 190" role="img" aria-label="Documentos recibidos por día"></svg></section>
+<div class="two">
+<section class="panel" aria-labelledby="h-sup"><h2 id="h-sup">Proveedores con mayor monto</h2><p class="sub">Documentos aprobados y exportados, en ARS</p><svg class="chart" id="c-sup" viewBox="0 0 292 276" role="img" aria-label="Ranking de proveedores por monto"></svg></section>
+<div class="stack">
+<section class="panel" aria-labelledby="h-st"><h2 id="h-st">Por estado</h2><svg class="chart" id="c-st" viewBox="0 0 292 150" role="img" aria-label="Documentos por estado"></svg></section>
+<section class="panel" aria-labelledby="h-or"><h2 id="h-or">Cómo llegaron</h2><svg class="chart" id="c-or" viewBox="0 0 292 78" role="img" aria-label="Documentos por origen"></svg></section>
+</div></div>
+</div>
+<aside class="col" aria-label="Preguntale a Arconte"><section class="panel ask" aria-labelledby="h-ask">
+<div><h2 id="h-ask">Preguntale a Arconte</h2><p class="sub">Preguntá con tus palabras sobre los documentos. Los números salen de tus datos, no de la memoria del modelo.</p></div>
+<form class="ask-row" id="askf"><label class="sr" for="q">Tu pregunta</label><input id="q" type="text" maxlength="500" autocomplete="off" placeholder="¿Cuánto le compramos a cada proveedor este mes?"><button class="btn pri" type="submit" id="go" disabled>Preguntar</button></form>
+<div class="ex" id="ex" aria-label="Ejemplos de preguntas"></div>
+<div id="reply" aria-live="polite"></div>
+</section></aside>
+</main></div></div>
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const fmt=(n,d)=>{d=d==null?2:d;const s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0?'-':'')+s.join(',')};
+const money=n=>'$ '+fmt(n);
+const END=Date.UTC(2026,4,14),DAY=864e5;
+const dd=t=>{const d=new Date(t);return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')};
+const V30=[9,9,10,2,1,12,9,8,9,10,2,1,10,10,9,8,2,1,2,12,9,10,9,8,3,1,12,10,9,7];
+const STAT=[['proc','Procesando',6],['rev','En revisión',17],['val','Validados',23],['apr','Aprobados',118],['exp','Exportados',41],['err','Con error',9]];
+const SUP=[['Distribuidora Pampeana S.A.',14280450.00,38],['Logística Andina S.R.L.',9865120.50,27],['Ferretería Industrial del Sur S.A.',7412380.00,21],['Alimentos del Litoral S.A.',6108740.25,19],['Agroinsumos Cuyo S.A.',4951230.00,14],['Papelera Río de la Plata S.A.',3327690.10,22]];
+const ORI=[['Subida',96],['WhatsApp',71],['Email',47]];
+let seed=7;const rnd=()=>(seed=(seed*1103515245+12345)&0x7fffffff)/0x7fffffff;
+function volumeFor(days){
+  if(days===30)return V30.map((v,i)=>({t:END-(29-i)*DAY,v}));
+  const out=[];
+  if(days===60){seed=11;for(let i=0;i<30;i++){const t=END-(59-i)*DAY,w=new Date(t).getUTCDay();out.push({t,v:(w===0||w===6)?Math.round(rnd()*3):7+Math.round(rnd()*5)})}return out.concat(V30.map((v,i)=>({t:END-(29-i)*DAY,v})))}
+  seed=days;const weeks=days===90?13:52;
+  for(let k=0;k<weeks;k++){const t=END-(weeks-1-k)*7*DAY;out.push({t,v:k===weeks-1?47:44+Math.round(rnd()*22)})}
+  return out;
+}
+function split(total,parts){const sum=parts.reduce((a,b)=>a+b,0);const raw=parts.map(p=>p*total/sum);const base=raw.map(Math.floor);let left=total-base.reduce((a,b)=>a+b,0);raw.map((r,i)=>[r-base[i],i]).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{if(left>0){base[i]++;left--}});return base}
+function nice(m){const s=m>60?50:m>20?10:5;return Math.ceil(m/s)*s}
+let days=30;
+function render(){
+  const vol=volumeFor(days),weekly=days>60,total=vol.reduce((a,b)=>a+b.v,0),k=total/214;
+  const st=split(total,STAT.map(s=>s[2])),or=split(total,ORI.map(o=>o[1]));
+  const read=st[1]+st[2]+st[3]+st[4],approved=st[3]+st[4],untouched=Math.round(read*151/199);
+  const alerts=Math.round(28*k),amount=48732915.40*(approved/159),hours=untouched*5/60;
+  const tiles=[
+    ['Documentos recibidos',total,'','',`${read} leídos, ${st[5]} con error`],
+    ['Leídos sin tocar',Math.round(untouched/read*100)+'%','strong','',`${untouched} de ${read} documentos leídos`],
+    ['En espera de una persona',st[1],st[1]>0?'warn':'','',`${st[2]} validados sin aprobar`],
+    ['Con error',st[5],st[5]>0?'bad':'','','No se pudieron leer'],
+    ['Con alertas',alerts,'','','Se comparan con el historial del proveedor'],
+    ['Tiempo promedio de lectura',fmt(days===30?11.4:(days===60?11.9:12.3),1)+' s','','','por documento'],
+    ['Horas de carga ahorradas',fmt(hours,1)+' h','','','Estimado: 5 min por documento que nadie cargó'],
+    ['Monto procesado',money(amount).replace(/,\d\d$/,''),'','',`en ${approved} documentos aprobados`]
+  ];
+  $('#tiles').innerHTML=tiles.map(t=>`<div class="tile ${t[2]}"><span class="l">${t[0]}</span><span class="v">${t[1]}</span><span class="h">${t[4]}</span></div>`).join('');
+  // volumen
+  const W=616,H=190,L=28,B=22,T=8,mx=nice(Math.max(...vol.map(b=>b.v))),ch=H-B-T,sw=(W-L)/vol.length;
+  let s='';for(let g=0;g<=mx;g+=mx/3){const y=T+ch-g/mx*ch;s+=`<line class="grid" x1="${L}" x2="${W}" y1="${y}" y2="${y}"/><text x="${L-6}" y="${y+4}" text-anchor="end">${Math.round(g)}</text>`}
+  vol.forEach((b,i)=>{const h=b.v?Math.max(2,b.v/mx*ch):0,w=new Date(b.t).getUTCDay(),low=!weekly&&(w===0||w===6);s+=`<rect class="bar${low?' low':''}" x="${L+i*sw+sw*.15}" y="${T+ch-h}" width="${sw*.7}" height="${h}" rx="1.5"><title>${weekly?'Semana del ':''}${dd(b.t)}: ${b.v} documentos${low?' (fin de semana)':''}</title></rect>`});
+  s+=`<text x="${L}" y="${H-4}">${dd(vol[0].t)}</text><text x="${W}" y="${H-4}" text-anchor="end">${dd(vol[vol.length-1].t)}</text>`;
+  $('#c-vol').innerHTML=s;$('#c-vol').setAttribute('aria-label',`Documentos recibidos ${weekly?'por semana':'por día'}: ${total} en el período`);$('#volsub').textContent=weekly?'por semana':'por día';
+  // proveedores
+  const hi=SUP[0][1]*k;s='';SUP.forEach((p,i)=>{const y=i*46,amt=p[1]*(approved/159),w=Math.max(4,p[1]/SUP[0][1]*180);s+=`<text class="main" x="0" y="${y+13}">${p[0]}</text><text x="292" y="${y+13}" text-anchor="end">${Math.max(1,Math.round(p[2]*k))} doc.</text><rect class="track" x="0" y="${y+22}" width="180" height="10" rx="2"/><rect class="bar" x="0" y="${y+22}" width="${w}" height="10" rx="2"/><text class="strong" x="292" y="${y+32}" text-anchor="end">${fmt(amt)}</text>`});
+  $('#c-sup').innerHTML=s;
+  // estado
+  s='';STAT.forEach((d,i)=>{const y=i*25,w=Math.max(st[i]?3:0,st[i]/Math.max(...st)*110);s+=`<text class="main" x="0" y="${y+13}">${d[1]}</text><rect class="track" x="86" y="${y+3}" width="110" height="12" rx="2"/><rect class="s-${d[0]}" x="86" y="${y+3}" width="${w}" height="12" rx="2"/><text class="strong" x="292" y="${y+13}" text-anchor="end">${st[i]} · ${Math.round(st[i]/total*100)}%</text>`});
+  $('#c-st').innerHTML=s;
+  s='';ORI.forEach((d,i)=>{const y=i*25,w=or[i]/Math.max(...or)*110;s+=`<text class="main" x="0" y="${y+13}">${d[0]}</text><rect class="track" x="86" y="${y+3}" width="110" height="12" rx="2"/><rect class="bar" x="86" y="${y+3}" width="${w}" height="12" rx="2"/><text class="strong" x="292" y="${y+13}" text-anchor="end">${or[i]} · ${Math.round(or[i]/total*100)}%</text>`});
+  $('#c-or').innerHTML=s;
+}
+$('#range').addEventListener('change',e=>{days=+e.target.value;render();$('#fresh').textContent='Actualizado 10:42';$('#fresh').className='fresh'});
+$('#refresh').addEventListener('click',()=>{render();const f=$('#fresh');f.textContent='Actualizado 10:43';f.className='fresh'});
+setTimeout(()=>{const f=$('#fresh');f.textContent='Hay datos nuevos';f.className='fresh stale'},9000);
+render();
+// preguntas
+const EX=['¿Cuánto le compramos a cada proveedor este mes?','¿Qué documentos vencen en los próximos 30 días?','¿Cuál fue el documento más grande y de qué proveedor?'];
+const A={
+ prov:{a:'En lo que va de mayo le compraste $ 17.281.857,00 a 8 proveedores. El que más facturó es Distribuidora Pampeana S.A.',look:'total de documentos aprobados, validados y exportados del 01/05/2026 al 14/05/2026, sumado por proveedor, en ARS (IVA incluido)',cols:[['Proveedor'],['Docs','n'],['Total ARS','n']],rows:[['Distribuidora Pampeana S.A.','11','5.100.513,00'],['Logística Andina S.R.L.','8','3.605.800,00'],['Ferretería Industrial del Sur S.A.','6','2.546.445,00'],['Alimentos del Litoral S.A.','7','2.057.952,00'],['Agroinsumos Cuyo S.A.','4','1.607.775,00'],['Papelera Río de la Plata S.A.','7','1.092.872,00'],['Servicios Informáticos Delta S.R.L.','2','774.400,00'],['Transportes Mediterráneo S.R.L.','2','496.100,00']],foot:['Total','47','17.281.857,00'],note:'Mostrando 8 de 8 filas.'},
+ vence:{a:'Hay 5 documentos que vencen entre hoy y el 13/06/2026, por $ 3.470.145,00 en total.',look:'documentos no exportados con vencimiento entre el 14/05/2026 y el 13/06/2026, ordenados por fecha',cols:[['Proveedor'],['Comprobante'],['Vence'],['Total ARS','n']],rows:[['Distribuidora Pampeana S.A.','FC A 0005-00018342','21/05/2026','1.245.300,00'],['Logística Andina S.R.L.','FC A 0012-00004471','24/05/2026','842.600,00'],['Ferretería Industrial del Sur S.A.','FC A 0003-00091205','28/05/2026','512.045,00'],['Servicios Informáticos Delta S.R.L.','FC C 0002-00001120','03/06/2026','387.200,00'],['Papelera Río de la Plata S.A.','FC A 0009-00027716','12/06/2026','483.000,00']],foot:['Total','','','3.470.145,00'],note:'Mostrando 5 de 5 filas.'},
+ mayor:{a:'El documento más grande del período es la factura A 0005-00018290 de Distribuidora Pampeana S.A., por $ 3.482.380,00 (IVA 21% incluido).',look:'el documento con mayor total del 15/04/2026 al 14/05/2026, con su proveedor',cols:[['Proveedor'],['Comprobante'],['Fecha'],['Total ARS','n']],rows:[['Distribuidora Pampeana S.A.','FC A 0005-00018290','06/05/2026','3.482.380,00']],note:'Mostrando 1 de 1 filas.'}
+};
+const ex=$('#ex'),q=$('#q'),go=$('#go'),rep=$('#reply');let busy=false;
+EX.forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=t;b.addEventListener('click',()=>{q.value=t;ask()});ex.appendChild(b)});
+const sync=()=>{go.disabled=busy||!q.value.trim();ex.querySelectorAll('button').forEach(b=>b.disabled=busy)};
+q.addEventListener('input',sync);
+function answer(text){const t=text.toLowerCase();return /proveedor|compr|factur/.test(t)&&!/mayor|grande/.test(t)?A.prov:/venc|vence/.test(t)?A.vence:/mayor|grande|m[aá]s alto/.test(t)?A.mayor:null}
+function show(r){
+  if(!r){rep.innerHTML='<div class="reply"><p class="ans fail">Arconte no pudo responder eso. Probá preguntándolo de otra manera.</p></div>';return}
+  const th=r.cols.map(c=>`<th scope="col"${c[1]?' class="n"':''}>${c[0]}</th>`).join('');
+  const tr=r.rows.map(x=>'<tr>'+x.map((c,i)=>`<td${r.cols[i][1]?' class="n"':''}>${c}</td>`).join('')+'</tr>').join('');
+  const tf=r.foot?'<tfoot><tr>'+r.foot.map((c,i)=>`<td${r.cols[i][1]?' class="n"':''}>${c}</td>`).join('')+'</tr></tfoot>':'';
+  rep.innerHTML=`<div class="reply"><p class="ans">${r.a}</p><p class="sub">Lo que busqué: ${r.look}.</p><div class="tw" tabindex="0" role="region" aria-label="Tabla de la respuesta"><table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody>${tf}</table></div><p class="sub">${r.note}</p></div>`;
+}
+function ask(){const text=q.value.trim();if(!text||busy)return;busy=true;sync();rep.innerHTML='<div class="reply"><div class="think"><span class="spin" aria-hidden="true"></span>Buscando…</div></div>';
+  setTimeout(()=>{busy=false;show(answer(text));sync()},700)}
+$('#askf').addEventListener('submit',e=>{e.preventDefault();ask()});
+q.value=EX[0];sync();show(A.prov);
+document.querySelectorAll('.side a').forEach(a=>a.addEventListener('click',e=>e.preventDefault()));
+})();
+</script></body></html>
