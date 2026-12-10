@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod arconte;
+pub mod arconte_documents;
+mod arconte_export;
 pub mod assistant_prompt;
 pub mod assistant_runtime;
 pub mod auth;

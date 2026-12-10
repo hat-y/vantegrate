@@ -119,6 +119,14 @@ pub mod code {
     pub const INVALID_ORDER: &str = "INVALID_ORDER";
     /// Too many login attempts (ADR-0001 D15); the response carries `Retry-After`.
     pub const RATE_LIMITED: &str = "RATE_LIMITED";
+    /// `/api/v1/arconte/documents/{id}`: unknown, deleted or another tenant's document.
+    pub const ARCONTE_DOCUMENT_NOT_FOUND: &str = "ARCONTE_DOCUMENT_NOT_FOUND";
+    /// The document's status does not allow the action (edit, approve, reprocess).
+    pub const ARCONTE_INVALID_STATE: &str = "ARCONTE_INVALID_STATE";
+    /// Approval refused: the stored validation has an ERROR.
+    pub const ARCONTE_VALIDATION_ERRORS: &str = "ARCONTE_VALIDATION_ERRORS";
+    /// Export with no approved document to take.
+    pub const ARCONTE_NOTHING_TO_EXPORT: &str = "ARCONTE_NOTHING_TO_EXPORT";
     /// The n8n provider gate refused the call (ADR-0001 D42): bad, missing or stale credentials.
     pub const PROVIDER_UNAUTHORIZED: &str = "PROVIDER_UNAUTHORIZED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";

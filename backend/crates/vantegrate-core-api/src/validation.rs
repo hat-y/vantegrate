@@ -126,6 +126,11 @@ impl Fields {
         self
     }
 
+    /// No problem recorded yet.
+    pub fn is_empty(&self) -> bool {
+        self.errors.is_empty()
+    }
+
     pub fn finish(self) -> Result<(), ApiError> {
         if self.errors.is_empty() {
             Ok(())

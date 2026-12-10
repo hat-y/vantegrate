@@ -311,6 +311,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/runs", get(list_runs))
         .route("/runs/{run_id}", get(run_detail))
+        .merge(crate::arconte_documents::routes())
 }
 
 /// Route guard of every Arconte route: the `arconte` module licence first (403
@@ -339,7 +340,7 @@ impl FromRequestParts<AppState> for ArconteAccess {
 
 const APP_SLUG: &str = "arconte";
 
-fn iso(at: DateTime<Utc>) -> String {
+pub(crate) fn iso(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 

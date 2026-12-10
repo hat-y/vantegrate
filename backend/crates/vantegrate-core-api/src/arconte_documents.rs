@@ -1,0 +1,1363 @@
+//! `/api/v1/arconte/documents` and `/settings` (T6 of arconte-os): list with filters and counts,
+//! detail, edit, approve, reprocess, soft delete, export and the tenant settings. Port of the
+//! Salesforce `ArconteController` / `ArconteExport` / `ArconteFeatures`. Reading (T7) and
+//! validation / alerts (T8) fill the data this module stores and shows.
+//!
+//! Gate: the same as the pilot (`ArconteAccess`: module licence, then `app.arconte:visible`),
+//! plus one capability per action, each satisfied by its own grant or by `setup:manage`:
+//! read `arconte_documents:read`, edit `arconte_documents:edit`, delete `arconte_documents:delete`,
+//! approve `tool.arconte_approve:execute`, export `tool.arconte_export:execute`; settings are
+//! read with the read capability and written only with `setup:manage`.
+
+use std::collections::{BTreeMap, HashMap};
+
+use axum::Json;
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Path, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use chrono::{Duration, NaiveDate, Utc};
+use serde_json::{Map, Value};
+use uuid::Uuid;
+use vantegrate_core_store::arconte_documents::{
+    ArconteDocumentFilter, ArconteDocumentRow, ArconteLineRow, ArconteSettingsRow, PatchValue,
+};
+use vantegrate_core_types::arconte_documents::{
+    ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
+    ArconteDocumentSummary, ArconteExportRequest, ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS,
+    SOURCES, STATUSES,
+};
+use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
+
+use crate::app::AppState;
+use crate::arconte::{ArconteAccess, iso};
+use crate::auth::parse_json;
+use crate::capability::Principal;
+use crate::custom_objects::{object_body, reject_unknown};
+use crate::error::{ApiError, code};
+use crate::permission_sets::{begin, internal};
+use crate::validation::Fields;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/documents", get(list_documents))
+        .route("/documents/export", post(export_documents))
+        .route(
+            "/documents/{id}",
+            get(get_document)
+                .patch(patch_document)
+                .delete(delete_document),
+        )
+        .route("/documents/{id}/approve", post(approve_document))
+        .route("/documents/{id}/reprocess", post(reprocess_document))
+        .route("/settings", get(get_settings).put(put_settings))
+}
+
+// ── Capabilities ───────────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy)]
+enum Cap {
+    Read,
+    Edit,
+    Delete,
+    Approve,
+    Export,
+}
+
+/// `setup:manage` always passes; otherwise the action's own grant is required (403 names it).
+fn require(p: &Principal, cap: Cap) -> Result<(), ApiError> {
+    if p.require(ResourceType::Setup, SETUP_KEY, Action::Manage)
+        .is_ok()
+    {
+        return Ok(());
+    }
+    match cap {
+        Cap::Read => p.require(ResourceType::Object, "arconte_documents", Action::Read),
+        Cap::Edit => p.require(ResourceType::Object, "arconte_documents", Action::Edit),
+        Cap::Delete => p.require(ResourceType::Object, "arconte_documents", Action::Delete),
+        Cap::Approve => p.require(ResourceType::Tool, "arconte_approve", Action::Execute),
+        Cap::Export => p.require(ResourceType::Tool, "arconte_export", Action::Execute),
+    }
+}
+
+fn not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        code::ARCONTE_DOCUMENT_NOT_FOUND,
+        "El documento no existe.",
+    )
+}
+
+fn invalid_state(detail: impl Into<String>) -> ApiError {
+    ApiError::conflict(code::ARCONTE_INVALID_STATE, detail)
+}
+
+fn doc_id(raw: &str) -> Result<Uuid, ApiError> {
+    Uuid::parse_str(raw).map_err(|_| not_found())
+}
+
+// ── Pure helpers ───────────────────────────────────────────────────────────────────────────────
+
+/// A JSON member or text as a decimal with at most `max_int` integer and `max_frac` fraction
+/// digits (`-12.50`): returned trimmed, still text (never a float). `None` when it is not one.
+pub(crate) fn parse_decimal(raw: &str, max_int: usize, max_frac: usize) -> Option<String> {
+    let t = raw.trim();
+    let digits = t.strip_prefix('-').unwrap_or(t);
+    let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
+    let all_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let well_formed = !int.is_empty()
+        && all_digits(int)
+        && all_digits(frac)
+        && (frac.is_empty() == !digits.contains('.'));
+    (well_formed && int.len() <= max_int && frac.len() <= max_frac).then(|| t.to_string())
+}
+
+/// `-0012.5000` -> `-12.5`, `0.00` -> `0`: equal numbers compare equal as text.
+pub(crate) fn canonical_decimal(s: &str) -> String {
+    let (neg, digits) = match s.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, s),
+    };
+    let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
+    let int = int.trim_start_matches('0');
+    let frac = frac.trim_end_matches('0');
+    let int = if int.is_empty() { "0" } else { int };
+    let zero = int == "0" && frac.is_empty();
+    let sign = if neg && !zero { "-" } else { "" };
+    if frac.is_empty() {
+        format!("{sign}{int}")
+    } else {
+        format!("{sign}{int}.{frac}")
+    }
+}
+
+/// Port of `ArconteExtractionService.uniqueKeyOf`: supplier digits (or, for a foreign supplier
+/// without tax id, its upper-case alphanumeric name) | type | letter | point of sale and number
+/// without leading zeros, cut to 80 characters. `None` without supplier or number.
+pub(crate) fn unique_key_of(
+    tax_id: Option<&str>,
+    foreign: bool,
+    name: Option<&str>,
+    document_type: Option<&str>,
+    letter: Option<&str>,
+    point_of_sale: Option<&str>,
+    number: Option<&str>,
+) -> Option<String> {
+    let mut supplier: String = tax_id
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    if supplier.is_empty() && foreign {
+        supplier = name
+            .unwrap_or_default()
+            .to_uppercase()
+            .chars()
+            .filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            .collect();
+    }
+    let number = number.map(str::trim).filter(|n| !n.is_empty())?;
+    if supplier.is_empty() {
+        return None;
+    }
+    let strip = |s: &str| s.trim_start_matches('0').to_string();
+    let key = format!(
+        "{supplier}|{}|{}|{}|{}",
+        document_type.unwrap_or_default(),
+        letter.unwrap_or_default(),
+        strip(point_of_sale.unwrap_or_default()),
+        strip(number)
+    );
+    Some(key.chars().take(80).collect())
+}
+
+/// Does the stored validation (T8: a JSON array of `{ "severity": "ERROR" | "WARN" | "OK", .. }`)
+/// hold an ERROR? Empty or unreadable validation holds none.
+pub(crate) fn validation_has_error(validation: &str) -> bool {
+    serde_json::from_str::<Value>(validation)
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .is_some_and(|checks| {
+            checks.iter().any(|c| {
+                c.get("severity")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("error"))
+            })
+        })
+}
+
+/// Whole percent, rounded half up, of `part` in `whole` (0 when there is nothing).
+pub(crate) fn percent(part: i64, whole: i64) -> i32 {
+    if whole <= 0 {
+        return 0;
+    }
+    ((part * 100 + whole / 2) / whole) as i32
+}
+
+// ── Row -> DTO ─────────────────────────────────────────────────────────────────────────────────
+
+fn day(d: Option<NaiveDate>) -> Option<String> {
+    d.map(|d| d.format("%Y-%m-%d").to_string())
+}
+
+fn json_or(text: &str, empty: Value) -> Value {
+    serde_json::from_str(text).unwrap_or(empty)
+}
+
+fn line_dto(l: ArconteLineRow) -> ArconteDocumentLine {
+    ArconteDocumentLine {
+        line_number: l.line_number,
+        code: l.code,
+        description: l.description,
+        quantity: l.quantity,
+        unit: l.unit,
+        unit_price: l.unit_price,
+        vat_rate: l.vat_rate,
+        amount: l.amount,
+    }
+}
+
+fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) -> ArconteDocument {
+    ArconteDocument {
+        id: r.id.to_string(),
+        code: r.code,
+        status: r.status,
+        source: r.source,
+        source_reference: r.source_reference,
+        file_name: r.file_name,
+        content_type: r.content_type,
+        file_size: r.file_size,
+        document_type: r.document_type,
+        letter: r.letter,
+        point_of_sale: r.point_of_sale,
+        document_number: r.document_number,
+        issue_date: day(r.issue_date),
+        due_date: day(r.due_date),
+        supplier_name: r.supplier_name,
+        supplier_tax_id: r.supplier_tax_id,
+        supplier_foreign: r.supplier_foreign,
+        buyer_name: r.buyer_name,
+        buyer_tax_id: r.buyer_tax_id,
+        payment_terms: r.payment_terms,
+        currency: r.currency,
+        net_amount: r.net_amount,
+        non_taxed_amount: r.non_taxed_amount,
+        vat_amount: r.vat_amount,
+        perceptions_amount: r.perceptions_amount,
+        total_amount: r.total_amount,
+        cae: r.cae,
+        cae_due_date: day(r.cae_due_date),
+        confidence: r.confidence,
+        field_confidence: json_or(&r.field_confidence, Value::Object(Map::new())),
+        corrected_fields: r.corrected_fields,
+        human_touched: r.human_touched,
+        qr_status: r.qr_status,
+        notes: r.notes,
+        alert_count: r.alert_count,
+        validation: json_or(&r.validation, Value::Array(vec![])),
+        alerts: json_or(&r.alerts, Value::Array(vec![])),
+        error_message: r.error_message,
+        processing_ms: r.processing_ms,
+        model: r.model,
+        approved_at: r.approved_at.map(iso),
+        approved_by: r.approved_by.map(|u| u.to_string()),
+        exported_at: r.exported_at.map(iso),
+        created_by: r.created_by.map(|u| u.to_string()),
+        created_at: iso(r.created_at),
+        updated_at: iso(r.updated_at),
+        lines: lines.map(|l| l.into_iter().map(line_dto).collect()),
+    }
+}
+
+// ── Settings ───────────────────────────────────────────────────────────────────────────────────
+
+/// Feature keys (Salesforce `ArconteFeatures`) and whether each starts on. The two WhatsApp ones
+/// change a channel shared with other uses, so they start off.
+const FEATURES: [(&str, bool); 11] = [
+    ("AutoApprove", true),
+    ("Reread", true),
+    ("Agreement", true),
+    ("ConfirmReading", true),
+    ("Duplicates", true),
+    ("Alerts", true),
+    ("FiscalCode", true),
+    ("Ask", true),
+    ("EmailIntake", true),
+    ("WhatsAppIntake", false),
+    ("WhatsAppReply", false),
+];
+const FISCAL_FORMATS: [&str; 1] = ["AR"];
+const ASK_OBJECTS: [&str; 2] = ["arconte_documents", "arconte_document_lines"];
+const PERIODS: [i32; 4] = [30, 60, 90, 365];
+
+fn default_settings() -> ArconteSettingsRow {
+    ArconteSettingsRow {
+        features: "{}".into(),
+        fiscal_formats: vec!["AR".into()],
+        confidence_threshold: 85,
+        alert_amount_percent: 30,
+        alert_price_percent: 10,
+        alert_old_days: 180,
+        due_soon_days: 7,
+        default_days: 30,
+        default_export_format: "xlsx".into(),
+        ask_objects: ASK_OBJECTS.iter().map(|s| s.to_string()).collect(),
+        manual_minutes: 5,
+        reading_models: vec!["google/gemini-2.5-flash".into()],
+        control_model: "openai/gpt-4.1-mini".into(),
+        timeout_sec: 120,
+    }
+}
+
+fn settings_dto(s: &ArconteSettingsRow) -> ArconteSettings {
+    let stored: Map<String, Value> = serde_json::from_str(&s.features).unwrap_or_default();
+    let features: BTreeMap<String, bool> = FEATURES
+        .iter()
+        .map(|(k, on)| {
+            let value = stored.get(*k).and_then(Value::as_bool).unwrap_or(*on);
+            (k.to_string(), value)
+        })
+        .collect();
+    ArconteSettings {
+        features,
+        fiscal_formats: s.fiscal_formats.clone(),
+        confidence_threshold: s.confidence_threshold,
+        amount_percent: s.alert_amount_percent,
+        price_percent: s.alert_price_percent,
+        old_days: s.alert_old_days,
+        due_soon_days: s.due_soon_days,
+        default_days: s.default_days,
+        default_export_format: s.default_export_format.clone(),
+        ask_objects: s.ask_objects.clone(),
+        manual_minutes: s.manual_minutes,
+        reading_models: s.reading_models.clone(),
+        control_model: s.control_model.clone(),
+        timeout_sec: s.timeout_sec,
+    }
+}
+
+/// Applies the members of a `PUT /settings` body over `current`; every wrong member is reported.
+pub(crate) fn apply_settings(
+    current: ArconteSettingsRow,
+    body: &Map<String, Value>,
+) -> Result<ArconteSettingsRow, ApiError> {
+    let mut f = Fields::new();
+    let mut s = current;
+    let mut allowed = vec![
+        "features",
+        "fiscalFormats",
+        "defaultDays",
+        "defaultExportFormat",
+        "askObjects",
+        "readingModels",
+        "controlModel",
+    ];
+    let ranged: [(&str, &str, i32, i32); 7] = [
+        ("confidenceThreshold", "Umbral de confianza (%)", 50, 100),
+        ("timeoutSec", "Tiempo máximo de espera (s)", 10, 600),
+        (
+            "amountPercent",
+            "Total por encima del promedio del proveedor (%)",
+            5,
+            500,
+        ),
+        ("pricePercent", "Aumento del precio unitario (%)", 1, 500),
+        (
+            "oldDays",
+            "Días para considerar un documento antiguo",
+            30,
+            3650,
+        ),
+        (
+            "dueSoonDays",
+            "Días de anticipación para avisar un vencimiento",
+            1,
+            60,
+        ),
+        (
+            "manualMinutes",
+            "Minutos que lleva cargar un documento a mano",
+            1,
+            120,
+        ),
+    ];
+    for (key, name, lo, hi) in ranged {
+        allowed.push(key);
+        let Some(v) = body.get(key) else { continue };
+        let n = v
+            .as_i64()
+            .filter(|n| (i64::from(lo)..=i64::from(hi)).contains(n))
+            .map(|n| n as i32);
+        let Some(n) = n else {
+            f.reject(
+                &format!("/{key}"),
+                format!("{name} debe ser un número entero entre {lo} y {hi}."),
+            );
+            continue;
+        };
+        match key {
+            "confidenceThreshold" => s.confidence_threshold = n,
+            "timeoutSec" => s.timeout_sec = n,
+            "amountPercent" => s.alert_amount_percent = n,
+            "pricePercent" => s.alert_price_percent = n,
+            "oldDays" => s.alert_old_days = n,
+            "dueSoonDays" => s.due_soon_days = n,
+            _ => s.manual_minutes = n,
+        }
+    }
+    reject_unknown(&mut f, body, &allowed);
+
+    if let Some(v) = body.get("defaultDays") {
+        match v
+            .as_i64()
+            .and_then(|n| i32::try_from(n).ok())
+            .filter(|n| PERIODS.contains(n))
+        {
+            Some(n) => s.default_days = n,
+            None => {
+                f.reject(
+                    "/defaultDays",
+                    "Período que se muestra al abrir debe ser 30, 60, 90 o 365 días.",
+                );
+            }
+        }
+    }
+    if let Some(v) = body.get("defaultExportFormat") {
+        match v.as_str().filter(|x| EXPORT_FORMATS.contains(x)) {
+            Some(x) => s.default_export_format = x.to_string(),
+            None => {
+                f.reject(
+                    "/defaultExportFormat",
+                    "Formato de exportación que se ofrece primero debe ser xlsx, csv, csv-semicolon o tsv.",
+                );
+            }
+        }
+    }
+    if let Some(v) = body.get("features") {
+        let mut stored: Map<String, Value> = serde_json::from_str(&s.features).unwrap_or_default();
+        match v.as_object() {
+            None => {
+                f.reject(
+                    "/features",
+                    "Las funciones deben ser un objeto {nombre: true|false}.",
+                );
+            }
+            Some(map) => {
+                for (k, on) in map {
+                    if !FEATURES.iter().any(|(name, _)| name == k) {
+                        f.reject(
+                            &format!("/features/{k}"),
+                            format!("No existe la función «{k}»."),
+                        );
+                    } else if let Some(b) = on.as_bool() {
+                        stored.insert(k.clone(), Value::Bool(b));
+                    } else {
+                        f.reject(&format!("/features/{k}"), "Debe ser verdadero o falso.");
+                    }
+                }
+            }
+        }
+        s.features = Value::Object(stored).to_string();
+    }
+    let strings = |v: &Value| -> Option<Vec<String>> {
+        v.as_array()?
+            .iter()
+            .map(|x| x.as_str().map(|t| t.trim().to_string()))
+            .collect()
+    };
+    if let Some(v) = body.get("fiscalFormats") {
+        match strings(v) {
+            Some(list) if list.iter().all(|c| FISCAL_FORMATS.contains(&c.as_str())) => {
+                s.fiscal_formats = list;
+            }
+            _ => {
+                f.reject(
+                    "/fiscalFormats",
+                    "Países cuyo código se cruza: los formatos válidos son AR.",
+                );
+            }
+        }
+    }
+    if let Some(v) = body.get("askObjects") {
+        match strings(v) {
+            Some(list) => match list.iter().find(|n| !ASK_OBJECTS.contains(&n.as_str())) {
+                None => s.ask_objects = list,
+                Some(bad) => {
+                    f.reject("/askObjects", format!("No existe la entidad «{bad}»."));
+                }
+            },
+            None => {
+                f.reject(
+                    "/askObjects",
+                    "Las entidades deben ser una lista de nombres.",
+                );
+            }
+        }
+    }
+    let model_ok = |m: &str| !m.is_empty() && m.chars().count() <= 200 && !m.contains('\0');
+    if let Some(v) = body.get("readingModels") {
+        match strings(v) {
+            Some(list) if (1..=4).contains(&list.len()) && list.iter().all(|m| model_ok(m)) => {
+                s.reading_models = list;
+            }
+            _ => {
+                f.reject(
+                    "/readingModels",
+                    "Los modelos de lectura deben ser entre 1 y 4 nombres de hasta 200 caracteres.",
+                );
+            }
+        }
+    }
+    if let Some(v) = body.get("controlModel") {
+        match v.as_str().map(str::trim).filter(|m| model_ok(m)) {
+            Some(m) => s.control_model = m.to_string(),
+            None => {
+                f.reject(
+                    "/controlModel",
+                    "El modelo de control debe ser un nombre de hasta 200 caracteres.",
+                );
+            }
+        }
+    }
+    f.finish()?;
+    Ok(s)
+}
+
+async fn load_settings(
+    tx: &mut vantegrate_core_store::TenantTx,
+) -> Result<ArconteSettingsRow, ApiError> {
+    Ok(tx
+        .find_arconte_settings()
+        .await
+        .map_err(|e| internal(&e))?
+        .unwrap_or_else(default_settings))
+}
+
+async fn get_settings(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+) -> Result<Json<ArconteSettings>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let s = load_settings(&mut tx).await?;
+    Ok(Json(settings_dto(&s)))
+}
+
+async fn put_settings(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    body: Bytes,
+) -> Result<Json<ArconteSettings>, ApiError> {
+    principal.require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
+    let body = object_body(&body)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let current = load_settings(&mut tx).await?;
+    let next = apply_settings(current, &body)?;
+    tx.save_arconte_settings(&next)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(settings_dto(&next)))
+}
+
+// ── List ───────────────────────────────────────────────────────────────────────────────────────
+
+const MAX_DAYS: i64 = 365;
+const MAX_ROWS: i64 = 500;
+
+struct ListArgs {
+    filter: ArconteDocumentFilter,
+    days: Option<i64>,
+}
+
+fn parse_list(q: &HashMap<String, String>) -> Result<ListArgs, ApiError> {
+    let mut f = Fields::new();
+    let mut filter = ArconteDocumentFilter::default();
+    let choice = |name: &str, allowed: &[&str], f: &mut Fields| -> Option<String> {
+        let v = q.get(name).filter(|v| !v.is_empty())?;
+        if allowed.contains(&v.as_str()) {
+            Some(v.clone())
+        } else {
+            f.reject(&format!("/query/{name}"), format!("Valor inválido: {v}."));
+            None
+        }
+    };
+    filter.status = choice("status", &STATUSES, &mut f);
+    filter.source = choice("source", &SOURCES, &mut f);
+    let mut days = None;
+    if let Some(v) = q.get("days").filter(|v| !v.is_empty()) {
+        match v.parse::<i64>() {
+            Ok(n) if (1..=MAX_DAYS).contains(&n) => days = Some(n),
+            _ => {
+                f.reject("/query/days", "Los días deben ser un entero entre 1 y 365.");
+            }
+        }
+    }
+    if let Some(v) = q.get("q").filter(|v| !v.is_empty()) {
+        if v.contains('\0') || v.chars().count() > 200 {
+            f.reject("/query/q", "La búsqueda admite hasta 200 caracteres.");
+        } else {
+            filter.search = Some(v.trim().to_string()).filter(|v| !v.is_empty());
+        }
+    }
+    match q.get("alertsOnly").map(String::as_str) {
+        None | Some("") | Some("false") => {}
+        Some("true") => filter.alerts_only = true,
+        Some(_) => {
+            f.reject("/query/alertsOnly", "Debe ser true o false.");
+        }
+    }
+    f.finish()?;
+    Ok(ListArgs { filter, days })
+}
+
+async fn list_documents(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<ArconteDocumentList>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let mut args = parse_list(&query)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let days = match args.days {
+        Some(d) => d,
+        None => i64::from(load_settings(&mut tx).await?.default_days),
+    };
+    let since = Utc::now() - Duration::days(days);
+    args.filter.since = Some(since);
+    let rows = tx
+        .list_arconte_documents(&args.filter, MAX_ROWS)
+        .await
+        .map_err(|e| internal(&e))?;
+    let (total, by_status, by_source) = tx
+        .arconte_document_counts(&args.filter)
+        .await
+        .map_err(|e| internal(&e))?;
+    let summary = tx
+        .arconte_document_summary(since)
+        .await
+        .map_err(|e| internal(&e))?;
+    let zero = |keys: &[&str], found: Vec<(String, i64)>| {
+        let mut map: BTreeMap<String, i64> = keys.iter().map(|k| (k.to_string(), 0)).collect();
+        map.extend(found);
+        map
+    };
+    Ok(Json(ArconteDocumentList {
+        days: days as i32,
+        total,
+        documents: rows.into_iter().map(|r| to_dto(r, None)).collect(),
+        counts: ArconteDocumentCounts {
+            by_status: zero(&STATUSES, by_status),
+            by_source: zero(&SOURCES, by_source),
+        },
+        summary: ArconteDocumentSummary {
+            to_review: summary.to_review,
+            ready_to_export: summary.ready_to_export,
+            straight_through_pct: percent(summary.finished_untouched, summary.finished),
+        },
+    }))
+}
+
+async fn detail(
+    tx: &mut vantegrate_core_store::TenantTx,
+    id: Uuid,
+) -> Result<ArconteDocument, ApiError> {
+    let row = tx
+        .find_arconte_document(id, false)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    let lines = tx
+        .arconte_document_lines(id)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(to_dto(row, Some(lines)))
+}
+
+async fn get_document(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+) -> Result<Json<ArconteDocument>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let id = doc_id(&id)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    Ok(Json(detail(&mut tx, id).await?))
+}
+
+// ── Edit ───────────────────────────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy)]
+enum Kind {
+    DocumentType,
+    Text(usize),
+    Bool,
+    Date,
+    Money,
+}
+
+struct Spec {
+    api: &'static str,
+    column: &'static str,
+    kind: Kind,
+}
+
+const fn spec(api: &'static str, column: &'static str, kind: Kind) -> Spec {
+    Spec { api, column, kind }
+}
+
+/// Editable document fields (the Salesforce `EDITABLE_FIELDS`).
+const FIELDS: [Spec; 20] = [
+    spec("documentType", "document_type", Kind::DocumentType),
+    spec("letter", "letter", Kind::Text(2)),
+    spec("supplierName", "supplier_name", Kind::Text(200)),
+    spec("supplierForeign", "supplier_foreign", Kind::Bool),
+    spec("supplierTaxId", "supplier_tax_id", Kind::Text(20)),
+    spec("buyerName", "buyer_name", Kind::Text(200)),
+    spec("buyerTaxId", "buyer_tax_id", Kind::Text(20)),
+    spec("pointOfSale", "point_of_sale", Kind::Text(10)),
+    spec("documentNumber", "document_number", Kind::Text(20)),
+    spec("issueDate", "issue_date", Kind::Date),
+    spec("dueDate", "due_date", Kind::Date),
+    spec("paymentTerms", "payment_terms", Kind::Text(200)),
+    spec("currency", "currency", Kind::Text(3)),
+    spec("netAmount", "net_amount", Kind::Money),
+    spec("nonTaxedAmount", "non_taxed_amount", Kind::Money),
+    spec("vatAmount", "vat_amount", Kind::Money),
+    spec("perceptionsAmount", "perceptions_amount", Kind::Money),
+    spec("totalAmount", "total_amount", Kind::Money),
+    spec("cae", "cae", Kind::Text(20)),
+    spec("caeDueDate", "cae_due_date", Kind::Date),
+];
+
+const MAX_LINES: usize = 500;
+const LINE_MEMBERS: [&str; 7] = [
+    "code",
+    "description",
+    "quantity",
+    "unit",
+    "unitPrice",
+    "vatRate",
+    "amount",
+];
+
+fn text_of(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// One value of `spec` from the JSON member; a problem is recorded at `pointer`.
+fn parse_value(spec: &Spec, v: &Value, pointer: &str, f: &mut Fields) -> Option<PatchValue> {
+    if v.is_null() {
+        return match spec.kind {
+            Kind::Bool => {
+                f.reject(pointer, "Debe ser verdadero o falso.");
+                None
+            }
+            Kind::Date => Some(PatchValue::Date(None)),
+            Kind::Money => Some(PatchValue::Numeric(None)),
+            _ => Some(PatchValue::Text(None)),
+        };
+    }
+    match spec.kind {
+        Kind::Bool => match v.as_bool() {
+            Some(b) => Some(PatchValue::Bool(b)),
+            None => {
+                f.reject(pointer, "Debe ser verdadero o falso.");
+                None
+            }
+        },
+        Kind::DocumentType => match v.as_str().filter(|t| DOCUMENT_TYPES.contains(t)) {
+            Some(t) => Some(PatchValue::Text(Some(t.to_string()))),
+            None => {
+                f.reject(
+                    pointer,
+                    "Tipo de documento inválido: usá Factura, NotaCredito, NotaDebito, Remito, OrdenCompra, Recibo u Otro.",
+                );
+                None
+            }
+        },
+        Kind::Text(max) => {
+            let Some(t) = v.as_str() else {
+                f.reject(pointer, "Debe ser un texto.");
+                return None;
+            };
+            let t = t.trim();
+            if t.contains('\0') || t.chars().count() > max {
+                f.reject(
+                    pointer,
+                    format!("Admite hasta {max} caracteres, sin caracteres NUL."),
+                );
+                return None;
+            }
+            let t = if matches!(spec.api, "letter" | "currency") {
+                t.to_uppercase()
+            } else {
+                t.to_string()
+            };
+            Some(PatchValue::Text(Some(t).filter(|t| !t.is_empty())))
+        }
+        Kind::Date => match v
+            .as_str()
+            .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok())
+        {
+            Some(d) => Some(PatchValue::Date(Some(d))),
+            None => {
+                f.reject(pointer, "Fecha inválida: usá el formato AAAA-MM-DD.");
+                None
+            }
+        },
+        Kind::Money => match text_of(v).and_then(|t| parse_decimal(&t, 16, 2)) {
+            Some(t) => Some(PatchValue::Numeric(Some(t))),
+            None => {
+                f.reject(pointer, "Importe inválido: hasta 16 enteros y 2 decimales.");
+                None
+            }
+        },
+    }
+}
+
+/// Canonical text of an assignment, to tell whether an edit changed anything.
+fn canonical(v: &PatchValue) -> Option<String> {
+    match v {
+        PatchValue::Text(t) => t.clone(),
+        PatchValue::Bool(b) => Some(b.to_string()),
+        PatchValue::Date(d) => day(*d),
+        PatchValue::Numeric(n) => n.as_deref().map(canonical_decimal),
+    }
+}
+
+/// The stored value of an editable field in the same canonical form as [`canonical`].
+fn current(r: &ArconteDocumentRow, api: &str) -> Option<String> {
+    let num = |v: &Option<String>| v.as_deref().map(canonical_decimal);
+    match api {
+        "documentType" => r.document_type.clone(),
+        "letter" => r.letter.clone(),
+        "supplierName" => r.supplier_name.clone(),
+        "supplierForeign" => Some(r.supplier_foreign.to_string()),
+        "supplierTaxId" => r.supplier_tax_id.clone(),
+        "buyerName" => r.buyer_name.clone(),
+        "buyerTaxId" => r.buyer_tax_id.clone(),
+        "pointOfSale" => r.point_of_sale.clone(),
+        "documentNumber" => r.document_number.clone(),
+        "issueDate" => day(r.issue_date),
+        "dueDate" => day(r.due_date),
+        "paymentTerms" => r.payment_terms.clone(),
+        "currency" => r.currency.clone(),
+        "netAmount" => num(&r.net_amount),
+        "nonTaxedAmount" => num(&r.non_taxed_amount),
+        "vatAmount" => num(&r.vat_amount),
+        "perceptionsAmount" => num(&r.perceptions_amount),
+        "totalAmount" => num(&r.total_amount),
+        "cae" => r.cae.clone(),
+        "caeDueDate" => day(r.cae_due_date),
+        _ => None,
+    }
+}
+
+fn parse_lines(v: &Value, f: &mut Fields) -> Option<Vec<ArconteLineRow>> {
+    let Some(items) = v.as_array() else {
+        f.reject("/lines", "Los renglones deben ser una lista.");
+        return None;
+    };
+    if items.len() > MAX_LINES {
+        f.reject(
+            "/lines",
+            format!("Un documento admite hasta {MAX_LINES} renglones."),
+        );
+        return None;
+    }
+    let mut out = Vec::with_capacity(items.len());
+    let before = f.is_empty();
+    for (i, item) in items.iter().enumerate() {
+        let at = format!("/lines/{i}");
+        let Some(map) = item.as_object() else {
+            f.reject(&at, "Cada renglón debe ser un objeto.");
+            continue;
+        };
+        reject_unknown_at(f, map, &at);
+        let text = |key: &str, f: &mut Fields| -> Option<String> {
+            match map.get(key) {
+                None | Some(Value::Null) => None,
+                Some(Value::String(s)) if !s.contains('\0') && s.chars().count() <= 500 => {
+                    Some(s.trim().to_string()).filter(|s| !s.is_empty())
+                }
+                _ => {
+                    f.reject(
+                        &format!("{at}/{key}"),
+                        "Debe ser un texto de hasta 500 caracteres.",
+                    );
+                    None
+                }
+            }
+        };
+        let num = |key: &str, int: usize, frac: usize, f: &mut Fields| -> Option<String> {
+            match map.get(key) {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let parsed = text_of(v).and_then(|t| parse_decimal(&t, int, frac));
+                    if parsed.is_none() {
+                        f.reject(
+                            &format!("{at}/{key}"),
+                            format!("Número inválido: hasta {int} enteros y {frac} decimales."),
+                        );
+                    }
+                    parsed
+                }
+            }
+        };
+        out.push(ArconteLineRow {
+            line_number: i as i32 + 1,
+            code: text("code", f),
+            description: text("description", f),
+            quantity: num("quantity", 14, 4, f),
+            unit: text("unit", f),
+            unit_price: num("unitPrice", 14, 4, f),
+            vat_rate: num("vatRate", 3, 2, f),
+            amount: num("amount", 16, 2, f),
+        });
+    }
+    (before == f.is_empty()).then_some(out)
+}
+
+fn reject_unknown_at(f: &mut Fields, map: &Map<String, Value>, at: &str) {
+    let mut keys: Vec<&String> = map
+        .keys()
+        .filter(|k| !LINE_MEMBERS.contains(&k.as_str()))
+        .collect();
+    keys.sort();
+    for k in keys {
+        f.reject(&format!("{at}/{k}"), "Miembro desconocido.");
+    }
+}
+
+fn not_editable(status: &str) -> ApiError {
+    invalid_state(match status {
+        "approved" => "El documento está aprobado y no se puede modificar.",
+        "exported" => "El documento ya fue exportado y no se puede modificar.",
+        "processing" => "El documento todavía se está procesando y no se puede modificar.",
+        _ => "El documento no se puede modificar en este estado.",
+    })
+}
+
+async fn patch_document(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<ArconteDocument>, ApiError> {
+    require(&principal, Cap::Edit)?;
+    let id = doc_id(&id)?;
+    let body = object_body(&body)?;
+    let mut f = Fields::new();
+    let mut allowed: Vec<&str> = FIELDS.iter().map(|s| s.api).collect();
+    allowed.push("lines");
+    reject_unknown(&mut f, &body, &allowed);
+    let mut edits: Vec<(&Spec, PatchValue)> = Vec::new();
+    for s in &FIELDS {
+        if let Some(v) = body.get(s.api)
+            && let Some(parsed) = parse_value(s, v, &format!("/{}", s.api), &mut f)
+        {
+            edits.push((s, parsed));
+        }
+    }
+    let lines = body.get("lines").and_then(|v| parse_lines(v, &mut f));
+    f.finish()?;
+
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let row = tx
+        .find_arconte_document(id, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    if !matches!(row.status.as_str(), "review" | "validated" | "error") {
+        return Err(not_editable(&row.status));
+    }
+    let changed: Vec<(&Spec, PatchValue)> = edits
+        .into_iter()
+        .filter(|(s, v)| canonical(v) != current(&row, s.api))
+        .collect();
+    if !changed.is_empty() {
+        let value_of = |api: &str| -> Option<String> {
+            changed
+                .iter()
+                .find(|(s, _)| s.api == api)
+                .map_or_else(|| current(&row, api), |(_, v)| canonical(v))
+        };
+        let key = unique_key_of(
+            value_of("supplierTaxId").as_deref(),
+            value_of("supplierForeign").as_deref() == Some("true"),
+            value_of("supplierName").as_deref(),
+            value_of("documentType").as_deref(),
+            value_of("letter").as_deref(),
+            value_of("pointOfSale").as_deref(),
+            value_of("documentNumber").as_deref(),
+        );
+        let mut assignments: Vec<(&'static str, PatchValue)> =
+            changed.iter().map(|(s, v)| (s.column, v.clone())).collect();
+        assignments.push(("unique_key", PatchValue::Text(key)));
+        let mut corrected = row.corrected_fields.clone();
+        let mut confidence: Map<String, Value> =
+            serde_json::from_str(&row.field_confidence).unwrap_or_default();
+        for (s, v) in &changed {
+            if !corrected.iter().any(|c| c == s.api) {
+                corrected.push(s.api.to_string());
+            }
+            // A person's value is certain; a cleared one has no confidence.
+            if canonical(v).is_some() {
+                confidence.insert(s.api.to_string(), Value::from(100));
+            } else {
+                confidence.remove(s.api);
+            }
+        }
+        tx.update_arconte_document(
+            id,
+            &assignments,
+            &corrected,
+            &Value::Object(confidence).to_string(),
+        )
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    if let Some(lines) = &lines {
+        tx.replace_arconte_lines(id, lines)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
+    let out = detail(&mut tx, id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(out))
+}
+
+// ── State changes ──────────────────────────────────────────────────────────────────────────────
+
+async fn approve_document(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+) -> Result<Json<ArconteDocument>, ApiError> {
+    require(&principal, Cap::Approve)?;
+    let id = doc_id(&id)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let row = tx
+        .find_arconte_document(id, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    if !matches!(row.status.as_str(), "review" | "validated") {
+        return Err(invalid_state(
+            "Solo se puede aprobar un documento en Revisión o Validado.",
+        ));
+    }
+    if validation_has_error(&row.validation) {
+        return Err(ApiError::conflict(
+            code::ARCONTE_VALIDATION_ERRORS,
+            "El documento tiene errores de validación sin resolver: corregilos antes de aprobar.",
+        ));
+    }
+    tx.approve_arconte_document(id, principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let out = detail(&mut tx, id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(out))
+}
+
+/// Back to `processing`; the reading (T7) picks it up from there.
+async fn reprocess_document(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+) -> Result<Json<ArconteDocument>, ApiError> {
+    require(&principal, Cap::Edit)?;
+    let id = doc_id(&id)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let row = tx
+        .find_arconte_document(id, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    if !matches!(row.status.as_str(), "review" | "validated" | "error") {
+        return Err(invalid_state(
+            "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
+        ));
+    }
+    tx.reprocess_arconte_document(id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let out = detail(&mut tx, id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(out))
+}
+
+async fn delete_document(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    require(&principal, Cap::Delete)?;
+    let id = doc_id(&id)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    tx.find_arconte_document(id, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    tx.soft_delete_arconte_document(id)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Export ─────────────────────────────────────────────────────────────────────────────────────
+
+/// Returns the file and moves the exported documents to `exported`: without `ids` every approved
+/// document; with `ids` the chosen ones that are approved or already exported (a re-export in
+/// another format).
+async fn export_documents(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    require(&principal, Cap::Export)?;
+    let req: ArconteExportRequest = if body.is_empty() {
+        ArconteExportRequest {
+            format: None,
+            ids: None,
+        }
+    } else {
+        parse_json(&body)?
+    };
+    let mut f = Fields::new();
+    let mut ids = Vec::new();
+    for (i, raw) in req.ids.iter().flatten().enumerate() {
+        match Uuid::parse_str(raw) {
+            Ok(id) => ids.push(id),
+            Err(_) => {
+                f.reject(&format!("/ids/{i}"), "Debe ser un identificador válido.");
+            }
+        }
+    }
+    let format = req
+        .format
+        .as_deref()
+        .map(str::trim)
+        .filter(|x| !x.is_empty());
+    if let Some(x) = format
+        && !EXPORT_FORMATS.contains(&x)
+    {
+        f.reject(
+            "/format",
+            format!("Formato de exportación desconocido: {x}."),
+        );
+    }
+    f.finish()?;
+
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let format = match format {
+        Some(x) => x.to_string(),
+        None => load_settings(&mut tx).await?.default_export_format,
+    };
+    let docs = tx
+        .arconte_documents_for_export(&ids)
+        .await
+        .map_err(|e| internal(&e))?;
+    if docs.is_empty() {
+        return Err(ApiError::conflict(
+            code::ARCONTE_NOTHING_TO_EXPORT,
+            "No hay documentos aprobados para exportar.",
+        ));
+    }
+    let file = crate::arconte_export::build(&docs, &format).map_err(|e| ApiError::internal(&e))?;
+    let exported: Vec<Uuid> = docs.iter().map(|(d, _)| d.id).collect();
+    tx.mark_arconte_exported(&exported)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    let name = format!(
+        "arconte-export-{}.{}",
+        Utc::now().format("%Y%m%d-%H%M%S"),
+        crate::arconte_export::extension(&format)
+    );
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                crate::arconte_export::content_type(&format).to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        file,
+    )
+        .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn decimals_are_validated_as_text() {
+        assert_eq!(
+            parse_decimal(" 1210.50 ", 16, 2).as_deref(),
+            Some("1210.50")
+        );
+        assert_eq!(parse_decimal("-5", 16, 2).as_deref(), Some("-5"));
+        for bad in [
+            "",
+            "1.",
+            ".5",
+            "1.234",
+            "abc",
+            "1e3",
+            "--1",
+            "1,5",
+            "12345678901234567",
+        ] {
+            assert_eq!(parse_decimal(bad, 16, 2), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn equal_numbers_have_one_canonical_text() {
+        assert_eq!(canonical_decimal("0012.500"), "12.5");
+        assert_eq!(canonical_decimal("100.00"), "100");
+        assert_eq!(canonical_decimal("-0.00"), "0");
+        assert_eq!(canonical_decimal("-3.10"), "-3.1");
+    }
+
+    #[test]
+    fn the_unique_key_follows_the_salesforce_rule() {
+        let key = unique_key_of(
+            Some("30-71234567-8"),
+            false,
+            Some("Acme"),
+            Some("Factura"),
+            Some("A"),
+            Some("0004"),
+            Some("00001234"),
+        );
+        assert_eq!(key.as_deref(), Some("30712345678|Factura|A|4|1234"));
+        let foreign = unique_key_of(None, true, Some("Acme Inc."), None, None, None, Some("9"));
+        assert_eq!(foreign.as_deref(), Some("ACMEINC||||9"));
+        assert_eq!(
+            unique_key_of(Some("30712345678"), false, None, None, None, None, None),
+            None
+        );
+        assert_eq!(
+            unique_key_of(None, false, Some("Acme"), None, None, None, Some("1")),
+            None
+        );
+    }
+
+    #[test]
+    fn only_an_error_check_blocks_the_approval() {
+        assert!(!validation_has_error("[]"));
+        assert!(!validation_has_error("not json"));
+        assert!(!validation_has_error(
+            r#"[{"code":"CAE","severity":"WARN"},{"severity":"OK"}]"#
+        ));
+        assert!(validation_has_error(
+            r#"[{"code":"TOTALS","severity":"ERROR"}]"#
+        ));
+    }
+
+    #[test]
+    fn percent_rounds_half_up_and_survives_zero() {
+        assert_eq!(percent(0, 0), 0);
+        assert_eq!(percent(1, 3), 33);
+        assert_eq!(percent(2, 3), 67);
+        assert_eq!(percent(1, 2), 50);
+    }
+
+    #[test]
+    fn the_list_query_is_validated() {
+        let q = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let ok = parse_list(&q(&[
+            ("status", "review"),
+            ("days", "90"),
+            ("q", " acme "),
+            ("alertsOnly", "true"),
+        ]))
+        .unwrap();
+        assert_eq!(ok.filter.status.as_deref(), Some("review"));
+        assert_eq!(ok.days, Some(90));
+        assert_eq!(ok.filter.search.as_deref(), Some("acme"));
+        assert!(ok.filter.alerts_only);
+        let err = parse_list(&q(&[
+            ("status", "x"),
+            ("source", "fax"),
+            ("days", "0"),
+            ("alertsOnly", "si"),
+        ]))
+        .err()
+        .unwrap();
+        let pointers: Vec<&str> = err.errors.iter().map(|e| e.pointer.as_str()).collect();
+        assert_eq!(
+            pointers,
+            [
+                "/query/status",
+                "/query/source",
+                "/query/days",
+                "/query/alertsOnly"
+            ]
+        );
+    }
+
+    #[test]
+    fn settings_changes_are_applied_over_the_current_values() {
+        let body = json!({
+            "confidenceThreshold": 90, "features": {"WhatsAppIntake": true},
+            "readingModels": ["a/b", "c/d"], "defaultExportFormat": "tsv"
+        });
+        let s = apply_settings(default_settings(), body.as_object().unwrap()).unwrap();
+        assert_eq!(s.confidence_threshold, 90);
+        assert_eq!(s.reading_models, ["a/b", "c/d"]);
+        assert_eq!(s.default_export_format, "tsv");
+        assert_eq!(s.timeout_sec, 120);
+        assert!(settings_dto(&s).features["WhatsAppIntake"]);
+        assert!(settings_dto(&s).features["AutoApprove"]);
+    }
+
+    #[test]
+    fn settings_errors_are_spanish_and_reported_together() {
+        let body = json!({
+            "confidenceThreshold": 49, "dueSoonDays": 61, "defaultDays": 45,
+            "features": {"Nope": true}, "askObjects": ["x"], "color": 1
+        });
+        let err = apply_settings(default_settings(), body.as_object().unwrap())
+            .err()
+            .unwrap();
+        let by: HashMap<&str, &str> = err
+            .errors
+            .iter()
+            .map(|e| (e.pointer.as_str(), e.detail.as_str()))
+            .collect();
+        assert_eq!(
+            by["/confidenceThreshold"],
+            "Umbral de confianza (%) debe ser un número entero entre 50 y 100."
+        );
+        assert_eq!(
+            by["/dueSoonDays"],
+            "Días de anticipación para avisar un vencimiento debe ser un número entero entre 1 y 60."
+        );
+        assert_eq!(by["/askObjects"], "No existe la entidad «x».");
+        assert_eq!(by["/features/Nope"], "No existe la función «Nope».");
+        assert!(by.contains_key("/defaultDays") && by.contains_key("/color"));
+    }
+}

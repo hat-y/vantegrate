@@ -27,6 +27,7 @@ vantegrate-core-store.workspace = true
 vantegrate-core-metadata.workspace = true
 vantegrate-core-outbound.workspace = true
 vantegrate-core-types.workspace = true
+rust_xlsxwriter = { version = "0.105.0", default-features = false }
 
 [dev-dependencies]
 tower.workspace = true
