@@ -41,6 +41,8 @@ grants = [
     # Chat console (T61): read, send, take and return control.
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
+    # Close/reopen and discard (conversation header).
+    "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     "categories:read",
     "categories:create",
     "categories:edit",
@@ -102,6 +104,7 @@ description = "Operador de la consola de chat: lee y responde conversaciones y t
 grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
+    "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     "customers:read", "customers:edit",
     "customers.phone:read", "customers.phone:edit",
     "orders:read", "orders:create", "orders:edit",

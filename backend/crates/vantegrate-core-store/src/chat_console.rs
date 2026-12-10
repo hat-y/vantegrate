@@ -8,7 +8,7 @@ use uuid::Uuid;
 use vantegrate_core_types::chat::CONSOLE_TOOLS;
 use vantegrate_core_types::grants::{Action, ActionMask};
 
-use crate::chat::{CONV_COLS, ChatConversation};
+use crate::chat::{Actor, CONV_COLS, ChatConversation, EventSource, NewEvent};
 use crate::{StoreError, TenantTx};
 
 /// What the console shows about the delivery of one outgoing message.
@@ -131,7 +131,152 @@ impl TenantTx {
             .collect())
     }
 
-    /// Grants the four console tools to every permission set holding `setup:manage` that does not
+    /// Display name of each line (`channel_lines`) among `line_ids`.
+    pub async fn chat_line_labels(
+        &mut self,
+        line_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, StoreError> {
+        let rows: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, display_name FROM channel_lines WHERE id = ANY($1)")
+                .bind(line_ids)
+                .fetch_all(&mut **self)
+                .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Records the line an inbound message arrived through (the Meta webhook). The latest line
+    /// wins. Whether a live conversation matched.
+    pub async fn set_chat_conversation_line(
+        &mut self,
+        conversation_id: Uuid,
+        line_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "UPDATE console_conversations SET channel_line_id = $2 \
+             WHERE id = $1 AND deleted_at IS NULL AND channel_line_id IS DISTINCT FROM $2",
+        )
+        .bind(conversation_id)
+        .bind(line_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// `(average, count)` of the `Rating` events per conversation (never rated: absent). The
+    /// average is rounded to two decimals.
+    pub async fn chat_rating_stats(
+        &mut self,
+        conversation_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, (f64, i64)>, StoreError> {
+        let rows: Vec<(Uuid, f64, i64)> = sqlx::query_as(
+            "SELECT conversation_id, round(avg(rating)::numeric, 2)::float8, count(*) \
+             FROM console_events \
+             WHERE event_type = 'Rating' AND rating IS NOT NULL AND conversation_id = ANY($1) \
+             GROUP BY conversation_id",
+        )
+        .bind(conversation_ids)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, avg, n)| (id, (avg, n)))
+            .collect())
+    }
+
+    /// `sent_date` of the newest inbound (customer) message per conversation (none: absent).
+    pub async fn chat_last_inbound_dates(
+        &mut self,
+        conversation_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, DateTime<Utc>>, StoreError> {
+        let rows: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT conversation_id, max(sent_date) FROM console_messages \
+             WHERE is_inbound AND deleted_at IS NULL AND conversation_id = ANY($1) \
+             GROUP BY conversation_id",
+        )
+        .bind(conversation_ids)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Closes (stamping `closed_at = now`) or reopens (clearing it) a conversation and writes a
+    /// `Closed` / `Reopened` event with the previous and new state. The caller holds the row lock
+    /// and has checked the transition. `None` when missing.
+    pub async fn set_chat_closed(
+        &mut self,
+        conversation_id: Uuid,
+        closed: bool,
+        actor: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<Option<ChatConversation>, StoreError> {
+        let conversation: Option<ChatConversation> = sqlx::query_as(&format!(
+            "UPDATE console_conversations SET is_closed = $2, \
+                closed_at = CASE WHEN $2 THEN $3::timestamptz END, \
+                updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL RETURNING {CONV_COLS}"
+        ))
+        .bind(conversation_id)
+        .bind(closed)
+        .bind(now)
+        .fetch_optional(&mut **self)
+        .await?;
+        if conversation.is_some() {
+            let external_id = Uuid::now_v7().to_string();
+            self.record_chat_event(&NewEvent {
+                conversation_id,
+                related_message_id: None,
+                event_type: if closed { "Closed" } else { "Reopened" },
+                event_detail: None,
+                actor: Some(actor),
+                rating: None,
+                previous_value: Some(&(!closed).to_string()),
+                new_value: Some(&closed.to_string()),
+                source: EventSource::Agent,
+                external_id: &external_id,
+            })
+            .await?;
+        }
+        Ok(conversation)
+    }
+
+    /// Clears a pending request for a person ("Descartar", Salesforce `dismissIntervention`):
+    /// `needs_human_intervention` and the escalation reason go, nothing else changes (no
+    /// takeover: `is_human_in_the_loop` and `had_human_intervention` stay, the conversation does
+    /// not move in the inbox) and an `InterventionDismissed` event is written. The caller holds
+    /// the row lock and has checked a request is pending. `None` when missing.
+    pub async fn dismiss_chat_intervention(
+        &mut self,
+        conversation_id: Uuid,
+        actor: &Actor,
+    ) -> Result<Option<ChatConversation>, StoreError> {
+        let conversation: Option<ChatConversation> = sqlx::query_as(&format!(
+            "UPDATE console_conversations SET needs_human_intervention = false, \
+                escalation_reason = NULL, updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL RETURNING {CONV_COLS}"
+        ))
+        .bind(conversation_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        if conversation.is_some() {
+            let external_id = Uuid::now_v7().to_string();
+            self.record_chat_event(&NewEvent {
+                conversation_id,
+                related_message_id: None,
+                event_type: "InterventionDismissed",
+                event_detail: None,
+                actor: Some(actor),
+                rating: None,
+                previous_value: Some("NeedsHumanIntervention"),
+                new_value: Some("AgentControl"),
+                source: EventSource::Agent,
+                external_id: &external_id,
+            })
+            .await?;
+        }
+        Ok(conversation)
+    }
+
+    /// Grants the console tools to every permission set holding `setup:manage` that does not
     /// have them yet (like the navigation grants; never widens or narrows an existing grant).
     pub async fn seed_chat_console_grants(&mut self) -> Result<(), StoreError> {
         let execute = ActionMask::of(&[Action::Execute]);

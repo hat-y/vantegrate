@@ -119,6 +119,11 @@ pub struct ChatConversation {
     pub assignment_group_key: Option<String>,
     pub assigned_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// Integration line the conversation came through (`None` for web chat).
+    pub channel_line_id: Option<Uuid>,
+    pub segment: Option<String>,
+    /// Why the bot asked for a person; cleared when the request is dismissed.
+    pub escalation_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -166,7 +171,7 @@ const RULE_COLS: &str = "id, folder_id, name, match_channel, match_needs_human, 
 pub(crate) const CONV_COLS: &str = "id, channel, session_key, subscriber_id, display_name, \
     is_human_in_the_loop, needs_human_intervention, had_human_intervention, had_error, is_closed, \
     closed_at, follow_up_sent, last_message_date, last_message_preview, folder_id, assigned_user_id, \
-    assignment_group_key, assigned_at, created_at";
+    assignment_group_key, assigned_at, created_at, channel_line_id, segment, escalation_reason";
 pub(crate) const MESSAGE_COLS: &str = "id, conversation_id, text, is_inbound, is_agent_message, \
     is_human_message, display_name, sent_date, external_id, source";
 const EVENT_COLS: &str = "id, conversation_id, related_message_id, event_type, event_detail, \
@@ -470,7 +475,8 @@ pub struct NewMessage {
 pub struct NewEvent<'a> {
     pub conversation_id: Uuid,
     pub related_message_id: Option<Uuid>,
-    /// `HumanEscalation`, `HumanReturn`, `Rating`, `InterventionRequest` or `Assignment` (CHECK).
+    /// `HumanEscalation`, `HumanReturn`, `Rating`, `InterventionRequest`, `Assignment`, `Closed`,
+    /// `Reopened` or `InterventionDismissed` (CHECK).
     pub event_type: &'a str,
     pub event_detail: Option<&'a str>,
     pub actor: Option<&'a Actor>,
@@ -874,11 +880,13 @@ impl TenantTx {
     ) -> Result<Option<ChatConversation>, StoreError> {
         let conversation: Option<ChatConversation> = sqlx::query_as(&format!(
             "UPDATE console_conversations SET needs_human_intervention = true, had_error = true, \
+                escalation_reason = COALESCE(left($3, 500), escalation_reason), \
                 last_message_date = $2, updated_at = clock_timestamp() \
              WHERE id = $1 AND deleted_at IS NULL RETURNING {CONV_COLS}"
         ))
         .bind(conversation_id)
         .bind(now)
+        .bind(error_summary.map(str::trim).filter(|r| !r.is_empty()))
         .fetch_optional(&mut **self)
         .await?;
         if conversation.is_some() {

@@ -11,7 +11,21 @@ pub const TOOL_READ: &str = "chat-console-read";
 pub const TOOL_SEND: &str = "chat-console-send";
 pub const TOOL_TAKE_CONTROL: &str = "chat-console-take-control";
 pub const TOOL_RETURN_CONTROL: &str = "chat-console-return-control";
-pub const CONSOLE_TOOLS: [&str; 4] = [TOOL_READ, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_RETURN_CONTROL];
+/// Close and reopen a conversation (Salesforce `setClosed`). Added with the conversation header.
+pub const TOOL_CLOSE: &str = "chat-console-close";
+/// Dismiss ("Descartar") a pending request for a person (Salesforce `dismissIntervention`).
+pub const TOOL_DISMISS: &str = "chat-console-dismiss";
+pub const CONSOLE_TOOLS: [&str; 6] = [
+    TOOL_READ,
+    TOOL_SEND,
+    TOOL_TAKE_CONTROL,
+    TOOL_RETURN_CONTROL,
+    TOOL_CLOSE,
+    TOOL_DISMISS,
+];
+
+/// Hours a WhatsApp customer-service window stays open after the customer's last message.
+pub const REPLY_WINDOW_HOURS: i64 = 24;
 
 /// Hours since the last activity during which a conversation can be taken or answered (TS
 /// `INTERVENTION_WINDOW_MS`).
@@ -25,8 +39,61 @@ pub const MAX_COMMENT_CHARS: usize = 2000;
 /// Longest assignment group key, in characters.
 pub const MAX_GROUP_CHARS: usize = 100;
 
+/// Who answers the customer now (the "AI state" of the header strip).
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatAiState {
+    /// The agent (bot) answers.
+    Bot,
+    /// A person has the conversation (human in the loop).
+    Human,
+    /// The bot asked for a person and is silent until somebody takes or dismisses the request.
+    Paused,
+}
+
+/// The integration line a conversation came through.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatLineDto {
+    pub id: String,
+    /// The line's display name.
+    pub label: String,
+}
+
+/// The customer-service reply window of a conversation.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatReplyWindowDto {
+    /// Last customer message + 24 h (ISO 8601); `null` when the customer never wrote.
+    #[serde(rename = "closesAt")]
+    pub closes_at: Option<String>,
+    /// Whether `closesAt` is still in the future when the response was built.
+    pub open: bool,
+}
+
+/// The record linked to a conversation (Salesforce "Ver registro").
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatRelatedRecordDto {
+    #[serde(rename = "objectApiName")]
+    pub object_api_name: String,
+    pub id: String,
+    pub name: String,
+}
+
+/// Average and number of the ratings of a conversation.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChatRatingStatsDto {
+    /// Mean of the 1-5 ratings, rounded to two decimals.
+    pub average: f64,
+    #[typeshare(serialized_as = "u32")]
+    pub count: i64,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ChatConversationDto {
     pub id: String,
     /// The channel's identifier of the contact (phone number, subscriber or web session).
@@ -73,10 +140,33 @@ pub struct ChatConversationDto {
     pub is_unread: bool,
     #[serde(rename = "createdAt")]
     pub created_at: String,
+    /// Integration line the conversation came through; `null` for web chat (and for history that
+    /// predates the line being stored).
+    #[serde(rename = "channelLine")]
+    pub channel_line: Option<ChatLineDto>,
+    /// Segment of the contact; `null` unless set (Salesforce shows it behind a flag).
+    pub segment: Option<String>,
+    /// 24 h reply window from the last inbound message; `null` for channels without one (web).
+    #[serde(rename = "replyWindow")]
+    pub reply_window: Option<ChatReplyWindowDto>,
+    /// Whether the header offers "Llamar". Always `false`: the backend has no calling capability.
+    #[serde(rename = "callsEnabled")]
+    pub calls_enabled: bool,
+    /// Linked record; always `null` today: conversations are not linked to a Customer.
+    #[serde(rename = "relatedRecord")]
+    pub related_record: Option<ChatRelatedRecordDto>,
+    #[serde(rename = "aiState")]
+    pub ai_state: ChatAiState,
+    /// Why the bot asked for a person; `null` when no request is pending.
+    #[serde(rename = "escalationReason")]
+    pub escalation_reason: Option<String>,
+    /// Average and count of all ratings; `null` when never rated. `rating` keeps the latest one.
+    #[serde(rename = "ratingStats")]
+    pub rating_stats: Option<ChatRatingStatsDto>,
 }
 
 #[typeshare]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ChatConversationPageDto {
     pub conversations: Vec<ChatConversationDto>,
     /// Pass it as `cursor` for the next page; `null` on the last page.

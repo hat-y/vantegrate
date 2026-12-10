@@ -75,6 +75,12 @@ pub mod code {
     pub const CONVERSATION_NOT_FOUND: &str = "CONVERSATION_NOT_FOUND";
     /// The conversation is closed: it cannot be taken or answered.
     pub const CONVERSATION_CLOSED: &str = "CONVERSATION_CLOSED";
+    /// Closing a conversation that is already closed.
+    pub const CONVERSATION_ALREADY_CLOSED: &str = "CONVERSATION_ALREADY_CLOSED";
+    /// Reopening a conversation that is not closed.
+    pub const CONVERSATION_NOT_CLOSED: &str = "CONVERSATION_NOT_CLOSED";
+    /// Discarding a request for a person when none is pending.
+    pub const NO_INTERVENTION_PENDING: &str = "NO_INTERVENTION_PENDING";
     /// No message with that id in the conversation (or it has nothing to deliver).
     pub const MESSAGE_NOT_FOUND: &str = "MESSAGE_NOT_FOUND";
     /// Only a failed or dead outgoing message can be retried (T66, ADR-0001 D56).
@@ -162,7 +168,11 @@ impl ApiError {
     }
 
     pub fn not_found() -> Self {
-        Self::new(StatusCode::NOT_FOUND, code::NOT_FOUND, "No se encontró el recurso")
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::NOT_FOUND,
+            "No se encontró el recurso",
+        )
     }
 
     pub fn tenant_not_found() -> Self {
@@ -360,7 +370,10 @@ impl ApiError {
             StatusCode::NOT_FOUND => (code::NOT_FOUND, "No se encontró el recurso"),
             StatusCode::METHOD_NOT_ALLOWED => (code::METHOD_NOT_ALLOWED, "Método no permitido"),
             StatusCode::REQUEST_TIMEOUT => (code::REQUEST_TIMEOUT, "La solicitud tardó demasiado"),
-            StatusCode::PAYLOAD_TOO_LARGE => (code::PAYLOAD_TOO_LARGE, "El cuerpo de la solicitud es demasiado grande"),
+            StatusCode::PAYLOAD_TOO_LARGE => (
+                code::PAYLOAD_TOO_LARGE,
+                "El cuerpo de la solicitud es demasiado grande",
+            ),
             StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE => (
                 code::REQUEST_HEADER_FIELDS_TOO_LARGE,
                 "Los encabezados de la solicitud son demasiado grandes",
