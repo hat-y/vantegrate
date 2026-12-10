@@ -1,30 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { chatClient } from '@/custom/lib/chatClient';
+import { proxyToBack } from '@/app/api/setup/_shared';
 import { requireManageFolders } from '@/app/api/setup/_chatFoldersAuth';
 
-export async function GET() {
+/**
+ * BFF: /api/setup/chat-folder-rules -> Rust GET/POST /api/chat/folder-rules
+ * (licence sellium-chat, then setup:manage). Bodies untouched (typeshare
+ * ChatFolderRuleDto).
+ */
+export async function GET(): Promise<NextResponse> {
   const auth = await requireManageFolders();
-  if ('error' in auth) return auth.error;
-  try {
-    const rules = await chatClient.listFolderRules();
-    return NextResponse.json(rules);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 502 });
-  }
+  if (!auth.ok) return auth.response;
+  return proxyToBack({
+    cookieHeader: auth.cookieHeader,
+    path: '/api/chat/folder-rules',
+    method: 'GET',
+  });
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await requireManageFolders();
-  if ('error' in auth) return auth.error;
-  try {
-    const body = await req.json();
-    const rule = await chatClient.createFolderRule(body);
-    return NextResponse.json(rule, { status: 201 });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    const statusMatch = message.match(/chat backend devolvió (\d{3})/);
-    const status = statusMatch ? Number(statusMatch[1]) : 502;
-    return NextResponse.json({ error: message }, { status });
-  }
+  if (!auth.ok) return auth.response;
+  return proxyToBack({
+    cookieHeader: auth.cookieHeader,
+    path: '/api/chat/folder-rules',
+    method: 'POST',
+    bodyText: await req.text(),
+  });
 }

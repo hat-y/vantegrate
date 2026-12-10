@@ -1,40 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { chatClient } from '@/custom/lib/chatClient';
+import { proxyToBack } from '@/app/api/setup/_shared';
 import { requireManageFolders } from '@/app/api/setup/_chatFoldersAuth';
 
+/** BFF: PATCH/DELETE /api/setup/chat-folder-rules/{id} -> Rust /api/chat/folder-rules/{id}. */
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-) {
+): Promise<NextResponse> {
   const auth = await requireManageFolders();
-  if ('error' in auth) return auth.error;
-  try {
-    const { id } = await params;
-    const body = await req.json();
-    const rule = await chatClient.updateFolderRule(id, body);
-    return NextResponse.json(rule);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    const statusMatch = message.match(/chat backend devolvió (\d{3})/);
-    const status = statusMatch ? Number(statusMatch[1]) : 502;
-    return NextResponse.json({ error: message }, { status });
-  }
+  if (!auth.ok) return auth.response;
+  const { id } = await params;
+  return proxyToBack({
+    cookieHeader: auth.cookieHeader,
+    path: `/api/chat/folder-rules/${encodeURIComponent(id)}`,
+    method: 'PATCH',
+    bodyText: await req.text(),
+  });
 }
 
 export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-) {
+): Promise<NextResponse> {
   const auth = await requireManageFolders();
-  if ('error' in auth) return auth.error;
-  try {
-    const { id } = await params;
-    await chatClient.deleteFolderRule(id);
-    return new NextResponse(null, { status: 204 });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    const statusMatch = message.match(/chat backend devolvió (\d{3})/);
-    const status = statusMatch ? Number(statusMatch[1]) : 502;
-    return NextResponse.json({ error: message }, { status });
-  }
+  if (!auth.ok) return auth.response;
+  const { id } = await params;
+  return proxyToBack({
+    cookieHeader: auth.cookieHeader,
+    path: `/api/chat/folder-rules/${encodeURIComponent(id)}`,
+    method: 'DELETE',
+  });
 }

@@ -1,37 +1,13 @@
 /**
- * Auth for chat folder admin BFF routes.
+ * Auth for chat folder admin BFF routes (S23: admin by permission).
  *
- * Back folder CRUD is `requireAdmin` (`/api/chat/folders/admin`). Match
- * that here with the session JWT — do not fail-open a missing
- * `chat:manage_folders` grant while `/me` loads.
+ * Rust gates the folder admin routes behind the `sellium-chat` licence and
+ * then `setup:manage`. The Rust JWT carries no role claim, so this is the
+ * same fail-closed `/me` gate as the other Setup routes (401 no/rejected
+ * session, 503 `/me` unavailable, 403 without `setup:manage`), all before
+ * any upstream call. The licence check stays with Rust (its 403 is relayed).
  */
 
-import { NextResponse } from 'next/server';
-import { cookies } from 'next/headers';
-import { hasAdminClaims, verifyToken } from '@/core/auth/jwt';
+import { authorizeSetupAdmin } from '@/app/api/setup/_shared';
 
-export async function requireManageFolders() {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get('vantegrate_session')?.value;
-  if (!sessionToken) {
-    return {
-      error: NextResponse.json({ error: 'No autorizado.' }, { status: 401 }),
-    };
-  }
-  const decoded = verifyToken(sessionToken);
-  if (!decoded) {
-    return {
-      error: NextResponse.json({ error: 'Token inválido.' }, { status: 401 }),
-    };
-  }
-  if (!hasAdminClaims(decoded)) {
-    return {
-      error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }),
-    };
-  }
-
-  return {
-    ok: true as const,
-    cookieHeader: `vantegrate_session=${sessionToken}`,
-  };
-}
+export const requireManageFolders = authorizeSetupAdmin;
