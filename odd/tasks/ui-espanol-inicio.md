@@ -8,8 +8,10 @@ home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorep
 - **S1** (user, verbatim): "Si todo lo que este en ingles debe estar en espaniol"
 - **S2** Approach (user answer): "Auditoría primero, después corrijo todo" — first the complete list of English user-visible texts per screen with the proposed translation for the user to review, then fix everything with tests.
 - **S3** (user, verbatim): "por cierto el panel entiendo yo que aca deberia de ser el panel de sellium pero si no hay ninguna app activa que podriamos poner?"
-- **S4** Home (user answer): "\"Inicio\" con las apps habilitadas (Recomendado)" — like the Salesforce home: cards of the apps the company has (Sellium, Arconte…) with their real summary (e.g. "3 conversaciones sin asignar", "5 facturas para revisar") and the last records viewed; each app keeps its own "Panel" inside; with no apps: "Tu empresa todavía no tiene aplicaciones habilitadas; pedile al administrador" and, for admins, the shortcut to Configuración. No invented numbers anywhere.
+- **S4** (superseded by S6) Home (user answer): "\"Inicio\" con las apps habilitadas (Recomendado)" — like the Salesforce home: cards of the apps the company has (Sellium, Arconte…) with their real summary (e.g. "3 conversaciones sin asignar", "5 facturas para revisar") and the last records viewed; each app keeps its own "Panel" inside; with no apps: "Tu empresa todavía no tiene aplicaciones habilitadas; pedile al administrador" and, for admins, the shortcut to Configuración. No invented numbers anywhere.
 - **S5** Already done in this request: "Chat Console" -> "Consola de chat" (web labels, Setup, permission catalog, backend navigation seed for new tenants; existing tenant renamed through the admin navigation).
+
+- **S6** (user, verbatim): "No me gusto el Inicio realmente, para que sirve este inicio? Porque acordate que no todos van a tener sellium en si". Decision: "Entrar directo a la app (Recomendado)" — like Salesforce, each profile has a default app and on login the user lands on that app's Panel (or the last app used); the "Aplicaciones" selector switches apps; there is no general Inicio, only a "sin aplicaciones" screen when the company has none. The fake /dashboard is removed.
 
 ## Tasks
 
@@ -19,7 +21,8 @@ home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorep
 | T2 | Audit: English user-visible texts per screen with proposed Spanish | S1, S2 | explorer | |
 | T3 | User reviews the audit list | S2 | user | |
 | T4 | Apply translations + tests | S1, S2 | worker(s) | |
-| T5 | Inicio design (mockup) then implementation, replacing the fake dashboard | S3, S4 | design + worker | |
+| T5 | Inicio mockup (superseded by S6; design/inicio kept as history) | S3, S4 | design | 1a4def6 |
+| T6 | Land on the default/last app; remove the fake dashboard; "sin aplicaciones" screen; per-app Panel | S6 | after the user answers the open points | |
 
 ## Log
 
@@ -30,4 +33,5 @@ home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorep
 - **L5** (user answers, T3): permission terms -> "Traducir (Recomendado)" (Conjuntos de permisos, Grupos de conjuntos de permisos, Silenciado, Configuración de pestañas); Bravik roles/profiles -> "Sí, desde la administración" (Director general, Operador, Predeterminado, Administrador del sistema via the admin API + tenant file); words -> "servidor / bandeja de entrada / trabajo"; template leftovers -> "Dejar el pie del login traducido" ("Consola de Vantegrate OS" without "Template v1"; the "Descargar Reporte" button goes with the fake home in T5).
 - **L6** T1 done: rename committed; checks tsc 0, eslint 0, vitest 2485 passed (navigation snapshot updated), run-rust green, e2e 52/52 with the new label. Production: bravik tab renamed via PATCH /api/v1/admin/navigation/apps/sellium/tabs/chat-console (200; /api/v1/navigation returns "Consola de chat"). Web deploy carries the Setup/permission texts.
 - **L7** T5 mockup in design/inicio/ (01 con apps, admin; 02 sin apps, usuario/admin toggle; 03 solo Sellium nuevo con primeros pasos). Real shell from the validated Arconte artboards; rendered with Playwright, no errors; parent reviewed 01. Open points for implementation: real per-app counts need summary endpoints per app; gear hidden for non-admins (worker's assumption, matches setup:manage gating); "Vistos recientemente" needs a recent-records source.
+- **L8** (user, verbatim): "No me gusto el Inicio realmente, para que sirve este inicio? Porque acordate que no todos van a tener sellium en si" -> S6 (enter directly into the app).
 
