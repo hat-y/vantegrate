@@ -13,13 +13,17 @@ describe('SELLIUM_NAV', () => {
     expect(SELLIUM_NAV.ICON).toBe('chat_bubble');
   });
 
-  it('has exactly 5 tabs in the correct order', () => {
-    expect(SELLIUM_NAV.tabs).toHaveLength(5);
-    expect(SELLIUM_NAV.tabs[0].SLUG).toBe('chat-console');
-    expect(SELLIUM_NAV.tabs[1].SLUG).toBe('customers');
-    expect(SELLIUM_NAV.tabs[2].SLUG).toBe('products');
-    expect(SELLIUM_NAV.tabs[3].SLUG).toBe('categories');
-    expect(SELLIUM_NAV.tabs[4].SLUG).toBe('orders');
+  it('has exactly 6 tabs in the correct order, Panel first', () => {
+    expect(SELLIUM_NAV.tabs.map((t) => t.SLUG)).toEqual([
+      'panel',
+      'chat-console',
+      'customers',
+      'products',
+      'categories',
+      'orders',
+    ]);
+    expect(SELLIUM_NAV.tabs[0].LABEL).toBe('Panel');
+    expect(SELLIUM_NAV.tabs[0].COMPONENT_KEY).toBe('SelliumPanelPage');
   });
 
   it('exposes Categorías as a launcher tab on EntityScreen', () => {

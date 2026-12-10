@@ -296,3 +296,23 @@ describe('search goes to the API', () => {
     await waitFor(() => expect(listCalls().at(-1)!.searchParams.has('search')).toBe(false));
   });
 });
+
+describe('deep link from the Sellium Panel (?view=)', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('opens the requested view and asks the API for its filter', async () => {
+    window.history.replaceState(null, '', '/sellium/chat-console?view=mine');
+    inbox();
+    await waitFor(() => expect(listCalls().some((u) => u.searchParams.get('assigned_to') === 'me')).toBe(true));
+    const mine = await screen.findByRole('button', { name: 'Mías, 2' });
+    expect(mine.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('ignores an unknown view and stays on Todas', async () => {
+    window.history.replaceState(null, '', '/sellium/chat-console?view=nope');
+    inbox();
+    const all = await screen.findByRole('button', { name: 'Todas, 5' });
+    expect(all.getAttribute('aria-current')).toBe('true');
+    expect(listCalls().every((u) => u.searchParams.get('assigned_to') === null)).toBe(true);
+  });
+});

@@ -23,7 +23,19 @@ import {
   toConsoleFolder,
 } from '@/core/modules/chat/lib/consoleConversation';
 import { ChatViewsContext } from './ChatViewsContext';
-import type { ChatViewKey } from './chatConsoleModel';
+import { type ChatViewKey } from './chatConsoleModel';
+
+const VIEW_KEYS: readonly string[] = [
+  'all',
+  'open',
+  'needs',
+  'agent',
+  'mine',
+  'unassigned',
+  'team',
+  'unread',
+  'closed',
+];
 
 /** Pause after the last keystroke before the API is asked. */
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -31,6 +43,18 @@ export const SEARCH_DEBOUNCE_MS = 300;
 export default function ChatConsoleInbox({ headerActions }: { headerActions?: ReactNode }) {
   const queryClient = useQueryClient();
   const [view, setView] = useState<ChatViewKey>('all');
+  // Deep link from the Sellium Panel: `/sellium/chat-console?view=<key>` opens that view.
+  // Read after mount (not during render) so the server render and hydration agree.
+  const [deepLinked, setDeepLinked] = useState<ChatViewKey | null>(null);
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('view');
+    if (wanted && wanted !== 'all' && VIEW_KEYS.includes(wanted)) {
+      /* eslint-disable react-hooks/set-state-in-effect -- one-shot read of the URL on mount */
+      setView(wanted as ChatViewKey);
+      setDeepLinked(wanted as ChatViewKey);
+      /* eslint-enable react-hooks/set-state-in-effect */
+    }
+  }, []);
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
   useEffect(() => {
@@ -87,6 +111,8 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
         ) : null}
         <div className="min-h-0 min-w-0 flex-1">
           <ChatInboxSidebar
+            key={deepLinked ?? 'default'}
+            initialView={deepLinked ?? 'all'}
             conversations={conversations}
             folders={folderList}
             unfiledCount={folders.data?.unfiledCount ?? 0}

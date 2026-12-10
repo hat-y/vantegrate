@@ -59,6 +59,7 @@ const CORE_APPS: &[CoreApp] = &[
         icon: "chat_bubble",
         module: None,
         tabs: &[
+            tab("panel", "Panel", "SelliumPanelPage", None),
             licensed(
                 tab(
                     "chat-console",

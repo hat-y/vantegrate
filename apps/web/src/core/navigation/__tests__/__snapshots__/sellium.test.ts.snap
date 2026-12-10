@@ -10,12 +10,20 @@ exports[`SELLIUM_NAV > matches the expected NavApp shape 1`] = `
   "tabs": [
     {
       "APP_ID": "app-sellium",
+      "COMPONENT_KEY": "SelliumPanelPage",
+      "ID": "tab-sellium-panel",
+      "LABEL": "Panel",
+      "SLUG": "panel",
+      "SORT_ORDER": 1,
+    },
+    {
+      "APP_ID": "app-sellium",
       "COMPONENT_KEY": "SelliumChatConsolePage",
       "ID": "tab-sellium-chat-console",
       "LABEL": "Consola de chat",
       "REQUIRED_PERMISSION": "chat:read",
       "SLUG": "chat-console",
-      "SORT_ORDER": 1,
+      "SORT_ORDER": 2,
     },
     {
       "APP_ID": "app-sellium",
@@ -24,7 +32,7 @@ exports[`SELLIUM_NAV > matches the expected NavApp shape 1`] = `
       "LABEL": "Clientes",
       "REQUIRED_PERMISSION": "customers:read",
       "SLUG": "customers",
-      "SORT_ORDER": 2,
+      "SORT_ORDER": 3,
     },
     {
       "APP_ID": "app-sellium",
@@ -33,7 +41,7 @@ exports[`SELLIUM_NAV > matches the expected NavApp shape 1`] = `
       "LABEL": "Productos",
       "REQUIRED_PERMISSION": "products:read",
       "SLUG": "products",
-      "SORT_ORDER": 3,
+      "SORT_ORDER": 4,
     },
     {
       "APP_ID": "app-sellium",
@@ -42,7 +50,7 @@ exports[`SELLIUM_NAV > matches the expected NavApp shape 1`] = `
       "LABEL": "Categorías",
       "REQUIRED_PERMISSION": "categories:read",
       "SLUG": "categories",
-      "SORT_ORDER": 4,
+      "SORT_ORDER": 5,
     },
     {
       "APP_ID": "app-sellium",
@@ -51,7 +59,7 @@ exports[`SELLIUM_NAV > matches the expected NavApp shape 1`] = `
       "LABEL": "Pedidos",
       "REQUIRED_PERMISSION": "orders:read",
       "SLUG": "orders",
-      "SORT_ORDER": 5,
+      "SORT_ORDER": 6,
     },
   ],
 }

@@ -3,6 +3,7 @@ import { ComponentRegistry } from './types';
 import { createMergedRegistry } from '@/core/registry/componentRegistry';
 import ChatInboxPage from '@/core/modules/chat/pages/inbox/page';
 import SelliumChatConsolePage from '@/core/pages/sellium/chat-console/page';
+import SelliumPanelPage from '@/core/pages/sellium/panel/page';
 import ArconteProcessPage from '@/core/pages/arconte/process/page';
 import AccountsPage from '@/core/pages/accounts/AccountsPage';
 import EntityScreen from '@/core/components/entity/EntityScreen';
@@ -21,6 +22,7 @@ import EntityScreen from '@/core/components/entity/EntityScreen';
  *   ChatInboxPage            — legacy direct route /chat/inbox
  *   SelliumChatConsolePage   — sellium Chat Console tab (canonical URL
  *                              /sellium/chat-console, wraps ChatInboxPage)
+ *   SelliumPanelPage         — sellium Panel tab (/sellium/panel, real figures)
  *   CustomerPage             — customers NavApp tab (/sellium/customers)
  *   ProductPage              — products NavApp tab (/sellium/products)
  *   CategoryPage             — Categorías NavApp tab (/sellium/categories)
@@ -65,6 +67,7 @@ export function bindEntityScreen(
 export const customRegistry: ComponentRegistry = {
   ChatInboxPage,
   SelliumChatConsolePage,
+  SelliumPanelPage,
   ArconteProcessPage,
   AccountsPage,
   // NavApp pages resolve through the generic EntityScreen closure

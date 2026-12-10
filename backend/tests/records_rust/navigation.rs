@@ -57,7 +57,7 @@ async fn the_administrator_sees_the_core_apps_and_a_new_user_sees_nothing() {
     let sellium = &res.body["apps"][0];
     assert_eq!(sellium["label"], "Sellium");
     assert_eq!(sellium["icon"], "chat_bubble");
-    let customers = &sellium["tabs"][1];
+    let customers = &sellium["tabs"][2];
     assert_eq!(customers["objectApiName"], "Customer");
     assert_eq!(customers["componentKey"], "CustomerPage");
     assert_eq!(customers["config"], json!({}));
@@ -67,6 +67,7 @@ async fn the_administrator_sees_the_core_apps_and_a_new_user_sees_nothing() {
             app(
                 "sellium",
                 &[
+                    ("panel", true),
                     ("chat-console", true),
                     ("customers", true),
                     ("products", true),

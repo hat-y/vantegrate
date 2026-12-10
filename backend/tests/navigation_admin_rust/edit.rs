@@ -262,14 +262,14 @@ async fn a_system_app_can_be_disabled_and_enabled_but_never_deleted() {
     res.assert_status(200);
     assert_eq!(res.body["isSystem"], true);
     assert_eq!(res.body["isActive"], false);
-    assert_eq!(res.body["tabs"].as_array().unwrap().len(), 5);
+    assert_eq!(res.body["tabs"].as_array().unwrap().len(), 6);
     assert!(!nav(&admin).await.iter().any(|(s, _)| s == "sellium"));
     assert!(nav(&admin).await.iter().any(|(s, _)| s == "arconte"));
     let listed = listing(&admin).await;
     assert!(
         listed
             .iter()
-            .any(|(s, tabs)| s == "sellium" && tabs.len() == 5)
+            .any(|(s, tabs)| s == "sellium" && tabs.len() == 6)
     );
     // There is no delete route, and the app role could not anyway.
     for path in ["/apps/sellium", "/apps/sellium/tabs/customers"] {
@@ -294,7 +294,7 @@ async fn a_system_app_can_be_disabled_and_enabled_but_never_deleted() {
         nav(&admin)
             .await
             .iter()
-            .any(|(s, t)| s == "sellium" && t.len() == 5)
+            .any(|(s, t)| s == "sellium" && t.len() == 6)
     );
     sweep().await;
 }

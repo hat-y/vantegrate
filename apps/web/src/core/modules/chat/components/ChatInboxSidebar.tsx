@@ -119,6 +119,8 @@ interface ChatInboxSidebarProps {
   activeConversationId?: string;
   /** Extra icon actions in the inbox header (e.g. agent personality gear). */
   headerActions?: ReactNode;
+  /** View selected on mount (deep link from the Sellium Panel). */
+  initialView?: ChatViewKey;
 }
 
 function sortFolders(list: ChatFolder[]): ChatFolder[] {
@@ -158,6 +160,7 @@ export default function ChatInboxSidebar({
   unfiledCount = 0,
   activeConversationId,
   headerActions,
+  initialView = 'all',
 }: ChatInboxSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -195,7 +198,7 @@ export default function ChatInboxSidebar({
   const [localSearch, setLocalSearch] = useState('');
   const searchQuery = server ? server.search : localSearch;
   const setSearchQuery = server ? server.setSearch : setLocalSearch;
-  const [view, setView] = useState<ChatViewKey>('all');
+  const [view, setView] = useState<ChatViewKey>(initialView);
   const { breakpoint, listWidth } = useChatConsoleChrome();
   const phone = breakpoint === 'phone';
   const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');

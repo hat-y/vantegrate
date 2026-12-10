@@ -28,6 +28,7 @@ export interface ObjectLike {
 // ---------------------------------------------------------------------------
 
 const BUILT_IN_SLUGS = new Set([
+  'panel',
   'chat-console',
   'customers',
   'products',

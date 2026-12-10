@@ -101,6 +101,7 @@ async fn every_tenant_has_the_core_apps_and_sees_only_its_own() {
         assert_eq!(
             tabs,
             [
+                (s("sellium"), s("panel"), o("SelliumPanelPage"), None),
                 (
                     s("sellium"),
                     s("chat-console"),
@@ -183,6 +184,6 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(counts, (2, 6));
+    assert_eq!(counts, (2, 7));
     // Rolled back on drop.
 }

@@ -3,7 +3,7 @@ import { createNavApp } from '@/core/navigation/createNavApp';
 /**
  * Sellium navigation data.
  *
- * Sellium owns CRM + Chat Console: Chat Console, customers, products,
+ * Sellium owns CRM + Chat Console: Panel, Chat Console, customers, products,
  * categories, and orders. CRM object routes live under `/sellium/<slug>`
  * (EntityScreen).
  */
@@ -12,6 +12,12 @@ export const SELLIUM_NAV = createNavApp({
   label: 'Sellium',
   icon: 'chat_bubble',
   tabs: [
+    {
+      id: 'panel',
+      label: 'Panel',
+      slug: 'panel',
+      componentKey: 'SelliumPanelPage',
+    },
     {
       id: 'chat-console',
       label: 'Consola de chat',
