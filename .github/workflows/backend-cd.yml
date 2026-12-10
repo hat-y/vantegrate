@@ -1,0 +1,239 @@
+name: backend-cd
+
+# Build + push the Rust API image to OCIR and deploy it to the shared OCI VM, following
+# braviktools-back's .github/workflows/cd.yml (same OCIR/VM secrets, digest-pinned image, SSH
+# deploy, smoke test, rollback). NOT triggered by pushes to branches: manual dispatch or a
+# `backend-v*` tag only.
+#
+# Secrets (repository or `production` environment). Reused from braviktools-back, same names:
+#   OCIR_REGION, OCIR_NAMESPACE, OCIR_USERNAME, OCIR_AUTH_TOKEN, VM_HOST, VM_USER, SSH_PRIVATE_KEY
+# MUST BE CREATED in this repository (values are the same as braviktools-back's):
+#   all of the above (GitHub secrets are per repository).
+# Optional variables: IMAGE_NAME (default vantegrate-core-api), BACKEND_PUBLIC_HOST (FQDN for the
+#   public readyz smoke; skipped when unset).
+# Runtime secrets (JWT_SECRET, DB passwords, ...) live ONLY in /opt/vantegrate-core/vars.env on the
+#   VM, never in GitHub: see ops/README.md.
+
+on:
+  push:
+    tags: ["backend-v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to build (branch/tag/sha). Defaults to the triggering ref."
+        required: false
+        default: ""
+      deploy:
+        description: "Deploy to the VM after pushing the image (false = build and push only)."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-cd
+  cancel-in-progress: false # never cancel an in-flight deploy
+
+env:
+  DEPLOY_DIR: /opt/vantegrate-core
+
+jobs:
+  deploy:
+    name: Build, push to OCIR, deploy vantegrate-core-api
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment:
+      name: production
+    steps:
+      - name: Validate required secrets
+        env:
+          OCIR_REGION: ${{ secrets.OCIR_REGION }}
+          OCIR_NAMESPACE: ${{ secrets.OCIR_NAMESPACE }}
+          OCIR_USERNAME: ${{ secrets.OCIR_USERNAME }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCIR_AUTH_TOKEN }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          for s in OCIR_REGION OCIR_NAMESPACE OCIR_USERNAME OCIR_AUTH_TOKEN \
+                   VM_HOST VM_USER SSH_PRIVATE_KEY; do
+            if [ -z "${!s}" ]; then MISSING+=("${s}"); fi
+          done
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            printf '::error::Missing required secret(s): %s\n' "${MISSING[*]}"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+
+      - name: Resolve short SHA
+        id: sha
+        run: echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+
+      - name: Login to OCI Container Registry
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+        with:
+          registry: ${{ secrets.OCIR_REGION }}.ocir.io
+          username: ${{ secrets.OCIR_USERNAME }}
+          password: ${{ secrets.OCIR_AUTH_TOKEN }}
+
+      - name: Compute image tag
+        id: tags
+        env:
+          OCIR_REGION: ${{ secrets.OCIR_REGION }}
+          OCIR_NAMESPACE: ${{ secrets.OCIR_NAMESPACE }}
+          IMAGE_NAME: ${{ vars.IMAGE_NAME || 'vantegrate-core-api' }}
+          SHORT_SHA: ${{ steps.sha.outputs.short_sha }}
+        run: |
+          echo "repo=${OCIR_REGION}.ocir.io/${OCIR_NAMESPACE}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "image=${OCIR_REGION}.ocir.io/${OCIR_NAMESPACE}/${IMAGE_NAME}:git-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image (multi-arch)
+        id: build
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: backend
+          file: backend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.image }}
+          labels: |
+            org.opencontainers.image.title=vantegrate-core-api
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Pin the image by digest
+        id: digest
+        env:
+          REPO: ${{ steps.tags.outputs.repo }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test -n "${DIGEST}" || { echo "::error::build produced no digest"; exit 1; }
+          echo "image=${REPO}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Pinned image: ${REPO}@${DIGEST}"
+
+      - name: Sync compose, DB bootstrap and vars template to the VM
+        if: github.event_name == 'push' || inputs.deploy
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "ops/compose/docker-compose.prod.yml,ops/compose/vars.template,backend/db/bootstrap.sql,backend/db/harden_database.sql,backend/db/docker-initdb.sh"
+          target: "~/vantegrate-core-sync/"
+
+      - name: Deploy (migrate, then recreate core-api)
+        if: github.event_name == 'push' || inputs.deploy
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        env:
+          OCIR_REGION: ${{ secrets.OCIR_REGION }}
+          OCIR_USERNAME: ${{ secrets.OCIR_USERNAME }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCIR_AUTH_TOKEN }}
+          NEW_IMAGE: ${{ steps.digest.outputs.image }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: true
+          command_timeout: 10m
+          envs: OCIR_REGION,OCIR_USERNAME,OCIR_AUTH_TOKEN,NEW_IMAGE
+          script: |
+            set -euo pipefail
+            DIR=/opt/vantegrate-core
+            SRC=~/vantegrate-core-sync
+            test -d "${SRC}" || { echo "::error::synced files not found at ${SRC}"; exit 1; }
+            sudo mkdir -p "${DIR}/db" "${DIR}/tenants"
+            sudo cp "${SRC}/ops/compose/docker-compose.prod.yml" "${DIR}/docker-compose.prod.yml"
+            sudo cp "${SRC}/backend/db/bootstrap.sql" "${SRC}/backend/db/harden_database.sql" "${SRC}/backend/db/docker-initdb.sh" "${DIR}/db/"
+            sudo chmod 0755 "${DIR}/db/docker-initdb.sh"
+            # First deploy: bootstrap vars.env from the template, then STOP for the operator to
+            # fill it (secrets are never in GitHub). Later deploys keep the existing file.
+            if ! sudo test -f "${DIR}/vars.env"; then
+              sudo cp "${SRC}/ops/compose/vars.template" "${DIR}/vars.env"
+              sudo chmod 0640 "${DIR}/vars.env"
+              echo "::error::${DIR}/vars.env created from the template; fill it (ops/README.md) and re-run."
+              exit 1
+            fi
+            echo "${OCIR_AUTH_TOKEN}" | sudo docker login "${OCIR_REGION}.ocir.io" -u "${OCIR_USERNAME}" --password-stdin
+
+            # Rollback target = the image currently in vars.env.
+            PREVIOUS_IMAGE=$(sudo grep '^CORE_API_IMAGE=' "${DIR}/vars.env" | cut -d= -f2- || true)
+            printf '%s' "${PREVIOUS_IMAGE}" | sudo tee "${DIR}/.previous_image" > /dev/null
+            sudo sed -i "s|^CORE_API_IMAGE=.*|CORE_API_IMAGE=${NEW_IMAGE}|" "${DIR}/vars.env"
+            echo "CORE_API_IMAGE now: ${NEW_IMAGE}"
+
+            cd "${DIR}"
+            COMPOSE="sudo docker compose --env-file ${DIR}/vars.env -f ${DIR}/docker-compose.prod.yml"
+            ${COMPOSE} pull core-api
+            ${COMPOSE} up -d postgres
+            # Migrations are forward-only and run BEFORE the swap: they must stay compatible with
+            # the previous image (expand/contract), or rollback leaves it on a newer schema.
+            ${COMPOSE} --profile tools run --rm migrate
+            ${COMPOSE} up -d --no-deps core-api
+
+            CID=$(${COMPOSE} ps -q core-api)
+            for i in $(seq 1 30); do
+              STATUS=$(sudo docker inspect --format='{{.State.Health.Status}}' "${CID}" 2>/dev/null || echo starting)
+              if [ "${STATUS}" = "healthy" ]; then echo "core-api healthy after ${i} attempt(s)"; break; fi
+              if [ "$i" -eq 30 ]; then
+                echo "::error::core-api not healthy after 90s; last logs:"
+                sudo docker logs "${CID}" --tail 30 || true
+                exit 1
+              fi
+              sleep 3
+            done
+
+      - name: Smoke test (public readyz)
+        if: (github.event_name == 'push' || inputs.deploy) && vars.BACKEND_PUBLIC_HOST != ''
+        env:
+          HOST: ${{ vars.BACKEND_PUBLIC_HOST }}
+        run: |
+          set -euo pipefail
+          READYZ=$(curl -fsS --max-time 10 "https://${HOST}/readyz")
+          printf '%s\n' "${READYZ}"
+
+      - name: Rollback on failure
+        if: failure() && (github.event_name == 'push' || inputs.deploy)
+        continue-on-error: true
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: true
+          command_timeout: 5m
+          script: |
+            set -euo pipefail
+            DIR=/opt/vantegrate-core
+            PREVIOUS=$(sudo cat "${DIR}/.previous_image" 2>/dev/null || true)
+            if [ -z "${PREVIOUS}" ]; then
+              echo "::warning::No previous image recorded. Manual rollback required."
+              exit 0
+            fi
+            echo "Rolling back to: ${PREVIOUS}"
+            sudo sed -i "s|^CORE_API_IMAGE=.*|CORE_API_IMAGE=${PREVIOUS}|" "${DIR}/vars.env"
+            COMPOSE="sudo docker compose --env-file ${DIR}/vars.env -f ${DIR}/docker-compose.prod.yml"
+            ${COMPOSE} pull core-api
+            ${COMPOSE} up -d --no-deps core-api
+
+      - name: Notify on failure
+        if: failure()
+        run: |
+          echo "::error::backend CD failed for ${{ github.sha }}"
+          echo "Inspect: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

@@ -1,0 +1,5 @@
+# Build context is backend/ (docker build -f backend/Dockerfile backend).
+**/target
+.git
+**/.DS_Store
+**/*.md

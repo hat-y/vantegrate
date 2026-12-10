@@ -1,0 +1,39 @@
+# Template for the variables file of the VM stack (/opt/vantegrate-core/vars.env), used as
+#   docker compose --env-file /opt/vantegrate-core/vars.env -f docker-compose.prod.yml ...
+# Names only: fill every empty value ON THE HOST; never commit real values.
+# Generation commands: ops/README.md ("Secrets").
+
+# --- Image (written by the CD workflow; digest-pinned) ---
+CORE_API_IMAGE=
+POSTGRES_IMAGE=postgres:17
+
+# --- Postgres container (initdb runs backend/db/bootstrap.sql on the first start) ---
+POSTGRES_PASSWORD=
+POSTGRES_DB=vantegrate
+VANTEGRATE_MIGRATOR_PASSWORD=
+VANTEGRATE_APP_PASSWORD=
+# postgres://vantegrate_app:<VANTEGRATE_APP_PASSWORD>@postgres:5432/<POSTGRES_DB>
+DATABASE_URL=
+# postgres://vantegrate_migrator:<VANTEGRATE_MIGRATOR_PASSWORD>@postgres:5432/<POSTGRES_DB>
+MIGRATION_DATABASE_URL=
+
+# --- Required by the server ---
+JWT_SECRET=
+BASE_DOMAIN=
+
+# --- Optional (blank = off / code default; see docker-compose.prod.yml for the rest) ---
+TRUSTED_PROXIES=
+N8N_PROVIDER_TOKEN=
+N8N_PROVIDER_HMAC_KEY=
+CHANNEL_SECRETS_KEY=
+N8N_WEBHOOK_URL=
+N8N_ARCONTE_WEBHOOK_URL=
+CHAT_OPENROUTER_URL=
+CHAT_OPENROUTER_KEY=
+META_GRAPH_BASE_URL=
+STORAGE_S3_ENDPOINT=
+STORAGE_S3_BUCKET=
+STORAGE_S3_ACCESS_KEY_ID=
+STORAGE_S3_SECRET_ACCESS_KEY=
+STORAGE_S3_REGION=
+STORAGE_S3_PATH_STYLE=

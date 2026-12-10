@@ -1,0 +1,174 @@
+# Production deploy of the Rust backend, mirroring braviktools-back's platform compose
+# (scripts/platform/templates/docker-compose.platform.yml): single API instance, Postgres in the
+# same stack on an internal-only network, API on the shared external `edge` network
+# (vantegrate_default) so the platform's Caddy can reverse_proxy to it, no published host ports,
+# image pinned by digest, every service receives only the variables it consumes (no blanket
+# env_file). Values come from /opt/vantegrate-core/<vars file> via `docker compose --env-file`.
+#
+# SINGLE INSTANCE ONLY: login / web-chat rate limits and the tenant cache are per process (S18).
+# Do not scale core-api beyond 1 until the limiters move to Redis.
+#
+# Daily use (see ops/README.md):
+#   docker compose --env-file ./vars.env -f docker-compose.prod.yml pull
+#   docker compose --env-file ./vars.env -f docker-compose.prod.yml --profile tools run --rm migrate
+#   docker compose --env-file ./vars.env -f docker-compose.prod.yml up -d core-api
+#
+# Optional numeric settings carry the code defaults of config.rs: the server rejects a blank
+# numeric value, so `${VAR:-}` would break boot. Keep them in sync with config.rs when changing.
+
+name: vantegrate-core
+
+x-server-env: &server-env
+  BIND_ADDR: ${BIND_ADDR:-0.0.0.0:3000}
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required (role vantegrate_app)}
+  DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required (>= 32 chars)}
+  BASE_DOMAIN: ${BASE_DOMAIN:?BASE_DOMAIN is required (bare domain, e.g. vantegrate.com)}
+  LOG_FILTER: ${LOG_FILTER:-info}
+  REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-30000}
+  MAX_BODY_BYTES: ${MAX_BODY_BYTES:-1048576}
+  MAX_HEADER_BYTES: ${MAX_HEADER_BYTES:-16384}
+  SHUTDOWN_DRAIN_SECS: ${SHUTDOWN_DRAIN_SECS:-30}
+  TENANT_CACHE_TTL_MS: ${TENANT_CACHE_TTL_MS:-5000}
+  TENANT_CACHE_MAX_ENTRIES: ${TENANT_CACHE_MAX_ENTRIES:-1024}
+  LOGIN_RATE_IP_MAX_ATTEMPTS: ${LOGIN_RATE_IP_MAX_ATTEMPTS:-10}
+  LOGIN_RATE_IP_WINDOW_SECS: ${LOGIN_RATE_IP_WINDOW_SECS:-60}
+  LOGIN_RATE_EMAIL_MAX_FAILURES: ${LOGIN_RATE_EMAIL_MAX_FAILURES:-5}
+  LOGIN_RATE_EMAIL_WINDOW_SECS: ${LOGIN_RATE_EMAIL_WINDOW_SECS:-900}
+  REFRESH_RATE_IP_MAX_ATTEMPTS: ${REFRESH_RATE_IP_MAX_ATTEMPTS:-30}
+  REFRESH_RATE_IP_WINDOW_SECS: ${REFRESH_RATE_IP_WINDOW_SECS:-60}
+  LOGIN_RATE_MAX_ENTRIES: ${LOGIN_RATE_MAX_ENTRIES:-10000}
+  # Addresses/CIDRs of the reverse proxy whose X-Forwarded-For is believed (Caddy on the edge
+  # network). Empty = the socket peer is the client, so every user shares the proxy's rate bucket.
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+  # n8n provider gate; with no token the gate refuses every call.
+  N8N_PROVIDER_TOKEN: ${N8N_PROVIDER_TOKEN:-}
+  N8N_PROVIDER_HMAC_KEY: ${N8N_PROVIDER_HMAC_KEY:-}
+  N8N_PROVIDER_HMAC_TOLERANCE_SECS: ${N8N_PROVIDER_HMAC_TOLERANCE_SECS:-300}
+  # Master key of the per-tenant channel credentials (blank = integrations answer 503).
+  CHANNEL_SECRETS_KEY: ${CHANNEL_SECRETS_KEY:-}
+  CHANNEL_SECRETS_KEY_ID: ${CHANNEL_SECRETS_KEY_ID:-}
+  CHANNEL_SECRETS_PREVIOUS_KEYS: ${CHANNEL_SECRETS_PREVIOUS_KEYS:-}
+  # Chat queue and outbound dispatcher.
+  CHAT_BATCH_WINDOW_MS: ${CHAT_BATCH_WINDOW_MS:-1000}
+  CHAT_DISPATCH_ENABLED: ${CHAT_DISPATCH_ENABLED:-true}
+  CHAT_DISPATCH_POLL_MS: ${CHAT_DISPATCH_POLL_MS:-1000}
+  CHAT_DISPATCH_BACKOFF_BASE_MS: ${CHAT_DISPATCH_BACKOFF_BASE_MS:-30000}
+  WEB_CHAT_RATE_WINDOW_SECS: ${WEB_CHAT_RATE_WINDOW_SECS:-60}
+  WEB_CHAT_SEND_IP_MAX: ${WEB_CHAT_SEND_IP_MAX:-30}
+  WEB_CHAT_SEND_SESSION_MAX: ${WEB_CHAT_SEND_SESSION_MAX:-10}
+  WEB_CHAT_READ_IP_MAX: ${WEB_CHAT_READ_IP_MAX:-120}
+  WEB_CHAT_READ_SESSION_MAX: ${WEB_CHAT_READ_SESSION_MAX:-30}
+  # Outbound HTTP (vantegrate-core-outbound/src/config.rs): blank = off / code default.
+  OUTBOUND_CONNECT_TIMEOUT_MS: ${OUTBOUND_CONNECT_TIMEOUT_MS:-}
+  OUTBOUND_MAX_RESPONSE_BYTES: ${OUTBOUND_MAX_RESPONSE_BYTES:-}
+  N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-}
+  N8N_TIMEOUT_MS: ${N8N_TIMEOUT_MS:-}
+  N8N_ARCONTE_WEBHOOK_URL: ${N8N_ARCONTE_WEBHOOK_URL:-}
+  N8N_ARCONTE_TIMEOUT_MS: ${N8N_ARCONTE_TIMEOUT_MS:-}
+  CHAT_OPENROUTER_URL: ${CHAT_OPENROUTER_URL:-}
+  CHAT_OPENROUTER_KEY: ${CHAT_OPENROUTER_KEY:-}
+  CHAT_OPENROUTER_MODEL: ${CHAT_OPENROUTER_MODEL:-}
+  CHAT_OPENROUTER_TIMEOUT_MS: ${CHAT_OPENROUTER_TIMEOUT_MS:-}
+  META_GRAPH_BASE_URL: ${META_GRAPH_BASE_URL:-}
+  META_TIMEOUT_MS: ${META_TIMEOUT_MS:-}
+  # S3-compatible object storage (blank endpoint/bucket/keys = not configured; the TS deploy has
+  # no object storage, so this points at an external provider).
+  STORAGE_S3_ENDPOINT: ${STORAGE_S3_ENDPOINT:-}
+  STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET:-}
+  STORAGE_S3_ACCESS_KEY_ID: ${STORAGE_S3_ACCESS_KEY_ID:-}
+  STORAGE_S3_SECRET_ACCESS_KEY: ${STORAGE_S3_SECRET_ACCESS_KEY:-}
+  STORAGE_S3_REGION: ${STORAGE_S3_REGION:-}
+  STORAGE_S3_PATH_STYLE: ${STORAGE_S3_PATH_STYLE:-}
+  STORAGE_TIMEOUT_MS: ${STORAGE_TIMEOUT_MS:-}
+  STORAGE_MAX_OBJECT_BYTES: ${STORAGE_MAX_OBJECT_BYTES:-}
+
+services:
+  core-api:
+    image: ${CORE_API_IMAGE:?CORE_API_IMAGE is required (digest-pinned)}
+    command: ["serve"]
+    restart: unless-stopped
+    environment:
+      <<: *server-env
+    networks:
+      edge:
+        # Alias so Caddy can target it without colliding with the TS `backend` service while
+        # both stacks share vantegrate_default.
+        aliases: [core-api]
+      backend-db: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "4", "http://127.0.0.1:3000/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 40s # > SHUTDOWN_DRAIN_SECS (30)
+
+  # One-shot DDL as the table owner: `docker compose --profile tools run --rm migrate`.
+  # Migrations are embedded in the image. Run it BEFORE swapping the API (CD does).
+  migrate:
+    image: ${CORE_API_IMAGE:?CORE_API_IMAGE is required (digest-pinned)}
+    command: ["migrate"]
+    profiles: ["tools"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL is required (role vantegrate_migrator)}
+    networks:
+      - backend-db
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # One-shot production tenant provisioning (L187 decision 3; idempotent). The tenant file is
+  # mounted from the host (tenants/<slug>/tenant.toml, copied to ./tenants by the operator):
+  #   docker compose ... --profile tools run --rm provision --file /tenants/<slug>/tenant.toml
+  # The first admin's one-time password is printed once on stdout.
+  provision:
+    image: ${CORE_API_IMAGE:?CORE_API_IMAGE is required (digest-pinned)}
+    entrypoint: ["vantegrate-core-api", "provision"]
+    profiles: ["tools"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL is required (role vantegrate_migrator)}
+    volumes:
+      - ./tenants:/tenants:ro
+    networks:
+      - backend-db
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-vantegrate}
+      # Read by docker-initdb.sh on the FIRST start of an empty volume (roles of S19).
+      VANTEGRATE_MIGRATOR_PASSWORD: ${VANTEGRATE_MIGRATOR_PASSWORD:?VANTEGRATE_MIGRATOR_PASSWORD is required}
+      VANTEGRATE_APP_PASSWORD: ${VANTEGRATE_APP_PASSWORD:?VANTEGRATE_APP_PASSWORD is required}
+    volumes:
+      - core_pgdata:/var/lib/postgresql/data
+      - ./db:/vantegrate-db:ro
+      - ./db/docker-initdb.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+    networks:
+      - backend-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d ${POSTGRES_DB:-vantegrate}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  edge:
+    external: true
+    name: vantegrate_default
+  backend-db:
+    internal: true
+
+volumes:
+  core_pgdata: {}
