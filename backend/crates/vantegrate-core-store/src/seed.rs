@@ -448,14 +448,18 @@ async fn apply_tenant(
             } else {
                 let password_hash = new_hash(&email)?;
                 sqlx::query(
-                    "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
-                 VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, email) DO NOTHING",
+                    "INSERT INTO users (id, tenant_id, email, password_hash, display_name, \
+                                        must_change_password) \
+                 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (tenant_id, email) DO NOTHING",
                 )
                 .bind(new_id())
                 .bind(tenant_id)
                 .bind(&email)
                 .bind(password_hash)
                 .bind(&user.display_name)
+                // `provision` (not reconciling) hands out a one-time password: the user must
+                // replace it at the first login (S29). `seed-dev` users keep a known password.
+                .bind(!reconcile_existing_users)
                 .execute(&mut *tx)
                 .await?
                 .rows_affected()

@@ -25,19 +25,22 @@ use vantegrate_core_auth::{
     new_refresh_token, verify_dummy_password, verify_password,
 };
 use vantegrate_core_store::auth::{NewRefreshToken, NewUser, RotateOutcome};
+use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::{StoreError, TenantContext};
 use vantegrate_core_types::auth::{
-    LoginRequest, LoginResponse, LogoutAllResponse, LogoutRequest, LogoutResponse, MeResponse,
-    MeUser, RefreshRequest, RefreshResponse, RegisterRequest, RegisterResponse,
+    ChangePasswordRequest, ChangePasswordResponse, LoginRequest, LoginResponse, LogoutAllResponse,
+    LogoutRequest, LogoutResponse, MeResponse, MeUser, RefreshRequest, RefreshResponse,
+    RegisterRequest, RegisterResponse,
 };
 use vantegrate_core_types::{FieldError, canonical_email};
 
 use crate::app::AppState;
-use crate::capability::{Principal, RequireCapability, SetupManage};
+use crate::capability::{RequireCapability, SessionPrincipal, SetupManage};
 use crate::client_ip::{TrustedProxies, bucket, client_ip};
 use crate::error::{ApiError, code};
 use crate::validation::{
-    Fields, MAX_DISPLAY_NAME_CHARS, MAX_EMAIL_LEN, MAX_PASSWORD_LEN, MIN_PASSWORD_LEN,
+    Fields, MAX_DISPLAY_NAME_CHARS, MAX_EMAIL_LEN, MAX_PASSWORD_LEN, MIN_NEW_PASSWORD_LEN,
+    MIN_PASSWORD_LEN,
 };
 
 pub const SESSION_COOKIE: &str = "vantegrate_session";
@@ -50,6 +53,7 @@ pub fn routes() -> Router<AppState> {
         .route("/logout", post(logout))
         .route("/logout-all", post(logout_all))
         .route("/register", post(register))
+        .route("/password", post(change_password))
         .route("/me", get(me))
 }
 
@@ -419,7 +423,9 @@ async fn logout_all(State(state): State<AppState>, auth: AuthUser) -> Result<Res
         .begin_tenant(&auth.tenant)
         .await
         .map_err(|e| internal(&e))?;
-    active_user(&mut tx, &auth).await?;
+    if active_user(&mut tx, &auth).await?.must_change_password {
+        return Err(ApiError::password_change_required());
+    }
     let revoked = tx
         .revoke_all_refresh_tokens_of_user(auth.user_id)
         .await
@@ -539,6 +545,125 @@ async fn register(
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
+/// `POST /api/v1/auth/password` (S29): the logged-in user replaces their own password; it is also
+/// the way out of a provisioned one-time password (`mustChangePassword`).
+///
+/// Order: authentication (401) -> per-IP budget (429, the login bucket) -> body (400) -> the
+/// password policy (400: at least [`MIN_NEW_PASSWORD_LEN`] characters, not the current password,
+/// not the email) -> the current password under one reserved failure slot of the email+tenant,
+/// the login bucket (429 when spent, 401 `Invalid credentials` when wrong, nothing changes).
+/// Success clears the slots, stores the argon2id hash, clears `must_change_password`, writes a
+/// `setup_audit_trail` row (no hash, no password) and revokes every OTHER refresh token family
+/// of the user. The session that made the change (the family of the refresh cookie) and its
+/// access token keep working, so the user is not logged out of the browser they are using; when
+/// no live refresh cookie is presented every family is revoked.
+async fn change_password(
+    State(state): State<AppState>,
+    SessionPrincipal(principal): SessionPrincipal,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    state
+        .limiter
+        .check_ip(ip, Instant::now())
+        .map_err(|l| ApiError::rate_limited(l.retry_after_secs))?;
+
+    let req: ChangePasswordRequest = parse_json(&body)?;
+    let mut fields = Fields::new();
+    fields
+        .required(&req.current_password, "/currentPassword", "currentPassword")
+        .max_bytes(
+            &req.current_password,
+            MAX_PASSWORD_LEN,
+            "/currentPassword",
+            "currentPassword",
+        )
+        .required(&req.new_password, "/newPassword", "newPassword")
+        .min_chars(
+            &req.new_password,
+            MIN_NEW_PASSWORD_LEN,
+            "/newPassword",
+            "newPassword",
+        )
+        .max_bytes(
+            &req.new_password,
+            MAX_PASSWORD_LEN,
+            "/newPassword",
+            "newPassword",
+        );
+    if !req.new_password.is_empty() && req.new_password == req.current_password {
+        fields.reject(
+            "/newPassword",
+            "newPassword must differ from the current password",
+        );
+    }
+    if req.new_password.trim().to_lowercase() == principal.user.email {
+        fields.reject("/newPassword", "newPassword must not be the email address");
+    }
+    fields.finish()?;
+
+    let tenant = principal.tenant.clone();
+    let tenant_key = tenant.id().to_string();
+    let email = principal.user.email.clone();
+    let user_id = principal.user.id;
+    let current_hash = principal.user.password_hash.clone();
+    let current = req.current_password;
+    with_reserved_slot(&state.limiter, &tenant_key, &email, || async move {
+        let verified =
+            tokio::task::spawn_blocking(move || verify_password(&current, &current_hash))
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+        if verified {
+            Ok(())
+        } else {
+            Err(ApiError::unauthorized("Invalid credentials"))
+        }
+    })
+    .await?;
+    state.limiter.record_success(&tenant_key, &email);
+
+    let new_password = req.new_password;
+    let new_hash = tokio::task::spawn_blocking(move || hash_password(&new_password))
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(|e| ApiError::internal(&e))?;
+    let mut tx = state
+        .store
+        .begin_tenant(&tenant)
+        .await
+        .map_err(|e| internal(&e))?;
+    let keep_family = match cookie_value(&headers, REFRESH_COOKIE) {
+        Some(token) => tx
+            .live_family_of_token(user_id, &hash_refresh_token(&token))
+            .await
+            .map_err(|e| internal(&e))?,
+        None => None,
+    };
+    let revoked = tx
+        .replace_password(user_id, &new_hash, keep_family)
+        .await
+        .map_err(|e| internal(&e))?;
+    let after = serde_json::json!({"revokedSessions": revoked});
+    tx.insert_setup_audit(&SetupAuditEntry {
+        actor: user_id,
+        action: "password_change",
+        section: "account",
+        target_type: "user",
+        target_key: &user_id.to_string(),
+        before: None,
+        after: Some(&after),
+    })
+    .await
+    .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok((
+        StatusCode::OK,
+        Json(ChangePasswordResponse { ok: true, revoked }),
+    )
+        .into_response())
+}
+
 /// The authenticated user's row; 401 when it does not exist (or is inactive) in this tenant,
 /// e.g. a token whose `sub` belongs to another tenant.
 async fn active_user(
@@ -555,13 +680,14 @@ async fn active_user(
 /// `role_key` is the user's role node (or `null`), `permissions` the effective capabilities
 /// (permission sets + groups - muting, never roles) as sorted `resource:action` strings
 /// (ADR-0001 D13). The principal, capabilities included, is loaded once for the request.
-async fn me(principal: Principal) -> Json<MeResponse> {
+async fn me(SessionPrincipal(principal): SessionPrincipal) -> Json<MeResponse> {
     Json(MeResponse {
         user: MeUser {
             email: principal.user.email.clone(),
             role_key: principal.role_key.clone(),
             display_name: principal.user.display_name.clone(),
             permissions: principal.capabilities.permissions(),
+            must_change_password: principal.user.must_change_password,
         },
         modules: principal.modules.to_vec(),
     })

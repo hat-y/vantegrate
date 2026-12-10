@@ -428,6 +428,21 @@ export interface CatalogProductPageDto {
 	pageSize: number;
 }
 
+/** `POST /api/v1/auth/password` request: the logged-in user replaces their own password. */
+export interface ChangePasswordRequest {
+	currentPassword?: string;
+	newPassword?: string;
+}
+
+/**
+ * `POST /api/v1/auth/password` response: `revoked` counts the OTHER refresh tokens (sessions)
+ * that were revoked; the session that made the change keeps working.
+ */
+export interface ChangePasswordResponse {
+	ok: boolean;
+	revoked: number;
+}
+
 /** Whether one credential kind is stored. Never the value: only its last 4 characters. */
 export interface ChannelCredentialStatusDto {
 	/** `access_token`, `app_secret` or `verify_token`. */
@@ -875,6 +890,11 @@ export interface MeUser {
 	role_key?: string;
 	displayName: string;
 	permissions: string[];
+	/**
+	 * A temporary password is still in place (S29): every route except `/me`, `/logout`,
+	 * `/refresh` and `POST /auth/password` answers 403 `PASSWORD_CHANGE_REQUIRED`.
+	 */
+	mustChangePassword: boolean;
 }
 
 /** `GET /api/v1/auth/me` response (S17). */

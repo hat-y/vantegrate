@@ -30,21 +30,26 @@ herramientas de la consola de chat y licencias (`tenant_modules`), y crea los us
 
 - Usuario nuevo: contraseña aleatoria de un solo uso (32 caracteres, 192 bits); se guarda solo el
   hash argon2id y se imprime **una vez** `email<TAB>password` en stdout (los mensajes van a stderr).
-  Guardarla en el gestor de secretos y entregarla por un canal seguro.
+  Guardarla en el gestor de secretos y entregarla por un canal seguro. El usuario queda con
+  `must_change_password = true`: puede iniciar sesión, pero toda ruta de la API (salvo `/me`,
+  `logout`, `refresh` y `POST /api/v1/auth/password`) responde 403 `PASSWORD_CHANGE_REQUIRED` y la
+  web lo lleva a `/account/password` hasta que elija una contraseña propia.
 - Usuario existente: no se toca (ni contraseña, ni rol, ni asignaciones).
 - Idempotente: una segunda corrida no cambia nada ni imprime contraseñas. Cada corrida reaplica
   nombre del tenant, perfiles, permission sets y sus grants, grupos y licencias desde el archivo:
   editar eso a mano en la UI se pierde en la próxima corrida; para cambios permanentes, editar el
   archivo.
 
-## Brecha conocida
+## Primer ingreso y cambio de contraseña
 
-El modelo de auth no tiene "cambiar contraseña en el primer login" ni ruta para cambiarla, así que
-la contraseña de un solo uso **no puede forzarse a cambiar**. Pendiente: migración + flag
-`must_change_password` + ruta de cambio (decisión de producto/seguridad).
+La contraseña impresa es temporal (S29, como Salesforce). Al cambiarla en `POST /api/v1/auth/password`
+(`currentPassword` = la impresa, `newPassword` de al menos 12 caracteres, distinta de la actual y del
+email) se limpia el flag y se revocan las demás sesiones del usuario; la sesión que hizo el cambio
+sigue activa. Los usuarios de `seed-dev` y los creados con `register` no tienen el flag.
 
 ## Verificación
 
 `scripts/contracts/run-rust.sh` ejecuta la suite `provision_rust` (primer run, login con la
 contraseña impresa, segundo run sin cambios ni salida, rechazo de `dev_fixture` y `CHANGE-ME`,
-usuarios existentes intactos).
+usuarios existentes intactos, usuarios aprovisionados con `mustChangePassword` y bloqueados con 403
+`PASSWORD_CHANGE_REQUIRED` hasta cambiar la contraseña).

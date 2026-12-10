@@ -285,7 +285,27 @@ async fn the_first_run_creates_everything_and_prints_one_password_per_new_user()
             .iter()
             .any(|p| p == "setup:manage");
         assert_eq!(has_manage, *email == admin, "{email}: {me}");
+        // S29: a one-time password must be replaced at the first login.
+        assert_eq!(me["user"]["mustChangePassword"], true, "{email}: {me}");
+        let (status, gated) = http(
+            &slug,
+            reqwest::Method::GET,
+            "/api/v1/navigation",
+            Some(token),
+            None,
+        )
+        .await;
+        assert_eq!(status, 403, "{email}: {gated}");
+        assert_eq!(gated["code"], "PASSWORD_CHANGE_REQUIRED");
     }
+    let flagged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM users WHERE tenant_id = $1 AND must_change_password",
+    )
+    .bind(tenant)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(flagged, 2, "every provisioned user is flagged");
     let (status, _) = login(&slug, &admin, "not-the-password").await;
     assert_eq!(status, 401);
 }

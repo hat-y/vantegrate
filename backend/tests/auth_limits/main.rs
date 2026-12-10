@@ -441,3 +441,94 @@ async fn non_ascii_emails_are_400_and_never_share_or_spend_the_ascii_budget() {
         EMAIL_WINDOW_SECS,
     );
 }
+
+#[tokio::test]
+#[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
+async fn change_password_shares_the_login_budgets_and_answers_429_with_retry_after() {
+    // A user of its own (registered by the fixture admin), so no other test loses its budget.
+    let ip = fresh_ip();
+    let admin = login(ACME, &contract_email(), &contract_password(), &ip).await;
+    assert_eq!(admin.status, 200, "{}", admin.body);
+    let who = unique_email("pwd-limit");
+    let created = post(
+        ACME,
+        "/api/v1/auth/register",
+        json!({ "email": who, "password": "Registered-Pass-1!", "displayName": "Limit" }),
+        &[
+            (
+                "authorization",
+                format!("Bearer {}", admin.body["accessToken"].as_str().unwrap()),
+            ),
+            ("x-forwarded-for", fresh_ip()),
+        ],
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    let session = login(ACME, &who, "Registered-Pass-1!", &fresh_ip()).await;
+    assert_eq!(session.status, 200, "{}", session.body);
+    let token = session.body["accessToken"].as_str().unwrap().to_string();
+    let change = |current: &'static str| {
+        let token = token.clone();
+        let ip = fresh_ip();
+        async move {
+            post(
+                ACME,
+                "/api/v1/auth/password",
+                json!({ "currentPassword": current, "newPassword": "Another-Strong-Pass-9!" }),
+                &[
+                    ("authorization", format!("Bearer {token}")),
+                    ("x-forwarded-for", ip),
+                ],
+            )
+            .await
+        }
+    };
+    for i in 0..EMAIL_MAX_FAILURES {
+        let res = change(WRONG_PASSWORD).await;
+        assert_eq!(res.status, 401, "failure {i}: {}", res.body);
+    }
+    // The email+tenant budget is the login one: now even the right current password is refused.
+    let blocked = change("Registered-Pass-1!").await;
+    assert_limited(&blocked, EMAIL_WINDOW_SECS);
+    let login_blocked = login(ACME, &who, "Registered-Pass-1!", &fresh_ip()).await;
+    assert_limited(&login_blocked, EMAIL_WINDOW_SECS);
+}
+
+#[tokio::test]
+#[ignore = "requires LIMITS_BASE_URL (run-rust.sh)"]
+async fn change_password_spends_the_per_ip_login_budget() {
+    let session = login(ACME, AGENT_EMAIL, &contract_password(), &fresh_ip()).await;
+    assert_eq!(session.status, 200, "{}", session.body);
+    let token = session.body["accessToken"].as_str().unwrap().to_string();
+    let ip = fresh_ip();
+    for i in 0..IP_MAX_ATTEMPTS {
+        // Short new password: a 400 that never touches the email budget, only the IP's.
+        let res = post(
+            ACME,
+            "/api/v1/auth/password",
+            json!({ "currentPassword": "x", "newPassword": "short" }),
+            &[
+                ("authorization", format!("Bearer {token}")),
+                ("x-forwarded-for", ip.clone()),
+            ],
+        )
+        .await;
+        assert_eq!(res.status, 400, "attempt {i}: {}", res.body);
+    }
+    let blocked = post(
+        ACME,
+        "/api/v1/auth/password",
+        json!({ "currentPassword": "x", "newPassword": "short" }),
+        &[
+            ("authorization", format!("Bearer {token}")),
+            ("x-forwarded-for", ip.clone()),
+        ],
+    )
+    .await;
+    assert_limited(&blocked, IP_WINDOW_SECS);
+    // Login shares the same bucket.
+    assert_limited(
+        &login(ACME, AGENT_EMAIL, &contract_password(), &ip).await,
+        IP_WINDOW_SECS,
+    );
+}

@@ -14,6 +14,8 @@ pub mod code {
     pub const UNAUTHORIZED: &str = "UNAUTHORIZED";
     /// Body failed validation (TS `VALIDATION_ERROR`).
     pub const VALIDATION_ERROR: &str = "VALIDATION_ERROR";
+    /// The user still holds a temporary password (S29): change it at `POST /auth/password`.
+    pub const PASSWORD_CHANGE_REQUIRED: &str = "PASSWORD_CHANGE_REQUIRED";
     /// Authenticated, but not allowed (TS `FORBIDDEN`).
     pub const FORBIDDEN: &str = "FORBIDDEN";
     /// The resource already exists (TS `CONFLICT`).
@@ -282,6 +284,15 @@ impl ApiError {
             detail: "must be a UUID".into(),
         }];
         e
+    }
+
+    /// 403 `PASSWORD_CHANGE_REQUIRED` (S29).
+    pub fn password_change_required() -> Self {
+        Self::new(
+            StatusCode::FORBIDDEN,
+            code::PASSWORD_CHANGE_REQUIRED,
+            "a temporary password is in place: change it at POST /api/v1/auth/password",
+        )
     }
 
     pub fn forbidden(detail: impl Into<String>) -> Self {

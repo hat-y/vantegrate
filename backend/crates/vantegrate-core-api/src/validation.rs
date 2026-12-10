@@ -11,6 +11,8 @@ pub const MAX_EMAIL_LEN: usize = 254;
 pub const MAX_PASSWORD_LEN: usize = 1024;
 /// Longest accepted display name, in characters. ADR-0001 D18.
 pub const MAX_DISPLAY_NAME_CHARS: usize = 200;
+/// Shortest accepted NEW password on `POST /auth/password` (S29), in characters.
+pub const MIN_NEW_PASSWORD_LEN: usize = 12;
 /// Shortest accepted password on `register` (TS `min(8)`).
 pub const MIN_PASSWORD_LEN: usize = 8;
 
@@ -30,6 +32,12 @@ impl Fields {
             pointer: pointer.to_string(),
             detail,
         });
+    }
+
+    /// Records a custom rule violation at `pointer`.
+    pub fn reject(&mut self, pointer: &str, detail: impl Into<String>) -> &mut Self {
+        self.push(pointer, detail.into());
+        self
     }
 
     /// Non-empty text without NUL (Postgres text cannot hold `\0`: it must be a 400, not a 500).

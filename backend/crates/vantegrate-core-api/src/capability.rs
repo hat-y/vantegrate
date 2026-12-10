@@ -66,6 +66,22 @@ fn require(
     )))
 }
 
+/// Like [`Principal`] but also served while the user must still change a temporary password
+/// (S29). Only `/me` and the change-password route use it: every other route takes
+/// [`Principal`], which answers 403 `PASSWORD_CHANGE_REQUIRED` until the password is replaced.
+pub struct SessionPrincipal(pub Principal);
+
+impl FromRequestParts<AppState> for SessionPrincipal {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        load_principal(parts, state).await.map(Self)
+    }
+}
+
 impl FromRequestParts<AppState> for Principal {
     type Rejection = ApiError;
 
@@ -73,42 +89,50 @@ impl FromRequestParts<AppState> for Principal {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        if let Some(loaded) = parts.extensions.get::<Principal>() {
-            return Ok(loaded.clone());
+        let principal = load_principal(parts, state).await?;
+        if principal.user.must_change_password {
+            return Err(ApiError::password_change_required());
         }
-        let auth = AuthUser::from_request_parts(parts, state).await?;
-        let internal = |e: &vantegrate_core_store::StoreError| ApiError::internal(e);
-        let mut tx = state
-            .store
-            .begin_tenant(&auth.tenant)
-            .await
-            .map_err(|e| internal(&e))?;
-        let user = tx
-            .find_user_by_id(auth.user_id)
-            .await
-            .map_err(|e| internal(&e))?
-            .filter(|u| u.is_active)
-            .ok_or_else(|| ApiError::unauthorized("User not found"))?;
-        let role_key = tx
-            .find_user_role_key(user.id)
-            .await
-            .map_err(|e| internal(&e))?;
-        let capabilities = tx
-            .effective_capabilities(user.id)
-            .await
-            .map_err(|e| internal(&e))?;
-        let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
-        drop(tx); // read-only: nothing to commit
-        let principal = Principal {
-            user,
-            tenant: auth.tenant,
-            role_key,
-            capabilities: Arc::new(capabilities),
-            modules: Arc::new(modules),
-        };
-        parts.extensions.insert(principal.clone());
         Ok(principal)
     }
+}
+
+async fn load_principal(parts: &mut Parts, state: &AppState) -> Result<Principal, ApiError> {
+    if let Some(loaded) = parts.extensions.get::<Principal>() {
+        return Ok(loaded.clone());
+    }
+    let auth = AuthUser::from_request_parts(parts, state).await?;
+    let internal = |e: &vantegrate_core_store::StoreError| ApiError::internal(e);
+    let mut tx = state
+        .store
+        .begin_tenant(&auth.tenant)
+        .await
+        .map_err(|e| internal(&e))?;
+    let user = tx
+        .find_user_by_id(auth.user_id)
+        .await
+        .map_err(|e| internal(&e))?
+        .filter(|u| u.is_active)
+        .ok_or_else(|| ApiError::unauthorized("User not found"))?;
+    let role_key = tx
+        .find_user_role_key(user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let capabilities = tx
+        .effective_capabilities(user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
+    drop(tx); // read-only: nothing to commit
+    let principal = Principal {
+        user,
+        tenant: auth.tenant,
+        role_key,
+        capabilities: Arc::new(capabilities),
+        modules: Arc::new(modules),
+    };
+    parts.extensions.insert(principal.clone());
+    Ok(principal)
 }
 
 /// A capability a route demands, as a type (extractors cannot take values).

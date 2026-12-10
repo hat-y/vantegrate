@@ -1175,3 +1175,301 @@ async fn register_assigns_an_existing_role_of_the_tenant_and_refuses_unknown_one
     assert_eq!(res.status, 409, "{}", res.body);
     assert_eq!(res.body["code"], "UNKNOWN_ROLE");
 }
+
+// --- change password and the temporary-password gate (S29) ----------------------------------------
+
+const OLD_PASSWORD: &str = "Old-Password-12345!";
+const NEW_PASSWORD: &str = "Brand-New-Password-678!";
+
+async fn change_password(
+    host: &str,
+    token: &str,
+    current: &str,
+    new: &str,
+    headers: &[(&str, String)],
+) -> Res {
+    let mut h = vec![bearer(token)];
+    h.extend(headers.iter().cloned());
+    call(
+        Method::POST,
+        host,
+        "/api/v1/auth/password",
+        Some(json!({ "currentPassword": current, "newPassword": new })),
+        &h,
+    )
+    .await
+}
+
+/// A fresh ACME user with `OLD_PASSWORD`; `must_change` sets the temporary-password flag.
+async fn fixture_user(pool: &PgPool, tenant: Uuid, must_change: bool) -> String {
+    let who = unique_email("pwd");
+    insert_user(pool, tenant, &who, OLD_PASSWORD, true).await;
+    if must_change {
+        sqlx::query(
+            "UPDATE users SET must_change_password = TRUE WHERE tenant_id = $1 AND email = $2",
+        )
+        .bind(tenant)
+        .bind(&who)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    who
+}
+
+async fn stored_hash(pool: &PgPool, tenant: Uuid, who: &str) -> String {
+    sqlx::query_scalar("SELECT password_hash FROM users WHERE tenant_id = $1 AND email = $2")
+        .bind(tenant)
+        .bind(who)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn access_of(res: &Res) -> String {
+    res.body["accessToken"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn changing_the_password_stores_a_new_argon2id_hash_audits_it_and_retires_the_old_one() {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let who = fixture_user(&pool, acme, false).await;
+    let before = stored_hash(&pool, acme, &who).await;
+    let session = login_as(ACME, &who, OLD_PASSWORD).await;
+    assert_eq!(session.status, 200, "{}", session.body);
+
+    let res = change_password(ACME, &access_of(&session), OLD_PASSWORD, NEW_PASSWORD, &[]).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    // No refresh cookie was sent, so every family of the user is revoked (D68): the login made one.
+    assert_eq!(res.body, json!({ "ok": true, "revoked": 1 }));
+
+    let after = stored_hash(&pool, acme, &who).await;
+    assert_ne!(before, after);
+    assert!(after.starts_with("$argon2id$"), "{after}");
+    assert!(!after.contains(NEW_PASSWORD));
+    assert_eq!(login_as(ACME, &who, OLD_PASSWORD).await.status, 401);
+    assert_eq!(login_as(ACME, &who, NEW_PASSWORD).await.status, 200);
+
+    let uid = user_id(&pool, acme, &who).await;
+    let audit: (i64, Option<String>) = sqlx::query_as(
+        "SELECT count(*), max(after::text) FROM setup_audit_trail WHERE tenant_id = $1 \
+         AND actor_id = $2 AND section = 'account' AND action = 'password_change' \
+         AND target_type = 'user' AND target_key = $3",
+    )
+    .bind(acme)
+    .bind(uid)
+    .bind(uid.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit.0, 1);
+    let snapshot = audit.1.unwrap_or_default();
+    assert!(
+        !snapshot.contains(NEW_PASSWORD) && !snapshot.contains("argon2"),
+        "{snapshot}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_wrong_current_password_is_401_and_changes_nothing() {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let who = fixture_user(&pool, acme, true).await;
+    let before = stored_hash(&pool, acme, &who).await;
+    let token = access_of(&login_as(ACME, &who, OLD_PASSWORD).await);
+
+    let res = change_password(ACME, &token, "Not-The-Current-1!", NEW_PASSWORD, &[]).await;
+    assert_eq!(res.status, 401, "{}", res.body);
+    assert_eq!(res.body["code"], "UNAUTHORIZED");
+    assert!(res.content_type.starts_with("application/problem+json"));
+    assert_eq!(stored_hash(&pool, acme, &who).await, before);
+    let flag: bool = sqlx::query_scalar(
+        "SELECT must_change_password FROM users WHERE tenant_id = $1 AND email = $2",
+    )
+    .bind(acme)
+    .bind(&who)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(flag, "the flag stays set");
+    assert_eq!(login_as(ACME, &who, OLD_PASSWORD).await.status, 200);
+    // No token at all is 401 too.
+    let anonymous = call(
+        Method::POST,
+        ACME,
+        "/api/v1/auth/password",
+        Some(json!({ "currentPassword": OLD_PASSWORD, "newPassword": NEW_PASSWORD })),
+        &[],
+    )
+    .await;
+    assert_unauthorized(&anonymous);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn weak_same_or_email_passwords_are_400_with_pointers_and_change_nothing() {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let who = fixture_user(&pool, acme, false).await;
+    let before = stored_hash(&pool, acme, &who).await;
+    let token = access_of(&login_as(ACME, &who, OLD_PASSWORD).await);
+
+    let short = change_password(ACME, &token, OLD_PASSWORD, "Short-1!", &[]).await;
+    assert_validation(&short, &["/newPassword"]);
+    let same = change_password(ACME, &token, OLD_PASSWORD, OLD_PASSWORD, &[]).await;
+    assert_validation(&same, &["/newPassword"]);
+    let as_email = change_password(ACME, &token, OLD_PASSWORD, &who.to_uppercase(), &[]).await;
+    assert_validation(&as_email, &["/newPassword"]);
+    let missing = call(
+        Method::POST,
+        ACME,
+        "/api/v1/auth/password",
+        Some(json!({})),
+        &[bearer(&token)],
+    )
+    .await;
+    assert_validation(&missing, &["/currentPassword", "/newPassword"]);
+    let nul = change_password(ACME, &token, OLD_PASSWORD, "Password-with-\0-nul-1", &[]).await;
+    assert_validation(&nul, &["/newPassword"]);
+    let huge = change_password(ACME, &token, OLD_PASSWORD, &"x".repeat(1025), &[]).await;
+    assert_validation(&huge, &["/newPassword"]);
+
+    assert_eq!(stored_hash(&pool, acme, &who).await, before);
+    assert_eq!(login_as(ACME, &who, OLD_PASSWORD).await.status, 200);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_must_change_user_is_403_everywhere_except_me_logout_refresh_and_the_change_route() {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let who = fixture_user(&pool, acme, true).await;
+    let session = login_as(ACME, &who, OLD_PASSWORD).await;
+    assert_eq!(session.status, 200, "login itself works: {}", session.body);
+    let token = access_of(&session);
+    let refresh = session.body["refreshToken"].as_str().unwrap().to_string();
+
+    let gated = |path: &'static str, method: Method| {
+        let token = token.clone();
+        async move {
+            let res = call(method, ACME, path, None, &[bearer(&token)]).await;
+            assert_eq!(res.status, 403, "{path}: {}", res.body);
+            assert_eq!(res.body["code"], "PASSWORD_CHANGE_REQUIRED", "{path}");
+            assert!(res.content_type.starts_with("application/problem+json"));
+        }
+    };
+    gated("/api/v1/objects/Customer/records", Method::GET).await;
+    gated("/api/v1/navigation", Method::GET).await;
+    gated("/api/v1/auth/logout-all", Method::POST).await;
+
+    let user = me_of(ACME, &token).await;
+    assert_eq!(user["mustChangePassword"], true, "{user}");
+    // refresh works and the new access token is still gated.
+    let refreshed = refresh_via_cookie(ACME, &refresh).await;
+    assert_eq!(refreshed.status, 200, "{}", refreshed.body);
+    let token = refreshed.body["accessToken"].as_str().unwrap().to_string();
+    let res = call(
+        Method::GET,
+        ACME,
+        "/api/v1/navigation",
+        None,
+        &[bearer(&token)],
+    )
+    .await;
+    assert_eq!(res.status, 403, "{}", res.body);
+
+    let changed = change_password(ACME, &token, OLD_PASSWORD, NEW_PASSWORD, &[]).await;
+    assert_eq!(changed.status, 200, "{}", changed.body);
+    let user = me_of(ACME, &token).await;
+    assert_eq!(user["mustChangePassword"], false, "{user}");
+    let ok = call(
+        Method::GET,
+        ACME,
+        "/api/v1/navigation",
+        None,
+        &[bearer(&token)],
+    )
+    .await;
+    assert_eq!(ok.status, 200, "unlocked without a new login: {}", ok.body);
+
+    // logout stays reachable while gated.
+    let gated_again = fixture_user(&pool, acme, true).await;
+    let s = login_as(ACME, &gated_again, OLD_PASSWORD).await;
+    let out = call(
+        Method::POST,
+        ACME,
+        "/api/v1/auth/logout",
+        Some(json!({ "refreshToken": s.body["refreshToken"] })),
+        &[],
+    )
+    .await;
+    assert_eq!(out.status, 200, "{}", out.body);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn changing_the_password_keeps_the_calling_session_and_revokes_the_others() {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let who = fixture_user(&pool, acme, false).await;
+    let current = login_as(ACME, &who, OLD_PASSWORD).await;
+    let other = login_as(ACME, &who, OLD_PASSWORD).await;
+    let third = login_as(ACME, &who, OLD_PASSWORD).await;
+    let refresh_of = |r: &Res| r.body["refreshToken"].as_str().unwrap().to_string();
+
+    let res = change_password(
+        ACME,
+        &access_of(&current),
+        OLD_PASSWORD,
+        NEW_PASSWORD,
+        &[refresh_cookie(&refresh_of(&current))],
+    )
+    .await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    assert_eq!(res.body["revoked"], 2, "{}", res.body);
+
+    assert!(token_row(&pool, acme, &refresh_of(&other)).await.1);
+    assert!(token_row(&pool, acme, &refresh_of(&third)).await.1);
+    assert!(!token_row(&pool, acme, &refresh_of(&current)).await.1);
+    assert_eq!(
+        refresh_via_cookie(ACME, &refresh_of(&other)).await.status,
+        401
+    );
+    assert_eq!(
+        refresh_via_cookie(ACME, &refresh_of(&current)).await.status,
+        200
+    );
+
+    // Without a live refresh cookie nothing identifies the calling session: all are revoked.
+    let again = login_as(ACME, &who, NEW_PASSWORD).await;
+    let res = change_password(ACME, &access_of(&again), NEW_PASSWORD, OLD_PASSWORD, &[]).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    assert!(res.body["revoked"].as_u64().unwrap() >= 2, "{}", res.body);
+    assert!(token_row(&pool, acme, &refresh_of(&again)).await.1);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn seed_dev_users_do_not_have_to_change_their_password() {
+    let pool = admin().await;
+    for slug in ["acme", "globex"] {
+        let tenant = tenant_id(&pool, slug).await;
+        let flags: Vec<bool> =
+            // Only the users seed-dev created (tenants/*/tenant.toml); other tests add flagged users.
+            sqlx::query_scalar(
+                "SELECT must_change_password FROM users WHERE tenant_id = $1 \
+                 AND email IN ('admin@example.test', 'agent@example.test')",
+            )
+            .bind(tenant)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert!(!flags.is_empty());
+        assert!(flags.iter().all(|f| !f), "{slug}: {flags:?}");
+    }
+    let user = me_of(ACME, &login_token(ACME).await).await;
+    assert_eq!(user["mustChangePassword"], false, "{user}");
+}

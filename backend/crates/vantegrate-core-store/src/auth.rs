@@ -16,6 +16,9 @@ pub struct AuthUser {
     pub password_hash: String,
     pub display_name: String,
     pub is_active: bool,
+    /// A temporary (provisioned) password is still in place: only the change-password route and
+    /// the session routes work until it is replaced (S29).
+    pub must_change_password: bool,
 }
 
 /// A refresh token to persist: only the hash of the opaque token is stored.
@@ -72,8 +75,8 @@ impl TenantTx {
             return Ok(None);
         };
         Ok(sqlx::query_as(
-            "SELECT id, email, password_hash, display_name, is_active \
-             FROM users WHERE email = $1",
+            "SELECT id, email, password_hash, display_name, is_active, \
+                    must_change_password FROM users WHERE email = $1",
         )
         .bind(email)
         .fetch_optional(&mut **self)
@@ -82,7 +85,8 @@ impl TenantTx {
 
     pub async fn find_user_by_id(&mut self, id: Uuid) -> Result<Option<AuthUser>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT id, email, password_hash, display_name, is_active FROM users WHERE id = $1",
+            "SELECT id, email, password_hash, display_name, is_active, must_change_password \
+             FROM users WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&mut **self)
@@ -201,13 +205,58 @@ impl TenantTx {
         Ok(sqlx::query_as(
             "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
              VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING \
-             RETURNING id, email, password_hash, display_name, is_active",
+             RETURNING id, email, password_hash, display_name, is_active, must_change_password",
         )
         .bind(new_id())
         .bind(tenant_id)
         .bind(email)
         .bind(&user.password_hash)
         .bind(&user.display_name)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// Stores the new argon2id hash of the user, clears `must_change_password` and revokes every
+    /// live refresh token of the user except the family `keep_family` (the session that made the
+    /// change). Returns how many tokens were revoked.
+    pub async fn replace_password(
+        &mut self,
+        user_id: Uuid,
+        password_hash: &str,
+        keep_family: Option<Uuid>,
+    ) -> Result<u64, StoreError> {
+        sqlx::query(
+            "UPDATE users SET password_hash = $2, must_change_password = FALSE, \
+                    updated_at = now() WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(password_hash)
+        .execute(&mut **self)
+        .await?;
+        Ok(sqlx::query(
+            "UPDATE refresh_tokens SET revoked_at = now() \
+             WHERE user_id = $1 AND revoked_at IS NULL \
+               AND ($2::uuid IS NULL OR family_id <> $2)",
+        )
+        .bind(user_id)
+        .bind(keep_family)
+        .execute(&mut **self)
+        .await?
+        .rows_affected())
+    }
+
+    /// The family of a live (not revoked, not rotated, not expired) refresh token of `user_id`.
+    pub async fn live_family_of_token(
+        &mut self,
+        user_id: Uuid,
+        token_hash: &str,
+    ) -> Result<Option<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT family_id FROM refresh_tokens WHERE token_hash = $1 AND user_id = $2 \
+               AND revoked_at IS NULL AND replaced_by IS NULL AND expires_at > now()",
+        )
+        .bind(token_hash)
+        .bind(user_id)
         .fetch_optional(&mut **self)
         .await?)
     }

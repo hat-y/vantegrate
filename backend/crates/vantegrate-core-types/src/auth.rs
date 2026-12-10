@@ -122,6 +122,30 @@ pub struct MeUser {
     #[serde(rename = "displayName")]
     pub display_name: String,
     pub permissions: Vec<String>,
+    /// A temporary password is still in place (S29): every route except `/me`, `/logout`,
+    /// `/refresh` and `POST /auth/password` answers 403 `PASSWORD_CHANGE_REQUIRED`.
+    #[serde(rename = "mustChangePassword")]
+    pub must_change_password: bool,
+}
+
+/// `POST /api/v1/auth/password` request: the logged-in user replaces their own password.
+#[typeshare]
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ChangePasswordRequest {
+    #[serde(default, rename = "currentPassword")]
+    pub current_password: String,
+    #[serde(default, rename = "newPassword")]
+    pub new_password: String,
+}
+
+/// `POST /api/v1/auth/password` response: `revoked` counts the OTHER refresh tokens (sessions)
+/// that were revoked; the session that made the change keeps working.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangePasswordResponse {
+    pub ok: bool,
+    #[typeshare(serialized_as = "u32")]
+    pub revoked: u64,
 }
 
 #[cfg(test)]
@@ -147,12 +171,13 @@ mod tests {
                 role_key: None,
                 display_name: "A".into(),
                 permissions: vec![],
+                must_change_password: false,
             },
             modules: vec!["arconte".into()],
         };
         assert_eq!(
             serde_json::to_value(me).unwrap(),
-            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissions":[]},"modules":["arconte"]})
+            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissions":[],"mustChangePassword":false},"modules":["arconte"]})
         );
         assert_eq!(
             serde_json::to_value(LogoutResponse { ok: true }).unwrap(),
