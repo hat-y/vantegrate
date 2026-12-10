@@ -450,6 +450,13 @@ async fn the_needs_human_tool_flags_the_conversation_behind_the_provider_gate() 
     .await
     .unwrap();
     assert_eq!(detail, "no encuentro el pedido");
+    let stored_reason: Option<String> =
+        sqlx::query_scalar("SELECT escalation_reason FROM console_conversations WHERE id = $1")
+            .bind(conv.id)
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
+    assert_eq!(stored_reason.as_deref(), Some("no encuentro el pedido"));
 
     let unknown = json!({ "manyChatId": wa_id(), "channel": "Whatsapp", "errorSummary": "x" });
     let res = tool(Method::PATCH, "/api/chat/needs-human", unknown, true).await;

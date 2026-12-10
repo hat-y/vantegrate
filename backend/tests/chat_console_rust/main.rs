@@ -13,6 +13,7 @@ mod licence_guard;
 mod access;
 mod concurrency;
 mod console_api;
+mod header;
 mod isolation;
 mod mutations;
 mod reads;
@@ -30,6 +31,8 @@ pub(crate) const READ: &str = "tool.chat-console-read:execute";
 pub(crate) const SEND: &str = "tool.chat-console-send:execute";
 pub(crate) const TAKE: &str = "tool.chat-console-take-control:execute";
 pub(crate) const RETURN: &str = "tool.chat-console-return-control:execute";
+pub(crate) const CLOSE: &str = "tool.chat-console-close:execute";
+pub(crate) const DISMISS: &str = "tool.chat-console-dismiss:execute";
 
 fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))
