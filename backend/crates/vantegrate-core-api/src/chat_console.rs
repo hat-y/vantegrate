@@ -48,7 +48,7 @@ use vantegrate_core_types::chat::{
     ChatFolderMoveDto, ChatFoldersDto, ChatMessageDto, ChatMessagePageDto, ChatOperatorDto,
     ChatOperatorsDto, ChatRatingDto, ChatReadDto, ChatViewCountsDto, INTERVENTION_WINDOW_HOURS,
     MAX_COMMENT_CHARS, MAX_DISPLAY_NAME_CHARS, MAX_GROUP_CHARS, MAX_MESSAGE_CHARS, TOOL_READ,
-    TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL,
+    TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
 };
 use vantegrate_core_types::grants::{Action, ResourceType};
 
@@ -78,6 +78,10 @@ console_tool!(
 console_tool!(
     /// `tool.chat-console-send:execute` (TS `chat:send`).
     ChatSend = TOOL_SEND
+);
+console_tool!(
+    /// `tool.chat-console-transfer:execute`: assign or reassign a conversation (split from send).
+    ChatTransfer = TOOL_TRANSFER
 );
 
 pub fn routes() -> Router<AppState> {
@@ -1272,11 +1276,11 @@ async fn move_to_folder(
 }
 
 /// Assigns to a user (or nobody) and/or a group; a repeat of the current assignment writes
-/// nothing. Any operator with the send tool may assign (supervision by inbox comes later, S37).
+/// nothing. Any operator with the transfer tool may assign (supervision by inbox comes later, S37).
 async fn assign(
     State(state): State<AppState>,
     _licence: RequireModule<SelliumChat>,
-    guard: RequireCapability<ChatSend>,
+    guard: RequireCapability<ChatTransfer>,
     Path(raw_id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChatConversationDto>, ApiError> {

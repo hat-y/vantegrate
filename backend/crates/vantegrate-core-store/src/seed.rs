@@ -810,6 +810,12 @@ mod tests {
                 .iter()
                 .any(|g| g == "tool.chat-console-send:execute")
         );
+        assert!(
+            op_set
+                .grants
+                .iter()
+                .any(|g| g == "tool.chat-console-transfer:execute")
+        );
     }
 
     #[test]

@@ -5,11 +5,11 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
-use vantegrate_core_types::chat::CONSOLE_TOOLS;
+use vantegrate_core_types::chat::{CONSOLE_TOOLS, TOOL_SEND, TOOL_TRANSFER};
 use vantegrate_core_types::grants::{Action, ActionMask};
 
 use crate::chat::{CONV_COLS, ChatConversation};
-use crate::{StoreError, TenantTx};
+use crate::{StoreError, TenantTx, new_id};
 
 /// What the console shows about the delivery of one outgoing message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,12 +131,34 @@ impl TenantTx {
             .collect())
     }
 
-    /// Grants the four console tools to every permission set holding `setup:manage` that does not
-    /// have them yet (like the navigation grants; never widens or narrows an existing grant).
+    /// Grants the console tools to every permission set holding `setup:manage` that does not have
+    /// them yet (like the navigation grants; never widens or narrows an existing grant). Sets that
+    /// already let their holders send also get `transfer` (assigning was part of send before the
+    /// split), so no operator loses the ability.
     pub async fn seed_chat_console_grants(&mut self) -> Result<(), StoreError> {
         let execute = ActionMask::of(&[Action::Execute]);
         for tool in CONSOLE_TOOLS {
             self.grant_setup_managers("tool", tool, execute).await?;
+        }
+        let senders: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT permission_set_id FROM permission_set_grants              WHERE tenant_id = $1 AND resource_type = 'tool' AND resource_key = $2                AND (actions_mask & $3) = $3",
+        )
+        .bind(self.tenant_id)
+        .bind(TOOL_SEND)
+        .bind(execute.to_db())
+        .fetch_all(&mut **self)
+        .await?;
+        for set_id in senders {
+            sqlx::query(
+                "INSERT INTO permission_set_grants                    (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)                  VALUES ($1, $2, $3, 'tool', $4, $5) ON CONFLICT DO NOTHING",
+            )
+            .bind(new_id())
+            .bind(self.tenant_id)
+            .bind(set_id)
+            .bind(TOOL_TRANSFER)
+            .bind(execute.to_db())
+            .execute(&mut **self)
+            .await?;
         }
         Ok(())
     }

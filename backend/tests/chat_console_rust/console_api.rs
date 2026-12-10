@@ -118,6 +118,7 @@ async fn operators_are_the_active_holders_of_send_or_take_control_and_nobody_els
     let reader_only = user_with(ACME, &[READ]).await;
     let returner_only = user_with(ACME, &[RETURN]).await;
     let nothing = user_with(ACME, &[]).await;
+    let transfer_only = user_with(ACME, &[TRANSFER]).await;
     let inactive = user_with(ACME, &[SEND, TAKE]).await;
     deactivate(&inactive).await;
 
@@ -136,6 +137,7 @@ async fn operators_are_the_active_holders_of_send_or_take_control_and_nobody_els
         ("reader_only", &reader_only),
         ("returner_only", &returner_only),
         ("nothing", &nothing),
+        ("transfer_only", &transfer_only),
         ("inactive", &inactive),
         ("the read-only caller", &reader),
     ] {

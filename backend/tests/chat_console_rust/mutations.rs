@@ -604,7 +604,7 @@ async fn assign(id: Uuid, t: &str, body: Value) -> Res {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn assigning_writes_one_assignment_event_and_a_repeat_writes_nothing() {
-    let t = user_with(ACME, &[READ, SEND]).await;
+    let t = user_with(ACME, &[READ, TRANSFER]).await;
     let target = user_with(ACME, &[]).await;
     let (target_id, actor_id) = (sub(&target).to_string(), sub(&t).to_string());
     let id = seed_conversation(ACME, &Spec::new(&tag("asg"))).await;
@@ -672,7 +672,7 @@ async fn assigning_writes_one_assignment_event_and_a_repeat_writes_nothing() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn assignment_rejects_bad_bodies_unknown_foreign_and_inactive_users() {
-    let t = user_with(ACME, &[READ, SEND]).await;
+    let t = user_with(ACME, &[READ, TRANSFER]).await;
     let id = seed_conversation(ACME, &Spec::new(&tag("asgbad"))).await;
     for (body, pointer) in [
         (json!({}), "/userId"),
@@ -711,4 +711,53 @@ async fn assignment_rejects_bad_bodies_unknown_foreign_and_inactive_users() {
     assign(Uuid::now_v7(), &t, json!({ "userId": null }))
         .await
         .assert_problem(404, "CONVERSATION_NOT_FOUND");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn send_alone_cannot_assign_but_transfer_alone_can() {
+    let sender = user_with(ACME, &[READ, SEND]).await;
+    let transferer = user_with(ACME, &[READ, TRANSFER]).await;
+    let target = user_with(ACME, &[]).await;
+    let target_id = sub(&target).to_string();
+    let id = seed_conversation(ACME, &Spec::new(&tag("asg-split"))).await;
+
+    let refused = assign(id, &sender, json!({ "userId": target_id })).await;
+    refused.assert_problem(403, "FORBIDDEN");
+    assert_eq!(
+        refused.body["detail"],
+        format!("missing capability {TRANSFER}")
+    );
+    assert!(events(id).await.is_empty(), "a refusal writes no event");
+    assert!(conversation(ACME, id, &transferer).await["assignedUserId"].is_null());
+
+    let ok = assign(id, &transferer, json!({ "userId": target_id })).await;
+    ok.assert_status(200);
+    assert_eq!(ok.body["assignedUserId"], target_id);
+    assert_eq!(events(id).await, [ev("Assignment", None, Some(&target_id))]);
+
+    // Unassigning is an assignment too: send alone is refused and the assignee stays.
+    assign(id, &sender, json!({ "userId": null }))
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    assert_eq!(
+        conversation(ACME, id, &transferer).await["assignedUserId"],
+        target_id
+    );
+    assert_eq!(events(id).await.len(), 1);
+}
+
+/// L6: taking control auto-assigns the caller under the take-control tool alone; no transfer needed.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn take_control_alone_still_auto_assigns_the_caller_without_transfer() {
+    let t = user_with(ACME, &[READ, TAKE]).await;
+    let id = seed_conversation(ACME, &Spec::new(&tag("take-no-transfer"))).await;
+    let res = hitl(id, &t, json!({ "isHumanInTheLoop": true })).await;
+    res.assert_status(200);
+    assert_eq!(res.body["assignedUserId"], sub(&t).to_string());
+    assert_eq!(
+        conversation(ACME, id, &t).await["assignedUserId"],
+        sub(&t).to_string()
+    );
 }
