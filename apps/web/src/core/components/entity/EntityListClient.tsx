@@ -33,7 +33,6 @@ export interface EntityListClientProps {
    */
   defaultColumns: string[];
   viewId: string | null;
-  viewUpdatedAt: string | null;
   baselineView: ViewPreferenceDTO | null;
 }
 
@@ -42,14 +41,12 @@ export default function EntityListClient({
   fields,
   defaultColumns,
   viewId,
-  viewUpdatedAt,
   baselineView,
 }: EntityListClientProps): React.ReactElement {
   const [state, { setColumns }] = useListViewState(objectKey);
   const { status, banner, retry } = useViewPreferences({
     apiName: objectKey,
     initialViewId: viewId,
-    initialViewUpdatedAt: viewUpdatedAt,
     baselineView,
   });
 

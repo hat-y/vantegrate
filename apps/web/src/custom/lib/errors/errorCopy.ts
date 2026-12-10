@@ -16,6 +16,14 @@ const ERROR_CODE_COPY: Record<string, string> = {
   PROMOTED_COLUMN_PENDING: 'Este campo todavía está terminando de configurarse.',
   FORBIDDEN: 'No tenés permisos para realizar esta acción.',
   FIELD_PERMISSION: 'No tenés permiso para este campo.',
+  READ_ONLY_FIELD: 'Este campo es de solo lectura y no se puede modificar.',
+  UNKNOWN_FIELD: 'Se envió un campo que no existe en este objeto.',
+  EMPTY_PATCH: 'No hay cambios para guardar.',
+  INVALID_FILTER_KEY: 'El filtro usa un campo que no existe o no se puede filtrar.',
+  PRECONDITION_FAILED:
+    'La vista cambió desde que la abriste. Recargá e intentá de nuevo.',
+  VIEW_LIMIT_REACHED:
+    'Alcanzaste el máximo de vistas guardadas para este objeto.',
   APP_DENIED: 'No tenés acceso a esta aplicación.',
 };
 

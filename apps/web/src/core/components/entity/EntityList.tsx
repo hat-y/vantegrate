@@ -99,7 +99,11 @@ interface ParsedUrlState {
   listFilter: Record<string, unknown>;
   /** Lisp filterLogic from URL; null when absent. */
   filterLogic: string | null;
-  /** Effective mode: 'cursor' (default) or 'legacy'. */
+  /**
+   * Effective mode (S32): 'legacy' (offset: page/pageSize/total) by default;
+   * 'cursor' only when the URL carries a cursor or a search (`q`), because the
+   * Rust offset envelope ignores `q` and rejects `cursor` together with legacy.
+   */
   mode: 'cursor' | 'legacy';
   /** Effective page (legacy only). */
   page: number;
@@ -123,7 +127,7 @@ async function readUrlState(
     activeFilter: {},
     listFilter: {},
     filterLogic: null,
-    mode: 'cursor',
+    mode: 'legacy',
     page: 1,
     pageSize: DEFAULT_PAGE_SIZE,
     cursor: undefined,
@@ -138,7 +142,6 @@ async function readUrlState(
     if (typeof v === 'string') flat.set(k, v);
     else if (Array.isArray(v)) flat.set(k, v.join(','));
   }
-  const mode: 'cursor' | 'legacy' = firstString(sp.legacy) === 'offset' ? 'legacy' : 'cursor';
   const limitRaw = firstString(sp.limit);
   const pageSizeRaw = firstString(sp.pageSize);
   const pageRaw = firstString(sp.page);
@@ -146,6 +149,7 @@ async function readUrlState(
   const page = parseInt(pageRaw, 10) || 1;
   const cursor = firstString(sp.cursor) || undefined;
   const activeSearch = firstString(sp.q);
+  const mode: 'cursor' | 'legacy' = cursor || activeSearch.trim() ? 'cursor' : 'legacy';
   const activeFilter: Record<string, string> = {};
   for (const [key, raw] of Object.entries(sp)) {
     if (!key.startsWith('filter[') || !key.endsWith(']')) continue;
@@ -292,7 +296,6 @@ function ListChrome({
   ordered,
   defaultColumns,
   viewId,
-  viewUpdatedAt,
   baselineView,
   objectLabels,
   lookupOptions,
@@ -305,7 +308,6 @@ function ListChrome({
   /** apiNames of the columns shown when the URL has no `?fields=`. */
   defaultColumns: string[];
   viewId: string | null;
-  viewUpdatedAt: string | null;
   baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null;
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
@@ -342,7 +344,6 @@ function ListChrome({
               fields={ordered}
               defaultColumns={defaultColumns}
               viewId={viewId}
-              viewUpdatedAt={viewUpdatedAt}
               baselineView={baselineView}
             />
           </Suspense>
@@ -360,7 +361,6 @@ function EmptyState({
   ordered,
   defaultColumns,
   viewId,
-  viewUpdatedAt,
   baselineView,
   objectLabels,
   lookupOptions,
@@ -371,7 +371,6 @@ function EmptyState({
   ordered: FieldDefinition[];
   defaultColumns: string[];
   viewId: string | null;
-  viewUpdatedAt: string | null;
   baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null;
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
@@ -384,7 +383,6 @@ function EmptyState({
       ordered={ordered}
       defaultColumns={defaultColumns}
       viewId={viewId}
-      viewUpdatedAt={viewUpdatedAt}
       baselineView={baselineView}
       objectLabels={objectLabels}
       lookupOptions={lookupOptions}
@@ -416,6 +414,7 @@ function buildCursorHref(
 ): string {
   const params = new URLSearchParams(otherParams);
   params.delete('page'); // cursor mode does not use page=
+  params.delete('legacy'); // legacy + cursor is a 400
   params.set('cursor', nextCursor);
   if (pageSize !== DEFAULT_PAGE_SIZE) params.set('limit', String(pageSize));
   else params.delete('limit');
@@ -435,6 +434,7 @@ function buildCursorFirstPageHref(
   const params = new URLSearchParams(otherParams);
   params.delete('cursor');
   params.delete('page');
+  params.delete('legacy');
   if (pageSize !== DEFAULT_PAGE_SIZE) params.set('limit', String(pageSize));
   else params.delete('limit');
   const qs = params.toString();
@@ -569,7 +569,8 @@ export default async function EntityList({
     listFields(objectKey),
     listRecords({
       apiName: objectKey,
-      // Cursor mode (default): limit + cursor. Legacy mode: page + pageSize.
+      // Offset mode (default, S32): page + pageSize (+ total). Cursor mode
+      // (search or cursor in the URL): limit + cursor.
       ...(url.mode === 'legacy'
         ? { page: url.page, pageSize: url.pageSize, legacy: 'offset' as const }
         : { limit: url.pageSize, cursor: url.cursor }),
@@ -605,38 +606,26 @@ export default async function EntityList({
         });
         return { result: fallback, rejection };
       }
-      // Non-indexed columns (e.g. Product.shortDescription) cannot be cursor
-      // sort keys. Retry in legacy offset mode so the sort still applies.
-      // If the legacy retry ALSO rejects, drop the sort entirely AND
-      // surface a toast.
-      if (isCursorUnstableSort(err) && url.mode !== 'legacy') {
-        return listRecords({
-          apiName: objectKey,
-          page: url.page,
-          pageSize: url.pageSize,
-          legacy: 'offset' as const,
-          q: url.activeSearch || undefined,
-          sort: requestedSort,
-          filter: url.listFilter,
-          filterLogic: url.filterLogic ?? undefined,
-        }).then((value) => ({ result: value, rejection: null }) as ListOutcome<typeof value>)
-        .catch(async (err2: unknown) => {
-          const rejection: SortRejection = {
-            message: (err2 as { message?: string })?.message
-              ?? (err as { message?: string })?.message
-              ?? 'Sort key not supported',
-            requestedSort: [...requestedSort],
-          };
-          return { result: await listRecords({
+      // Only the cursor page (search, `q`) can emit CURSOR_UNSTABLE_SORT: a
+      // non-indexed column cannot be a cursor sort key. The offset envelope
+      // ignores `q`, so retry on the cursor page WITHOUT the sort (search keeps
+      // working) and surface the rejection through the SortFeedback toast.
+      if (isCursorUnstableSort(err) && url.mode === 'cursor') {
+        const rejection: SortRejection = {
+          message: (err as { message?: string })?.message ?? 'Sort key not supported',
+          requestedSort: [...requestedSort],
+        };
+        return {
+          result: await listRecords({
             apiName: objectKey,
-            page: url.page,
-            pageSize: url.pageSize,
-            legacy: 'offset' as const,
+            limit: url.pageSize,
+            cursor: url.cursor,
             q: url.activeSearch || undefined,
             filter: url.listFilter,
             filterLogic: url.filterLogic ?? undefined,
-          }), rejection };
-        });
+          }),
+          rejection,
+        };
       }
       throw err;
     }),
@@ -647,7 +636,6 @@ export default async function EntityList({
   const { result, rejection: sortRejection } = listed;
   const baselineView = views.find((v) => v.isDefault) ?? null;
   const viewId = baselineView?.id ?? null;
-  const viewUpdatedAt = baselineView?.updatedAt ?? null;
   const resolved = resolveViewState(url, baselineView);
 
   const readableFields =
@@ -692,7 +680,6 @@ export default async function EntityList({
           ordered={ordered}
           defaultColumns={defaultColumns}
           viewId={viewId}
-          viewUpdatedAt={viewUpdatedAt}
           baselineView={baselineView}
           objectLabels={objectLabels}
           lookupOptions={lookupOptions}
@@ -703,9 +690,8 @@ export default async function EntityList({
 
   const nameColumn = columns.find(isNameField) ?? columns[0];
   const itemCount = result.items.length;
-  // Prefer the response envelope over the URL mode: cursor→legacy fallback
-  // for CURSOR_UNSTABLE_SORT must render offset pagination (and write
-  // legacy=offset into next/prev hrefs) even when the URL still says cursor.
+  // The response envelope decides the pager: offset rows carry page/total,
+  // cursor rows (search) carry nextCursor.
   const paginationMode: 'cursor' | 'legacy' = isCursorEnvelope(result)
     ? 'cursor'
     : 'legacy';
@@ -720,6 +706,7 @@ export default async function EntityList({
   let prevHref: string | null;
   let nextHref: string | null;
   let totalPages: number | undefined;
+  let totalCount: number | undefined;
   if (isCursorEnvelope(result)) {
     const cursorEnv: RecordListCursorEnvelope = result;
     const viewParams = url.flatParams;
@@ -732,6 +719,7 @@ export default async function EntityList({
   } else {
     const offsetEnv: RecordListOffsetEnvelope = result;
     totalPages = Math.max(1, Math.ceil(offsetEnv.total / offsetEnv.pageSize));
+    totalCount = offsetEnv.total;
     const viewParams = url.flatParams;
     prevHref =
       legacyPage > 1
@@ -753,7 +741,6 @@ export default async function EntityList({
         ordered={ordered}
         defaultColumns={defaultColumns}
         viewId={viewId}
-        viewUpdatedAt={viewUpdatedAt}
         baselineView={baselineView}
         objectLabels={objectLabels}
         lookupOptions={lookupOptions}
@@ -836,6 +823,16 @@ export default async function EntityList({
           currentPage={legacyPage}
           totalPages={totalPages}
         />
+        {totalCount !== undefined && totalPages !== undefined && (
+          <p
+            data-testid="entity-list-total"
+            className="border-t border-border-subtle px-4 py-2 text-xs text-text-muted"
+          >
+            {`Página ${legacyPage} de ${totalPages} · ${totalCount} ${
+              totalCount === 1 ? 'registro' : 'registros'
+            } en total`}
+          </p>
+        )}
     </ListChrome>
     </>
   );

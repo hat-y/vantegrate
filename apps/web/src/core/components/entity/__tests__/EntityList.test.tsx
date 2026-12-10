@@ -353,78 +353,45 @@ describe('EntityList', () => {
     expect(secondArgs.sort).toBeUndefined();
   });
 
-  // (e2) CURSOR_UNSTABLE_SORT — non-indexed columns (e.g. shortDescription)
-  //      cannot be cursor sort keys. Retry in legacy offset mode with the
-  //      same sort so the list still sorts instead of crashing.
+  // (e2) CURSOR_UNSTABLE_SORT — only the cursor page (search) can emit it.
+  //      Retry on the cursor page without the sort so `q` keeps working.
 
-  it('falls back to legacy offset when cursor rejects an unstable sort key', async () => {
+  it('retries the cursor page without the sort when search hits an unstable sort key', async () => {
     const fields: FieldDefinition[] = [
-      makeField({
-        id: 'f1',
-        apiName: 'Name',
-        label: 'Name',
-        displayOrder: 0,
-        isIndexed: true,
-      }),
-      makeField({
-        id: 'f2',
-        apiName: 'shortDescription',
-        label: 'Descripción corta',
-        displayOrder: 1,
-        isIndexed: false,
-      }),
+      makeField({ id: 'f1', apiName: 'Name', label: 'Name', displayOrder: 0, isIndexed: true }),
     ];
     vi.mocked(listFields).mockResolvedValue(fields);
 
-    const unstableSortError = new CustomObjectError(
-      422,
-      'CURSOR_UNSTABLE_SORT',
-      'Field "shortDescription" is not indexed and cannot be used as a cursor sort key',
-    );
     vi.mocked(listRecords).mockImplementationOnce(async () => {
-      throw unstableSortError;
+      throw new CustomObjectError(
+        422,
+        'CURSOR_UNSTABLE_SORT',
+        'Field "shortDescription" is not indexed and cannot be used as a cursor sort key',
+      );
     });
     vi.mocked(listRecords).mockResolvedValueOnce({
-      items: [
-        makeRecord('rec-1', {
-          Name: 'Widget',
-          shortDescription: 'corta',
-        }),
-      ],
-      total: 1,
-      page: 1,
+      items: [makeRecord('rec-1', { Name: 'Widget' })],
+      nextCursor: null,
       pageSize: 20,
-    });
+    } as never);
 
     const jsx = await EntityList({
       objectKey: 'Product',
       slug: 'products',
-      searchParams: Promise.resolve({ sort: 'shortDescription' }),
+      searchParams: Promise.resolve({ sort: 'shortDescription', q: 'wid' }),
     });
     renderList(jsx as React.ReactElement);
 
-    expect(screen.getByTestId('entity-list-table')).toBeDefined();
     expect(screen.getByRole('link', { name: 'Widget' })).toBeDefined();
-
     expect(listRecords).toHaveBeenCalledTimes(2);
-    const firstArgs = vi.mocked(listRecords).mock.calls[0][0] as {
-      sort?: string[];
-      legacy?: string;
-      limit?: number;
-    };
-    const secondArgs = vi.mocked(listRecords).mock.calls[1][0] as {
-      sort?: string[];
-      legacy?: string;
-      page?: number;
-      pageSize?: number;
-    };
+    const firstArgs = vi.mocked(listRecords).mock.calls[0][0] as Record<string, unknown>;
+    const secondArgs = vi.mocked(listRecords).mock.calls[1][0] as Record<string, unknown>;
     expect(firstArgs.sort).toEqual(['shortDescription']);
     expect(firstArgs.legacy).toBeUndefined();
     expect(firstArgs.limit).toBe(20);
-    expect(secondArgs.sort).toEqual(['shortDescription']);
-    expect(secondArgs.legacy).toBe('offset');
-    expect(secondArgs.page).toBe(1);
-    expect(secondArgs.pageSize).toBe(20);
+    expect(secondArgs.sort).toBeUndefined();
+    expect(secondArgs.q).toBe('wid');
+    expect(secondArgs.legacy).toBeUndefined();
   });
 
   // (f) Non-sort errors must still propagate so the error boundary can
