@@ -3,7 +3,7 @@ import { authorizeSetupAdmin, proxyToBack } from '../../_shared';
 
 /**
  * BFF: /api/setup/permission-sets/[key]
- * Proxies get / update / delete to bravik-back.
+ * Proxies get / update / delete to the Rust backend.
  */
 export async function GET(
   _req: NextRequest,
@@ -14,7 +14,7 @@ export async function GET(
   const { key } = await context.params;
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-sets/${encodeURIComponent(key)}`,
+    path: `/api/v1/permission-sets/${encodeURIComponent(key)}`,
     method: 'GET',
   });
 }
@@ -29,7 +29,7 @@ export async function PUT(
   const bodyText = await req.text();
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-sets/${encodeURIComponent(key)}`,
+    path: `/api/v1/permission-sets/${encodeURIComponent(key)}`,
     method: 'PUT',
     bodyText,
   });
@@ -44,7 +44,7 @@ export async function DELETE(
   const { key } = await context.params;
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-sets/${encodeURIComponent(key)}`,
+    path: `/api/v1/permission-sets/${encodeURIComponent(key)}`,
     method: 'DELETE',
   });
 }

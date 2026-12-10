@@ -5,7 +5,7 @@ type Ctx = { params: Promise<{ key: string }> };
 
 /**
  * BFF: add / remove Permission Sets from a group.
- * Proxies POST|DELETE /api/permission-set-groups/:key/components
+ * Proxies POST|DELETE /api/v1/permission-set-groups/:key/components
  */
 export async function POST(request: NextRequest, context: Ctx) {
   const auth = await authorizeSetupAdmin();
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest, context: Ctx) {
   const bodyText = await request.text();
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-set-groups/${encodeURIComponent(key)}/components`,
+    path: `/api/v1/permission-set-groups/${encodeURIComponent(key)}/components`,
     method: 'POST',
     bodyText,
   });
@@ -27,7 +27,7 @@ export async function DELETE(request: NextRequest, context: Ctx) {
   const bodyText = await request.text();
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-set-groups/${encodeURIComponent(key)}/components`,
+    path: `/api/v1/permission-set-groups/${encodeURIComponent(key)}/components`,
     method: 'DELETE',
     bodyText,
   });

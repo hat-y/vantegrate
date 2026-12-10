@@ -16,7 +16,6 @@ import {
   parseGroupDetailPane,
 } from '@/core/setup/permissions/detailPane';
 import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGroupsPage';
-import { ProfilesPage } from '@/core/setup/components/ProfilesPage';
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
@@ -24,10 +23,7 @@ import { chatClient } from '@/custom/lib/chatClient';
 import type {
   PermissionSetDto,
   PermissionSetGroupDto,
-  RoleKey,
-  RolePermissionsDto,
 } from '@/core/setup/permissions/types';
-import { ROLE_KEYS } from '@/core/setup/permissions/objectCatalog';
 
 function PermissionSetsPageBoundary(
   props: React.ComponentProps<typeof PermissionSetsPage>,
@@ -112,10 +108,6 @@ export default async function SetupItemPage({
     knownItem.ID === 'permission-set-groups'
   ) {
     return await renderPermissionSetGroupsPage(query);
-  }
-
-  if (knownSection.ID === 'administracion' && knownItem.ID === 'profiles') {
-    return await renderProfilesPage(query);
   }
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'carpetas') {
@@ -217,45 +209,6 @@ async function renderPermissionSetGroupsPage(
             err instanceof Error
               ? err.message
               : 'No se pudo cargar Permission Set Groups.',
-          code: 'UPSTREAM_ERROR',
-        }}
-      />
-    );
-  }
-}
-
-async function renderProfilesPage(
-  query: Record<string, string | string[] | undefined>,
-): Promise<React.ReactElement> {
-  const rawKey = firstQuery(query.key);
-  const initialKey =
-    rawKey && (ROLE_KEYS as readonly string[]).includes(rawKey)
-      ? (rawKey as RoleKey)
-      : null;
-
-  try {
-    const roleResults = await Promise.all(
-      ROLE_KEYS.map(async (key) => {
-        const body = await backServerFetch<{ role: RolePermissionsDto }>(
-          `/roles/${key}/permissions`,
-        );
-        return body.role;
-      }),
-    );
-
-    return (
-      <ProfilesPage initialRoles={roleResults} initialKey={initialKey} />
-    );
-  } catch (err: unknown) {
-    return (
-      <ProfilesPage
-        initialRoles={[]}
-        initialKey={initialKey}
-        initialError={{
-          message:
-            err instanceof Error
-              ? err.message
-              : 'No se pudieron cargar los perfiles.',
           code: 'UPSTREAM_ERROR',
         }}
       />

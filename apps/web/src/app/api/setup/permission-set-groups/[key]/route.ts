@@ -13,7 +13,7 @@ export async function GET(_request: NextRequest, context: Ctx) {
   const { key } = await context.params;
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-set-groups/${encodeURIComponent(key)}`,
+    path: `/api/v1/permission-set-groups/${encodeURIComponent(key)}`,
     method: 'GET',
   });
 }
@@ -25,7 +25,7 @@ export async function PUT(request: NextRequest, context: Ctx) {
   const bodyText = await request.text();
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-set-groups/${encodeURIComponent(key)}`,
+    path: `/api/v1/permission-set-groups/${encodeURIComponent(key)}`,
     method: 'PUT',
     bodyText,
   });
@@ -37,7 +37,7 @@ export async function DELETE(_request: NextRequest, context: Ctx) {
   const { key } = await context.params;
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-set-groups/${encodeURIComponent(key)}`,
+    path: `/api/v1/permission-set-groups/${encodeURIComponent(key)}`,
     method: 'DELETE',
   });
 }

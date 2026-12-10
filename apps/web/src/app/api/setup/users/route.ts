@@ -10,7 +10,7 @@ export async function GET(_request: NextRequest) {
   if (!auth.ok) return auth.response;
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: '/api/users',
+    path: '/api/v1/users',
     method: 'GET',
   });
 }

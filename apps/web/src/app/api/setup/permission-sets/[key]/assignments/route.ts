@@ -14,7 +14,7 @@ export async function GET(
   const { key } = await context.params;
   return proxyToBack({
     cookieHeader: auth.cookieHeader,
-    path: `/api/permission-sets/${encodeURIComponent(key)}/assignments`,
+    path: `/api/v1/permission-sets/${encodeURIComponent(key)}/assignments`,
     method: 'GET',
   });
 }

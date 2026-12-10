@@ -1,12 +1,18 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { hasAdminClaims, verifyToken } from '@/core/auth/jwt';
+import { verifyToken } from '@/core/auth/jwt';
 import { resolveBackBaseUrl } from '@/core/lib/backBaseUrl';
+import { canManageSetup, fetchMe } from '@/core/auth/me';
 import { proxyToBackend } from '@/core/lib/backend/proxy';
 
 /**
  * Shared auth + upstream helpers for Setup → Permisos BFF routes.
- * Admin-only: mirrors the /setup page gate.
+ * Session check first (401 without a valid session cookie, no upstream call).
+ * Then defense in depth, fail-closed (S23): `/me` (Rust, request-cached) must
+ * grant `setup:manage`. 401 no/rejected session, 503 `/me` unavailable or
+ * malformed, 403 without the permission; all before any upstream call. Rust
+ * still enforces `setup:manage` itself. The Rust JWT carries no admin/user
+ * role claim, so a local role check would deny everyone.
  *
  * Stage 7B-2: returns the raw `Cookie:` header so callers can forward it
  * verbatim to the upstream. The legacy `{ ok: true, token }` contract is
@@ -32,10 +38,26 @@ export async function authorizeSetupAdmin(): Promise<
       response: NextResponse.json({ error: 'Token inválido.' }, { status: 401 }),
     };
   }
-  if (!hasAdminClaims(decoded)) {
+  const me = await fetchMe();
+  if (me.kind === 'no-session' || me.kind === 'rejected') {
     return {
       ok: false,
-      response: NextResponse.json({ error: 'Se requiere rol admin.' }, { status: 403 }),
+      response: NextResponse.json({ error: 'No autorizado.' }, { status: 401 }),
+    };
+  }
+  if (me.kind === 'error') {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: 'No se pudo verificar tu sesión.' }, { status: 503 }),
+    };
+  }
+  if (!canManageSetup(me)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: 'No tienes permiso para administrar la configuración.' },
+        { status: 403 },
+      ),
     };
   }
   return {

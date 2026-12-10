@@ -1,7 +1,7 @@
 import type { SetupSection } from '@/core/setup/types';
 
 /**
- * Platform Administración (Permission Sets / Groups / Profiles).
+ * Platform Administración (Permission Sets / Groups).
  * Composed into SETUP_REGISTRY in `./registry.ts`.
  */
 export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
@@ -24,12 +24,6 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
           LABEL: 'Permission Set Groups',
           DESCRIPTION:
             'Empaquetá varios Permission Sets y asigná el grupo a usuarios de una vez.',
-        },
-        {
-          ID: 'profiles',
-          LABEL: 'Profiles',
-          DESCRIPTION:
-            'Definí qué Apps de Vantegrate puede abrir cada perfil. Los objetos se gestionan con Permission Sets.',
         },
       ],
     },

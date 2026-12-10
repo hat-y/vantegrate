@@ -9,6 +9,8 @@ vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers({ host: 'sapsa.localhost:3000' })),
 }));
 
+vi.mock('server-only', () => ({}));
+
 import { proxyToBack } from '../_shared';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;

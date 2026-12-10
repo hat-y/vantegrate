@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SetupSection } from '../types';
 import { matchSetupQuickFind } from '../quickFind';
+import { SETUP_REGISTRY } from '../registry';
 
 const SECTIONS: SetupSection[] = [
   {
@@ -18,9 +19,9 @@ const SECTIONS: SetupSection[] = [
             DESCRIPTION: 'Conjuntos reutilizables',
           },
           {
-            ID: 'profiles',
-            LABEL: 'Profiles',
-            DESCRIPTION: 'Baseline de permisos',
+            ID: 'permission-set-groups',
+            LABEL: 'Permission Set Groups',
+            DESCRIPTION: 'Paquetes de permission sets',
           },
         ],
       },
@@ -48,17 +49,17 @@ describe('matchSetupQuickFind', () => {
   });
 
   it('filters to matching leaves and orders hits for Enter', () => {
-    const match = matchSetupQuickFind(SECTIONS, 'prof');
+    const match = matchSetupQuickFind(SECTIONS, 'paquetes');
     expect([...match.matchedSectionIds]).toEqual(['administracion']);
-    expect(match.hits.map((h) => h.itemId)).toEqual(['profiles']);
-    expect(match.hits[0]?.href).toBe('/setup/administracion/profiles');
+    expect(match.hits.map((h) => h.itemId)).toEqual(['permission-set-groups']);
+    expect(match.hits[0]?.href).toBe('/setup/administracion/permission-set-groups');
   });
 
   it('expands a matched group to all of its leaves', () => {
     const match = matchSetupQuickFind(SECTIONS, 'usuario');
     expect(match.hits.map((h) => h.itemId)).toEqual([
       'permission-sets',
-      'profiles',
+      'permission-set-groups',
     ]);
   });
 
@@ -66,5 +67,17 @@ describe('matchSetupQuickFind', () => {
     const match = matchSetupQuickFind(SECTIONS, 'zzzz');
     expect(match.hits).toEqual([]);
     expect(match.matchedSectionIds.size).toBe(0);
+  });
+
+  it('the real Setup registry no longer lists Perfiles / Profiles', () => {
+    for (const query of ['perfil', 'profile']) {
+      const match = matchSetupQuickFind(SETUP_REGISTRY, query);
+      expect(match.hits.map((h) => h.itemId)).not.toContain('profiles');
+    }
+    const all = matchSetupQuickFind(SETUP_REGISTRY, 'permission');
+    expect(all.hits.map((h) => h.href)).toEqual([
+      '/setup/administracion/permission-sets',
+      '/setup/administracion/permission-set-groups',
+    ]);
   });
 });

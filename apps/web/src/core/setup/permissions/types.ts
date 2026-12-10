@@ -3,10 +3,18 @@
  *
  * Maps the bravik-back Salesforce-style model:
  *   - Permission Sets hold `resource:action` grant keys
- *   - Roles (admin / operator / viewer) are the Setup "Profiles"
- *   - Assignment of a Permission Set is to Users (Manage Assignments)
- *   - Object matrix: Leer → `:read`; Crear/Editar → `:write`; Eliminar → `:delete`
+ *   - Roles are only a visibility hierarchy (ADR-0002); there are no profiles or role grants
+ *   - Assignment of a Permission Set or Group is to Users (by id; the list shows email)
+ *   - Wire DTOs are the typeshare types of `@vantegrate/api-types` (never redefined here)
  */
+
+import type {
+  AssignableUser,
+  Assignment,
+  Component,
+  Group,
+  PermissionSet,
+} from '@vantegrate/api-types';
 
 export type ObjectAction = 'read' | 'create' | 'edit' | 'delete';
 
@@ -19,33 +27,17 @@ export type ObjectCapabilityRow = {
   canDelete: boolean;
 };
 
-export type PermissionSetDto = {
-  id: string;
-  key: string;
-  label: string;
+/**
+ * Rust renders an empty description / unset audit names as `null` although typeshare emits
+ * `field?: T` for `Option<T>` (api-types README gap), so the nullable members are widened here.
+ */
+export type PermissionSetDto = Omit<
+  PermissionSet,
+  'description' | 'createdBy' | 'lastModifiedBy'
+> & {
   description: string | null;
-  grants: string[];
-  /** ISO timestamp from bravik-back `created_at`. */
-  createdAt?: string;
-  /** ISO timestamp from bravik-back `updated_at`. */
-  updatedAt?: string;
-  /** Display name of creator (not a user id). */
   createdBy?: string | null;
-  /** Display name of last editor (not a user id). */
   lastModifiedBy?: string | null;
-};
-
-export type RoleKey = 'admin' | 'operator' | 'viewer';
-
-export type RoleGrant = {
-  permissionKey: string;
-  effect: 'allow' | 'deny';
-};
-
-export type RolePermissionsDto = {
-  key: RoleKey;
-  displayName: string;
-  grants: RoleGrant[];
 };
 
 export type SetupApiError = {
@@ -54,45 +46,30 @@ export type SetupApiError = {
   status?: number;
 };
 
-export type AssignableUserDto = {
-  id: string;
+/**
+ * One row of `GET /api/v1/users`. `username`, `roleKey` and `roleLabel` are shims for the
+ * components that still render them (migrated to `email` with the muting/assignment unit): the
+ * client fills `username` with `email` and an unset role (a visibility-tree position) with ''.
+ */
+export type AssignableUserDto = Omit<AssignableUser, 'roleKey' | 'roleLabel'> & {
   username: string;
-  displayName: string;
-  isActive: boolean;
   roleKey: string;
   roleLabel: string;
-  createdAt?: string;
 };
 
-export type PermissionSetAssignmentDto = {
-  userId: string;
-  username: string;
-  displayName: string;
-  grantedAt: string;
-  expirationDate: string | null;
-};
+/** One row of `/permission-sets/:key/assignments` (user by `email`, optional expiration). */
+export type PermissionSetAssignmentDto = Assignment;
 
-export type PermissionSetGroupComponentDto = {
-  id: string;
-  key: string;
-  label: string;
-};
+export type PermissionSetGroupComponentDto = Component;
 
-export type PermissionSetGroupDto = {
-  id: string;
-  key: string;
-  label: string;
+export type PermissionSetGroupDto = Omit<
+  Group,
+  'description' | 'createdBy' | 'lastModifiedBy'
+> & {
   description: string | null;
-  componentSets: PermissionSetGroupComponentDto[];
-  createdAt?: string;
-  updatedAt?: string;
   createdBy?: string | null;
   lastModifiedBy?: string | null;
 };
 
-export type PermissionSetGroupAssignmentDto = {
-  userId: string;
-  username: string;
-  displayName: string;
-  grantedAt: string;
-};
+/** One row of `/permission-set-groups/:key/assignments`. */
+export type PermissionSetGroupAssignmentDto = Assignment;

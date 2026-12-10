@@ -1,3 +1,13 @@
+import type {
+  AssignmentsResponse,
+  CreateGroupRequest,
+  CreatePermissionSetRequest,
+  ExpirationRequest,
+  GroupsResponse,
+  UpdateGroupRequest,
+  UpdatePermissionSetRequest,
+  UsersResponse,
+} from '@vantegrate/api-types';
 import type { SetupObjectCatalog } from './objectCatalog';
 import type {
   AssignableUserDto,
@@ -5,9 +15,21 @@ import type {
   PermissionSetDto,
   PermissionSetGroupAssignmentDto,
   PermissionSetGroupDto,
-  RolePermissionsDto,
   SetupApiError,
 } from './types';
+
+/**
+ * Setup → Permisos client. It calls the Next BFF (`/api/setup/...`), which forwards to the
+ * Rust `/api/v1` routes with the exact same bodies; wire DTOs are the typeshare types.
+ * Users are addressed by id and shown by email; groups, sets and muting are addressed by key.
+ */
+
+/** RFC 3339 instant or `null` (no expiration / clear it). */
+export type ExpirationInput = string | null;
+
+function normalizeSet(raw: PermissionSetDto): PermissionSetDto {
+  return { ...raw, description: raw.description ?? null };
+}
 
 async function parseError(res: Response): Promise<SetupApiError> {
   let message = `Error ${res.status}`;
@@ -50,7 +72,7 @@ export async function fetchTabCatalog(): Promise<{
 export async function listPermissionSets(): Promise<PermissionSetDto[]> {
   const res = await fetch('/api/setup/permission-sets', { cache: 'no-store' });
   if (!res.ok) throw await parseError(res);
-  return (await res.json()) as PermissionSetDto[];
+  return ((await res.json()) as PermissionSetDto[]).map(normalizeSet);
 }
 
 export async function getPermissionSet(key: string): Promise<PermissionSetDto> {
@@ -58,27 +80,24 @@ export async function getPermissionSet(key: string): Promise<PermissionSetDto> {
     cache: 'no-store',
   });
   if (!res.ok) throw await parseError(res);
-  return (await res.json()) as PermissionSetDto;
+  return normalizeSet((await res.json()) as PermissionSetDto);
 }
 
-export async function createPermissionSet(input: {
-  key: string;
-  label: string;
-  description?: string;
-  grants: string[];
-}): Promise<PermissionSetDto> {
+export async function createPermissionSet(
+  input: CreatePermissionSetRequest,
+): Promise<PermissionSetDto> {
   const res = await fetch('/api/setup/permission-sets', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
   if (!res.ok) throw await parseError(res);
-  return (await res.json()) as PermissionSetDto;
+  return normalizeSet((await res.json()) as PermissionSetDto);
 }
 
 export async function updatePermissionSet(
   key: string,
-  input: { label?: string; description?: string | null; grants?: string[] },
+  input: UpdatePermissionSetRequest,
 ): Promise<PermissionSetDto> {
   const res = await fetch(`/api/setup/permission-sets/${encodeURIComponent(key)}`, {
     method: 'PUT',
@@ -86,33 +105,12 @@ export async function updatePermissionSet(
     body: JSON.stringify(input),
   });
   if (!res.ok) throw await parseError(res);
-  return (await res.json()) as PermissionSetDto;
+  return normalizeSet((await res.json()) as PermissionSetDto);
 }
 
 export async function deletePermissionSet(key: string): Promise<void> {
   const res = await fetch(`/api/setup/permission-sets/${encodeURIComponent(key)}`, {
     method: 'DELETE',
-  });
-  if (!res.ok) throw await parseError(res);
-}
-
-export async function getRolePermissions(key: string): Promise<RolePermissionsDto> {
-  const res = await fetch(`/api/setup/roles/${encodeURIComponent(key)}/permissions`, {
-    cache: 'no-store',
-  });
-  if (!res.ok) throw await parseError(res);
-  const body = (await res.json()) as { role: RolePermissionsDto };
-  return body.role;
-}
-
-export async function replaceRolePermissions(
-  key: string,
-  grants: Array<{ permissionKey: string; effect: 'allow' | 'deny' }>,
-): Promise<void> {
-  const res = await fetch(`/api/setup/roles/${encodeURIComponent(key)}/permissions`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ grants }),
   });
   if (!res.ok) throw await parseError(res);
 }
@@ -125,27 +123,59 @@ export async function listPermissionSetAssignments(
     { cache: 'no-store' },
   );
   if (!res.ok) throw await parseError(res);
-  const body = (await res.json()) as { assignments: PermissionSetAssignmentDto[] };
+  const body = (await res.json()) as AssignmentsResponse;
   return body.assignments;
 }
 
 export async function listAssignableUsers(): Promise<AssignableUserDto[]> {
   const res = await fetch('/api/setup/users', { cache: 'no-store' });
   if (!res.ok) throw await parseError(res);
-  const body = (await res.json()) as { users: AssignableUserDto[] };
-  return body.users;
+  const body = (await res.json()) as UsersResponse;
+  // `username` is the shim of AssignableUserDto: Rust identifies users by email.
+  return body.users.map((u) => ({
+    ...u,
+    username: u.email,
+    roleKey: u.roleKey ?? '',
+    roleLabel: u.roleLabel ?? '',
+  }));
+}
+
+function assignmentBody(expirationDate?: string | null): string {
+  return JSON.stringify(expirationDate ? { expirationDate } : {});
+}
+
+function expirationBody(expirationDate: ExpirationInput): string {
+  // Typeshare emits `expirationDate?: string`; Rust takes an explicit null to clear.
+  return JSON.stringify({ expirationDate } as unknown as ExpirationRequest);
 }
 
 export async function grantPermissionSetToUser(
   userId: string,
   setKey: string,
+  expirationDate?: string | null,
 ): Promise<void> {
   const res = await fetch(
     `/api/setup/users/${encodeURIComponent(userId)}/permission-sets/${encodeURIComponent(setKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+      body: assignmentBody(expirationDate),
+    },
+  );
+  if (!res.ok) throw await parseError(res);
+}
+
+export async function setPermissionSetExpiration(
+  userId: string,
+  setKey: string,
+  expirationDate: ExpirationInput,
+): Promise<void> {
+  const res = await fetch(
+    `/api/setup/users/${encodeURIComponent(userId)}/permission-sets/${encodeURIComponent(setKey)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: expirationBody(expirationDate),
     },
   );
   if (!res.ok) throw await parseError(res);
@@ -179,11 +209,8 @@ function normalizeGroup(raw: PermissionSetGroupDto): PermissionSetGroupDto {
 export async function listPermissionSetGroups(): Promise<PermissionSetGroupDto[]> {
   const res = await fetch('/api/setup/permission-set-groups', { cache: 'no-store' });
   if (!res.ok) throw await parseError(res);
-  const body = (await res.json()) as
-    | { groups: PermissionSetGroupDto[] }
-    | PermissionSetGroupDto[];
-  const groups = Array.isArray(body) ? body : (body.groups ?? []);
-  return groups.map(normalizeGroup);
+  const body = (await res.json()) as GroupsResponse;
+  return (body.groups as PermissionSetGroupDto[]).map(normalizeGroup);
 }
 
 export async function getPermissionSetGroup(
@@ -197,12 +224,10 @@ export async function getPermissionSetGroup(
   return normalizeGroup((await res.json()) as PermissionSetGroupDto);
 }
 
-export async function createPermissionSetGroup(input: {
-  key: string;
-  label: string;
-  description?: string | null;
-  initialSets?: string[];
-}): Promise<PermissionSetGroupDto> {
+export async function createPermissionSetGroup(
+  // Rust accepts an explicit null description (Option<String>); typeshare emits `?: string`.
+  input: Omit<CreateGroupRequest, 'description'> & { description?: string | null },
+): Promise<PermissionSetGroupDto> {
   const res = await fetch('/api/setup/permission-set-groups', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -214,7 +239,7 @@ export async function createPermissionSetGroup(input: {
 
 export async function updatePermissionSetGroup(
   key: string,
-  input: { label?: string; description?: string | null },
+  input: UpdateGroupRequest,
 ): Promise<PermissionSetGroupDto> {
   const res = await fetch(
     `/api/setup/permission-set-groups/${encodeURIComponent(key)}`,
@@ -276,22 +301,37 @@ export async function listPermissionSetGroupAssignments(
     { cache: 'no-store' },
   );
   if (!res.ok) throw await parseError(res);
-  const body = (await res.json()) as {
-    assignments: PermissionSetGroupAssignmentDto[];
-  };
+  const body = (await res.json()) as AssignmentsResponse;
   return body.assignments ?? [];
 }
 
 export async function grantPermissionSetGroupToUser(
   userId: string,
   groupKey: string,
+  expirationDate?: string | null,
 ): Promise<void> {
   const res = await fetch(
     `/api/setup/users/${encodeURIComponent(userId)}/permission-set-groups/${encodeURIComponent(groupKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+      body: assignmentBody(expirationDate),
+    },
+  );
+  if (!res.ok) throw await parseError(res);
+}
+
+export async function setPermissionSetGroupExpiration(
+  userId: string,
+  groupKey: string,
+  expirationDate: ExpirationInput,
+): Promise<void> {
+  const res = await fetch(
+    `/api/setup/users/${encodeURIComponent(userId)}/permission-set-groups/${encodeURIComponent(groupKey)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: expirationBody(expirationDate),
     },
   );
   if (!res.ok) throw await parseError(res);
