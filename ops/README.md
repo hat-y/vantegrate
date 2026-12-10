@@ -36,12 +36,12 @@ Migrations are embedded in the binary (`sqlx::migrate!`), so the image needs no 
 C="sudo docker compose --env-file vars.env -f docker-compose.prod.yml"
 $C pull core-api
 $C --profile tools run --rm migrate                  # DDL as vantegrate_migrator
-$C --profile tools run --rm provision --file /tenants/<slug>/tenant.toml   # see below
+$C --profile tools run --rm provision --file /tenants/<slug>.toml   # see below
 $C up -d --no-deps core-api                          # serve
 $C logs -f core-api
 ```
 
-**provision** (L187 decision 3): idempotent, creates the tenant, its first admin with a one-time password (printed once on stdout; keep it out of CI logs), licences, grants and navigation. Copy the production `tenants/<slug>/tenant.toml` (no `dev_fixture`) to `/opt/vantegrate-core/tenants/<slug>/` first; the compose mounts `./tenants` read-only at `/tenants`. The first tenant is `bravik-tool` (`deploy/tenants/bravik-tool.toml` in the repository; copy it as `/opt/vantegrate-core/tenants/bravik-tool/tenant.toml`). The CD does not sync tenant files: copy them by hand (they hold no secrets).
+**provision** (L187 decision 3): idempotent, creates the tenant, its first admin with a one-time password (printed once on stdout; keep it out of CI logs), licences, grants and navigation. Copy the production `deploy/tenants/<slug>.toml` (no `dev_fixture`; the file name must be `<slug>.toml`) to `/opt/vantegrate-core/tenants/` first; the compose mounts `./tenants` read-only at `/tenants`. The first tenant is `bravik-tool` (`deploy/tenants/bravik-tool.toml` in the repository; copy it as `/opt/vantegrate-core/tenants/bravik-tool.toml`). The CD does not sync tenant files: copy them by hand (they hold no secrets).
 
 ## Variables and secrets
 

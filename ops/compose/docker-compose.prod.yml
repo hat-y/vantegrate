@@ -123,8 +123,8 @@ services:
         condition: service_healthy
 
   # One-shot production tenant provisioning (L187 decision 3; idempotent). The tenant file is
-  # mounted from the host (tenants/<slug>/tenant.toml, copied to ./tenants by the operator):
-  #   docker compose ... --profile tools run --rm provision --file /tenants/<slug>/tenant.toml
+  # mounted from the host (deploy/tenants/<slug>.toml, copied to ./tenants by the operator; provision requires the file name <slug>.toml):
+  #   docker compose ... --profile tools run --rm provision --file /tenants/<slug>.toml
   # The first admin's one-time password is printed once on stdout.
   provision:
     image: ${CORE_API_IMAGE:?CORE_API_IMAGE is required (digest-pinned)}
