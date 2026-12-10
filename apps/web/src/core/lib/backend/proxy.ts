@@ -65,6 +65,12 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
   const { source, method } = opts;
   const messages = opts.messages ?? DEFAULT_MESSAGES;
 
+  // Every catch-all BFF ends here. A dot segment survives encodeURIComponent and URL resolution
+  // would collapse it, so a path authorized for one backend route could reach another.
+  if (opts.path.split('/').some((s) => s === '.' || s === '..' || /^%2e(%2e)?$/i.test(s))) {
+    return NextResponse.json({ error: 'Ruta inválida.' }, { status: 400 });
+  }
+
   let bodyText = opts.bodyText;
   if (bodyText === undefined && source && method !== 'GET' && method !== 'HEAD') {
     bodyText = await source.text();
