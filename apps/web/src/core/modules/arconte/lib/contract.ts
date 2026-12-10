@@ -8,6 +8,10 @@
 
 import type {
   ArconteAlert,
+  ArconteConsoleCounts,
+  ArconteConversation,
+  ArconteConversationDocuments,
+  ArconteConversationList,
   ArconteDocument,
   ArconteDocumentCounts,
   ArconteDocumentLine,
@@ -19,10 +23,16 @@ import type {
   ArconteUploadFile,
   ArconteUploadResponse,
   ArconteValidationCheck,
+  ChatMessageDto,
+  ChatMessagePageDto,
 } from '@vantegrate/api-types';
 
 export type {
   ArconteAlert,
+  ArconteConsoleCounts,
+  ArconteConversation,
+  ArconteConversationDocuments,
+  ArconteConversationList,
   ArconteDocument,
   ArconteDocumentCounts,
   ArconteDocumentLine,
@@ -34,6 +44,8 @@ export type {
   ArconteUploadFile,
   ArconteUploadResponse,
   ArconteValidationCheck,
+  ChatMessageDto,
+  ChatMessagePageDto,
 };
 
 export type DocumentStatus =

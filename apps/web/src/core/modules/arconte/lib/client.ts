@@ -5,12 +5,15 @@
  */
 
 import type {
+  ArconteConversationDocuments,
+  ArconteConversationList,
   ArconteDocument,
   ArconteDocumentList,
   ArconteInsights,
   ArconteSettings,
   ArconteUploadFile,
   ArconteUploadResponse,
+  ChatMessagePageDto,
 } from './contract';
 
 const BASE = '/api/arconte';
@@ -112,6 +115,28 @@ export const arconteDocuments = {
   insights: (days: number) => json<ArconteInsights>('GET', 'insights', undefined, { days }),
   /** URL of the stored original (served through the BFF, same origin, for the preview). */
   fileUrl: (id: string) => url(`documents/${encodeURIComponent(id)}/file`),
+};
+
+/** Query of the Consola list (names of the API: `view`, `canal`, `estado`, `proveedor`, `search`). */
+export interface ConsoleQuery {
+  view?: string;
+  canal?: string;
+  estado?: string;
+  proveedor?: string;
+  search?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export const arconteConsole = {
+  list: (query: ConsoleQuery) =>
+    json<ArconteConversationList>('GET', 'conversations', undefined, { ...query }),
+  documents: (conversationId: string) =>
+    json<ArconteConversationDocuments>('GET', `conversations/${encodeURIComponent(conversationId)}/documents`),
+  messages: (conversationId: string) =>
+    json<ChatMessagePageDto>('GET', `conversations/${encodeURIComponent(conversationId)}/messages`, undefined, {
+      limit: 200,
+    }),
 };
 
 export interface ExportedFile {
