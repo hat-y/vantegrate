@@ -3,6 +3,7 @@
 // Keep backServerFetch / next/headers out of this module.
 // ---------------------------------------------------------------------------
 
+import type { OrderDto, OrderItemInput, OrderLineDto } from '@vantegrate/api-types';
 import {
   CustomObjectError,
   type RecordEnvelope,
@@ -21,25 +22,9 @@ export function isSqlOrderFormOmittedField(apiName: string): boolean {
   return key === 'name' || key === 'productid' || key === 'qty';
 }
 
-export type SqlOrderItem = {
-  id?: string;
-  productId: string;
-  qty: number;
-  unitPriceCents?: number;
-};
-
-export type SqlOrder = {
-  id: string;
-  /** Human-readable reference (e.g. `ORD-2026-042`). Set by the backend. */
-  orderNumber: string;
-  customerId: string;
-  status: string;
-  notes?: string | null;
-  ownerId?: string;
-  createdAt: string | Date;
-  updatedAt: string | Date;
-  items?: SqlOrderItem[];
-};
+/** Rust `OrderLineDto` / `OrderDto` (typeshare): the order record plus `items` and `totalCents`. */
+export type SqlOrderItem = OrderLineDto;
+export type SqlOrder = OrderDto;
 
 /**
  * Render a `SqlOrder.orderNumber` for the UI. Today the helper is a
@@ -53,54 +38,43 @@ export function formatOrderRef(value: unknown): string {
   return value.trim();
 }
 
-function toIso(value: string | Date): string {
-  return value instanceof Date ? value.toISOString() : value;
+function orderData(order: SqlOrder): Record<string, unknown> {
+  return order.data !== null && typeof order.data === 'object'
+    ? (order.data as Record<string, unknown>)
+    : {};
 }
 
-export function sqlOrderToEnvelope(
-  order: SqlOrder,
-  opts?: { productId?: string },
-): RecordEnvelope {
-  const items = order.items ?? [];
-  const focus = opts?.productId
-    ? items.filter((i) => i.productId === opts.productId)
-    : items;
-  // When listing Pedidos under a Producto, keep a scoped qty for that line.
-  // On the Pedido itself, lines live in `items` (M2M via order_items).
-  const scopedQty = focus.reduce((sum, i) => sum + i.qty, 0);
-  const orderNumber = formatOrderRef(order.orderNumber);
+/**
+ * Rust `OrderDto` -> `RecordEnvelope`. `data` holds only what FLS lets the caller read (it can
+ * lack `customerId`/`notes`); `orderNumber` and `status` are read-only members of `data`. Lines
+ * and the total ride on `data.items` / `data.totalCents` for the detail and related lists.
+ */
+export function sqlOrderToEnvelope(order: SqlOrder): RecordEnvelope {
+  const data = orderData(order);
+  const orderNumber = formatOrderRef(data.orderNumber);
+  const items = Array.isArray(order.items) ? order.items : [];
   return {
     id: order.id,
-    objectId: 'sql:orders',
+    objectId: order.objectId,
     data: {
-      // `Name` is the primary list-column key (recordDisplayLabel prefers it).
-      // Bind it to the readable orderNumber so the UUID-based display that
-      // used to live here (`Pedido aaaaaaaa`) is replaced everywhere.
+      ...data,
+      // `Name` is the primary list-column key (recordDisplayLabel prefers it); the builtin Order
+      // has no Name field, so it mirrors the readable orderNumber.
       Name: orderNumber,
-      orderNumber,
-      customerId: order.customerId,
-      status: order.status,
-      notes: order.notes ?? null,
       items: items.map((i) => ({
-        ...(i.id ? { id: i.id } : {}),
+        id: i.id,
         productId: i.productId,
         qty: i.qty,
-        ...(typeof i.unitPriceCents === 'number'
-          ? { unitPriceCents: i.unitPriceCents }
-          : {}),
+        unitPriceCents: i.unitPriceCents,
+        lineTotalCents: i.lineTotalCents,
       })),
-      ...(opts?.productId
-        ? {
-            productId: opts.productId,
-            qty: scopedQty > 0 ? scopedQty : null,
-          }
-        : {}),
+      totalCents: order.totalCents,
     },
-    createdAt: toIso(order.createdAt),
-    updatedAt: toIso(order.updatedAt),
-    deletedAt: null,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    deletedAt: order.deletedAt ?? null,
     createdBy: order.ownerId ?? '',
-    lastModifiedBy: order.ownerId ?? '',
+    lastModifiedBy: order.lastModifiedBy ?? '',
   };
 }
 
@@ -135,7 +109,7 @@ function readQty(value: unknown): number {
 
 function parseItemsInput(
   data: Record<string, unknown>,
-): Array<{ productId: string; qty: number }> {
+): OrderItemInput[] {
   const raw = data.items;
   let list: unknown[] = [];
   if (typeof raw === 'string' && raw.trim().length > 0) {
@@ -153,6 +127,13 @@ function parseItemsInput(
     list = raw;
   }
 
+  if (list.length > 200) {
+    throw new CustomObjectError(
+      400,
+      'VALIDATION',
+      'Un pedido admite hasta 200 productos.',
+    );
+  }
   if (list.length > 0) {
     return list.map((entry, index) => {
       if (!entry || typeof entry !== 'object') {
@@ -187,17 +168,40 @@ function parseItemsInput(
   return [{ productId, qty: readQty(data.qty) }];
 }
 
+/** The seven actions of `POST /api/v1/objects/Order/records/{id}/actions/{action}`. */
+export const ORDER_ACTIONS = [
+  'confirm',
+  'ship',
+  'deliver',
+  'cancel',
+  'rollback',
+  'add-item',
+  'remove-item',
+] as const;
+export type OrderAction = (typeof ORDER_ACTIONS)[number];
+/** Actions that change the status (no body). */
+export type OrderStatusAction = Exclude<OrderAction, 'add-item' | 'remove-item'>;
+
+export function isOrderAction(value: string): value is OrderAction {
+  return (ORDER_ACTIONS as readonly string[]).includes(value);
+}
+
 const ORDER_STATUS_ACTIONS = {
   confirmado: 'confirm',
   enviado: 'ship',
   entregado: 'deliver',
   cancelado: 'cancel',
-borrador: 'rollback',
-    } as const;
+  borrador: 'rollback',
+} as const;
+
+/** Backend path (under /api/v1) of one order action; the id is always encoded. */
+export function sqlOrderActionPath(id: string, action: OrderAction): string {
+  return `/objects/Order/records/${encodeURIComponent(id)}/actions/${action}`;
+}
 
 /**
- * Pedidos change status via transition POSTs, not CO PATCH.
- * Invalid targets (e.g. back to borrador) throw before hitting the API.
+ * Pedidos change status via action POSTs, not PATCH (status is read-only there).
+ * Unknown targets throw before hitting the API.
  */
 export function sqlOrderStatusTransitionPath(
   id: string,
@@ -213,14 +217,38 @@ export function sqlOrderStatusTransitionPath(
       'Ese estado no se puede aplicar a un pedido.',
     );
   }
-  return `/orders/${encodeURIComponent(id)}/${action}`;
+  return sqlOrderActionPath(id, action);
 }
 
-/** Map EntityForm Order fields onto SQL POST /api/orders. */
+const EDIT_GRANT = 'orders:edit';
+const MODIFY_ALL_GRANT = 'orders:modify_all';
+
+const NEXT_ACTIONS: Record<string, readonly OrderStatusAction[]> = {
+  borrador: ['confirm', 'cancel'],
+  confirmado: ['ship', 'cancel', 'rollback'],
+  enviado: ['deliver'],
+};
+
+/**
+ * Status actions to show for an order in `status`, given the caller's effective `/me` grants.
+ * Fail-closed: no `orders:edit` (or unknown grants) shows nothing, and `rollback` also needs
+ * `orders:modify_all` (T57). The backend repeats every check; this only avoids dead buttons.
+ */
+export function availableOrderActions(
+  status: unknown,
+  grants: readonly string[] | null | undefined,
+): OrderStatusAction[] {
+  if (typeof status !== 'string' || !Array.isArray(grants)) return [];
+  if (!grants.includes(EDIT_GRANT)) return [];
+  return (NEXT_ACTIONS[status.trim().toLowerCase()] ?? []).filter(
+    (action) => action !== 'rollback' || grants.includes(MODIFY_ALL_GRANT),
+  );
+}
+
+/** Body of `POST /objects/Order/records`: `{data, items}`; `status`/`orderNumber` are read-only. */
 export function buildSqlOrderCreateBody(data: Record<string, unknown>): {
-  customerId: string;
-  notes?: string;
-  items: Array<{ productId: string; qty: number }>;
+  data: { customerId: string; notes?: string };
+  items: OrderItemInput[];
 } {
   const customerId = readUuid(data.customerId, 'Cliente');
   if (!customerId) {
@@ -236,8 +264,32 @@ export function buildSqlOrderCreateBody(data: Record<string, unknown>): {
       ? data.notes.trim()
       : undefined;
   return {
-    customerId,
+    data: { customerId, ...(notes ? { notes } : {}) },
     items,
-    ...(notes ? { notes } : {}),
   };
+}
+
+/** The only members PATCH accepts on an Order; lines go through the actions, status too. */
+const PATCHABLE_ORDER_FIELDS = ['customerId', 'notes'] as const;
+
+export function buildSqlOrderPatchBody(data: Record<string, unknown>): {
+  data: Record<string, unknown>;
+} {
+  const out: Record<string, unknown> = {};
+  for (const key of PATCHABLE_ORDER_FIELDS) {
+    if (!(key in data)) continue;
+    const value = data[key];
+    if (key === 'customerId') {
+      out.customerId = readUuid(value, 'Cliente');
+      if (out.customerId === null) {
+        throw new CustomObjectError(400, 'VALIDATION', 'El pedido necesita un cliente.');
+      }
+    } else {
+      out.notes = typeof value === 'string' ? value : null;
+    }
+  }
+  if (Object.keys(out).length === 0) {
+    throw new CustomObjectError(400, 'EMPTY_PATCH', 'No hay campos para actualizar.');
+  }
+  return { data: out };
 }

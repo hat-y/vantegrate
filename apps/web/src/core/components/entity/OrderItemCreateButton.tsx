@@ -19,6 +19,7 @@ import { QuantityInput } from '@/core/components/forms/QuantityInput';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import type { FieldDefinition } from '@/custom/types/customObjects';
+import { errorCopyForCode } from '@/custom/lib/errors/errorCopy';
 import { usePermissions } from './PermissionProvider';
 
 export interface OrderItemCreateButtonProps {
@@ -61,7 +62,9 @@ export default function OrderItemCreateButton({
   const [qty, setQty] = useState(1);
   const [pending, setPending] = useState(false);
   const router = useRouter();
-  const { canCreate } = usePermissions();
+  // Rust: add-item is an order action, it needs orders:edit (fail-closed without grants).
+  const { grants } = usePermissions();
+  const canAddItem = Boolean(grants?.includes('orders:edit'));
   const { toast } = useToast();
 
   const selected = useMemo(
@@ -90,7 +93,7 @@ export default function OrderItemCreateButton({
     setPending(true);
     try {
       const res = await fetch(
-        `/api/orders/${encodeURIComponent(orderId)}/items`,
+        `/api/orders/${encodeURIComponent(orderId)}/actions/add-item`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -99,11 +102,13 @@ export default function OrderItemCreateButton({
       );
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as {
+          code?: string;
           error?: string;
           message?: string;
         };
         throw new Error(
-          body.error ||
+          (body.code ? errorCopyForCode(body.code) : undefined) ||
+            body.error ||
             body.message ||
             `No se pudo agregar (HTTP ${res.status}).`,
         );
@@ -125,7 +130,7 @@ export default function OrderItemCreateButton({
     }
   }
 
-  if (!canCreate) return null;
+  if (!canAddItem) return null;
 
   return (
     <>

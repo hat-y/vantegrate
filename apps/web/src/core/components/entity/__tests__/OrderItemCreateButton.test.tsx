@@ -44,6 +44,7 @@ function renderButton() {
         orderId={ORDER_ID}
         lookupOptions={lookupOptions}
       />,
+      { grants: ['orders:edit'] },
     ),
   );
 }
@@ -263,7 +264,7 @@ describe('OrderItemCreateButton — toast notifications', () => {
       expect(toastSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'No se pudo agregar',
-          description: expect.stringContaining('Stock insuficiente'),
+          description: 'No hay stock suficiente para confirmar el pedido.',
           type: 'error',
         }),
       );
@@ -320,5 +321,38 @@ describe('OrderItemCreateButton — toast notifications', () => {
     expect(document.querySelector('p[role="alert"]')).toBeNull();
 
     vi.unstubAllGlobals();
+  });
+});
+
+describe('OrderItemCreateButton — Rust action wiring', () => {
+  it('POSTs {productId, qty} to /api/orders/:id/actions/add-item', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
+    vi.stubGlobal('fetch', fetchMock);
+    renderButton();
+    openModal();
+    pickProduct(PRODUCT_A, 'Taladro A');
+    fireEvent.click(getSubmitButton());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`/api/orders/${ORDER_ID}/actions/add-item`);
+    expect(JSON.parse(init.body)).toEqual({ productId: PRODUCT_A, qty: 1 });
+    vi.unstubAllGlobals();
+  });
+
+  it('renders nothing without orders:edit (create alone is not enough), or without grants', () => {
+    const { container, unmount } = renderWithQuery(
+      withPermissions(<OrderItemCreateButton orderId={ORDER_ID} lookupOptions={lookupOptions} />, {
+        grants: ['orders:read', 'orders:create'],
+        canCreate: true,
+      }),
+    );
+    expect(container.querySelector('[data-testid="related-list-create"]')).toBeNull();
+    unmount();
+    const second = renderWithQuery(
+      withPermissions(<OrderItemCreateButton orderId={ORDER_ID} lookupOptions={lookupOptions} />, {
+        canCreate: true,
+      }),
+    );
+    expect(second.container.querySelector('[data-testid="related-list-create"]')).toBeNull();
   });
 });

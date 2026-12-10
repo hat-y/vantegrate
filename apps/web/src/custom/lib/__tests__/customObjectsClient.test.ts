@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CustomObjectError } from '@/custom/types/customObjects';
-import { listObjects, listFields, listRecords, getRecord, createRecord, patchRecord, getLookupOptions, deriveRecordLabel } from '@/custom/lib/customObjectsClient';
+import { listObjects, listFields, listRecords, getLookupOptions, deriveRecordLabel } from '@/custom/lib/customObjectsClient';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -107,30 +107,22 @@ describe('listObjects', () => {
   });
 });
 
-describe('Order SQL runtime', () => {
+describe('Order list on the Rust records route', () => {
+  // get/create/patch/actions of Order are covered by customObjectsClient.orders.test.ts.
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('listRecords(Order) hits /orders instead of CO records', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      items: [
-        {
-          id: 'ord-1',
-          orderNumber: 'ORD-2026-001',
-          customerId: 'cus-1',
-          status: 'borrador',
-          notes: null,
-          ownerId: 'u-1',
-          createdAt: '2026-08-01T00:00:00.000Z',
-          updatedAt: '2026-08-01T00:00:00.000Z',
-          items: [{ productId: 'prod-1', qty: 2 }],
-        },
-      ],
-      total: 1,
-      page: 1,
-      pageSize: 20,
-    });
+  const row = {
+    id: 'ord-1',
+    objectId: 'obj-order',
+    data: { orderNumber: 'ORD-2026-001', customerId: 'cus-1', status: 'borrador' },
+    createdAt: '2026-08-01T00:00:00.000Z',
+    updatedAt: '2026-08-01T00:00:00.000Z',
+  };
+
+  it('listRecords(Order) hits /objects/Order/records with the filter and offset query', async () => {
+    vi.mocked(backServerFetch).mockResolvedValueOnce({ items: [row], total: 1, page: 1, pageSize: 20 });
 
     const result = await listRecords({
       apiName: 'Order',
@@ -140,280 +132,31 @@ describe('Order SQL runtime', () => {
       filter: { customerId: 'cus-1' },
     });
 
-    expect(backServerFetch).toHaveBeenCalledWith(
-      expect.stringMatching(/^\/orders\?/),
-    );
-    const called = String(vi.mocked(backServerFetch).mock.calls[0]?.[0]);
-    // PR-orders-parity: customerId is now forwarded as `filter[customerId]=…`
-    // (the unified filter shape) instead of the legacy `customerId=…` form.
-    expect(called).toContain('filter%5BcustomerId%5D=cus-1');
-    expect(result).toMatchObject({
-      total: 1,
-      page: 1,
-      pageSize: 20,
-    });
+    const [path] = vi.mocked(backServerFetch).mock.calls[0]!;
+    expect(String(path)).toMatch(/^\/objects\/Order\/records\?/);
+    expect(String(path)).toContain('filter%5BcustomerId%5D=cus-1');
+    expect(String(path)).toContain('legacy=offset');
+    expect(result).toMatchObject({ total: 1, page: 1, pageSize: 20 });
     expect(result.items[0]).toMatchObject({
       id: 'ord-1',
-      data: {
-        customerId: 'cus-1',
-        status: 'borrador',
-        items: [{ productId: 'prod-1', qty: 2 }],
-      },
+      data: { Name: 'ORD-2026-001', status: 'borrador', customerId: 'cus-1' },
     });
   });
 
-  it('getRecord(Order) hits /orders/:id', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      id: 'ord-2',
-      orderNumber: 'ORD-2026-002',
-      customerId: 'cus-2',
-      status: 'confirmado',
-      notes: 'ok',
-      ownerId: 'u-1',
-      createdAt: '2026-08-01T00:00:00.000Z',
-      updatedAt: '2026-08-01T00:00:00.000Z',
-      items: [],
-    });
-
-    const record = await getRecord({ apiName: 'Order', recordId: 'ord-2' });
-    expect(backServerFetch).toHaveBeenCalledWith('/orders/ord-2');
-    expect(record.id).toBe('ord-2');
-    expect(record.data.status).toBe('confirmado');
-  });
-
-  it('createRecord(Order) POSTs /orders with items, not Order CO', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      id: 'ord-3',
-      orderNumber: 'ORD-2026-003',
-      customerId: 'f0139f64-9e9d-425a-8182-393220696203',
-      status: 'borrador',
-      notes: null,
-      ownerId: 'u-1',
-      createdAt: '2026-08-01T00:00:00.000Z',
-      updatedAt: '2026-08-01T00:00:00.000Z',
-      items: [{ productId: '22222222-2222-4222-8222-222222222201', qty: 1 }],
-    });
-
-    const created = await createRecord({
-      apiName: 'Order',
-      data: {
-        customerId: 'f0139f64-9e9d-425a-8182-393220696203',
-        productId: '22222222-2222-4222-8222-222222222201',
-        qty: 1,
-      },
-    });
-
-    expect(backServerFetch).toHaveBeenCalledWith(
-      '/orders',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({
-          customerId: 'f0139f64-9e9d-425a-8182-393220696203',
-          items: [
-            {
-              productId: '22222222-2222-4222-8222-222222222201',
-              qty: 1,
-            },
-          ],
-        }),
-      }),
-    );
-    expect(created.id).toBe('ord-3');
-    expect(created.data).toMatchObject({
-      customerId: 'f0139f64-9e9d-425a-8182-393220696203',
-      status: 'borrador',
-      items: [
-        { productId: '22222222-2222-4222-8222-222222222201', qty: 1 },
-      ],
-    });
-  });
-
-  it('patchRecord(Order) status POSTs /orders/:id/confirm, not CO PATCH', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      id: 'ord-4',
-      orderNumber: 'ORD-2026-004',
-      customerId: 'cus-4',
-      status: 'confirmado',
-      notes: null,
-      ownerId: 'u-1',
-      createdAt: '2026-08-01T00:00:00.000Z',
-      updatedAt: '2026-08-01T00:00:00.000Z',
-      items: [{ productId: 'prod-1', qty: 1 }],
-    });
-
-    const updated = await patchRecord({
-      apiName: 'Order',
-      recordId: 'ord-4',
-      data: { status: 'confirmado' },
-    });
-
-    expect(backServerFetch).toHaveBeenCalledWith(
-      '/orders/ord-4/confirm',
-      expect.objectContaining({ method: 'POST' }),
-    );
-    expect(updated.data.status).toBe('confirmado');
-  });
-
-  // ─── PR-orders-parity: rich query forwarding ───────────────────────────
-  // Symmetric with the CO endpoint: sort, cursor, limit, q, total, and
-  // filter[...] must reach the SQL backend. The previous implementation
-  // silently dropped everything except customerId/productId/status.
-
-  it('listRecords(Order, { sort }) threads sort=-createdAt into the URL', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      items: [],
-      nextCursor: null,
-      pageSize: 20,
-    });
-
-    await listRecords({
-      apiName: 'Order',
-      sort: ['-createdAt'],
-    });
-
+  it('listRecords(Order, { sort }) threads sort into the URL', async () => {
+    vi.mocked(backServerFetch).mockResolvedValueOnce({ items: [], total: 0, page: 1, pageSize: 20 });
+    await listRecords({ apiName: 'Order', sort: ['-createdAt'] });
     const [path] = vi.mocked(backServerFetch).mock.calls[0]!;
     expect(String(path)).toContain('sort=-createdAt');
-    expect(String(path)).not.toContain('legacy=offset');
   });
 
-  it('listRecords(Order, { q }) threads q=martillo into the URL', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      items: [],
-      nextCursor: null,
-      pageSize: 20,
-    });
-
-    await listRecords({
-      apiName: 'Order',
-      q: 'martillo',
-    });
-
+  it('listRecords(Order, { cursor }) carries nextCursor through', async () => {
+    vi.mocked(backServerFetch).mockResolvedValueOnce({ items: [row], nextCursor: 'eyJ2Ijox', pageSize: 20 });
+    const result = await listRecords({ apiName: 'Order', cursor: 'abc', limit: 20 });
     const [path] = vi.mocked(backServerFetch).mock.calls[0]!;
-    expect(String(path)).toContain('q=martillo');
-  });
-
-  it('listRecords(Order, { limit }) threads limit=5 into the URL', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      items: [],
-      nextCursor: null,
-      pageSize: 5,
-    });
-
-    await listRecords({
-      apiName: 'Order',
-      limit: 5,
-    });
-
-    const [path] = vi.mocked(backServerFetch).mock.calls[0]!;
-    expect(String(path)).toContain('limit=5');
-    expect(String(path)).not.toContain('page=');
-    expect(String(path)).not.toContain('pageSize=');
-  });
-
-  it('listRecords(Order, { cursor }) threads cursor=... into the URL', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      items: [],
-      nextCursor: 'eyJ2Ijox',
-      pageSize: 20,
-    });
-
-    await listRecords({
-      apiName: 'Order',
-      cursor: 'eyJ2Ijox',
-    });
-
-    const [path] = vi.mocked(backServerFetch).mock.calls[0]!;
-    expect(String(path)).toContain('cursor=eyJ2Ijox');
-  });
-
-  it('listRecords(Order, { total: true }) threads total=true into the URL', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      items: [],
-      nextCursor: null,
-      pageSize: 20,
-      total: 42,
-    });
-
-    await listRecords({
-      apiName: 'Order',
-      total: true,
-    });
-
-    const [path] = vi.mocked(backServerFetch).mock.calls[0]!;
-    expect(String(path)).toContain('total=true');
-  });
-
-  it('listRecords(Order, { filter }) threads filter[customerId__in]=... into the URL', async () => {
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      items: [],
-      total: 0,
-      page: 1,
-      pageSize: 20,
-    });
-
-    await listRecords({
-      apiName: 'Order',
-      legacy: 'offset',
-      filter: { customerId__in: 'cus-1,cus-2' },
-    });
-
-    const [path] = vi.mocked(backServerFetch).mock.calls[0]!;
-    // `__in` operator suffix is preserved (mirrors the CO URL contract).
-    expect(String(path)).toContain('filter%5BcustomerId__in%5D=cus-1%2Ccus-2');
-  });
-
-  it('listRecords(Order) cursor-mode response carries nextCursor through', async () => {
-    // `sqlOrderToEnvelope` rewrites the row into a RecordEnvelope (id,
-    // objectId, data, createdBy, lastModifiedBy, ...). The test pins the
-    // discriminator keys rather than the exact transformed body to keep the
-    // assertion stable across helper refactors.
-    vi.mocked(backServerFetch).mockResolvedValueOnce({
-      items: [
-        {
-          id: 'ord-1',
-          orderNumber: 'ORD-2026-001',
-          customerId: 'cus-1',
-          status: 'borrador',
-          notes: null,
-          ownerId: 'u-1',
-          createdAt: '2026-08-01T00:00:00.000Z',
-          updatedAt: '2026-08-01T00:00:00.000Z',
-          items: [{ productId: 'prod-1', qty: 2 }],
-        },
-      ],
-      nextCursor: 'eyJ2Ijox',
-      pageSize: 20,
-    });
-
-    const result = await listRecords({
-      apiName: 'Order',
-      limit: 20,
-    });
-
-    expect('nextCursor' in result).toBe(true);
-    expect('page' in result).toBe(false);
+    expect(String(path)).toContain('cursor=abc');
     expect((result as { nextCursor: string | null }).nextCursor).toBe('eyJ2Ijox');
     expect(result.items[0]?.id).toBe('ord-1');
-    expect(result.items[0]?.data.status).toBe('borrador');
-  });
-
-  it('listRecords(Order) legacy-mode response carries page/pageSize/total', async () => {
-    const offsetEnv = {
-      items: [],
-      total: 0,
-      page: 1,
-      pageSize: 20,
-    };
-    vi.mocked(backServerFetch).mockResolvedValueOnce(offsetEnv);
-
-    const result = await listRecords({
-      apiName: 'Order',
-      legacy: 'offset',
-    });
-
-    expect(result).toEqual(offsetEnv);
-    expect('page' in result).toBe(true);
-    expect('nextCursor' in result).toBe(false);
   });
 });
 

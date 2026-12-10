@@ -11,14 +11,14 @@ import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import {
-  buildSqlOrderCreateBody,
+  createSqlOrder,
   getSqlOrder,
   isSqlOrderApiName,
-  listSqlOrders,
-  sqlOrderStatusTransitionPath,
+  patchSqlOrder,
+  runSqlOrderAction,
   sqlOrderToEnvelope,
-  type SqlOrder,
 } from '@/core/lib/registry/sqlOrders';
+import { sqlOrderStatusTransitionPath } from '@/core/lib/registry/sqlOrderHelpers';
 import {
   promoteLookupLikeFields,
   resolveLookupTarget,
@@ -218,29 +218,19 @@ export async function listRecords<T = Record<string, unknown>>(input: {
   filterLogic?: string;
   sort?: string[];
 }): Promise<RecordListEnvelope<T>> {
-  if (isSqlOrderApiName(input.apiName)) {
-    // PR-orders-parity: SQL orders now accept the SAME query shape as the
-    // CO endpoint (sort, cursor, limit, q, total, filter[...]).
-    // Forward the full query; `listSqlOrders` translates each field into the
-    // backend URL and warns when a field is silently dropped (defensive —
-    // the current backend accepts everything we send).
-    const listed = await listSqlOrders({
-      ...(input.page !== undefined ? { page: input.page } : {}),
-      ...(input.pageSize !== undefined ? { pageSize: input.pageSize } : {}),
-      ...(input.limit !== undefined ? { limit: input.limit } : {}),
-      ...(input.cursor !== undefined ? { cursor: input.cursor } : {}),
-      ...(input.legacy !== undefined ? { legacy: input.legacy } : {}),
-      ...(input.total !== undefined ? { total: input.total } : {}),
-      ...(input.q !== undefined ? { q: input.q } : {}),
-      ...(input.sort !== undefined ? { sort: input.sort } : {}),
-      ...(input.filter !== undefined ? { filter: input.filter } : {}),
-      ...(input.filterLogic !== undefined ? { filterLogic: input.filterLogic } : {}),
-    });
-    return listed as RecordListEnvelope<T>;
-  }
+  // Orders list as plain records on the generic route (lines come with GET / actions).
   const qs = buildListQuery(input);
   const path = `/objects/${input.apiName}/records${qs ? `?${qs}` : ''}`;
-  return toListEnvelope(await customObjectsFetch<RecordListEnvelope<T>>(path));
+  const listed = toListEnvelope(await customObjectsFetch<RecordListEnvelope<T>>(path));
+  if (!isSqlOrderApiName(input.apiName)) return listed;
+  // The builtin Order has no Name field: the readable orderNumber is the display column.
+  return {
+    ...listed,
+    items: listed.items.map((row) => ({
+      ...row,
+      data: { Name: (row.data as Record<string, unknown>).orderNumber ?? '', ...row.data },
+    })),
+  };
 }
 
 export async function getRecord<T = Record<string, unknown>>(input: {
@@ -261,12 +251,7 @@ export async function createRecord<T = Record<string, unknown>>(input: {
   const normalized = normalizeDataKeys(input.data);
   const stripped = stripReservedKeys(normalized);
   if (isSqlOrderApiName(input.apiName)) {
-    const body = buildSqlOrderCreateBody(stripped);
-    const created = await customObjectsFetch<SqlOrder>('/orders', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
-    return sqlOrderToEnvelope(created) as RecordEnvelope<T>;
+    return createSqlOrder(stripped) as Promise<RecordEnvelope<T>>;
   }
   const path = `/objects/${input.apiName}/records`;
   return toEnvelope(
@@ -288,22 +273,26 @@ export async function patchRecord<T = Record<string, unknown>>(input: {
     throw new CustomObjectError(400, 'EMPTY_PATCH', 'No hay campos para actualizar.');
   }
   if (isSqlOrderApiName(input.apiName)) {
-    const nextStatus = stripped.status;
-    const extra = Object.keys(stripped).filter((key) => key !== 'status');
-    if (typeof nextStatus !== 'string' || !nextStatus.trim() || extra.length > 0) {
-      throw new CustomObjectError(
-        400,
-        'VALIDATION',
-        extra.length > 0
-          ? 'En un pedido, el estado se cambia desde la barra de arriba.'
-          : 'El pedido necesita un estado válido.',
-      );
+    // Status is read-only on PATCH (READ_ONLY_FIELD): a status change is an action, alone.
+    if ('status' in stripped) {
+      const nextStatus = stripped.status;
+      const extra = Object.keys(stripped).filter((key) => key !== 'status');
+      if (typeof nextStatus !== 'string' || !nextStatus.trim() || extra.length > 0) {
+        throw new CustomObjectError(
+          400,
+          'VALIDATION',
+          extra.length > 0
+            ? 'En un pedido, el estado se cambia desde la barra de arriba.'
+            : 'El pedido necesita un estado válido.',
+        );
+      }
+      const path = sqlOrderStatusTransitionPath(input.recordId, nextStatus);
+      const action = path.slice(path.lastIndexOf('/') + 1) as Parameters<typeof runSqlOrderAction>[1];
+      return sqlOrderToEnvelope(
+        await runSqlOrderAction(input.recordId, action),
+      ) as RecordEnvelope<T>;
     }
-    const updated = await customObjectsFetch<SqlOrder>(
-      sqlOrderStatusTransitionPath(input.recordId, nextStatus),
-      { method: 'POST' },
-    );
-    return sqlOrderToEnvelope(updated) as RecordEnvelope<T>;
+    return patchSqlOrder(input.recordId, stripped) as Promise<RecordEnvelope<T>>;
   }
   const path = `/objects/${input.apiName}/records/${input.recordId}`;
   return toEnvelope(

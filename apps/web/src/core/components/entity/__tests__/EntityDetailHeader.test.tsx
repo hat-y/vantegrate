@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PermissionProvider } from '../PermissionProvider';
 
 const mockToast = vi.fn();
@@ -118,44 +118,83 @@ describe('EntityDetailHeader — FE-007 status toast', () => {
   });
 });
 
-describe('EntityDetailHeader — Order rollback path (POST /api/orders/:id/rollback)', () => {
-  // The rollback path is wired in `selectStatus`. We verify it via
-  // source-level inspection (same pattern as the FE-007 toast test) because
-  // rendering the full header with EntityActionsMenu + PermissionProvider
-  // requires deep permission mocks that the rest of this test file does not
-  // set up. The shape is small and the behavior is covered by the backend
-  // tests in `bravik-back` (orders.test.ts 'confirmado -> borrador restores
-  // stock').
-  const source = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), '..', 'EntityDetailHeader.tsx'),
-    'utf-8',
-  );
+describe('EntityDetailHeader — Order status actions (POST /api/orders/:id/actions/:action)', () => {
+  const ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const record = (status: string) => ({
+    id: ID,
+    objectId: 'obj-order',
+    data: { Name: 'ORD-1', orderNumber: 'ORD-1', customerId: 'c1', status },
+    createdAt: '2026-08-01T12:00:00.000Z',
+    updatedAt: '2026-08-02T12:00:00.000Z',
+    deletedAt: null,
+    createdBy: 'o',
+    lastModifiedBy: 'o',
+  });
+  const renderHeader = (
+    objectKey: string,
+    status: string,
+    grants: string[] | undefined,
+  ) =>
+    render(
+      <PermissionProvider
+        value={{
+          apiName: objectKey,
+          canRead: true,
+          canCreate: true,
+          canEdit: true,
+          canDelete: true,
+          profile: 'admin',
+          grants,
+        }}
+      >
+        <EntityDetailHeader
+          objectKey={objectKey}
+          slug="orders"
+          record={record(status)}
+          fields={[]}
+        />
+      </PermissionProvider>,
+    );
 
-  it('routes confirmado -> borrador through /api/orders/:id/rollback (not inline patch)', () => {
-    expect(source).toMatch(/isOrderRollback/);
-    expect(source).toMatch(/\/api\/orders\/\$\{encodeURIComponent\(record\.id\)\}\/rollback/);
-    expect(source).toMatch(/method:\s*['"]POST['"]/);
-    // Bypasses the generic CO inline patch (the early return inside the
-    // rollback branch short-circuits before `inlinePatchRecordAction` is
-    // called for Order confirmado -> borrador).
-    expect(source).toMatch(/isOrderRollback[\s\S]*?return;/);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
   });
 
-  it('restores the rollback-specific success toast copy', () => {
-    expect(source).toMatch(/Pedido vuelto a borrador/);
-    expect(source).toMatch(/El stock fue restaurado\./);
+  it('shows the confirm/cancel buttons of a borrador for orders:edit', () => {
+    renderHeader('Order', 'borrador', ['orders:edit']);
+    expect(screen.getByTestId('order-action-confirm')).toBeTruthy();
+    expect(screen.getByTestId('order-action-cancel')).toBeTruthy();
+    expect(screen.queryByTestId('order-action-rollback')).toBeNull();
   });
 
-  it('maps the rollback failure to a user-visible error toast', () => {
-    expect(source).toMatch(/No se pudo volver a borrador/);
-    expect(source).toMatch(/type:\s*['"]error['"]/);
+  it('rollback appears for a confirmado only with modify_all', () => {
+    renderHeader('Order', 'confirmado', ['orders:edit']);
+    expect(screen.queryByTestId('order-action-rollback')).toBeNull();
+    cleanup();
+    renderHeader('Order', 'confirmado', ['orders:edit', 'orders:modify_all']);
+    expect(screen.getByTestId('order-action-rollback')).toBeTruthy();
   });
 
-  it('routes the rollback only for Order objects in confirmado state', () => {
-    // The isOrderRollback gate requires BOTH objectKey==='Order' AND
-    // current statusValue==='confirmado'. Generic COs (e.g. Customer)
-    // must NOT take this path.
-    expect(source).toMatch(/objectKey === 'Order'/);
-    expect(source).toMatch(/String\(statusValue \?\? ''\)\.toLowerCase\(\) === 'confirmado'/);
+  it('shows no action buttons without orders:edit or without grants', () => {
+    renderHeader('Order', 'borrador', ['orders:read']);
+    expect(screen.queryByTestId('order-status-actions')).toBeNull();
+    cleanup();
+    renderHeader('Order', 'borrador', undefined);
+    expect(screen.queryByTestId('order-status-actions')).toBeNull();
+  });
+
+  it('does not show order actions for other objects', () => {
+    renderHeader('Customer', 'borrador', ['customers:edit', 'orders:edit']);
+    expect(screen.queryByTestId('order-status-actions')).toBeNull();
+  });
+
+  it('clicking Confirmar POSTs the exact action URL', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderHeader('Order', 'borrador', ['orders:edit']);
+    fireEvent.click(screen.getByTestId('order-action-confirm'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith(`/api/orders/${ID}/actions/confirm`, { method: 'POST' });
   });
 });

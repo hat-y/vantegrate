@@ -25,6 +25,8 @@ import { inlinePatchRecordAction } from './InlineEdit.actions';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
 import { useFieldAccess } from './PermissionProvider';
+import { ORDER_KEY } from '@/core/lib/registry/entityExtensionKeys';
+import { ConnectedOrderStatusActions } from '@/custom/components/entity/EntityExtension/OrderStatusActions';
 
 export interface EntityDetailHeaderProps {
   objectKey: string;
@@ -68,49 +70,12 @@ export default function EntityDetailHeader({
 
   const statusFls = useFieldAccess(statusField?.apiName ?? 'status');
   const canInline = Boolean(record && onFieldSaved);
-  const canEditStatus = canEdit && canInline && statusFls.canEdit;
+  // Pedidos change status through actions (OrderStatusActions), never through the status path.
+  const isActionStatus = objectKey === ORDER_KEY;
+  const canEditStatus = canEdit && canInline && statusFls.canEdit && !isActionStatus;
 
   const selectStatus = (next: string) => {
     if (!record || !statusField || !onFieldSaved) return;
-    // Pedido (SQL) rollback: route through the orders state machine so
-    // the stock that was decremented at /confirm is restored atomically.
-    const isOrderRollback =
-      objectKey === 'Order' &&
-      next === 'borrador' &&
-      String(statusValue ?? '').toLowerCase() === 'confirmado';
-    if (isOrderRollback) {
-      startTransition(async () => {
-        try {
-          const res = await fetch(
-            `/api/orders/${encodeURIComponent(record.id)}/rollback`,
-            { method: 'POST' },
-          );
-          if (!res.ok) {
-            const body = (await res.json().catch(() => ({}))) as {
-              message?: string; error?: string;
-            };
-            throw new Error(
-              body.message || body.error ||
-                `No se pudo volver a borrador (HTTP ${res.status}).`,
-            );
-          }
-          onFieldSaved(statusField.apiName, 'borrador');
-          toast({
-            type: 'success',
-            title: 'Pedido vuelto a borrador',
-            description: 'El stock fue restaurado.',
-          });
-        } catch (err) {
-          toast({
-            type: 'error',
-            title: 'No se pudo volver a borrador',
-            description: err instanceof Error ? err.message : 'Error desconocido.',
-          });
-        }
-        return;
-      });
-    }
-
     startTransition(async () => {
       const result = await inlinePatchRecordAction({
         apiName: objectKey,
@@ -197,6 +162,12 @@ export default function EntityDetailHeader({
                 canEditStatus ? selectStatus : undefined
               }
             />
+          </div>
+        ) : null}
+
+        {isActionStatus && record ? (
+          <div className="px-5 pb-5">
+            <ConnectedOrderStatusActions orderId={record.id} status={statusValue} />
           </div>
         ) : null}
       </header>

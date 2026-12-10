@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CustomObjectError } from '@/custom/types/customObjects';
 import {
+  availableOrderActions,
   buildSqlOrderCreateBody,
+  buildSqlOrderPatchBody,
+  sqlOrderActionPath,
   isSqlOrderApiName,
   isSqlOrderFormOmittedField,
   sqlOrderStatusTransitionPath,
@@ -11,17 +14,22 @@ import {
 
 const ORDER: SqlOrder = {
   id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
-  orderNumber: 'ORD-2026-042',
-  customerId: '11111111-2222-3333-4444-555555555555',
-  status: 'borrador',
-  notes: 'Retira en sucursal',
+  objectId: 'obj-order',
+  data: {
+    orderNumber: 'ORD-2026-042',
+    customerId: '11111111-2222-3333-4444-555555555555',
+    status: 'borrador',
+    notes: 'Retira en sucursal',
+  },
   ownerId: 'owner-1',
+  lastModifiedBy: 'owner-1',
   createdAt: '2026-08-01T12:00:00.000Z',
   updatedAt: '2026-08-02T12:00:00.000Z',
   items: [
-    { productId: 'prod-a', qty: 2 },
-    { productId: 'prod-b', qty: 1 },
+    { id: 'l1', productId: 'prod-a', qty: 2, unitPriceCents: 500, lineTotalCents: 1000 },
+    { id: 'l2', productId: 'prod-b', qty: 1, unitPriceCents: 250, lineTotalCents: 250 },
   ],
+  totalCents: 1250,
 };
 
 describe('isSqlOrderApiName', () => {
@@ -44,33 +52,32 @@ describe('isSqlOrderFormOmittedField', () => {
 });
 
 describe('sqlOrderToEnvelope', () => {
-  it('keeps all order_items on the envelope (M2M)', () => {
+  it('keeps the readable data, the lines and the total on the envelope', () => {
     const envelope = sqlOrderToEnvelope(ORDER);
     expect(envelope.id).toBe(ORDER.id);
-    expect(envelope.objectId).toBe('sql:orders');
+    expect(envelope.objectId).toBe('obj-order');
     expect(envelope.data).toMatchObject({
-      // The primary list-column key now mirrors the readable orderNumber
-      // (recordDisplayLabel prefers `Name` first). The UUID-based
-      // `Pedido aaaaaaaa` placeholder no longer reaches the UI.
-      Name: ORDER.orderNumber,
-      orderNumber: ORDER.orderNumber,
-      customerId: ORDER.customerId,
+      Name: 'ORD-2026-042',
+      orderNumber: 'ORD-2026-042',
+      customerId: '11111111-2222-3333-4444-555555555555',
       status: 'borrador',
       notes: 'Retira en sucursal',
+      totalCents: 1250,
     });
-    expect(envelope.data.productId).toBeUndefined();
-    expect(envelope.data.qty).toBeUndefined();
     expect(envelope.data.items).toEqual([
-      { productId: 'prod-a', qty: 2 },
-      { productId: 'prod-b', qty: 1 },
+      { id: 'l1', productId: 'prod-a', qty: 2, unitPriceCents: 500, lineTotalCents: 1000 },
+      { id: 'l2', productId: 'prod-b', qty: 1, unitPriceCents: 250, lineTotalCents: 250 },
     ]);
+    expect(envelope.createdBy).toBe('owner-1');
+    expect(envelope.deletedAt).toBeNull();
   });
 
-  it('scopes qty/productId when filtering by product (Producto → Pedidos)', () => {
-    const envelope = sqlOrderToEnvelope(ORDER, { productId: 'prod-b' });
-    expect(envelope.data.productId).toBe('prod-b');
-    expect(envelope.data.qty).toBe(1);
-    expect(envelope.data.items).toHaveLength(2);
+  it('does not invent fields FLS hid (no customerId in data -> none on the envelope)', () => {
+    const envelope = sqlOrderToEnvelope({
+      ...ORDER,
+      data: { orderNumber: 'ORD-2026-042', status: 'borrador' },
+    });
+    expect('customerId' in envelope.data).toBe(false);
   });
 });
 
@@ -79,7 +86,7 @@ describe('buildSqlOrderCreateBody', () => {
   const productId = '22222222-2222-4222-8222-222222222201';
   const productIdB = '22222222-2222-4222-8222-222222222202';
 
-  it('maps multi-item JSON onto SQL POST /orders', () => {
+  it('builds {data, items}; status and orderNumber are never sent', () => {
     expect(
       buildSqlOrderCreateBody({
         customerId,
@@ -89,10 +96,10 @@ describe('buildSqlOrderCreateBody', () => {
         ]),
         notes: 'Retira en sucursal',
         status: 'confirmado',
+        orderNumber: 'ORD-1',
       }),
     ).toEqual({
-      customerId,
-      notes: 'Retira en sucursal',
+      data: { customerId, notes: 'Retira en sucursal' },
       items: [
         { productId, qty: 2 },
         { productId: productIdB, qty: 1 },
@@ -101,60 +108,108 @@ describe('buildSqlOrderCreateBody', () => {
   });
 
   it('still accepts legacy single productId + qty', () => {
-    expect(
-      buildSqlOrderCreateBody({
-        customerId,
-        productId,
-        qty: 2,
-        notes: 'Retira en sucursal',
-      }),
-    ).toEqual({
-      customerId,
-      notes: 'Retira en sucursal',
+    expect(buildSqlOrderCreateBody({ customerId, productId, qty: 2 })).toEqual({
+      data: { customerId },
       items: [{ productId, qty: 2 }],
     });
   });
 
   it('defaults qty to 1 when omitted', () => {
     expect(buildSqlOrderCreateBody({ customerId, productId })).toEqual({
-      customerId,
+      data: { customerId },
       items: [{ productId, qty: 1 }],
     });
   });
 
-  it('rejects missing customer or product', () => {
-    expect(() => buildSqlOrderCreateBody({ productId })).toThrow(CustomObjectError);
+  it('requires the customer (Spanish message) and at least one product', () => {
+    expect(() => buildSqlOrderCreateBody({ productId })).toThrow('El pedido necesita un cliente.');
     expect(() => buildSqlOrderCreateBody({ customerId })).toThrow(CustomObjectError);
+    expect(() => buildSqlOrderCreateBody({ customerId, items: [] })).toThrow(CustomObjectError);
+  });
+
+  it('refuses more than 200 lines before calling the backend', () => {
+    const items = Array.from({ length: 201 }, () => ({ productId, qty: 1 }));
+    expect(() => buildSqlOrderCreateBody({ customerId, items })).toThrow(
+      'Un pedido admite hasta 200 productos.',
+    );
+  });
+});
+
+describe('buildSqlOrderPatchBody', () => {
+  const customerId = 'f0139f64-9e9d-425a-8182-393220696203';
+
+  it('keeps only customerId and notes', () => {
+    expect(
+      buildSqlOrderPatchBody({
+        customerId,
+        notes: 'x',
+        status: 'enviado',
+        orderNumber: 'ORD-1',
+        items: [],
+        Name: 'n',
+      }),
+    ).toEqual({ data: { customerId, notes: 'x' } });
+  });
+
+  it('is EMPTY_PATCH when nothing editable is left', () => {
+    expect(() => buildSqlOrderPatchBody({ status: 'x', items: [] })).toThrow(CustomObjectError);
+  });
+
+  it('keeps null notes (clear) and rejects a non-UUID customer', () => {
+    expect(buildSqlOrderPatchBody({ notes: null })).toEqual({ data: { notes: null } });
+    expect(() => buildSqlOrderPatchBody({ customerId: 'nope' })).toThrow(CustomObjectError);
   });
 });
 
 describe('sqlOrderStatusTransitionPath', () => {
   const id = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const base = `/objects/Order/records/${id}/actions`;
 
-  it('maps StatusPath targets onto SQL transition POSTs', () => {
-    expect(sqlOrderStatusTransitionPath(id, 'confirmado')).toBe(
-      `/orders/${id}/confirm`,
-    );
-    expect(sqlOrderStatusTransitionPath(id, 'enviado')).toBe(`/orders/${id}/ship`);
-    expect(sqlOrderStatusTransitionPath(id, 'entregado')).toBe(
-      `/orders/${id}/deliver`,
-    );
-    expect(sqlOrderStatusTransitionPath(id, 'cancelado')).toBe(
-      `/orders/${id}/cancel`,
-    );
+  it('maps every target status onto the Rust action path', () => {
+    expect(sqlOrderStatusTransitionPath(id, 'confirmado')).toBe(`${base}/confirm`);
+    expect(sqlOrderStatusTransitionPath(id, 'enviado')).toBe(`${base}/ship`);
+    expect(sqlOrderStatusTransitionPath(id, 'entregado')).toBe(`${base}/deliver`);
+    expect(sqlOrderStatusTransitionPath(id, 'cancelado')).toBe(`${base}/cancel`);
+    expect(sqlOrderStatusTransitionPath(id, 'borrador')).toBe(`${base}/rollback`);
   });
 
-  it('maps the confirmado -> borrador rollback onto POST /rollback', () => {
-    // The backend /rollback endpoint restores the stock that /confirm
-    // decremented. See orders.service.ts TRANSITIONS table comment.
-    expect(sqlOrderStatusTransitionPath(id, 'borrador')).toBe(
-      `/orders/${id}/rollback`,
+  it('encodes the id', () => {
+    expect(sqlOrderActionPath('a/b?c', 'confirm')).toBe(
+      '/objects/Order/records/a%2Fb%3Fc/actions/confirm',
     );
   });
 
   it('rejects unknown statuses', () => {
-    expect(() => sqlOrderStatusTransitionPath(id, 'unknown')).toThrow(
-      CustomObjectError,
-    );
+    expect(() => sqlOrderStatusTransitionPath(id, 'unknown')).toThrow(CustomObjectError);
+  });
+});
+
+describe('availableOrderActions (status x grants, fail-closed)', () => {
+  const edit = ['orders:edit'];
+  const all = ['orders:edit', 'orders:modify_all'];
+
+  it('shows the actions of each status', () => {
+    expect(availableOrderActions('borrador', edit)).toEqual(['confirm', 'cancel']);
+    expect(availableOrderActions('confirmado', all)).toEqual(['ship', 'cancel', 'rollback']);
+    expect(availableOrderActions('enviado', edit)).toEqual(['deliver']);
+    expect(availableOrderActions('entregado', all)).toEqual([]);
+    expect(availableOrderActions('cancelado', all)).toEqual([]);
+  });
+
+  it('hides rollback without modify_all', () => {
+    expect(availableOrderActions('confirmado', edit)).toEqual(['ship', 'cancel']);
+  });
+
+  it('shows nothing without orders:edit, even with modify_all alone', () => {
+    expect(availableOrderActions('borrador', ['orders:read'])).toEqual([]);
+    expect(availableOrderActions('confirmado', ['orders:modify_all'])).toEqual([]);
+    expect(availableOrderActions('borrador', [])).toEqual([]);
+    expect(availableOrderActions('borrador', undefined)).toEqual([]);
+    expect(availableOrderActions('borrador', null)).toEqual([]);
+  });
+
+  it('shows nothing for an unknown or missing status', () => {
+    expect(availableOrderActions('weird', all)).toEqual([]);
+    expect(availableOrderActions(undefined, all)).toEqual([]);
   });
 });

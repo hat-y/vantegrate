@@ -1,25 +1,65 @@
 // ---------------------------------------------------------------------------
-// sqlOrders.ts — server-side SQL `/api/orders` I/O for Relacionados and
-// EntityScreen. Pure helpers live in sqlOrderHelpers (safe for clients).
+// sqlOrders.ts — server-side Order I/O against the Rust records API (T57):
+// an Order is a record of the builtin `Order` object, lines live in order_items
+// and come back as `items` on GET/POST/PATCH and on every action. Pure helpers
+// live in sqlOrderHelpers (safe for clients).
 // ---------------------------------------------------------------------------
 
+import { redirect } from 'next/navigation';
+import type { OrderDto, OrderItemInput, RemoveOrderItemRequest } from '@vantegrate/api-types';
 import { backServerFetch } from '@/core/lib/backServerFetch';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import { CustomObjectError, type RecordEnvelope } from '@/custom/types/customObjects';
 import { RELATED_LIST_PAGE_SIZE } from './relatedLists.types';
 import {
+  buildSqlOrderCreateBody,
+  buildSqlOrderPatchBody,
+  sqlOrderActionPath,
   sqlOrderToEnvelope,
+  type OrderAction,
   type SqlOrder,
 } from './sqlOrderHelpers';
 
 export {
   buildSqlOrderCreateBody,
+  buildSqlOrderPatchBody,
   formatOrderRef,
   isSqlOrderApiName,
+  sqlOrderActionPath,
   sqlOrderStatusTransitionPath,
   sqlOrderToEnvelope,
   type SqlOrder,
   type SqlOrderItem,
 } from './sqlOrderHelpers';
+
+/**
+ * backServerFetch throws `Error('backend returned <status>: <problem json>')`; decode it into a
+ * CustomObjectError (code kept, so the UI can show its Spanish copy). A 401 bounces through
+ * logout, like every other data-plane call.
+ */
+async function orderFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  try {
+    return await backServerFetch<T>(path, init);
+  } catch (err: unknown) {
+    if (err instanceof Error) {
+      const match = err.message.match(/backend returned (\d+): ([\s\S]+)/);
+      if (match) {
+        let decoded: CustomObjectError | null = null;
+        try {
+          decoded = CustomObjectError.fromProblem(parseInt(match[1], 10), JSON.parse(match[2]));
+        } catch {
+          decoded = null;
+        }
+        if (decoded) {
+          if (decoded.statusCode === 401 || decoded.code === 'UNAUTHORIZED') {
+            redirect('/api/auth/logout');
+          }
+          throw decoded;
+        }
+      }
+    }
+    throw err;
+  }
+}
 
 export async function listSqlOrders(input: {
   page?: number;
@@ -33,9 +73,20 @@ export async function listSqlOrders(input: {
   filter?: Record<string, unknown>;
   filterLogic?: string;
   customerId?: string;
+  /**
+   * Unsupported: order lines live in order_items and Rust has no productId filter (backend gap).
+   * Passing it throws instead of answering an unfiltered list.
+   */
   productId?: string;
   status?: string;
 }): Promise<import('@/custom/types/customObjects').RecordListEnvelope> {
+  if (input.productId) {
+    throw new CustomObjectError(
+      501,
+      'ORDER_PRODUCT_FILTER_UNSUPPORTED',
+      'El backend no filtra pedidos por producto.',
+    );
+  }
   const legacyMode = input.legacy === 'offset';
   const qs = new URLSearchParams();
 
@@ -71,7 +122,6 @@ export async function listSqlOrders(input: {
   // backend's `parseFilterParams` sees them as `filter[status]=borrador` etc.
   const filterEntries: Record<string, string> = {};
   if (input.customerId) filterEntries.customerId = String(input.customerId);
-  if (input.productId) filterEntries.productId = String(input.productId);
   if (input.status) filterEntries.status = String(input.status);
   for (const [k, v] of Object.entries(input.filter ?? {})) {
     const bare = k.replace(/__c(?=__\w+|$)/g, '');
@@ -85,18 +135,27 @@ export async function listSqlOrders(input: {
     qs.set('filterLogic', input.filterLogic.trim());
   }
 
-  const result = await backServerFetch<{
-    items?: SqlOrder[];
+  const result = await orderFetch<{
+    items?: RecordEnvelope[];
     total?: number;
     page?: number;
     pageSize?: number;
     nextCursor?: string | null;
-  }>(`/orders?${qs}`);
-  const rows = Array.isArray(result?.items) ? result.items : [];
-  const total = typeof result?.total === 'number' ? result.total : rows.length;
-  const items = rows.map((row) =>
-    sqlOrderToEnvelope(row, { productId: input.productId }),
+  }>(`/objects/Order/records?${qs}`);
+  // The list answers plain records (no lines), FLS-shaped: fill what Rust omits.
+  const items: RecordEnvelope[] = (Array.isArray(result?.items) ? result.items : []).map(
+    (row) => {
+      const data = row.data !== null && typeof row.data === 'object' ? row.data : {};
+      return {
+        ...row,
+        data: { Name: (data as Record<string, unknown>).orderNumber ?? '', ...data },
+        deletedAt: row.deletedAt ?? null,
+        createdBy: row.createdBy ?? row.ownerId ?? '',
+        lastModifiedBy: row.lastModifiedBy ?? '',
+      };
+    },
   );
+  const total = typeof result?.total === 'number' ? result.total : items.length;
   if (legacyMode) {
     return {
       items,
@@ -119,36 +178,51 @@ export async function listSqlOrders(input: {
   };
 }
 
-export async function getSqlOrder(id: string): Promise<RecordEnvelope> {
-  const order = await backServerFetch<SqlOrder>(
-    `/orders/${encodeURIComponent(id)}`,
-  );
-  return sqlOrderToEnvelope(order);
-}
-
 export async function getSqlOrderRaw(id: string): Promise<SqlOrder> {
-  return backServerFetch<SqlOrder>(`/orders/${encodeURIComponent(id)}`);
+  return orderFetch<SqlOrder>(`/objects/Order/records/${encodeURIComponent(id)}`);
 }
 
-export async function addSqlOrderItem(
+export async function getSqlOrder(id: string): Promise<RecordEnvelope> {
+  return sqlOrderToEnvelope(await getSqlOrderRaw(id));
+}
+
+/** `POST /objects/Order/records` with `{data, items}` (customerId required, 1-200 lines). */
+export async function createSqlOrder(input: Record<string, unknown>): Promise<RecordEnvelope> {
+  const created = await orderFetch<OrderDto>('/objects/Order/records', {
+    method: 'POST',
+    body: JSON.stringify(buildSqlOrderCreateBody(input)),
+  });
+  return sqlOrderToEnvelope(created);
+}
+
+/** `PATCH /objects/Order/records/{id}`: only `customerId` and `notes` (status/lines are actions). */
+export async function patchSqlOrder(
+  id: string,
+  input: Record<string, unknown>,
+): Promise<RecordEnvelope> {
+  const updated = await orderFetch<OrderDto>(
+    `/objects/Order/records/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify(buildSqlOrderPatchBody(input)) },
+  );
+  return sqlOrderToEnvelope(updated);
+}
+
+/** One of the seven actions; status actions send no body. */
+export async function runSqlOrderAction(
   orderId: string,
-  item: { productId: string; qty: number },
+  action: OrderAction,
+  body?: OrderItemInput | RemoveOrderItemRequest,
 ): Promise<SqlOrder> {
-  return backServerFetch<SqlOrder>(
-    `/orders/${encodeURIComponent(orderId)}/items`,
-    {
-      method: 'POST',
-      body: JSON.stringify(item),
-    },
-  );
+  return orderFetch<SqlOrder>(sqlOrderActionPath(orderId, action), {
+    method: 'POST',
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
 }
 
-export async function deleteSqlOrderItem(
-  orderId: string,
-  itemId: string,
-): Promise<void> {
-  await backServerFetch(
-    `/orders/${encodeURIComponent(orderId)}/items/${encodeURIComponent(itemId)}`,
-    { method: 'DELETE' },
-  );
+export function addSqlOrderItem(orderId: string, item: OrderItemInput): Promise<SqlOrder> {
+  return runSqlOrderAction(orderId, 'add-item', item);
+}
+
+export function removeSqlOrderItem(orderId: string, itemId: string): Promise<SqlOrder> {
+  return runSqlOrderAction(orderId, 'remove-item', { itemId });
 }

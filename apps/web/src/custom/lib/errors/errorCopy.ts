@@ -13,6 +13,7 @@ const ERROR_CODE_COPY: Record<string, string> = {
   STOCK_INSUFFICIENT: 'No hay stock suficiente para confirmar el pedido.',
   INVALID_STATE_TRANSITION:
     'Ese cambio de estado no es válido para este pedido.',
+  ORDER_EMPTY: 'El pedido no tiene productos.',
   PROMOTED_COLUMN_PENDING: 'Este campo todavía está terminando de configurarse.',
   FORBIDDEN: 'No tenés permisos para realizar esta acción.',
   FIELD_PERMISSION: 'No tenés permiso para este campo.',
@@ -36,6 +37,13 @@ const ISSUE_PHRASES: Array<[phrase: string, suffix: string]> = [
   ['invalid input: expected boolean, received string', 'debe ser sí o no'],
   ['value must be one of:', 'seleccioná una opción válida'],
 ];
+
+/** Spanish copy for a backend error code, or undefined when there is none (no generic fallback). */
+export function errorCopyForCode(code: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(ERROR_CODE_COPY, code)
+    ? ERROR_CODE_COPY[code]
+    : undefined;
+}
 
 /** Map a CustomObjectError.code to a Spanish banner copy. */
 export function humanizeErrorCode(code: string): string {
