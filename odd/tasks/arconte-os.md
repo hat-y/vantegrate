@@ -14,6 +14,8 @@ to see and try it, then the real implementation. Branch: feat/monorepo-bootstrap
 - **S6** Source of behavior: the Salesforce implementation (LWC `arconte*`, Apex `Arconte*.cls`, objects `ArconteDocument__c`, `ArconteDocumentLine__c`, `ArconteSettings__c`); org alias `vantegrate` may be queried read-only.
 - **S7** The mockup follows Vantegrate OS conventions (DESIGN.md, design-system primitives, no hard-coded colors), not Salesforce Lightning.
 
+- **S8** (L14): the real implementation follows the mockup as it is now (all six artboards) and the Salesforce behavior it was derived from.
+
 ## Tasks
 
 | ID | Task | Specs | Route | Commit |
@@ -47,5 +49,4 @@ to see and try it, then the real implementation. Branch: feat/monorepo-bootstrap
 - **L12** Mockup updated for L11: Arconte tabs Mesa de entrada · Consola · Estadísticas in 01-03; new 05-arconte-consola-whatsapp.html and 06-arconte-consola-correo.html (Arconte views: Todas con documentos, Para revisar, Con error, Listas para exportar, Mías, Exportadas; filters Canal/Estado/Proveedor; document-status chips; "Queda en las dos" note); old Sellium 05/06 removed. Parent reviewed 05 render (no page errors). Arconte's automatic reply no longer quotes an unverified total. Known gaps: ARC-000152 not in the 01 list; view counts do not follow filters.
 - **L13** (user, verbatim): "Lo de la maqueta no entiendo las configuraciones que tienen, ademas esta bien que sea Arconte separado o que tenga una etiqueta master que sea como Aplicaciones y ahi tener todas? Las tabs se pueden acomodar de otra manera? tipo Estadisticas, mesa de entrada y consola". Mockup tabs reordered to Estadísticas · Mesa de entrada · Consola in all artboards (real app: tab order is admin-editable in Configuración → Apps y pestañas). Setup explained in plain words; app separation question answered (pending the user's choice).
 - **L14** (user, verbatim): "Hagamoslo entonces asi, como esta ahora" -> no alternative mockups; implement Arconte as the current mockup (design/arconte-os, tabs Estadísticas · Mesa de entrada · Consola, Setup including the workers' additions). Plan T6-T12 above; the T39 pilot page is replaced.
-- **S8** (L14): the real implementation follows the mockup as it is now (all six artboards) and the Salesforce behavior it was derived from.
 
