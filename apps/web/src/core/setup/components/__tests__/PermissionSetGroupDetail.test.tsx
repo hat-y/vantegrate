@@ -23,6 +23,15 @@ const aSet: PermissionSet = {
   createdAt: AT,
   updatedAt: AT,
 };
+// A permission set that exists in the tenant but is NOT a component of the group.
+const outsideSet: PermissionSet = {
+  id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a15',
+  key: 'billing',
+  label: 'Billing',
+  grants: ['invoices:read', 'invoices:delete', 'orders:read'],
+  createdAt: AT,
+  updatedAt: AT,
+};
 const baseGroup: Group = {
   id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a12',
   key: 'team',
@@ -65,7 +74,7 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, url, body });
-      if (url === '/api/setup/permission-sets') return json([aSet]);
+      if (url === '/api/setup/permission-sets') return json([aSet, outsideSet]);
       if (url === '/api/setup/users') return json(users);
       if (url === '/api/setup/permission-set-groups/team/assignments') {
         const out: AssignmentsResponse = {
@@ -151,6 +160,7 @@ describe('PermissionSetGroupDetail muting', () => {
     const orderRead = await screen.findByLabelText('Silenciar orders:read');
     // Only what the group's components grant can be muted.
     expect(screen.queryByLabelText('Silenciar invoices:read')).toBeNull();
+    expect(screen.queryByLabelText('Silenciar invoices:delete')).toBeNull();
     expect((screen.getByLabelText('Silenciar orders:delete') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(orderRead);
     fireEvent.click(screen.getByRole('button', { name: 'Guardar muting' }));
@@ -161,6 +171,23 @@ describe('PermissionSetGroupDetail muting', () => {
       body: { label: 'Team muting', description: null, mutes: ['orders:delete', 'orders:read'] },
     });
     await waitFor(() => expect(onStatus).toHaveBeenCalledWith('Muting guardado.'));
+  });
+
+  it('offers exactly the grants of the group component sets, not those of other sets', async () => {
+    muting = null;
+    renderDetail(withoutMuting);
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear muting' }));
+    await screen.findByLabelText('Silenciar customers:read');
+    const offered = screen
+      .getAllByRole('checkbox')
+      .map((c) => c.getAttribute('aria-label'))
+      .filter((l): l is string => !!l && l.startsWith('Silenciar '))
+      .sort();
+    expect(offered).toEqual([
+      'Silenciar customers:read',
+      'Silenciar orders:delete',
+      'Silenciar orders:read',
+    ]);
   });
 
   it('creates the muting set of a group without one and links it to the group', async () => {

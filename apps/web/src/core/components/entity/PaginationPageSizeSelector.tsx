@@ -23,16 +23,22 @@ export default function PaginationPageSizeSelector({
   defaultSize = 20,
 }: PaginationPageSizeSelectorProps) {
   const [state, setters] = useListViewState(objectApiName);
+  const current = state.pageSize || defaultSize;
+  // A size typed in the URL that is not a preset (pageSize=2) must still be
+  // the selected option; otherwise the browser shows the first preset.
+  const shown = options.includes(current)
+    ? options
+    : [...options, current].sort((a, b) => a - b);
   return (
     <label className="inline-flex items-center gap-2 text-xs text-text-muted">
       <span>Por página</span>
       <select
         data-testid="pagination-page-size"
         className="rounded-md border border-border-subtle bg-surface px-2 py-1 text-xs text-text-main focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        value={state.pageSize || defaultSize}
+        value={current}
         onChange={(e) => setters.setPageSize(Number(e.target.value))}
       >
-        {options.map((n) => (
+        {shown.map((n) => (
           <option key={n} value={n}>
             {n}
           </option>

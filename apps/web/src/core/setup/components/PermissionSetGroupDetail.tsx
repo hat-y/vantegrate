@@ -651,7 +651,7 @@ function ManageGroupAssignments({
   const visibleUsers = useMemo(() => {
     const q = find.trim().toLowerCase();
     return users.filter((u) => {
-      if (!isAssignableUserRow({ displayName: u.displayName, username: u.email })) return false;
+      if (!isAssignableUserRow(u)) return false;
       if (statusFilter === 'activo' && !u.isActive) return false;
       if (statusFilter === 'inactivo' && u.isActive) return false;
       const assigned = assignmentByUser.has(u.id);
@@ -1216,6 +1216,12 @@ function GroupMuting({
           });
           queryClient.setQueryData(['setup', 'muting-set', mutingKey], updated);
           setMode('view');
+        } else {
+          // Edit mode without a muting set to update: nothing was written, so never claim it was.
+          onError(
+            'No se pudo guardar el muting: el grupo ya no tiene un muting set. Recargá la página.',
+          );
+          return;
         }
         onStatus('Muting guardado.');
       } catch (err) {

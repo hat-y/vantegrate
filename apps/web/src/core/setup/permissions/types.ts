@@ -47,16 +47,8 @@ export type SetupApiError = {
   status?: number;
 };
 
-/**
- * One row of `GET /api/v1/users`. `username`, `roleKey` and `roleLabel` are shims for the
- * components that still render them (migrated to `email` with the muting/assignment unit): the
- * client fills `username` with `email` and an unset role (a visibility-tree position) with ''.
- */
-export type AssignableUserDto = Omit<AssignableUser, 'roleKey' | 'roleLabel'> & {
-  username: string;
-  roleKey: string;
-  roleLabel: string;
-};
+/** One row of `GET /api/v1/users`: users are identified by `email`; the role is optional. */
+export type AssignableUserDto = AssignableUser;
 
 /** One row of `/permission-sets/:key/assignments` (user by `email`, optional expiration). */
 export type PermissionSetAssignmentDto = Assignment;

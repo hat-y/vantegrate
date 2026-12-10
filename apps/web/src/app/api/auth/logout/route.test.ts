@@ -59,11 +59,96 @@ describe('POST /api/auth/logout', () => {
   });
 });
 
+const SAME = { 'sec-fetch-site': 'same-origin' };
+
 describe('GET /api/auth/logout (redirect target of a dead session)', () => {
-  it('revokes, clears and redirects to /login', async () => {
+  it('same-origin navigation (the app\'s own redirect): revokes, clears and redirects to /login', async () => {
     await start();
-    const res = await GET(req('/api/auth/logout', { cookie: COOKIE }));
+    const res = await GET(req('/api/auth/logout', { cookie: COOKIE, headers: SAME }));
     expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/login');
+    expectCleared(res);
+    expect(calls(stub.requests, '/api/v1/auth/logout')).toHaveLength(1);
+  });
+
+  it('a navigation the user typed or bookmarked (Sec-Fetch-Site none) ends the session', async () => {
+    await start();
+    const res = await GET(req('/api/auth/logout', { cookie: COOKIE, headers: { 'sec-fetch-site': 'none' } }));
+    expect(res.status).toBe(307);
+    expectCleared(res);
+    expect(calls(stub.requests, '/api/v1/auth/logout')).toHaveLength(1);
+  });
+
+  it('browsers without Fetch Metadata: a same-origin Referer or Origin counts', async () => {
+    await start();
+    const variants: Array<Record<string, string>> = [
+      { referer: `http://${HOST}/dashboard` },
+      { origin: `http://${HOST}` },
+    ];
+    for (const headers of variants) {
+      const res = await GET(req('/api/auth/logout', { cookie: COOKIE, headers }));
+      expect(res.status).toBe(307);
+      expectCleared(res);
+    }
+    expect(calls(stub.requests, '/api/v1/auth/logout')).toHaveLength(2);
+  });
+
+  it.each([
+    ['cross-site Sec-Fetch-Site', { 'sec-fetch-site': 'cross-site' }],
+    ['same-site (another tenant subdomain) Sec-Fetch-Site', { 'sec-fetch-site': 'same-site' }],
+    ['cross-site Referer', { referer: 'https://evil.example/post' }],
+    ['opaque Origin', { origin: 'null' }],
+    ['cross-site Referer even if Sec-Fetch-Site were absent', { referer: 'https://other.localhost:3000/' }],
+    ['no evidence at all (fail closed)', {}],
+    ['Sec-Fetch-Site cross-site beats a same-origin Referer', { 'sec-fetch-site': 'cross-site', referer: `http://${HOST}/x` }],
+  ])('%s: does not revoke, does not clear the cookies, asks for confirmation', async (_name, headers) => {
+    await start();
+    const res = await GET(req('/api/auth/logout', { cookie: COOKIE, headers }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(stub.requests).toEqual([]);
+    const html = await res.text();
+    expect(html).toContain('Cerrar sesión');
+    expect(html).toContain('method="post"');
+    expect(html).toContain('action="/api/auth/logout"');
+  });
+});
+
+describe('POST /api/auth/logout from another origin', () => {
+  it.each([
+    ['cross-site Sec-Fetch-Site', { 'sec-fetch-site': 'cross-site' }],
+    ['same-site Sec-Fetch-Site', { 'sec-fetch-site': 'same-site' }],
+    ['foreign Origin', { origin: 'https://evil.example' }],
+  ])('%s: 403, no revoke, cookies untouched', async (_name, headers) => {
+    await start();
+    const res = await POST(req('/api/auth/logout', { method: 'POST', cookie: COOKIE, headers }));
+    expect(res.status).toBe(403);
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(stub.requests).toEqual([]);
+  });
+
+  it('same-origin POST (fetch from the app, Origin = Host) revokes and clears', async () => {
+    await start();
+    const res = await POST(
+      req('/api/auth/logout', { method: 'POST', cookie: COOKIE, headers: { origin: `http://${HOST}`, 'sec-fetch-site': 'same-origin' } }),
+    );
+    expect(res.status).toBe(200);
+    expectCleared(res);
+    expect(calls(stub.requests, '/api/v1/auth/logout')).toHaveLength(1);
+  });
+
+  it('the confirmation form (a document navigation) ends the session and lands on /login', async () => {
+    await start();
+    const res = await POST(
+      req('/api/auth/logout', {
+        method: 'POST',
+        cookie: COOKIE,
+        headers: { origin: `http://${HOST}`, 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' },
+      }),
+    );
+    expect(res.status).toBe(303);
     expect(new URL(res.headers.get('location')!).pathname).toBe('/login');
     expectCleared(res);
     expect(calls(stub.requests, '/api/v1/auth/logout')).toHaveLength(1);

@@ -58,7 +58,7 @@ describe('permissions client paths and bodies', () => {
     ]);
   });
 
-  it('lists users with their email (and the username shim) and assignments by key', async () => {
+  it('lists users exactly as the backend sends them (email, optional role) and assignments by key', async () => {
     const usersPayload: UsersResponse = {
       users: [
         { id: 'u1', email: 'ana@acme.test', displayName: 'Ana', isActive: true, createdAt: aSet.createdAt },
@@ -66,7 +66,8 @@ describe('permissions client paths and bodies', () => {
     };
     reply = () => json(usersPayload);
     const [u] = await client.listAssignableUsers();
-    expect(u).toMatchObject({ id: 'u1', email: 'ana@acme.test', username: 'ana@acme.test', roleKey: '', roleLabel: '' });
+    expect(u).toEqual(usersPayload.users[0]);
+    expect(Object.keys(u).sort()).toEqual(['createdAt', 'displayName', 'email', 'id', 'isActive']);
 
     const assignments: AssignmentsResponse = {
       assignments: [{ userId: 'u1', email: 'ana@acme.test', displayName: 'Ana', grantedAt: aSet.createdAt }],

@@ -25,7 +25,6 @@ import {
 import {
   FALLBACK_OBJECT_CATALOG,
   isAssignableUserRow,
-  profileDisplayLabel,
   secondaryApiLine,
   type SetupObjectCatalog,
 } from '../permissions/objectCatalog';
@@ -1238,7 +1237,7 @@ function ManageAssignments({
       if (assignFilter === 'assigned' && !assigned) return false;
       if (assignFilter === 'unassigned' && assigned) return false;
       if (!q) return true;
-      const hay = `${u.displayName} ${u.username} ${u.roleLabel} ${u.roleKey}`.toLowerCase();
+      const hay = `${u.displayName} ${u.email}`.toLowerCase();
       return hay.includes(q);
     });
   }, [users, find, statusFilter, assignFilter, assignmentByUser]);
@@ -1365,7 +1364,7 @@ function ManageAssignments({
           await grantPermissionSetToUser(u.id, setKey);
           ok += 1;
         } catch {
-          failures.push(u.displayName || u.username);
+          failures.push(u.displayName || u.email);
         }
       }
       await reload();
@@ -1406,7 +1405,7 @@ function ManageAssignments({
           await revokePermissionSetFromUser(u.id, setKey);
           ok += 1;
         } catch {
-          failures.push(u.displayName || u.username);
+          failures.push(u.displayName || u.email);
         }
       }
       await reload();
@@ -1567,10 +1566,7 @@ function ManageAssignments({
                     Nombre
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                    Usuario
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                    Perfil
+                    Email
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-text-main">
                     Estado
@@ -1611,12 +1607,9 @@ function ManageAssignments({
                       </td>
                       <td
                         className="max-w-[10rem] truncate px-4 py-3 font-mono text-[12px] text-text-muted"
-                        title={u.username}
+                        title={u.email}
                       >
-                        {u.username}
-                      </td>
-                      <td className="px-4 py-3 text-text-main">
-                        {profileDisplayLabel(u.roleKey, u.roleLabel)}
+                        {u.email}
                       </td>
                       <td className="px-4 py-3">
                         <StatusBadge

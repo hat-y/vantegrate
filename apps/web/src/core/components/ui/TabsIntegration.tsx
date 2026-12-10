@@ -46,9 +46,10 @@ function TabsAutoTrack(): null {
       return;
     }
 
-    // Decide only with a loaded navigation: a URL visited while it loads is re-evaluated
-    // when it arrives (the path is not marked handled yet). On error nothing is opened.
-    if (status === 'idle' || status === 'loading') return;
+    // Decide only with a loaded navigation: a URL visited while it loads, or while the
+    // navigation is in error, is not marked handled and is re-evaluated when the store
+    // recovers. Until then nothing is opened (fail-closed).
+    if (status !== 'ready') return;
 
     const pathParts = pathname.split('/').filter(Boolean);
     const appName = pathParts[0];

@@ -161,6 +161,15 @@ describe('muting BFF -> Rust /api/v1/muting-permission-sets', () => {
     expect(upstream()).toHaveLength(0);
   });
 
+  it('the list path is fixed: a hostile query is only appended as a query string', async () => {
+    const hostile = '?permissionSetGroupKey=team&next=/api/v1/auth/me&path=/api/v1/admin/navigation';
+    const res = await muting.GET(req('GET', undefined, hostile));
+    expect(res.status).toBe(200);
+    expect(upstream()).toHaveLength(1);
+    expect(upstream()[0].method).toBe('GET');
+    expect(upstream()[0].url).toBe(`/api/v1/muting-permission-sets${hostile}`);
+  });
+
   it('relays the typeshare muting set and the problem+json errors untouched', async () => {
     await stub.close();
     stub = await startStub((r) =>

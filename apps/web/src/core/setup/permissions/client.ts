@@ -134,13 +134,7 @@ export async function listAssignableUsers(): Promise<AssignableUserDto[]> {
   const res = await fetch('/api/setup/users', { cache: 'no-store' });
   if (!res.ok) throw await parseError(res);
   const body = (await res.json()) as UsersResponse;
-  // `username` is the shim of AssignableUserDto: Rust identifies users by email.
-  return body.users.map((u) => ({
-    ...u,
-    username: u.email,
-    roleKey: u.roleKey ?? '',
-    roleLabel: u.roleLabel ?? '',
-  }));
+  return body.users;
 }
 
 function assignmentBody(expirationDate?: string | null): string {

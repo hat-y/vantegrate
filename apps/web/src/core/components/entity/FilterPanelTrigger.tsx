@@ -12,10 +12,11 @@
 // REQ-GEN-009: no per-object branching.
 // ---------------------------------------------------------------------------
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
 import type { FieldDefinition } from '@/custom/types/customObjects';
 import FilterPanel from './FilterPanel';
+import { loadFilterLookupOptions, type FilterLookupOptions } from './FilterLookup.actions';
 import { useListViewState } from '@/custom/hooks/useListViewState';
 import {
   type FilterCriterion,
@@ -48,6 +49,33 @@ export default function FilterPanelTrigger({
   const [customLogic, setCustomLogic] = useState('AND(1,OR(2,3))');
   const [logicEditorOpen, setLogicEditorOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  // Options for fields the list did not hydrate (hidden reference columns),
+  // loaded on demand when the panel needs them; each field is asked once.
+  const [loadedOptions, setLoadedOptions] = useState<FilterLookupOptions>({});
+  const requestedRef = useRef<Set<string>>(new Set());
+  const options = useMemo(
+    () => ({ ...loadedOptions, ...lookupOptions }),
+    [loadedOptions, lookupOptions],
+  );
+
+  const ensureOptions = useCallback(
+    (apiName: string): void => {
+      if (lookupOptions?.[apiName] || requestedRef.current.has(apiName)) return;
+      const field = fields.find((f) => f.apiName === apiName);
+      // Only references can have options (lookup, or a stale `*Id` FK stored
+      // as text/number); skip the round trip for every other field.
+      const maybeReference =
+        field?.kind === 'lookup' ||
+        ((field?.kind === 'text' || field?.kind === 'number') && apiName.endsWith('Id'));
+      if (!maybeReference) return;
+      requestedRef.current.add(apiName);
+      void loadFilterLookupOptions({ objectKey, fieldApiName: apiName }).then(
+        (loaded) => setLoadedOptions((prev) => ({ ...prev, ...loaded })),
+        () => undefined,
+      );
+    },
+    [fields, lookupOptions, objectKey],
+  );
 
   const activeCount = state.filters.length;
 
@@ -65,6 +93,7 @@ export default function FilterPanelTrigger({
   const openPanel = (): void => {
     const criteria = state.filters.map((clause, index) => clauseToCriterion(clause, index));
     setDraft(criteria);
+    for (const c of criteria) ensureOptions(c.field);
     const mode = modeFromFilterLogic(state.filterLogic, criteria.length);
     setLogicMode(mode);
     setCustomLogic(state.filterLogic?.trim() || 'AND(1,OR(2,3))');
@@ -140,9 +169,10 @@ export default function FilterPanelTrigger({
       {open ? (
         <FilterPanel
           fields={fields}
-          lookupOptions={lookupOptions}
+          lookupOptions={options}
           criteria={draft}
           onChange={setDraft}
+          onFieldSelected={ensureOptions}
           logicMode={logicMode}
           onLogicModeChange={setLogicMode}
           customLogic={customLogic}

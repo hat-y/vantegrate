@@ -10,6 +10,11 @@ import { navigationToNavApps, parseNavigationDto } from './fromBackend';
 
 export const NAVIGATION_ERROR_MESSAGE = 'No se pudo cargar la navegación.';
 const TTL_MS = 30_000;
+/**
+ * Backoff before each retry of a failed REFRESH (two retries). The first load has no
+ * retry: it stays fail-closed with the error until the next ensure.
+ */
+const REFRESH_RETRY_DELAYS_MS = [1_000, 3_000] as const;
 
 export type NavigationStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -55,6 +60,28 @@ async function fetchApps(): Promise<NavApp[]> {
   return navigationToNavApps(dto);
 }
 
+async function load(mine: number, retry: boolean): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const apps = await fetchApps();
+      if (mine !== generation) return;
+      loadedAt = Date.now();
+      publish({ apps, status: 'ready', error: null });
+      return;
+    } catch {
+      if (mine !== generation) return;
+      const delay = retry ? REFRESH_RETRY_DELAYS_MS[attempt] : undefined;
+      if (delay === undefined) {
+        loadedAt = 0;
+        publish({ apps: [], status: 'error', error: new Error(NAVIGATION_ERROR_MESSAGE) });
+        return;
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
+      if (mine !== generation) return;
+    }
+  }
+}
+
 /** Loads the navigation unless a fresh result exists. Never rejects. */
 export function ensureNavigationLoaded(force = false): Promise<void> {
   if (inflight) return inflight;
@@ -62,22 +89,13 @@ export function ensureNavigationLoaded(force = false): Promise<void> {
     return Promise.resolve();
   }
   const mine = ++generation;
-  // Keep the previous apps while refreshing a ready snapshot; otherwise show nothing.
-  if (snapshot.status !== 'ready') {
+  // A refresh of a ready snapshot keeps the previous apps and retries with backoff;
+  // otherwise (first load, or after an error) show nothing and fail closed at once.
+  const isRefresh = snapshot.status === 'ready';
+  if (!isRefresh) {
     publish({ apps: [], status: 'loading', error: null });
   }
-  const run = fetchApps().then(
-    (apps) => {
-      if (mine !== generation) return;
-      loadedAt = Date.now();
-      publish({ apps, status: 'ready', error: null });
-    },
-    () => {
-      if (mine !== generation) return;
-      loadedAt = 0;
-      publish({ apps: [], status: 'error', error: new Error(NAVIGATION_ERROR_MESSAGE) });
-    },
-  );
+  const run = load(mine, isRefresh);
   const tracked: Promise<void> = run.finally(() => {
     if (inflight === tracked) inflight = null;
   });

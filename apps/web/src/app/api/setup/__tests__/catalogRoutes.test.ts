@@ -137,6 +137,29 @@ describe('GET /api/setup/tab-catalog', () => {
     const res = await tabCatalog.GET();
     expect(res.status).toBeGreaterThanOrEqual(500);
   });
+
+  it.each([
+    ['not JSON', '<html>proxy error</html>'],
+    ['JSON null', 'null'],
+    ['an object without apps', '{}'],
+    ['apps that is not a list', '{"apps":"sellium"}'],
+    ['a bare list', '[]'],
+    ['apps whose tabs are not a list', '{"apps":[{"slug":"sellium","label":"S","isActive":true,"tabs":"x"}]}'],
+  ])('a 200 with a malformed body (%s) answers 502 and no catalog', async (_name, body) => {
+    await up(() => ({ status: 200, body }));
+    const res = await tabCatalog.GET();
+    expect(res.status).toBe(502);
+    const out = (await res.json()) as { error: string; tabs?: unknown };
+    expect(out.error).toBe('No se pudo armar el catálogo de tabs.');
+    expect(out.tabs).toBeUndefined();
+  });
+
+  it('an empty but well-formed navigation is a valid, empty catalog', async () => {
+    await up(() => json({ apps: [] }));
+    const res = await tabCatalog.GET();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ tabs: [] });
+  });
 });
 
 describe('GET /api/setup/object-catalog', () => {

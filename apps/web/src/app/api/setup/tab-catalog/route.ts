@@ -25,8 +25,12 @@ export async function GET() {
   if (!res.ok) return res;
 
   try {
-    const body = (await res.json()) as Partial<AdminNavigationDto>;
-    const apps = Array.isArray(body.apps) ? body.apps : [];
+    const body = (await res.json()) as Partial<AdminNavigationDto> | null;
+    // A 200 whose body is not `{apps: [...]}` is a broken upstream, not an empty catalog.
+    if (!body || typeof body !== 'object' || !Array.isArray(body.apps)) {
+      throw new Error('malformed admin navigation');
+    }
+    const apps = body.apps;
     return NextResponse.json(
       { tabs: buildTabCatalogFromAdminNavigation(apps) },
       { headers: { 'Cache-Control': 'no-store' } },

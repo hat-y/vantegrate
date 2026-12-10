@@ -45,6 +45,11 @@ export interface FilterPanelProps {
   /** Draft rows seeded from the URL when the panel opened. */
   criteria: FilterCriterion[];
   onChange: (next: FilterCriterion[]) => void;
+  /**
+   * Called when a field becomes the subject of a row (picked or added), so the
+   * owner can load its lookup options if they are not hydrated yet.
+   */
+  onFieldSelected?: (apiName: string) => void;
   logicMode: FilterLogicMode;
   onLogicModeChange: (mode: FilterLogicMode) => void;
   /** Custom lisp string when mode === 'custom'. */
@@ -137,17 +142,39 @@ function picklistOptions(field: FieldDefinition): Array<{ value: string; label: 
 }
 
 /**
- * A field with resolved lookup options is a reference even when the schema
- * delivers it as kind 'text': treat it as a lookup so
- * operators are eq/in and the value is the option's id.
+ * A text/number field with resolved options is a reference even when the
+ * schema delivers it as plain text (stale FK seeds). It keeps its own kind and
+ * operators — a saved `contains` or free-text criterion must keep working — and
+ * only offers the option select where an option id is the value (eq / in).
  */
-function withLookupKind(
+function isPromotedToLookup(
   field: FieldDefinition,
   options: Array<{ value: string; label: string }> | undefined,
-): FieldDefinition {
-  if (!options || options.length === 0) return field;
-  if (field.kind === 'text' || field.kind === 'number') return { ...field, kind: 'lookup' };
-  return field;
+): boolean {
+  return (
+    Boolean(options && options.length > 0) &&
+    (field.kind === 'text' || field.kind === 'number')
+  );
+}
+
+function valueOptionsFor(
+  field: FieldDefinition,
+  operator: PanelOperator,
+  options: Array<{ value: string; label: string }> | undefined,
+): Array<{ value: string; label: string }> | undefined {
+  if (!options || options.length === 0) return undefined;
+  if (isPromotedToLookup(field, options)) {
+    return operator === '__eq' || operator === '__in' ? options : undefined;
+  }
+  return options;
+}
+
+/** Operator a new row on this field starts on (promoted fields start on eq). */
+function startOperator(
+  field: FieldDefinition,
+  options: Array<{ value: string; label: string }> | undefined,
+): PanelOperator {
+  return isPromotedToLookup(field, options) ? '__eq' : defaultOperatorForKind(field.kind);
 }
 
 // ─── Value inputs (dispatch on field.kind × operator arity) ─────────────────
@@ -271,6 +298,7 @@ export default function FilterPanel({
   lookupOptions,
   criteria,
   onChange,
+  onFieldSelected,
   logicMode,
   onLogicModeChange,
   customLogic,
@@ -296,8 +324,7 @@ export default function FilterPanel({
   const showLogic = canOfferLogic && logicEditorOpen;
 
   const incompleteCount = criteria.filter((c) => {
-    const raw = fieldByApiName(fields, c.field);
-    const field = raw ? withLookupKind(raw, lookupOptions?.[raw.apiName]) : undefined;
+    const field = fieldByApiName(fields, c.field);
     return field ? !isCriterionComplete(field.kind, c.operator, c.value) : true;
   }).length;
   const completeCount = criteria.length - incompleteCount;
@@ -389,15 +416,15 @@ export default function FilterPanel({
   }, [onClose, criteria, logicMode, customLogic, applyDisabled]);
 
   const addCriterion = (): void => {
-    const firstRaw = fields[0];
-    if (!firstRaw) return;
-    const first = withLookupKind(firstRaw, lookupOptions?.[firstRaw.apiName]);
+    const first = fields[0];
+    if (!first) return;
+    onFieldSelected?.(first.apiName);
     onChange([
       ...criteria,
       {
         id: `draft-${Date.now()}-${criteria.length}`,
         field: first.apiName,
-        operator: defaultOperatorForKind(first.kind),
+        operator: startOperator(first, lookupOptions?.[first.apiName]),
         value: '',
       },
     ]);
@@ -450,9 +477,8 @@ export default function FilterPanel({
         ) : (
           <ul className="flex flex-col gap-3">
             {criteria.map((criterion, index) => {
-              const rawField = fieldByApiName(fields, criterion.field);
-              if (!rawField) return null;
-              const field = withLookupKind(rawField, lookupOptions?.[rawField.apiName]);
+              const field = fieldByApiName(fields, criterion.field);
+              if (!field) return null;
               const operators = operatorsForKind(field.kind);
               const label = displayFieldLabel(field);
               return (
@@ -474,12 +500,12 @@ export default function FilterPanel({
                       <PanelSelect
                         value={criterion.field}
                         onChange={(e) => {
-                          const nextRaw = fieldByApiName(fields, e.target.value);
-                          if (!nextRaw) return;
-                          const nextField = withLookupKind(nextRaw, lookupOptions?.[nextRaw.apiName]);
+                          const nextField = fieldByApiName(fields, e.target.value);
+                          if (!nextField) return;
+                          onFieldSelected?.(nextField.apiName);
                           updateCriterion(criterion.id, {
                             field: nextField.apiName,
-                            operator: defaultOperatorForKind(nextField.kind),
+                            operator: startOperator(nextField, lookupOptions?.[nextField.apiName]),
                             value: '',
                           });
                         }}
@@ -512,7 +538,7 @@ export default function FilterPanel({
                         operator={criterion.operator}
                         value={criterion.value}
                         onChange={(next) => updateCriterion(criterion.id, { value: next })}
-                        lookupOptions={lookupOptions?.[field.apiName]}
+                        lookupOptions={valueOptionsFor(field, criterion.operator, lookupOptions?.[field.apiName])}
                       />
                     </div>
                     <button

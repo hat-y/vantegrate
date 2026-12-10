@@ -99,10 +99,10 @@ export function secondaryApiLine(
 /** Drop deleted/system stubs from assignable rosters. */
 export function isAssignableUserRow(user: {
   displayName: string;
-  username: string;
+  email: string;
 }): boolean {
   const name = user.displayName.toLowerCase();
-  const username = user.username.toLowerCase();
+  const username = user.email.toLowerCase();
   if (name.includes('(deleted)') || name.includes('system (deleted)')) {
     return false;
   }

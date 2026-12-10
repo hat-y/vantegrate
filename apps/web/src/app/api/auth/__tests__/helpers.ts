@@ -24,12 +24,13 @@ export function problem(status: number, code: string, detail: string, headers: R
 
 export function req(
   path: string,
-  opts: { method?: string; cookie?: string; body?: unknown } = {},
+  opts: { method?: string; cookie?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Request {
   return new Request(`http://localhost:3000${path}`, {
     method: opts.method ?? 'GET',
     headers: {
       host: HOST,
+      ...(opts.headers ?? {}),
       ...(opts.cookie ? { cookie: opts.cookie } : {}),
       ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
     },

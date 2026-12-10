@@ -25,7 +25,7 @@ vi.mock('@/core/tabs/broadcast', async () => {
 import { TabsIntegration } from '@/core/components/ui/TabsIntegration';
 import { useTabs } from '@/core/tabs/useTabs';
 import type { TabsContextValue } from '@/core/tabs/TabsProvider';
-import { resetNavigationStore } from '@/core/navigation/navigationStore';
+import { refreshNavigation, resetNavigationStore } from '@/core/navigation/navigationStore';
 
 const nav: NavigationDto = {
   apps: [
@@ -105,5 +105,31 @@ describe('TabsIntegration driven by /api/navigation', () => {
     mockPathname = '/ventas/pedidos';
     await mount();
     expect(slugs().some((s) => s.startsWith('ventas/'))).toBe(false);
+  });
+
+  it('a deep link visited during a navigation error is opened after recovery', async () => {
+    let healthy = false;
+    serve(() => (healthy ? okJson(nav) : Promise.resolve({ ok: false, status: 503, json: async () => ({}) })));
+    mockPathname = '/ventas/pedidos';
+    await mount();
+    expect(slugs().some((s) => s.startsWith('ventas/'))).toBe(false);
+
+    healthy = true;
+    await act(async () => {
+      await refreshNavigation();
+    });
+    await flush();
+    expect(slugs()).toContain('ventas/pedidos');
+  });
+
+  it('a path that was really denied stays closed after a later successful reload', async () => {
+    serve(() => okJson(nav));
+    mockPathname = '/sellium/chat-console';
+    await mount();
+    await act(async () => {
+      await refreshNavigation();
+    });
+    await flush();
+    expect(slugs().some((s) => s.startsWith('sellium/'))).toBe(false);
   });
 });
