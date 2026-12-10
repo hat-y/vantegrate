@@ -6,8 +6,8 @@ lugar que el deploy TS actual (VM de OCI, Caddy de la plataforma, **una sola ins
 los rate limits y la caché de tenants son por proceso, S18).
 
 Referencias: `ops/README.md` (build, CD, variables), `docs/runbooks/provisioning.md` (`provision`),
-`ADR-0001` (D41-D68). Convenciones: `<BASE_DOMAIN>` = dominio base sin esquema ni puerto (los tenants
-viven en `<slug>.<BASE_DOMAIN>`, S10); el host del tenant es `bravik-tool.<BASE_DOMAIN>`.
+`ADR-0001` (D41-D68). Convenciones: `demo.vantegrateapp.com` = dominio base sin esquema ni puerto (los tenants
+viven en `<slug>.demo.vantegrateapp.com`, S10); el host del tenant es `bravik-tool.demo.vantegrateapp.com`.
 
 **Principio de seguridad del cutover:** el TS sigue corriendo y atendiendo tráfico hasta el paso 7.
 Todo lo anterior (pasos 0-6) es aditivo y no cambia lo que ve ningún usuario ni el front, n8n o Meta
@@ -73,11 +73,15 @@ Variables opcionales: `IMAGE_NAME`, `BACKEND_PUBLIC_HOST`. Los secretos de runti
 
 ### 1.3 DNS y TLS
 
-El front, n8n y Meta llegan a `bravik-tool.<BASE_DOMAIN>`.
+El front, n8n y Meta llegan a `bravik-tool.demo.vantegrateapp.com`.
 
-- **Opción A (recomendada si habrá más tenants): wildcard.** Registro `A`/`AAAA` `*.<BASE_DOMAIN>` y
-  `<BASE_DOMAIN>` hacia la VM + certificado wildcard (Caddy con challenge DNS) para `*.<BASE_DOMAIN>`.
-- **Opción B (solo bravik-tool ahora): host por tenant.** Registro `A` `bravik-tool.<BASE_DOMAIN>` +
+**Decisión (L190): un subdominio por tenant bajo `demo.vantegrateapp.com`; para el cutover de la demo se usa la
+Opción B (sin tocar código ni el challenge DNS de Caddy). Confirmar con el `API_HOST` actual del TS que el dominio
+es `demo.vantegrateapp.com`.**
+
+- **Opción A (más adelante, cuando haya más tenants): wildcard.** Registro `A`/`AAAA` `*.demo.vantegrateapp.com` y
+  `demo.vantegrateapp.com` hacia la VM + certificado wildcard (Caddy con challenge DNS) para `*.demo.vantegrateapp.com`.
+- **Opción B (solo bravik-tool ahora): host por tenant.** Registro `A` `bravik-tool.demo.vantegrateapp.com` +
   certificado normal de Caddy para ese host. Cada tenant nuevo suma un host.
 
 En ambos casos el Caddy de la plataforma debe hacer `reverse_proxy core-api:3000` (alias en la red
@@ -89,8 +93,8 @@ del front es el paso 7 (no tocar el Caddy del TS todavía).
 **Verificación:**
 
 ```sh
-dig +short bravik-tool.<BASE_DOMAIN>               # IP de la VM
-curl -sSI https://bravik-tool.<BASE_DOMAIN>/readyz  # tras el paso 4: HTTP/2 200, certificado válido
+dig +short bravik-tool.demo.vantegrateapp.com               # IP de la VM
+curl -sSI https://bravik-tool.demo.vantegrateapp.com/readyz  # tras el paso 4: HTTP/2 200, certificado válido
 ```
 
 ### 1.4 `vars.env`
@@ -197,7 +201,7 @@ $C up -d --no-deps core-api
 $C ps                                                      # core-api healthy
 $C logs --tail 30 core-api                                 # sin errores de configuración
 sudo docker exec "$($C ps -q core-api)" curl -fsS http://127.0.0.1:3000/readyz && echo
-curl -sS -o /dev/null -w '%{http_code}\n' https://bravik-tool.<BASE_DOMAIN>/readyz   # 200 por el borde
+curl -sS -o /dev/null -w '%{http_code}\n' https://bravik-tool.demo.vantegrateapp.com/readyz   # 200 por el borde
 ```
 
 Cualquier `TRUSTED_PROXIES`/`BASE_DOMAIN` mal escrito falla al arrancar con un mensaje que no incluye el
@@ -251,15 +255,15 @@ $C --profile tools run --rm provision --file /tenants/bravik-tool.toml   # 2da c
 ### 5.3 Primer login: cambio de contraseña forzado
 
 El usuario queda con `must_change_password = true`. Con el email y la contraseña de un solo uso, en
-`https://bravik-tool.<BASE_DOMAIN>` (el front del Setup, `apps/web`) el login lo lleva a
+`https://bravik-tool.demo.vantegrateapp.com` (el front del Setup, `apps/web`) el login lo lleva a
 `/account/password` hasta elegir una propia (>= 12 caracteres, distinta de la actual y del email). Por
 API:
 
 ```sh
-H='Host: bravik-tool.<BASE_DOMAIN>'   # o usar la URL pública directamente
-TOKEN=$(curl -sS -X POST https://bravik-tool.<BASE_DOMAIN>/api/v1/auth/login -H 'Content-Type: application/json' \
+H='Host: bravik-tool.demo.vantegrateapp.com'   # o usar la URL pública directamente
+TOKEN=$(curl -sS -X POST https://bravik-tool.demo.vantegrateapp.com/api/v1/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"<ADMIN_EMAIL>","password":"<CONTRASEÑA_UN_SOLO_USO>"}' | perl -MJSON::PP -e 'print decode_json(join "",<STDIN>)->{accessToken}')
-curl -sS -X POST https://bravik-tool.<BASE_DOMAIN>/api/v1/auth/password -H "Authorization: Bearer $TOKEN" \
+curl -sS -X POST https://bravik-tool.demo.vantegrateapp.com/api/v1/auth/password -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"currentPassword":"<UN_SOLO_USO>","newPassword":"<NUEVA >=12>"}'
 # {"ok":true,"revoked":0}
 ```
@@ -270,7 +274,7 @@ después -> 200 (paso 6).
 ## 6. Smoke checks (sobre el host público del tenant)
 
 Usar un token del admin ya con la contraseña cambiada (login nuevo con la contraseña nueva):
-`TOKEN=...`, `B=https://bravik-tool.<BASE_DOMAIN>`.
+`TOKEN=...`, `B=https://bravik-tool.demo.vantegrateapp.com`.
 
 | # | Qué | Comando | Esperado |
 |---|---|---|---|
@@ -299,13 +303,13 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
   `since`, indicador de escritura, backoff por 429). Sin ella el widget espera la respuesta del bot en el
   `POST /api/chat/send`, que Rust ya no devuelve (D59). Está en la rama, **sin push**: el push/PR es tuyo.
 - [ ] **7.2 URLs de la API.** En el entorno del front (donde hoy están `API_URL` y `NEXT_PUBLIC_API_URL`):
-  - `API_URL=https://bravik-tool.<BASE_DOMAIN>` (lado servidor; sin barra final ni `/api`: el front
+  - `API_URL=https://bravik-tool.demo.vantegrateapp.com` (lado servidor; sin barra final ni `/api`: el front
     antepone `/api/...` a cada ruta)
-  - `NEXT_PUBLIC_API_URL=https://bravik-tool.<BASE_DOMAIN>` (lado navegador)
+  - `NEXT_PUBLIC_API_URL=https://bravik-tool.demo.vantegrateapp.com` (lado navegador)
   
   Debe ser **el host público del tenant** (no `backend:3000`): el tenant se resuelve por el `Host`
   (L140: la demo usa el mismo camino que un cliente real).
-- [ ] **7.3 Host y JWT.** El proxy/fetch del front debe enviar `Host: bravik-tool.<BASE_DOMAIN>` a la API
+- [ ] **7.3 Host y JWT.** El proxy/fetch del front debe enviar `Host: bravik-tool.demo.vantegrateapp.com` a la API
   (apuntando al host público ya sale solo; si el front llega por una red interna, forzar ese `Host`).
   `JWT_SECRET` del front = `JWT_SECRET` de `vars.env` (paso 1.1).
 - [ ] **7.4 Desplegar y verificar.** `/catalogo` carga categorías y productos; el widget de chat envía un
@@ -313,7 +317,7 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
 
 ### 8. n8n (`infra/n8n/workflow-sellium.json`)
 
-- [ ] **8.1 `BRAVIK_BACKEND_URL`** = `https://bravik-tool.<BASE_DOMAIN>/api` (con `/api`, como hoy; los
+- [ ] **8.1 `BRAVIK_BACKEND_URL`** = `https://bravik-tool.demo.vantegrateapp.com/api` (con `/api`, como hoy; los
   nodos `display-name`, `needs-human`, `customers/from-agent` y `assistant-runtime-configs/.../published`
   conservan su ruta).
 - [ ] **8.2 Nodo "07 · Obtener runtime publicado1"** (`GET /assistant-runtime-configs/{botId}/published`,
@@ -323,11 +327,11 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
   `HMAC-SHA256(clave, bytes exactos del cuerpo)` (en un GET, cuerpo vacío); `t` igual en ambos. Sin
   token: 401 `PROVIDER_UNAUTHORIZED`.
 - [ ] **8.3 Pedidos.** `/orders/from-agent` -> `/v1/n8n/orders/from-agent` (URL completa
-  `https://bravik-tool.<BASE_DOMAIN>/api/v1/n8n/orders/from-agent`), con el bearer (+HMAC) y
+  `https://bravik-tool.demo.vantegrateapp.com/api/v1/n8n/orders/from-agent`), con el bearer (+HMAC) y
   `X-Agent-Session-User` = **UUID de un usuario activo** del tenant (el admin de bravik-tool sirve; un
   UUID desconocido o malformado da 400). Cuerpo: `{customerId, notes?, items[{productId, qty}]}`.
 - [ ] **8.4 Preview de pedido** (`workflow-preview-vantos.json`): `POST
-  https://bravik-tool.<BASE_DOMAIN>/api/v1/n8n/orders/preview` con el mismo bearer (+HMAC); no lleva
+  https://bravik-tool.demo.vantegrateapp.com/api/v1/n8n/orders/preview` con el mismo bearer (+HMAC); no lleva
   `X-Agent-Session-User`.
 - [ ] **8.5 Quitar `POST /chat/messages`.** Borrar el nodo (`:995`) que copiaba mensajes al backend: el
   backend guarda cada mensaje al recibirlo y ya no expone esa ruta.
@@ -345,7 +349,7 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
 
 La configuración de canales **solo existe como API** de administración (no hay pantalla en el front
 todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con `TOKEN` del admin y
-`B=https://bravik-tool.<BASE_DOMAIN>`:
+`B=https://bravik-tool.demo.vantegrateapp.com`:
 
 - [ ] **9.1 Línea (`phone_number_id`).**
   ```sh
@@ -370,14 +374,14 @@ todavía): `/api/v1/admin/integrations/channels` (requiere `setup:manage`). Con 
   ese número** (o quitar ese `phone_number_id` de su alcance): Meta entrega un solo webhook por app/número;
   si el receptor sigue activo, los mensajes irán a n8n y no al backend.
 - [ ] **9.4 Webhook en la app de Meta** (Webhooks -> WhatsApp Business Account):
-  - Callback URL: `https://bravik-tool.<BASE_DOMAIN>/webhooks/meta/bravik-tool`
+  - Callback URL: `https://bravik-tool.demo.vantegrateapp.com/webhooks/meta/bravik-tool`
   - Verify token: el `verify_token` de 9.2
   - Suscribir el campo **`messages`** (incluye mensajes y estados sent/delivered/read/failed)
   - La firma `X-Hub-Signature-256` se valida con el `app_secret` de 9.2.
 
   **Verificación:** al guardar, Meta hace un GET de verificación: debe quedar "verificado". A mano:
   ```sh
-  curl -sS "https://bravik-tool.<BASE_DOMAIN>/webhooks/meta/bravik-tool?hub.mode=subscribe&hub.verify_token=<VERIFY_TOKEN>&hub.challenge=abc123"   # abc123
+  curl -sS "https://bravik-tool.demo.vantegrateapp.com/webhooks/meta/bravik-tool?hub.mode=subscribe&hub.verify_token=<VERIFY_TOKEN>&hub.challenge=abc123"   # abc123
   ```
   Un token incorrecto da 403. Luego mandar un WhatsApp al número: aparece en la consola (conversación
   nueva, canal Whatsapp) y el bot responde (la respuesta sale por el backend; ver `$C logs core-api` si
@@ -442,7 +446,7 @@ con respuesta, mensaje de WhatsApp respondido por el flujo n8n anterior).
 
 ## Preguntas abiertas
 
-- Dominio base real (`<BASE_DOMAIN>`) y opción de TLS (wildcard vs host por tenant).
+- Dominio base real (`demo.vantegrateapp.com`) y opción de TLS (wildcard vs host por tenant).
 - Email real del admin inicial de bravik-tool.
 - Proveedor S3 para imágenes de producto y clave de OpenRouter (solo si la demo los usa).
 - Quién carga el catálogo inicial (greenfield: la base arranca vacía).
