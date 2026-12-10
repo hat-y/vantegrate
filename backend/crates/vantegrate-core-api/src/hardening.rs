@@ -15,6 +15,7 @@ use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use tower_http::catch_panic::CatchPanicLayer;
 use vantegrate_core_types::arconte::PROCESS_BODY_LIMIT;
+use vantegrate_core_types::arconte_documents::UPLOAD_BODY_LIMIT;
 use vantegrate_core_types::media::MEDIA_UPLOAD_BODY_LIMIT;
 
 use std::time::Duration;
@@ -56,9 +57,18 @@ fn is_media_upload(req: &Request) -> bool {
     req.method() == Method::POST && crate::media::is_upload_path(req.uri().path())
 }
 
+/// `POST /api/v1/arconte/documents/upload` (arconte-os T7): up to 8 files of 4 MB plus framing.
+pub const ARCONTE_UPLOAD_PATH: &str = "/api/v1/arconte/documents/upload";
+
+fn is_arconte_upload(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == ARCONTE_UPLOAD_PATH
+}
+
 /// Body limit of this request: the global one, or the route-scoped one of a large-body route.
 fn body_limit_for(req: &Request, limits: &Limits) -> usize {
-    if is_arconte_process(req) {
+    if is_arconte_upload(req) {
+        limits.max_body_bytes.max(UPLOAD_BODY_LIMIT)
+    } else if is_arconte_process(req) {
         limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
     } else if is_media_upload(req) {
         limits.max_body_bytes.max(MEDIA_UPLOAD_BODY_LIMIT)

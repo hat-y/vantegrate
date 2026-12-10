@@ -97,6 +97,26 @@ pub enum PatchValue {
     Numeric(Option<String>),
 }
 
+/// A file received by the upload intake: the document starts in `processing`.
+#[derive(Debug, Clone)]
+pub struct NewArconteUpload<'a> {
+    pub id: Uuid,
+    pub storage_key: &'a str,
+    pub file_name: &'a str,
+    pub content_type: &'a str,
+    pub file_size: i64,
+    pub created_by: Uuid,
+}
+
+/// What the reading worker needs of a document: its status and the stored file.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteFileRow {
+    pub status: String,
+    pub storage_key: Option<String>,
+    pub file_name: Option<String>,
+    pub content_type: Option<String>,
+}
+
 /// Filters of the list; `status` / `source` are single keys.
 #[derive(Debug, Clone, Default)]
 pub struct ArconteDocumentFilter {
@@ -248,6 +268,102 @@ impl TenantTx {
         })
     }
 
+    /// Inserts an uploaded document in `processing` (the code is assigned by the trigger).
+    pub async fn insert_arconte_upload(
+        &mut self,
+        u: &NewArconteUpload<'_>,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO arconte_documents (id, tenant_id, status, source, storage_key, \
+               file_name, content_type, file_size, created_by) \
+             VALUES ($1, $2, 'processing', 'upload', $3, $4, $5, $6, $7)",
+        )
+        .bind(u.id)
+        .bind(self.tenant_id)
+        .bind(u.storage_key)
+        .bind(u.file_name)
+        .bind(u.content_type)
+        .bind(u.file_size)
+        .bind(u.created_by)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Status and stored file of a live document, for the reading worker.
+    pub async fn arconte_document_file(
+        &mut self,
+        id: Uuid,
+    ) -> Result<Option<ArconteFileRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT status, storage_key, file_name, content_type FROM arconte_documents \
+             WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// Stores a reading: every assigned column (a column the reading did not find is assigned
+    /// NULL, so a re-reading leaves no stale value), the per-field confidence (jsonb text), the
+    /// validation notes (jsonb text) and the lines. The document leaves `processing` for `status`
+    /// (`review` or `validated`), the error is cleared and the edit trail starts again. Only a live
+    /// document still in `processing` changes; `false` = no row matched (nothing is written).
+    pub async fn complete_arconte_reading(
+        &mut self,
+        id: Uuid,
+        status: &str,
+        assignments: &[(&'static str, PatchValue)],
+        field_confidence: &str,
+        validation: &str,
+        lines: &[ArconteLineRow],
+    ) -> Result<bool, StoreError> {
+        let mut q = QueryBuilder::new("UPDATE arconte_documents SET status = ");
+        q.push_bind(status.to_string())
+            .push(", error_message = NULL, human_touched = false, corrected_fields = '{}', ")
+            .push("approved_at = NULL, approved_by = NULL, updated_at = clock_timestamp(), ")
+            .push("field_confidence = ")
+            .push_bind(field_confidence.to_string())
+            .push("::text::jsonb, validation = ")
+            .push_bind(validation.to_string())
+            .push("::text::jsonb");
+        for (column, value) in assignments {
+            q.push(", ").push(*column).push(" = ");
+            match value {
+                PatchValue::Text(v) => q.push_bind(v.clone()),
+                PatchValue::Bool(v) => q.push_bind(*v),
+                PatchValue::Date(v) => q.push_bind(*v),
+                PatchValue::Numeric(v) => q.push_bind(v.clone()).push("::text::numeric"),
+            };
+        }
+        q.push(" WHERE deleted_at IS NULL AND status = 'processing' AND id = ")
+            .push_bind(id);
+        if q.build().execute(&mut **self).await?.rows_affected() == 0 {
+            return Ok(false);
+        }
+        self.write_arconte_lines(id, lines).await?;
+        Ok(true)
+    }
+
+    /// `processing` -> `error` with the message shown to the person; `false` = no row matched.
+    pub async fn fail_arconte_reading(
+        &mut self,
+        id: Uuid,
+        message: &str,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
+            "UPDATE arconte_documents SET status = 'error', error_message = $2, \
+               updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND status = 'processing'",
+        )
+        .bind(id)
+        .bind(message)
+        .execute(&mut **self)
+        .await?
+        .rows_affected()
+            > 0)
+    }
+
     /// One live document; `lock` takes the row lock (`FOR UPDATE`) for a state change.
     pub async fn find_arconte_document(
         &mut self,
@@ -331,6 +447,16 @@ impl TenantTx {
         if touched == 0 {
             return Ok(false);
         }
+        self.write_arconte_lines(id, lines).await?;
+        Ok(true)
+    }
+
+    /// Replaces the lines of a document (numbered 1..n in order); the caller checked the document.
+    async fn write_arconte_lines(
+        &mut self,
+        id: Uuid,
+        lines: &[ArconteLineRow],
+    ) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM arconte_document_lines WHERE document_id = $1")
             .bind(id)
             .execute(&mut **self)
@@ -356,7 +482,7 @@ impl TenantTx {
             .execute(&mut **self)
             .await?;
         }
-        Ok(true)
+        Ok(())
     }
 
     /// `approved`, stamped with who and when; a person approved it, so it counts as touched. Only a
@@ -379,7 +505,7 @@ impl TenantTx {
             > 0)
     }
 
-    /// Back to `processing` (T7 enqueues the reading); clears the error and the approval stamp.
+    /// Back to `processing` (the API then enqueues the reading); clears the error and the approval stamp.
     /// Only a live document in `review`, `validated` or `error` changes; `false` = no row matched.
     pub async fn reprocess_arconte_document(&mut self, id: Uuid) -> Result<bool, StoreError> {
         Ok(sqlx::query(

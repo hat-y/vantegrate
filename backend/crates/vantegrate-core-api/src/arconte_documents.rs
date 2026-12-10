@@ -27,7 +27,7 @@ use vantegrate_core_store::arconte_documents::{
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
     ArconteDocumentSummary, ArconteExportRequest, ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS,
-    SOURCES, STATUSES,
+    SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
 
@@ -45,6 +45,11 @@ pub fn routes() -> Router<AppState> {
         .route("/documents", get(list_documents))
         .route("/documents/export", post(export_documents))
         .route(
+            "/documents/upload",
+            post(crate::arconte_intake::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(UPLOAD_BODY_LIMIT)),
+        )
+        .route(
             "/documents/{id}",
             get(get_document)
                 .patch(patch_document)
@@ -58,7 +63,7 @@ pub fn routes() -> Router<AppState> {
 // ── Capabilities ───────────────────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy)]
-enum Cap {
+pub(crate) enum Cap {
     Read,
     Edit,
     Delete,
@@ -67,7 +72,7 @@ enum Cap {
 }
 
 /// `setup:manage` always passes; otherwise the action's own grant is required (403 names it).
-fn require(p: &Principal, cap: Cap) -> Result<(), ApiError> {
+pub(crate) fn require(p: &Principal, cap: Cap) -> Result<(), ApiError> {
     if p.require(ResourceType::Setup, SETUP_KEY, Action::Manage)
         .is_ok()
     {
@@ -292,7 +297,7 @@ const FISCAL_FORMATS: [&str; 1] = ["AR"];
 const ASK_OBJECTS: [&str; 2] = ["arconte_documents", "arconte_document_lines"];
 const PERIODS: [i32; 4] = [30, 60, 90, 365];
 
-fn default_settings() -> ArconteSettingsRow {
+pub(crate) fn default_settings() -> ArconteSettingsRow {
     ArconteSettingsRow {
         features: "{}".into(),
         fiscal_formats: vec!["AR".into()],
@@ -305,10 +310,19 @@ fn default_settings() -> ArconteSettingsRow {
         default_export_format: "xlsx".into(),
         ask_objects: ASK_OBJECTS.iter().map(|s| s.to_string()).collect(),
         manual_minutes: 5,
-        reading_models: vec!["google/gemini-2.5-flash".into()],
+        reading_models: vec!["google/gemini-3.1-flash-lite".into()],
         control_model: "openai/gpt-4.1-mini".into(),
         timeout_sec: 120,
     }
+}
+
+/// Is the feature switched on? The stored overrides win over the default of `FEATURES`.
+pub(crate) fn feature_on(features: &str, key: &str) -> bool {
+    let stored: Map<String, Value> = serde_json::from_str(features).unwrap_or_default();
+    stored
+        .get(key)
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| FEATURES.iter().any(|(k, on)| *k == key && *on))
 }
 
 fn settings_dto(s: &ArconteSettingsRow) -> ArconteSettings {
@@ -525,7 +539,7 @@ pub(crate) fn apply_settings(
     Ok(s)
 }
 
-async fn load_settings(
+pub(crate) async fn load_settings(
     tx: &mut vantegrate_core_store::TenantTx,
 ) -> Result<ArconteSettingsRow, ApiError> {
     Ok(tx
@@ -1083,7 +1097,7 @@ async fn approve_document(
     Ok(Json(out))
 }
 
-/// Back to `processing`; the reading (T7) picks it up from there.
+/// Back to `processing` and enqueues the reading job (`arconte.read`) in the same transaction.
 async fn reprocess_document(
     State(state): State<AppState>,
     ArconteAccess(principal): ArconteAccess,
@@ -1111,6 +1125,7 @@ async fn reprocess_document(
             "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
         ));
     }
+    crate::arconte_reading::enqueue_reading(&mut tx, id).await?;
     let out = detail(&mut tx, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))

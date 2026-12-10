@@ -350,6 +350,24 @@ export interface ArconteSettings {
 	timeoutSec: number;
 }
 
+/**
+ * Outcome of one file of `POST /api/v1/arconte/documents/upload`: accepted with the new document
+ * (status `processing`), or rejected with a `code` (`ARCONTE_FILE_TYPE_NOT_SUPPORTED`,
+ * `ARCONTE_FILE_TOO_LARGE`, `ARCONTE_FILE_EMPTY`, `ARCONTE_UPLOAD_FAILED`) and a Spanish `reason`.
+ */
+export interface ArconteUploadFile {
+	fileName: string;
+	accepted: boolean;
+	documentId?: string;
+	code?: string;
+	reason?: string;
+}
+
+/** Answer of the upload: one entry per file, in the order received. */
+export interface ArconteUploadResponse {
+	files: ArconteUploadFile[];
+}
+
 /** `POST /api/v1/users/:id/permission-sets/:key` body (optional; no body = no expiration). */
 export interface AssignRequest {
 	expirationDate?: string;

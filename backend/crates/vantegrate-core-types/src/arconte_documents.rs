@@ -157,6 +157,38 @@ pub struct ArconteExportRequest {
     pub ids: Option<Vec<String>>,
 }
 
+/// Largest file of the upload intake (4 MB: the base64 and the n8n request must fit in memory).
+pub const UPLOAD_MAX_BYTES: usize = 4 * 1024 * 1024;
+/// Most files of one upload request.
+pub const UPLOAD_MAX_FILES: usize = 8;
+/// Body limit of `POST /documents/upload`: the files plus the multipart framing.
+pub const UPLOAD_BODY_LIMIT: usize = UPLOAD_MAX_FILES * UPLOAD_MAX_BYTES + 256 * 1024;
+/// Content types the intake stores (decided from the file's bytes, never from its name).
+pub const UPLOAD_CONTENT_TYPES: [&str; 4] =
+    ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+
+/// Outcome of one file of `POST /api/v1/arconte/documents/upload`: accepted with the new document
+/// (status `processing`), or rejected with a `code` (`ARCONTE_FILE_TYPE_NOT_SUPPORTED`,
+/// `ARCONTE_FILE_TOO_LARGE`, `ARCONTE_FILE_EMPTY`, `ARCONTE_UPLOAD_FAILED`) and a Spanish `reason`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteUploadFile {
+    pub file_name: String,
+    pub accepted: bool,
+    pub document_id: Option<String>,
+    pub code: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// Answer of the upload: one entry per file, in the order received.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteUploadResponse {
+    pub files: Vec<ArconteUploadFile>,
+}
+
 /// Settings of the tenant (`GET` / `PUT /api/v1/arconte/settings`). `features` keys: AutoApprove,
 /// Reread, Agreement, ConfirmReading, Duplicates, Alerts, FiscalCode, Ask, EmailIntake,
 /// WhatsAppIntake, WhatsAppReply.
