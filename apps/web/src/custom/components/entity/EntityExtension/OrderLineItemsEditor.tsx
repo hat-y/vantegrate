@@ -12,7 +12,7 @@
 
 import { Plus, Trash2 } from 'lucide-react';
 import LookupField from '@/core/components/forms/LookupField';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import {
   newOrderLineDraft,
   parseOrderLinesFromRecord,

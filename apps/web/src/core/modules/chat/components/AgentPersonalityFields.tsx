@@ -8,7 +8,7 @@
 
 import PersonalityVoiceFields from '@/custom/components/assistant/PersonalityVoiceFields';
 import RegionalStyleField from '@/custom/components/assistant/RegionalStyleField';
-import type { AssistantConfig } from '@/custom/types/assistantRuntime';
+import type { AssistantConfig } from '@/core/types/assistantRuntime';
 
 const INPUT_CLASS =
   'w-full text-sm rounded-lg border border-border-subtle bg-surface-alt p-2 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed';

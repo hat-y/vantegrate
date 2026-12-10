@@ -8,7 +8,7 @@
 import { redirect } from 'next/navigation';
 import type { OrderDto, OrderItemInput, RemoveOrderItemRequest } from '@vantegrate/api-types';
 import { backServerFetch } from '@/core/lib/backServerFetch';
-import { CustomObjectError, type RecordEnvelope } from '@/custom/types/customObjects';
+import { CustomObjectError, type RecordEnvelope } from '@/core/types/customObjects';
 import { RELATED_LIST_PAGE_SIZE } from './relatedLists.types';
 import {
   buildSqlOrderCreateBody,
@@ -76,7 +76,7 @@ export async function listSqlOrders(input: {
   /** Orders with at least one line of this product (`?productId=`, Order list only). */
   productId?: string;
   status?: string;
-}): Promise<import('@/custom/types/customObjects').RecordListEnvelope> {
+}): Promise<import('@/core/types/customObjects').RecordListEnvelope> {
   const legacyMode = input.legacy === 'offset';
   const qs = new URLSearchParams();
 

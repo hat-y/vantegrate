@@ -25,7 +25,7 @@
 
 import { useCallback, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import type { FilterClauseDTO, SortKeyDTO } from '@/custom/types/viewPreferences';
+import type { FilterClauseDTO, SortKeyDTO } from '@/core/types/viewPreferences';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 

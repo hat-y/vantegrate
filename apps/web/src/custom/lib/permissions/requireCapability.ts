@@ -1,7 +1,7 @@
 import { resolveTablePermissions } from './resolveTablePermissions';
 import { fieldCapabilitiesFromGrants } from './fieldCapabilitiesFromGrants';
 import type { Capability } from './types';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 
 export type RequireCapabilityResult = {
   profile: 'admin' | 'agent' | 'user';

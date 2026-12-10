@@ -21,8 +21,8 @@
 // See filterLogic.ts and docs/filters-or-phase2.md.
 // ---------------------------------------------------------------------------
 
-import type { FieldDefinition } from '@/custom/types/customObjects';
-import type { FilterClauseDTO, FilterOperator } from '@/custom/types/viewPreferences';
+import type { FieldDefinition } from '@/core/types/customObjects';
+import type { FilterClauseDTO, FilterOperator } from '@/core/types/viewPreferences';
 
 /**
  * Operators the panel offers. `__notnull` is panel-only sugar: it rides the

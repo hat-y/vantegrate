@@ -11,7 +11,7 @@ import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import {
   CustomObjectError,
   type FieldKind,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 
 export type InlinePatchResult =
   | { kind: 'ok'; nextValue: unknown }

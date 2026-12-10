@@ -62,7 +62,7 @@ const { default: AssistantRuntimeSettings } = await import(
   '../AssistantRuntimeSettings'
 );
 
-import type { AssistantRuntimeConfig } from '@/custom/types/assistantRuntime';
+import type { AssistantRuntimeConfig } from '@/core/types/assistantRuntime';
 
 // ---------------------------------------------------------------------------
 // Fixtures

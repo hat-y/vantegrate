@@ -29,7 +29,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { useViewPreferences, hasMeaningfulChange } from '../useViewPreferences';
-import type { ViewPreferenceDTO } from '@/custom/types/viewPreferences';
+import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 
 function makeView(overrides: Partial<ViewPreferenceDTO> = {}): ViewPreferenceDTO {
   return {

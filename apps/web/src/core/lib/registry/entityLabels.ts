@@ -6,7 +6,7 @@
 // REQ-GEN-009 compliant: zero occurrences of object-key literals.
 // ---------------------------------------------------------------------------
 
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Field-level Spanish overrides keyed by field apiName (metadata-driven).

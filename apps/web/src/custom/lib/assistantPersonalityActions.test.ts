@@ -41,7 +41,7 @@ const {
   applyAssistantPersonalityAction,
 } = await import('./assistantPersonalityActions');
 
-import type { AssistantConfig } from '@/custom/types/assistantRuntime';
+import type { AssistantConfig } from '@/core/types/assistantRuntime';
 
 const personality: AssistantConfig = {
   identity: { name: 'Lina', role: 'Asesora comercial' },

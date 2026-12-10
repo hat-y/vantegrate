@@ -11,7 +11,7 @@
 
 import { useCallback, useId, useMemo, useState } from 'react';
 import { Check, Plus } from 'lucide-react';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityForm from './EntityForm';
 import Modal from '@/core/components/ui/Modal';
 import {

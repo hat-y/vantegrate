@@ -44,7 +44,7 @@ import {
   isCursorEnvelope,
   isCursorUnstableSort,
   isInvalidSortKey,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import CreateEntityButton from './CreateEntityButton';
 import EntityListRowActions from './EntityListRowActions';
@@ -319,7 +319,7 @@ function ListChrome({
   /** apiNames of the columns shown when the URL has no `?fields=`. */
   defaultColumns: string[];
   viewId: string | null;
-  baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null;
+  baselineView: import('@/core/types/viewPreferences').ViewPreferenceDTO | null;
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   canDelete: boolean;
@@ -394,7 +394,7 @@ function EmptyState({
   ordered: FieldDefinition[];
   defaultColumns: string[];
   viewId: string | null;
-  baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null;
+  baselineView: import('@/core/types/viewPreferences').ViewPreferenceDTO | null;
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   canDelete: boolean;
@@ -497,7 +497,7 @@ function buildLegacyHref(
  */
 function resolveViewState(
   url: ParsedUrlState,
-  baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null,
+  baselineView: import('@/core/types/viewPreferences').ViewPreferenceDTO | null,
 ): {
   fields: string[];
   sortKeys: string[];

@@ -8,7 +8,7 @@ import type {
   FieldDefinition,
   FieldKind,
   RecordEnvelope,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 import type { RelatedListDefinition } from './discoverRelatedLists';
 
 export const RELATED_LIST_PAGE_SIZE = 10;

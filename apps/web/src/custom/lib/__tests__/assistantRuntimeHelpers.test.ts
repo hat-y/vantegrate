@@ -31,8 +31,8 @@ import {
 import {
   RIOPLATENSE_VOICE,
   TEMPLATE_MARKDOWN_MAX,
-} from '@/custom/types/assistantRuntime';
-import type { AssistantRuntimeConfig } from '@/custom/types/assistantRuntime';
+} from '@/core/types/assistantRuntime';
+import type { AssistantRuntimeConfig } from '@/core/types/assistantRuntime';
 
 function makeRow(overrides: Partial<AssistantRuntimeConfig> = {}): AssistantRuntimeConfig {
   return {

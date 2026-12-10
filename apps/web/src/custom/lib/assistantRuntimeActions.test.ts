@@ -69,7 +69,7 @@ const {
   duplicateAssistantRuntimeConfigAction,
 } = await import('./assistantRuntimeActions');
 
-import { AssistantRuntimeError } from '@/custom/types/assistantRuntime';
+import { AssistantRuntimeError } from '@/core/types/assistantRuntime';
 
 // ---------------------------------------------------------------------------
 // Session helpers

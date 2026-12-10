@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowUpRight } from 'lucide-react';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 import type {
   RelatedListColumn,
   RelatedListPayload,

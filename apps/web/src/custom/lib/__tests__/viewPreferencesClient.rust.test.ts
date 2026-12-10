@@ -19,7 +19,7 @@ import {
   createViewPreference,
   patchViewPreference,
 } from '../viewPreferencesClient';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 import type { ViewDto } from '@vantegrate/api-types';
 
 function viewDto(overrides: Partial<ViewDto> = {}): ViewDto {

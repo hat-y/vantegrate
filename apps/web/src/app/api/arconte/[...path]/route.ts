@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authorizeCoreRequest } from '../../core/_shared';
 import { requireAppAccess } from '@/core/auth/requireAppAccess';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 import { isProxyMethod, proxyToBackend } from '@/core/lib/backend/proxy';
 
 // Above the backend's longest n8n call (`N8N_ARCONTE_TIMEOUT_MS`, default 120 s): the fan-out

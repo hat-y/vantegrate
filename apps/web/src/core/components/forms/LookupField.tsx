@@ -28,7 +28,7 @@ import { useMemo } from 'react';
 import ModelCombobox from '@/core/components/forms/ModelCombobox';
 import { resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { useLookupOptions } from './useLookupOptions';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Props

@@ -10,7 +10,7 @@
 
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityActionsMenu from './EntityActionsMenu';
 import EntityFormModal from './EntityFormModal';
 

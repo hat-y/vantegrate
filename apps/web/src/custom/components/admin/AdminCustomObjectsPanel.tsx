@@ -33,7 +33,7 @@
 import { useCallback, useMemo, useState, useTransition } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import type { FieldDefinition, ObjectDefinition, FieldKind } from '@/custom/types/customObjects';
+import type { FieldDefinition, ObjectDefinition, FieldKind } from '@/core/types/customObjects';
 import {
   createFieldAction,
   listAdminFieldsAction,

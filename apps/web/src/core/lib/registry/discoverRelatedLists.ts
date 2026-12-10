@@ -1,4 +1,4 @@
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import { isRelationshipField, resolveLookupTarget } from './lookupTarget';
 import { pluralLabelEs, singularLabelEs } from './entityLabels';
 import { slugify } from '@/core/components/navigation/mergeNav';

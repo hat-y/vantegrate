@@ -3,7 +3,7 @@
  * Not a registry object — shapes enough for FilterPanel (kind + picklist config).
  */
 
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import type { ChatFolder } from '@/core/modules/chat/lib/chatClient';
 
 const SYNTH_OBJECT_ID = 'chat-conversation';

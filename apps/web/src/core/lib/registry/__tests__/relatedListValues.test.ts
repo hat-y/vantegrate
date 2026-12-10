@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 import {
   collectRecordFieldValues,
   formatLookupQtyLabel,

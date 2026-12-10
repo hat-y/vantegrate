@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 import { listObjects, listFields, listRecords, getLookupOptions, deriveRecordLabel } from '@/custom/lib/customObjectsClient';
 
 // ---------------------------------------------------------------------------

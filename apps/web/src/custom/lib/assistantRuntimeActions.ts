@@ -28,7 +28,7 @@
 // `undefined` at runtime (because the TS compiler stripped the type) crashes
 // the chunk with `ReferenceError: <name> is not defined`. The
 // `ActionResult<T>` envelope and `ActionValidationIssue` shape live in
-// `src/custom/types/assistantRuntime.ts` for that reason.
+// `src/core/types/assistantRuntime.ts` for that reason.
 // ---------------------------------------------------------------------------
 
 import "server-only";
@@ -57,7 +57,7 @@ import {
   type AssistantPreviewResponse,
   type AssistantRuntimeConfig,
   type AssistantRuntimeConfigListEnvelope,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 
 // ---------------------------------------------------------------------------
 // Session guard

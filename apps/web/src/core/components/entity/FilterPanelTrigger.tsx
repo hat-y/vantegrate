@@ -14,7 +14,7 @@
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import FilterPanel from './FilterPanel';
 import { loadFilterLookupOptions, type FilterLookupOptions } from './FilterLookup.actions';
 import { useListViewState } from '@/custom/hooks/useListViewState';

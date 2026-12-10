@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import EntityDetailLayout from './EntityDetailLayout';

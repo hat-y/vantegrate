@@ -15,8 +15,8 @@
 // ---------------------------------------------------------------------------
 
 import React from 'react';
-import type { FieldDefinition } from '@/custom/types/customObjects';
-import type { ViewPreferenceDTO } from '@/custom/types/viewPreferences';
+import type { FieldDefinition } from '@/core/types/customObjects';
+import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 import EntityListToolbar from './EntityListToolbar';
 import ColumnPickerTrigger from './ColumnPickerTrigger';
 import ViewIndicator from './ViewIndicator';

@@ -19,7 +19,7 @@
 import {
   CustomObjectError,
   type FieldDefinition,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 import {
   createFieldService,
   listAdminFieldsService,

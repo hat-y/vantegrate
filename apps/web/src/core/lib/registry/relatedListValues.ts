@@ -1,5 +1,5 @@
-import type { FieldKind } from '@/custom/types/customObjects';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldKind } from '@/core/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 import type { RelatedListColumn } from './relatedLists.types';
 import { recordDisplayLabel } from './recordDisplayLabel';
 

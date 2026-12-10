@@ -15,7 +15,7 @@
 import React, { useRef, useState } from 'react';
 import { Columns3 } from 'lucide-react';
 import ColumnPicker from './ColumnPicker';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 export interface ColumnPickerTriggerProps {
   fields: FieldDefinition[];

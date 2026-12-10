@@ -19,7 +19,7 @@ vi.mock('server-only', () => ({}));
 import {
   AssistantRuntimeError,
   type AssistantRuntimeConfig,
-} from '@/custom/types/assistantRuntime';
+} from '@/core/types/assistantRuntime';
 
 vi.mock('@/core/lib/backServerFetch', () => ({
   // assistant-runtime stays at /api/assistant-runtime-configs in Rust (outside /api/v1).

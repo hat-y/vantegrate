@@ -5,7 +5,7 @@
 // owns open/close. Backend errors are surfaced with the typed code.
 
 import Modal from '@/core/components/ui/Modal';
-import type { AssistantPreviewResponse } from '@/custom/types/assistantRuntime';
+import type { AssistantPreviewResponse } from '@/core/types/assistantRuntime';
 
 export type AssistantPreviewModalState =
   | { kind: 'idle' }

@@ -10,7 +10,7 @@
 // is off (ops kill-switch); leaves remain field-keyed either way.
 // ---------------------------------------------------------------------------
 
-import type { FilterClauseDTO, ViewFiltersStored } from '@/custom/types/viewPreferences';
+import type { FilterClauseDTO, ViewFiltersStored } from '@/core/types/viewPreferences';
 import {
   type ViewWireFilterClause,
   toViewWireFilters,

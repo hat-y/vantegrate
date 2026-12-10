@@ -2,7 +2,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import {
   PermissionProvider,
   type PermissionContextValue,

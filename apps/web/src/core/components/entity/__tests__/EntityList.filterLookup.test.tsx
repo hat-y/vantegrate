@@ -28,7 +28,7 @@ vi.mock('@/core/lib/registry/objectLabels', () => ({
   resolveObjectLabelInfo: (...args: unknown[]) => resolveObjectLabelInfo(...args),
 }));
 
-vi.mock('@/custom/types/customObjects', async (importOriginal) => {
+vi.mock('@/core/types/customObjects', async (importOriginal) => {
   const original = (await importOriginal()) as Record<string, unknown>;
   return {
     ...original,

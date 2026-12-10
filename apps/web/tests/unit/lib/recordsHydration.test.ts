@@ -5,7 +5,7 @@ import type {
   FieldDefinition,
   ObjectDefinition,
   RecordEnvelope,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -17,11 +17,13 @@ const definition: ObjectDefinition = {
   isSystem: true,
   label: 'Customer',
   pluralLabel: 'Customers',
-  description: null,
+  description: undefined,
   isActive: true,
   version: 1,
   createdAt: '2024-01-01T00:00:00.000Z',
   updatedAt: '2024-01-01T00:00:00.000Z',
+  permissionResource: "customer",
+  owd: "private",
 };
 
 function makeField(overrides: Partial<FieldDefinition> = {}): FieldDefinition {

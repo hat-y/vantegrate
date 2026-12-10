@@ -30,7 +30,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 /**
  * Sort key on a column. Mirrors the backend `SortKeySchema` wire format.
- * Originally from `@/custom/types/viewPreferences`; inlined here to avoid a
+ * Originally from `@/core/types/viewPreferences`; inlined here to avoid a
  * core → custom import after the PR5 promotion.
  */
 export interface SortKey {
@@ -41,7 +41,7 @@ export interface SortKey {
 /**
  * Filter clause on a column. `value` is `unknown` because operators encode
  * different payload types (string, number, tuple, array).
- * Originally from `@/custom/types/viewPreferences`; inlined here to avoid a
+ * Originally from `@/core/types/viewPreferences`; inlined here to avoid a
  * core → custom import after the PR5 promotion.
  */
 export interface FilterClause {

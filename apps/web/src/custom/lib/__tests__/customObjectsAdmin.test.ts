@@ -9,7 +9,7 @@
 // black-box checks live in customObjectsAdmin.rust.test.ts.
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 
 const backServerFetch = vi.fn();
 

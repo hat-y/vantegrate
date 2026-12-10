@@ -10,7 +10,7 @@ import type {
   OutboundLookupLink,
   RelatedListPayload,
 } from '@/core/lib/registry/relatedLists.types';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 
 export type EntityDetailTabId = 'details' | 'related';
 

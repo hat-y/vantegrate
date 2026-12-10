@@ -22,7 +22,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import React from 'react';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 
 // Mock the child components and the client.
 vi.mock('@/custom/lib/customObjectsClient', () => ({

@@ -3,7 +3,7 @@ import React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import FieldWidget from '@/core/components/forms/FieldWidget';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Helpers

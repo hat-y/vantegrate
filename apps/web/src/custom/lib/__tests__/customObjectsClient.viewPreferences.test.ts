@@ -24,7 +24,7 @@ import {
   patchViewPreference,
   deleteViewPreference,
 } from '../viewPreferencesClient';
-import type { ViewPreferenceDTO } from '@/custom/types/viewPreferences';
+import type { ViewPreferenceDTO } from '@/core/types/viewPreferences';
 
 beforeEach(() => {
   vi.clearAllMocks();

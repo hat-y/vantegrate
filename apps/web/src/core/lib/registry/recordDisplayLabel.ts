@@ -17,7 +17,7 @@
 // priority list because real schemas already use them.
 // ---------------------------------------------------------------------------
 
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 
 /**
  * Ordered list of field apiNames to try when deriving a display label.

@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Modal from "@/core/components/ui/Modal";
-import type { AssistantChatTestRealResponse } from "@/custom/types/assistantRuntime";
+import type { AssistantChatTestRealResponse } from "@/core/types/assistantRuntime";
 import { chatTestRealAssistantRuntimeConfigAction } from "@/custom/lib/assistantRuntimeActions";
 import { buildRepresentativeSession } from "./assistantRuntimeHelpers";
 

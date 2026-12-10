@@ -1,6 +1,6 @@
 'use client';
 
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 
 export interface EntityDetailSidebarProps {
   record: RecordEnvelope | null;

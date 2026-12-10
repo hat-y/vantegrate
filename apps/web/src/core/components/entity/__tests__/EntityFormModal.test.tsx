@@ -64,7 +64,7 @@ vi.mock('@/core/components/ui/Toast', () => ({
 
 import { createRecord, patchRecord } from '@/custom/lib/customObjectsClient';
 import { submitEntityAction } from '@/core/components/entity/EntityForm.actions';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

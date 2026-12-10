@@ -17,7 +17,7 @@
 
 import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import EntityFormModal from './EntityFormModal';
 import { usePermissions } from './PermissionProvider';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';

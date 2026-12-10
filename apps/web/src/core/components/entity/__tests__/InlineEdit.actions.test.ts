@@ -13,7 +13,7 @@ vi.mock('@/custom/lib/customObjectsClient', () => ({
 }));
 
 const { inlinePatchRecordAction } = await import('../InlineEdit.actions');
-const { CustomObjectError } = await import('@/custom/types/customObjects');
+const { CustomObjectError } = await import('@/core/types/customObjects');
 
 describe('inlinePatchRecordAction', () => {
   beforeEach(() => {

@@ -41,7 +41,7 @@ import {
   type ActionResult,
   type AssistantConfig,
   type AssistantRuntimeConfig,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 import {
   archiveAssistantRuntimeConfigAction,
   duplicateAssistantRuntimeConfigAction,

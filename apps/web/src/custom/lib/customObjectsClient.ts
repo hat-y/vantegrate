@@ -34,7 +34,7 @@ import {
   type ObjectDefinition,
   type RecordEnvelope,
   type RecordListEnvelope,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Reserved keys — mirrored from custom-objects.service.ts:693-708

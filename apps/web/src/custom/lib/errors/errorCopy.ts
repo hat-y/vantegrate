@@ -1,4 +1,4 @@
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 const ERROR_CODE_COPY: Record<string, string> = {
   VALIDATION: 'Revisá los datos ingresados.',

@@ -18,7 +18,7 @@
 
 import React from 'react';
 import { Check, Loader2, AlertTriangle } from 'lucide-react';
-import type { ViewSaveStatus, ViewBanner } from '@/custom/types/viewPreferences';
+import type { ViewSaveStatus, ViewBanner } from '@/core/types/viewPreferences';
 
 export interface ViewIndicatorProps {
   status: ViewSaveStatus;

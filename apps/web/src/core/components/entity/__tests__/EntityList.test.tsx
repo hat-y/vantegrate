@@ -40,8 +40,8 @@ vi.mock('next/navigation', () => ({
 
 import EntityList from '../EntityList';
 import { listFields, listRecords } from '@/custom/lib/customObjectsClient';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 import { withPermissions } from './permissionTestUtils';
 
 function renderList(jsx: React.ReactElement) {

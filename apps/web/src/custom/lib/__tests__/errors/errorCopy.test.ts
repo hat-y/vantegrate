@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import { humanizeErrorCode, humanizeIssue } from '@/custom/lib/errors/errorCopy';
 
 function makeField(overrides: Partial<FieldDefinition> = {}): FieldDefinition {

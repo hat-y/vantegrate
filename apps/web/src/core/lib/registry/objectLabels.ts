@@ -4,7 +4,7 @@
 
 import { cache } from 'react';
 import { backServerFetch } from '@/core/lib/backServerFetch';
-import type { ObjectDefinition } from '@/custom/types/customObjects';
+import type { ObjectDefinition } from '@/core/types/customObjects';
 import type { ObjectLabelInfo } from './entityLabels';
 
 function unwrapItems(raw: unknown): unknown[] {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 import {
   availableOrderActions,
   buildSqlOrderCreateBody,

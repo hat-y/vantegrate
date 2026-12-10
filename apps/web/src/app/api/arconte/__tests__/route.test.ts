@@ -19,7 +19,7 @@ vi.mock('@/core/auth/requireAppAccess', () => ({
 
 import { authorizeCoreRequest } from '../../core/_shared';
 import { requireAppAccess } from '@/core/auth/requireAppAccess';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 
 const originalFetch = global.fetch;
 

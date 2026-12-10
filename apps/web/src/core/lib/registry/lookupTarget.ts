@@ -21,7 +21,7 @@
 // client components (LookupField) and server components (EntityScreen).
 // ---------------------------------------------------------------------------
 
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 function normalizeObjectKey(apiName: string): string {
   return apiName.trim().replace(/__c$/i, '').toLowerCase();

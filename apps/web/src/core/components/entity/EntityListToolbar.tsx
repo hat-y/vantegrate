@@ -26,7 +26,7 @@
 
 import React, { useCallback, useMemo } from 'react';
 import { X } from 'lucide-react';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import SearchInput from '@/core/components/ui/SearchInput';
 import FilterPanelTrigger from './FilterPanelTrigger';
 import { useListViewState } from '@/custom/hooks/useListViewState';

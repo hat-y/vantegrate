@@ -13,7 +13,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import ColumnPicker from '../ColumnPicker';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 function makeField(overrides: Partial<FieldDefinition> = {}): FieldDefinition {
   const apiName = overrides.apiName ?? 'Amount';

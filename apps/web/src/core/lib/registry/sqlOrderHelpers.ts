@@ -7,7 +7,7 @@ import type { OrderDto, OrderItemInput, OrderLineDto } from '@vantegrate/api-typ
 import {
   CustomObjectError,
   type RecordEnvelope,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 
 export function isSqlOrderApiName(apiName: string): boolean {
   return apiName.trim().replace(/__c$/i, '').toLowerCase() === 'order';

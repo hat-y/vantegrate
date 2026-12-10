@@ -20,13 +20,13 @@
 
 import { cache } from 'react';
 import { backServerFetch } from '@/core/lib/backServerFetch';
-import { CustomObjectError } from '@/custom/types/customObjects';
-import { viewEtag } from '@/custom/types/viewPreferences';
+import { CustomObjectError } from '@/core/types/customObjects';
+import { viewEtag } from '@/core/types/viewPreferences';
 import type {
   CreateViewPreferenceInput,
   PatchViewPreferenceInput,
   ViewPreferenceDTO,
-} from '@/custom/types/viewPreferences';
+} from '@/core/types/viewPreferences';
 
 /**
  * Wrap a backServerFetch error into a CustomObjectError when possible.

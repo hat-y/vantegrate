@@ -6,7 +6,7 @@ import {
   resolveApiNameFromPath,
 } from '../_shared';
 import { requireCapability } from '@/custom/lib/permissions/requireCapability';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 import { proxyToBackend } from '@/core/lib/backend/proxy';
 
 /**

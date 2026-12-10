@@ -19,7 +19,7 @@ import {
   type ReactElement,
 } from 'react';
 import { Pencil } from 'lucide-react';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import FieldView from './FieldView';
 import FieldRenderer from './FieldRenderer';
 import { inlinePatchRecordAction } from './InlineEdit.actions';

@@ -26,7 +26,7 @@ import {
   type ActionValidationIssue,
   type AssistantConfig,
   type AssistantRuntimeConfig,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 
 const CONFIGURE_AGENT_GRANT = "chat:configure_agent";
 

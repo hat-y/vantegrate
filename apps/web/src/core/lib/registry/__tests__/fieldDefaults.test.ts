@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { defaultValueFor } from '@/core/lib/registry/fieldDefaults';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Helpers

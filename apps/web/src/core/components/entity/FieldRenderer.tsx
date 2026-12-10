@@ -20,7 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import React from 'react';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import FieldView from './FieldView';
 import FieldWidget from '@/core/components/forms/FieldWidget';
 import LookupField from '@/core/components/forms/LookupField';

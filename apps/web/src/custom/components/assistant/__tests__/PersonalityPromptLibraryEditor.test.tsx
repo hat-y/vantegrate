@@ -6,8 +6,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import PersonalityPromptLibraryEditor from "../PersonalityPromptLibraryEditor";
 import { DEFAULT_PERSONALITY_LIBRARY } from "@/custom/lib/personalityPromptLibrary";
-import { PERSONALITY_FRAGMENT_MAX } from "@/custom/types/assistantRuntime";
-import type { AssistantConfig } from "@/custom/types/assistantRuntime";
+import { PERSONALITY_FRAGMENT_MAX } from "@/core/types/assistantRuntime";
+import type { AssistantConfig } from "@/core/types/assistantRuntime";
 
 function makeConfig(overrides: Partial<AssistantConfig> = {}): AssistantConfig {
   return {

@@ -3,6 +3,7 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { ObjectDefinition } from "@/core/types/customObjects";
 import { renderWithQuery as render } from '@/core/lib/query/testUtils';
 
 // All admin server actions are mocked at the module boundary so the client
@@ -47,18 +48,20 @@ vi.mock('next/navigation', () => ({
 
 const { default: AdminCustomObjectsPanel } = await import('../AdminCustomObjectsPanel');
 
-function makeObject(overrides: Record<string, unknown> = {}) {
+function makeObject(overrides: Partial<ObjectDefinition> = {}): ObjectDefinition {
   return {
     id: 'obj-1',
     apiName: 'Customer',
     isSystem: false,
     label: 'Cliente',
     pluralLabel: 'Clientes',
-    description: null,
+    description: undefined,
     isActive: true,
     version: 1,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
+    permissionResource: "customer",
+    owd: "private",
     ...overrides,
   };
 }

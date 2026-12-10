@@ -13,8 +13,8 @@ import type {
   ObjectDefinition,
   RecordEnvelope,
   RecordListEnvelope,
-} from '@/custom/types/customObjects';
-import { RESERVED_RECORD_KEYS, collectObjectPages } from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
+import { RESERVED_RECORD_KEYS, collectObjectPages } from '@/core/types/customObjects';
 import {
   discoverRelatedLists,
   type RelatedListDefinition,

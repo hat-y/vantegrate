@@ -11,7 +11,7 @@ import type {
   FieldKind,
   ObjectDefinition,
   RecordEnvelope,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Public types

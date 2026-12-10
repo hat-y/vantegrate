@@ -32,7 +32,7 @@ const {
   getLookupOptions,
   deriveRecordLabel,
 } = await import('@/custom/lib/customObjectsClient');
-const { CustomObjectError } = await import('@/custom/types/customObjects');
+const { CustomObjectError } = await import('@/core/types/customObjects');
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

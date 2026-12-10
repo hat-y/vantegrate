@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Modal from '@/core/components/ui/Modal';
-import type { AssistantChatTestResponse } from '@/custom/types/assistantRuntime';
+import type { AssistantChatTestResponse } from '@/core/types/assistantRuntime';
 import { chatTestAssistantRuntimeConfigAction } from '@/custom/lib/assistantRuntimeActions';
 import { buildRepresentativeSession } from './assistantRuntimeHelpers';
 

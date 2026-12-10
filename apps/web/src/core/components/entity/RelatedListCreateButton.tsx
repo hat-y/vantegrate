@@ -7,7 +7,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityFormModal from './EntityFormModal';
 import { usePermissions } from './PermissionProvider';
 import { singularLabelEs } from '@/core/lib/registry/entityLabels';

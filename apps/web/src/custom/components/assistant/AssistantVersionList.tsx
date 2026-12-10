@@ -6,8 +6,8 @@
 // is true (lifecycle in flight) every entry becomes unselectable so a
 // stale selection cannot race the in-flight mutation.
 
-import type { AssistantRuntimeConfig } from '@/custom/types/assistantRuntime';
-import { STATUS_LABELS } from '@/custom/types/assistantRuntime';
+import type { AssistantRuntimeConfig } from '@/core/types/assistantRuntime';
+import { STATUS_LABELS } from '@/core/types/assistantRuntime';
 
 export interface AssistantVersionListProps {
   items: readonly AssistantRuntimeConfig[];

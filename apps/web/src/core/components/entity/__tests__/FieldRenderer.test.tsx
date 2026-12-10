@@ -4,7 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import FieldRenderer from '@/core/components/entity/FieldRenderer';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Helpers

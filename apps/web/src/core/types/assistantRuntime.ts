@@ -1,19 +1,29 @@
 // ---------------------------------------------------------------------------
-// src/custom/types/assistantRuntime.ts
+// src/core/types/assistantRuntime.ts
 //
-// Hand-written TypeScript mirror of the bravik-back assistant-runtime-configs
-// shapes (src/modules/assistant-runtime/assistant-runtime.schema.ts on
-// feat/assistant-runtime-configs). Kept here as the single source of truth
-// for the front; if the backend adds an enum value, it must be added here
-// too (and vice-versa) so the UI stays in lock-step with the validator.
+// Assistant-runtime shapes for the web. The wire contracts come from
+// typeshare (`@vantegrate/api-types`, generated from `vantegrate-core-types`);
+// here they are only narrowed (Rust leaves enum-like members as `string`) or
+// composed, never redefined. The option lists, labels and error/action
+// envelopes are UI code.
 //
 // Conventions:
 //   - All shapes are plain data: serializable, no Date, no bigint. Server
 //     actions strip to JSON-safe values before crossing the RSC boundary.
-//   - String literal unions mirror the backend Zod enums exactly.
-//   - Status / version / id follow the backend's envelope; see
-//     `ConfigResponse` below.
+//   - String literal unions mirror the values the Rust validator accepts.
 // ---------------------------------------------------------------------------
+
+import type {
+  AssistantChatTestDto,
+  AssistantChatTestRealDto,
+  AssistantCommunication as GeneratedCommunication,
+  AssistantConfig as GeneratedConfig,
+  AssistantConversation as GeneratedConversation,
+  AssistantPreviewDto,
+  AssistantRuntimeConfigDto,
+  AssistantRuntimeConfigListDto,
+  PromptLibrary,
+} from '@vantegrate/api-types';
 
 // ---------------------------------------------------------------------------
 // Enums (mirror assistant-runtime.schema.ts exactly)
@@ -125,12 +135,22 @@ export type AssistantConfigStatus = (typeof STATUS_OPTIONS)[number];
 // Assistant config — the closed shape the operator edits.
 // ---------------------------------------------------------------------------
 
-export interface AssistantIdentity {
-  name: string;
-  role: string;
-}
+export type { AssistantIdentity, AssistantCommercial } from '@vantegrate/api-types';
 
-export interface AssistantCommunication {
+export type AssistantCommunication = Omit<
+  GeneratedCommunication,
+  | 'language'
+  | 'formality'
+  | 'regionalStyle'
+  | 'verbosity'
+  | 'technicalLevel'
+  | 'emojiPolicy'
+  | 'baseStyle'
+  | 'warmth'
+  | 'enthusiasm'
+  | 'listsAndHeadings'
+  | 'emojiLevel'
+> & {
   language: Language;
   formality: Formality;
   regionalStyle: RegionalStyle;
@@ -142,26 +162,16 @@ export interface AssistantCommunication {
   enthusiasm?: TraitLevel;
   listsAndHeadings?: TraitLevel;
   emojiLevel?: TraitLevel;
-}
+};
 
-export interface AssistantConversation {
+export type AssistantConversation = Omit<GeneratedConversation, 'askNamePolicy'> & {
   askNamePolicy: AskNamePolicy;
-}
-
-export interface AssistantCommercial {
-  primaryCta: string;
-}
+};
 
 export type TraitPole = Exclude<TraitLevel, "predeterminado">;
 
 /** Optional Setup override of personality fragment copy. Partial keys merge with code defaults. */
-export interface PersonalityPromptLibrary {
-  baseStyles?: Partial<Record<BaseStyle, string>>;
-  warmth?: Partial<Record<TraitPole, string>>;
-  enthusiasm?: Partial<Record<TraitPole, string>>;
-  listsAndHeadings?: Partial<Record<TraitPole, string>>;
-  emoji?: Partial<Record<TraitPole, string>>;
-}
+export type PersonalityPromptLibrary = PromptLibrary;
 
 /**
  * The closed shape REQ-ARC-006 requires. New enum values require a future
@@ -169,13 +179,13 @@ export interface PersonalityPromptLibrary {
  * fields. `communication.regionalStyle` is free text (presets are shortcuts).
  * `promptLibrary` is Setup-only fragment copy; Chat Console must preserve it.
  */
-export interface AssistantConfig {
-  identity: AssistantIdentity;
+export type AssistantConfig = Omit<
+  GeneratedConfig,
+  'communication' | 'conversation'
+> & {
   communication: AssistantCommunication;
   conversation: AssistantConversation;
-  commercial: AssistantCommercial;
-  promptLibrary?: PersonalityPromptLibrary;
-}
+};
 
 // ---------------------------------------------------------------------------
 // Runtime config row — the persisted shape returned by the backend.
@@ -190,39 +200,37 @@ export const PERSONALITY_FRAGMENT_MAX = 2000;
 /** Minimum template length enforced by the backend (1..TEMPLATE_MARKDOWN_MAX). */
 export const TEMPLATE_MARKDOWN_MIN = 1;
 
-export interface AssistantRuntimeConfig {
-  id: string;
-  tenantId: string;
-  botId: string;
+export type AssistantRuntimeConfig = Omit<
+  AssistantRuntimeConfigDto,
+  | 'status'
+  | 'assistantConfig'
+  | 'publishedAt'
+  | 'createdBy'
+  | 'updatedBy'
+  | 'approvedBy'
+> & {
   status: AssistantConfigStatus;
-  /** Monotonically increasing per (tenantId, botId). Drafts start at 1. */
-  version: number;
-  templateMarkdown: string;
   assistantConfig: AssistantConfig;
-  createdAt: string;
-  updatedAt: string;
   publishedAt: string | null;
   createdBy: string | null;
   updatedBy: string | null;
   approvedBy: string | null;
-}
+};
 
-export interface AssistantRuntimeConfigListEnvelope {
+export type AssistantRuntimeConfigListEnvelope = Omit<
+  AssistantRuntimeConfigListDto,
+  'items'
+> & {
   items: AssistantRuntimeConfig[];
-  count: number;
-}
+};
 
 // ---------------------------------------------------------------------------
 // Preview / chat-test response shapes.
 // ---------------------------------------------------------------------------
 
-export interface AssistantPreviewResponse {
-  renderedPrompt: string;
-  unrenderedPlaceholders: string[];
-  charCount: number;
-  versionOfTemplate: number;
-}
+export type AssistantPreviewResponse = AssistantPreviewDto;
 
+/** Placeholder values sent as `session` of a chat test (Rust `AssistantChatTestRequest.session`). */
 export interface AssistantChatSession {
   displayName?: string;
   channel?: string;
@@ -233,27 +241,16 @@ export interface AssistantChatSession {
   [extraField: string]: unknown;
 }
 
-export interface AssistantChatTestResponse {
-  responseText: string;
-  messages: unknown[];
-  model?: string;
-  renderedSystemPrompt?: string;
-}
+export type AssistantChatTestResponse = AssistantChatTestDto;
 
 /**
- * Response shape for the real-flow chat test (POST /:id/chat-test-real).
- * Same fields as AssistantChatTestResponse plus sessionId and usedConfig.
- * The sessionId carries the `arc-test-<id>-<uuid>` prefix so test traffic
- * is filterable in chat_messages/console_messages.
+ * Response of the real-flow chat test (POST /:id/chat-test-real). The sessionId
+ * carries the `arc-test-<id>-<uuid>` prefix so test traffic is filterable in
+ * console_messages.
  */
-export interface AssistantChatTestRealResponse {
-  responseText: string;
-  messages: unknown[];
-  model?: string;
-  renderedSystemPrompt?: string;
-  sessionId: string;
+export type AssistantChatTestRealResponse = Omit<AssistantChatTestRealDto, 'usedConfig'> & {
   usedConfig: "published";
-}
+};
 
 // ---------------------------------------------------------------------------
 // Server-action result envelope — used by `assistantRuntimeActions.ts` to

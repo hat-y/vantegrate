@@ -25,7 +25,7 @@ import {
   type AssistantPreviewResponse,
   type AssistantRuntimeConfig,
   type AssistantRuntimeConfigListEnvelope,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 import { resolveAssistantRuntimeTarget } from "./assistantRuntimeTarget";
 
 // ---------------------------------------------------------------------------
@@ -100,7 +100,7 @@ export interface PatchAssistantRuntimeConfigInput {
   id: string;
   /** At least one of templateMarkdown / assistantConfig must be present. */
   templateMarkdown?: string;
-  assistantConfig?: import("@/custom/types/assistantRuntime").AssistantConfig;
+  assistantConfig?: import("@/core/types/assistantRuntime").AssistantConfig;
 }
 
 export async function patchAssistantRuntimeConfig(
@@ -239,7 +239,7 @@ export async function duplicateAssistantRuntimeConfig(
  * botId come from env, never from the caller.
  */
 export async function applyPublishedAssistantPersonality(
-  assistantConfig: import("@/custom/types/assistantRuntime").AssistantConfig,
+  assistantConfig: import("@/core/types/assistantRuntime").AssistantConfig,
 ): Promise<AssistantRuntimeConfig> {
   const { tenantId, botId } = resolveAssistantRuntimeTarget();
   const qs = `?tenantId=${encodeURIComponent(tenantId)}&botId=${encodeURIComponent(botId)}`;

@@ -9,7 +9,7 @@ import {
   type BaseStyle,
   type PersonalityPromptLibrary,
   type TraitPole,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 
 export { PERSONALITY_FRAGMENT_MAX };
 

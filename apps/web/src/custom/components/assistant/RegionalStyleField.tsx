@@ -3,7 +3,7 @@
 import {
   REGIONAL_STYLE_MAX,
   REGIONAL_STYLE_PRESETS,
-} from '@/custom/types/assistantRuntime';
+} from '@/core/types/assistantRuntime';
 
 const TEXTAREA_CLASS =
   'w-full text-sm rounded-lg border border-border-subtle bg-surface-alt p-2 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed resize-y min-h-[4.5rem]';

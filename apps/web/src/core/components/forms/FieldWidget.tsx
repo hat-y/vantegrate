@@ -13,7 +13,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useMemo, useState } from 'react';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import {
   coerceMoneyDraftToCents,
   formatMajorFromCents,

@@ -2,7 +2,7 @@
 // picklistLabels.ts — normalize picklist option shapes + display labels.
 // ---------------------------------------------------------------------------
 
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 export interface PicklistOption {
   value: string;

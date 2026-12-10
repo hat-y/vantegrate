@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { recordDisplayLabel } from '../recordDisplayLabel';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 
 function makeRecord(
   data: Record<string, unknown>,

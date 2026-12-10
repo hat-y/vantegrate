@@ -31,7 +31,7 @@ import {
   parseSort,
 } from '@/core/lib/registry/useListViewState';
 import { toViewFilterTree, sameFilterTrees } from '@/custom/lib/filterLogic';
-import { filtersToTree, viewEtag } from '@/custom/types/viewPreferences';
+import { filtersToTree, viewEtag } from '@/core/types/viewPreferences';
 import {
   type CreateViewPreferenceInput,
   type PatchViewPreferenceInput,
@@ -39,7 +39,7 @@ import {
   type ViewSaveStatus,
   type ViewBanner,
   type SortKeyDTO,
-} from '@/custom/types/viewPreferences';
+} from '@/core/types/viewPreferences';
 
 const DEBOUNCE_MS = 500;
 const SAVED_HOLD_MS = 2000;

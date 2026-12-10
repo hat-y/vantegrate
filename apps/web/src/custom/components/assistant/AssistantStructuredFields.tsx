@@ -18,7 +18,7 @@
 
 import PersonalityVoiceFields from '@/custom/components/assistant/PersonalityVoiceFields';
 import RegionalStyleField from '@/custom/components/assistant/RegionalStyleField';
-import type { AssistantConfig } from '@/custom/types/assistantRuntime';
+import type { AssistantConfig } from '@/core/types/assistantRuntime';
 import {
   ASK_NAME_POLICY_LABELS,
   ASK_NAME_POLICY_OPTIONS,
@@ -29,7 +29,7 @@ import {
   TECHNICAL_LEVEL_LABELS,
   TECHNICAL_LEVEL_OPTIONS,
   TRAIT_LEVEL_LABELS,
-} from '@/custom/types/assistantRuntime';
+} from '@/core/types/assistantRuntime';
 
 export interface AssistantStructuredFieldsProps {
   value: AssistantConfig;

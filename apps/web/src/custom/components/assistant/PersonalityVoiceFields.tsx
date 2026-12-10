@@ -1,13 +1,13 @@
 'use client';
 
 import { withPersonalityDials } from '@/custom/components/assistant/assistantRuntimeHelpers';
-import type { AssistantConfig, TraitLevel } from '@/custom/types/assistantRuntime';
+import type { AssistantConfig, TraitLevel } from '@/core/types/assistantRuntime';
 import {
   BASE_STYLE_LABELS,
   BASE_STYLE_OPTIONS,
   TRAIT_LEVEL_LABELS,
   TRAIT_LEVEL_UI_ORDER,
-} from '@/custom/types/assistantRuntime';
+} from '@/core/types/assistantRuntime';
 
 const SELECT_CLASS =
   'w-full text-sm rounded-lg border border-border-subtle bg-surface-alt p-2 text-text-main focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed';

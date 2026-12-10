@@ -7,7 +7,7 @@
 // the action layer is exercised independently from the wire-format layer.
 
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 
 const listAdminFieldsService = vi.fn();
 const createFieldService = vi.fn();

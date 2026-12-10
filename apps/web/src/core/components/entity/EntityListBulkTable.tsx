@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useRouter } from 'next/navigation';
-import type { RecordEnvelope } from '@/custom/types/customObjects';
+import type { RecordEnvelope } from '@/core/types/customObjects';
 import { bulkDeleteEntities } from './BulkDelete.actions';
 import { usePermissions } from './PermissionProvider';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';

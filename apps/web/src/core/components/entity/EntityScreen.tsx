@@ -20,7 +20,7 @@ import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
 import { resolveTablePermissions } from '@/custom/lib/permissions/resolveTablePermissions';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityList from './EntityList';
 import EntityDetailView from './EntityDetailView';
 import EntityExtension from './EntityExtension';

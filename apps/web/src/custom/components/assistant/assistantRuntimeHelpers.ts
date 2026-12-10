@@ -32,13 +32,13 @@ import type {
   Formality,
   TraitLevel,
   Verbosity,
-} from '@/custom/types/assistantRuntime';
+} from '@/core/types/assistantRuntime';
 import {
   PERSONALITY_FRAGMENT_MAX,
   RIOPLATENSE_VOICE,
   TEMPLATE_MARKDOWN_MAX,
   TEMPLATE_MARKDOWN_MIN,
-} from '@/custom/types/assistantRuntime';
+} from '@/core/types/assistantRuntime';
 
 /**
  * Sort version descending. Tiebreaker: most recently updated first. Defensive:

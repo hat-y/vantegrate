@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { fetchEffectiveGrants } from '@/custom/lib/permissions/fetchEffectiveGrants';
 import { effectiveAppAccess } from '@/core/setup/permissions/appAccess';
 import { tabPermSegment } from '@/core/setup/permissions/tabCatalog';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 
 export const APP_DENIED_CODE = 'APP_DENIED';
 export const APP_DENIED_MESSAGE = 'No tenés acceso a esta aplicación.';

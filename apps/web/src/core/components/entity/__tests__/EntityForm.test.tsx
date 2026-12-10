@@ -2,8 +2,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import React from 'react';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Mocks — MUST come before any imports that trigger EntityForm loading.

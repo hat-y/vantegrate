@@ -1,7 +1,7 @@
 // arch-guard-exempt-file: pre-existing per-object URL fragment `/sellium/products/${id}` for the line-items related list; PR5a does not own this debt.
 'use client';
 
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import type {
   OutboundLookupLink,
   RelatedListPayload,
@@ -11,7 +11,7 @@ import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import { isRelationshipField, resolveLookupTarget } from '@/core/lib/registry/lookupTarget';
 import { resolveEntitySlug } from '@/core/lib/registry/discoverRelatedLists';
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
-import { RESERVED_RECORD_KEYS } from '@/custom/types/customObjects';
+import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
 import EntityDetailTabs from '@/core/components/entity/EntityDetailTabs';
 import EntityDetailHeader from './EntityDetailHeader';
 import EntityDetailContent from './EntityDetailContent';

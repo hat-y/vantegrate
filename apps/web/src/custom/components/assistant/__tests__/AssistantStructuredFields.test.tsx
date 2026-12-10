@@ -28,7 +28,7 @@ vi.mock('next/navigation', () => ({
 
 const { default: AssistantStructuredFields } = await import('../AssistantStructuredFields');
 
-import type { AssistantConfig } from '@/custom/types/assistantRuntime';
+import type { AssistantConfig } from '@/core/types/assistantRuntime';
 
 function makeConfig(overrides: Partial<AssistantConfig> = {}): AssistantConfig {
   return {

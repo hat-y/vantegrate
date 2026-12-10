@@ -30,7 +30,7 @@ import {
   useState,
 } from 'react';
 import Link from 'next/link';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { submitEntityAction, type ActionState } from './EntityForm.actions';
 import { defaultValueFor } from '@/core/lib/registry/fieldDefaults';
 import {

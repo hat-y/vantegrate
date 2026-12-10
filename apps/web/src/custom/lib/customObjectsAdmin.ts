@@ -30,7 +30,7 @@ import {
   CustomObjectError,
   type FieldDefinition,
   type ObjectDefinition,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 
 /** Closed set of valid field kinds — mirror of the backend CreateFieldBodySchema enum. */
 const VALID_FIELD_KINDS = new Set([

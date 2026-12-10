@@ -19,7 +19,7 @@ import { screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import LookupField from '@/core/components/forms/LookupField';
 import { resetLookupOptionsCache } from '@/core/components/forms/lookupOptions';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Helpers

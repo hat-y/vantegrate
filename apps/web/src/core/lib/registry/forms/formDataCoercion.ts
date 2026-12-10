@@ -20,7 +20,7 @@
 //                  changing how forms behave before its handler lands here.
 // ---------------------------------------------------------------------------
 
-import type { FieldKind } from '@/custom/types/customObjects';
+import type { FieldKind } from '@/core/types/customObjects';
 
 export function valueFromFormData(
   value: FormDataEntryValue,

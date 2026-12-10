@@ -25,7 +25,7 @@
 import React, { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import type { RefObject } from 'react';
 import { Check } from 'lucide-react';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 
 export interface ColumnPickerProps {

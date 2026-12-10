@@ -9,11 +9,11 @@
 import type {
   AssistantConfig,
   AssistantRuntimeConfig,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 import {
   STATUS_LABELS,
   TEMPLATE_MARKDOWN_MAX,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 import AssistantStructuredFields from "./AssistantStructuredFields";
 import PersonalityPromptLibraryEditor from "./PersonalityPromptLibraryEditor";
 

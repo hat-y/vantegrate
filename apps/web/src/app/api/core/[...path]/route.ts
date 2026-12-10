@@ -4,7 +4,7 @@ import {
   appNameForCorePath,
   requireAppAccess,
 } from '@/core/auth/requireAppAccess';
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 import { isProxyMethod, proxyToBackend } from '@/core/lib/backend/proxy';
 
 const TIMEOUT_MS = 60_000;

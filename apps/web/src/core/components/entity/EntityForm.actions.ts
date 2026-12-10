@@ -6,7 +6,7 @@ import {
   patchRecord,
 } from '@/custom/lib/customObjectsClient';
 
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 import { requireCapability } from '@/custom/lib/permissions/requireCapability';
 import {
   fieldCapabilitiesFromGrants,
@@ -18,7 +18,7 @@ import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
   FieldDefinition,
   FieldKind,
-} from '@/custom/types/customObjects';
+} from '@/core/types/customObjects';
 
 export type ValidationIssue = { path: string; message: string };
 

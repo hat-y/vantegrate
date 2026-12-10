@@ -14,7 +14,7 @@
 // is explicitly chosen (exhaustive switch + assertNever).
 // ---------------------------------------------------------------------------
 
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 /**
  * Return a sensible initial value for a FieldDefinition.

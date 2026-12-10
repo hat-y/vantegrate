@@ -18,7 +18,7 @@ import {
   patchRecord,
 } from '@/custom/lib/customObjectsClient';
 
-import { CustomObjectError } from '@/custom/types/customObjects';
+import { CustomObjectError } from '@/core/types/customObjects';
 
 // ---------------------------------------------------------------------------
 // Tests

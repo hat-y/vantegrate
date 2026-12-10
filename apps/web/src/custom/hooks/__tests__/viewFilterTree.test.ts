@@ -6,7 +6,7 @@ import {
   treeToFlatFilters,
   viewEtag,
   type FilterClauseDTO,
-} from '@/custom/types/viewPreferences';
+} from '@/core/types/viewPreferences';
 
 const a: FilterClauseDTO = { field: 'Name', operator: 'like', value: '%a%' };
 const b: FilterClauseDTO = { field: 'Status', operator: 'eq', value: 'open' };

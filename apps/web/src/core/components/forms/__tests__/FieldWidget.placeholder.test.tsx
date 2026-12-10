@@ -15,7 +15,7 @@ import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import FieldWidget from '@/core/components/forms/FieldWidget';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 
 function makeField(overrides: Partial<FieldDefinition> = {}): FieldDefinition {
   return {

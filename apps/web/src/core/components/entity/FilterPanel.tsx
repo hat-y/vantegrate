@@ -21,7 +21,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject, SelectHTMLAttributes } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
-import type { FieldDefinition } from '@/custom/types/customObjects';
+import type { FieldDefinition } from '@/core/types/customObjects';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import {
   type FilterCriterion,

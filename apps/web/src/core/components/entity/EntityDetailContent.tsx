@@ -2,8 +2,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
-import { RESERVED_RECORD_KEYS } from '@/custom/types/customObjects';
+import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
+import { RESERVED_RECORD_KEYS } from '@/core/types/customObjects';
 import { displayFieldLabel, displayFieldHint } from '@/core/lib/registry/entityLabels';
 import { useExcludedFields } from '@/core/lib/registry/useExcludedFields';
 import InlineEditableFieldRow from './InlineEditableFieldRow';

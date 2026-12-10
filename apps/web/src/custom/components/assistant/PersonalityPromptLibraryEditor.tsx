@@ -8,11 +8,11 @@ import type {
   AssistantConfig,
   BaseStyle,
   TraitPole,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 import {
   BASE_STYLE_LABELS,
   BASE_STYLE_OPTIONS,
-} from "@/custom/types/assistantRuntime";
+} from "@/core/types/assistantRuntime";
 
 const TEXTAREA_CLASS =
   "mt-1 w-full text-sm font-mono leading-relaxed rounded-lg border border-border-subtle bg-surface-alt p-3 text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary resize-y disabled:opacity-60 disabled:cursor-not-allowed";
