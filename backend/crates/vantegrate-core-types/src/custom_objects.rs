@@ -148,3 +148,33 @@ pub struct RecordDto {
     #[serde(rename = "lastModifiedBy")]
     pub last_modified_by: Option<String>,
 }
+/// `GET /objects/:apiName/records` in the default cursor mode: `{items, nextCursor, pageSize}`
+/// plus `total` only when `?total=true` (the member is then absent otherwise). `nextCursor` is
+/// `null` on the last page.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordCursorPage {
+    pub items: Vec<RecordDto>,
+    #[serde(rename = "nextCursor")]
+    pub next_cursor: Option<String>,
+    #[serde(rename = "pageSize")]
+    #[typeshare(serialized_as = "i32")]
+    pub page_size: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub total: Option<i64>,
+}
+
+/// `GET /objects/:apiName/records?legacy=offset`: `{items, total, page, pageSize}`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordOffsetPage {
+    pub items: Vec<RecordDto>,
+    #[typeshare(serialized_as = "i32")]
+    pub total: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub page: i64,
+    #[serde(rename = "pageSize")]
+    #[typeshare(serialized_as = "i32")]
+    pub page_size: i64,
+}

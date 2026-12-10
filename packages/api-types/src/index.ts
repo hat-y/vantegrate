@@ -1085,6 +1085,26 @@ export interface RecordDto {
 	lastModifiedBy?: string;
 }
 
+/**
+ * `GET /objects/:apiName/records` in the default cursor mode: `{items, nextCursor, pageSize}`
+ * plus `total` only when `?total=true` (the member is then absent otherwise). `nextCursor` is
+ * `null` on the last page.
+ */
+export interface RecordCursorPage {
+	items: RecordDto[];
+	nextCursor?: string;
+	pageSize: number;
+	total?: number;
+}
+
+/** `GET /objects/:apiName/records?legacy=offset`: `{items, total, page, pageSize}`. */
+export interface RecordOffsetPage {
+	items: RecordDto[];
+	total: number;
+	page: number;
+	pageSize: number;
+}
+
 /** `POST /api/v1/auth/refresh` request body, used only when the refresh cookie is absent. */
 export interface RefreshRequest {
 	refreshToken?: string;
@@ -1329,6 +1349,22 @@ export interface ViewDto {
 /** `{ "items": [...] }` (GET). */
 export interface ViewList {
 	items: ViewDto[];
+}
+
+/**
+ * Body of `POST` and `PATCH /api/v1/objects/:apiName/views`. The API parses it by hand and
+ * strictly (unknown members are 400); every member is optional on the wire (POST fills defaults,
+ * PATCH needs at least one). Member names are snake_case, unlike the response. `columns` is a
+ * list of field names, `sort` a list of `{field, direction}`, `filters` the tree form of
+ * [`ViewDto`]; `density` is `comfortable` or `compact`; `page_size` 10-100.
+ */
+export interface ViewWriteRequest {
+	columns?: unknown;
+	filters?: unknown;
+	sort?: unknown;
+	density?: string;
+	page_size?: number;
+	is_default?: boolean;
 }
 
 /** One message of the public web chat. No internal ids of the console beyond the message id. */
