@@ -1,23 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { capabilitiesFromGrants } from '../capabilitiesFromGrants';
 
-describe('capabilitiesFromGrants', () => {
-  it('maps customers:read/write/delete onto Customer CRUD', () => {
+describe('capabilitiesFromGrants (Rust /me strings)', () => {
+  it('maps customers:read/create/edit/delete onto Customer CRUD', () => {
     const caps = capabilitiesFromGrants('Customer', [
       'customers:read',
-      'customers:write',
+      'customers:create',
+      'customers:edit',
       'customers:delete',
       'products:read',
     ]);
     expect([...caps].sort()).toEqual(['create', 'delete', 'edit', 'read']);
   });
 
-  it('maps :write to both create and edit (Setup object matrix)', () => {
-    const caps = capabilitiesFromGrants('Product', ['products:write']);
-    expect(caps.has('create')).toBe(true);
-    expect(caps.has('edit')).toBe(true);
-    expect(caps.has('read')).toBe(false);
-    expect(caps.has('delete')).toBe(false);
+  it('a user with only :edit can edit, and cannot create, read or delete', () => {
+    const caps = capabilitiesFromGrants('Product', ['products:edit']);
+    expect([...caps]).toEqual(['edit']);
+  });
+
+  it('create and edit are independent', () => {
+    expect([...capabilitiesFromGrants('Product', ['products:create'])]).toEqual(['create']);
+  });
+
+  it('the legacy :write alone means nothing (Rust never emits it)', () => {
+    expect(capabilitiesFromGrants('Product', ['products:write']).size).toBe(0);
   });
 
   it('viewer-style :read only grants read', () => {
@@ -26,7 +32,7 @@ describe('capabilitiesFromGrants', () => {
   });
 
   it('uses singular stripped resource for custom objects', () => {
-    const caps = capabilitiesFromGrants('Project__c', ['project:read', 'project:write']);
+    const caps = capabilitiesFromGrants('Project__c', ['project:read', 'project:create', 'project:edit']);
     expect(caps.has('read')).toBe(true);
     expect(caps.has('create')).toBe(true);
     expect(caps.has('edit')).toBe(true);
@@ -34,19 +40,16 @@ describe('capabilitiesFromGrants', () => {
   });
 
   it('does not leak another object\'s grants', () => {
-    const caps = capabilitiesFromGrants('Customer', ['products:write', 'orders:delete']);
+    const caps = capabilitiesFromGrants('Customer', ['products:edit', 'orders:delete']);
     expect(caps.size).toBe(0);
   });
 
-  it('treats view_all / modify_all as read / write', () => {
+  it('view_all / modify_all alone grant no table capability (visibility only)', () => {
     const caps = capabilitiesFromGrants('Customer', [
       'customers:view_all',
       'customers:modify_all',
     ]);
-    expect(caps.has('read')).toBe(true);
-    expect(caps.has('create')).toBe(true);
-    expect(caps.has('edit')).toBe(true);
-    expect(caps.has('delete')).toBe(false);
+    expect(caps.size).toBe(0);
   });
 
   it('maps Category to categories:*', () => {

@@ -100,7 +100,7 @@ describe('requireCapability', () => {
       profile: 'user',
       grants: [
         'customers:read',
-        'customers:write',
+        'customers:create', 'customers:edit',
         'customers.Name:read',
         'customers.email:read',
         'customers.email:edit',

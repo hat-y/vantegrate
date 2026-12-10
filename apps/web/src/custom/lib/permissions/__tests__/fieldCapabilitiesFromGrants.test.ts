@@ -17,7 +17,7 @@ describe('resourceHasFlsGrants', () => {
     expect(
       resourceHasFlsGrants('customers', [
         'customers:read',
-        'customers:write',
+        'customers:create', 'customers:edit',
         'products.Name:read',
       ]),
     ).toBe(false);
@@ -34,7 +34,7 @@ describe('fieldCapabilitiesFromGrants', () => {
   it('fail-opens to object CRUD when no FLS keys exist for the resource', () => {
     const name = fieldCapabilitiesFromGrants('Customer', 'Name', [
       'customers:read',
-      'customers:write',
+      'customers:create', 'customers:edit',
     ]);
     expect(name).toEqual({ canRead: true, canEdit: true, canCreate: true });
   });
@@ -42,7 +42,7 @@ describe('fieldCapabilitiesFromGrants', () => {
   it('AND-gates Name read-only while email stays editable', () => {
     const grants = [
       'customers:read',
-      'customers:write',
+      'customers:create', 'customers:edit',
       'customers.Name:read',
       'customers.email:read',
       'customers.email:edit',
@@ -75,7 +75,7 @@ describe('fieldCapabilitiesFromGrants', () => {
   });
 
   it('edit implies read on FLS', () => {
-    const grants = ['customers:read', 'customers:write', 'customers.Name:edit'];
+    const grants = ['customers:read', 'customers:create', 'customers:edit', 'customers.Name:edit'];
     expect(fieldCapabilitiesFromGrants('Customer', 'Name', grants)).toMatchObject({
       canRead: true,
       canEdit: true,
@@ -86,7 +86,7 @@ describe('fieldCapabilitiesFromGrants', () => {
   it('matches Name__c grants against payload Name', () => {
     const grants = [
       'project:read',
-      'project:write',
+      'project:create', 'project:edit',
       'project.Name__c:read',
     ];
     expect(fieldCapabilitiesFromGrants('Project__c', 'Name', grants)).toEqual({

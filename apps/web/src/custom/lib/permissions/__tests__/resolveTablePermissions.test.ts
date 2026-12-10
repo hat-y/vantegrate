@@ -77,7 +77,7 @@ describe('resolveTablePermissions', () => {
     });
     mockFetchEffectiveGrants.mockResolvedValue([
       'customers:read',
-      'customers:write',
+      'customers:create', 'customers:edit',
       'customers:delete',
       'products:read',
     ]);
@@ -105,8 +105,8 @@ describe('resolveTablePermissions', () => {
     });
     mockFetchEffectiveGrants.mockResolvedValue([
       'customers:read',
-      'customers:write',
-      'custom_objects:write',
+      'customers:create', 'customers:edit',
+      'custom_objects:create', 'custom_objects:edit',
     ]);
 
     const result = await resolveTablePermissions({
@@ -128,7 +128,7 @@ describe('resolveTablePermissions', () => {
     });
     mockFetchEffectiveGrants.mockResolvedValue([
       'products:read',
-      'products:write',
+      'products:create', 'products:edit',
     ]);
 
     const result = await resolveTablePermissions({

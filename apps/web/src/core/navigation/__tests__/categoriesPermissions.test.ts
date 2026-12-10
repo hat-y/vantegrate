@@ -25,7 +25,8 @@ describe('Categorías permission parity', () => {
       [
         ...capabilitiesFromGrants('Category', [
           'categories:read',
-          'categories:write',
+          'categories:create',
+          'categories:edit',
           'categories:delete',
         ]),
       ].sort(),
