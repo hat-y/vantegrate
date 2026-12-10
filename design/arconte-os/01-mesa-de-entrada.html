@@ -1,198 +1,292 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arconte · Mesa de entrada</title>
 <style>
-:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--font-body:'Inter',sans-serif;--font-display:'Outfit',sans-serif;--radius-default:0.25rem;--radius-lg-token:0.5rem;--radius-xl-token:0.75rem;--duration-fast:150ms;--duration-base:200ms;--ease-standard:cubic-bezier(.4,0,.2,1);--z-sticky:20;--z-dropdown:40;--z-toast:60;--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);--shadow-inset-primary:inset 3px 0 0 0 var(--color-primary);--ring-focus:0 0 0 2px var(--color-focus)}
+:root{--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--font-body:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;--font-display:'Outfit','Inter',system-ui,-apple-system,'Segoe UI',sans-serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);--duration-fast:150ms;--duration-base:200ms;--ease-standard:cubic-bezier(.4,0,.2,1)}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{font:400 14px/20px var(--font-body),system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);overflow:hidden;min-width:1280px}
-button,input,select{font:inherit;color:inherit}
+html,body{margin:0}
+body{font:400 14px/20px var(--font-body);color:var(--color-text-main);background:var(--color-background);min-width:1280px;min-height:100vh;display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 a{color:inherit}
 :focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.mono{font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:20px}
-.app{height:100dvh;display:grid;grid-template-rows:56px minmax(0,1fr);grid-template-columns:64px minmax(0,1fr)}
-.topbar{grid-column:1/3;display:flex;align-items:center;gap:16px;padding:0 16px;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);position:relative;z-index:var(--z-sticky)}
-.brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:-.01em}
-.brand .mk{width:28px;height:28px;border-radius:var(--radius-lg-token);background:var(--color-primary);color:var(--color-surface);display:grid;place-items:center;font-size:14px;font-weight:700}
-.topbar h1{margin:0;font:700 20px/26px var(--font-display),var(--font-body),system-ui,sans-serif;letter-spacing:-.015em}
-.topbar .tn{color:var(--color-text-muted);font-size:12px;line-height:16px}
-.sp{flex:1}
-.live{display:inline-flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
-.live::before{content:"";width:8px;height:8px;border-radius:9999px;background:var(--color-status-success)}
-.me{width:32px;height:32px;border-radius:9999px;background:var(--color-primary-soft);border:1px solid var(--color-primary);display:grid;place-items:center;font-size:12px;font-weight:600}
-.rail{background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:8px 0;display:flex;flex-direction:column;align-items:center;gap:4px}
-.rail a{width:44px;height:44px;border-radius:var(--radius-lg-token);display:grid;place-items:center;color:var(--color-text-muted);text-decoration:none}
-.rail a:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
-.rail a[aria-current=page]{background:var(--color-primary-soft);box-shadow:var(--shadow-inset-primary);color:var(--color-text-main)}
-.rail .i{width:20px;height:20px}
-.rail .gap{flex:1}
-main{padding:8px;min-height:0;min-width:0;display:flex;flex-direction:column;gap:8px}
-.pane{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);box-shadow:var(--shadow-card);min-width:0}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mono{font-family:var(--font-mono);font-size:13px;line-height:20px}
+.muted{color:var(--color-text-muted)}
+.font-display{font-family:var(--font-display)}
+/* ===== real shell: top bar ===== */
+.top{position:sticky;top:0;z-index:50;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.top-in{max-width:1280px;margin:0 auto;height:56px;display:flex;align-items:center;gap:12px;padding:0 32px}
+.logo{display:flex;align-items:center;margin-right:4px;border-radius:6px}
+.logo svg{display:block}
+.launch{position:relative}
+.lbtn{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;border:1px solid var(--color-border-subtle);border-radius:8px;background:var(--color-surface);box-shadow:0 1px 2px rgba(0,0,0,.05);font-weight:600;font-size:14px;color:var(--color-text-main)}
+.lbtn:hover{border-color:var(--color-border-strong)}
+.lmenu{position:absolute;left:0;top:calc(100% + 6px);z-index:60;width:240px;margin:0;padding:6px;list-style:none;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:12px;box-shadow:var(--shadow-modal)}
+.lmenu[hidden]{display:none}
+.lmenu a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;text-decoration:none;font-weight:600}
+.lmenu a:hover{background:var(--color-surface-alt)}
+.lmenu a[aria-current=true]{background:var(--color-primary-soft)}
+.lmenu .ai{width:24px;height:24px;border-radius:9999px;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700;flex:none}
+.gs{flex:1;display:flex;justify-content:center;min-width:0}
+.gsb{display:flex;align-items:center;gap:8px;width:256px;height:34px;padding:0 12px;background:var(--color-surface-alt);border:1px solid var(--color-border-subtle);border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.05);color:var(--color-text-muted);font-size:14px;text-align:left}
+.gsb:hover{background:var(--color-surface);border-color:var(--color-border-strong)}
+.gsb span{flex:1}
+kbd{font:600 12px/16px var(--font-body);background:var(--color-background);border:1px solid var(--color-border-subtle);border-radius:4px;padding:0 6px;color:var(--color-text-muted)}
+.right-tools{display:flex;align-items:center;gap:12px;flex:none}
+.gear{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--color-text-main)}
+.gear:hover{background:var(--color-surface-alt)}
+.gear .i{width:20px;height:20px}
+.vdiv{width:1px;height:16px;background:var(--color-border-subtle)}
+.user{display:flex;align-items:center;gap:12px;padding:6px;border-radius:8px}
+.user .tx{display:flex;flex-direction:column;text-align:right}
+.user b{font-size:14px;line-height:14px;font-weight:700;margin-bottom:4px}
+.user small{font-size:11px;line-height:11px;font-weight:500;letter-spacing:.025em;color:var(--color-text-muted)}
+.av36{width:36px;height:36px;border-radius:9999px;background:var(--color-primary-soft);border:1px solid var(--color-primary-soft);color:var(--color-primary);font-weight:700;display:grid;place-items:center;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+/* ===== app bar (workspace tabs) ===== */
+.wb{position:sticky;top:56px;z-index:40;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle);box-shadow:0 1px 1px rgba(0,0,0,.03)}
+.wb-in{max-width:1280px;margin:0 auto;height:64px;padding:0 32px;display:flex;align-items:stretch;justify-content:center;gap:0}
+.appbadge{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:16px;font-weight:700}
+.appbadge svg{width:24px;height:24px}
+.appbadge .sepb{color:var(--color-border-strong);font-weight:300;margin:0 12px 0 14px}
+.wt{display:flex;align-items:stretch;gap:0}
+.wt a{position:relative;display:flex;align-items:center;padding:0 38px;text-decoration:none;font-size:16px;font-weight:500;color:var(--color-text-muted);border-radius:6px 6px 0 0}
+.wt a:hover{color:var(--color-text-main)}
+.wt a[aria-current=page]{color:var(--color-text-main);font-weight:600}
+.wt a[aria-current=page]::after{content:"";position:absolute;left:38px;right:38px;bottom:10px;height:4px;border-radius:4px 4px 0 0;background:var(--color-primary-strong)}
+.wt a[aria-current=page]::after{bottom:9px}
+/* ===== main ===== */
+.page{width:100%;max-width:1280px;margin:0 auto;padding:32px;flex:1}
+.ph1{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+h1.t{margin:0;font:700 24px/32px var(--font-display);letter-spacing:-.025em;color:var(--color-text-main)}
+.acts{display:flex;align-items:center;gap:12px}
+.lnk{font-size:14px;font-weight:500;color:var(--color-text-muted);text-decoration:none;background:none;border:0;padding:0}
+.lnk:hover{color:var(--color-primary);text-decoration:underline}
 /* buttons */
-.btn{height:32px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;transition:background-color var(--duration-fast) var(--ease-standard)}
-.btn:hover{background:var(--color-surface-alt)}
-.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
-.btn.pri:hover{background:var(--color-primary-strong)}
-.btn:disabled{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-subtle);cursor:not-allowed}
-/* intake strip */
-.intake{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
-.drop{display:flex;align-items:center;gap:16px;padding:12px 16px;border:1px dashed var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--color-border-subtle);border-radius:6px;background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-main);white-space:nowrap;text-decoration:none;transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
+.btn:hover{border-color:color-mix(in srgb,var(--color-primary) 40%,transparent)}
+.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:#fff;font-size:14px;line-height:20px;padding:0 16px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.btn.pri:hover{background:color-mix(in srgb,var(--color-primary) 90%,#fff)}
+.btn.sec{font-size:14px;line-height:20px;padding:0 16px}
+.btn.danger{color:var(--color-status-danger);border-color:color-mix(in srgb,var(--color-status-danger) 45%,transparent)}
+.btn.danger:hover{background:var(--color-status-danger-soft)}
+.btn.dpri{background:var(--color-status-danger);border-color:var(--color-status-danger);color:#fff}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:var(--color-surface-alt)}
+.btn:disabled{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-subtle);cursor:not-allowed;box-shadow:none}
+.btn[hidden]{display:none}
+.btn.ib{width:36px;padding:0}
+.btn.sm{min-height:28px;padding:0 8px}
+/* card + status */
+.card{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:12px;box-shadow:var(--shadow-card);overflow:hidden;min-width:0}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid;border-radius:6px;font-size:12px;line-height:16px;font-weight:600;letter-spacing:.025em}
+.badge.info{background:var(--color-status-info-soft);color:var(--color-status-info);border-color:color-mix(in srgb,var(--color-status-info) 25%,transparent)}
+.badge.warning{background:var(--color-status-warning-soft);color:var(--color-status-warning);border-color:color-mix(in srgb,var(--color-status-warning) 30%,transparent)}
+.badge.success{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:color-mix(in srgb,var(--color-status-success) 25%,transparent)}
+.badge.danger{background:var(--color-status-danger-soft);color:var(--color-status-danger);border-color:color-mix(in srgb,var(--color-status-danger) 25%,transparent)}
+.badge.primary{background:var(--color-primary-soft);color:var(--color-primary);border-color:color-mix(in srgb,var(--color-primary) 25%,transparent)}
+.badge.neutral{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-subtle)}
+.pulse{width:6px;height:6px;border-radius:9999px;background:currentColor;animation:pulse 1.2s var(--ease-standard) infinite}
+@keyframes pulse{50%{opacity:.25}}
+.toast{position:fixed;right:16px;bottom:16px;z-index:70;min-width:300px;max-width:400px;padding:12px 16px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-left:4px solid var(--color-status-success);border-radius:12px;box-shadow:var(--shadow-modal);animation:enter var(--duration-base) var(--ease-standard) both}
+.toast.danger{border-left-color:var(--color-status-danger)}
+.toast.warn{border-left-color:var(--color-status-warning)}
+.toast[hidden]{display:none}
+.toast b{display:block;font-weight:600}
+.toast span{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+@keyframes enter{from{opacity:0;transform:translateY(4px) scale(.96)}}
+dialog{padding:0;width:440px;border:1px solid var(--color-border-subtle);border-radius:12px;box-shadow:var(--shadow-modal);background:var(--color-surface);color:var(--color-text-main);animation:enter var(--duration-base) var(--ease-standard) both}
+dialog::backdrop{background:color-mix(in srgb,var(--color-deep-navy) 40%,transparent)}
+dialog .mh{padding:14px 20px;border-bottom:1px solid var(--color-border-subtle)}
+dialog .mh h2{margin:0;font:700 16px/22px var(--font-display)}
+dialog .mb{padding:16px 20px}
+dialog .mb p{margin:0 0 8px}
+dialog .mf{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;background:var(--color-surface-alt);border-top:1px solid var(--color-border-subtle)}
+dialog input.q{width:100%;height:36px;padding:0 12px;border:1px solid var(--color-border-strong);border-radius:6px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* ===== list view (EntityList) ===== */
+.intake{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;margin-bottom:20px}
+.drop{display:flex;align-items:center;gap:16px;padding:20px 24px;border:2px dashed var(--color-border-strong);border-radius:12px;background:var(--color-surface);transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
 .drop.over{background:var(--color-primary-soft);border-color:var(--color-primary);border-style:solid}
-.drop .ic{width:40px;height:40px;border-radius:var(--radius-lg-token);background:var(--color-primary-soft);display:grid;place-items:center;flex:none}
-.drop .ic .i{width:20px;height:20px}
-.drop h2{margin:0;font:600 16px/22px var(--font-body),system-ui,sans-serif;letter-spacing:-.01em}
-.drop p{margin:0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.drop .ic{width:48px;height:48px;border-radius:9999px;background:var(--color-primary-soft);color:var(--color-primary);display:grid;place-items:center;flex:none}
+.drop .ic .i{width:22px;height:22px}
+.drop h2{margin:0;font:700 18px/24px var(--font-display);letter-spacing:-.01em}
+.drop p{margin:2px 0 0;font-size:14px;line-height:20px;color:var(--color-text-muted)}
 .drop .txt{flex:1;min-width:0}
-.channels{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:8px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface);box-shadow:var(--shadow-card)}
-.channels h2{margin:0;font:500 12px/16px var(--font-body),system-ui,sans-serif;letter-spacing:.02em;color:var(--color-text-muted)}
-.chrow{display:flex;gap:8px}
-.chip{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:4px 12px 4px 8px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);text-align:left;transition:background-color var(--duration-fast) var(--ease-standard)}
+.chcard{padding:0}
+.chcard h2{margin:0;padding:10px 16px;font:700 14px/20px var(--font-display);letter-spacing:-.01em;border-bottom:1px solid var(--color-border-subtle);background:color-mix(in srgb,var(--color-surface-workspace) 40%,transparent)}
+.chrow{display:flex;flex-direction:column;padding:6px}
+.chip{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:4px 10px;border:1px solid transparent;border-radius:8px;background:transparent;text-align:left}
 .chip:hover{background:var(--color-surface-alt)}
-.chip[aria-pressed=true]{background:var(--color-primary-soft);border-color:var(--color-primary);box-shadow:var(--shadow-inset-primary)}
-.chip .gl{width:24px;height:24px;border-radius:var(--radius-default);background:var(--color-surface-alt);display:grid;place-items:center;flex:none}
-.chip b{display:block;font-size:12px;line-height:16px;font-weight:600}
-.chip small{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted);white-space:nowrap}
-.chip .n{font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;margin-left:4px;padding:0 6px;border-radius:9999px;background:var(--color-surface-alt)}
-/* workspace */
-.work{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-.bar{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--color-border-subtle);flex-wrap:wrap}
-.filters{display:flex;gap:4px;flex-wrap:wrap}
-.fil{height:32px;display:inline-flex;align-items:center;gap:8px;padding:0 10px;border:1px solid transparent;border-radius:var(--radius-lg-token);background:transparent;font-size:14px;line-height:20px;white-space:nowrap}
-.fil:hover{background:var(--color-surface-alt)}
-.fil[aria-pressed=true]{background:var(--color-primary-soft);border-color:var(--color-primary);font-weight:600}
-.fil .c{font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-text-muted)}
-.fil[aria-pressed=true] .c{color:var(--color-text-main)}
+.chip[aria-pressed=true]{background:var(--color-primary-soft);border-color:color-mix(in srgb,var(--color-primary) 40%,transparent)}
+.chip .gl{width:28px;height:28px;border-radius:9999px;background:var(--color-surface-alt);display:grid;place-items:center;flex:none}
+.chip[aria-pressed=true] .gl{background:var(--color-surface)}
+.chip .tx{flex:1;min-width:0}
+.chip b{display:block;font-size:14px;line-height:18px;font-weight:600}
+.chip small{display:block;font-size:12px;line-height:14px;color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip .n{font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;padding:0 8px;border-radius:6px;background:var(--color-surface-alt);border:1px solid var(--color-border-subtle)}
+.strip{display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle);position:relative;z-index:10}
+.sbox{position:relative;flex:1;min-width:0}
+.sbox .i{position:absolute;left:12px;top:10px;color:var(--color-text-muted);pointer-events:none}
+.sbox input{width:100%;height:36px;padding:0 12px 0 36px;font-size:14px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:6px}
+.sbox input::placeholder{color:var(--color-text-muted)}
+.sbox input:focus{outline:2px solid color-mix(in srgb,var(--color-primary) 40%,transparent);outline-offset:0}
+.pop{position:relative}
+.pop .btn[aria-expanded=true]{border-color:var(--color-primary)}
+.popm{position:absolute;right:0;top:44px;z-index:40;min-width:260px;padding:12px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:12px;box-shadow:var(--shadow-modal)}
+.popm[hidden]{display:none}
+.popm h3{margin:0 0 8px;font:700 14px/20px var(--font-display)}
+.popm label{display:flex;align-items:center;gap:8px;min-height:32px;font-size:14px;cursor:pointer}
+.popm .fl{display:flex;flex-direction:column;gap:4px}
+.popm .fl span{font-size:12px;font-weight:600;letter-spacing:.025em;text-transform:uppercase;color:var(--color-text-muted)}
+select{height:36px;padding:0 28px 0 10px;border:1px solid var(--color-border-strong);border-radius:6px;background:var(--color-surface);font-size:14px}
+input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--color-primary);cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--color-border-subtle)}
+.fchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--color-border-subtle);border-radius:6px;background:var(--color-surface);padding:4px 10px;font-size:12px;line-height:16px;font-weight:500}
+.fchip .i{width:12px;height:12px;color:var(--color-text-muted)}
+button.fchip:hover{border-color:color-mix(in srgb,var(--color-primary) 40%,transparent)}
+.clr{font-size:12px;font-weight:600;color:var(--color-primary);background:none;border:0;padding:0 4px;border-radius:4px}
+.clr:hover{text-decoration:underline}
+.clr[hidden]{display:none}
+.stat{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--color-border-subtle)}
+.fil{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0 12px;border:1px solid var(--color-border-subtle);border-radius:8px;background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;white-space:nowrap;transition:background-color var(--duration-fast) var(--ease-standard)}
+.fil:hover{border-color:color-mix(in srgb,var(--color-primary) 40%,transparent)}
+.fil[aria-pressed=true]{background:var(--color-primary);border-color:var(--color-primary);color:#fff}
+.fil .c{font-variant-numeric:tabular-nums;color:var(--color-text-muted);font-weight:600}
+.fil[aria-pressed=true] .c{color:#fff;opacity:.85}
 .dot{width:8px;height:8px;border-radius:9999px;flex:none;background:var(--color-border-strong)}
-.dot.info{background:var(--color-status-info)}.dot.warning{background:var(--color-status-warning)}.dot.primary{background:var(--color-primary)}.dot.success{background:var(--color-status-success)}.dot.danger{background:var(--color-status-danger)}.dot.neutral{background:var(--color-text-muted)}
+.dot.info{background:var(--color-status-info)}.dot.warning{background:#D97706}.dot.primary{background:var(--color-primary)}.dot.success{background:var(--color-status-success)}.dot.danger{background:var(--color-status-danger)}.dot.neutral{background:var(--color-text-muted)}
+.fil[aria-pressed=true] .dot{box-shadow:0 0 0 2px #fff}
 .vsep{width:1px;height:20px;background:var(--color-border-subtle);margin:0 4px}
-.tools{display:flex;align-items:center;gap:8px;margin-left:auto}
-.tools label{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
-select{height:32px;padding:0 28px 0 10px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:14px}
 .menuwrap{position:relative}
-.menu{position:absolute;right:0;top:36px;z-index:var(--z-dropdown);min-width:320px;margin:0;padding:4px;list-style:none;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl-token);box-shadow:var(--shadow-modal)}
+.menu{position:absolute;right:0;top:44px;z-index:40;min-width:340px;margin:0;padding:4px;list-style:none;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:12px;box-shadow:var(--shadow-modal)}
 .menu[hidden]{display:none}
 .menu .hd{padding:8px;font-size:12px;line-height:16px;color:var(--color-text-muted);border-bottom:1px solid var(--color-border-subtle);margin-bottom:4px}
-.menu button{width:100%;min-height:36px;display:flex;align-items:center;gap:8px;padding:6px 8px;border:0;background:transparent;border-radius:var(--radius-lg-token);text-align:left;font-size:14px}
+.menu button{width:100%;min-height:36px;display:flex;align-items:center;gap:8px;padding:6px 8px;border:0;background:transparent;border-radius:6px;text-align:left;font-size:14px}
 .menu button:hover,.menu button:focus-visible{background:var(--color-surface-alt)}
 .menu button small{margin-left:auto;font-size:12px;color:var(--color-text-muted)}
-.sum{display:flex;align-items:baseline;gap:16px;padding:8px 12px;border-bottom:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted);flex-wrap:wrap}
-.sum h2{margin:0;font:600 16px/22px var(--font-body),system-ui,sans-serif;letter-spacing:-.01em;color:var(--color-text-main)}
-.sum b{color:var(--color-text-main);font-weight:600;font-variant-numeric:tabular-nums}
-.tw{flex:1;min-height:0;overflow:auto}
-table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:1280px}
-thead th{position:sticky;top:0;z-index:var(--z-sticky);background:var(--color-surface-alt);padding:0 8px;height:36px;text-align:left;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);border-bottom:1px solid var(--color-border-strong);white-space:nowrap}
-tbody td{padding:6px 8px;height:48px;border-bottom:1px solid var(--color-border-subtle);vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:1000px;font-size:14px;text-align:left}
+thead{background:color-mix(in srgb,var(--color-surface-alt) 60%,transparent)}
+thead th{padding:12px;font-size:12px;line-height:16px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+tbody td{padding:12px;border-top:1px solid var(--color-border-subtle);vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
 tbody tr{cursor:pointer}
-tbody tr:hover{background:var(--color-surface-alt)}
-tbody tr.sel{background:var(--color-primary-soft)}
-td.pick,th.pick{padding-left:12px;padding-right:0}
-input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--color-primary);cursor:pointer}
-.dn{display:block;font-weight:600;font-size:14px;line-height:20px;color:var(--color-text-main);text-decoration:none}
+tbody tr:hover{background:color-mix(in srgb,var(--color-surface-alt) 60%,transparent)}
+tbody tr.sel{background:color-mix(in srgb,var(--color-primary-soft) 50%,transparent)}
+th.pick,td.pick{padding-left:16px;padding-right:0}
+.dn{display:block;font-weight:600;color:var(--color-primary);text-decoration:none}
 .dn:hover{text-decoration:underline}
 .df{display:flex;align-items:center;gap:4px;font-size:12px;line-height:16px;color:var(--color-text-muted);overflow:hidden}
 .df span{overflow:hidden;text-overflow:ellipsis}
 .seal{color:var(--color-status-success);display:inline-flex;vertical-align:-3px;margin-left:4px}
-.supplier{display:flex;align-items:center;gap:8px;min-width:0}
-.supplier .nm{overflow:hidden;text-overflow:ellipsis}
-.av{width:24px;height:24px;border-radius:9999px;background:var(--color-primary-soft);display:grid;place-items:center;font-size:12px;line-height:16px;font-weight:600;flex:none}
-.muted{color:var(--color-text-muted)}
+.sub2{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted);overflow:hidden;text-overflow:ellipsis}
 .conf{display:flex;align-items:center;justify-content:flex-end;gap:8px;font-variant-numeric:tabular-nums}
 .conf.low{color:var(--color-status-warning);font-weight:600}
 .bar2{width:32px;height:4px;border-radius:9999px;background:var(--color-border-subtle);overflow:hidden}
 .bar2 i{display:block;height:100%;background:var(--color-status-success)}
 .conf.low .bar2 i{background:var(--color-status-warning)}
-.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid;border-radius:6px;font-size:12px;line-height:16px;font-weight:600;letter-spacing:.025em}
-.badge.info{background:var(--color-status-info-soft);color:var(--color-status-info);border-color:color-mix(in srgb,var(--color-status-info) 25%,transparent)}
-.badge.warning{background:var(--color-status-warning-soft);color:var(--color-status-warning);border-color:color-mix(in srgb,var(--color-status-warning) 25%,transparent)}
-.badge.success{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:color-mix(in srgb,var(--color-status-success) 25%,transparent)}
-.badge.danger{background:var(--color-status-danger-soft);color:var(--color-status-danger);border-color:color-mix(in srgb,var(--color-status-danger) 25%,transparent)}
-.badge.primary{background:var(--color-primary-soft);color:var(--color-text-main);border-color:color-mix(in srgb,var(--color-primary) 25%,transparent)}
-.badge.neutral{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-strong)}
-.pulse{width:6px;height:6px;border-radius:9999px;background:var(--color-status-info);animation:pulse 1.2s var(--ease-standard) infinite}
-@keyframes pulse{50%{opacity:.25}}
-.src{display:inline-flex;align-items:center;gap:6px}
-.alert{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px;border:1px solid var(--color-status-warning);border-radius:var(--radius-default);background:var(--color-status-warning-soft);color:var(--color-status-warning);font-size:12px;line-height:16px;font-weight:600}
+.src{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.alert{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px;border:1px solid color-mix(in srgb,var(--color-status-warning) 30%,transparent);border-radius:6px;background:var(--color-status-warning-soft);color:var(--color-status-warning);font-size:12px;line-height:16px;font-weight:600}
 .errmsg{display:block;font-size:12px;line-height:16px;color:var(--color-status-danger);overflow:hidden;text-overflow:ellipsis}
-.empty{margin:24px auto;max-width:520px;padding:24px;text-align:center;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token)}
+.empty{padding:64px 16px;text-align:center}
 .empty[hidden]{display:none}
-.empty h3{margin:0 0 4px;font:600 16px/22px var(--font-body),system-ui,sans-serif}
-.empty p{margin:0 0 12px;color:var(--color-text-muted)}
-.empty .acts{display:flex;gap:8px;justify-content:center}
-.toast{position:fixed;right:16px;bottom:16px;z-index:var(--z-toast);min-width:300px;max-width:400px;padding:12px 16px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-left:4px solid var(--color-status-success);border-radius:var(--radius-xl-token);box-shadow:var(--shadow-modal);animation:enter var(--duration-base) var(--ease-standard) both}
-.toast.danger{border-left-color:var(--color-status-danger)}
-.toast.warn{border-left-color:var(--color-status-warning)}
-.toast[hidden]{display:none}
-.toast b{display:block;font-weight:500}
-.toast span{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted)}
-@keyframes enter{from{opacity:0;transform:translateY(4px) scale(.96)}}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.empty h3{margin:0;font:400 18px/28px var(--font-body);color:var(--color-text-muted)}
+.empty p{margin:4px 0 16px;font-size:14px}
+.empty .acts{justify-content:center;gap:8px}
+.foot{display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-top:1px solid var(--color-border-subtle);padding:14px 16px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.foot b{color:var(--color-text-main);font-weight:600;font-variant-numeric:tabular-nums}
+.hide-num .c-num,.hide-fecha .c-fecha,.hide-conf .c-conf{display:none}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
 <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
 <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
 <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.2 2.9 17.5a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17h.01"/></symbol>
-<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
 <symbol id="i-seal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
 <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
-<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-<symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
-<symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/></symbol>
-<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M16 21v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1"/><path d="M16 4.2a4 4 0 0 1 0 7.6M22 21v-1a5 5 0 0 0-3.5-4.8"/></symbol>
-<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24"><path d="M22 3H2l8 9.5V19l4 2v-8.5z"/></symbol>
+<symbol id="i-cols" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
 </defs></svg>
-<div class="app">
-<header class="topbar"><span class="brand"><span class="mk" aria-hidden="true">V</span>Vantegrate OS</span><h1>Mesa de entrada</h1><span class="tn">Arconte · Comercial Sur Austral</span><span class="sp"></span><span class="live" role="status">Actualizado hace 4 s</span><span class="me" role="img" aria-label="Matías Rojas, administración" title="Matías Rojas">MR</span></header>
-<nav class="rail" aria-label="Módulos">
-<a href="#" aria-label="Inicio" title="Inicio"><svg class="i"><use href="#i-home"/></svg></a>
-<a href="#" aria-label="Arconte · Documentos" title="Arconte" aria-current="page"><svg class="i"><use href="#i-file"/></svg></a>
-<a href="#" aria-label="Chat" title="Chat"><svg class="i"><use href="#i-chat"/></svg></a>
-<a href="#" aria-label="Clientes" title="Clientes"><svg class="i"><use href="#i-users"/></svg></a>
-<span class="gap"></span>
-<a href="#" aria-label="Configuración" title="Configuración"><svg class="i"><use href="#i-gear"/></svg></a>
-</nav>
-<main>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-cmd" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+</defs></svg>
+<header class="top"><div class="top-in">
+ <a class="logo" href="#" aria-label="Vantegrate, volver al Dashboard"><svg width="142" height="34" viewBox="0 0 142 34" role="img" aria-label="Vantegrate"><text x="1" y="24" font-family="Outfit,Inter,system-ui,sans-serif" font-size="25" font-weight="600" fill="#0B1058" textLength="116" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M117 3.3A14.5 14.5 0 1 1 117 28.7" fill="none" stroke="#FFA500" stroke-width="2.6"/></svg></a>
+ <nav class="launch" aria-label="Aplicaciones">
+  <button class="lbtn" id="lbtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="lmenu"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones<svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button>
+  <ul class="lmenu" id="lmenu" hidden>
+   <li><a href="01-mesa-de-entrada.html" aria-current="true"><span class="ai" style="background:#E5752A" aria-hidden="true">A</span>Arconte</a></li>
+   <li><a href="#"><span class="ai" style="background:#12B886" aria-hidden="true">S</span>Sellium</a></li>
+   <li><a href="#"><span class="ai" style="background:#0B1058" aria-hidden="true">R</span>Revio</a></li>
+  </ul>
+ </nav>
+ <div class="gs"><button class="gsb" id="gsb" type="button" aria-haspopup="dialog"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd><span aria-hidden="true">⌘ K</span><span class="sr">Comando K</span></kbd></button></div>
+ <div class="right-tools">
+  <a class="gear" href="04-setup.html" aria-label="Setup de Arconte" title="Setup"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg></a>
+  <span class="vdiv" aria-hidden="true"></span>
+  <div class="user"><div class="tx"><b>Bravik Tool Admin</b><small>Administrador</small></div><div class="av36" aria-hidden="true">B</div></div>
+ </div>
+</div></header>
+<nav class="wb" aria-label="Pestañas del workspace"><div class="wb-in">
+ <div class="appbadge"><svg viewBox="0 0 200 200" role="img" aria-label="Arconte"><circle cx="100" cy="100" r="82" fill="#E5752A"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="92" y1="58" x2="108" y2="58"/><line x1="82" y1="76" x2="118" y2="76"/><line x1="72" y1="94" x2="128" y2="94"/></g><g stroke="#FFD89E" stroke-width="9" stroke-linecap="round"><line x1="70" y1="112" x2="130" y2="112"/></g><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="55" y1="130" x2="82" y2="130"/><line x1="118" y1="130" x2="145" y2="130"/><line x1="48" y1="148" x2="78" y2="148"/><line x1="122" y1="148" x2="152" y2="148"/></g></svg><span>Arconte</span><span class="sepb" aria-hidden="true">|</span></div>
+ <div class="wt"><a href="01-mesa-de-entrada.html" aria-current="page">Mesa de entrada</a><a href="03-insights.html">Insights</a></div>
+</div></nav>
+<dialog id="gsd" aria-labelledby="gst"><form method="dialog"><div class="mh"><h2 id="gst">Búsqueda global</h2></div><div class="mb"><p>Usá <b>Aplicaciones</b> para abrir una app o buscá directamente en cada lista con el atajo <kbd>/</kbd>.</p></div><div class="mf"><button class="btn" value="x" autofocus>Cerrar</button></div></form></dialog>
+
+<main class="page" id="main">
+<div class="ph1">
+ <h1 class="t">Mesa de entrada</h1>
+ <div class="acts">
+  <div class="menuwrap">
+   <button class="btn sec" id="exp" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span id="explabel">Exportar</span><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button>
+   <ul class="menu" id="menu" role="menu" aria-label="Formato de exportación" hidden>
+    <li role="presentation" class="hd" id="menuhd"></li>
+    <li role="none"><button role="menuitem" data-f="xlsx" type="button">Excel <small>.xlsx</small></button></li>
+    <li role="none"><button role="menuitem" data-f="csv" type="button">CSV, separado por comas <small>.csv</small></button></li>
+    <li role="none"><button role="menuitem" data-f="csv;" type="button">CSV para Excel en español, con punto y coma <small>.csv</small></button></li>
+    <li role="none"><button role="menuitem" data-f="tsv" type="button">Texto separado por tabulaciones <small>.tsv</small></button></li>
+   </ul>
+  </div>
+  <button class="btn pri" id="pick" type="button">+ Subir documentos</button>
+ </div>
+</div>
 <section class="intake" aria-label="Ingreso de documentos">
  <div class="drop" id="drop">
   <span class="ic" aria-hidden="true"><svg class="i"><use href="#i-upload"/></svg></span>
   <div class="txt"><h2>Soltá los documentos acá</h2><p id="drophint">PDF, JPG, PNG o una foto del celular. Hasta 4 MB por archivo. Podés subir varios a la vez.</p></div>
   <input type="file" id="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" class="sr" tabindex="-1" aria-label="Elegir documentos">
-  <button class="btn pri" id="pick" type="button"><svg class="i"><use href="#i-upload"/></svg>Subir documentos</button>
  </div>
- <div class="channels" role="group" aria-labelledby="chh">
+ <div class="card chcard" role="group" aria-labelledby="chh">
   <h2 id="chh">Por dónde llegan · filtrar por origen</h2>
   <div class="chrow" id="chrow"></div>
  </div>
 </section>
-<section class="pane work" aria-label="Documentos recibidos">
- <div class="bar">
-  <nav class="filters" id="filters" aria-label="Estados"></nav>
-  <div class="tools">
-   <label for="range">Recibidos</label>
-   <select id="range"><option value="30">Últimos 30 días</option><option value="60">Últimos 60 días</option><option value="90" selected>Últimos 90 días</option><option value="365">Último año</option></select>
-   <div class="menuwrap">
-    <button class="btn pri" id="exp" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" title="Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados"><svg class="i"><use href="#i-download"/></svg><span id="explabel">Exportar</span><svg class="i"><use href="#i-chev"/></svg></button>
-    <ul class="menu" id="menu" role="menu" aria-label="Formato de exportación" hidden>
-     <li role="presentation" class="hd" id="menuhd"></li>
-     <li role="none"><button role="menuitem" data-f="xlsx" type="button">Excel <small>.xlsx</small></button></li>
-     <li role="none"><button role="menuitem" data-f="csv" type="button">CSV, separado por comas <small>.csv</small></button></li>
-     <li role="none"><button role="menuitem" data-f="csv;" type="button">CSV para Excel en español, con punto y coma <small>.csv</small></button></li>
-     <li role="none"><button role="menuitem" data-f="tsv" type="button">Texto separado por tabulaciones <small>.tsv</small></button></li>
-    </ul>
-   </div>
-  </div>
+<p class="sr" aria-live="polite">Atajos: barra diagonal enfoca la búsqueda.</p>
+<section class="card" aria-label="Documentos recibidos">
+ <div class="strip">
+  <div class="sbox"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="q" placeholder="Buscar en registros…  (atajo /)" aria-label="Buscar en registros" autocomplete="off"></div>
+  <div class="pop"><button class="btn" id="bflt" type="button" aria-expanded="false" aria-controls="pflt"><svg class="i" aria-hidden="true"><use href="#i-filter"/></svg>Filtros</button>
+   <div class="popm" id="pflt" hidden><h3>Filtros</h3><div class="fl"><span id="rl">Recibidos</span><select id="range" aria-labelledby="rl"><option value="30">Últimos 30 días</option><option value="60">Últimos 60 días</option><option value="90" selected>Últimos 90 días</option><option value="365">Último año</option></select></div></div></div>
+  <div class="pop"><button class="btn" id="bcol" type="button" aria-expanded="false" aria-controls="pcol"><svg class="i" aria-hidden="true"><use href="#i-cols"/></svg>Columnas</button>
+   <div class="popm" id="pcol" hidden><h3>Columnas</h3>
+    <label><input type="checkbox" data-c="num" checked> Número y tipo</label><label><input type="checkbox" data-c="fecha" checked> Fecha</label><label><input type="checkbox" data-c="conf" checked> Confianza</label></div></div>
  </div>
- <div class="sum"><h2 id="ttl">Todos los documentos</h2><span id="cnt"></span><span id="kpi"></span></div>
+ <div class="chips" id="chips" aria-label="Filtros activos"></div>
+ <div class="stat"><nav class="stat" style="padding:0;border:0" id="filters" aria-label="Estados"></nav></div>
  <div class="tw" id="tw">
-  <table>
+  <table id="tbl">
    <caption class="sr">Documentos recibidos por Arconte</caption>
-   <colgroup><col style="width:44px"><col style="width:196px"><col style="width:100px"><col><col style="width:128px"><col style="width:140px"><col style="width:92px"><col style="width:128px"><col style="width:100px"><col style="width:132px"><col style="width:108px"><col style="width:64px"></colgroup>
+   <colgroup><col style="width:44px"><col style="width:220px"><col><col class="c-num" style="width:156px"><col class="c-fecha" style="width:108px"><col style="width:136px"><col class="c-conf" style="width:104px"><col style="width:132px"><col style="width:80px"></colgroup>
    <thead><tr>
     <th class="pick"><input type="checkbox" id="all" aria-label="Seleccionar todos los documentos que se pueden exportar"></th>
-    <th scope="col">Documento</th><th scope="col">Tipo</th><th scope="col">Proveedor</th><th scope="col">CUIT</th><th scope="col">Número</th><th scope="col">Fecha</th><th scope="col" class="num">Total</th><th scope="col" class="num">Confianza</th><th scope="col">Estado</th><th scope="col">Origen</th><th scope="col"><span class="sr">Alertas</span><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg></th>
+    <th scope="col">Documento</th><th scope="col">Proveedor</th><th scope="col" class="c-num">Número</th><th scope="col" class="c-fecha">Fecha</th><th scope="col" class="num">Total</th><th scope="col" class="num c-conf">Confianza</th><th scope="col">Estado</th><th scope="col"><span class="sr">Alertas</span><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg></th>
    </tr></thead>
    <tbody id="rows"></tbody>
   </table>
@@ -202,12 +296,24 @@ input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--color-pr
    <div class="acts"><button class="btn" id="clr" type="button">Ver todos los estados</button><button class="btn" id="wide" type="button">Ampliar al último año</button></div>
   </div>
  </div>
+ <div class="foot"><span id="cnt"></span><span id="kpi"></span></div>
 </section>
 </main>
-</div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden><b id="tt"></b><span id="td"></span></div>
+
 <script>
-const DOCS=[{"id":1,"name":"ARC-000151","file":"WhatsApp Image 2026-06-15 at 09.41.jpg","status":"Processing","source":"WhatsApp","rec":"2026-06-15","alerts":[],"verified":false,"conf":null},{"id":2,"name":"ARC-000150","file":"factura-escaneada-0615.pdf","status":"Processing","source":"Upload","rec":"2026-06-15","alerts":[],"verified":false,"conf":null},{"id":3,"name":"ARC-000149","file":"scan_0034.pdf","status":"Error","source":"Email","rec":"2026-06-14","alerts":[],"verified":false,"conf":null,"err":"Arconte no pudo conectarse para leer el documento. Intentá de nuevo en unos minutos."},{"id":4,"name":"ARC-000148","file":"IMG_4471.heic","status":"Error","source":"WhatsApp","rec":"2026-06-14","alerts":[],"verified":false,"conf":null,"err":"Formato no soportado: .heic. Arconte lee PDF, PNG, JPG y WEBP."},{"id":5,"name":"ARC-000147","file":"WhatsApp Image 2026-06-12 at 16.05.jpg","status":"Review","source":"WhatsApp","rec":"2026-06-12","alerts":["AMOUNT","PRICE","DUE_SOON"],"verified":false,"conf":89,"type":"Factura","supplier":"Distribuidora Pampa Norte S.R.L.","cuit":"30-25179338-3","foreign":false,"number":"A 0004-00012345","date":"2026-06-02","total":2960224.5,"cur":"ARS"},{"id":6,"name":"ARC-000146","file":"FA-0012-00004871.pdf","status":"Review","source":"Email","rec":"2026-06-11","alerts":["NEW_SUPPLIER"],"verified":false,"conf":74,"type":"Factura","supplier":"Papelera Los Andes S.A.","cuit":"30-13584570-8","foreign":false,"number":"A 0012-00004871","date":"2026-06-09","total":464882.0,"cur":"ARS"},{"id":7,"name":"ARC-000145","file":"honorarios-mayo.jpg","status":"Review","source":"Upload","rec":"2026-06-10","alerts":[],"verified":false,"conf":69,"type":"Factura","supplier":"Estudio Ferreyra y Asociados","cuit":"20-15534786-5","foreign":false,"number":"C 0002-00000318","date":"2026-06-08","total":185000.0,"cur":"ARS"},{"id":8,"name":"ARC-000144","file":"Nordwind-INV-2026-0611.pdf","status":"Review","source":"Email","rec":"2026-06-09","alerts":["NEW_SUPPLIER"],"verified":false,"conf":77,"type":"Factura","supplier":"Nordwind Cloud GmbH","cuit":"","foreign":true,"number":"—","date":"2026-06-01","total":1240.0,"cur":"USD"},{"id":9,"name":"ARC-000143","file":"Factura A 0007-00031550.pdf","status":"Validated","source":"Upload","rec":"2026-06-08","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Ferretería Industrial Cuyana S.A.","cuit":"30-25923949-0","foreign":false,"number":"A 0007-00031550","date":"2026-06-05","total":759475.2,"cur":"ARS"},{"id":10,"name":"ARC-000142","file":"Costa-Atlantica-9926.pdf","status":"Validated","source":"Email","rec":"2026-06-05","alerts":["DUE_SOON"],"verified":true,"conf":94,"type":"Factura","supplier":"Servicios Informáticos Costa Atlántica S.A.","cuit":"30-22130691-7","foreign":false,"number":"A 0003-00009926","date":"2026-06-03","total":360580.0,"cur":"ARS"},{"id":11,"name":"ARC-000141","file":"WhatsApp Image 2026-06-04 at 11.22.jpg","status":"Validated","source":"WhatsApp","rec":"2026-06-04","alerts":[],"verified":true,"conf":91,"type":"Factura","supplier":"Alimentos del Litoral S.A.","cuit":"30-37068050-3","foreign":false,"number":"B 0015-00021407","date":"2026-06-02","total":173374.5,"cur":"ARS"},{"id":12,"name":"ARC-000140","file":"LRP-0021-00004412.pdf","status":"Approved","source":"Email","rec":"2026-06-03","alerts":[],"verified":true,"conf":98,"type":"Factura","supplier":"Logística Río de la Plata S.A.","cuit":"30-18690882-8","foreign":false,"number":"A 0021-00004412","date":"2026-05-30","total":1058750.0,"cur":"ARS"},{"id":13,"name":"ARC-000139","file":"nc-lubricantes-231.pdf","status":"Approved","source":"Upload","rec":"2026-06-02","alerts":[],"verified":true,"conf":97,"type":"NotaCredito","supplier":"Lubricantes Patagonia S.A.","cuit":"30-34253140-3","foreign":false,"number":"A 0009-00000231","date":"2026-05-29","total":116644.0,"cur":"ARS"},{"id":14,"name":"ARC-000138","file":"WhatsApp Image 2026-05-29 at 08.17.jpg","status":"Approved","source":"WhatsApp","rec":"2026-05-29","alerts":["PRICE"],"verified":true,"conf":93,"type":"Factura","supplier":"Transportes Mediterráneo S.R.L.","cuit":"30-16082239-9","foreign":false,"number":"A 0005-00018263","date":"2026-05-27","total":518666.5,"cur":"ARS"},{"id":15,"name":"ARC-000137","file":"Grafica-3A-7780.pdf","status":"Approved","source":"Email","rec":"2026-05-27","alerts":[],"verified":true,"conf":95,"type":"Factura","supplier":"Gráfica Tres Arroyos S.A.","cuit":"30-32720572-9","foreign":false,"number":"A 0011-00007780","date":"2026-05-26","total":173272.0,"cur":"ARS"},{"id":16,"name":"ARC-000136","file":"Costa-Atlantica-9927.pdf","status":"Review","source":"Email","rec":"2026-05-26","alerts":["TWIN","DUE_SOON"],"verified":false,"conf":88,"type":"Factura","supplier":"Servicios Informáticos Costa Atlántica S.A.","cuit":"30-22130691-7","foreign":false,"number":"A 0003-00009927","date":"2026-05-28","total":360580.0,"cur":"ARS"},{"id":17,"name":"ARC-000135","file":"insumos-medicos-2094.pdf","status":"Exported","source":"Upload","rec":"2026-05-14","alerts":[],"verified":true,"conf":97,"type":"Factura","supplier":"Insumos Médicos del Plata S.R.L.","cuit":"30-17012216-6","foreign":false,"number":"A 0006-00002094","date":"2026-05-12","total":590954.0,"cur":"ARS"},{"id":18,"name":"ARC-000134","file":"FA-0004-00012102.pdf","status":"Exported","source":"Email","rec":"2026-05-12","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Distribuidora Pampa Norte S.R.L.","cuit":"30-25179338-3","foreign":false,"number":"A 0004-00012102","date":"2026-05-08","total":2054218.1,"cur":"ARS"},{"id":19,"name":"ARC-000133","file":"WhatsApp Image 2026-05-08 at 17.40.jpg","status":"Exported","source":"WhatsApp","rec":"2026-05-08","alerts":[],"verified":false,"conf":92,"type":"Factura","supplier":"María Laura Quiroga","cuit":"27-14709988-1","foreign":false,"number":"C 0001-00000087","date":"2026-05-06","total":92000.0,"cur":"ARS"},{"id":20,"name":"ARC-000132","file":"ND-0007-00001209.pdf","status":"Exported","source":"Email","rec":"2026-05-05","alerts":[],"verified":true,"conf":95,"type":"NotaDebito","supplier":"Ferretería Industrial Cuyana S.A.","cuit":"30-25923949-0","foreign":false,"number":"B 0007-00001209","date":"2026-05-04","total":45798.5,"cur":"ARS"},{"id":21,"name":"ARC-000118","file":"Lubricantes-198.pdf","status":"Exported","source":"Email","rec":"2026-04-10","alerts":[],"verified":true,"conf":98,"type":"Factura","supplier":"Lubricantes Patagonia S.A.","cuit":"30-34253140-3","foreign":false,"number":"A 0009-00000198","date":"2026-04-08","total":1355200.0,"cur":"ARS"},{"id":22,"name":"ARC-000091","file":"LRP-3870.pdf","status":"Exported","source":"Upload","rec":"2026-02-18","alerts":[],"verified":true,"conf":97,"type":"Factura","supplier":"Logística Río de la Plata S.A.","cuit":"30-18690882-8","foreign":false,"number":"A 0021-00003870","date":"2026-02-16","total":834900.0,"cur":"ARS"},{"id":23,"name":"ARC-000064","file":"Alimentos-19822.pdf","status":"Exported","source":"Email","rec":"2026-01-21","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Alimentos del Litoral S.A.","cuit":"30-37068050-3","foreign":false,"number":"A 0015-00019822","date":"2026-01-19","total":499125.0,"cur":"ARS"}];
+(function(){
+ const b=document.getElementById('lbtn'),m=document.getElementById('lmenu');
+ function set(o){m.hidden=!o;b.setAttribute('aria-expanded',o);}
+ b.addEventListener('click',()=>set(m.hidden));
+ document.addEventListener('click',e=>{if(!m.hidden&&!e.target.closest('.launch'))set(false);});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!m.hidden){set(false);b.focus();}
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();document.getElementById('gsd').showModal();}});
+ document.getElementById('gsb').addEventListener('click',()=>document.getElementById('gsd').showModal());
+})();
+</script>
+<script>const DOCS=[{"id":1,"name":"ARC-000151","file":"WhatsApp Image 2026-06-15 at 09.41.jpg","status":"Processing","source":"WhatsApp","rec":"2026-06-15","alerts":[],"verified":false,"conf":null},{"id":2,"name":"ARC-000150","file":"factura-escaneada-0615.pdf","status":"Processing","source":"Upload","rec":"2026-06-15","alerts":[],"verified":false,"conf":null},{"id":3,"name":"ARC-000149","file":"scan_0034.pdf","status":"Error","source":"Email","rec":"2026-06-14","alerts":[],"verified":false,"conf":null,"err":"Arconte no pudo conectarse para leer el documento. Intentá de nuevo en unos minutos."},{"id":4,"name":"ARC-000148","file":"IMG_4471.heic","status":"Error","source":"WhatsApp","rec":"2026-06-14","alerts":[],"verified":false,"conf":null,"err":"Formato no soportado: .heic. Arconte lee PDF, PNG, JPG y WEBP."},{"id":5,"name":"ARC-000147","file":"WhatsApp Image 2026-06-12 at 16.05.jpg","status":"Review","source":"WhatsApp","rec":"2026-06-12","alerts":["AMOUNT","PRICE","DUE_SOON"],"verified":false,"conf":89,"type":"Factura","supplier":"Distribuidora Pampa Norte S.R.L.","cuit":"30-25179338-3","foreign":false,"number":"A 0004-00012345","date":"2026-06-02","total":2960224.5,"cur":"ARS"},{"id":6,"name":"ARC-000146","file":"FA-0012-00004871.pdf","status":"Review","source":"Email","rec":"2026-06-11","alerts":["NEW_SUPPLIER"],"verified":false,"conf":74,"type":"Factura","supplier":"Papelera Los Andes S.A.","cuit":"30-13584570-8","foreign":false,"number":"A 0012-00004871","date":"2026-06-09","total":464882.0,"cur":"ARS"},{"id":7,"name":"ARC-000145","file":"honorarios-mayo.jpg","status":"Review","source":"Upload","rec":"2026-06-10","alerts":[],"verified":false,"conf":69,"type":"Factura","supplier":"Estudio Ferreyra y Asociados","cuit":"20-15534786-5","foreign":false,"number":"C 0002-00000318","date":"2026-06-08","total":185000.0,"cur":"ARS"},{"id":8,"name":"ARC-000144","file":"Nordwind-INV-2026-0611.pdf","status":"Review","source":"Email","rec":"2026-06-09","alerts":["NEW_SUPPLIER"],"verified":false,"conf":77,"type":"Factura","supplier":"Nordwind Cloud GmbH","cuit":"","foreign":true,"number":"—","date":"2026-06-01","total":1240.0,"cur":"USD"},{"id":9,"name":"ARC-000143","file":"Factura A 0007-00031550.pdf","status":"Validated","source":"Upload","rec":"2026-06-08","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Ferretería Industrial Cuyana S.A.","cuit":"30-25923949-0","foreign":false,"number":"A 0007-00031550","date":"2026-06-05","total":759475.2,"cur":"ARS"},{"id":10,"name":"ARC-000142","file":"Costa-Atlantica-9926.pdf","status":"Validated","source":"Email","rec":"2026-06-05","alerts":["DUE_SOON"],"verified":true,"conf":94,"type":"Factura","supplier":"Servicios Informáticos Costa Atlántica S.A.","cuit":"30-22130691-7","foreign":false,"number":"A 0003-00009926","date":"2026-06-03","total":360580.0,"cur":"ARS"},{"id":11,"name":"ARC-000141","file":"WhatsApp Image 2026-06-04 at 11.22.jpg","status":"Validated","source":"WhatsApp","rec":"2026-06-04","alerts":[],"verified":true,"conf":91,"type":"Factura","supplier":"Alimentos del Litoral S.A.","cuit":"30-37068050-3","foreign":false,"number":"B 0015-00021407","date":"2026-06-02","total":173374.5,"cur":"ARS"},{"id":12,"name":"ARC-000140","file":"LRP-0021-00004412.pdf","status":"Approved","source":"Email","rec":"2026-06-03","alerts":[],"verified":true,"conf":98,"type":"Factura","supplier":"Logística Río de la Plata S.A.","cuit":"30-18690882-8","foreign":false,"number":"A 0021-00004412","date":"2026-05-30","total":1058750.0,"cur":"ARS"},{"id":13,"name":"ARC-000139","file":"nc-lubricantes-231.pdf","status":"Approved","source":"Upload","rec":"2026-06-02","alerts":[],"verified":true,"conf":97,"type":"NotaCredito","supplier":"Lubricantes Patagonia S.A.","cuit":"30-34253140-3","foreign":false,"number":"A 0009-00000231","date":"2026-05-29","total":116644.0,"cur":"ARS"},{"id":14,"name":"ARC-000138","file":"WhatsApp Image 2026-05-29 at 08.17.jpg","status":"Approved","source":"WhatsApp","rec":"2026-05-29","alerts":["PRICE"],"verified":true,"conf":93,"type":"Factura","supplier":"Transportes Mediterráneo S.R.L.","cuit":"30-16082239-9","foreign":false,"number":"A 0005-00018263","date":"2026-05-27","total":518666.5,"cur":"ARS"},{"id":15,"name":"ARC-000137","file":"Grafica-3A-7780.pdf","status":"Approved","source":"Email","rec":"2026-05-27","alerts":[],"verified":true,"conf":95,"type":"Factura","supplier":"Gráfica Tres Arroyos S.A.","cuit":"30-32720572-9","foreign":false,"number":"A 0011-00007780","date":"2026-05-26","total":173272.0,"cur":"ARS"},{"id":16,"name":"ARC-000136","file":"Costa-Atlantica-9927.pdf","status":"Review","source":"Email","rec":"2026-05-26","alerts":["TWIN","DUE_SOON"],"verified":false,"conf":88,"type":"Factura","supplier":"Servicios Informáticos Costa Atlántica S.A.","cuit":"30-22130691-7","foreign":false,"number":"A 0003-00009927","date":"2026-05-28","total":360580.0,"cur":"ARS"},{"id":17,"name":"ARC-000135","file":"insumos-medicos-2094.pdf","status":"Exported","source":"Upload","rec":"2026-05-14","alerts":[],"verified":true,"conf":97,"type":"Factura","supplier":"Insumos Médicos del Plata S.R.L.","cuit":"30-17012216-6","foreign":false,"number":"A 0006-00002094","date":"2026-05-12","total":590954.0,"cur":"ARS"},{"id":18,"name":"ARC-000134","file":"FA-0004-00012102.pdf","status":"Exported","source":"Email","rec":"2026-05-12","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Distribuidora Pampa Norte S.R.L.","cuit":"30-25179338-3","foreign":false,"number":"A 0004-00012102","date":"2026-05-08","total":2054218.1,"cur":"ARS"},{"id":19,"name":"ARC-000133","file":"WhatsApp Image 2026-05-08 at 17.40.jpg","status":"Exported","source":"WhatsApp","rec":"2026-05-08","alerts":[],"verified":false,"conf":92,"type":"Factura","supplier":"María Laura Quiroga","cuit":"27-14709988-1","foreign":false,"number":"C 0001-00000087","date":"2026-05-06","total":92000.0,"cur":"ARS"},{"id":20,"name":"ARC-000132","file":"ND-0007-00001209.pdf","status":"Exported","source":"Email","rec":"2026-05-05","alerts":[],"verified":true,"conf":95,"type":"NotaDebito","supplier":"Ferretería Industrial Cuyana S.A.","cuit":"30-25923949-0","foreign":false,"number":"B 0007-00001209","date":"2026-05-04","total":45798.5,"cur":"ARS"},{"id":21,"name":"ARC-000118","file":"Lubricantes-198.pdf","status":"Exported","source":"Email","rec":"2026-04-10","alerts":[],"verified":true,"conf":98,"type":"Factura","supplier":"Lubricantes Patagonia S.A.","cuit":"30-34253140-3","foreign":false,"number":"A 0009-00000198","date":"2026-04-08","total":1355200.0,"cur":"ARS"},{"id":22,"name":"ARC-000091","file":"LRP-3870.pdf","status":"Exported","source":"Upload","rec":"2026-02-18","alerts":[],"verified":true,"conf":97,"type":"Factura","supplier":"Logística Río de la Plata S.A.","cuit":"30-18690882-8","foreign":false,"number":"A 0021-00003870","date":"2026-02-16","total":834900.0,"cur":"ARS"},{"id":23,"name":"ARC-000064","file":"Alimentos-19822.pdf","status":"Exported","source":"Email","rec":"2026-01-21","alerts":[],"verified":true,"conf":96,"type":"Factura","supplier":"Alimentos del Litoral S.A.","cuit":"30-37068050-3","foreign":false,"number":"A 0015-00019822","date":"2026-01-19","total":499125.0,"cur":"ARS"}];
+
 const TODAY=new Date('2026-06-15T12:00:00');
 const ST={Processing:['Procesando','info'],Review:['Revisión','warning'],Validated:['Validado','primary'],Approved:['Aprobado','success'],Exported:['Exportado','neutral'],Error:['Error','danger']};
 const FILTERS=[['all','Todos',''],['Review','Revisión','warning'],['Processing','Procesando','info'],['Validated','Validado','primary'],['Approved','Aprobado','success'],['Exported','Exportado','neutral'],['Error','Error','danger'],['alerts','Con alertas','warning']];
@@ -215,66 +321,66 @@ const TYPES={Factura:'Factura',NotaCredito:'Nota de crédito',NotaDebito:'Nota d
 const SRC={Upload:['Subida','upload'],WhatsApp:['WhatsApp','chat'],Email:['Email','mail']};
 const ALERTS={FUTURE_DATE:'Fecha de emisión futura',OLD_DATE:'Documento antiguo',NEW_SUPPLIER:'Proveedor nuevo',TWIN:'Posible repetido',AMOUNT:'Importe superior al habitual',PRICE:'Subió el precio unitario',DUE_SOON:'Vence pronto'};
 const THRESHOLD=85;
-const st={filter:'all',range:90,origin:null,sel:new Set(),menu:false};
+const RNG={30:'Últimos 30 días',60:'Últimos 60 días',90:'Últimos 90 días',365:'Último año'};
+const st={filter:'all',range:90,origin:null,q:'',sel:new Set(),menu:false};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const money=(n,c)=>c==='USD'?'US$ '+n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}):'$ '+n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
-const initials=s=>{const w=s.split(' ').filter(x=>x.length>2);return esc((w[0][0]+(w[1]?w[1][0]:'')).toUpperCase());};
+const money=(n,c)=>(c==='USD'?'US$ ':'$ ')+n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const dmy=iso=>iso.split('-').reverse().join('/');
-const icon=n=>`<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const icon=n=>`<svg class="i" aria-hidden="true" style="width:${n==='x'?12:16}px;height:${n==='x'?12:16}px"><use href="#i-${n}"/></svg>`;
 const inRange=d=>(TODAY-new Date(d.rec+'T12:00:00'))/864e5<=st.range;
 const exportable=d=>d.status==='Approved'||d.status==='Exported';
-function base(){return DOCS.filter(d=>inRange(d)&&(!st.origin||d.source===st.origin));}
+const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const matchQ=d=>!st.q||norm([d.name,d.file,d.supplier,d.cuit,d.number].join(' ')).includes(norm(st.q));
+function base(){return DOCS.filter(d=>inRange(d)&&matchQ(d)&&(!st.origin||d.source===st.origin));}
 function visible(){const b=base();return st.filter==='all'?b:st.filter==='alerts'?b.filter(d=>d.alerts.length):b.filter(d=>d.status===st.filter);}
 function toast(t,d,kind){const e=$('#toast');$('#tt').textContent=t;$('#td').textContent=d||'';e.className='toast '+(kind||'');e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,5200);}
 function renderChannels(){
  const inR=DOCS.filter(inRange);
- const meta={Upload:['Subida','Arrastrar o elegir archivos'],WhatsApp:['WhatsApp','+54 9 11 5550-0142'],Email:['Email','facturas@surastral.example']};
- $('#chrow').innerHTML=Object.keys(meta).map(k=>`<button type="button" class="chip" data-o="${k}" aria-pressed="${st.origin===k}"><span class="gl">${icon(SRC[k][1])}</span><span><b>${meta[k][0]}</b><small>${meta[k][1]}</small></span><span class="n" aria-label="${inR.filter(d=>d.source===k).length} documentos">${inR.filter(d=>d.source===k).length}</span></button>`).join('');
+ const meta={Upload:['Subida manual','Arrastrar o elegir archivos'],WhatsApp:['WhatsApp','+54 9 11 5550-0142'],Email:['Email','facturas@surastral.example']};
+ $('#chrow').innerHTML=Object.keys(meta).map(k=>{const n=inR.filter(d=>d.source===k).length;return `<button type="button" class="chip" data-o="${k}" aria-pressed="${st.origin===k}"><span class="gl">${icon(SRC[k][1])}</span><span class="tx"><b>${meta[k][0]}</b><small>${meta[k][1]}</small></span><span class="n" aria-label="${n} documentos">${n}</span></button>`;}).join('');
+}
+function renderChips(){
+ const c=[`<span class="fchip">Recibidos: ${RNG[st.range]}</span>`];
+ if(st.origin)c.push(`<button type="button" class="fchip" data-rm="origin" aria-label="Quitar filtro de origen ${SRC[st.origin][0]}">Origen: ${SRC[st.origin][0]}${icon('x')}</button>`);
+ if(st.q)c.push(`<button type="button" class="fchip" data-rm="q" aria-label="Quitar búsqueda «${esc(st.q)}»">Búsqueda: ${esc(st.q)}${icon('x')}</button>`);
+ $('#chips').innerHTML=c.join('')+(st.origin||st.q?'<button type="button" class="clr" data-rm="all">Limpiar</button>':'');
 }
 function renderFilters(){
  const b=base();
- $('#filters').innerHTML=FILTERS.map(([k,l,tone],i)=>{const n=k==='all'?b.length:k==='alerts'?b.filter(d=>d.alerts.length).length:b.filter(d=>d.status===k).length;
+ $('#filters').innerHTML=FILTERS.map(([k,l,tone])=>{const n=k==='all'?b.length:k==='alerts'?b.filter(d=>d.alerts.length).length:b.filter(d=>d.status===k).length;
   return (k==='alerts'?'<span class="vsep" aria-hidden="true"></span>':'')+`<button type="button" class="fil" data-k="${k}" aria-pressed="${st.filter===k}">${tone?`<span class="dot ${tone}" aria-hidden="true"></span>`:''}<span>${l}</span><span class="c">${n}</span></button>`;}).join('');
 }
 function badge(d){const [l,t]=ST[d.status];return `<span class="badge ${t}">${d.status==='Processing'?'<span class="pulse" aria-hidden="true"></span>':''}${l}</span>`;}
 function row(d){
- const done=d.status!=='Processing'&&d.status!=='Error';
  const low=d.conf!==null&&d.conf<THRESHOLD;
- const sup=d.supplier?`<span class="supplier"><span class="av" aria-hidden="true">${initials(d.supplier)}</span><span class="nm" title="${esc(d.supplier)}">${esc(d.supplier)}</span></span>`:'<span class="muted">—</span>';
- const cuit=d.supplier?(d.foreign?'<span class="muted" title="Proveedor del exterior, sin CUIT">Exterior</span>':esc(d.cuit)):'<span class="muted">—</span>';
+ const sup=d.supplier?`<span title="${esc(d.supplier)}" style="font-weight:500">${esc(d.supplier)}</span><span class="sub2 mono" style="font-size:12px;line-height:16px">${d.foreign?'<span title="Proveedor del exterior, sin CUIT" style="font-family:var(--font-body)">Exterior</span>':esc(d.cuit)}</span>`:'<span class="muted">—</span>';
  const al=d.alerts.length?`<span class="alert" role="img" aria-label="${d.alerts.length===1?'1 alerta':d.alerts.length+' alertas'}: ${esc(d.alerts.map(a=>ALERTS[a]).join(', '))}" title="${esc(d.alerts.map(a=>ALERTS[a]).join('\n'))}">${icon('alert')}${d.alerts.length}</span>`:'';
  return `<tr data-id="${d.id}" class="${st.sel.has(d.id)?'sel':''}">
  <td class="pick">${exportable(d)?`<input type="checkbox" data-id="${d.id}" ${st.sel.has(d.id)?'checked':''} aria-label="Seleccionar ${d.name} para exportar">`:''}</td>
- <td><a class="dn" href="02-revision-documento.html" title="Abrir ${d.name}">${d.name}${d.verified?`<span class="seal" role="img" aria-label="Verificado: coincide con el código impreso en el documento" title="Verificado: coincide con el código impreso en el documento">${icon('seal')}</span>`:''}</a><span class="df">${icon(SRC[d.source][1])}<span title="${esc(d.file)}">${esc(d.file)}</span></span></td>
- <td>${d.type?TYPES[d.type]:'<span class="muted">—</span>'}</td>
+ <td><a class="dn" href="02-revision-documento.html" title="Abrir ${d.name}">${d.name}${d.verified?`<span class="seal" role="img" aria-label="Verificado: coincide con el código impreso en el documento" title="Verificado: coincide con el código impreso en el documento">${icon('seal')}</span>`:''}</a><span class="df" title="Origen: ${SRC[d.source][0]}">${icon(SRC[d.source][1])}<span title="${esc(d.file)}">${esc(d.file)}</span></span></td>
  <td>${sup}</td>
- <td class="mono">${cuit}</td>
- <td class="mono">${d.number&&d.number!=='—'?esc(d.number):'<span class="muted">—</span>'}</td>
- <td>${d.date?dmy(d.date):'<span class="muted">—</span>'}</td>
+ <td class="c-num">${d.number&&d.number!=='—'?`<span class="mono">${esc(d.number)}</span><span class="sub2">${TYPES[d.type]}</span>`:(d.type?TYPES[d.type]:'<span class="muted">—</span>')}</td>
+ <td class="c-fecha">${d.date?dmy(d.date):'<span class="muted">—</span>'}</td>
  <td class="num"><b style="font-weight:600">${d.total!=null?money(d.total,d.cur):'<span class="muted" style="font-weight:400">—</span>'}</b></td>
- <td class="num">${d.conf!==null?`<span class="conf ${low?'low':''}" ${low?`title="Por debajo del umbral de ${THRESHOLD}%"`:''}>${d.conf}%<span class="bar2" aria-hidden="true"><i style="width:${d.conf}%"></i></span></span>`:'<span class="muted">—</span>'}</td>
+ <td class="num c-conf">${d.conf!==null?`<span class="conf ${low?'low':''}" ${low?`title="Por debajo del umbral de ${THRESHOLD}%"`:''}>${d.conf}%<span class="bar2" aria-hidden="true"><i style="width:${d.conf}%"></i></span></span>`:'<span class="muted">—</span>'}</td>
  <td>${badge(d)}${d.err?`<span class="errmsg" title="${esc(d.err)}">${esc(d.err)}</span>`:''}</td>
- <td><span class="src">${icon(SRC[d.source][1])}${SRC[d.source][0]}</span></td>
  <td>${al}</td></tr>`;
 }
 function render(){
- renderChannels();renderFilters();
+ renderChannels();renderFilters();renderChips();
  const v=visible();
  $('#rows').innerHTML=v.map(row).join('');
- $('#empty').hidden=v.length>0;$('#tw').querySelector('table').style.display=v.length?'':'none';
- const fl=FILTERS.find(f=>f[0]===st.filter)[1];
- $('#ttl').textContent=st.filter==='all'?'Todos los documentos':fl==='Error'?'Con errores':fl==='Revisión'?'Para revisar':fl;
- $('#cnt').textContent=v.length===1?'1 documento':v.length+' documentos';
+ $('#empty').hidden=v.length>0;$('#tbl').style.display=v.length?'':'none';
+ $('#cnt').innerHTML=`<b>${v.length}</b> ${v.length===1?'documento':'documentos'}`;
  const b=base(),read=b.filter(d=>d.status!=='Processing'&&d.status!=='Error');
  const pass=read.length?Math.round(read.filter(d=>['Validated','Approved','Exported'].includes(d.status)&&d.conf>=THRESHOLD).length/read.length*100):null;
  $('#kpi').innerHTML=`<b>${b.filter(d=>d.status==='Review').length}</b> para revisar · <b>${b.filter(d=>d.status==='Approved').length}</b> listos para exportar · <b>${pass===null?'—':pass+'%'}</b> pasan sin que nadie los toque`;
  const names={all:'todos los estados',Review:'Revisión',Processing:'Procesando',Validated:'Validado',Approved:'Aprobado',Exported:'Exportado',Error:'Error',alerts:'Con alertas'};
- const rng={30:'los últimos 30 días',60:'los últimos 60 días',90:'los últimos 90 días',365:'el último año'}[st.range];
  if(!v.length){
-  $('#emptyt').textContent=!DOCS.length?'Todavía no hay documentos.':!b.length?'No se recibieron documentos en este período.':'No hay documentos en este estado.';
-  $('#emptyp').textContent=`Filtros activos: ${names[st.filter]}${st.origin?' · origen '+SRC[st.origin][0]:''} · ${rng}. Ampliá la búsqueda o subí un documento para ver Arconte en acción.`;
-  $('#clr').hidden=st.filter==='all'&&!st.origin;$('#wide').hidden=st.range===365;
+  $('#emptyt').textContent=!DOCS.length?'Todavía no hay documentos.':!b.length?'No se recibieron documentos con estos filtros.':'No hay documentos en este estado.';
+  $('#emptyp').textContent=`Filtros activos: ${names[st.filter]}${st.origin?' · origen '+SRC[st.origin][0]:''}${st.q?' · búsqueda «'+st.q+'»':''} · ${RNG[st.range]}. Ampliá la búsqueda o subí un documento para ver Arconte en acción.`;
+  $('#clr').hidden=st.filter==='all'&&!st.origin&&!st.q;$('#wide').hidden=st.range===365;
  }
  const all=$('#all'),ex=v.filter(exportable);
  all.disabled=!ex.length;all.checked=ex.length>0&&ex.every(d=>st.sel.has(d.id));all.indeterminate=!all.checked&&ex.some(d=>st.sel.has(d.id));
@@ -283,11 +389,19 @@ function render(){
  $('#exp').disabled=!n&&!pend;
  $('#menuhd').textContent=n?`Se exportan los ${n} documentos tildados.`:`Se exportan los ${pend} documentos aprobados.`;
 }
-$('#filters').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){st.filter=b.dataset.k;render();}});
-$('#chrow').addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(b){st.origin=st.origin===b.dataset.o?null:b.dataset.o;render();$('#chrow [data-o="'+(st.origin||'Upload')+'"]').focus();}});
+$('#filters').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b){st.filter=b.dataset.k;render();$('#filters [data-k="'+st.filter+'"]').focus();}});
+$('#chrow').addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(b){st.origin=st.origin===b.dataset.o?null:b.dataset.o;render();$('#chrow [data-o="'+b.dataset.o+'"]').focus();}});
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b)return;const k=b.dataset.rm;if(k==='origin'||k==='all')st.origin=null;if(k==='q'||k==='all'){st.q='';$('#q').value='';}render();});
+$('#q').addEventListener('input',e=>{st.q=e.target.value.trim();render();});
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$('#q').focus();}});
 $('#range').addEventListener('change',e=>{st.range=+e.target.value;render();});
-$('#clr').addEventListener('click',()=>{st.filter='all';st.origin=null;render();});
+$('#clr').addEventListener('click',()=>{st.filter='all';st.origin=null;st.q='';$('#q').value='';render();});
 $('#wide').addEventListener('click',()=>{st.range=365;$('#range').value='365';render();});
+function pop(btn,box){btn.addEventListener('click',()=>{const o=box.hidden;closePops();box.hidden=!o;btn.setAttribute('aria-expanded',o);});}
+function closePops(){[['#bflt','#pflt'],['#bcol','#pcol']].forEach(([b,p])=>{$(p).hidden=true;$(b).setAttribute('aria-expanded','false');});}
+pop($('#bflt'),$('#pflt'));pop($('#bcol'),$('#pcol'));
+document.addEventListener('click',e=>{if(!e.target.closest('.pop'))closePops();});
+$('#pcol').addEventListener('change',e=>{const c=e.target.dataset.c;if(c)$('#tbl').classList.toggle('hide-'+c,!e.target.checked);});
 $('#rows').addEventListener('click',e=>{
  const c=e.target.closest('input[type=checkbox]');
  if(c){const id=+c.dataset.id;c.checked?st.sel.add(id):st.sel.delete(id);render();const n=$('#rows input[data-id="'+id+'"]');if(n)n.focus();return;}
@@ -298,7 +412,7 @@ $('#all').addEventListener('change',e=>{visible().filter(exportable).forEach(d=>
 function menu(open){st.menu=open;$('#menu').hidden=!open;$('#exp').setAttribute('aria-expanded',open);if(open)$('#menu button').focus();}
 $('#exp').addEventListener('click',()=>menu(!st.menu));
 document.addEventListener('click',e=>{if(st.menu&&!e.target.closest('.menuwrap'))menu(false);});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&st.menu){menu(false);$('#exp').focus();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(st.menu){menu(false);$('#exp').focus();}closePops();}});
 $('#menu').addEventListener('keydown',e=>{const b=[...document.querySelectorAll('#menu button')],i=b.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();b[(i+1)%b.length].focus();}if(e.key==='ArrowUp'){e.preventDefault();b[(i-1+b.length)%b.length].focus();}});
 $('#menu').addEventListener('click',e=>{
  const b=e.target.closest('[data-f]');if(!b)return;menu(false);$('#exp').focus();
@@ -317,7 +431,7 @@ function intake(files){
   const id=Math.max(...DOCS.map(d=>d.id))+1;
   DOCS.push({id,name:'ARC-'+String(next++).padStart(6,'0'),file:f.name,status:'Processing',source:'Upload',rec:'2026-06-15',alerts:[],verified:false,conf:null});added++;
  });
- if(added){DOCS.sort((a,b)=>b.rec.localeCompare(a.rec)||b.name.localeCompare(a.name));st.filter='all';render();toast(added===1?'Arconte está leyendo el documento':'Arconte está leyendo '+added+' documentos','Los datos extraídos aparecen en unos segundos.','');}
+ if(added){DOCS.sort((a,b)=>b.rec.localeCompare(a.rec)||b.name.localeCompare(a.name));st.filter='all';st.q='';$('#q').value='';render();toast(added===1?'Arconte está leyendo el documento':'Arconte está leyendo '+added+' documentos','Los datos extraídos aparecen en unos segundos.','');}
 }
 $('#pick').addEventListener('click',()=>$('#file').click());
 $('#file').addEventListener('change',e=>{intake(e.target.files);e.target.value='';});
