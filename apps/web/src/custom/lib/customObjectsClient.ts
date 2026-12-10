@@ -11,14 +11,17 @@ import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import {
-  createSqlOrder,
   getSqlOrder,
   isSqlOrderApiName,
   patchSqlOrder,
   runSqlOrderAction,
   sqlOrderToEnvelope,
 } from '@/core/lib/registry/sqlOrders';
-import { sqlOrderStatusTransitionPath } from '@/core/lib/registry/sqlOrderHelpers';
+import {
+  buildSqlOrderCreateBody,
+  sqlOrderStatusTransitionPath,
+  type SqlOrder,
+} from '@/core/lib/registry/sqlOrderHelpers';
 import {
   promoteLookupLikeFields,
   resolveLookupTarget,
@@ -251,7 +254,15 @@ export async function createRecord<T = Record<string, unknown>>(input: {
   const normalized = normalizeDataKeys(input.data);
   const stripped = stripReservedKeys(normalized);
   if (isSqlOrderApiName(input.apiName)) {
-    return createSqlOrder(stripped) as Promise<RecordEnvelope<T>>;
+    // The Rust Order object has a required `Name`: forward the form's value next to the
+    // customer/notes/lines that buildSqlOrderCreateBody keeps (it drops everything else).
+    const body = buildSqlOrderCreateBody(stripped);
+    const name = typeof stripped.Name === 'string' ? stripped.Name.trim() : '';
+    const created = await customObjectsFetch<SqlOrder>('/objects/Order/records', {
+      method: 'POST',
+      body: JSON.stringify(name ? { ...body, data: { Name: name, ...body.data } } : body),
+    });
+    return sqlOrderToEnvelope(created) as RecordEnvelope<T>;
   }
   const path = `/objects/${input.apiName}/records`;
   return toEnvelope(

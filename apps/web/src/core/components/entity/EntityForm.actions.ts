@@ -29,6 +29,8 @@ export type ActionState =
 
 type SubmitMode = 'edit' | 'create';
 
+const ORDER_OBJECT_API_NAME = 'Order';
+const ORDER_LINES_KEY = 'items';
 const SUBMIT_METADATA = new Set(['objectKey', 'slug', 'recordId', 'mode', 'redirect']);
 
 function displayIssue(
@@ -197,6 +199,18 @@ export async function submitEntityAction(
   const resource = permissionResourceFromApiName(objectKey);
   if (resourceHasFlsGrants(resource, grants)) {
     for (const key of Object.keys(data)) {
+      // `items` on Order is the line-items payload from OrderLineItemsEditor,
+      // not an object field: it has no FLS row and is governed by the order
+      // create capability (checked above); Rust validates the lines itself.
+      // Real fields (declared by the schema / kind-* inputs) are never exempt.
+      if (
+        objectKey === ORDER_OBJECT_API_NAME &&
+        key === ORDER_LINES_KEY &&
+        !kindByApiName.has(key) &&
+        !(fields ?? []).some((f) => f.apiName === key)
+      ) {
+        continue;
+      }
       const fls = fieldCapabilitiesFromGrants(objectKey, key, grants);
       const allowed = mode === 'create' ? fls.canCreate : fls.canEdit;
       if (!allowed) {

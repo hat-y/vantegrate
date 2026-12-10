@@ -26,6 +26,8 @@ import { useViewPreferences } from '@/custom/hooks/useViewPreferences';
 export interface EntityListClientProps {
   objectKey: string;
   fields: FieldDefinition[];
+  /** Resolved lookup options keyed by field apiName; feeds the filter panel's value selects. */
+  lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
   /**
    * apiNames of the columns the table draws when the URL has no `?fields=`.
    * The picker must show these as checked — an empty URL means "defaults",
@@ -39,6 +41,7 @@ export interface EntityListClientProps {
 export default function EntityListClient({
   objectKey,
   fields,
+  lookupOptions,
   defaultColumns,
   viewId,
   baselineView,
@@ -60,6 +63,7 @@ export default function EntityListClient({
     <EntityListToolbar
       objectKey={objectKey}
       fields={fields}
+      lookupOptions={lookupOptions}
       renderColumnTrigger={() => (
         <ColumnPickerTrigger
           fields={fields}

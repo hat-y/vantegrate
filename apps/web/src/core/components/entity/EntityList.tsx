@@ -345,6 +345,7 @@ function ListChrome({
               defaultColumns={defaultColumns}
               viewId={viewId}
               baselineView={baselineView}
+              lookupOptions={lookupOptions}
             />
           </Suspense>
         </div>
