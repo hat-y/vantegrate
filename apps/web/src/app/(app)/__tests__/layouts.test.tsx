@@ -90,7 +90,9 @@ describe('Setup page gate (client navigation does not re-run the layout)', () =>
 });
 
 describe('App layout', () => {
-  type Shell = React.ReactElement<{ children: React.ReactElement<{ username: string; profile: string }> }>;
+  type Shell = React.ReactElement<{
+    children: React.ReactElement<{ username: string; profile: string; canManageSetup: boolean }>;
+  }>;
   const shellProps = (el: unknown) => (el as Shell).props.children.props;
 
   it('shows the displayName from /me (the Rust JWT carries none) and the Setup entry only with setup:manage', async () => {
@@ -98,11 +100,13 @@ describe('App layout', () => {
     const admin = shellProps(await AppLayout({ children: child }));
     expect(admin.username).toBe('Ana Pérez');
     expect(admin.profile).toBe('admin');
+    expect(admin.canManageSetup).toBe(true);
     await stub.close();
 
     await start(meReply(['customers:read'], 'admin'));
     const plain = shellProps(await AppLayout({ children: child }));
     expect(plain.profile).not.toBe('admin');
+    expect(plain.canManageSetup).toBe(false);
   });
 
   it('a rejected session leaves through the refresh/logout redirects', async () => {

@@ -49,7 +49,7 @@ async function listAllObjects(cookieHeader: string): Promise<UpstreamObject[]> {
   for (;;) {
     const result = await fetchJson(
       cookieHeader,
-      `/api/objects?page=${page}&pageSize=${pageSize}`,
+      `/api/v1/objects?page=${page}&pageSize=${pageSize}`,
     );
     if (!result.ok) {
       throw result.response;
@@ -77,7 +77,7 @@ async function listFieldsForObject(
 ): Promise<UpstreamField[]> {
   const result = await fetchJson(
     cookieHeader,
-    `/api/objects/${encodeURIComponent(apiName)}/schema`,
+    `/api/v1/objects/${encodeURIComponent(apiName)}/schema`,
   );
   if (!result.ok) {
     // Skip objects whose schema cannot be read; still show the object row.

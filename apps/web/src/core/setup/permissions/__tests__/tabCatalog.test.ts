@@ -17,10 +17,10 @@ import { combineMatrices, matrixToGrants } from '@/core/setup/permissions/grants
 import { FALLBACK_OBJECT_CATALOG } from '@/core/setup/permissions/objectCatalog';
 
 describe('tabCatalog', () => {
-  it('normalizes hyphenated slugs for permission keys', () => {
-    expect(tabPermSegment('chat-console')).toBe('chat_console');
+  it('keeps the raw slug in permission keys (hyphens are never rewritten)', () => {
+    expect(tabPermSegment('chat-console')).toBe('chat-console');
     expect(tabGrantKey('sellium', 'chat-console', 'available')).toBe(
-      'tab.sellium.chat_console:available',
+      'tab.sellium.chat-console:available',
     );
   });
 
@@ -40,7 +40,7 @@ describe('tabCatalog', () => {
     });
     const catalog = buildTabCatalog([app]);
     expect(catalog).toHaveLength(1);
-    expect(catalog[0]?.permTab).toBe('chat_console');
+    expect(catalog[0]?.permTab).toBe('chat-console');
   });
 
   it('Visible implies Available when converting matrix to grants', () => {
@@ -64,16 +64,16 @@ describe('tabCatalog', () => {
       available: false,
     }));
     const grants = tabMatrixToGrants(rows, ['customers:read']);
-    expect(grants).toContain('tab.sellium.chat_console:available');
-    expect(grants).toContain('tab.sellium.chat_console:visible');
+    expect(grants).toContain('tab.sellium.chat-console:available');
+    expect(grants).toContain('tab.sellium.chat-console:visible');
     expect(grants).toContain('customers:read');
   });
 
   it('preserves tab grants when saving object matrix', () => {
     const existing = [
       'customers:read',
-      'tab.sellium.chat_console:available',
-      'tab.sellium.chat_console:visible',
+      'tab.sellium.chat-console:available',
+      'tab.sellium.chat-console:visible',
       'app.sellium:hidden',
     ];
     const objectRows = matrixToGrants(
@@ -108,10 +108,10 @@ describe('tabCatalog', () => {
       existing,
       FALLBACK_OBJECT_CATALOG,
     );
-    expect(next).toContain('tab.sellium.chat_console:available');
-    expect(next).toContain('tab.sellium.chat_console:visible');
+    expect(next).toContain('tab.sellium.chat-console:available');
+    expect(next).toContain('tab.sellium.chat-console:visible');
     expect(next).toContain('app.sellium:hidden');
-    expect(isTabGrantKey('tab.sellium.chat_console:available')).toBe(true);
+    expect(isTabGrantKey('tab.sellium.chat-console:available')).toBe(true);
     expect(objectRows).toContain('customers:read');
     expect(withoutOwned.some(isTabGrantKey)).toBe(true);
   });
@@ -230,8 +230,8 @@ describe('filterNavByTabSettings', () => {
 
   it('filters to Available tabs when tab grants exist', () => {
     const perms = new Set([
-      'tab.sellium.chat_console:available',
-      'tab.sellium.chat_console:visible',
+      'tab.sellium.chat-console:available',
+      'tab.sellium.chat-console:visible',
     ]);
     const filtered = filterNavByTabSettings(apps, perms, 'available');
     expect(filtered[0]?.tabs.map((t) => t.SLUG)).toEqual(['chat-console']);
@@ -255,7 +255,7 @@ describe('filterNavByTabSettings', () => {
         ],
       }),
     ];
-    const perms = new Set(['tab.sellium.chat_console:available']);
+    const perms = new Set(['tab.sellium.chat-console:available']);
     const filtered = filterNavByTabSettings(withArconte, perms, 'available');
     expect(filtered.map((a) => a.NAME)).toEqual(['sellium']);
     expect(filtered[0].tabs.map((t) => t.SLUG)).toEqual(['chat-console']);

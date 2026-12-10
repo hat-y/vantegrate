@@ -155,7 +155,7 @@ describe('AppShell onPin/onUnpin wiring', () => {
     render(
       React.createElement(
         AppShell,
-        { username: 'test', profile: 'admin', children: React.createElement('div', null, 'content') },
+        { username: 'test', profile: 'admin', canManageSetup: true, children: React.createElement('div', null, 'content') },
       ),
     );
 
@@ -172,7 +172,7 @@ describe('AppShell onPin/onUnpin wiring', () => {
     render(
       React.createElement(
         AppShell,
-        { username: 'test', profile: 'admin', children: React.createElement('div', null, 'content') },
+        { username: 'test', profile: 'admin', canManageSetup: true, children: React.createElement('div', null, 'content') },
       ),
     );
 
@@ -208,6 +208,7 @@ describe('AppShell second header — ActiveAppBadge slot (Salesforce-style app-l
         {
           username: 'test',
           profile: 'admin',
+          canManageSetup: true,
           children: React.createElement('div', { 'data-testid': 'page-content' }, 'content'),
         },
       ),
@@ -235,6 +236,7 @@ describe('AppShell second header — ActiveAppBadge slot (Salesforce-style app-l
         {
           username: 'test',
           profile: 'admin',
+          canManageSetup: true,
           children: React.createElement('div', { 'data-testid': 'page-content' }, 'content'),
         },
       ),
@@ -259,6 +261,7 @@ describe('AppShell second header — ActiveAppBadge slot (Salesforce-style app-l
         {
           username: 'test',
           profile: 'admin',
+          canManageSetup: true,
           children: React.createElement('div', { 'data-testid': 'page-content' }, 'content'),
         },
       ),
@@ -279,6 +282,7 @@ describe('AppShell second header — ActiveAppBadge slot (Salesforce-style app-l
         {
           username: 'test',
           profile: 'admin',
+          canManageSetup: true,
           children: React.createElement('div', { 'data-testid': 'page-content' }, 'content'),
         },
       ),
@@ -301,6 +305,7 @@ describe('AppShell second header — ActiveAppBadge slot (Salesforce-style app-l
         {
           username: 'test',
           profile: 'admin',
+          canManageSetup: true,
           children: React.createElement('div', { 'data-testid': 'page-content' }, 'content'),
         },
       ),
@@ -329,6 +334,7 @@ describe('AppShell second header — ActiveAppBadge slot (Salesforce-style app-l
         {
           username: 'test',
           profile: 'admin',
+          canManageSetup: true,
           children: React.createElement('div', { 'data-testid': 'page-content' }, 'content'),
         },
       ),
@@ -362,6 +368,7 @@ describe('AppShell ARIA tabpanel wrapper (P0.2)', () => {
       React.createElement(AppShell, {
         username: 'test',
         profile: 'admin',
+          canManageSetup: true,
         children: React.createElement('div', { 'data-testid': 'page-content' }, 'content'),
       }),
     );
@@ -378,6 +385,7 @@ describe('AppShell ARIA tabpanel wrapper (P0.2)', () => {
       React.createElement(AppShell, {
         username: 'test',
         profile: 'admin',
+          canManageSetup: true,
         children: React.createElement('div', null, 'content'),
       }),
     );
@@ -391,6 +399,7 @@ describe('AppShell ARIA tabpanel wrapper (P0.2)', () => {
       React.createElement(AppShell, {
         username: 'test',
         profile: 'admin',
+          canManageSetup: true,
         children: React.createElement('div', null, 'content'),
       }),
     );
@@ -422,6 +431,7 @@ describe('AppShell second header (P1.8 + P1.11) — <nav> wrapper with hidden md
       React.createElement(AppShell, {
         username: 'test',
         profile: 'admin',
+          canManageSetup: true,
         children: React.createElement('div', null, 'content'),
       }),
     );
@@ -437,6 +447,7 @@ describe('AppShell second header (P1.8 + P1.11) — <nav> wrapper with hidden md
       React.createElement(AppShell, {
         username: 'test',
         profile: 'admin',
+          canManageSetup: true,
         children: React.createElement('div', null, 'content'),
       }),
     );
@@ -446,5 +457,26 @@ describe('AppShell second header (P1.8 + P1.11) — <nav> wrapper with hidden md
     });
     expect(nav.className).toMatch(/\bhidden\b/);
     expect(nav.className).toMatch(/\bmd:flex\b/);
+  });
+});
+
+describe('AppShell Setup entry (setup:manage from /me, never the profile label)', () => {
+  const shell = (props: { profile: string; canManageSetup: boolean }) =>
+    render(
+      React.createElement(AppShell, {
+        username: 'test',
+        ...props,
+        children: React.createElement('div', null, 'content'),
+      }),
+    );
+
+  it('shows the Setup gear with setup:manage even when the profile is not "admin"', () => {
+    shell({ profile: 'user', canManageSetup: true });
+    expect(screen.getByTestId('suite-bar-setup')).toBeTruthy();
+  });
+
+  it('hides the Setup gear without setup:manage even when the profile says "admin"', () => {
+    shell({ profile: 'admin', canManageSetup: false });
+    expect(screen.queryByTestId('suite-bar-setup')).toBeNull();
   });
 });

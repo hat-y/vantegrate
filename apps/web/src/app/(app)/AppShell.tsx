@@ -24,9 +24,16 @@ export interface AppShellProps {
   children: React.ReactNode;
   username: string;
   profile: string;
+  /** `setup:manage` from /me (S23): the only gate of the Setup entries. */
+  canManageSetup: boolean;
 }
 
-export default function AppShell({ children, username, profile }: AppShellProps) {
+export default function AppShell({
+  children,
+  username,
+  profile,
+  canManageSetup,
+}: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const tabs = useTabs();
@@ -148,13 +155,17 @@ export default function AppShell({ children, username, profile }: AppShellProps)
           </div>
 
           <div className="flex flex-shrink-0 items-center gap-3">
-            {profile.trim().toLowerCase() === 'admin' ? (
+            {canManageSetup ? (
               <>
                 <SuiteBarIcons />
                 <div className="h-4 w-px bg-border-subtle" />
               </>
             ) : null}
-            <UserProfileDropdown username={username} profile={profile} />
+            <UserProfileDropdown
+              username={username}
+              profile={profile}
+              canManageSetup={canManageSetup}
+            />
           </div>
         </div>
       </header>

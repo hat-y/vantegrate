@@ -67,7 +67,7 @@ describe('featureCatalog', () => {
     const withFeatures = featureMatrixToGrants(featureRows, [
       'customers:read',
       'chat:send',
-      'tab.sellium.chat_console:visible',
+      'tab.sellium.chat-console:visible',
     ]);
     const grants = tabMatrixToGrants(
       [
@@ -78,7 +78,7 @@ describe('featureCatalog', () => {
           tabLabel: 'Chat',
           tabId: 'tab-sellium-chat',
           permApp: 'sellium',
-          permTab: 'chat_console',
+          permTab: 'chat-console',
           available: true,
           visible: true,
         },
@@ -92,8 +92,8 @@ describe('featureCatalog', () => {
     expect(grants).toContain(featureGrantKey('chat', 'return_control'));
     expect(grants).toContain(featureGrantKey('chat', 'manage_folders'));
     expect(grants).toContain(featureGrantKey('chat', 'configure_agent'));
-    expect(grants).toContain('tab.sellium.chat_console:available');
-    expect(grants).toContain('tab.sellium.chat_console:visible');
+    expect(grants).toContain('tab.sellium.chat-console:available');
+    expect(grants).toContain('tab.sellium.chat-console:visible');
     expect(CONSOLE_FEATURE_CATALOG.some((f) => f.resource === 'process')).toBe(
       true,
     );

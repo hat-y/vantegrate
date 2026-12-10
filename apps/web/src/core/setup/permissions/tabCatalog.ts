@@ -4,11 +4,17 @@
  * Permission key shape (REQ-RBAC-003):
  *   tab.<app>.<tabSlug>:available | tab.<app>.<tabSlug>:visible
  *
- * Slugs with hyphens (chat-console) normalize to underscores (chat_console).
+ * Slugs are RAW (chat-console stays chat-console): Rust checks
+ * `tab.{app}.{slug}` with the stored slug (core-api/src/navigation.rs), and
+ * slugs are already lowercase `[a-z0-9-]`. Never map hyphens to underscores.
  */
 
+import type { AdminAppDto } from '@vantegrate/api-types';
 import type { NavApp } from '@/core/navigation/types';
-import { extractObjectKeyFromTabId } from '@/core/components/navigation/mergeNav';
+import {
+  extractObjectKeyFromTabId,
+  makeDynamicTabId,
+} from '@/core/components/navigation/mergeNav';
 
 export type TabSettingAction = 'available' | 'visible';
 
@@ -28,12 +34,9 @@ export type TabSettingRow = TabCatalogEntry & {
   visible: boolean;
 };
 
-/** Normalize a nav segment for permission keys (hyphen → underscore). */
+/** Permission-key segment of a nav slug: the raw slug (no hyphen rewriting). */
 export function tabPermSegment(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_|_$/g, '');
+  return raw.trim().toLowerCase();
 }
 
 export function tabGrantKey(
@@ -68,6 +71,39 @@ export function buildTabCatalog(apps: ReadonlyArray<NavApp>): TabCatalogEntry[] 
     if (appCmp !== 0) return appCmp;
     return a.tabLabel.localeCompare(b.tabLabel, 'es');
   });
+}
+
+/**
+ * Tab Settings catalog from the admin navigation (`GET /api/v1/admin/navigation`).
+ * Only active apps and active tabs (an object tab also needs an active object)
+ * are listed; slugs stay raw. Object tabs carry the dynamic id of their object so
+ * Object Settings can pair them (`findTabsForResource`).
+ */
+export function buildTabCatalogFromAdminNavigation(
+  apps: ReadonlyArray<AdminAppDto>,
+): TabCatalogEntry[] {
+  const navApps: NavApp[] = apps
+    .filter((app) => app.isActive)
+    .map((app) => ({
+      ID: `app-${app.slug}`,
+      NAME: app.slug,
+      LABEL: app.label,
+      ICON: app.icon ?? null,
+      SORT_ORDER: app.sortOrder,
+      tabs: app.tabs
+        .filter((tab) => tab.isActive && tab.objectActive !== false)
+        .map((tab) => ({
+          ID: tab.objectApiName
+            ? makeDynamicTabId(tab.objectApiName)
+            : `tab-${app.slug}-${tab.slug}`,
+          APP_ID: `app-${app.slug}`,
+          SLUG: tab.slug,
+          LABEL: tab.label,
+          COMPONENT_KEY: tab.componentKey ?? '',
+          SORT_ORDER: tab.sortOrder,
+        })),
+    }));
+  return buildTabCatalog(navApps);
 }
 
 export function grantsToTabMatrix(

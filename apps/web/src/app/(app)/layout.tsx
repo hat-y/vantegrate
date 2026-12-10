@@ -21,11 +21,12 @@ export default async function AppLayout({
     throw new Error('No se pudo cargar tu sesión. Intentá de nuevo en unos minutos.');
   }
 
-  // AppShell shows the Setup entry for `profile === 'admin'`; the admin gate
-  // is the `setup:manage` permission (S23), never the role key.
-  // A role key of `admin` without the permission must not open it either.
+  // The Setup entries show for `setup:manage` (S23), never for the role key
+  // or the profile label. A role key of `admin` without the permission must
+  // not open them either, so it is shown as a plain user.
+  const manageSetup = canManageSetup(me);
   const roleKey = me.user.role_key ?? '';
-  const profile = canManageSetup(me)
+  const profile = manageSetup
     ? 'admin'
     : roleKey.trim().toLowerCase() === 'admin'
       ? 'user'
@@ -33,7 +34,11 @@ export default async function AppLayout({
 
   return (
     <TabsIntegration>
-      <AppShell username={me.user.displayName || me.user.email} profile={profile}>
+      <AppShell
+        username={me.user.displayName || me.user.email}
+        profile={profile}
+        canManageSetup={manageSetup}
+      >
         {children}
       </AppShell>
     </TabsIntegration>

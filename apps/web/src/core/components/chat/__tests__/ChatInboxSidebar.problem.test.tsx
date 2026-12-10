@@ -16,8 +16,8 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({
-    permissions: new Set(),
-    roleKey: 'admin',
+    permissions: new Set(['setup:manage']),
+    roleKey: 'viewer',
     loading: false,
     error: null,
   }),

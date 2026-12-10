@@ -8,6 +8,8 @@ import { LogOut, Settings, User } from 'lucide-react';
 interface UserProfileDropdownProps {
   username: string;
   profile: string;
+  /** `setup:manage` from /me (S23): gates the Configuración entry, not the profile label. */
+  canManageSetup: boolean;
 }
 
 const PROFILE_LABELS: Record<string, string> = {
@@ -20,12 +22,15 @@ function formatProfileLabel(profile: string): string {
   return PROFILE_LABELS[key] ?? profile;
 }
 
-export function UserProfileDropdown({ username, profile }: UserProfileDropdownProps) {
+export function UserProfileDropdown({
+  username,
+  profile,
+  canManageSetup,
+}: UserProfileDropdownProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const logout = useLogout();
   const profileLabel = formatProfileLabel(profile);
-  const isAdmin = profile.trim().toLowerCase() === 'admin';
 
   useEffect(() => {
     if (!open) return;
@@ -92,7 +97,7 @@ export function UserProfileDropdown({ username, profile }: UserProfileDropdownPr
             <span className="text-xs">Próximamente</span>
           </div>
 
-          {isAdmin ? (
+          {canManageSetup ? (
             <Link
               href="/setup"
               role="menuitem"

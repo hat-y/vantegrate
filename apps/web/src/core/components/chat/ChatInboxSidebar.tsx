@@ -47,7 +47,6 @@ import {
 } from '@/custom/components/chat/chatConsoleModel';
 import type { FilterCriterion } from '@/custom/lib/filterOperators';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
-import { canManageChatFolders } from '@/core/auth/chatFolderAccess';
 import {
   type FolderFilter,
   conversationMatchesCriteria,
@@ -164,11 +163,10 @@ export default function ChatInboxSidebar({
   const router = useRouter();
   const activeId =
     activeConversationId ?? conversationIdFromPath(pathname);
-  const { roleKey, loading: permsLoading } = useEffectivePermissions();
-  const canManageFolders = canManageChatFolders({
-    loading: permsLoading,
-    roleKey,
-  });
+  const { permissions, loading: permsLoading } = useEffectivePermissions();
+  // Rust folder admin requires `setup:manage` (not a role key); hidden until
+  // /me resolves and when it failed (permissions stay empty then).
+  const canManageFolders = !permsLoading && permissions.has('setup:manage');
   const [refreshing, setRefreshing] = useState(false);
   const [conversations, setConversations] = useState(initialConversations);
   const [prevInitial, setPrevInitial] = useState(initialConversations);
