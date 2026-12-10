@@ -241,3 +241,91 @@ async fn the_module_key_of_an_entry_cannot_be_changed() {
     let list = listing(&t).await;
     assert_eq!(find(&list, "arconte")["moduleKey"], "arconte");
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn me_default_app_skips_an_app_whose_module_is_not_licensed() {
+    // Restores the licence even if an assertion below fails or panics.
+    let _licence = licence_guard::LicenceGuard::new("acme", "arconte");
+    reset().await;
+    let t = admin().await;
+    let tag = slug();
+    let (g_first, g_second, set_key) = (format!("{tag}-a"), format!("{tag}-b"), format!("{tag}-s"));
+    let email = format!("{tag}@example.test");
+    let password = env("CONTRACT_PASSWORD");
+    let body = json!({ "email": email, "password": password, "displayName": "Licencias" });
+    let reg = call(Method::POST, "/api/v1/auth/register", Some(&t), Some(body)).await;
+    reg.assert_status(201);
+    let uid = reg.body["id"].as_str().unwrap().to_string();
+    let login = json!({ "email": email, "password": password });
+    let token = call(Method::POST, "/api/v1/auth/login", None, Some(login))
+        .await
+        .body["accessToken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let grants = json!(["app.arconte:visible", "app.sellium:visible"]);
+    let set = json!({ "key": set_key, "label": "Licencias", "grants": grants });
+    call(Method::POST, "/api/v1/permission-sets", Some(&t), Some(set))
+        .await
+        .assert_status(201);
+    // "A" (arconte) sorts before "B" (sellium).
+    for (k, label, app) in [
+        (&g_first, "A arconte", "arconte"),
+        (&g_second, "B sellium", "sellium"),
+    ] {
+        let body =
+            json!({ "key": k, "label": label, "defaultAppSlug": app, "initialSets": [set_key] });
+        call(
+            Method::POST,
+            "/api/v1/permission-set-groups",
+            Some(&t),
+            Some(body),
+        )
+        .await
+        .assert_status(201);
+        let path = format!("/api/v1/users/{uid}/permission-set-groups/{k}");
+        call(
+            Method::POST,
+            &path,
+            Some(&t),
+            Some(json!({ "expirationDate": null })),
+        )
+        .await
+        .assert_status(204);
+    }
+    let default_app = || async {
+        let res = call(Method::GET, ME, Some(&token), None).await;
+        res.assert_status(200);
+        res.body["defaultAppSlug"].clone()
+    };
+    assert_eq!(default_app().await, "arconte");
+
+    revoke("arconte").await;
+    assert_eq!(
+        default_app().await,
+        "sellium",
+        "arconte is not licensed: skipped"
+    );
+    reset().await;
+    assert_eq!(default_app().await, "arconte", "licensed again");
+
+    for k in [&g_first, &g_second] {
+        call(
+            Method::DELETE,
+            &format!("/api/v1/permission-set-groups/{k}"),
+            Some(&t),
+            None,
+        )
+        .await
+        .assert_status(204);
+    }
+    call(
+        Method::DELETE,
+        &format!("/api/v1/permission-sets/{set_key}"),
+        Some(&t),
+        None,
+    )
+    .await
+    .assert_status(204);
+}

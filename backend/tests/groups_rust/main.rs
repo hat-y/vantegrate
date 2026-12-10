@@ -7,6 +7,7 @@
 //! `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` (the fixture admin). The shared
 //! `api_contracts::groups` tests cover the routes that also exist on TS.
 
+mod default_app;
 mod guard;
 mod members;
 

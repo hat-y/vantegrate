@@ -1046,9 +1046,9 @@ async fn me_reports_the_role_node_and_the_effective_capabilities_per_user() {
                     ["setup", "categories", "customers", "orders", "products"].contains(&resource)
                 })
                 .count(),
-            1 + 4 * 6 + 2 * 27,
+            1 + 4 * 6 + 2 * 28,
             "setup:manage + every action on 4 builtin objects (T23: categories included) + \
-             field read and edit on the 27 builtin fields (T10d1 fail-closed FLS)"
+             field read and edit on the 28 builtin fields (T10d1 fail-closed FLS)"
         );
         let mut sorted = perms.clone();
         sorted.sort();

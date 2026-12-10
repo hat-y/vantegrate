@@ -110,6 +110,13 @@ pub struct MeResponse {
     /// Keys of the modules the tenant is licensed for, sorted (T35, ADR-0001 D41): the frontend
     /// hides the UI of the others.
     pub modules: Vec<String>,
+    /// Slug of the app the user lands on when there is no last-used app (ui-espanol-inicio S10):
+    /// among the permission set groups the user holds now (expired assignments excluded) that
+    /// have a default app, the FIRST by group label (case-insensitive alphabetical, then group
+    /// key) whose app the user can see (active, licensed module, `app.<slug>` visible and not
+    /// hidden, same rules as `GET /api/v1/navigation`). `null` when there is none.
+    #[serde(rename = "defaultAppSlug")]
+    pub default_app_slug: Option<String>,
 }
 
 /// TS `{username, role_key, displayName, permissions[]}` with `email` instead of `username`.
@@ -174,10 +181,11 @@ mod tests {
                 must_change_password: false,
             },
             modules: vec!["arconte".into()],
+            default_app_slug: Some("sellium".into()),
         };
         assert_eq!(
             serde_json::to_value(me).unwrap(),
-            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissions":[],"mustChangePassword":false},"modules":["arconte"]})
+            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissions":[],"mustChangePassword":false},"modules":["arconte"],"defaultAppSlug":"sellium"})
         );
         assert_eq!(
             serde_json::to_value(LogoutResponse { ok: true }).unwrap(),

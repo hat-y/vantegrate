@@ -29,6 +29,8 @@ pub struct GroupRow {
     pub description: String,
     pub components: Vec<ComponentRow>,
     pub muting_set_key: Option<String>,
+    /// Slug of the app users of this group land on (`None` = no default app).
+    pub default_app_slug: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub created_by: Option<String>,
@@ -39,6 +41,7 @@ pub struct NewGroup<'a> {
     pub key: &'a str,
     pub label: &'a str,
     pub description: &'a str,
+    pub default_app_slug: Option<&'a str>,
     pub actor: Uuid,
 }
 
@@ -46,13 +49,16 @@ pub struct NewGroup<'a> {
 pub struct GroupChanges<'a> {
     pub label: Option<&'a str>,
     pub description: Option<&'a str>,
+    /// Outer `None` leaves the app as it is; `Some(None)` clears it.
+    pub default_app_slug: Option<Option<&'a str>>,
     pub actor: Uuid,
 }
 
 const GROUP_SELECT: &str = "SELECT g.id, g.key, g.label, g.description, g.created_at, g.updated_at, \
         NULLIF(btrim(c.display_name), '') AS created_by_name, c.email AS created_by_email, \
         NULLIF(btrim(m.display_name), '') AS modified_by_name, m.email AS modified_by_email, \
-        (SELECT ms.key FROM muting_permission_sets ms WHERE ms.permission_set_group_id = g.id) \
+        (SELECT ms.key FROM muting_permission_sets ms WHERE ms.permission_set_group_id = g.id), \
+        g.default_app_slug \
      FROM permission_set_groups g \
      LEFT JOIN users c ON c.id = g.created_by AND c.tenant_id = g.tenant_id \
      LEFT JOIN users m ON m.id = g.last_modified_by AND m.tenant_id = g.tenant_id";
@@ -69,10 +75,24 @@ type GroupRecord = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 
 fn group_of(r: GroupRecord, components: Vec<ComponentRow>) -> GroupRow {
-    let (id, key, label, description, created_at, updated_at, cn, ce, mn, me, muting_set_key) = r;
+    let (
+        id,
+        key,
+        label,
+        description,
+        created_at,
+        updated_at,
+        cn,
+        ce,
+        mn,
+        me,
+        muting_set_key,
+        default_app_slug,
+    ) = r;
     GroupRow {
         id,
         key,
@@ -80,6 +100,7 @@ fn group_of(r: GroupRecord, components: Vec<ComponentRow>) -> GroupRow {
         description,
         components,
         muting_set_key,
+        default_app_slug,
         created_at,
         updated_at,
         // Display name, or the email when the name is blank (TS: `displayName || username`).
@@ -153,8 +174,8 @@ impl TenantTx {
     /// Creates the group. `false` when the key already exists (nothing written).
     pub async fn create_group(&mut self, new: &NewGroup<'_>) -> Result<bool, StoreError> {
         let inserted: Option<Uuid> = sqlx::query_scalar(
-            "INSERT INTO permission_set_groups (id, tenant_id, key, label, description, created_by, last_modified_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $6) ON CONFLICT (tenant_id, key) DO NOTHING RETURNING id",
+            "INSERT INTO permission_set_groups (id, tenant_id, key, label, description, default_app_slug, created_by, last_modified_by) \
+             VALUES ($1, $2, $3, $4, $5, $7, $6, $6) ON CONFLICT (tenant_id, key) DO NOTHING RETURNING id",
         )
         .bind(new_id())
         .bind(self.tenant_id)
@@ -162,6 +183,7 @@ impl TenantTx {
         .bind(new.label)
         .bind(new.description)
         .bind(new.actor)
+        .bind(new.default_app_slug)
         .fetch_optional(&mut **self)
         .await?;
         Ok(inserted.is_some())
@@ -176,12 +198,15 @@ impl TenantTx {
         Ok(sqlx::query(
             "UPDATE permission_set_groups SET label = COALESCE($2, label), \
                     description = COALESCE($3, description), last_modified_by = $4, \
+                    default_app_slug = CASE WHEN $5 THEN $6 ELSE default_app_slug END, \
                     updated_at = now() WHERE key = $1",
         )
         .bind(key)
         .bind(changes.label)
         .bind(changes.description)
         .bind(changes.actor)
+        .bind(changes.default_app_slug.is_some())
+        .bind(changes.default_app_slug.flatten())
         .execute(&mut **self)
         .await?
         .rows_affected()
@@ -308,5 +333,34 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         Ok(())
+    }
+
+    /// Whether the tenant has an app (active or not) with this slug.
+    pub async fn app_slug_exists(&mut self, slug: &str) -> Result<bool, StoreError> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM meta_apps WHERE slug = $1)")
+                .bind(slug)
+                .fetch_one(&mut **self)
+                .await?,
+        )
+    }
+
+    /// `(group label, group key, default app slug)` of the groups the user holds right now
+    /// (expired assignments excluded) that have a default app. Unordered: the caller sorts.
+    pub async fn user_group_default_apps(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<Vec<(String, String, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT g.label, g.key, g.default_app_slug \
+             FROM user_permission_set_groups a \
+             JOIN permission_set_groups g \
+               ON g.id = a.permission_set_group_id AND g.tenant_id = a.tenant_id \
+             WHERE a.user_id = $1 AND g.default_app_slug IS NOT NULL \
+               AND (a.expiration_date IS NULL OR a.expiration_date > now())",
+        )
+        .bind(user_id)
+        .fetch_all(&mut **self)
+        .await?)
     }
 }

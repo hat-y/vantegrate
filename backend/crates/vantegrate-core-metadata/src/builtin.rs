@@ -168,7 +168,17 @@ pub fn builtin_objects() -> Vec<BuiltinObject> {
                 json!({ "min": 0 }),
                 10,
             ),
-            text("imageKeys", "Imágenes", 2000, 11),
+            // Stock mínimo (ui-espanol-inicio S11): low stock = available stock <= this value;
+            // 0 = no minimum (the product is never reported as low stock).
+            field(
+                "minStock",
+                "Stock mínimo",
+                FieldKind::Number,
+                json!(0),
+                json!({ "min": 0, "integer": true }),
+                11,
+            ),
+            text("imageKeys", "Imágenes", 2000, 12),
         ],
     };
     let order_status = [
@@ -214,7 +224,7 @@ mod tests {
         let resources: Vec<_> = objects.iter().map(|o| o.permission_resource).collect();
         assert_eq!(resources, ["categories", "customers", "products", "orders"]);
         let total: usize = objects.iter().map(|o| o.fields.len()).sum();
-        assert_eq!(total, 3 + 6 + 11 + 3);
+        assert_eq!(total, 3 + 6 + 12 + 3);
         // Lines live in `order_items` (T56): the Order keeps no product/qty field.
         let order = objects.iter().find(|o| o.api_name == "Order").unwrap();
         let fields: Vec<_> = order.fields.iter().map(|f| f.api_name).collect();

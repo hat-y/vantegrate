@@ -1029,9 +1029,9 @@ async fn the_seeded_effective_capabilities_of_the_fixture_users_are_what_adr_000
                     ["setup", "categories", "customers", "orders", "products"].contains(&resource)
                 })
                 .count(),
-            1 + 4 * 6 + 2 * 27,
+            1 + 4 * 6 + 2 * 28,
             "setup:manage + 6 actions on 4 builtin objects (T23: categories included) + field \
-             read and edit on the 27 builtin fields (4 Name + 23 explicit, T10d1 fail-closed FLS)"
+             read and edit on the 28 builtin fields (4 Name + 24 explicit, T10d1 fail-closed FLS)"
         );
         let agent_caps = tx
             .effective_capabilities(agent.id)

@@ -26,6 +26,11 @@ pub struct Group {
     pub component_sets: Vec<Component>,
     #[serde(rename = "mutingSetKey")]
     pub muting_set_key: Option<String>,
+    /// Slug of the app the members of this group land on; `null` = none. A user in several
+    /// groups lands on the default app of the first group (by label, case-insensitive, then key)
+    /// whose app the user can see; see `MeResponse.defaultAppSlug`.
+    #[serde(rename = "defaultAppSlug")]
+    pub default_app_slug: Option<String>,
     #[serde(rename = "createdAt")]
     pub created_at: String,
     #[serde(rename = "updatedAt")]
@@ -55,6 +60,9 @@ pub struct CreateGroupRequest {
     pub description: Option<String>,
     #[serde(default, rename = "initialSets")]
     pub initial_sets: Vec<String>,
+    /// Slug of an app of the tenant, or absent/`null` for none.
+    #[serde(default, rename = "defaultAppSlug")]
+    pub default_app_slug: Option<String>,
 }
 
 /// `PUT /api/v1/permission-set-groups/:key` body: only the members present change.
@@ -65,6 +73,9 @@ pub struct UpdateGroupRequest {
     pub label: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub description: Option<Option<String>>,
+    /// Absent = unchanged, `null` = clear, a slug = set (must be an app of the tenant).
+    #[serde(default, rename = "defaultAppSlug", deserialize_with = "present")]
+    pub default_app_slug: Option<Option<String>>,
 }
 
 /// Tells "absent" (`None`) from "null" (`Some(None)`).
@@ -90,5 +101,16 @@ mod tests {
         assert_eq!(absent.description, None);
         let null: UpdateGroupRequest = serde_json::from_str(r#"{"description":null}"#).unwrap();
         assert_eq!(null.description, Some(None));
+    }
+
+    #[test]
+    fn an_update_tells_an_absent_default_app_from_a_null_one() {
+        let absent: UpdateGroupRequest = serde_json::from_str(r#"{"label":"x"}"#).unwrap();
+        assert_eq!(absent.default_app_slug, None);
+        let null: UpdateGroupRequest = serde_json::from_str(r#"{"defaultAppSlug":null}"#).unwrap();
+        assert_eq!(null.default_app_slug, Some(None));
+        let set: UpdateGroupRequest =
+            serde_json::from_str(r#"{"defaultAppSlug":"sellium"}"#).unwrap();
+        assert_eq!(set.default_app_slug, Some(Some("sellium".to_string())));
     }
 }

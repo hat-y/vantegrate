@@ -90,7 +90,7 @@ grants = [
     "products.status:read", "products.status:edit",
     "products.priceCents:read", "products.priceCents:edit",
     "products.currency:read", "products.currency:edit",
-    "products.stock:read", "products.stock:edit",
+    "products.stock:read", "products.stock:edit", "products.minStock:read", "products.minStock:edit",
     "products.imageKeys:read", "products.imageKeys:edit",
 ]
 

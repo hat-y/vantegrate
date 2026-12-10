@@ -680,8 +680,12 @@ async fn active_user(
 /// `role_key` is the user's role node (or `null`), `permissions` the effective capabilities
 /// (permission sets + groups - muting, never roles) as sorted `resource:action` strings
 /// (ADR-0001 D13). The principal, capabilities included, is loaded once for the request.
-async fn me(SessionPrincipal(principal): SessionPrincipal) -> Json<MeResponse> {
-    Json(MeResponse {
+async fn me(
+    State(state): State<AppState>,
+    SessionPrincipal(principal): SessionPrincipal,
+) -> Result<Json<MeResponse>, ApiError> {
+    let default_app_slug = default_app_of(&state, &principal).await?;
+    Ok(Json(MeResponse {
         user: MeUser {
             email: principal.user.email.clone(),
             role_key: principal.role_key.clone(),
@@ -690,7 +694,40 @@ async fn me(SessionPrincipal(principal): SessionPrincipal) -> Json<MeResponse> {
             must_change_password: principal.user.must_change_password,
         },
         modules: principal.modules.to_vec(),
-    })
+        default_app_slug,
+    }))
+}
+
+/// The default app of the user's first group (label, case-insensitive, then key) that has one
+/// the user can see (see `MeResponse::default_app_slug`).
+async fn default_app_of(
+    state: &AppState,
+    principal: &crate::capability::Principal,
+) -> Result<Option<String>, ApiError> {
+    let mut tx = crate::permission_sets::begin(state, &principal.tenant).await?;
+    let mut groups = tx
+        .user_group_default_apps(principal.user.id)
+        .await
+        .map_err(|e| crate::permission_sets::internal(&e))?;
+    if groups.is_empty() {
+        return Ok(None);
+    }
+    let rows = tx
+        .navigation_rows()
+        .await
+        .map_err(|e| crate::permission_sets::internal(&e))?;
+    groups.sort_by_cached_key(|(label, key, _)| (label.to_lowercase(), key.clone()));
+    let licensed = |key: &Option<String>| {
+        key.as_deref()
+            .is_none_or(|k| principal.modules.iter().any(|m| m == k))
+    };
+    Ok(groups.into_iter().map(|(_, _, slug)| slug).find(|slug| {
+        rows.iter().any(|r| {
+            r.app_slug == *slug
+                && licensed(&r.app_module_key)
+                && crate::navigation::app_visible(principal, slug)
+        })
+    }))
 }
 
 /// An authenticated request: a valid access token (`Authorization: Bearer` or the session

@@ -57,6 +57,45 @@ pub(crate) fn existing_group_key(key: &str) -> Result<(), ApiError> {
     }
 }
 
+/// 400 unless `slug` names an app of the tenant (`/defaultAppSlug`, Spanish detail).
+async fn check_default_app(
+    tx: &mut TenantTx,
+    fields: &mut Fields,
+    slug: &str,
+) -> Result<(), ApiError> {
+    let well_formed = slug.len() <= 63
+        && slug.starts_with(|c: char| c.is_ascii_lowercase())
+        && slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    let exists = well_formed && tx.app_slug_exists(slug).await.map_err(|e| internal(&e))?;
+    fields.check(
+        exists,
+        "/defaultAppSlug",
+        &format!(
+            "La aplicación «{}» no existe en esta empresa",
+            slug.escape_debug()
+        ),
+    );
+    Ok(())
+}
+
+/// The foreign key of `default_app_slug` lost a race with an app removal: the same 400.
+fn unknown_default_app(slug: &str) -> ApiError {
+    let mut fields = Fields::new();
+    fields.reject(
+        "/defaultAppSlug",
+        format!(
+            "La aplicación «{}» no existe en esta empresa",
+            slug.escape_debug()
+        ),
+    );
+    match fields.finish() {
+        Err(e) => e,
+        Ok(()) => unreachable!("a rejected field always fails"),
+    }
+}
+
 /// The id of the group, 404 `GROUP_NOT_FOUND` when the tenant has none with that key.
 pub(crate) async fn group_id(tx: &mut TenantTx, key: &str) -> Result<Uuid, ApiError> {
     existing_group_key(key)?;
@@ -93,6 +132,7 @@ fn render(row: GroupRow) -> Group {
             })
             .collect(),
         muting_set_key: row.muting_set_key,
+        default_app_slug: row.default_app_slug,
         created_at: iso(row.created_at),
         updated_at: iso(row.updated_at),
         created_by: row.created_by,
@@ -150,17 +190,27 @@ async fn create(
         "/initialSets",
         "too many initial sets",
     );
-    fields.finish()?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    if let Some(slug) = &req.default_app_slug {
+        check_default_app(&mut tx, &mut fields, slug).await?;
+    }
+    fields.finish()?;
     let created = tx
         .create_group(&NewGroup {
             key: &req.key,
             label: &req.label,
             description: req.description.as_deref().unwrap_or_default(),
+            default_app_slug: req.default_app_slug.as_deref(),
             actor: guard.principal.user.id,
         })
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| {
+            if e.is_foreign_key_violation() {
+                unknown_default_app(req.default_app_slug.as_deref().unwrap_or_default())
+            } else {
+                internal(&e)
+            }
+        })?;
     if !created {
         return Err(ApiError::conflict(
             code::DUPLICATE_GROUP,
@@ -185,7 +235,7 @@ async fn create(
     Ok((StatusCode::CREATED, Json(group)).into_response())
 }
 
-/// Changes only the members present; `description: null` clears it.
+/// Changes only the members present; `description: null` and `defaultAppSlug: null` clear them.
 async fn update(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
@@ -200,19 +250,30 @@ async fn update(
     if let Some(Some(description)) = &req.description {
         check_description(&mut fields, description);
     }
-    fields.finish()?;
     existing_group_key(&key)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    if let Some(Some(slug)) = &req.default_app_slug {
+        check_default_app(&mut tx, &mut fields, slug).await?;
+    }
+    fields.finish()?;
     let changes = GroupChanges {
         label: req.label.as_deref(),
         description: req.description.as_ref().map(|d| d.as_deref().unwrap_or("")),
+        default_app_slug: req.default_app_slug.as_ref().map(Option::as_deref),
         actor: guard.principal.user.id,
     };
-    if !tx
-        .update_group(&key, &changes)
-        .await
-        .map_err(|e| internal(&e))?
-    {
+    if !tx.update_group(&key, &changes).await.map_err(|e| {
+        if e.is_foreign_key_violation() {
+            unknown_default_app(
+                req.default_app_slug
+                    .as_ref()
+                    .and_then(|s| s.as_deref())
+                    .unwrap_or_default(),
+            )
+        } else {
+            internal(&e)
+        }
+    })? {
         return Err(ApiError::group_not_found(&key));
     }
     let group = load(&mut tx, &key).await?;
