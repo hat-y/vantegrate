@@ -405,7 +405,10 @@ async fn access_grants(
         .map_err(|e| internal(&e))?;
     for (key, read, edit) in named {
         let Some((id, _)) = found.iter().find(|(_, k)| k == key) else {
-            return Err(not_found("SET_NOT_FOUND", "No se encontró el conjunto de permisos"));
+            return Err(not_found(
+                "SET_NOT_FOUND",
+                "No se encontró el conjunto de permisos",
+            ));
         };
         let mut actions = Vec::new();
         if *read || *edit {

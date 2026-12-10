@@ -162,7 +162,11 @@ impl ApiError {
     }
 
     pub fn not_found() -> Self {
-        Self::new(StatusCode::NOT_FOUND, code::NOT_FOUND, "No se encontró el recurso")
+        Self::new(
+            StatusCode::NOT_FOUND,
+            code::NOT_FOUND,
+            "No se encontró el recurso",
+        )
     }
 
     pub fn tenant_not_found() -> Self {
@@ -360,7 +364,10 @@ impl ApiError {
             StatusCode::NOT_FOUND => (code::NOT_FOUND, "No se encontró el recurso"),
             StatusCode::METHOD_NOT_ALLOWED => (code::METHOD_NOT_ALLOWED, "Método no permitido"),
             StatusCode::REQUEST_TIMEOUT => (code::REQUEST_TIMEOUT, "La solicitud tardó demasiado"),
-            StatusCode::PAYLOAD_TOO_LARGE => (code::PAYLOAD_TOO_LARGE, "El cuerpo de la solicitud es demasiado grande"),
+            StatusCode::PAYLOAD_TOO_LARGE => (
+                code::PAYLOAD_TOO_LARGE,
+                "El cuerpo de la solicitud es demasiado grande",
+            ),
             StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE => (
                 code::REQUEST_HEADER_FIELDS_TOO_LARGE,
                 "Los encabezados de la solicitud son demasiado grandes",

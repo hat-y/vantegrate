@@ -267,7 +267,13 @@ async fn an_approved_document_of_one_tenant_never_leaves_through_another_tenants
     // Its own tenant still lists and exports it.
     let q = format!("{API}/documents?q={}", name.replace(' ', "%20"));
     assert_eq!(get(GLOBEX, &q, &globex).await.ok(200)["total"], 1);
-    let own = post(GLOBEX, &export_url, &globex, Some(json!({"ids": [id], "format": "csv"}))).await;
+    let own = post(
+        GLOBEX,
+        &export_url,
+        &globex,
+        Some(json!({"ids": [id], "format": "csv"})),
+    )
+    .await;
     assert_eq!(own.status, 200, "{}", own.text());
     assert!(own.text().contains(&name));
 }
