@@ -1,0 +1,264 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type {
+  AssignmentsResponse,
+  Group,
+  MutingSet,
+  PermissionSet,
+  UsersResponse,
+} from '@vantegrate/api-types';
+import { QueryTestWrapper } from '@/core/lib/query/testUtils';
+import { PermissionSetGroupDetail } from '../PermissionSetGroupDetail';
+import type { PermissionSetGroupDto } from '../../permissions/types';
+
+const AT = '2026-01-01T00:00:00.000Z';
+const ANA = '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a10';
+const aSet: PermissionSet = {
+  id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a11',
+  key: 'sales',
+  label: 'Sales',
+  grants: ['orders:read', 'orders:delete', 'customers:read'],
+  createdAt: AT,
+  updatedAt: AT,
+};
+const baseGroup: Group = {
+  id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a12',
+  key: 'team',
+  label: 'Team',
+  componentSets: [{ id: aSet.id, key: 'sales', label: 'Sales' }],
+  createdAt: AT,
+  updatedAt: AT,
+};
+const aMuting: MutingSet = {
+  id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a13',
+  key: 'team-muting',
+  label: 'Team muting',
+  permissionSetGroupId: baseGroup.id,
+  permissionSetGroupKey: 'team',
+  mutes: ['orders:delete'],
+  createdAt: AT,
+  updatedAt: AT,
+};
+const users: UsersResponse = {
+  users: [
+    { id: ANA, email: 'ana@acme.test', displayName: 'Ana', isActive: true, createdAt: AT },
+  ],
+};
+
+type Call = { method: string; url: string; body: unknown };
+let calls: Call[];
+let muting: MutingSet | null;
+let assigned: boolean;
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+beforeEach(() => {
+  calls = [];
+  muting = aMuting;
+  assigned = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, url, body });
+      if (url === '/api/setup/permission-sets') return json([aSet]);
+      if (url === '/api/setup/users') return json(users);
+      if (url === '/api/setup/permission-set-groups/team/assignments') {
+        const out: AssignmentsResponse = {
+          assignments: assigned
+            ? [{ userId: ANA, email: 'ana@acme.test', displayName: 'Ana', grantedAt: AT }]
+            : [],
+        };
+        return json(out);
+      }
+      if (url === `/api/setup/users/${ANA}/permission-set-groups/team` && method === 'POST') {
+        assigned = true;
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/api/setup/muting-permission-sets' && method === 'POST') {
+        const b = body as { key: string; label: string; mutes: string[] };
+        muting = { ...aMuting, key: b.key, label: b.label, mutes: b.mutes };
+        return json(muting, 201);
+      }
+      if (url.startsWith('/api/setup/muting-permission-sets/')) {
+        if (!muting) return json({ message: 'nope', code: 'MUTING_SET_NOT_FOUND' }, 404);
+        if (method === 'PUT') {
+          const b = body as { label?: string; mutes?: string[] };
+          muting = { ...muting, label: b.label ?? muting.label, mutes: b.mutes ?? muting.mutes };
+          return json(muting);
+        }
+        if (method === 'DELETE') {
+          muting = null;
+          return new Response(null, { status: 204 });
+        }
+        return json(muting);
+      }
+      return json({ message: `unexpected ${method} ${url}` }, 500);
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderDetail(
+  group: PermissionSetGroupDto,
+  extra: Partial<React.ComponentProps<typeof PermissionSetGroupDetail>> = {},
+) {
+  const onGroupUpdated = vi.fn();
+  const onError = vi.fn();
+  const onStatus = vi.fn();
+  render(
+    <QueryTestWrapper>
+      <PermissionSetGroupDetail
+        group={group}
+        pending={false}
+        onPending={(fn) => void fn()}
+        onGroupUpdated={onGroupUpdated}
+        onClone={() => {}}
+        onDelete={() => {}}
+        onError={onError}
+        onStatus={onStatus}
+        {...extra}
+      />
+    </QueryTestWrapper>,
+  );
+  return { onGroupUpdated, onError, onStatus };
+}
+
+const withMuting = { ...baseGroup, mutingSetKey: 'team-muting' } as PermissionSetGroupDto;
+const withoutMuting = { ...baseGroup, description: null } as PermissionSetGroupDto;
+const writes = () => calls.filter((c) => c.method !== 'GET');
+
+describe('PermissionSetGroupDetail muting', () => {
+  it('shows the group muting set and what it mutes', async () => {
+    renderDetail(withMuting);
+    expect(await screen.findByText('Team muting')).toBeTruthy();
+    const list = await screen.findByRole('list', { name: 'Permisos silenciados' });
+    expect(within(list).getByText('orders:delete')).toBeTruthy();
+    expect(calls.some((c) => c.url === '/api/setup/muting-permission-sets/team-muting')).toBe(true);
+  });
+
+  it('edits the mutes (picked from what the group components grant) and saves with PUT', async () => {
+    const { onStatus } = renderDetail(withMuting);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar muting' }));
+    const orderRead = await screen.findByLabelText('Silenciar orders:read');
+    // Only what the group's components grant can be muted.
+    expect(screen.queryByLabelText('Silenciar invoices:read')).toBeNull();
+    expect((screen.getByLabelText('Silenciar orders:delete') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(orderRead);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar muting' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      method: 'PUT',
+      url: '/api/setup/muting-permission-sets/team-muting',
+      body: { label: 'Team muting', description: null, mutes: ['orders:delete', 'orders:read'] },
+    });
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith('Muting guardado.'));
+  });
+
+  it('creates the muting set of a group without one and links it to the group', async () => {
+    muting = null;
+    const { onGroupUpdated } = renderDetail(withoutMuting);
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear muting' }));
+    fireEvent.change(await screen.findByLabelText('Etiqueta del muting'), {
+      target: { value: 'Team muting' },
+    });
+    fireEvent.click(await screen.findByLabelText('Silenciar customers:read'));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar muting' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      method: 'POST',
+      url: '/api/setup/muting-permission-sets',
+      body: {
+        key: 'team-muting',
+        label: 'Team muting',
+        permissionSetGroupKey: 'team',
+        mutes: ['customers:read'],
+      },
+    });
+    await waitFor(() =>
+      expect(onGroupUpdated).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'team', mutingSetKey: 'team-muting' }),
+      ),
+    );
+  });
+
+  it('deletes the muting set after confirming and clears the link', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    const { onGroupUpdated } = renderDetail(withMuting);
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar muting' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      method: 'DELETE',
+      url: '/api/setup/muting-permission-sets/team-muting',
+      body: undefined,
+    });
+    await waitFor(() =>
+      expect(onGroupUpdated).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'team', mutingSetKey: null }),
+      ),
+    );
+  });
+
+  it('does not delete when the confirmation is declined', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    renderDetail(withMuting);
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar muting' }));
+    expect(writes()).toHaveLength(0);
+  });
+
+  it('reports the backend error when saving fails and keeps the editor open', async () => {
+    const { onError } = renderDetail(withMuting);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar muting' }));
+    const original = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) =>
+        init?.method === 'PUT'
+          ? json({ message: 'Mute not in group', code: 'MUTED_KEY_NOT_IN_GROUP' }, 400)
+          : original(url, init),
+      ),
+    );
+    fireEvent.click(await screen.findByLabelText('Silenciar orders:read'));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar muting' }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith('Mute not in group'));
+    expect(screen.getByRole('button', { name: 'Guardar muting' })).toBeTruthy();
+  });
+});
+
+describe('PermissionSetGroupDetail assignments by email', () => {
+  it('lists users by email without the Perfil column and assigns through the user route', async () => {
+    const { onStatus } = renderDetail(withMuting, { pane: { id: 'assignments' } });
+    expect(await screen.findByText('ana@acme.test')).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Perfil' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Email' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      method: 'POST',
+      url: `/api/setup/users/${ANA}/permission-set-groups/team`,
+      body: {},
+    });
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith('Grupo asignado.'));
+  });
+
+  it('finds a user by email', async () => {
+    renderDetail(withMuting, { pane: { id: 'assignments' } });
+    await screen.findByText('ana@acme.test');
+    fireEvent.change(screen.getByPlaceholderText('Buscar en registros…'), {
+      target: { value: 'nobody@' },
+    });
+    expect(screen.queryByText('ana@acme.test')).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('Buscar en registros…'), {
+      target: { value: 'ANA@acme' },
+    });
+    expect(screen.getByText('ana@acme.test')).toBeTruthy();
+  });
+});

@@ -1,16 +1,19 @@
 import type {
   AssignmentsResponse,
   CreateGroupRequest,
+  CreateMutingSetRequest,
   CreatePermissionSetRequest,
   ExpirationRequest,
   GroupsResponse,
   UpdateGroupRequest,
+  UpdateMutingSetRequest,
   UpdatePermissionSetRequest,
   UsersResponse,
 } from '@vantegrate/api-types';
 import type { SetupObjectCatalog } from './objectCatalog';
 import type {
   AssignableUserDto,
+  MutingSetDto,
   PermissionSetAssignmentDto,
   PermissionSetDto,
   PermissionSetGroupAssignmentDto,
@@ -203,6 +206,7 @@ function normalizeGroup(raw: PermissionSetGroupDto): PermissionSetGroupDto {
     updatedAt: raw.updatedAt,
     createdBy: raw.createdBy ?? null,
     lastModifiedBy: raw.lastModifiedBy ?? null,
+    mutingSetKey: raw.mutingSetKey ?? null,
   };
 }
 
@@ -345,5 +349,49 @@ export async function revokePermissionSetGroupFromUser(
     `/api/setup/users/${encodeURIComponent(userId)}/permission-set-groups/${encodeURIComponent(groupKey)}`,
     { method: 'DELETE' },
   );
+  if (!res.ok) throw await parseError(res);
+}
+
+function normalizeMuting(raw: MutingSetDto): MutingSetDto {
+  return { ...raw, description: raw.description ?? null };
+}
+
+export async function getMutingSet(key: string): Promise<MutingSetDto> {
+  const res = await fetch(`/api/setup/muting-permission-sets/${encodeURIComponent(key)}`, {
+    cache: 'no-store',
+  });
+  if (!res.ok) throw await parseError(res);
+  return normalizeMuting((await res.json()) as MutingSetDto);
+}
+
+/** Creates the muting set of a group (one per group; the group is named by its key). */
+export async function createMutingSet(input: CreateMutingSetRequest): Promise<MutingSetDto> {
+  const res = await fetch('/api/setup/muting-permission-sets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseError(res);
+  return normalizeMuting((await res.json()) as MutingSetDto);
+}
+
+export async function updateMutingSet(
+  key: string,
+  // Rust takes an explicit null to clear the description; typeshare emits `?: string`.
+  input: Omit<UpdateMutingSetRequest, 'description'> & { description?: string | null },
+): Promise<MutingSetDto> {
+  const res = await fetch(`/api/setup/muting-permission-sets/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseError(res);
+  return normalizeMuting((await res.json()) as MutingSetDto);
+}
+
+export async function deleteMutingSet(key: string): Promise<void> {
+  const res = await fetch(`/api/setup/muting-permission-sets/${encodeURIComponent(key)}`, {
+    method: 'DELETE',
+  });
   if (!res.ok) throw await parseError(res);
 }

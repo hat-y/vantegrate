@@ -13,6 +13,7 @@ import type {
   Assignment,
   Component,
   Group,
+  MutingSet,
   PermissionSet,
 } from '@vantegrate/api-types';
 
@@ -64,12 +65,19 @@ export type PermissionSetGroupComponentDto = Component;
 
 export type PermissionSetGroupDto = Omit<
   Group,
-  'description' | 'createdBy' | 'lastModifiedBy'
+  'description' | 'createdBy' | 'lastModifiedBy' | 'mutingSetKey'
 > & {
   description: string | null;
+  /** Key of the group's muting set; `null` (typeshare: absent) when it has none. */
+  mutingSetKey?: string | null;
   createdBy?: string | null;
   lastModifiedBy?: string | null;
 };
 
 /** One row of `/permission-set-groups/:key/assignments`. */
 export type PermissionSetGroupAssignmentDto = Assignment;
+
+/** A group's muting set (`description` is `null` when empty although typeshare emits `?: string`). */
+export type MutingSetDto = Omit<MutingSet, 'description'> & {
+  description: string | null;
+};

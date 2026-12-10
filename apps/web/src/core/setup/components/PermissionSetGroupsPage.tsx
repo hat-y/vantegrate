@@ -94,6 +94,10 @@ function normalizeGroup(
       raw.lastModifiedBy !== undefined
         ? raw.lastModifiedBy
         : (fallback?.lastModifiedBy ?? null),
+    mutingSetKey:
+      raw.mutingSetKey !== undefined
+        ? raw.mutingSetKey
+        : (fallback?.mutingSetKey ?? null),
   };
 }
 

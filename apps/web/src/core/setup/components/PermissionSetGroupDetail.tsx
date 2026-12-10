@@ -1,16 +1,20 @@
 'use client';
 
 import React, { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import {
   addPermissionSetToGroup,
+  createMutingSet,
+  deleteMutingSet,
+  getMutingSet,
   grantPermissionSetGroupToUser,
   listAssignableUsers,
   listPermissionSetGroupAssignments,
   listPermissionSets,
   removePermissionSetFromGroup,
   revokePermissionSetGroupFromUser,
+  updateMutingSet,
   updatePermissionSetGroup,
 } from '../permissions/client';
 import type {
@@ -21,10 +25,7 @@ import type {
   SetupApiError,
 } from '../permissions/types';
 import type { GroupDetailPane } from '../permissions/detailPane';
-import {
-  isAssignableUserRow,
-  profileDisplayLabel,
-} from '../permissions/objectCatalog';
+import { isAssignableUserRow } from '../permissions/objectCatalog';
 import { formatAuditDate } from '../permissions/formatAuditDate';
 
 export type { GroupDetailPane } from '../permissions/detailPane';
@@ -77,7 +78,7 @@ export function PermissionSetGroupDetail(props: PermissionSetGroupDetailProps) {
   const { group } = props;
   // Remount when the group's metadata changes so the label/description
   // drafts start from the saved values.
-  const resetKey = [group.key, group.label, group.description ?? ''].join('|');
+  const resetKey = [group.key, group.label, group.description ?? '', group.mutingSetKey ?? ''].join('|');
   return <PermissionSetGroupDetailInner key={resetKey} {...props} />;
 }
 
@@ -349,6 +350,15 @@ function PermissionSetGroupDetailInner({
           </span>
         </button>
       </nav>
+
+      <GroupMuting
+        group={group}
+        pending={pending}
+        onPending={onPending}
+        onGroupUpdated={onGroupUpdated}
+        onError={onError}
+        onStatus={onStatus}
+      />
     </section>
   );
 }
@@ -641,14 +651,14 @@ function ManageGroupAssignments({
   const visibleUsers = useMemo(() => {
     const q = find.trim().toLowerCase();
     return users.filter((u) => {
-      if (!isAssignableUserRow(u)) return false;
+      if (!isAssignableUserRow({ displayName: u.displayName, username: u.email })) return false;
       if (statusFilter === 'activo' && !u.isActive) return false;
       if (statusFilter === 'inactivo' && u.isActive) return false;
       const assigned = assignmentByUser.has(u.id);
       if (assignFilter === 'assigned' && !assigned) return false;
       if (assignFilter === 'unassigned' && assigned) return false;
       if (!q) return true;
-      const hay = `${u.displayName} ${u.username} ${u.roleLabel} ${u.roleKey}`.toLowerCase();
+      const hay = `${u.displayName} ${u.email}`.toLowerCase();
       return hay.includes(q);
     });
   }, [users, find, statusFilter, assignFilter, assignmentByUser]);
@@ -781,7 +791,7 @@ function ManageGroupAssignments({
           await grantPermissionSetGroupToUser(u.id, groupKey);
           ok += 1;
         } catch {
-          failures.push(u.displayName || u.username);
+          failures.push(u.displayName || u.email);
         }
       }
       await reload();
@@ -822,7 +832,7 @@ function ManageGroupAssignments({
           await revokePermissionSetGroupFromUser(u.id, groupKey);
           ok += 1;
         } catch {
-          failures.push(u.displayName || u.username);
+          failures.push(u.displayName || u.email);
         }
       }
       await reload();
@@ -989,10 +999,7 @@ function ManageGroupAssignments({
                     Nombre
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                    Usuario
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                    Perfil
+                    Email
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-text-main">
                     Estado
@@ -1032,13 +1039,10 @@ function ManageGroupAssignments({
                         {u.displayName}
                       </td>
                       <td
-                        className="max-w-[10rem] truncate px-4 py-3 font-mono text-[12px] text-text-muted"
-                        title={u.username}
+                        className="max-w-[16rem] truncate px-4 py-3 font-mono text-[12px] text-text-muted"
+                        title={u.email}
                       >
-                        {u.username}
-                      </td>
-                      <td className="px-4 py-3 text-text-main">
-                        {profileDisplayLabel(u.roleKey, u.roleLabel)}
+                        {u.email}
                       </td>
                       <td className="px-4 py-3">
                         <StatusBadge
@@ -1094,6 +1098,347 @@ function ManageGroupAssignments({
             ? ` · ${selectedIds.size} seleccionado${selectedIds.size === 1 ? '' : 's'}`
             : ''}
         </div>
+      </div>
+    </section>
+  );
+}
+
+type MutingMode = 'view' | 'edit' | 'create';
+
+/**
+ * The group's muting set (at most one per group, S25): shows what it mutes and lets an admin
+ * create, edit or delete it. Only what the group's component sets grant can be muted (Rust
+ * answers MUTED_KEY_NOT_IN_GROUP otherwise), so the picker lists exactly those grants.
+ */
+function GroupMuting({
+  group,
+  pending,
+  onPending,
+  onGroupUpdated,
+  onError,
+  onStatus,
+}: {
+  group: PermissionSetGroupDto;
+  pending: boolean;
+  onPending: (fn: () => Promise<void>) => void;
+  onGroupUpdated: (group: PermissionSetGroupDto) => void;
+  onError: (message: string | null) => void;
+  onStatus: (message: string | null) => void;
+}) {
+  const queryClient = useQueryClient();
+  const mutingKey = group.mutingSetKey ?? null;
+  const mutingQuery = useQuery({
+    queryKey: ['setup', 'muting-set', mutingKey],
+    queryFn: () => getMutingSet(mutingKey as string),
+    enabled: mutingKey !== null,
+    retry: false,
+  });
+  const muting = mutingKey !== null ? mutingQuery.data : undefined;
+
+  const [mode, setMode] = useState<MutingMode>('view');
+  const setsQuery = useQuery({
+    queryKey: ['setup', 'permission-sets'],
+    queryFn: listPermissionSets,
+    retry: false,
+    enabled: mode !== 'view',
+  });
+
+  const [draftKey, setDraftKey] = useState(`${group.key}-muting`);
+  const [draftLabel, setDraftLabel] = useState('');
+  const [draftDescription, setDraftDescription] = useState('');
+  const [draftMutes, setDraftMutes] = useState<ReadonlySet<string>>(() => new Set());
+
+  const loadError = mutingQuery.error;
+  const reportLoadError = useEffectEvent((err: unknown) => {
+    onError(errorMessage(err, 'No se pudo cargar el muting.'));
+  });
+  useEffect(() => {
+    if (loadError) reportLoadError(loadError);
+  }, [loadError]);
+
+  const candidates = useMemo(() => {
+    const inGroup = new Set(group.componentSets.map((c) => c.key));
+    const out = new Set<string>(draftMutes);
+    for (const s of setsQuery.data ?? EMPTY_SETS) {
+      if (!inGroup.has(s.key)) continue;
+      for (const g of s.grants) out.add(g);
+    }
+    return [...out].sort();
+  }, [group.componentSets, setsQuery.data, draftMutes]);
+
+  const startCreate = () => {
+    setDraftKey(`${group.key}-muting`);
+    setDraftLabel(`Muting de ${group.label}`);
+    setDraftDescription('');
+    setDraftMutes(new Set());
+    setMode('create');
+  };
+
+  const startEdit = () => {
+    if (!muting) return;
+    setDraftLabel(muting.label);
+    setDraftDescription(muting.description ?? '');
+    setDraftMutes(new Set(muting.mutes));
+    setMode('edit');
+  };
+
+  const toggleMute = (perm: string) => {
+    setDraftMutes((prev) => {
+      const next = new Set(prev);
+      if (next.has(perm)) next.delete(perm);
+      else next.add(perm);
+      return next;
+    });
+  };
+
+  const save = () => {
+    onError(null);
+    onStatus(null);
+    const mutes = [...draftMutes].sort();
+    onPending(async () => {
+      try {
+        if (mode === 'create') {
+          const created = await createMutingSet({
+            key: draftKey.trim(),
+            label: draftLabel.trim(),
+            description: draftDescription.trim() || undefined,
+            permissionSetGroupKey: group.key,
+            mutes,
+          });
+          queryClient.setQueryData(['setup', 'muting-set', created.key], created);
+          setMode('view');
+          onGroupUpdated({ ...group, mutingSetKey: created.key });
+        } else if (mutingKey) {
+          const updated = await updateMutingSet(mutingKey, {
+            label: draftLabel.trim(),
+            description: draftDescription.trim() || null,
+            mutes,
+          });
+          queryClient.setQueryData(['setup', 'muting-set', mutingKey], updated);
+          setMode('view');
+        }
+        onStatus('Muting guardado.');
+      } catch (err) {
+        onError(errorMessage(err, 'No se pudo guardar el muting.'));
+      }
+    });
+  };
+
+  const remove = () => {
+    if (!mutingKey) return;
+    if (
+      !window.confirm(
+        `¿Eliminar el muting de “${group.label}”? Los usuarios del grupo recuperan los permisos silenciados.`,
+      )
+    ) {
+      return;
+    }
+    onError(null);
+    onStatus(null);
+    onPending(async () => {
+      try {
+        await deleteMutingSet(mutingKey);
+        queryClient.removeQueries({ queryKey: ['setup', 'muting-set', mutingKey] });
+        onGroupUpdated({ ...group, mutingSetKey: null });
+        onStatus('Muting eliminado.');
+      } catch (err) {
+        onError(errorMessage(err, 'No se pudo eliminar el muting.'));
+      }
+    });
+  };
+
+  const editing = mode !== 'view';
+
+  return (
+    <section aria-labelledby="psg-muting-heading" className="space-y-3">
+      <div>
+        <h2
+          id="psg-muting-heading"
+          className="font-display text-base font-semibold text-text-main"
+        >
+          Muting
+        </h2>
+        <p className="mt-0.5 text-[12px] text-text-muted">
+          Un muting set silencia permisos de los Permission Sets de este grupo
+          solo para sus miembros. Cada grupo tiene como máximo uno.
+        </p>
+      </div>
+
+      <div className="space-y-4 rounded-xl border border-border-subtle bg-surface p-5 shadow-card">
+        {editing ? (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {mode === 'create' ? (
+                <div>
+                  <label
+                    htmlFor="psg-muting-key"
+                    className="mb-1 block text-xs font-semibold text-text-main"
+                  >
+                    API Name del muting
+                  </label>
+                  <input
+                    id="psg-muting-key"
+                    aria-label="Key del muting"
+                    value={draftKey}
+                    onChange={(e) => setDraftKey(e.target.value)}
+                    disabled={pending}
+                    className={`${fieldClass} font-mono`}
+                  />
+                </div>
+              ) : null}
+              <div>
+                <label
+                  htmlFor="psg-muting-label"
+                  className="mb-1 block text-xs font-semibold text-text-main"
+                >
+                  Etiqueta del muting
+                </label>
+                <input
+                  id="psg-muting-label"
+                  value={draftLabel}
+                  onChange={(e) => setDraftLabel(e.target.value)}
+                  disabled={pending}
+                  className={fieldClass}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="psg-muting-description"
+                  className="mb-1 block text-xs font-semibold text-text-main"
+                >
+                  Descripción del muting
+                </label>
+                <textarea
+                  id="psg-muting-description"
+                  value={draftDescription}
+                  onChange={(e) => setDraftDescription(e.target.value)}
+                  disabled={pending}
+                  rows={2}
+                  className={`${fieldClass} resize-y`}
+                />
+              </div>
+            </div>
+
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-semibold text-text-main">
+                Permisos silenciados
+              </legend>
+              {setsQuery.isPending ? (
+                <p className="text-sm text-text-muted">Cargando permisos…</p>
+              ) : candidates.length === 0 ? (
+                <p className="text-sm text-text-muted">
+                  Los Permission Sets del grupo no otorgan permisos para silenciar.
+                </p>
+              ) : (
+                <ul className="grid gap-1.5 sm:grid-cols-2">
+                  {candidates.map((perm) => (
+                    <li key={perm}>
+                      <label className="flex items-center gap-2 text-sm text-text-main">
+                        <input
+                          type="checkbox"
+                          aria-label={`Silenciar ${perm}`}
+                          checked={draftMutes.has(perm)}
+                          disabled={pending}
+                          onChange={() => toggleMute(perm)}
+                          className="h-4 w-4 rounded border-border-subtle text-primary focus:ring-primary/40"
+                        />
+                        <span className="font-mono text-[12px]">{perm}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </fieldset>
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setMode('view')}
+                disabled={pending}
+                className={btnSecondary}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={save}
+                disabled={
+                  pending ||
+                  !draftLabel.trim() ||
+                  (mode === 'create' && !draftKey.trim())
+                }
+                className={btnPrimary}
+              >
+                Guardar muting
+              </button>
+            </div>
+          </>
+        ) : mutingKey === null ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-text-muted">
+              Este grupo no tiene muting set.
+            </p>
+            <button
+              type="button"
+              onClick={startCreate}
+              disabled={pending}
+              className={btnPrimary}
+            >
+              Crear muting
+            </button>
+          </div>
+        ) : !muting ? (
+          <p className="text-sm text-text-muted">
+            {mutingQuery.isError ? 'No se pudo cargar el muting.' : 'Cargando muting…'}
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-text-main">{muting.label}</p>
+                <p className="font-mono text-[12px] text-text-muted">{muting.key}</p>
+                {muting.description?.trim() ? (
+                  <p className="mt-1 text-sm text-text-main">{muting.description}</p>
+                ) : null}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={startEdit}
+                  disabled={pending}
+                  className={btnSecondary}
+                >
+                  Editar muting
+                </button>
+                <button
+                  type="button"
+                  onClick={remove}
+                  disabled={pending}
+                  className="rounded-lg border border-status-danger/40 px-3 py-1.5 text-xs font-semibold text-status-danger hover:bg-status-danger/10 disabled:opacity-40 transition-colors"
+                >
+                  Eliminar muting
+                </button>
+              </div>
+            </div>
+            {muting.mutes.length === 0 ? (
+              <p className="text-sm text-text-muted">No silencia ningún permiso.</p>
+            ) : (
+              <ul
+                aria-label="Permisos silenciados"
+                className="flex flex-wrap gap-1.5"
+              >
+                {muting.mutes.map((perm) => (
+                  <li
+                    key={perm}
+                    className="rounded-md bg-surface-alt px-2 py-1 font-mono text-[12px] text-text-main"
+                  >
+                    {perm}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
       </div>
     </section>
   );
