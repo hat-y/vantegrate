@@ -1,10 +1,12 @@
 //! Reading of Arconte documents (T7 of arconte-os, S5, S6, S8): the `arconte.read` job. One job per
 //! document (enqueued by the upload and by reprocess) loads the stored file, asks the n8n workflow
 //! "POC Factura a JSON (OpenRouter)" (the same webhook and client as the T39 pilot,
-//! `N8N_ARCONTE_WEBHOOK_URL`, whose timeout is `N8N_ARCONTE_TIMEOUT_MS`) to read it with the first
+//! `N8N_ARCONTE_WEBHOOK_URL`) to read it with the first
 //! model of `arconte_settings.reading_models`, maps the answer onto the document and its lines and
 //! moves the document from `processing` to `review` / `validated` or, on failure, to `error` with
-//! a Spanish message.
+//! a Spanish message. Every call to n8n waits at most `arconte_settings.timeout_sec` (the tenant's
+//! setting); while the tenant has not saved its settings the client's own timeout,
+//! `N8N_ARCONTE_TIMEOUT_MS`, applies.
 //!
 //! n8n request (the pilot's, `POST /process`): `{ "base64": <file>, "mime": <content type>,
 //! "model": <OpenRouter id>, "prompt": <see [`PROMPT`]> }`. n8n answers `{ "ok": true, "documento":
@@ -26,16 +28,19 @@
 //!   independent readings agree); with it off, it stays as it was;
 //! - they differ: the confidence drops below the threshold (flagged for a person).
 //!
-//! A `REREAD` entry in `validation` says what happened (T8 may merge it with its checks). A failed
-//! re-reading keeps the first reading. Status: `validated` when every field found reaches the
-//! threshold, else `review` (T8 refines this with the validations).
+//! A `REREAD` entry in `validation` says what happened; the validations and alerts of T8
+//! (`arconte_validation::assess`) run in the same transaction, keep that entry and set the status
+//! (`validated` or `review`). A failed re-reading keeps the first reading.
 //!
 //! Failures that retrying cannot fix (n8n down or slow, unreadable file, unusable answer) are not
 //! job errors: the document goes to `error` and a person reprocesses it. Only store errors are
-//! returned to the runner (retried).
+//! returned to the runner (retried); when the last attempt fails too, the document goes to `error`
+//! ("No se pudo leer el documento; probá Releer") instead of staying in `processing`. A worker that
+//! dies in the middle leaves the document in `processing`: reprocess accepts it after
+//! `STUCK_PROCESSING_MINUTES` (10).
 
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use chrono::NaiveDate;
@@ -44,6 +49,7 @@ use uuid::Uuid;
 use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
 use vantegrate_core_outbound::{N8nClient, Outbound, OutboundError};
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage};
+use vantegrate_core_store::Store;
 use vantegrate_core_store::arconte_documents::{ArconteLineRow, ArconteSettingsRow, PatchValue};
 use vantegrate_core_store::jobs::NewJob;
 use vantegrate_core_store::{TenantContext, TenantTx};
@@ -523,6 +529,11 @@ impl Reading {
     }
 }
 
+/// `(API name, Spanish label)` of every field a reading fills, in the order of the form.
+pub(crate) fn field_labels() -> impl Iterator<Item = (&'static str, &'static str)> {
+    FIELDS.iter().map(|(_, api, _, label, _)| (*api, *label))
+}
+
 /// How the second reading changed the confidence of the first one.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Reconciled {
@@ -565,15 +576,6 @@ pub(crate) fn reconcile(
         }
     }
     out
-}
-
-/// `validated` when every field found reaches the threshold, else `review`.
-pub(crate) fn status_for(confidence: &BTreeMap<&'static str, i32>, threshold: i32) -> &'static str {
-    if !confidence.is_empty() && confidence.values().all(|c| *c >= threshold) {
-        "validated"
-    } else {
-        "review"
-    }
 }
 
 /// The columns a reading assigns (every one, so a re-reading leaves nothing stale).
@@ -681,10 +683,15 @@ async fn read_once(
     mime: &str,
     model: &str,
     note: Option<&str>,
+    timeout: Option<Duration>,
 ) -> Result<Reading, String> {
     let prompt = format!("{PROMPT}{}", note.unwrap_or_default());
     let payload = json!({ "base64": base64, "mime": mime, "model": model, "prompt": prompt });
-    let answer = client.post(&payload).await.map_err(|e| {
+    let sent = match timeout {
+        Some(limit) => client.post_within(&payload, limit).await,
+        None => client.post(&payload).await,
+    };
+    let answer = sent.map_err(|e| {
         tracing::warn!(event = "arconte.read.n8n", error = %e, model);
         outbound_message(&e).to_string()
     })?;
@@ -699,7 +706,6 @@ async fn read_once(
 /// What the worker stores when a document was read.
 #[derive(Debug)]
 pub(crate) struct Done {
-    pub status: &'static str,
     pub assignments: Vec<(&'static str, PatchValue)>,
     pub field_confidence: String,
     pub validation: String,
@@ -713,6 +719,7 @@ async fn read_document(
     storage_key: Option<&str>,
     content_type: Option<&str>,
     settings: &ArconteSettingsRow,
+    timeout: Option<Duration>,
 ) -> Result<Done, String> {
     const FILE_LOST: &str = "No se pudo recuperar el archivo subido. Probá volver a subirlo.";
     let key = storage_key.ok_or(FILE_LOST)?;
@@ -741,13 +748,13 @@ async fn read_document(
     let threshold = settings.confidence_threshold;
 
     let started = Instant::now();
-    let first = read_once(client, &b64, &mime, &model, None).await?;
+    let first = read_once(client, &b64, &mime, &model, None, timeout).await?;
     let mut confidence = first.confidence();
     let mut validation = json!([]);
     if feature_on(&settings.features, "Reread") && Reading::overall(&confidence) < threshold {
         let note = reread_note(&first, threshold);
         let control = settings.control_model.as_str();
-        match read_once(client, &b64, &mime, control, Some(&note)).await {
+        match read_once(client, &b64, &mime, control, Some(&note), timeout).await {
             Ok(second) => {
                 let r = reconcile(
                     &first,
@@ -764,7 +771,6 @@ async fn read_document(
     let elapsed = started.elapsed().as_millis() as i64;
     let overall = Reading::overall(&confidence);
     Ok(Done {
-        status: status_for(&confidence, threshold),
         assignments: assignments(&first, overall, &model, elapsed),
         field_confidence: serde_json::to_string(&confidence).unwrap_or_else(|_| "{}".into()),
         validation: validation.to_string(),
@@ -800,6 +806,9 @@ pub fn register(runner: JobRunner, outbound: Outbound, storage: Storage) -> JobR
     })
 }
 
+/// Shown when the job ran out of attempts: the person can press "Releer".
+pub(crate) const READ_FAILED: &str = "No se pudo leer el documento; probá Releer";
+
 async fn handle(ctx: JobContext, outbound: Outbound, storage: Storage) -> Result<(), JobError> {
     let JobContext { store, tenant, job } = ctx;
     let Some(id) = job
@@ -811,38 +820,70 @@ async fn handle(ctx: JobContext, outbound: Outbound, storage: Storage) -> Result
         tracing::error!(event = "arconte.read.bad_job", job = %job.id);
         return Ok(());
     };
-    let mut tx = store.begin_tenant(&tenant).await?;
+    let result = process(&store, &tenant, id, &outbound, &storage).await;
+    if result.is_err() && job.attempts >= job.max_attempts {
+        // The last attempt failed: the runner buries the job, so the document must not stay in
+        // `processing`. Best effort: if this fails too, reprocess accepts it after 10 minutes.
+        let marked = async {
+            let mut tx = store.begin_tenant(&tenant).await?;
+            tx.fail_arconte_reading(id, READ_FAILED).await?;
+            tx.commit().await
+        }
+        .await;
+        if let Err(e) = marked {
+            tracing::error!(event = "arconte.read.mark_failed", document = %id, error = %e);
+        }
+    }
+    result
+}
+
+/// One attempt: reads the document and stores the reading with its validations and alerts.
+async fn process(
+    store: &Store,
+    tenant: &TenantContext,
+    id: Uuid,
+    outbound: &Outbound,
+    storage: &Storage,
+) -> Result<(), JobError> {
+    let mut tx = store.begin_tenant(tenant).await?;
     let file = tx.arconte_document_file(id).await?;
-    let settings = tx
-        .find_arconte_settings()
-        .await?
-        .unwrap_or_else(default_settings);
+    let stored = tx.find_arconte_settings().await?;
     drop(tx); // never hold a transaction across the n8n call
+    let timeout = stored
+        .as_ref()
+        .map(|s| Duration::from_secs(u64::try_from(s.timeout_sec).unwrap_or(0).max(1)));
+    let settings = stored.unwrap_or_else(default_settings);
     let Some(file) = file.filter(|f| f.status == "processing") else {
         return Ok(()); // deleted, or already read by another job
     };
 
     let outcome = read_document(
-        &outbound,
-        &storage,
-        &tenant,
+        outbound,
+        storage,
+        tenant,
         file.storage_key.as_deref(),
         file.content_type.as_deref(),
         &settings,
+        timeout,
     )
     .await;
-    let mut tx = store.begin_tenant(&tenant).await?;
+    let mut tx = store.begin_tenant(tenant).await?;
     match outcome {
         Ok(done) => {
-            tx.complete_arconte_reading(
-                id,
-                done.status,
-                &done.assignments,
-                &done.field_confidence,
-                &done.validation,
-                &done.lines,
-            )
-            .await?;
+            // `review` until the validations decide.
+            let stored = tx
+                .complete_arconte_reading(
+                    id,
+                    "review",
+                    &done.assignments,
+                    &done.field_confidence,
+                    &done.validation,
+                    &done.lines,
+                )
+                .await?;
+            if stored {
+                crate::arconte_validation::assess(&mut tx, id, &settings).await?;
+            }
         }
         Err(message) => {
             tx.fail_arconte_reading(id, &message).await?;
@@ -1057,7 +1098,6 @@ mod tests {
         );
         assert_eq!(r.agreed, ["número", "fecha de emisión"]);
         assert_eq!(r.differ, ["razón social del proveedor", "total"]);
-        assert_eq!(status_for(&r.confidence, 85), "review");
     }
 
     #[test]
@@ -1067,14 +1107,6 @@ mod tests {
         let r = reconcile(&first, &second, 85, false);
         assert_eq!(r.confidence["documentNumber"], 60);
         assert!(r.agreed.is_empty() && r.differ.is_empty());
-    }
-
-    #[test]
-    fn status_is_validated_only_when_every_field_reaches_the_threshold() {
-        let c = |v: &[(&'static str, i32)]| v.iter().copied().collect::<BTreeMap<_, _>>();
-        assert_eq!(status_for(&c(&[("a", 85), ("b", 100)]), 85), "validated");
-        assert_eq!(status_for(&c(&[("a", 85), ("b", 84)]), 85), "review");
-        assert_eq!(status_for(&c(&[]), 85), "review");
     }
 
     #[test]

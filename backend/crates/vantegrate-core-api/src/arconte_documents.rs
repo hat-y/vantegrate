@@ -23,6 +23,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_store::arconte_documents::{
     ArconteDocumentFilter, ArconteDocumentRow, ArconteLineRow, ArconteSettingsRow, PatchValue,
+    STUCK_PROCESSING_MINUTES,
 };
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
@@ -211,6 +212,23 @@ fn json_or(text: &str, empty: Value) -> Value {
     serde_json::from_str(text).unwrap_or(empty)
 }
 
+/// The entries of a stored jsonb array (validation checks, alerts) that have the expected shape.
+fn list_of<T: serde::de::DeserializeOwned>(text: &str) -> Vec<T> {
+    serde_json::from_str::<Vec<Value>>(text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|mut v| {
+            // An entry written without a message (older or hand-made rows) shows an empty one.
+            if let Some(entry) = v.as_object_mut() {
+                entry
+                    .entry("message")
+                    .or_insert(Value::String(String::new()));
+            }
+            serde_json::from_value(v).ok()
+        })
+        .collect()
+}
+
 fn line_dto(l: ArconteLineRow) -> ArconteDocumentLine {
     ArconteDocumentLine {
         line_number: l.line_number,
@@ -261,8 +279,8 @@ fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) -> ArconteD
         qr_status: r.qr_status,
         notes: r.notes,
         alert_count: r.alert_count,
-        validation: json_or(&r.validation, Value::Array(vec![])),
-        alerts: json_or(&r.alerts, Value::Array(vec![])),
+        validation: list_of(&r.validation),
+        alerts: list_of(&r.alerts),
         error_message: r.error_message,
         processing_ms: r.processing_ms,
         model: r.model,
@@ -1052,6 +1070,13 @@ async fn patch_document(
     {
         return Err(not_editable(&row.status));
     }
+    // Every edit recomputes the validations and alerts (and the status) on the saved data.
+    if !changed.is_empty() || lines.is_some() {
+        let settings = load_settings(&mut tx).await?;
+        crate::arconte_validation::assess(&mut tx, id, &settings)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
     let out = detail(&mut tx, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
@@ -1111,7 +1136,11 @@ async fn reprocess_document(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
-    if !matches!(row.status.as_str(), "review" | "validated" | "error") {
+    // A document in `processing` for longer than STUCK_PROCESSING_MINUTES lost its reading job
+    // (the worker died): it can be read again like one in review, validated or error.
+    let stuck = row.status == "processing"
+        && Utc::now() - row.updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES));
+    if !stuck && !matches!(row.status.as_str(), "review" | "validated" | "error") {
         return Err(invalid_state(
             "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
         ));

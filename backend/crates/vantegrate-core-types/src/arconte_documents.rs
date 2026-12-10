@@ -31,6 +31,57 @@ pub const DOCUMENT_TYPES: [&str; 7] = [
 /// Export formats.
 pub const EXPORT_FORMATS: [&str; 4] = ["xlsx", "csv", "csv-semicolon", "tsv"];
 
+/// Severity of a validation check (T8): `OK`, `WARN` or `ERROR`. An `ERROR` blocks the approval.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ArconteSeverity {
+    Ok,
+    Warn,
+    Error,
+}
+
+/// One validation check of a document (port of `ArconteValidator.Check`): `code` is the stable
+/// technical name (`REQUIRED`, `SUPPLIER_TAX_ID`, `BUYER_TAX_ID`, `TOTALS`, `LINES`, `CAE`,
+/// `DUPLICATE`, `CONFIDENCE`, `QR`, `REREAD`), `message` is shown to the person (Spanish) and
+/// `field` is the API name of the field to fix (`totalAmount`, `supplierTaxId`...), when there is one.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteValidationCheck {
+    pub code: String,
+    pub severity: ArconteSeverity,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
+/// Level of an alert (T8): `warn` counts in `alertCount`, `info` only informs.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArconteAlertLevel {
+    Warn,
+    Info,
+}
+
+/// One alert of a document (port of `ArconteAlerts.Alert`): what draws attention compared with
+/// what is known of the same supplier. They inform; they never block the approval.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteAlert {
+    /// `FUTURE_DATE`, `OLD_DATE`, `NEW_SUPPLIER`, `TWIN`, `AMOUNT`, `PRICE`, `DUE_SOON`, `OVERDUE`.
+    pub code: String,
+    pub level: ArconteAlertLevel,
+    /// Short title (Spanish).
+    pub label: String,
+    /// What was compared and found (Spanish).
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
 /// One line of a document.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -90,10 +141,10 @@ pub struct ArconteDocument {
     pub qr_status: Option<String>,
     pub notes: Option<String>,
     pub alert_count: i32,
-    /// Validation checks (filled by the validation engine, T8).
-    pub validation: Value,
-    /// Alerts (filled by the alert engine, T8).
-    pub alerts: Value,
+    /// Validation checks, recomputed after every reading and every edit (T8).
+    pub validation: Vec<ArconteValidationCheck>,
+    /// Alerts, recomputed with the validation (T8); `alertCount` counts the `warn` ones.
+    pub alerts: Vec<ArconteAlert>,
     pub error_message: Option<String>,
     pub processing_ms: Option<i32>,
     pub model: Option<String>,

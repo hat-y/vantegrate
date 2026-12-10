@@ -117,6 +117,34 @@ pub struct ArconteFileRow {
     pub content_type: Option<String>,
 }
 
+/// A document in `processing` for longer than this is stuck (its reading job died): it may be
+/// reprocessed like one in `review`, `validated` or `error`.
+pub const STUCK_PROCESSING_MINUTES: i32 = 10;
+
+/// A previous document of the same supplier, for the alerts (T8).
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteHistoryRow {
+    pub id: Uuid,
+    pub code: String,
+    pub document_type: Option<String>,
+    pub point_of_sale: Option<String>,
+    pub document_number: Option<String>,
+    pub issue_date: Option<NaiveDate>,
+    pub total_amount: Option<String>,
+    pub currency: Option<String>,
+    /// Its lines with a unit price, in order (filled by [`TenantTx::arconte_supplier_history`]).
+    #[sqlx(skip)]
+    pub lines: Vec<ArconteHistoryLine>,
+}
+
+/// A line with a unit price of a previous document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArconteHistoryLine {
+    pub code: Option<String>,
+    pub description: Option<String>,
+    pub unit_price: String,
+}
+
 /// Filters of the list; `status` / `source` are single keys.
 #[derive(Debug, Clone, Default)]
 pub struct ArconteDocumentFilter {
@@ -345,6 +373,98 @@ impl TenantTx {
         Ok(true)
     }
 
+    /// The oldest other live document (not `error`, not `processing`) with this duplicate key.
+    pub async fn find_arconte_twin(
+        &mut self,
+        unique_key: &str,
+        except: Uuid,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT code FROM arconte_documents WHERE deleted_at IS NULL AND unique_key = $1 \
+               AND id <> $2 AND status NOT IN ('error', 'processing') \
+             ORDER BY created_at, id LIMIT 1",
+        )
+        .bind(unique_key)
+        .bind(except)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// The most recent other documents (at most 25, not `error`, not `processing`; latest issue
+    /// date first) of the supplier whose tax id has these digits, with their lines that carry a
+    /// unit price.
+    pub async fn arconte_supplier_history(
+        &mut self,
+        tax_id_digits: &str,
+        except: Uuid,
+    ) -> Result<Vec<ArconteHistoryRow>, StoreError> {
+        if tax_id_digits.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut docs: Vec<ArconteHistoryRow> = sqlx::query_as(
+            "SELECT id, code, document_type, point_of_sale, document_number, issue_date, \
+                    total_amount::text AS total_amount, currency \
+             FROM arconte_documents \
+             WHERE deleted_at IS NULL AND id <> $1 AND status NOT IN ('error', 'processing') \
+               AND regexp_replace(supplier_tax_id, '[^0-9]', '', 'g') = $2 \
+             ORDER BY issue_date DESC NULLS LAST, created_at DESC, id DESC LIMIT 25",
+        )
+        .bind(except)
+        .bind(tax_id_digits)
+        .fetch_all(&mut **self)
+        .await?;
+        let ids: Vec<Uuid> = docs.iter().map(|d| d.id).collect();
+        let lines: Vec<(Uuid, Option<String>, Option<String>, String)> = sqlx::query_as(
+            "SELECT document_id, code, description, unit_price::text \
+             FROM arconte_document_lines \
+             WHERE document_id = ANY($1) AND unit_price IS NOT NULL \
+             ORDER BY document_id, line_number",
+        )
+        .bind(ids)
+        .fetch_all(&mut **self)
+        .await?;
+        for (doc_id, code, description, unit_price) in lines {
+            if let Some(doc) = docs.iter_mut().find(|d| d.id == doc_id) {
+                doc.lines.push(ArconteHistoryLine {
+                    code,
+                    description,
+                    unit_price,
+                });
+            }
+        }
+        Ok(docs)
+    }
+
+    /// Stores the validation and the alerts of a document (jsonb text) and its `alert_count`; for a
+    /// document in `review` or `validated` also its status (`review` / `validated`). A document in
+    /// `error` keeps its status. Only a live document in `review`, `validated` or `error` changes;
+    /// `false` = no row matched.
+    pub async fn save_arconte_assessment(
+        &mut self,
+        id: Uuid,
+        status: &str,
+        validation: &str,
+        alerts: &str,
+        alert_count: i32,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
+            "UPDATE arconte_documents SET \
+               status = CASE WHEN status IN ('review', 'validated') THEN $2 ELSE status END, \
+               validation = $3::text::jsonb, alerts = $4::text::jsonb, alert_count = $5, \
+               updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND status IN ('review', 'validated', 'error')",
+        )
+        .bind(id)
+        .bind(status)
+        .bind(validation)
+        .bind(alerts)
+        .bind(alert_count)
+        .execute(&mut **self)
+        .await?
+        .rows_affected()
+            > 0)
+    }
+
     /// `processing` -> `error` with the message shown to the person; `false` = no row matched.
     pub async fn fail_arconte_reading(
         &mut self,
@@ -506,14 +626,18 @@ impl TenantTx {
     }
 
     /// Back to `processing` (the API then enqueues the reading); clears the error and the approval stamp.
-    /// Only a live document in `review`, `validated` or `error` changes; `false` = no row matched.
+    /// Only a live document in `review`, `validated` or `error`, or one stuck in `processing` for
+    /// more than [`STUCK_PROCESSING_MINUTES`], changes; `false` = no row matched.
     pub async fn reprocess_arconte_document(&mut self, id: Uuid) -> Result<bool, StoreError> {
         Ok(sqlx::query(
             "UPDATE arconte_documents SET status = 'processing', error_message = NULL, \
                approved_at = NULL, approved_by = NULL, updated_at = clock_timestamp() \
-             WHERE id = $1 AND deleted_at IS NULL AND status IN ('review', 'validated', 'error')",
+             WHERE id = $1 AND deleted_at IS NULL AND (status IN ('review', 'validated', 'error') \
+               OR (status = 'processing' \
+                   AND updated_at < clock_timestamp() - make_interval(mins => $2)))",
         )
         .bind(id)
+        .bind(STUCK_PROCESSING_MINUTES)
         .execute(&mut **self)
         .await?
         .rows_affected()

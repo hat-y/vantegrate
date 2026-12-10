@@ -124,6 +124,47 @@ export interface ApplyPersonalityRequest {
 	assistantConfig: AssistantConfig;
 }
 
+/** Level of an alert (T8): `warn` counts in `alertCount`, `info` only informs. */
+export enum ArconteAlertLevel {
+	Warn = "warn",
+	Info = "info",
+}
+
+/**
+ * One alert of a document (port of `ArconteAlerts.Alert`): what draws attention compared with
+ * what is known of the same supplier. They inform; they never block the approval.
+ */
+export interface ArconteAlert {
+	/** `FUTURE_DATE`, `OLD_DATE`, `NEW_SUPPLIER`, `TWIN`, `AMOUNT`, `PRICE`, `DUE_SOON`, `OVERDUE`. */
+	code: string;
+	level: ArconteAlertLevel;
+	/** Short title (Spanish). */
+	label: string;
+	/** What was compared and found (Spanish). */
+	message: string;
+	field?: string;
+}
+
+/** Severity of a validation check (T8): `OK`, `WARN` or `ERROR`. An `ERROR` blocks the approval. */
+export enum ArconteSeverity {
+	Ok = "OK",
+	Warn = "WARN",
+	Error = "ERROR",
+}
+
+/**
+ * One validation check of a document (port of `ArconteValidator.Check`): `code` is the stable
+ * technical name (`REQUIRED`, `SUPPLIER_TAX_ID`, `BUYER_TAX_ID`, `TOTALS`, `LINES`, `CAE`,
+ * `DUPLICATE`, `CONFIDENCE`, `QR`, `REREAD`), `message` is shown to the person (Spanish) and
+ * `field` is the API name of the field to fix (`totalAmount`, `supplierTaxId`...), when there is one.
+ */
+export interface ArconteValidationCheck {
+	code: string;
+	severity: ArconteSeverity;
+	message: string;
+	field?: string;
+}
+
 /** One line of a document. */
 export interface ArconteDocumentLine {
 	lineNumber: number;
@@ -176,10 +217,10 @@ export interface ArconteDocument {
 	qrStatus?: string;
 	notes?: string;
 	alertCount: number;
-	/** Validation checks (filled by the validation engine, T8). */
-	validation: unknown;
-	/** Alerts (filled by the alert engine, T8). */
-	alerts: unknown;
+	/** Validation checks, recomputed after every reading and every edit (T8). */
+	validation: ArconteValidationCheck[];
+	/** Alerts, recomputed with the validation (T8); `alertCount` counts the `warn` ones. */
+	alerts: ArconteAlert[];
 	errorMessage?: string;
 	processingMs?: number;
 	model?: string;
