@@ -9,7 +9,6 @@ import {
   isAppHidden,
   userHasAnyAppGrant,
 } from '@/core/setup/permissions/appAccess';
-import { diffRoleGrants } from '@/core/setup/permissions/grantsMatrix';
 
 describe('appAccess', () => {
   it('normalizes app names into grant keys', () => {
@@ -39,21 +38,13 @@ describe('appAccess', () => {
     expect(effectiveAppAccess(grants, 'arconte')).toBe(true);
   });
 
-  it('builds the Profiles save diff without touching tab.*', () => {
+  it('builds the desired app grants without touching tab.*', () => {
     const desired = desiredAppGrantsFromAccess([
       { appName: 'sellium', access: false },
       { appName: 'arconte', access: true },
     ]);
     expect(desired).toEqual(['app.arconte:available', 'app.sellium:hidden']);
-
-    const owned = appKeysForApps(['sellium', 'arconte']);
-    const patch = diffRoleGrants(desired, new Set(), owned);
-    expect(patch).toEqual(
-      expect.arrayContaining([
-        { permissionKey: 'app.sellium:hidden', effect: 'allow' },
-        { permissionKey: 'app.arconte:available', effect: 'allow' },
-      ]),
-    );
-    expect(patch.some((p) => p.permissionKey.startsWith('tab.'))).toBe(false);
+    expect(desired.some((k) => k.startsWith('tab.'))).toBe(false);
+    expect(appKeysForApps(['sellium', 'arconte']).has('app.sellium:hidden')).toBe(true);
   });
 });

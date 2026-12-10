@@ -8,13 +8,127 @@ import { isAppAccessGrantKey } from './appAccess';
 import { isTabGrantKey } from './tabCatalog';
 import type { ObjectCapabilityRow } from './types';
 
+/**
+ * Matrix row: the typeshare-free UI view of one object's grants. `Ver todo` / `Modificar todo`
+ * are Rust `view_all` / `modify_all` (types.ts keeps the four basic flags).
+ */
+export type ObjectMatrixRow = ObjectCapabilityRow & {
+  canViewAll: boolean;
+  canModifyAll: boolean;
+};
+
+export type ObjectMatrixAction =
+  | 'read'
+  | 'create'
+  | 'edit'
+  | 'delete'
+  | 'view_all'
+  | 'modify_all';
+
+/** Salesforce column order. Each is a Rust object action, stored as its own `<resource>:<action>`. */
+export const OBJECT_MATRIX_ACTIONS: ReadonlyArray<ObjectMatrixAction> = [
+  'read',
+  'create',
+  'edit',
+  'delete',
+  'view_all',
+  'modify_all',
+];
+
+const OBJECT_MATRIX_ACTION_SET: ReadonlySet<string> = new Set(OBJECT_MATRIX_ACTIONS);
+
+/** Actions the matrix owns on save: the six above plus the legacy `write` input alias. */
+function isMatrixObjectAction(action: string): boolean {
+  return OBJECT_MATRIX_ACTION_SET.has(action) || action === 'write';
+}
+
 function isObjectLevelGrant(
   key: string,
   catalog: ReadonlyArray<ObjectCatalogEntry>,
 ): boolean {
   if (isTabGrantKey(key) || isAppAccessGrantKey(key)) return false;
-  const left = key.split(':')[0] ?? '';
-  return !left.includes('.') && catalog.some((o) => o.resource === left);
+  const [left = '', action = ''] = key.split(':');
+  return (
+    !left.includes('.') &&
+    isMatrixObjectAction(action) &&
+    catalog.some((o) => o.resource === left)
+  );
+}
+
+const IMPLIES: Readonly<Record<ObjectMatrixAction, ReadonlyArray<ObjectMatrixAction>>> = {
+  read: [],
+  create: [],
+  edit: ['read'],
+  delete: [],
+  view_all: ['read'],
+  modify_all: ['view_all', 'read', 'edit', 'delete'],
+};
+
+function rowFlag(
+  row: ObjectCapabilityRow & Partial<ObjectMatrixRow>,
+  action: ObjectMatrixAction,
+): boolean {
+  switch (action) {
+    case 'read':
+      return row.canRead;
+    case 'create':
+      return row.canCreate;
+    case 'edit':
+      return row.canEdit;
+    case 'delete':
+      return row.canDelete;
+    case 'view_all':
+      return row.canViewAll === true;
+    case 'modify_all':
+      return row.canModifyAll === true;
+  }
+}
+
+export function isObjectActionChecked(
+  row: ObjectMatrixRow,
+  action: ObjectMatrixAction,
+): boolean {
+  return rowFlag(row, action);
+}
+
+/**
+ * Tick / untick one checkbox applying the Salesforce implications in the UI only
+ * (modify_all ⇒ view_all + read + edit + delete; view_all ⇒ read; edit ⇒ read).
+ * Ticking checks what the action implies; unticking clears whatever implies it.
+ * Rust stores every action as an independent grant and enforces no implication itself, so
+ * the implied actions are saved explicitly like any other checked box.
+ */
+export function toggleObjectAction(
+  row: ObjectMatrixRow,
+  action: ObjectMatrixAction,
+  checked: boolean,
+): ObjectMatrixRow {
+  const flags: Record<ObjectMatrixAction, boolean> = {
+    read: row.canRead,
+    create: row.canCreate,
+    edit: row.canEdit,
+    delete: row.canDelete,
+    view_all: row.canViewAll,
+    modify_all: row.canModifyAll,
+  };
+  if (checked) {
+    flags[action] = true;
+    for (const implied of IMPLIES[action]) flags[implied] = true;
+  } else {
+    flags[action] = false;
+    for (const other of OBJECT_MATRIX_ACTIONS) {
+      if (IMPLIES[other].includes(action)) flags[other] = false;
+    }
+  }
+  return {
+    ...row,
+    canRead: flags.read,
+    canCreate: flags.create,
+    canEdit: flags.edit,
+    canDelete: flags.delete,
+    canViewAll: flags.view_all,
+    canModifyAll: flags.modify_all,
+  };
 }
 
 function isFieldLevelGrant(key: string): boolean {
@@ -28,24 +142,25 @@ function isFieldLevelGrant(key: string): boolean {
 /**
  * Convert a flat `resource:action` grant list into object matrix rows.
  *
- * Crear / Editar share `:write`. Eliminar is independent `:delete`.
+ * Every action reads its exact Rust string; a legacy `:write` input counts as create + edit.
  */
 export function grantsToMatrix(
   grants: ReadonlyArray<string>,
   catalog: ReadonlyArray<ObjectCatalogEntry> = FALLBACK_OBJECT_CATALOG,
-): ObjectCapabilityRow[] {
+): ObjectMatrixRow[] {
   const grantSet = new Set(grants);
   return catalog.map(({ resource, label }) => {
-    const canRead = grantSet.has(`${resource}:read`);
-    const canWrite = grantSet.has(`${resource}:write`);
-    const canDelete = grantSet.has(`${resource}:delete`);
+    const has = (action: string) => grantSet.has(`${resource}:${action}`);
+    const legacyWrite = has('write');
     return {
       resource,
       label,
-      canRead,
-      canCreate: canWrite,
-      canEdit: canWrite,
-      canDelete,
+      canRead: has('read'),
+      canCreate: has('create') || legacyWrite,
+      canEdit: has('edit') || legacyWrite,
+      canDelete: has('delete'),
+      canViewAll: has('view_all'),
+      canModifyAll: has('modify_all'),
     };
   });
 }
@@ -55,7 +170,7 @@ export function grantsToMatrix(
  * Preserves field-level and other non-object grants.
  */
 export function matrixToGrants(
-  rows: ReadonlyArray<ObjectCapabilityRow>,
+  rows: ReadonlyArray<ObjectCapabilityRow & Partial<ObjectMatrixRow>>,
   existingGrants: ReadonlyArray<string> = [],
   catalog: ReadonlyArray<ObjectCatalogEntry> = FALLBACK_OBJECT_CATALOG,
 ): string[] {
@@ -63,12 +178,8 @@ export function matrixToGrants(
 
   const next: string[] = [...preserved];
   for (const row of rows) {
-    if (row.canRead) next.push(`${row.resource}:read`);
-    if (row.canCreate || row.canEdit) {
-      next.push(`${row.resource}:write`);
-    }
-    if (row.canDelete) {
-      next.push(`${row.resource}:delete`);
+    for (const action of OBJECT_MATRIX_ACTIONS) {
+      if (rowFlag(row, action)) next.push(`${row.resource}:${action}`);
     }
   }
   return [...new Set(next)].sort();
@@ -105,7 +216,7 @@ export function fieldMatrixToGrants(
 
 /** Merge object + field matrices into the final grant list. */
 export function combineMatrices(
-  objectRows: ReadonlyArray<ObjectCapabilityRow>,
+  objectRows: ReadonlyArray<ObjectCapabilityRow & Partial<ObjectMatrixRow>>,
   fieldRows: ReadonlyArray<FieldPermissionRow>,
   existingGrants: ReadonlyArray<string> = [],
   catalog: ReadonlyArray<ObjectCatalogEntry> = FALLBACK_OBJECT_CATALOG,
@@ -127,29 +238,9 @@ export function isSetFullyApplied(
   return setGrants.every((g) => roleGrantKeys.has(g));
 }
 
-/**
- * Diff desired allow-set vs current role grants for a scoped key universe.
- * Only keys in `ownedKeys` are allowed/denied; unrelated grants stay untouched.
- */
-export function diffRoleGrants(
-  desiredKeys: ReadonlyArray<string>,
-  currentKeys: ReadonlySet<string>,
-  ownedKeys: ReadonlySet<string>,
-): Array<{ permissionKey: string; effect: 'allow' | 'deny' }> {
-  const desired = new Set(desiredKeys.filter((k) => ownedKeys.has(k)));
-  const patch: Array<{ permissionKey: string; effect: 'allow' | 'deny' }> = [];
-  for (const key of ownedKeys) {
-    const want = desired.has(key);
-    const have = currentKeys.has(key);
-    if (want && !have) patch.push({ permissionKey: key, effect: 'allow' });
-    if (!want && have) patch.push({ permissionKey: key, effect: 'deny' });
-  }
-  return patch;
-}
-
 export function emptyMatrix(
   catalog: ReadonlyArray<ObjectCatalogEntry> = FALLBACK_OBJECT_CATALOG,
-): ObjectCapabilityRow[] {
+): ObjectMatrixRow[] {
   return grantsToMatrix([], catalog);
 }
 

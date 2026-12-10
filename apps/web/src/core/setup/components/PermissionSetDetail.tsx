@@ -18,6 +18,7 @@ import {
   combineMatrices,
   grantsToFieldMatrix,
   grantsToMatrix,
+  type ObjectMatrixRow,
   seedFieldMatrixFromObjectChange,
   seedUncheckedFieldsFromObject,
 } from '../permissions/grantsMatrix';
@@ -46,7 +47,6 @@ import {
 } from '../permissions/featureCatalog';
 import type {
   AssignableUserDto,
-  ObjectCapabilityRow,
   PermissionSetAssignmentDto,
   PermissionSetDto,
   SetupApiError,
@@ -70,12 +70,14 @@ export type DetailNavContext = {
   goObjectSettings: () => void;
 };
 
-function objectAccessLabel(row: ObjectCapabilityRow): string {
-  const write = row.canCreate || row.canEdit;
+export function objectAccessLabel(row: ObjectMatrixRow): string {
   const parts: string[] = [];
-  if (row.canRead) parts.push('Lectura');
-  if (write) parts.push('Escritura');
+  if (row.canRead) parts.push('Leer');
+  if (row.canCreate) parts.push('Crear');
+  if (row.canEdit) parts.push('Editar');
   if (row.canDelete) parts.push('Eliminar');
+  if (row.canViewAll) parts.push('Ver todo');
+  if (row.canModifyAll) parts.push('Modificar todo');
   return parts.length > 0 ? parts.join(', ') : 'Sin acceso';
 }
 
@@ -942,7 +944,7 @@ function ObjectSettingsList({
   onOpenObject,
   onOpenTab,
 }: {
-  matrix: ObjectCapabilityRow[];
+  matrix: ObjectMatrixRow[];
   pending: boolean;
   catalogReady: boolean;
   catalogObjects: SetupObjectCatalog['objects'];

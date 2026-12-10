@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   combineMatrices,
-  diffRoleGrants,
   emptyFieldMatrix,
   emptyMatrix,
   fieldMatrixToGrants,
@@ -42,48 +41,62 @@ const FALLBACK_FIELDS = [
 ];
 
 describe('grantsMatrix', () => {
-  it('maps read/write/delete grants into a CRUD-shaped matrix', () => {
+  it('reads the exact Rust object grants into the matrix', () => {
     const rows = grantsToMatrix(
-      ['customers:read', 'customers:write', 'customers:delete', 'orders:read'],
+      [
+        'customers:read',
+        'customers:create',
+        'customers:edit',
+        'customers:delete',
+        'customers:view_all',
+        'customers:modify_all',
+        'orders:read',
+      ],
       FALLBACK_OBJECT_CATALOG,
     );
-    const customers = rows.find((r) => r.resource === 'customers');
-    const orders = rows.find((r) => r.resource === 'orders');
-    const products = rows.find((r) => r.resource === 'products');
-
-    expect(customers).toMatchObject({
+    expect(rows.find((r) => r.resource === 'customers')).toMatchObject({
       canRead: true,
       canCreate: true,
       canEdit: true,
       canDelete: true,
+      canViewAll: true,
+      canModifyAll: true,
     });
-    expect(orders).toMatchObject({
+    expect(rows.find((r) => r.resource === 'orders')).toMatchObject({
       canRead: true,
       canCreate: false,
       canEdit: false,
       canDelete: false,
+      canViewAll: false,
+      canModifyAll: false,
     });
-    expect(products).toMatchObject({
+    expect(rows.find((r) => r.resource === 'products')).toMatchObject({
       canRead: false,
       canCreate: false,
       canEdit: false,
-      canDelete: false,
     });
   });
 
-  it('maps write without delete independently', () => {
+  it('keeps create and edit independent', () => {
     const rows = grantsToMatrix(
-      ['customers:read', 'customers:write'],
+      ['customers:read', 'customers:create'],
       FALLBACK_OBJECT_CATALOG,
     );
     expect(rows.find((r) => r.resource === 'customers')).toMatchObject({
       canCreate: true,
-      canEdit: true,
-      canDelete: false,
+      canEdit: false,
     });
   });
 
-  it('emits :read, :write, and :delete keys from matrix checkboxes', () => {
+  it('reads a legacy :write input as create + edit', () => {
+    const rows = grantsToMatrix(['customers:write'], FALLBACK_OBJECT_CATALOG);
+    expect(rows.find((r) => r.resource === 'customers')).toMatchObject({
+      canCreate: true,
+      canEdit: true,
+    });
+  });
+
+  it('emits one exact key per checked action and never :write', () => {
     const rows = emptyMatrix().map((row) =>
       row.resource === 'customers'
         ? {
@@ -92,39 +105,70 @@ describe('grantsMatrix', () => {
             canCreate: true,
             canEdit: true,
             canDelete: true,
+            canViewAll: true,
+            canModifyAll: true,
           }
         : row,
     );
     expect(matrixToGrants(rows)).toEqual([
+      'customers:create',
       'customers:delete',
+      'customers:edit',
+      'customers:modify_all',
       'customers:read',
-      'customers:write',
+      'customers:view_all',
     ]);
   });
 
-  it('does not emit :write when only Eliminar is checked', () => {
+  it('emits only create when only Crear is checked', () => {
     const rows = emptyMatrix().map((row) =>
-      row.resource === 'customers'
-        ? {
-            ...row,
-            canRead: false,
-            canCreate: false,
-            canEdit: false,
-            canDelete: true,
-          }
-        : row,
+      row.resource === 'customers' ? { ...row, canCreate: true } : row,
+    );
+    expect(matrixToGrants(rows)).toEqual(['customers:create']);
+  });
+
+  it('does not emit other keys when only Eliminar is checked', () => {
+    const rows = emptyMatrix().map((row) =>
+      row.resource === 'customers' ? { ...row, canDelete: true } : row,
     );
     expect(matrixToGrants(rows)).toEqual(['customers:delete']);
   });
 
+  it('round-trips every object grant and preserves untouched grants', () => {
+    const grants = [
+      'app.sellium:hidden',
+      'chat:send',
+      'customers.name:edit',
+      'customers.name:read',
+      'customers:create',
+      'customers:modify_all',
+      'customers:view_all',
+      'orders:edit',
+      'orders:read',
+      'setup:manage',
+      'tab.sellium.customers:available',
+      'tool.assistant:execute',
+    ];
+    const rows = grantsToMatrix(grants, FALLBACK_OBJECT_CATALOG);
+    expect(matrixToGrants(rows, grants, FALLBACK_OBJECT_CATALOG)).toEqual(grants);
+  });
+
+  it('replaces a legacy :write with create + edit on save', () => {
+    const grants = ['customers:read', 'customers:write'];
+    const rows = grantsToMatrix(grants, FALLBACK_OBJECT_CATALOG);
+    expect(matrixToGrants(rows, grants, FALLBACK_OBJECT_CATALOG)).toEqual([
+      'customers:create',
+      'customers:edit',
+      'customers:read',
+    ]);
+  });
+
   it('preserves field grants when rewriting the object matrix', () => {
     const rows = emptyMatrix().map((row) =>
-      row.resource === 'products'
-        ? { ...row, canRead: true, canCreate: false, canEdit: false, canDelete: false }
-        : row,
+      row.resource === 'products' ? { ...row, canRead: true } : row,
     );
     expect(
-      matrixToGrants(rows, ['chat:send', 'customers.name:read', 'customers:write']),
+      matrixToGrants(rows, ['chat:send', 'customers.name:read', 'customers:edit']),
     ).toEqual(['chat:send', 'customers.name:read', 'products:read']);
   });
 
@@ -176,47 +220,16 @@ describe('grantsMatrix', () => {
     expect(isSetFullyApplied(role, [])).toBe(false);
   });
 
-  it('diffs role grants only within the owned key universe', () => {
-    const current = new Set([
-      'customers:read',
-      'customers:write',
-      'users:read',
-      'chat:send',
-    ]);
-    const owned = new Set([
-      'customers:read',
-      'customers:write',
-      'customers:delete',
-      'chat:send',
-      'chat:read',
-    ]);
-    const patch = diffRoleGrants(
-      ['customers:read', 'customers:delete', 'chat:read'],
-      current,
-      owned,
-    );
-    expect(patch).toEqual(
-      expect.arrayContaining([
-        { permissionKey: 'customers:write', effect: 'deny' },
-        { permissionKey: 'customers:delete', effect: 'allow' },
-        { permissionKey: 'chat:send', effect: 'deny' },
-        { permissionKey: 'chat:read', effect: 'allow' },
-      ]),
-    );
-    expect(patch).toHaveLength(4);
-    expect(patch.find((p) => p.permissionKey === 'users:read')).toBeUndefined();
-  });
-
   it('fieldMatrixToGrants preserves object-level grants', () => {
     const fields = emptyFieldMatrix(FALLBACK_FIELDS).map((row) =>
       row.resource === 'orders' && row.fieldApiName === 'status'
         ? { ...row, canRead: true, canEdit: false }
         : row,
     );
-    expect(fieldMatrixToGrants(fields, ['orders:read', 'orders:write'])).toEqual([
+    expect(fieldMatrixToGrants(fields, ['orders:read', 'orders:edit'])).toEqual([
       'orders.status:read',
+      'orders:edit',
       'orders:read',
-      'orders:write',
     ]);
   });
 
@@ -307,11 +320,12 @@ describe('grantsMatrix', () => {
         isSystem: false,
       },
     ];
-    const rows = grantsToMatrix(['project:read', 'project:write'], catalog);
+    const rows = grantsToMatrix(['project:read', 'project:create'], catalog);
     expect(rows.find((r) => r.resource === 'project')).toMatchObject({
       label: 'Project',
       canRead: true,
       canCreate: true,
+      canEdit: false,
     });
   });
 });

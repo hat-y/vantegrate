@@ -1,16 +1,27 @@
 'use client';
 
 import React from 'react';
+import { secondaryApiLine } from '../permissions/objectCatalog';
 import {
-  OBJECT_ACTION_LABELS,
-  OBJECT_ACTIONS,
-  secondaryApiLine,
-} from '../permissions/objectCatalog';
-import type { ObjectCapabilityRow, ObjectAction } from '../permissions/types';
+  isObjectActionChecked,
+  OBJECT_MATRIX_ACTIONS,
+  toggleObjectAction,
+  type ObjectMatrixAction,
+  type ObjectMatrixRow,
+} from '../permissions/grantsMatrix';
+
+const ACTION_LABELS: Record<ObjectMatrixAction, string> = {
+  read: 'Leer',
+  create: 'Crear',
+  edit: 'Editar',
+  delete: 'Eliminar',
+  view_all: 'Ver todo',
+  modify_all: 'Modificar todo',
+};
 
 export interface ObjectPermissionMatrixProps {
-  rows: ObjectCapabilityRow[];
-  onChange: (rows: ObjectCapabilityRow[]) => void;
+  rows: ObjectMatrixRow[];
+  onChange: (rows: ObjectMatrixRow[]) => void;
   disabled?: boolean;
   /** Substring filter (Find) — matches object label or api name. */
   filterQuery?: string;
@@ -19,7 +30,8 @@ export interface ObjectPermissionMatrixProps {
 /**
  * Salesforce-shaped object permission matrix.
  *
- * Crear / Editar share `:write`. Eliminar is independent `:delete`.
+ * One column per Rust object action (`read`, `create`, `edit`, `delete`, `view_all`,
+ * `modify_all`). Salesforce implications are applied when checking, in the UI only.
  */
 export function ObjectPermissionMatrix({
   rows,
@@ -35,31 +47,16 @@ export function ObjectPermissionMatrix({
       })
     : rows;
 
-  const toggle = (resource: string, action: ObjectAction, checked: boolean) => {
+  const toggle = (
+    resource: string,
+    action: ObjectMatrixAction,
+    checked: boolean,
+  ) => {
     onChange(
-      rows.map((row) => {
-        if (row.resource !== resource) return row;
-        if (action === 'read') {
-          return { ...row, canRead: checked };
-        }
-        if (action === 'delete') {
-          return { ...row, canDelete: checked };
-        }
-        // Crear / Editar stay in sync on `:write`.
-        return {
-          ...row,
-          canCreate: checked,
-          canEdit: checked,
-        };
-      }),
+      rows.map((row) =>
+        row.resource === resource ? toggleObjectAction(row, action, checked) : row,
+      ),
     );
-  };
-
-  const isChecked = (row: ObjectCapabilityRow, action: ObjectAction): boolean => {
-    if (action === 'read') return row.canRead;
-    if (action === 'create') return row.canCreate;
-    if (action === 'edit') return row.canEdit;
-    return row.canDelete;
   };
 
   if (rows.length === 0) {
@@ -80,22 +77,22 @@ export function ObjectPermissionMatrix({
 
   return (
     <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
-      <table className="w-full min-w-[32rem] text-left text-sm">
+      <table className="w-full min-w-[44rem] text-left text-sm">
         <caption className="sr-only">
-          Permisos de objeto: Leer, Crear, Editar y Eliminar
+          Permisos de objeto: Leer, Crear, Editar, Eliminar, Ver todo y Modificar todo
         </caption>
         <thead>
           <tr className="border-b border-border-subtle bg-surface-alt">
             <th scope="col" className="px-4 py-3 font-semibold text-text-main">
               Objeto
             </th>
-            {OBJECT_ACTIONS.map((action) => (
+            {OBJECT_MATRIX_ACTIONS.map((action) => (
               <th
                 key={action}
                 scope="col"
                 className="px-3 py-3 text-center font-semibold text-text-main"
               >
-                {OBJECT_ACTION_LABELS[action]}
+                {ACTION_LABELS[action]}
               </th>
             ))}
           </tr>
@@ -119,19 +116,19 @@ export function ObjectPermissionMatrix({
                   </p>
                 ) : null}
               </th>
-              {OBJECT_ACTIONS.map((action) => {
+              {OBJECT_MATRIX_ACTIONS.map((action) => {
                 const id = `${row.resource}-${action}`;
                 return (
                   <td key={action} className="px-3 py-3 text-center">
                     <input
                       id={id}
                       type="checkbox"
-                      checked={isChecked(row, action)}
+                      checked={isObjectActionChecked(row, action)}
                       disabled={disabled}
                       onChange={(e) =>
                         toggle(row.resource, action, e.target.checked)
                       }
-                      aria-label={`${OBJECT_ACTION_LABELS[action]} en ${row.label}`}
+                      aria-label={`${ACTION_LABELS[action]} en ${row.label}`}
                       className="h-4 w-4 rounded border-border-subtle text-primary focus:ring-2 focus:ring-primary disabled:opacity-40"
                     />
                   </td>
@@ -143,9 +140,8 @@ export function ObjectPermissionMatrix({
         </tbody>
       </table>
       <p className="border-t border-border-subtle px-4 py-2 text-[11px] text-text-muted">
-        Crear y Editar comparten{' '}
-        <span className="font-mono">:write</span>. Eliminar usa{' '}
-        <span className="font-mono">:delete</span>.
+        Modificar todo incluye Ver todo, Leer, Editar y Eliminar; Ver todo y Editar
+        incluyen Leer.
       </p>
     </div>
   );
