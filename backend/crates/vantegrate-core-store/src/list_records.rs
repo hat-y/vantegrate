@@ -64,6 +64,9 @@ pub struct ListQuery<'a> {
     pub total: bool,
     /// Order list only: keep the orders with at least one line of this product.
     pub product_id: Option<Uuid>,
+    /// Recycle Bin: only soft-deleted rows, newest deletion first (`sort` and keyset are ignored;
+    /// offset paging only).
+    pub deleted: bool,
 }
 
 /// A value bound to a placeholder.
@@ -392,7 +395,11 @@ fn where_sql(q: &ListQuery<'_>, ctx: &mut Ctx) -> String {
     let object = ctx.bind(Bind::Uuid(Some(q.object_id)));
     let mut parts = vec![
         format!("r.object_id = {object}"),
-        "r.deleted_at IS NULL".to_string(),
+        if q.deleted {
+            "r.deleted_at IS NOT NULL".to_string()
+        } else {
+            "r.deleted_at IS NULL".to_string()
+        },
         Visibility::sql(1, 2, 3),
     ];
     parts.push(node_sql(ctx, q.tree, q.leaves));
@@ -413,23 +420,23 @@ fn where_sql(q: &ListQuery<'_>, ctx: &mut Ctx) -> String {
 /// Builds the page statement (and the count when asked). `INVALID_CURSOR` when the cursor values
 /// do not fit the sort.
 pub fn build(q: &ListQuery<'_>) -> Result<Built, ListError> {
-    if let Some(after) = q.after {
+    if let Some(after) = q.after.filter(|_| !q.deleted) {
         validate_values(q.sort, after)?;
     }
     let mut ctx = Ctx::new(q.visibility);
     let mut where_ = where_sql(q, &mut ctx);
-    let exprs: Vec<SortExpr> = q
-        .sort
+    let bin_sort = [];
+    let sort_specs: &[SortSpec] = if q.deleted { &bin_sort } else { q.sort };
+    let exprs: Vec<SortExpr> = sort_specs
         .iter()
         .map(|s| sort_expr(&mut ctx, &s.target))
         .collect();
-    if let Some(after) = q.after {
+    if let Some(after) = q.after.filter(|_| !q.deleted) {
         where_.push_str(" AND ");
         where_.push_str(&keyset_sql(&mut ctx, q.sort, &exprs, after));
     }
     let texts: Vec<&str> = exprs.iter().map(|e| e.text.as_str()).collect();
-    let order: Vec<String> = q
-        .sort
+    let mut order: Vec<String> = sort_specs
         .iter()
         .zip(&exprs)
         .map(|(s, e)| {
@@ -442,6 +449,9 @@ pub fn build(q: &ListQuery<'_>) -> Result<Built, ListError> {
             format!("{} {dir}{nulls}", e.expr)
         })
         .collect();
+    if q.deleted {
+        order = vec!["r.deleted_at DESC".to_string(), "r.id DESC".to_string()];
+    }
     let (limit, offset, keyset) = match q.paging {
         Paging::Cursor { limit } => (limit + 1, None, true),
         Paging::Offset { limit, offset } => (limit, Some(offset), false),

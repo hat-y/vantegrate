@@ -501,3 +501,14 @@ fn cursor_values_must_have_the_type_of_their_sort_key() {
     }
     assert!(cursor::validate_values(&text, &one(&"x".repeat(2001))).is_err());
 }
+
+#[test]
+fn deleted_is_a_strict_boolean_that_defaults_to_the_live_list() {
+    assert!(!params("").unwrap().deleted);
+    assert!(!params("deleted=false").unwrap().deleted);
+    assert!(params("deleted=true").unwrap().deleted);
+    assert!(params("deleted=1").unwrap().deleted);
+    let bad = params("deleted=maybe").unwrap_err();
+    assert_eq!(bad.code, "VALIDATION_ERROR");
+    assert_eq!(bad.param, Some("deleted"));
+}

@@ -71,6 +71,8 @@ pub struct ListParams {
     pub cursor: Option<String>,
     pub legacy: bool,
     pub total: bool,
+    /// `deleted=true`: the Recycle Bin (soft-deleted rows, offset envelope).
+    pub deleted: bool,
     /// Trimmed `q`, 1-200 characters.
     pub q: Option<String>,
     /// The raw sort keys, `-created_at` when none given.
@@ -191,6 +193,17 @@ impl ListParams {
         };
         // TS: only these spellings count as a boolean; anything else is as if absent.
         let total = matches!(single(pairs, "total")?, Some("true" | "1"));
+        let deleted = match single(pairs, "deleted")? {
+            None | Some("false" | "0") => false,
+            Some("true" | "1") => true,
+            Some(_) => {
+                return Err(ListError::param(
+                    "VALIDATION_ERROR",
+                    "deleted",
+                    "deleted must be true or false",
+                ));
+            }
+        };
         let q = match single(pairs, "q")? {
             None => None,
             Some(raw) => {
@@ -249,6 +262,7 @@ impl ListParams {
             cursor: cursor.map(str::to_string),
             legacy,
             total,
+            deleted,
             q,
             sort,
             fields: single(pairs, "fields")?.map(str::to_string),

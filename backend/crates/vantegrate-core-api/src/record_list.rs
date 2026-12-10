@@ -67,8 +67,21 @@ pub(crate) async fn list(
     RawQuery(raw): RawQuery,
 ) -> Result<Json<Value>, ApiError> {
     let pairs = query_pairs(raw.as_deref().unwrap_or("")).map_err(list_error)?;
-    let params = ListParams::parse(&pairs).map_err(list_error)?;
-    let (mut tx, object) = open(&state, &principal, &api_name, Action::Read).await?;
+    let mut params = ListParams::parse(&pairs).map_err(list_error)?;
+    // Recycle Bin (`deleted=true`): the rules of the restore route (needs `delete`, the WRITE
+    // visibility), always the offset envelope ordered by deletion time.
+    let bin = params.deleted;
+    let action = if bin { Action::Delete } else { Action::Read };
+    let (mut tx, object) = open(&state, &principal, &api_name, action).await?;
+    if bin {
+        if params.cursor.is_some() {
+            return Err(list_error(ListError::bad(
+                "INVALID_QUERY",
+                "The Recycle Bin uses offset paging, not 'cursor'",
+            )));
+        }
+        params.legacy = true;
+    }
     let fields = tx
         .record_fields(object.id)
         .await
@@ -150,7 +163,7 @@ pub(crate) async fn list(
     let search = params
         .q
         .as_deref()
-        .filter(|_| !params.legacy)
+        .filter(|_| !params.legacy || bin)
         .map(|text| Search {
             text,
             fields: &text_fields,
@@ -169,7 +182,11 @@ pub(crate) async fn list(
         principal.user.id,
         &principal.capabilities,
         &object,
-        AccessMode::Read,
+        if bin {
+            AccessMode::Write
+        } else {
+            AccessMode::Read
+        },
     );
     let built = list_records::build(&ListQuery {
         object_id: object.id,
@@ -182,6 +199,7 @@ pub(crate) async fn list(
         paging,
         total: params.total,
         product_id,
+        deleted: bin,
     })
     .map_err(list_error)?;
     let page = tx.list_records(&built).await.map_err(|e| {

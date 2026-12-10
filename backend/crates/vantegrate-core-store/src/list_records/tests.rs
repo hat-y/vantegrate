@@ -57,6 +57,7 @@ fn build_with(
         paging,
         total: false,
         product_id: None,
+        deleted: false,
     })
 }
 
@@ -425,6 +426,7 @@ fn product_filter_is_an_exists_bound_in_both_statements() {
         },
         total: false,
         product_id: Some(Uuid::from_u128(7)),
+        deleted: false,
     };
     let built = build(&q).unwrap();
     for s in [&built.page, built.count.as_ref().unwrap()] {
@@ -432,4 +434,42 @@ fn product_filter_is_an_exists_bound_in_both_statements() {
         assert!(s.binds.contains(&Bind::Uuid(Some(Uuid::from_u128(7)))));
         assert_placeholders(s);
     }
+}
+
+#[test]
+fn recycle_bin_lists_only_deleted_rows_newest_deletion_first() {
+    let tree = logic::tree(None, 0).unwrap();
+    let sort = default_sort();
+    let q = ListQuery {
+        object_id: Uuid::nil(),
+        visibility: Visibility::Filtered {
+            user: Uuid::nil(),
+            write: true,
+            owd: crate::records::Owd::Private,
+        },
+        leaves: &[],
+        tree: &tree,
+        search: None,
+        sort: &sort,
+        after: None,
+        paging: Paging::Offset {
+            limit: 5,
+            offset: 0,
+        },
+        total: false,
+        product_id: None,
+        deleted: true,
+    };
+    let built = build(&q).unwrap();
+    for s in [&built.page, built.count.as_ref().unwrap()] {
+        assert!(s.sql.contains("r.deleted_at IS NOT NULL"));
+        assert!(!s.sql.contains("r.deleted_at IS NULL"));
+        assert_placeholders(s);
+    }
+    assert!(
+        built
+            .page
+            .sql
+            .contains("ORDER BY r.deleted_at DESC, r.id DESC")
+    );
 }
