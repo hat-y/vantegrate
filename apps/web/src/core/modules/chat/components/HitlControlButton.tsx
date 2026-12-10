@@ -21,6 +21,8 @@ export interface HitlControlButtonProps {
   isHumanInTheLoop: boolean;
   lastMessageDate: string | null;
   onHitlChange?: (next: boolean) => void;
+  /** True while the take / return request is in flight (the composer waits for it). */
+  onPendingChange?: (pending: boolean) => void;
   /**
    * The conversation the backend answered after take/return (T61, S37: taking
    * assigns it to the actor). The UI only reflects it.
@@ -33,6 +35,7 @@ export default function HitlControlButton({
   isHumanInTheLoop: initialHitl,
   lastMessageDate,
   onHitlChange,
+  onPendingChange,
   onConversation,
 }: HitlControlButtonProps) {
   const router = useRouter();
@@ -88,6 +91,7 @@ export default function HitlControlButton({
     setHitl(next);
     onHitlChange?.(next);
     setPending(true);
+    onPendingChange?.(true);
     setError(null);
 
     try {
@@ -128,6 +132,7 @@ export default function HitlControlButton({
       setError(message);
     } finally {
       setPending(false);
+      onPendingChange?.(false);
       inFlightRef.current = false;
     }
   }

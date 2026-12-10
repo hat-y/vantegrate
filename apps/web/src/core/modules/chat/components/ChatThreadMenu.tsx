@@ -4,35 +4,70 @@
  * ChatThreadMenu — the ⋮ menu of the thread header. A popover on laptop and
  * desktop, a bottom sheet on phone. Arrow keys move, Escape closes and returns
  * focus to the trigger, an item closes the menu first and then acts.
+ *
+ * Order of the Salesforce compact menu: Resumen, Descartar, Ver registro,
+ * Multimedia, then the folders ("Archivar en") and Cerrar / Reabrir.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { EllipsisVertical, FileText, Image as ImageIcon, Info, ListTree, UserPlus } from 'lucide-react';
+import Link from 'next/link';
+import {
+  Check,
+  EllipsisVertical,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  Image as ImageIcon,
+  Info,
+  ListTree,
+  Lock,
+  LockOpen,
+  XCircle,
+} from 'lucide-react';
+import { useFoldersQuery } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { useChatConsoleChrome, type DrawerTab } from './ChatConsoleChrome';
 
-const ITEMS: { tab: DrawerTab; label: string; Icon: typeof Info; phoneOnly?: boolean }[] = [
-  { tab: 'detalles', label: 'Detalles', Icon: Info, phoneOnly: true },
+const DRAWER_ITEMS: { tab: DrawerTab; label: string; Icon: typeof Info }[] = [
   { tab: 'resumen', label: 'Resumen', Icon: FileText },
-  { tab: 'registro', label: 'Registro', Icon: ListTree },
   { tab: 'multimedia', label: 'Multimedia', Icon: ImageIcon },
+  { tab: 'detalles', label: 'Detalles', Icon: Info },
+  { tab: 'registro', label: 'Registro', Icon: ListTree },
 ];
+
+export interface ChatThreadMenuProps {
+  heading?: string;
+  isClosed?: boolean;
+  /** Cerrar / Reabrir; no item without it (no permission). */
+  onToggleClosed?: () => void;
+  /** Descartar; only offered when the conversation needs a person. */
+  onDiscard?: () => void;
+  /** Ver registro; only when the conversation is linked to a record. */
+  recordHref?: string | null;
+  /** Folder the conversation is in; "Archivar en" lists the folders. */
+  folderId?: string | null;
+  onFile?: (folderId: string | null) => void;
+  busy?: boolean;
+}
 
 export default function ChatThreadMenu({
   heading,
-  onAssign,
-}: {
-  heading?: string;
-  /** Opens the assign panel; no "Asignar" item without it. */
-  onAssign?: () => void;
-}) {
+  isClosed = false,
+  onToggleClosed,
+  onDiscard,
+  recordHref = null,
+  folderId = null,
+  onFile,
+  busy = false,
+}: ChatThreadMenuProps) {
   const { breakpoint, openDrawer } = useChatConsoleChrome();
   const phone = breakpoint === 'phone';
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const folders = useFoldersQuery(open && !!onFile);
 
   useEffect(() => {
-    if (open) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    if (open) menuRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
   }, [open]);
 
   useEffect(() => {
@@ -51,7 +86,7 @@ export default function ChatThreadMenu({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const items = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -66,6 +101,25 @@ export default function ChatThreadMenu({
       close(false);
     }
   }
+
+  const ROW = `flex w-full items-center gap-2 rounded text-left hover:bg-surface-alt focus-visible:bg-surface-alt disabled:opacity-60 ${
+    phone ? 'h-11 px-2 text-base' : 'h-8 px-2 text-sm'
+  }`;
+  const drawerItem = ({ tab, label, Icon }: (typeof DRAWER_ITEMS)[number]) => (
+    <button
+      key={tab}
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        close(true);
+        openDrawer(tab, triggerRef.current);
+      }}
+      className={ROW}
+    >
+      <Icon className="h-4 w-4" aria-hidden />
+      {label}
+    </button>
+  );
 
   const size = phone ? 'h-11 w-11' : 'h-8 w-8';
   return (
@@ -101,39 +155,105 @@ export default function ChatThreadMenu({
             {phone && heading ? (
               <p className="px-2 py-2 text-xs font-medium tracking-wide text-text-muted">{heading}</p>
             ) : null}
-            {onAssign ? (
+            {DRAWER_ITEMS.slice(0, 1).map(drawerItem)}
+            {onDiscard ? (
               <button
                 type="button"
                 role="menuitem"
+                disabled={busy}
                 onClick={() => {
                   close(true);
-                  onAssign();
+                  onDiscard();
                 }}
-                className={`flex w-full items-center gap-2 rounded text-left hover:bg-surface-alt focus-visible:bg-surface-alt ${
-                  phone ? 'h-11 px-2 text-base' : 'h-8 px-2 text-sm'
-                }`}
+                className={ROW}
               >
-                <UserPlus className="h-4 w-4" aria-hidden />
-                Asignar
+                <XCircle className="h-4 w-4" aria-hidden />
+                Descartar
               </button>
             ) : null}
-            {ITEMS.filter((it) => phone || !it.phoneOnly).map(({ tab, label, Icon }) => (
-              <button
-                key={tab}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  close(true);
-                  openDrawer(tab, triggerRef.current);
-                }}
-                className={`flex w-full items-center gap-2 rounded text-left hover:bg-surface-alt focus-visible:bg-surface-alt ${
-                  phone ? 'h-11 px-2 text-base' : 'h-8 px-2 text-sm'
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden />
-                {label}
-              </button>
-            ))}
+            {recordHref ? (
+              <Link role="menuitem" href={recordHref} onClick={() => close(false)} className={ROW}>
+                <ExternalLink className="h-4 w-4" aria-hidden />
+                Ver registro
+              </Link>
+            ) : null}
+            {DRAWER_ITEMS.slice(1).map(drawerItem)}
+            {onFile ? (
+              <>
+                <div role="separator" className="my-1 border-t border-border-subtle" />
+                <p className="flex items-center gap-2 px-2 py-1 text-xs font-medium tracking-wide text-text-muted">
+                  <FolderOpen className="h-3.5 w-3.5" aria-hidden />
+                  Archivar en
+                </p>
+                {folders.isPending ? (
+                  <p role="status" className="px-2 py-1 text-xs text-text-muted">
+                    Cargando carpetas…
+                  </p>
+                ) : folders.isError ? (
+                  <p role="alert" className="px-2 py-1 text-xs text-status-danger">
+                    No se pudieron cargar las carpetas.
+                  </p>
+                ) : (
+                  <>
+                    {folderId ? (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={false}
+                        disabled={busy}
+                        onClick={() => {
+                          close(true);
+                          onFile(null);
+                        }}
+                        className={ROW}
+                      >
+                        <span className="h-4 w-4" aria-hidden />
+                        Sin carpeta
+                      </button>
+                    ) : null}
+                    {folders.data.folders.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={f.id === folderId}
+                        disabled={busy}
+                        onClick={() => {
+                          close(true);
+                          if (f.id !== folderId) onFile(f.id);
+                        }}
+                        className={ROW}
+                      >
+                        {f.id === folderId ? (
+                          <Check className="h-4 w-4" aria-hidden />
+                        ) : (
+                          <span className="h-4 w-4" aria-hidden />
+                        )}
+                        {f.label}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </>
+            ) : null}
+            {onToggleClosed ? (
+              <>
+                <div role="separator" className="my-1 border-t border-border-subtle" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={busy}
+                  onClick={() => {
+                    close(true);
+                    onToggleClosed();
+                  }}
+                  className={ROW}
+                >
+                  {isClosed ? <LockOpen className="h-4 w-4" aria-hidden /> : <Lock className="h-4 w-4" aria-hidden />}
+                  {isClosed ? 'Reabrir' : 'Cerrar'}
+                </button>
+              </>
+            ) : null}
           </div>
         </>
       ) : null}

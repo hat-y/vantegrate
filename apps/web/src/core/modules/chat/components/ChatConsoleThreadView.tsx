@@ -8,7 +8,12 @@ import { notFound } from 'next/navigation';
 import type { ChatConversationDto, ChatMessageDto } from '@vantegrate/api-types';
 import { getConversationServer, listMessagesServer } from '@/core/modules/chat/lib/chatServer';
 import { toConsoleConversation } from '@/core/modules/chat/lib/consoleConversation';
-import { extractPhoneFromMessages, getContactDisplay } from '@/core/lib/format';
+import {
+  extractPhoneFromMessages,
+  formatPhone,
+  getContactDisplay,
+  isWhatsAppChannel,
+} from '@/core/lib/format';
 import ChatConversationBody from './ChatConversationBody';
 
 const INBOX_HREF = '/sellium/chat-console';
@@ -58,8 +63,12 @@ export default async function ChatConsoleThreadView({
   const contact = conversation
     ? getContactDisplay(toConsoleConversation(conversation))
     : { title: 'Sin nombre', subtitle: '' };
-  const subtitle =
-    contact.subtitle || (messages.length > 0 ? extractPhoneFromMessages(messages) : null);
+  // Only a WhatsApp session key is a phone; any other channel shows none.
+  const whatsapp = isWhatsAppChannel(conversation?.channel);
+  const phone = !whatsapp
+    ? null
+    : (conversation?.phoneNumber ? formatPhone(conversation.phoneNumber) : '') ||
+      (messages.length > 0 ? extractPhoneFromMessages(messages) : null);
 
   return (
     <ChatConversationBody
@@ -70,13 +79,22 @@ export default async function ChatConsoleThreadView({
       lastMessageDate={messages.at(-1)?.sentDate ?? conversation?.lastMessageDate ?? null}
       channel={conversation?.channel}
       contactTitle={contact.title}
-      contactSubtitle={subtitle || null}
+      contactSubtitle={phone || null}
       rating={typeof conversation?.rating === 'number' ? conversation.rating : null}
       needsHumanIntervention={conversation?.needsHumanIntervention ?? false}
       isClosed={conversation?.isClosed ?? false}
       assignedUserId={conversation?.assignedUserId ?? null}
       assignedUserName={conversation?.assignedUserName ?? null}
       isUnread={conversation?.isUnread ?? false}
+      channelLine={conversation?.channelLine ?? null}
+      segment={conversation?.segment ?? null}
+      replyWindow={conversation?.replyWindow ?? null}
+      callsEnabled={conversation?.callsEnabled ?? false}
+      relatedRecord={conversation?.relatedRecord ?? null}
+      aiState={conversation?.aiState}
+      escalationReason={conversation?.escalationReason ?? null}
+      ratingStats={conversation?.ratingStats ?? null}
+      folderId={conversation?.folderId ?? null}
     />
   );
 }
