@@ -21,6 +21,7 @@ use axum::routing::{get, post};
 use chrono::{Duration, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use uuid::Uuid;
+use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
 use vantegrate_core_store::arconte_documents::{
     ArconteDocumentFilter, ArconteDocumentRow, ArconteLineRow, ArconteSettingsRow, PatchValue,
     STUCK_PROCESSING_MINUTES,
@@ -31,6 +32,7 @@ use vantegrate_core_types::arconte_documents::{
     SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
+use vantegrate_core_types::modules;
 
 use crate::app::AppState;
 use crate::arconte::{ArconteAccess, iso};
@@ -56,6 +58,7 @@ pub fn routes() -> Router<AppState> {
                 .patch(patch_document)
                 .delete(delete_document),
         )
+        .route("/documents/{id}/file", get(get_document_file))
         .route("/documents/{id}/approve", post(approve_document))
         .route("/documents/{id}/reprocess", post(reprocess_document))
         .route("/settings", get(get_settings).put(put_settings))
@@ -717,6 +720,45 @@ async fn get_document(
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     Ok(Json(detail(&mut tx, id).await?))
+}
+
+/// `GET /documents/{id}/file`: the stored original (PDF or image) with its content type, inline,
+/// for the review page preview. Same gate as the detail; 404 for a missing, deleted or file-less
+/// document.
+async fn get_document_file(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    require(&principal, Cap::Read)?;
+    let id = doc_id(&id)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let file = tx
+        .arconte_document_file(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    drop(tx);
+    let key = file.storage_key.ok_or_else(not_found)?;
+    let scope =
+        Scope::new(principal.tenant.id(), modules::ARCONTE).map_err(|e| ApiError::internal(&e))?;
+    let key = ObjectKey::parse(&key).map_err(|e| ApiError::internal(&e))?;
+    let object = state.storage.get(&scope, &key).await?;
+    let content_type = file
+        .content_type
+        .or(object.content_type)
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            (header::CONTENT_DISPOSITION, "inline".to_string()),
+        ],
+        object.bytes,
+    )
+        .into_response())
 }
 
 // ── Edit ───────────────────────────────────────────────────────────────────────────────────────

@@ -286,3 +286,30 @@ async fn post_reprocess_is_404(host: &str, token: &str, id: &str) {
     .await
     .problem(404, "ARCONTE_DOCUMENT_NOT_FOUND");
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn the_stored_original_is_served_with_the_read_gate_and_per_tenant() {
+    stub::ensure();
+    configure(&["slow/hold"], "ctrl/agree", json!({})).await;
+    let (t, id, bytes) = upload_one(&token("file-")).await;
+    let path = format!("{}/file", doc_path(&id));
+    let res = get(ACME, &path, &t).await;
+    assert_eq!(res.status.as_u16(), 200);
+    assert_eq!(res.header("content-type"), "application/pdf");
+    assert_eq!(res.header("content-disposition"), "inline");
+    assert_eq!(res.bytes, bytes);
+    // Without a session, without the read capability, from another tenant, and for an unknown id.
+    assert_eq!(get(ACME, &path, "").await.status.as_u16(), 401);
+    let no_read = user_with(ACME, &["app.arconte:visible"]).await;
+    get(ACME, &path, &no_read).await.problem(403, "FORBIDDEN");
+    let globex = admin(GLOBEX).await;
+    get(GLOBEX, &path, &globex)
+        .await
+        .problem(404, "ARCONTE_DOCUMENT_NOT_FOUND");
+    let unknown = format!("{API}/documents/{}/file", Uuid::now_v7());
+    get(ACME, &unknown, &t)
+        .await
+        .problem(404, "ARCONTE_DOCUMENT_NOT_FOUND");
+    reset_settings().await;
+}

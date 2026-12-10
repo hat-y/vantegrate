@@ -83,7 +83,16 @@ const CORE_APPS: &[CoreApp] = &[
         label: "Arconte",
         icon: "arconte",
         module: Some(modules::ARCONTE),
-        tabs: &[tab("process", "Procesar", "ArconteProcessPage", None)],
+        tabs: &[
+            tab("estadisticas", "Estadísticas", "ArconteStatsPage", None),
+            tab(
+                "mesa-de-entrada",
+                "Mesa de entrada",
+                "ArconteInboxPage",
+                None,
+            ),
+            tab("consola", "Consola", "ArconteConsolePage", None),
+        ],
     },
 ];
 

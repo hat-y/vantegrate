@@ -75,7 +75,14 @@ async fn the_administrator_sees_the_core_apps_and_a_new_user_sees_nothing() {
                     ("orders", true)
                 ]
             ),
-            app("arconte", &[("process", true)]),
+            app(
+                "arconte",
+                &[
+                    ("estadisticas", true),
+                    ("mesa-de-entrada", true),
+                    ("consola", true)
+                ]
+            ),
         ]
     );
     let nobody = new_user(&host, &admin).await;
@@ -115,7 +122,7 @@ async fn apps_object_tabs_and_component_tabs_follow_their_own_grants() {
     let t = user_with(
         &host,
         &admin,
-        &["customers:read", "tab.arconte.process:visible"],
+        &["customers:read", "tab.arconte.mesa-de-entrada:visible"],
     )
     .await;
     assert!(nav(&host, &t).await.is_empty());
@@ -126,7 +133,7 @@ async fn apps_object_tabs_and_component_tabs_follow_their_own_grants() {
         &[
             "app.arconte:visible",
             "app.arconte:hidden",
-            "tab.arconte.process:visible",
+            "tab.arconte.mesa-de-entrada:visible",
         ],
     )
     .await;
@@ -134,8 +141,11 @@ async fn apps_object_tabs_and_component_tabs_follow_their_own_grants() {
     let t = user_with(
         &host,
         &admin,
-        &["app.arconte:visible", "tab.arconte.process:visible"],
+        &["app.arconte:visible", "tab.arconte.mesa-de-entrada:visible"],
     )
     .await;
-    assert_eq!(nav(&host, &t).await, [app("arconte", &[("process", true)])]);
+    assert_eq!(
+        nav(&host, &t).await,
+        [app("arconte", &[("mesa-de-entrada", true)])]
+    );
 }
