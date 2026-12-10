@@ -43,7 +43,8 @@ jobs:
   deploy:
     name: Build, push to OCIR, deploy vantegrate-core-api
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Rust under QEMU (arm64 VM) takes far longer than a native amd64 build; 60 min was not enough.
+    timeout-minutes: 150
     environment:
       name: production
     steps:
@@ -77,7 +78,30 @@ jobs:
         id: sha
         run: echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Detect the VM architecture
+        id: arch
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          KEY="$(mktemp)"
+          trap 'rm -f "${KEY}"' EXIT
+          printf '%s\n' "${SSH_PRIVATE_KEY}" > "${KEY}"
+          chmod 600 "${KEY}"
+          MACHINE="$(ssh -i "${KEY}" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=20 "${VM_USER}@${VM_HOST}" uname -m)"
+          case "${MACHINE}" in
+            x86_64) PLATFORM=linux/amd64 ;;
+            aarch64|arm64) PLATFORM=linux/arm64 ;;
+            *) echo "::error::unsupported VM architecture: ${MACHINE}"; exit 1 ;;
+          esac
+          echo "VM architecture: ${MACHINE} -> building ${PLATFORM} only"
+          echo "platform=${PLATFORM}" >> "$GITHUB_OUTPUT"
+
       - name: Set up QEMU
+        if: steps.arch.outputs.platform != 'linux/amd64'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
@@ -101,13 +125,13 @@ jobs:
           echo "repo=${OCIR_REGION}.ocir.io/${OCIR_NAMESPACE}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
           echo "image=${OCIR_REGION}.ocir.io/${OCIR_NAMESPACE}/${IMAGE_NAME}:git-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push image (multi-arch)
+      - name: Build and push image (VM architecture only)
         id: build
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: backend
           file: backend/Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ steps.arch.outputs.platform }}
           push: true
           tags: ${{ steps.tags.outputs.image }}
           labels: |
