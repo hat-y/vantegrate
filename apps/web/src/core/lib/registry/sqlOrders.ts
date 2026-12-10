@@ -73,20 +73,10 @@ export async function listSqlOrders(input: {
   filter?: Record<string, unknown>;
   filterLogic?: string;
   customerId?: string;
-  /**
-   * Unsupported: order lines live in order_items and Rust has no productId filter (backend gap).
-   * Passing it throws instead of answering an unfiltered list.
-   */
+  /** Orders with at least one line of this product (`?productId=`, Order list only). */
   productId?: string;
   status?: string;
 }): Promise<import('@/custom/types/customObjects').RecordListEnvelope> {
-  if (input.productId) {
-    throw new CustomObjectError(
-      501,
-      'ORDER_PRODUCT_FILTER_UNSUPPORTED',
-      'El backend no filtra pedidos por producto.',
-    );
-  }
   const legacyMode = input.legacy === 'offset';
   const qs = new URLSearchParams();
 
@@ -111,6 +101,8 @@ export async function listSqlOrders(input: {
     if (input.cursor) qs.set('cursor', input.cursor);
   }
 
+  if (input.productId) qs.set('productId', input.productId);
+
   if (input.total === true) qs.set('total', 'true');
 
   if (input.q && input.q.trim().length > 0) qs.set('q', input.q.trim());
@@ -118,7 +110,7 @@ export async function listSqlOrders(input: {
   if (input.sort && input.sort.length > 0) qs.set('sort', input.sort.join(','));
 
   // Unified `filter[...]` keys (operator-aware). PR1 shorthand keys
-  // (customerId/productId/status) are folded into the same set so the
+  // (customerId/status) are folded into the same set so the
   // backend's `parseFilterParams` sees them as `filter[status]=borrador` etc.
   const filterEntries: Record<string, string> = {};
   if (input.customerId) filterEntries.customerId = String(input.customerId);

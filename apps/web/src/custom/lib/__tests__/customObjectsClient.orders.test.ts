@@ -206,17 +206,16 @@ describe('Order records on Rust', () => {
     expect(list.items[0].data.Name).toBe('ORD-2026-001');
   });
 
-  it('related list by customer filters on the generic route; by product is refused (backend gap)', async () => {
+  it('related lists filter on the generic Order route by customer and by product (D64)', async () => {
     const { listSqlOrders } = await import('@/core/lib/registry/sqlOrders');
-    backendFetch.mockResolvedValue(json({ items: [], total: 0, page: 1, pageSize: 20 }));
+    backendFetch.mockImplementation(async () => json({ items: [], total: 0, page: 1, pageSize: 20 }));
     await listSqlOrders({ page: 1, pageSize: 20, legacy: 'offset', customerId: CUSTOMER });
     expect(decodeURIComponent(call().path)).toContain(`filter[customerId]=${CUSTOMER}`);
     expect(call().path).toMatch(/^\/api\/v1\/objects\/Order\/records\?/);
     backendFetch.mockClear();
-    await expect(
-      listSqlOrders({ page: 1, pageSize: 20, legacy: 'offset', productId: PRODUCT }),
-    ).rejects.toMatchObject({ code: 'ORDER_PRODUCT_FILTER_UNSUPPORTED' });
-    expect(backendFetch).not.toHaveBeenCalled();
+    await listSqlOrders({ page: 1, pageSize: 20, legacy: 'offset', productId: PRODUCT });
+    expect(decodeURIComponent(call().path)).toContain(`productId=${PRODUCT}`);
+    expect(call().path).toMatch(/^\/api\/v1\/objects\/Order\/records\?/);
   });
 
   it('add-item and remove-item send {productId, qty} / {itemId} to their action paths', async () => {

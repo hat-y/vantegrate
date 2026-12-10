@@ -12,6 +12,7 @@ use axum::Json;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
+use uuid::Uuid;
 use vantegrate_core_metadata::field_types::FieldKind;
 use vantegrate_core_metadata::list::cursor::{self, SortField, SortSpec};
 use vantegrate_core_metadata::list::filters::coerce;
@@ -76,6 +77,25 @@ pub(crate) async fn list(
     // `fields`, filters, `q`), so it answers with the unknown-field codes and never leaks.
     let fields = readable_fields(&principal, &object, fields);
     let sortable = sort_fields(&fields);
+    let product_id = match params.product_id.as_deref() {
+        None => None,
+        Some(raw) if crate::orders::is_order(&object) => {
+            Some(Uuid::parse_str(raw).map_err(|_| {
+                list_error(ListError::param(
+                    "VALIDATION_ERROR",
+                    "productId",
+                    "productId must be a UUID",
+                ))
+            })?)
+        }
+        Some(_) => {
+            return Err(list_error(ListError::param(
+                "VALIDATION_ERROR",
+                "productId",
+                "productId is only supported on the Order object",
+            )));
+        }
+    };
 
     cursor::resolve_sort(&params.sort, &sortable, false).map_err(list_error)?;
     let projection = records::projection(&fields, params.fields.as_deref())
@@ -161,6 +181,7 @@ pub(crate) async fn list(
         after: after.as_deref(),
         paging,
         total: params.total,
+        product_id,
     })
     .map_err(list_error)?;
     let page = tx.list_records(&built).await.map_err(|e| {

@@ -62,6 +62,8 @@ pub struct ListQuery<'a> {
     pub paging: Paging,
     /// Count the visible matching rows (offset paging always does).
     pub total: bool,
+    /// Order list only: keep the orders with at least one line of this product.
+    pub product_id: Option<Uuid>,
 }
 
 /// A value bound to a placeholder.
@@ -394,6 +396,14 @@ fn where_sql(q: &ListQuery<'_>, ctx: &mut Ctx) -> String {
         Visibility::sql(1, 2, 3),
     ];
     parts.push(node_sql(ctx, q.tree, q.leaves));
+    if let Some(product) = q.product_id {
+        // EXISTS, not a JOIN: an order with the product on two lines is still one row.
+        let p = ctx.bind(Bind::Uuid(Some(product)));
+        parts.push(format!(
+            "EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = r.id \
+             AND oi.tenant_id = r.tenant_id AND oi.product_id = {p})"
+        ));
+    }
     if let Some(s) = q.search.as_ref().map(|s| search_sql(ctx, s)) {
         parts.push(s);
     }

@@ -56,6 +56,7 @@ fn build_with(
         after,
         paging,
         total: false,
+        product_id: None,
     })
 }
 
@@ -400,4 +401,35 @@ fn the_filter_tree_renders_with_parentheses_and_unknown_ordinals_match_nothing()
         node_sql(&mut ctx, &Node::Group(Logic::And, vec![]), &leaves),
         "TRUE"
     );
+}
+
+#[test]
+fn product_filter_is_an_exists_bound_in_both_statements() {
+    let tree = logic::tree(None, 0).unwrap();
+    let sort = [];
+    let q = ListQuery {
+        object_id: Uuid::nil(),
+        visibility: Visibility::Filtered {
+            user: Uuid::nil(),
+            write: false,
+            owd: crate::records::Owd::Private,
+        },
+        leaves: &[],
+        tree: &tree,
+        search: None,
+        sort: &sort,
+        after: None,
+        paging: Paging::Offset {
+            limit: 5,
+            offset: 0,
+        },
+        total: false,
+        product_id: Some(Uuid::from_u128(7)),
+    };
+    let built = build(&q).unwrap();
+    for s in [&built.page, built.count.as_ref().unwrap()] {
+        assert!(s.sql.contains("EXISTS (SELECT 1 FROM order_items oi"));
+        assert!(s.binds.contains(&Bind::Uuid(Some(Uuid::from_u128(7)))));
+        assert_placeholders(s);
+    }
 }

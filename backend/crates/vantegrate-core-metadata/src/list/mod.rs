@@ -39,7 +39,7 @@ impl ListError {
         }
     }
 
-    fn param(code: &'static str, param: &'static str, message: impl Into<String>) -> Self {
+    pub fn param(code: &'static str, param: &'static str, message: impl Into<String>) -> Self {
         Self {
             param: Some(param),
             ..Self::bad(code, message)
@@ -78,6 +78,8 @@ pub struct ListParams {
     pub fields: Option<String>,
     pub filters: Vec<ParsedFilter>,
     pub filter_logic: Option<String>,
+    /// Raw `productId` (Order list only, validated by the caller).
+    pub product_id: Option<String>,
 }
 
 /// Percent-decodes one query component (`+` is a space). `None` when the bytes are not UTF-8.
@@ -252,6 +254,7 @@ impl ListParams {
             fields: single(pairs, "fields")?.map(str::to_string),
             filters,
             filter_logic: filter_logic.map(str::to_string),
+            product_id: single(pairs, "productId")?.map(str::to_string),
         })
     }
 }
