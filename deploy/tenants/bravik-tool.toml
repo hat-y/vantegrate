@@ -111,7 +111,7 @@ grants = [
 ]
 
 [[users]]
-email = "admin@CHANGE-ME"
+email = "test@test.com"
 display_name = "Bravik Tool Admin"
 profile = "default"
 role = "ceo"
