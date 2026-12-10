@@ -1,63 +1,84 @@
 // @vitest-environment node
-// ---------------------------------------------------------------------------
-// customNavigation.test.ts — unit tests for the server resolver.
-// Covers: REQ-DYN-007 (server cache), REQ-DYN-001 (merge).
-// ---------------------------------------------------------------------------
+// resolveCustomNavigation: server resolver over GET /api/v1/navigation (Rust, default-deny).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { NavigationDto } from '@vantegrate/api-types';
+import { startStubBackend } from '@/core/lib/backend/__tests__/stubServer';
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-// Use vi.hoisted to avoid the hoisting race.
-const { mockListObjects } = vi.hoisted(() => ({
-  mockListObjects: vi.fn(),
-}));
-
-vi.mock('@/custom/lib/customObjectsClient', () => ({
-  listObjects: mockListObjects,
-}));
-
-vi.mock('next/cache', () => ({
-  unstable_cache: (fn: () => unknown) => fn,
+const jar = vi.hoisted(() => ({ session: 'tok' as string | undefined }));
+vi.mock('next/headers', () => ({
+  cookies: vi.fn(async () => ({
+    get: (name: string) =>
+      name === 'vantegrate_session' && jar.session ? { value: jar.session } : undefined,
+  })),
+  headers: vi.fn(async () => new Headers({ host: 'acme.localhost:3000' })),
 }));
 
 import { resolveCustomNavigation } from '@/custom/components/navigation/customNavigation';
 
-describe('resolveCustomNavigation (REQ-DYN-001/007)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+type Stub = Awaited<ReturnType<typeof startStubBackend>>;
+let stub: Stub | undefined;
 
-  it('returns static-only nav when listObjects returns empty', async () => {
-    mockListObjects.mockResolvedValue([]);
-    const nav = await resolveCustomNavigation('admin');
-    const sellium = nav.find((a) => a.NAME === 'sellium')!;
-    expect(sellium.tabs).toHaveLength(5);
-  });
+afterEach(async () => {
+  delete process.env.BACK_URL;
+  jar.session = 'tok';
+  await stub?.close();
+  stub = undefined;
+});
 
-  it('merges dynamic objects into static nav', async () => {
-    mockListObjects.mockResolvedValue([
-      { apiName: 'Lead__c', pluralLabel: 'Leads', isActive: true },
+const nav: NavigationDto = {
+  apps: [
+    {
+      slug: 'ventas',
+      label: 'Ventas',
+      sortOrder: 1,
+      tabs: [
+        { slug: 'pedidos', label: 'Pedidos', componentKey: 'OrderPage', config: {}, sortOrder: 1, defaultOn: true },
+        { slug: 'leads', label: 'Leads', objectApiName: 'Lead__c', config: {}, sortOrder: 2, defaultOn: false },
+      ],
+    },
+  ],
+};
+
+async function serve(reply: { status?: number; body?: string }) {
+  stub = await startStubBackend(reply);
+  process.env.BACK_URL = stub.url;
+}
+
+describe('resolveCustomNavigation', () => {
+  it('returns exactly the backend apps/tabs, calling /api/v1/navigation with Host and cookie', async () => {
+    await serve({ body: JSON.stringify(nav) });
+    const apps = await resolveCustomNavigation('admin');
+    expect(apps.map((a) => a.NAME)).toEqual(['ventas']);
+    expect(apps[0].tabs.map((t) => [t.SLUG, t.ID])).toEqual([
+      ['pedidos', 'tab-ventas-pedidos'],
+      ['leads', 'tab-dynamic-Lead__c'],
     ]);
-    const nav = await resolveCustomNavigation('admin');
-    const sellium = nav.find((a) => a.NAME === 'sellium')!;
-    expect(sellium.tabs).toHaveLength(6);
-    const dynamicTab = sellium.tabs[5];
-    expect(dynamicTab.LABEL).toBe('Leads');
-    expect(dynamicTab.ID).toBe('tab-dynamic-Lead__c');
+    const seen = stub!.requests[0];
+    expect(seen.url).toBe('/api/v1/navigation');
+    expect(seen.headers.host).toBe('acme.localhost:3000');
+    expect(seen.headers.cookie).toBe('vantegrate_session=tok');
   });
 
-  it('catches listObjects errors and returns static-only nav', async () => {
-    mockListObjects.mockRejectedValue(new Error('BFF unreachable'));
-    const nav = await resolveCustomNavigation('admin');
-    const sellium = nav.find((a) => a.NAME === 'sellium')!;
-    expect(sellium.tabs).toHaveLength(5);
+  it('empty grants -> nothing (no static fallback)', async () => {
+    await serve({ body: JSON.stringify({ apps: [] }) });
+    expect(await resolveCustomNavigation('user')).toEqual([]);
   });
 
-  it('excludes isActive: false objects', async () => {
-    mockListObjects.mockResolvedValue([
-      { apiName: 'Lead__c', pluralLabel: 'Leads', isActive: false },
-    ]);
-    const nav = await resolveCustomNavigation('admin');
-    const sellium = nav.find((a) => a.NAME === 'sellium')!;
-    expect(sellium.tabs).toHaveLength(5);
+  it('backend error, malformed body or unreachable backend -> nothing', async () => {
+    await serve({ status: 500, body: '{}' });
+    expect(await resolveCustomNavigation('admin')).toEqual([]);
+    await stub!.close();
+    stub = await startStubBackend({ body: '{"apps":"x"}' });
+    process.env.BACK_URL = stub.url;
+    expect(await resolveCustomNavigation('admin')).toEqual([]);
+    await stub.close();
+    expect(await resolveCustomNavigation('admin')).toEqual([]);
+  });
+
+  it('no session -> nothing and no backend call', async () => {
+    await serve({ body: JSON.stringify(nav) });
+    jar.session = undefined;
+    expect(await resolveCustomNavigation('admin')).toEqual([]);
+    expect(stub!.requests).toHaveLength(0);
   });
 });

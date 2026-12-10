@@ -14,7 +14,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
+import { render, cleanup, screen, act } from '@testing-library/react';
 
 // ---------------------------------------------------------------
 // Mock the catalog so we can inject a hypothetical second app for the
@@ -25,20 +25,10 @@ import { render, cleanup, screen } from '@testing-library/react';
 import { SELLIUM_NAV } from '@/core/navigation/sellium';
 import type { NavApp, NavTab } from '@/core/tabs/types';
 
-let mockCatalogApps: NavApp[] = [SELLIUM_NAV];
-
-vi.mock('@/core/tabs-config', () => ({
-  TABS_CONFIG: {
-    pinnedSeed: [],
-    cap: { max: 25, exemptPinned: true },
-    recentLimit: 5,
-    overflowTriggerTabs: 7,
-    storageKey: 'vantegrate:tabs:v1',
-    broadcastChannel: 'vantegrate:tabs:v1',
-    catalog: () => ({ apps: mockCatalogApps }),
-    routeFixed: [],
-  },
-}));
+import {
+  resetNavigationStore,
+  seedNavigationForTests,
+} from '@/core/navigation/navigationStore';
 
 // ---------------------------------------------------------------
 // Mock useTabs with a controlled state
@@ -134,10 +124,11 @@ function makeOtherAppNav(overrides: Partial<NavApp> = {}): NavApp {
 
 beforeEach(() => {
   mockTabsState = { tabs: [] };
-  mockCatalogApps = [SELLIUM_NAV];
+  seedNavigationForTests([SELLIUM_NAV]);
 });
 
 afterEach(() => {
+  resetNavigationStore();
   cleanup();
   vi.clearAllMocks();
 });
@@ -176,7 +167,7 @@ describe('ActiveAppBadge — single-active-app pill', () => {
   });
 
   it('(c) shows ONLY the most-recently-accessed app when multiple apps are open', () => {
-    mockCatalogApps = [SELLIUM_NAV, makeOtherAppNav()];
+    seedNavigationForTests([SELLIUM_NAV, makeOtherAppNav()]);
 
     // Sellium accessed at 200, Arconte accessed at 100. Arconte is
     // OLDER, so Sellium should win (highest lastAccessedAt).
@@ -217,7 +208,7 @@ describe('ActiveAppBadge — single-active-app pill', () => {
 
   it('TRIANGULATE: picks the other app when it has the higher lastAccessedAt', () => {
     // Mirror of (c) but flip the timestamps: Arconte is newer.
-    mockCatalogApps = [SELLIUM_NAV, makeOtherAppNav()];
+    seedNavigationForTests([SELLIUM_NAV, makeOtherAppNav()]);
 
     mockTabsState = {
       tabs: [
@@ -292,7 +283,7 @@ describe('ActiveAppBadge — single-active-app pill', () => {
         },
       ],
     };
-    mockCatalogApps = [noIconApp];
+    seedNavigationForTests([noIconApp]);
 
     mockTabsState = {
       tabs: [
@@ -320,5 +311,35 @@ describe('ActiveAppBadge — single-active-app pill', () => {
 
     // No SVG emitted (AppIcon returns null for unknown/null names).
     expect(badge.querySelector('svg')).toBeNull();
+  });
+});
+
+describe('ActiveAppBadge — reacts to the navigation load', () => {
+  it('renders nothing until the backend navigation arrives, then shows the active app', () => {
+    resetNavigationStore();
+    mockTabsState = {
+      tabs: [
+        {
+          id: 'tab-chat',
+          kind: 'route-resolved',
+          appName: 'sellium',
+          tabSlug: 'chat-console',
+          componentKey: 'SelliumChatConsolePage',
+          label: 'Chat Console',
+          pinned: false,
+          openedAt: 100,
+          lastAccessedAt: 100,
+          membershipVersion: { counter: 1, actorId: 'test' },
+        },
+      ],
+    };
+    const { container } = render(<ActiveAppBadge />);
+    expect(container.firstChild).toBeNull();
+
+    act(() => {
+      seedNavigationForTests([SELLIUM_NAV]);
+    });
+
+    expect(screen.getByTestId('active-app-badge').getAttribute('data-app-id')).toBe('sellium');
   });
 });

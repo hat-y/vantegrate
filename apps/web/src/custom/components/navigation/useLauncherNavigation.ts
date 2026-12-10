@@ -1,27 +1,27 @@
 'use client';
 
 /**
- * useLauncherNavigation.ts — client hook that hydrates the launcher from
- * GET /api/objects and merges the dynamic tail with the static built-in nav.
+ * useLauncherNavigation.ts — client hook over the shared navigation store, which loads the
+ * caller's apps and tabs from `GET /api/navigation` (BFF over Rust `GET /api/v1/navigation`).
  *
- * REQ-DYN-001: hydrates from /api/objects on mount, merges with static nav.
- * REQ-DYN-007: ≤ 30 s TTL cache with explicit refresh().
- * REQ-DYN-008: disabled objects removed on next cache window.
- *
- * Failure mode: returns static-only nav with error set (resilient — no throw).
+ * The backend is the only source of which apps/tabs the user sees (default-deny, already
+ * filtered by grants and module licences). Fail-closed: while loading, on any HTTP/network
+ * error or on a malformed body the hook returns NO apps (never a static list) and, on
+ * failure, a Spanish error. Icons come from the backend `icon` field.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import type { NavApp } from '@/core/navigation/types';
-import { customNavigation } from '@/custom/navigation/customNavigation';
 import {
-  mergeCustomObjectsIntoNav,
-  type ObjectLike,
-} from '@/core/components/navigation/mergeNav';
+  NAVIGATION_ERROR_MESSAGE,
+  ensureNavigationLoaded,
+  getNavigationSnapshot,
+  getServerNavigationSnapshot,
+  refreshNavigation,
+  subscribeNavigation,
+} from '@/core/navigation/navigationStore';
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+export { NAVIGATION_ERROR_MESSAGE };
 
 export interface LauncherNavigationState {
   apps: NavApp[];
@@ -30,112 +30,27 @@ export interface LauncherNavigationState {
   refresh: () => Promise<void>;
 }
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const TTL_MS = 30_000;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Minimal unwrapper that handles both { items: [...] } and flat [...] */
-function unwrapItems(raw: unknown): unknown[] {
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'object' && raw !== null) {
-    const obj = raw as { items?: unknown[] };
-    if (Array.isArray(obj.items)) return obj.items;
-  }
-  return [];
-}
-
-// ---------------------------------------------------------------------------
-// Hook
-// ---------------------------------------------------------------------------
-
 export function useLauncherNavigation(): LauncherNavigationState {
-  const [apps, setApps] = useState<NavApp[]>(() =>
-    mergeCustomObjectsIntoNav(customNavigation(), [], Date.now()),
+  const snap = useSyncExternalStore(
+    subscribeNavigation,
+    getNavigationSnapshot,
+    getServerNavigationSnapshot,
   );
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
 
-  const cachedAtRef = useRef(0);
-  const cacheRef = useRef<NavApp[] | null>(null);
-  const fetchingRef = useRef(false);
-
-  const fetchNav = useCallback(async (): Promise<void> => {
-    if (fetchingRef.current) return;
-    fetchingRef.current = true;
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const res = await fetch('/api/objects');
-      if (!res.ok) {
-        throw new Error(`/api/objects returned ${res.status}`);
-      }
-      const raw: unknown = await res.json();
-      const items = unwrapItems(raw) as ObjectLike[];
-      const merged = mergeCustomObjectsIntoNav(
-        customNavigation(),
-        items,
-        Date.now(),
-      );
-      cachedAtRef.current = Date.now();
-      cacheRef.current = merged;
-      setApps(merged);
-    } catch (err: unknown) {
-      const e =
-        err instanceof Error ? err : new Error(String(err));
-      setError(e);
-      // Return static-only nav on failure.
-      const staticOnly = mergeCustomObjectsIntoNav(
-        customNavigation(),
-        [],
-        Date.now(),
-      );
-      cacheRef.current = staticOnly;
-      setApps(staticOnly);
-    } finally {
-      setIsLoading(false);
-      fetchingRef.current = false;
-    }
+  useEffect(() => {
+    void ensureNavigationLoaded();
+    const onVisible = (): void => {
+      // The store skips the request while its result is still fresh (30 s).
+      if (document.visibilityState === 'visible') void ensureNavigationLoaded();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  const refresh = useCallback(async (): Promise<void> => {
-    cachedAtRef.current = 0; // force miss
-    await fetchNav();
-  }, [fetchNav]);
-
-  // ---- Mount: fetch if cache is stale ----
-  useEffect(() => {
-    const now = Date.now();
-    if (cacheRef.current && cachedAtRef.current + TTL_MS > now) {
-      // Cache hit — use it.
-      setApps(cacheRef.current);
-      setIsLoading(false);
-      return;
-    }
-    fetchNav();
-  }, [fetchNav]);
-
-  // ---- visibilitychange: re-fetch when tab becomes visible ----
-  useEffect(() => {
-    const handler = (): void => {
-      if (document.visibilityState === 'visible') {
-        const now = Date.now();
-        if (cachedAtRef.current + TTL_MS <= now) {
-          fetchNav();
-        }
-      }
-    };
-    document.addEventListener('visibilitychange', handler);
-    return () => {
-      document.removeEventListener('visibilitychange', handler);
-    };
-  }, [fetchNav]);
-
-  return { apps, isLoading, error, refresh };
+  return {
+    apps: snap.apps,
+    isLoading: snap.status === 'idle' || snap.status === 'loading',
+    error: snap.error,
+    refresh: refreshNavigation,
+  };
 }

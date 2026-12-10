@@ -30,12 +30,16 @@
  *     still match correctly.
  */
 
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { AppIcon } from '@/core/components/AppIcon';
 import { useTabs } from '@/core/tabs/useTabs';
-import { TABS_CONFIG } from '@/core/tabs-config';
+import {
+  getNavigationSnapshot,
+  getServerNavigationSnapshot,
+  subscribeNavigation,
+} from '@/core/navigation/navigationStore';
 import {
   buildTabHref,
   hrefFor,
@@ -120,7 +124,12 @@ export function OpenAppsSidebar(
     state.tabs.map((t) => `${t.appName}|${t.tabSlug}`),
   );
 
-  const apps = TABS_CONFIG.catalog('admin').apps;
+  // Backend navigation (GET /api/navigation), re-rendered when the load arrives.
+  const { apps } = useSyncExternalStore(
+    subscribeNavigation,
+    getNavigationSnapshot,
+    getServerNavigationSnapshot,
+  );
 
   // Compute per-app open counts. Apps with zero open tabs are filtered
   // out so the sidebar stays empty when nothing is open. The dashboard

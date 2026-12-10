@@ -14,7 +14,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
+import { render, cleanup, screen, act } from '@testing-library/react';
 
 // ---------------------------------------------------------------
 // Mock next/navigation — controlled pathname + Link stub
@@ -93,6 +93,10 @@ vi.mock('@/core/tabs/useTabs', () => ({
 // ---------------------------------------------------------------
 import { OpenAppsSidebar } from '@/core/components/ui/OpenAppsSidebar';
 import { SELLIUM_NAV } from '@/core/navigation/sellium';
+import {
+  resetNavigationStore,
+  seedNavigationForTests,
+} from '@/core/navigation/navigationStore';
 import type { NavApp, NavTab } from '@/core/tabs/types';
 
 function makeNavApp(
@@ -125,11 +129,13 @@ function makeTab(partial: Partial<MockTab>): MockTab {
 }
 
 beforeEach(() => {
+  seedNavigationForTests([SELLIUM_NAV]);
   mockPathname = '/dashboard';
   mockTabsState = { tabs: [] };
 });
 
 afterEach(() => {
+  resetNavigationStore();
   cleanup();
   vi.clearAllMocks();
 });
@@ -270,4 +276,20 @@ describe('OpenAppsSidebar — dashboard-only left rail', () => {
   // imports `makeNavApp` to mirror the production signature, so keep the
   // function referenced for tooling that flags unused-vars.
   void makeNavApp;
+});
+
+describe('OpenAppsSidebar — reacts to the navigation load', () => {
+  it('stays empty until the backend navigation arrives, then shows the open app', () => {
+    resetNavigationStore();
+    mockTabsState = { tabs: [makeTab({ id: 'tab-chat' })] };
+    const { container } = render(<OpenAppsSidebar />);
+    expect(container.firstChild).toBeNull();
+
+    act(() => {
+      seedNavigationForTests([SELLIUM_NAV]);
+    });
+
+    expect(container.firstChild).not.toBeNull();
+    expect(screen.getByText(SELLIUM_NAV.LABEL)).toBeTruthy();
+  });
 });

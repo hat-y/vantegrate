@@ -31,6 +31,13 @@ export interface NavTab {
    * Available/Visible (`tab.*` grants).
    */
   REQUIRED_PERMISSION?: string;
+  /**
+   * Backend tab grant: `true` = `tab.<app>.<slug>:visible` (Default On, shown in the bar),
+   * `false` = `:available` (Default Off, pickable in the launcher). Unset for static tabs.
+   */
+  DEFAULT_ON?: boolean;
+  /** Object api name for object tabs (backend `objectApiName`). */
+  OBJECT_API_NAME?: string;
 }
 
 export interface NavApp {

@@ -1,15 +1,11 @@
 import type { NavApp } from '@/core/navigation/types';
-import {
-  effectiveAppAccess,
-  userHasAnyAppGrant,
-} from '@/core/setup/permissions/appAccess';
+import { effectiveAppAccess } from '@/core/setup/permissions/appAccess';
 
 /**
- * Filter NavApps by Profile app access (`app.<name>:available|hidden`).
+ * Filter NavApps by app access (`app.<name>:visible|hidden`, Rust grant strings).
  *
- * Fail-open: if the user has no `app.*` grants, return apps unchanged
- * (pre-Profiles deployments and roles that never saved App access).
- * Hidden wins; an app with neither key stays visible (per-app fail-open).
+ * Default-deny, same rule as Rust `app_visible`: an app stays only with `:visible` and
+ * without `:hidden`. An empty set, or one without `app.*` grants, yields no apps.
  */
 export function filterNavByAppAccess(
   apps: ReadonlyArray<NavApp>,
@@ -17,10 +13,7 @@ export function filterNavByAppAccess(
 ): NavApp[] {
   const set =
     permissions instanceof Set ? permissions : new Set(permissions);
-  const cloned = apps.map((app) => ({
-    ...app,
-    tabs: app.tabs.map((t) => ({ ...t })),
-  }));
-  if (!userHasAnyAppGrant(set)) return cloned;
-  return cloned.filter((app) => effectiveAppAccess(set, app.NAME));
+  return apps
+    .filter((app) => effectiveAppAccess(set, app.NAME))
+    .map((app) => ({ ...app, tabs: app.tabs.map((t) => ({ ...t })) }));
 }

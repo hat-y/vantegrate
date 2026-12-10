@@ -13,6 +13,20 @@ export {
   findTabInNav,
 } from './resolveNavigation';
 
+export { navigationToNavApps, parseNavigationDto } from './fromBackend';
+
+export {
+  NAVIGATION_ERROR_MESSAGE,
+  ensureNavigationLoaded,
+  getNavigationSnapshot,
+  getServerNavigationSnapshot,
+  refreshNavigation,
+  resetNavigationStore,
+  seedNavigationForTests,
+  subscribeNavigation,
+} from './navigationStore';
+export type { NavigationSnapshot, NavigationStatus } from './navigationStore';
+
 export { filterNavByAppAccess } from './filterNavByAppAccess';
 export { filterNavByTabSettings } from './filterNavByTabSettings';
 export type { TabNavFilterMode } from './filterNavByTabSettings';

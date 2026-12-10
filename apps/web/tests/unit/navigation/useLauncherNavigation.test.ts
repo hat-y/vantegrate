@@ -1,212 +1,100 @@
 // @vitest-environment jsdom
-// ---------------------------------------------------------------------------
-// useLauncherNavigation.test.ts — unit tests for the client hook.
-// Covers: REQ-DYN-001, REQ-DYN-007, REQ-DYN-008.
-// ---------------------------------------------------------------------------
+// useLauncherNavigation: hook over the navigation store fed by GET /api/navigation.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import type { NavigationDto } from '@vantegrate/api-types';
+import { resetNavigationStore } from '@/core/navigation/navigationStore';
+import {
+  NAVIGATION_ERROR_MESSAGE,
+  useLauncherNavigation,
+} from '@/custom/components/navigation/useLauncherNavigation';
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act, waitFor } from '@testing-library/react';
-import { useLauncherNavigation } from '@/custom/components/navigation/useLauncherNavigation';
-
-// Mock fetch globally
 const mockFetch = vi.fn();
-vi.stubGlobal('fetch', mockFetch);
 
-// Mock customNavigation to return a known minimal static nav
-vi.mock('@/custom/navigation/customNavigation', () => ({
-  customNavigation: vi.fn(() => [
+const nav: NavigationDto = {
+  apps: [
     {
-      ID: 'app-sellium',
-      NAME: 'sellium',
-      LABEL: 'Sellium',
-      ICON: null,
-      SORT_ORDER: 1,
-      tabs: [
-        {
-          ID: 'tab-sellium-customers',
-          APP_ID: 'app-sellium',
-          LABEL: 'Clientes',
-          COMPONENT_KEY: 'CustomerPage',
-          SORT_ORDER: 1,
-          SLUG: 'customers',
-        },
-      ],
+      slug: 'ventas',
+      label: 'Ventas',
+      sortOrder: 1,
+      tabs: [{ slug: 'pedidos', label: 'Pedidos', componentKey: 'OrderPage', config: {}, sortOrder: 1, defaultOn: true }],
     },
-  ]),
-}));
+  ],
+};
+const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
 
-describe('useLauncherNavigation (REQ-DYN-001/007/008)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // Default: successful empty response
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: async () => [],
-    });
-  });
+beforeEach(() => {
+  resetNavigationStore();
+  mockFetch.mockReset();
+  vi.stubGlobal('fetch', mockFetch);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetNavigationStore();
+});
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  // ---- REQ-DYN-001: hydrates from /api/objects ----
-
-  it('calls GET /api/objects on mount', async () => {
+describe('useLauncherNavigation', () => {
+  it('starts empty and loading, then exposes exactly the response apps', async () => {
+    mockFetch.mockResolvedValue(ok(nav));
     const { result } = renderHook(() => useLauncherNavigation());
-
+    expect(result.current.apps).toEqual([]);
     expect(result.current.isLoading).toBe(true);
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(mockFetch).toHaveBeenCalledWith('/api/objects');
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(mockFetch).toHaveBeenCalledWith('/api/navigation');
+    expect(result.current.apps.map((a) => a.NAME)).toEqual(['ventas']);
+    expect(result.current.apps[0].tabs.map((t) => t.SLUG)).toEqual(['pedidos']);
+    expect(result.current.error).toBeNull();
   });
 
-  it('merges dynamic objects into static nav', async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: async () => [
-        { apiName: 'Lead__c', pluralLabel: 'Leads', isActive: true },
-      ],
-    });
-
+  it('empty grants -> no apps and no error', async () => {
+    mockFetch.mockResolvedValue(ok({ apps: [] }));
     const { result } = renderHook(() => useLauncherNavigation());
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    // Should have 2 tabs: 1 static + 1 dynamic
-    const sellium = result.current.apps.find((a) => a.NAME === 'sellium')!;
-    expect(sellium.tabs).toHaveLength(2);
-    expect(sellium.tabs[1].LABEL).toBe('Leads');
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.apps).toEqual([]);
+    expect(result.current.error).toBeNull();
   });
 
-  it('handles unwrapped { items: [...] } response shape', async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        items: [{ apiName: 'Lead__c', pluralLabel: 'Leads', isActive: true }],
-      }),
-    });
+  it('non-ok response, network error or malformed body -> no apps and a Spanish error', async () => {
+    for (const reply of [
+      () => Promise.resolve({ ok: false, status: 500, json: async () => ({}) }),
+      () => Promise.reject(new TypeError('net')),
+      () => Promise.resolve(ok({ apps: 'x' })),
+    ]) {
+      resetNavigationStore();
+      mockFetch.mockReset();
+      mockFetch.mockImplementation(reply);
+      const { result, unmount } = renderHook(() => useLauncherNavigation());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.apps).toEqual([]);
+      expect(result.current.error?.message).toBe(NAVIGATION_ERROR_MESSAGE);
+      unmount();
+    }
+  });
 
+  it('shares one request between hook instances and caches for 30 s; refresh() reloads', async () => {
+    mockFetch.mockResolvedValue(ok(nav));
+    const a = renderHook(() => useLauncherNavigation());
+    const b = renderHook(() => useLauncherNavigation());
+    await waitFor(() => expect(a.result.current.isLoading).toBe(false));
+    expect(b.result.current.apps).toHaveLength(1);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    mockFetch.mockResolvedValue(ok({ apps: [] }));
+    await act(async () => {
+      await a.result.current.refresh();
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(b.result.current.apps).toEqual([]);
+  });
+
+  it('a failed refresh drops the previous apps (fail-closed)', async () => {
+    mockFetch.mockResolvedValue(ok(nav));
     const { result } = renderHook(() => useLauncherNavigation());
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    const sellium = result.current.apps.find((a) => a.NAME === 'sellium')!;
-    expect(sellium.tabs).toHaveLength(2);
-  });
-
-  // ---- REQ-DYN-007: ≤ 30 s TTL cache ----
-
-  it('returns cached result on second render within TTL', async () => {
-    mockFetch.mockResolvedValue({
-      ok: true,
-      json: async () => [{ apiName: 'Lead__c', pluralLabel: 'Leads', isActive: true }],
-    });
-
-    const { result, rerender } = renderHook(() => useLauncherNavigation());
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    const fetchCount = mockFetch.mock.calls.length;
-
-    // Re-render — should use cache, no new fetch
-    rerender();
-    expect(mockFetch.mock.calls.length).toBe(fetchCount);
-  });
-
-  it('refresh() forces a re-fetch', async () => {
-    let callCount = 0;
-    mockFetch.mockImplementation(() => {
-      callCount++;
-      return Promise.resolve({
-        ok: true,
-        json: async () => [
-          { apiName: `Obj${callCount}`, pluralLabel: `Label${callCount}`, isActive: true },
-        ],
-      });
-    });
-
-    const { result } = renderHook(() => useLauncherNavigation());
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    const callsBeforeRefresh = mockFetch.mock.calls.length;
-
+    await waitFor(() => expect(result.current.apps).toHaveLength(1));
+    mockFetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
     await act(async () => {
       await result.current.refresh();
     });
-
-    expect(mockFetch.mock.calls.length).toBeGreaterThan(callsBeforeRefresh);
-  });
-
-  // ---- Failure mode ----
-
-  it('returns static-only nav with error on fetch failure', async () => {
-    mockFetch.mockRejectedValue(new Error('Network error'));
-
-    const { result } = renderHook(() => useLauncherNavigation());
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.error).toBeInstanceOf(Error);
-    // Should still have the static tab
-    const sellium = result.current.apps.find((a) => a.NAME === 'sellium')!;
-    expect(sellium.tabs).toHaveLength(1);
-  });
-
-  it('returns static-only nav on non-ok response', async () => {
-    mockFetch.mockResolvedValue({
-      ok: false,
-      status: 500,
-      json: async () => ({}),
-    });
-
-    const { result } = renderHook(() => useLauncherNavigation());
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
-
-    expect(result.current.error).toBeInstanceOf(Error);
-    expect(
-      result.current.apps.find((a) => a.NAME === 'sellium')!.tabs,
-    ).toHaveLength(1);
-  });
-
-  // ---- isLoading / error flags ----
-
-  it('sets isLoading true during fetch and false after', async () => {
-    let resolvePromise: (v: unknown) => void;
-    const promise = new Promise((resolve) => {
-      resolvePromise = resolve;
-    });
-    mockFetch.mockReturnValue(promise);
-
-    const { result } = renderHook(() => useLauncherNavigation());
-
-    expect(result.current.isLoading).toBe(true);
-
-    await act(async () => {
-      resolvePromise!({
-        ok: true,
-        json: async () => [],
-      });
-    });
-
-    await waitFor(() => {
-      expect(result.current.isLoading).toBe(false);
-    });
+    expect(result.current.apps).toEqual([]);
+    expect(result.current.error?.message).toBe(NAVIGATION_ERROR_MESSAGE);
   });
 });

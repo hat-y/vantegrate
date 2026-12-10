@@ -2,19 +2,16 @@ import type { NavApp } from '@/core/navigation/types';
 import {
   isTabAvailable,
   isTabVisible,
-  userHasAnyTabGrant,
 } from '@/core/setup/permissions/tabCatalog';
 
 export type TabNavFilterMode = 'available' | 'visible';
 
 /**
- * Filter NavApps by Tab Settings grants.
+ * Filter NavApps by Tab Settings grants (`tab.<app>.<slug>:available|visible`).
  *
- * Fail-open:
- * - If the user has no `tab.*` grants at all, return apps unchanged
- *   (pre-Tab-Settings deployments keep working).
- * - If the user has tab grants for some apps but none for a given app,
- *   keep that app's tabs (configuring Sellium must not hide Arconte).
+ * Default-deny like Rust: a tab stays only with its own grant (`available` accepts
+ * `:available` or `:visible`; `visible` needs `:visible`). An empty set, or grants of
+ * other tabs only, yields nothing; apps left without tabs are dropped.
  */
 export function filterNavByTabSettings(
   apps: ReadonlyArray<NavApp>,
@@ -23,18 +20,13 @@ export function filterNavByTabSettings(
 ): NavApp[] {
   const set =
     permissions instanceof Set ? permissions : new Set(permissions);
-  if (!userHasAnyTabGrant(set)) {
-    return apps.map((app) => ({
-      ...app,
-      tabs: app.tabs.map((t) => ({ ...t })),
-    }));
-  }
-
   const check = mode === 'visible' ? isTabVisible : isTabAvailable;
   return apps
     .map((app) => ({
       ...app,
-      tabs: app.tabs.filter((tab) => check(set, app.NAME, tab.SLUG)),
+      tabs: app.tabs
+        .filter((tab) => check(set, app.NAME, tab.SLUG))
+        .map((t) => ({ ...t })),
     }))
     .filter((app) => app.tabs.length > 0);
 }

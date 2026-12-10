@@ -11,7 +11,7 @@
  *
  * Contract:
  *   - Reads `useTabs()` for `state.tabs`.
- *   - Reads `TABS_CONFIG.catalog('admin').apps` to enumerate catalog apps.
+ *   - Reads the backend navigation store (`GET /api/navigation`) to enumerate apps.
  *   - An app "has open tabs" iff at least one of its tabs is open AND
  *     non-pinned in `state.tabs` (matches the algorithm in AppLauncher
  *     and OpenAppsSidebar — `${appName.toLowerCase()}|${tab.SLUG.toLowerCase()}`).
@@ -31,10 +31,14 @@
  * active-app signal.
  */
 
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { AppIcon } from '@/core/components/AppIcon';
 import { useTabs } from '@/core/tabs/useTabs';
-import { TABS_CONFIG } from '@/core/tabs-config';
+import {
+  getNavigationSnapshot,
+  getServerNavigationSnapshot,
+  subscribeNavigation,
+} from '@/core/navigation/navigationStore';
 import { orderForBar } from '@/core/tabs/orderForBar';
 import type { NavApp, Tab } from '@/core/tabs/types';
 
@@ -120,7 +124,12 @@ export function ActiveAppBadge(
   const { className } = props;
   const { state } = useTabs();
 
-  const apps = TABS_CONFIG.catalog('admin').apps;
+  // Backend navigation (GET /api/navigation), re-rendered when the load arrives.
+  const { apps } = useSyncExternalStore(
+    subscribeNavigation,
+    getNavigationSnapshot,
+    getServerNavigationSnapshot,
+  );
   const activeApp = pickActiveApp(apps, [...state.tabs]);
 
   if (activeApp === null) return null;

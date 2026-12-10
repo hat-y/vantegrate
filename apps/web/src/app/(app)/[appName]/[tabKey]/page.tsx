@@ -1,4 +1,3 @@
-import { backendFetch } from '@/core/lib/backend/backendFetch';
 import React from 'react';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/core/auth/jwt';
@@ -8,8 +7,6 @@ import { mergedRegistry } from '@/core/registry/registry.custom';
 import TabPlaceholder from '@/core/components/ui/TabPlaceholder';
 import { resolveCustomNavigation } from '@/custom/components/navigation/customNavigation';
 import { resolveDynamicTab } from '@/custom/components/navigation/resolveDynamicTab';
-import { isTabAvailable } from '@/core/setup/permissions/tabCatalog';
-import { tabAllowedByRequiredPermission } from '@/core/navigation/filterNavByRequiredPermission';
 import { assertAppAccessOrRedirect } from '@/core/auth/requireAppAccess';
 
 interface PageProps {
@@ -17,23 +14,6 @@ interface PageProps {
     appName: string;
     tabKey: string;
   }>;
-}
-
-async function fetchEffectivePermissions(
-  cookieHeader: string,
-): Promise<ReadonlySet<string>> {
-  try {
-    const res = await backendFetch(null, '/api/auth/me', {
-      headers: { Cookie: cookieHeader },
-    });
-    if (!res.ok) return new Set();
-    const body = (await res.json()) as { user?: { permissions?: string[] } };
-    return new Set(
-      Array.isArray(body.user?.permissions) ? body.user.permissions : [],
-    );
-  } catch {
-    return new Set();
-  }
 }
 
 export default async function DynamicPage({ params }: PageProps) {
@@ -70,17 +50,11 @@ export default async function DynamicPage({ params }: PageProps) {
   const navigation = await resolveCustomNavigation(
     decoded.profile as 'admin' | 'user',
   );
+  // The backend navigation is the authority (default-deny): a tab it does not return,
+  // object tabs included, gets the placeholder. No client-side grant re-check.
   const { hasAccess, tab } = findTabInNav(navigation, appName, tabKey);
 
   if (!hasAccess || !tab) {
-    return <TabPlaceholder appName={appName} tabKey={tabKey} />;
-  }
-
-  const permissions = await fetchEffectivePermissions(`vantegrate_session=${sessionToken}`);
-  if (!tabAllowedByRequiredPermission(tab, permissions)) {
-    return <TabPlaceholder appName={appName} tabKey={tabKey} />;
-  }
-  if (!isTabAvailable(permissions, appName, tab.SLUG)) {
     return <TabPlaceholder appName={appName} tabKey={tabKey} />;
   }
 

@@ -5,9 +5,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useTabs } from '@/core/tabs/useTabs';
 import { orderForBar } from '@/core/tabs/orderForBar';
 import type { NavApp, NavTab, Tab, TabsConfig } from '@/core/tabs/types';
-import { filterNavByAppAccess } from '@/core/navigation/filterNavByAppAccess';
-import { filterNavByTabSettings } from '@/core/navigation/filterNavByTabSettings';
-import { filterNavByRequiredPermission } from '@/core/navigation/filterNavByRequiredPermission';
 
 /**
  * Apps whose tab URL lives at the root (`/<slug>`) instead of under the
@@ -120,26 +117,20 @@ export interface VantegrateCatalogAdapterProps {
   config: TabsConfig;
   renderLauncher: (props: LauncherRenderProps) => React.ReactNode;
   /**
-   * Optional dynamic nav (static + custom objects). When omitted, uses
-   * `config.catalog('admin').apps`.
+   * Apps/tabs to render, as returned by `GET /api/navigation` (already filtered by the
+   * backend: default-deny). Omitted or empty → nothing is shown; the static
+   * `config.catalog()` list is NOT a fallback (fail-closed).
    */
   appsOverride?: NavApp[];
-  /** Effective permission keys for Tab Settings + requiredPermission filtering. */
-  permissions?: ReadonlySet<string> | ReadonlyArray<string>;
 }
 
 export function VantegrateCatalogAdapter(props: VantegrateCatalogAdapterProps) {
-  const { config, renderLauncher, appsOverride, permissions = [] } = props;
+  const { renderLauncher, appsOverride } = props;
   const { openTabOrFocus, openAppTabs, closeAppTabs, state } = useTabs();
   const router = useRouter();
   const pathname = usePathname();
 
-  const apps = useMemo<NavApp[]>(() => {
-    const source = appsOverride ?? config.catalog('admin').apps;
-    const byApp = filterNavByAppAccess(source, permissions);
-    const byFeature = filterNavByRequiredPermission(byApp, permissions);
-    return filterNavByTabSettings(byFeature, permissions, 'available');
-  }, [appsOverride, config, permissions]);
+  const apps = useMemo<NavApp[]>(() => appsOverride ?? [], [appsOverride]);
 
   const onPickTab = (app: NavApp, tab: NavTab): void => {
     // 1) Register/focus the tab in the workspace store. The reducer's
@@ -160,15 +151,11 @@ export function VantegrateCatalogAdapter(props: VantegrateCatalogAdapterProps) {
   };
 
   /**
-   * Bulk-open: Visible tabs only (Salesforce default-on).
-   * Available-only stay pickable in the launcher. Fail-open (no tab.*
-   * grants) opens every tab of the app via the filter helper.
+   * Bulk-open: Default-On tabs only (backend `tab.<app>.<slug>:visible`, `DEFAULT_ON`).
+   * Default-Off (`:available`) tabs stay pickable in the launcher.
    */
   const onOpenApp = (app: NavApp): void => {
-    const byApp = filterNavByAppAccess([app], permissions);
-    const byFeature = filterNavByRequiredPermission(byApp, permissions);
-    const tabsToOpen =
-      filterNavByTabSettings(byFeature, permissions, 'visible')[0]?.tabs ?? [];
+    const tabsToOpen = app.tabs.filter((tab) => tab.DEFAULT_ON === true);
     if (tabsToOpen.length === 0) return;
     const inputs = tabsToOpen.map((tab) => ({
       kind: 'route-resolved' as const,

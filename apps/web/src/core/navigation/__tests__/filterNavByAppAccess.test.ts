@@ -33,15 +33,23 @@ const apps = [
 ];
 
 describe('filterNavByAppAccess', () => {
-  it('fail-open when user has no app.* grants', () => {
-    const filtered = filterNavByAppAccess(apps, new Set(['customers:read']));
-    expect(filtered.map((a) => a.NAME)).toEqual(['sellium', 'arconte']);
+  it('fail-closed: nothing without app.* grants (empty set or unrelated grants)', () => {
+    expect(filterNavByAppAccess(apps, new Set())).toEqual([]);
+    expect(filterNavByAppAccess(apps, new Set(['customers:read']))).toEqual([]);
+  });
+
+  it('keeps only apps with app.<slug>:visible and no :hidden', () => {
+    const perms = new Set(['app.sellium:visible', 'app.arconte:available']);
+    expect(filterNavByAppAccess(apps, perms).map((a) => a.NAME)).toEqual(['sellium']);
+    expect(
+      filterNavByAppAccess(apps, new Set(['app.sellium:visible', 'app.sellium:hidden'])),
+    ).toEqual([]);
   });
 
   it('hides Sellium when the profile marks it hidden', () => {
     const perms = new Set([
       'app.sellium:hidden',
-      'app.arconte:available',
+      'app.arconte:visible',
       'tab.sellium.customers:available',
     ]);
     const filtered = filterNavByAppAccess(apps, perms);
@@ -51,7 +59,8 @@ describe('filterNavByAppAccess', () => {
   it('tab.* alone cannot keep a hidden app in the launcher', () => {
     const perms = new Set([
       'app.sellium:hidden',
-      'app.arconte:available',
+      'app.arconte:visible',
+      'tab.arconte.process:available',
       'tab.sellium.customers:available',
       'tab.sellium.customers:visible',
     ]);

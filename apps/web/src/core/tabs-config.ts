@@ -2,18 +2,15 @@
 
 import type { TabsConfig } from '@/core/tabs/types';
 import { TABS_CONFIG_DEFAULTS } from '@/core/tabs/seed';
-import { customNavigation } from '@/custom/navigation/customNavigation';
+import { getNavigationSnapshot } from '@/core/navigation/navigationStore';
 
 /**
- * Client overrides for the TabsConfig. Spreads on top of the core
- * defaults (`TABS_CONFIG_DEFAULTS` from `@/core/tabs/seed`).
- *
- * The catalog override injects the client's NavApp list (built via
- * `createNavApp`) because core no longer owns any NavApp data
- * (REQ-CCB-002).
+ * Client TabsConfig. The catalog is the caller's navigation from `GET /api/navigation`
+ * (shared store): empty while loading or on error (fail-closed), never a static list.
+ * Core owns no NavApp data (REQ-CCB-002).
  */
 const clientOverrides: Partial<TabsConfig> = {
-  catalog: () => ({ apps: customNavigation() }),
+  catalog: () => ({ apps: getNavigationSnapshot().apps }),
 };
 
 export const TABS_CONFIG: TabsConfig = {

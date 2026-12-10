@@ -1,11 +1,16 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { TabsProvider, useTabs } from '@/core/tabs/TabsProvider';
 import { TABS_CONFIG } from '@/core/tabs-config';
 import { findTabInNav } from '@/core/navigation';
-import { customNavigation } from '@/custom/navigation/customNavigation';
+import {
+  ensureNavigationLoaded,
+  getNavigationSnapshot,
+  getServerNavigationSnapshot,
+  subscribeNavigation,
+} from '@/core/navigation/navigationStore';
 import { ReopenShortcut } from '@/core/components/tabs/ReopenShortcut';
 import { CapFullModalMount } from '@/core/components/tabs/CapFullModalMount';
 
@@ -15,6 +20,15 @@ import { CapFullModalMount } from '@/core/components/tabs/CapFullModalMount';
 function TabsAutoTrack(): null {
   const pathname = usePathname();
   const { openTabOrFocus } = useTabs();
+  // The caller's navigation from GET /api/navigation (Rust, default-deny). Empty until loaded.
+  const { apps, status } = useSyncExternalStore(
+    subscribeNavigation,
+    getNavigationSnapshot,
+    getServerNavigationSnapshot,
+  );
+  useEffect(() => {
+    void ensureNavigationLoaded();
+  }, []);
 
   // Track the last pathname we already processed. We must NOT depend
   // on state.tabs because closing a tab mutates state.tabs and would
@@ -32,6 +46,10 @@ function TabsAutoTrack(): null {
       return;
     }
 
+    // Decide only with a loaded navigation: a URL visited while it loads is re-evaluated
+    // when it arrives (the path is not marked handled yet). On error nothing is opened.
+    if (status === 'idle' || status === 'loading') return;
+
     const pathParts = pathname.split('/').filter(Boolean);
     const appName = pathParts[0];
     const tabKey = pathParts[1];
@@ -40,8 +58,7 @@ function TabsAutoTrack(): null {
       return;
     }
 
-    const nav = customNavigation();
-    const { hasAccess, tab } = findTabInNav(nav, appName, tabKey ?? '');
+    const { hasAccess, tab } = findTabInNav(apps, appName, tabKey ?? '');
     if (!hasAccess || !tab) {
       lastHandledPathRef.current = pathname;
       return;
@@ -67,7 +84,7 @@ function TabsAutoTrack(): null {
     });
 
     lastHandledPathRef.current = pathname;
-  }, [pathname, openTabOrFocus]);
+  }, [pathname, openTabOrFocus, apps, status]);
 
   return null;
 }

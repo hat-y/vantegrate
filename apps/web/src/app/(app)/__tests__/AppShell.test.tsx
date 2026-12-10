@@ -4,7 +4,16 @@ import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 
-afterEach(() => cleanup());
+import {
+  resetNavigationStore,
+  seedNavigationForTests,
+} from '@/core/navigation/navigationStore';
+import { SELLIUM_NAV } from '@/core/navigation/sellium';
+
+afterEach(() => {
+  resetNavigationStore();
+  cleanup();
+});
 
 // Mock next/navigation. The default test renders the /sellium/chat-console
 // authenticated route so we cover (c) — the badge slot is global in
@@ -185,6 +194,7 @@ describe('AppShell second header — ActiveAppBadge slot (Salesforce-style app-l
   //     (dashboard AND app tabs).
 
   beforeEach(() => {
+    seedNavigationForTests([SELLIUM_NAV]);
     currentMockTabs = mockTabs;
     mockPathname = '/sellium/chat-console';
   });

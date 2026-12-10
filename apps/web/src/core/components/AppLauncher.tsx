@@ -9,10 +9,10 @@ import type { NavApp, TabsConfig } from '@/core/tabs/types';
 export interface AppLauncherProps {
   className?: string;
   tabsConfig: TabsConfig;
-  /** Dynamic nav (static + custom objects). Optional. */
+  /** Apps/tabs from `GET /api/navigation` (backend-filtered). Absent → nothing shown. */
   appsOverride?: NavApp[];
-  /** Effective permissions for Tab Settings. Optional (fail-open). */
-  permissions?: ReadonlySet<string> | ReadonlyArray<string>;
+  /** Spanish message when the navigation could not be loaded; shown instead of apps. */
+  errorMessage?: string | null;
 }
 
 /**
@@ -26,7 +26,7 @@ export interface AppLauncherProps {
  */
 export const AppLauncher = forwardRef<HTMLDivElement, AppLauncherProps>(
   function AppLauncher(props, ref) {
-    const { className, tabsConfig, appsOverride, permissions } = props;
+    const { className, tabsConfig, appsOverride, errorMessage } = props;
     const [open, setOpen] = useState(false);
     const triggerButtonRef = useRef<HTMLButtonElement>(null);
     const tabs = useTabs();
@@ -84,10 +84,18 @@ export const AppLauncher = forwardRef<HTMLDivElement, AppLauncherProps>(
           </svg>
         </button>
 
+        {errorMessage && open ? (
+          <p
+            role="alert"
+            className="absolute left-0 top-full z-50 mt-2 w-[480px] rounded-xl border border-border-subtle bg-surface p-3.5 text-sm text-status-danger shadow-lg"
+          >
+            {errorMessage}
+          </p>
+        ) : null}
+
         <VantegrateCatalogAdapter
           config={tabsConfig}
           appsOverride={appsOverride}
-          permissions={permissions}
           renderLauncher={({ apps, onPickTab, onOpenApp, onCloseApp }) => (
             <AppLauncherGeneric
               open={open}

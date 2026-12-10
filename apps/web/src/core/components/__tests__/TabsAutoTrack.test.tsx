@@ -52,6 +52,11 @@ vi.mock('@/core/tabs/broadcast', async () => {
 // ---------------------------------------------------------------
 // Capture the latest context value from a real TabsProvider
 // ---------------------------------------------------------------
+import {
+  resetNavigationStore,
+  seedNavigationForTests,
+} from '@/core/navigation/navigationStore';
+import { SELLIUM_NAV as SEED_SELLIUM_NAV } from '@/core/navigation/sellium';
 import { TabsIntegration } from '@/core/components/ui/TabsIntegration';
 import { useTabs } from '@/core/tabs/useTabs';
 import type { TabsContextValue } from '@/core/tabs/TabsProvider';
@@ -121,12 +126,14 @@ function renderWithTick(
 }
 
 beforeEach(() => {
+  seedNavigationForTests([SEED_SELLIUM_NAV]);
   mockPathname = '/';
   mockReadPersisted.mockReturnValue({ shape: null, evictionReason: 'absent' });
   mockPush.mockClear();
 });
 
 afterEach(() => {
+  resetNavigationStore();
   cleanup();
   vi.clearAllMocks();
 });

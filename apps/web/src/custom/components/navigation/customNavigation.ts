@@ -1,55 +1,39 @@
 /**
- * customNavigation.ts — server-side resolver that merges the custom
- * static NavApp list with the dynamic tail from GET /api/objects.
+ * customNavigation.ts — server-side resolver of the caller's navigation from
+ * `GET /api/v1/navigation` (Rust, default-deny, per user).
  *
- * Server-only: imports listObjects() → backServerFetch → next/headers.
- * Must never be imported into a 'use client' module.
- *
- * REQ-DYN-007: unstable_cache with revalidate: 30, tags: ['custom-objects:list'].
+ * Server-only: reads the session cookie and calls the backend. The result is per user, so it
+ * is never cached across requests. Fail-closed: no session, a backend error or a malformed
+ * body resolve to an empty navigation (callers then show the placeholder), never to the
+ * static NavApp list.
  */
 
-import { unstable_cache } from 'next/cache';
+import { cookies } from 'next/headers';
+import { backendFetch } from '@/core/lib/backend/backendFetch';
 import type { NavApp } from '@/core/navigation/types';
-import { customNavigation } from '@/custom/navigation/customNavigation';
-import { listObjects } from '@/custom/lib/customObjectsClient';
-import { mergeCustomObjectsIntoNav } from '@/core/components/navigation/mergeNav';
+import {
+  navigationToNavApps,
+  parseNavigationDto,
+} from '@/core/navigation/fromBackend';
 
-// ---------------------------------------------------------------------------
-// Cached listObjects wrapper — REQ-DYN-007
-// ---------------------------------------------------------------------------
-
-const cachedListObjects = unstable_cache(
-  async () => listObjects(),
-  ['custom-objects:list'],
-  { revalidate: 30, tags: ['custom-objects:list'] },
-);
-
-// ---------------------------------------------------------------------------
-// resolveCustomNavigation
-// ---------------------------------------------------------------------------
-
-/**
- * Resolve the full navigation (static built-ins + dynamic tail) for a profile.
- *
- * Failure mode: catches errors from listObjects() and returns static-only nav
- * so the launcher stays usable when the BFF is degraded (design §9).
- */
 export async function resolveCustomNavigation(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _profile: 'admin' | 'user',
 ): Promise<NavApp[]> {
   try {
-    const objects = await cachedListObjects();
-    return mergeCustomObjectsIntoNav(
-      customNavigation(),
-      objects,
-      Date.now(),
-    );
+    const cookieStore = await cookies();
+    const token = cookieStore.get('vantegrate_session')?.value;
+    if (!token) return [];
+    const res = await backendFetch(null, '/api/v1/navigation', {
+      headers: {
+        Cookie: `vantegrate_session=${token}`,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return [];
+    const dto = parseNavigationDto(await res.json());
+    return dto ? navigationToNavApps(dto) : [];
   } catch {
-    // Resilient: return static-only nav on any fetch/validation error.
-    return mergeCustomObjectsIntoNav(
-      customNavigation(),
-      [],
-      Date.now(),
-    );
+    return [];
   }
 }

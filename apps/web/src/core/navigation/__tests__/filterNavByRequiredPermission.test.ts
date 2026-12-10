@@ -36,9 +36,13 @@ describe('filterNavByRequiredPermission', () => {
     }),
   ];
 
-  it('fail-open when permissions are empty', () => {
+  it('fail-closed when permissions are empty: gated tabs are dropped', () => {
     const filtered = filterNavByRequiredPermission(apps, new Set());
-    expect(filtered[0]?.tabs).toHaveLength(3);
+    expect(filtered[0]?.tabs.map((t) => t.SLUG)).toEqual(['free']);
+    expect(
+      tabAllowedByRequiredPermission({ REQUIRED_PERMISSION: 'chat:read' }, new Set()),
+    ).toBe(false);
+    expect(tabAllowedByRequiredPermission({}, new Set())).toBe(true);
   });
 
   it('keeps tabs the user can read and unrestricted tabs', () => {
