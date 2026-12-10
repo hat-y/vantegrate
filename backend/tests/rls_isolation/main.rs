@@ -658,8 +658,12 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
+            "arconte_document_counters",
+            "arconte_document_lines",
+            "arconte_documents",
             "arconte_run_results",
             "arconte_runs",
+            "arconte_settings",
             "assistant_runtime_configs",
             "channel_credentials",
             "channel_lines",

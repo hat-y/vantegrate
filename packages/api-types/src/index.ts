@@ -124,6 +124,107 @@ export interface ApplyPersonalityRequest {
 	assistantConfig: AssistantConfig;
 }
 
+/** One line of a document. */
+export interface ArconteDocumentLine {
+	lineNumber: number;
+	code?: string;
+	description?: string;
+	quantity?: string;
+	unit?: string;
+	unitPrice?: string;
+	vatRate?: string;
+	amount?: string;
+}
+
+/** A document. `lines` is only present in the detail (`GET /documents/{id}` and the actions). */
+export interface ArconteDocument {
+	id: string;
+	/** `ARC-000147`. */
+	code: string;
+	status: string;
+	source: string;
+	sourceReference?: string;
+	fileName?: string;
+	contentType?: string;
+	fileSize?: number;
+	documentType?: string;
+	letter?: string;
+	pointOfSale?: string;
+	documentNumber?: string;
+	issueDate?: string;
+	dueDate?: string;
+	supplierName?: string;
+	supplierTaxId?: string;
+	supplierForeign: boolean;
+	buyerName?: string;
+	buyerTaxId?: string;
+	paymentTerms?: string;
+	currency?: string;
+	netAmount?: string;
+	nonTaxedAmount?: string;
+	vatAmount?: string;
+	perceptionsAmount?: string;
+	totalAmount?: string;
+	cae?: string;
+	caeDueDate?: string;
+	confidence?: string;
+	/** `{ "totalAmount": 97.5, ... }`. */
+	fieldConfidence: unknown;
+	/** API names of the fields a person changed. */
+	correctedFields: string[];
+	humanTouched: boolean;
+	qrStatus?: string;
+	notes?: string;
+	alertCount: number;
+	/** Validation checks (filled by the validation engine, T8). */
+	validation: unknown;
+	/** Alerts (filled by the alert engine, T8). */
+	alerts: unknown;
+	errorMessage?: string;
+	processingMs?: number;
+	model?: string;
+	approvedAt?: string;
+	approvedBy?: string;
+	exportedAt?: string;
+	createdBy?: string;
+	createdAt: string;
+	updatedAt: string;
+	lines?: ArconteDocumentLine[];
+}
+
+/** Counts for the filter bar: per status and per source (each ignores its own filter). */
+export interface ArconteDocumentCounts {
+	byStatus: Record<string, number>;
+	bySource: Record<string, number>;
+}
+
+/** Numbers above the list. */
+export interface ArconteDocumentSummary {
+	/** Documents in `review` or `validated` (all periods). */
+	toReview: number;
+	/** Documents in `approved` (all periods). */
+	readyToExport: number;
+	/** Share (0..100, whole) of the approved/exported documents of the period nobody touched. */
+	straightThroughPct: number;
+}
+
+/** `GET /api/v1/arconte/documents`. */
+export interface ArconteDocumentList {
+	days: number;
+	total: number;
+	documents: ArconteDocument[];
+	counts: ArconteDocumentCounts;
+	summary: ArconteDocumentSummary;
+}
+
+/** Body of `POST /api/v1/arconte/documents/export`. */
+export interface ArconteExportRequest {
+	/** `xlsx`, `csv`, `csv-semicolon` or `tsv`; blank = the tenant's default. */
+	format?: string;
+	/** Chosen documents (approved or already exported); empty = every approved one. */
+	ids?: string[];
+}
+
 /**
  * Body of `POST /api/v1/arconte/process`. The server also accepts the legacy wrapper
  * `{ file: { base64, type } }` (`arconte.routes.ts:56-61`); this is the canonical flat shape.
@@ -225,6 +326,28 @@ export interface ArconteRunListItem {
 /** `{ "runs": [...] }` of `GET /api/v1/arconte/runs`. */
 export interface ArconteRunsResponse {
 	runs: ArconteRunListItem[];
+}
+
+/**
+ * Settings of the tenant (`GET` / `PUT /api/v1/arconte/settings`). `features` keys: AutoApprove,
+ * Reread, Agreement, ConfirmReading, Duplicates, Alerts, FiscalCode, Ask, EmailIntake,
+ * WhatsAppIntake, WhatsAppReply.
+ */
+export interface ArconteSettings {
+	features: Record<string, boolean>;
+	fiscalFormats: string[];
+	confidenceThreshold: number;
+	amountPercent: number;
+	pricePercent: number;
+	oldDays: number;
+	dueSoonDays: number;
+	defaultDays: number;
+	defaultExportFormat: string;
+	askObjects: string[];
+	manualMinutes: number;
+	readingModels: string[];
+	controlModel: string;
+	timeoutSec: number;
 }
 
 /** `POST /api/v1/users/:id/permission-sets/:key` body (optional; no body = no expiration). */

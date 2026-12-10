@@ -1,0 +1,486 @@
+//! Arconte documents, lines and settings (T6 of arconte-os, migration 0034). Everything runs in a
+//! [`TenantTx`] (RLS binds the tenant). NUMERIC and JSONB travel as text, like the rest of the
+//! store; a document code (`ARC-000147`) is assigned by a database trigger, never by the caller.
+//! Column names that reach SQL text are `&'static str` chosen by the API from a fixed table.
+
+use chrono::{DateTime, NaiveDate, Utc};
+use sqlx::{FromRow, Postgres, QueryBuilder};
+use uuid::Uuid;
+
+use crate::{StoreError, TenantTx, new_id};
+
+const DOC_COLS: &str = "id, code, status, source, source_reference, file_name, content_type, \
+    file_size, document_type, letter, point_of_sale, document_number, issue_date, due_date, \
+    supplier_name, supplier_tax_id, supplier_foreign, buyer_name, buyer_tax_id, payment_terms, \
+    currency, net_amount::text AS net_amount, non_taxed_amount::text AS non_taxed_amount, \
+    vat_amount::text AS vat_amount, perceptions_amount::text AS perceptions_amount, \
+    total_amount::text AS total_amount, cae, cae_due_date, confidence::text AS confidence, \
+    field_confidence::text AS field_confidence, corrected_fields, human_touched, qr_status, notes, \
+    alert_count, validation::text AS validation, alerts::text AS alerts, error_message, \
+    processing_ms, model, approved_at, approved_by, exported_at, created_by, created_at, updated_at";
+
+const LINE_COLS: &str = "line_number, code, description, quantity::text AS quantity, unit, \
+    unit_price::text AS unit_price, vat_rate::text AS vat_rate, amount::text AS amount";
+
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct ArconteDocumentRow {
+    pub id: Uuid,
+    pub code: String,
+    pub status: String,
+    pub source: String,
+    pub source_reference: Option<String>,
+    pub file_name: Option<String>,
+    pub content_type: Option<String>,
+    pub file_size: Option<i64>,
+    pub document_type: Option<String>,
+    pub letter: Option<String>,
+    pub point_of_sale: Option<String>,
+    pub document_number: Option<String>,
+    pub issue_date: Option<NaiveDate>,
+    pub due_date: Option<NaiveDate>,
+    pub supplier_name: Option<String>,
+    pub supplier_tax_id: Option<String>,
+    pub supplier_foreign: bool,
+    pub buyer_name: Option<String>,
+    pub buyer_tax_id: Option<String>,
+    pub payment_terms: Option<String>,
+    pub currency: Option<String>,
+    pub net_amount: Option<String>,
+    pub non_taxed_amount: Option<String>,
+    pub vat_amount: Option<String>,
+    pub perceptions_amount: Option<String>,
+    pub total_amount: Option<String>,
+    pub cae: Option<String>,
+    pub cae_due_date: Option<NaiveDate>,
+    pub confidence: Option<String>,
+    /// jsonb as text.
+    pub field_confidence: String,
+    pub corrected_fields: Vec<String>,
+    pub human_touched: bool,
+    pub qr_status: Option<String>,
+    pub notes: Option<String>,
+    pub alert_count: i32,
+    /// jsonb as text.
+    pub validation: String,
+    /// jsonb as text.
+    pub alerts: String,
+    pub error_message: Option<String>,
+    pub processing_ms: Option<i32>,
+    pub model: Option<String>,
+    pub approved_at: Option<DateTime<Utc>>,
+    pub approved_by: Option<Uuid>,
+    pub exported_at: Option<DateTime<Utc>>,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteLineRow {
+    pub line_number: i32,
+    pub code: Option<String>,
+    pub description: Option<String>,
+    pub quantity: Option<String>,
+    pub unit: Option<String>,
+    pub unit_price: Option<String>,
+    pub vat_rate: Option<String>,
+    pub amount: Option<String>,
+}
+
+/// One column assignment of a document edit.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PatchValue {
+    Text(Option<String>),
+    Bool(bool),
+    Date(Option<NaiveDate>),
+    /// Decimal text, cast to NUMERIC.
+    Numeric(Option<String>),
+}
+
+/// Filters of the list; `status` / `source` are single keys.
+#[derive(Debug, Clone, Default)]
+pub struct ArconteDocumentFilter {
+    pub status: Option<String>,
+    pub source: Option<String>,
+    pub since: Option<DateTime<Utc>>,
+    pub search: Option<String>,
+    pub alerts_only: bool,
+}
+
+/// Numbers above the list (see `ArconteDocumentSummary`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArconteSummaryRow {
+    pub to_review: i64,
+    pub ready_to_export: i64,
+    /// Approved or exported in the period.
+    pub finished: i64,
+    /// Of those, the ones no person touched.
+    pub finished_untouched: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteSettingsRow {
+    /// jsonb as text: only the overrides.
+    pub features: String,
+    pub fiscal_formats: Vec<String>,
+    pub confidence_threshold: i32,
+    pub alert_amount_percent: i32,
+    pub alert_price_percent: i32,
+    pub alert_old_days: i32,
+    pub due_soon_days: i32,
+    pub default_days: i32,
+    pub default_export_format: String,
+    pub ask_objects: Vec<String>,
+    pub manual_minutes: i32,
+    pub reading_models: Vec<String>,
+    pub control_model: String,
+    pub timeout_sec: i32,
+}
+
+const SETTINGS_COLS: &str = "features::text AS features, fiscal_formats, confidence_threshold, \
+    alert_amount_percent, alert_price_percent, alert_old_days, due_soon_days, default_days, \
+    default_export_format, ask_objects, manual_minutes, reading_models, control_model, timeout_sec";
+
+/// `%`, `_` and `\` of a user search taken literally.
+pub fn like_pattern(search: &str) -> String {
+    let mut out = String::from("%");
+    for c in search.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('%');
+    out
+}
+
+fn push_filters(
+    q: &mut QueryBuilder<'_, Postgres>,
+    f: &ArconteDocumentFilter,
+    with_status: bool,
+    with_source: bool,
+) {
+    q.push(" WHERE deleted_at IS NULL");
+    if with_status && let Some(status) = &f.status {
+        q.push(" AND status = ").push_bind(status.clone());
+    }
+    if with_source && let Some(source) = &f.source {
+        q.push(" AND source = ").push_bind(source.clone());
+    }
+    if let Some(since) = f.since {
+        q.push(" AND created_at >= ").push_bind(since);
+    }
+    if let Some(search) = &f.search {
+        let pattern = like_pattern(search);
+        q.push(" AND (supplier_name ILIKE ")
+            .push_bind(pattern.clone())
+            .push(" OR document_number ILIKE ")
+            .push_bind(pattern.clone())
+            .push(" OR code ILIKE ")
+            .push_bind(pattern)
+            .push(")");
+    }
+    if f.alerts_only {
+        q.push(" AND alert_count > 0");
+    }
+}
+
+impl TenantTx {
+    pub async fn list_arconte_documents(
+        &mut self,
+        f: &ArconteDocumentFilter,
+        limit: i64,
+    ) -> Result<Vec<ArconteDocumentRow>, StoreError> {
+        let mut q = QueryBuilder::new(format!("SELECT {DOC_COLS} FROM arconte_documents"));
+        push_filters(&mut q, f, true, true);
+        q.push(" ORDER BY created_at DESC, id DESC LIMIT ")
+            .push_bind(limit);
+        Ok(q.build_query_as().fetch_all(&mut **self).await?)
+    }
+
+    /// `(total, per status, per source)`: each breakdown ignores its own filter.
+    #[allow(clippy::type_complexity)]
+    pub async fn arconte_document_counts(
+        &mut self,
+        f: &ArconteDocumentFilter,
+    ) -> Result<(i64, Vec<(String, i64)>, Vec<(String, i64)>), StoreError> {
+        let mut total = QueryBuilder::new("SELECT count(*) FROM arconte_documents");
+        push_filters(&mut total, f, true, true);
+        let total: i64 = total.build_query_scalar().fetch_one(&mut **self).await?;
+        let mut by_status = QueryBuilder::new("SELECT status, count(*) FROM arconte_documents");
+        push_filters(&mut by_status, f, false, true);
+        by_status.push(" GROUP BY status");
+        let by_status = by_status
+            .build_query_as::<(String, i64)>()
+            .fetch_all(&mut **self)
+            .await?;
+        let mut by_source = QueryBuilder::new("SELECT source, count(*) FROM arconte_documents");
+        push_filters(&mut by_source, f, true, false);
+        by_source.push(" GROUP BY source");
+        let by_source = by_source
+            .build_query_as::<(String, i64)>()
+            .fetch_all(&mut **self)
+            .await?;
+        Ok((total, by_status, by_source))
+    }
+
+    pub async fn arconte_document_summary(
+        &mut self,
+        since: DateTime<Utc>,
+    ) -> Result<ArconteSummaryRow, StoreError> {
+        let (to_review, ready_to_export, finished, finished_untouched): (i64, i64, i64, i64) =
+            sqlx::query_as(
+                "SELECT count(*) FILTER (WHERE status IN ('review', 'validated')), \
+                        count(*) FILTER (WHERE status = 'approved'), \
+                        count(*) FILTER (WHERE status IN ('approved', 'exported') AND created_at >= $1), \
+                        count(*) FILTER (WHERE status IN ('approved', 'exported') AND created_at >= $1 \
+                                           AND NOT human_touched) \
+                 FROM arconte_documents WHERE deleted_at IS NULL",
+            )
+            .bind(since)
+            .fetch_one(&mut **self)
+            .await?;
+        Ok(ArconteSummaryRow {
+            to_review,
+            ready_to_export,
+            finished,
+            finished_untouched,
+        })
+    }
+
+    /// One live document; `lock` takes the row lock (`FOR UPDATE`) for a state change.
+    pub async fn find_arconte_document(
+        &mut self,
+        id: Uuid,
+        lock: bool,
+    ) -> Result<Option<ArconteDocumentRow>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {DOC_COLS} FROM arconte_documents WHERE id = $1 AND deleted_at IS NULL{}",
+            if lock { " FOR UPDATE" } else { "" }
+        ))
+        .bind(id)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    pub async fn arconte_document_lines(
+        &mut self,
+        id: Uuid,
+    ) -> Result<Vec<ArconteLineRow>, StoreError> {
+        Ok(sqlx::query_as(&format!(
+            "SELECT {LINE_COLS} FROM arconte_document_lines WHERE document_id = $1 \
+             ORDER BY line_number"
+        ))
+        .bind(id)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Applies a person's edit: the assigned columns, the corrected-field list, the per-field
+    /// confidence (jsonb text) and `human_touched`.
+    pub async fn update_arconte_document(
+        &mut self,
+        id: Uuid,
+        assignments: &[(&'static str, PatchValue)],
+        corrected_fields: &[String],
+        field_confidence: &str,
+    ) -> Result<(), StoreError> {
+        let mut q = QueryBuilder::new("UPDATE arconte_documents SET human_touched = true, ");
+        q.push("updated_at = clock_timestamp(), corrected_fields = ")
+            .push_bind(corrected_fields.to_vec())
+            .push(", field_confidence = ")
+            .push_bind(field_confidence.to_string())
+            .push("::text::jsonb");
+        for (column, value) in assignments {
+            q.push(", ").push(*column).push(" = ");
+            match value {
+                PatchValue::Text(v) => q.push_bind(v.clone()),
+                PatchValue::Bool(v) => q.push_bind(*v),
+                PatchValue::Date(v) => q.push_bind(*v),
+                PatchValue::Numeric(v) => q.push_bind(v.clone()).push("::text::numeric"),
+            };
+        }
+        q.push(" WHERE id = ").push_bind(id);
+        q.build().execute(&mut **self).await?;
+        Ok(())
+    }
+
+    /// Replaces every line of the document (numbered 1..n in order).
+    pub async fn replace_arconte_lines(
+        &mut self,
+        id: Uuid,
+        lines: &[ArconteLineRow],
+    ) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM arconte_document_lines WHERE document_id = $1")
+            .bind(id)
+            .execute(&mut **self)
+            .await?;
+        for (i, line) in lines.iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO arconte_document_lines (id, tenant_id, document_id, line_number, code, \
+                   description, quantity, unit, unit_price, vat_rate, amount) \
+                 SELECT $1, $2, $3, $4, $5, $6, $7::text::numeric, $8, $9::text::numeric, \
+                   $10::text::numeric, $11::text::numeric",
+            )
+            .bind(new_id())
+            .bind(self.tenant_id)
+            .bind(id)
+            .bind(i as i32 + 1)
+            .bind(&line.code)
+            .bind(&line.description)
+            .bind(&line.quantity)
+            .bind(&line.unit)
+            .bind(&line.unit_price)
+            .bind(&line.vat_rate)
+            .bind(&line.amount)
+            .execute(&mut **self)
+            .await?;
+        }
+        sqlx::query("UPDATE arconte_documents SET updated_at = clock_timestamp(), human_touched = true WHERE id = $1")
+            .bind(id)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    /// `approved`, stamped with who and when; a person approved it, so it counts as touched.
+    pub async fn approve_arconte_document(
+        &mut self,
+        id: Uuid,
+        approver: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE arconte_documents SET status = 'approved', approved_at = clock_timestamp(), \
+               approved_by = $2, human_touched = true, updated_at = clock_timestamp() WHERE id = $1",
+        )
+        .bind(id)
+        .bind(approver)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Back to `processing` (T7 enqueues the reading); clears the error and the approval stamp.
+    pub async fn reprocess_arconte_document(&mut self, id: Uuid) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE arconte_documents SET status = 'processing', error_message = NULL, \
+               approved_at = NULL, approved_by = NULL, updated_at = clock_timestamp() WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn soft_delete_arconte_document(&mut self, id: Uuid) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE arconte_documents SET deleted_at = clock_timestamp(), \
+               updated_at = clock_timestamp() WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Documents to export (at most 500, by issue date then code) with their lines: `ids` empty =
+    /// every approved one; otherwise the chosen ones that are approved or already exported.
+    pub async fn arconte_documents_for_export(
+        &mut self,
+        ids: &[Uuid],
+    ) -> Result<Vec<(ArconteDocumentRow, Vec<ArconteLineRow>)>, StoreError> {
+        let mut q = QueryBuilder::new(format!(
+            "SELECT {DOC_COLS} FROM arconte_documents WHERE deleted_at IS NULL AND "
+        ));
+        if ids.is_empty() {
+            q.push("status = 'approved'");
+        } else {
+            q.push("status IN ('approved', 'exported') AND id = ANY(")
+                .push_bind(ids.to_vec())
+                .push(")");
+        }
+        q.push(" ORDER BY issue_date, code LIMIT 500");
+        let docs: Vec<ArconteDocumentRow> = q.build_query_as().fetch_all(&mut **self).await?;
+        let mut out = Vec::with_capacity(docs.len());
+        for doc in docs {
+            let lines = self.arconte_document_lines(doc.id).await?;
+            out.push((doc, lines));
+        }
+        Ok(out)
+    }
+
+    pub async fn mark_arconte_exported(&mut self, ids: &[Uuid]) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE arconte_documents SET status = 'exported', exported_at = clock_timestamp(), \
+               updated_at = clock_timestamp() WHERE id = ANY($1)",
+        )
+        .bind(ids.to_vec())
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// The tenant's stored settings; `None` while nobody saved them (the API then uses defaults).
+    pub async fn find_arconte_settings(
+        &mut self,
+    ) -> Result<Option<ArconteSettingsRow>, StoreError> {
+        Ok(
+            sqlx::query_as(&format!("SELECT {SETTINGS_COLS} FROM arconte_settings"))
+                .fetch_optional(&mut **self)
+                .await?,
+        )
+    }
+
+    pub async fn save_arconte_settings(
+        &mut self,
+        s: &ArconteSettingsRow,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO arconte_settings (tenant_id, features, fiscal_formats, confidence_threshold, \
+               alert_amount_percent, alert_price_percent, alert_old_days, due_soon_days, default_days, \
+               default_export_format, ask_objects, manual_minutes, reading_models, control_model, \
+               timeout_sec) \
+             VALUES ($1, $2::text::jsonb, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
+             ON CONFLICT (tenant_id) DO UPDATE SET features = EXCLUDED.features, \
+               fiscal_formats = EXCLUDED.fiscal_formats, \
+               confidence_threshold = EXCLUDED.confidence_threshold, \
+               alert_amount_percent = EXCLUDED.alert_amount_percent, \
+               alert_price_percent = EXCLUDED.alert_price_percent, \
+               alert_old_days = EXCLUDED.alert_old_days, due_soon_days = EXCLUDED.due_soon_days, \
+               default_days = EXCLUDED.default_days, \
+               default_export_format = EXCLUDED.default_export_format, \
+               ask_objects = EXCLUDED.ask_objects, manual_minutes = EXCLUDED.manual_minutes, \
+               reading_models = EXCLUDED.reading_models, control_model = EXCLUDED.control_model, \
+               timeout_sec = EXCLUDED.timeout_sec, updated_at = clock_timestamp()",
+        )
+        .bind(self.tenant_id)
+        .bind(&s.features)
+        .bind(&s.fiscal_formats)
+        .bind(s.confidence_threshold)
+        .bind(s.alert_amount_percent)
+        .bind(s.alert_price_percent)
+        .bind(s.alert_old_days)
+        .bind(s.due_soon_days)
+        .bind(s.default_days)
+        .bind(&s.default_export_format)
+        .bind(&s.ask_objects)
+        .bind(s.manual_minutes)
+        .bind(&s.reading_models)
+        .bind(&s.control_model)
+        .bind(s.timeout_sec)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::like_pattern;
+
+    #[test]
+    fn a_search_is_taken_literally_inside_a_like() {
+        assert_eq!(like_pattern("acme"), "%acme%");
+        assert_eq!(like_pattern("100%_x\\"), "%100\\%\\_x\\\\%");
+    }
+}

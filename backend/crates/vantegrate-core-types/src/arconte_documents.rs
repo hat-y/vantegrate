@@ -1,0 +1,182 @@
+//! Arconte documents DTOs (`/api/v1/arconte/documents`, `/settings`, T6 of arconte-os; migration
+//! 0034). Member names are camelCase. Money, quantities and confidence are decimal strings
+//! (AGENTS.md rule 4: never a float); dates are `YYYY-MM-DD`, instants ISO-8601 UTC.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use typeshare::typeshare;
+
+/// Statuses (lowercase keys): `processing`, `review`, `validated`, `approved`, `exported`, `error`.
+pub const STATUSES: [&str; 6] = [
+    "processing",
+    "review",
+    "validated",
+    "approved",
+    "exported",
+    "error",
+];
+/// Intake channels: `upload`, `whatsapp`, `email`.
+pub const SOURCES: [&str; 3] = ["upload", "whatsapp", "email"];
+/// Document types (the Salesforce picklist values).
+pub const DOCUMENT_TYPES: [&str; 7] = [
+    "Factura",
+    "NotaCredito",
+    "NotaDebito",
+    "Remito",
+    "OrdenCompra",
+    "Recibo",
+    "Otro",
+];
+/// Export formats.
+pub const EXPORT_FORMATS: [&str; 4] = ["xlsx", "csv", "csv-semicolon", "tsv"];
+
+/// One line of a document.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDocumentLine {
+    pub line_number: i32,
+    pub code: Option<String>,
+    pub description: Option<String>,
+    pub quantity: Option<String>,
+    pub unit: Option<String>,
+    pub unit_price: Option<String>,
+    pub vat_rate: Option<String>,
+    pub amount: Option<String>,
+}
+
+/// A document. `lines` is only present in the detail (`GET /documents/{id}` and the actions).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDocument {
+    pub id: String,
+    /// `ARC-000147`.
+    pub code: String,
+    pub status: String,
+    pub source: String,
+    pub source_reference: Option<String>,
+    pub file_name: Option<String>,
+    pub content_type: Option<String>,
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub file_size: Option<i64>,
+    pub document_type: Option<String>,
+    pub letter: Option<String>,
+    pub point_of_sale: Option<String>,
+    pub document_number: Option<String>,
+    pub issue_date: Option<String>,
+    pub due_date: Option<String>,
+    pub supplier_name: Option<String>,
+    pub supplier_tax_id: Option<String>,
+    pub supplier_foreign: bool,
+    pub buyer_name: Option<String>,
+    pub buyer_tax_id: Option<String>,
+    pub payment_terms: Option<String>,
+    pub currency: Option<String>,
+    pub net_amount: Option<String>,
+    pub non_taxed_amount: Option<String>,
+    pub vat_amount: Option<String>,
+    pub perceptions_amount: Option<String>,
+    pub total_amount: Option<String>,
+    pub cae: Option<String>,
+    pub cae_due_date: Option<String>,
+    pub confidence: Option<String>,
+    /// `{ "totalAmount": 97.5, ... }`.
+    pub field_confidence: Value,
+    /// API names of the fields a person changed.
+    pub corrected_fields: Vec<String>,
+    pub human_touched: bool,
+    pub qr_status: Option<String>,
+    pub notes: Option<String>,
+    pub alert_count: i32,
+    /// Validation checks (filled by the validation engine, T8).
+    pub validation: Value,
+    /// Alerts (filled by the alert engine, T8).
+    pub alerts: Value,
+    pub error_message: Option<String>,
+    pub processing_ms: Option<i32>,
+    pub model: Option<String>,
+    pub approved_at: Option<String>,
+    pub approved_by: Option<String>,
+    pub exported_at: Option<String>,
+    pub created_by: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Vec<ArconteDocumentLine>>,
+}
+
+/// Counts for the filter bar: per status and per source (each ignores its own filter).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDocumentCounts {
+    #[typeshare(serialized_as = "HashMap<String, i32>")]
+    pub by_status: BTreeMap<String, i64>,
+    #[typeshare(serialized_as = "HashMap<String, i32>")]
+    pub by_source: BTreeMap<String, i64>,
+}
+
+/// Numbers above the list.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDocumentSummary {
+    /// Documents in `review` or `validated` (all periods).
+    #[typeshare(serialized_as = "i32")]
+    pub to_review: i64,
+    /// Documents in `approved` (all periods).
+    #[typeshare(serialized_as = "i32")]
+    pub ready_to_export: i64,
+    /// Share (0..100, whole) of the approved/exported documents of the period nobody touched.
+    pub straight_through_pct: i32,
+}
+
+/// `GET /api/v1/arconte/documents`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteDocumentList {
+    pub days: i32,
+    #[typeshare(serialized_as = "i32")]
+    pub total: i64,
+    pub documents: Vec<ArconteDocument>,
+    pub counts: ArconteDocumentCounts,
+    pub summary: ArconteDocumentSummary,
+}
+
+/// Body of `POST /api/v1/arconte/documents/export`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteExportRequest {
+    /// `xlsx`, `csv`, `csv-semicolon` or `tsv`; blank = the tenant's default.
+    pub format: Option<String>,
+    /// Chosen documents (approved or already exported); empty = every approved one.
+    pub ids: Option<Vec<String>>,
+}
+
+/// Settings of the tenant (`GET` / `PUT /api/v1/arconte/settings`). `features` keys: AutoApprove,
+/// Reread, Agreement, ConfirmReading, Duplicates, Alerts, FiscalCode, Ask, EmailIntake,
+/// WhatsAppIntake, WhatsAppReply.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteSettings {
+    #[typeshare(serialized_as = "HashMap<String, bool>")]
+    pub features: BTreeMap<String, bool>,
+    pub fiscal_formats: Vec<String>,
+    pub confidence_threshold: i32,
+    pub amount_percent: i32,
+    pub price_percent: i32,
+    pub old_days: i32,
+    pub due_soon_days: i32,
+    pub default_days: i32,
+    pub default_export_format: String,
+    pub ask_objects: Vec<String>,
+    pub manual_minutes: i32,
+    pub reading_models: Vec<String>,
+    pub control_model: String,
+    pub timeout_sec: i32,
+}
