@@ -338,10 +338,12 @@ export default function ChatInboxSidebar({
           body: JSON.stringify({ label }),
         });
         if (!res.ok) {
+          // Rust problem: detail in `message`, title in `error`.
           const body = (await res.json().catch(() => ({}))) as {
+            message?: string;
             error?: string;
           };
-          throw new Error(body.error ?? `Error ${res.status}`);
+          throw new Error(body.message ?? body.error ?? `Error ${res.status}`);
         }
         const updated = (await res.json()) as ChatFolder;
         setFolders((prev) =>
@@ -374,10 +376,12 @@ export default function ChatInboxSidebar({
           body: JSON.stringify({ archived: true }),
         });
         if (!res.ok) {
+          // Rust problem: detail in `message`, title in `error`.
           const body = (await res.json().catch(() => ({}))) as {
+            message?: string;
             error?: string;
           };
-          throw new Error(body.error ?? `Error ${res.status}`);
+          throw new Error(body.message ?? body.error ?? `Error ${res.status}`);
         }
         const cleared = conversations.filter((c) =>
           sameFolderId(c.folderId, folderId),
@@ -466,10 +470,12 @@ export default function ChatInboxSidebar({
           body: JSON.stringify({ folderId: nextFolderId }),
         });
         if (!res.ok) {
+          // Rust problem: detail in `message`, title in `error`.
           const body = (await res.json().catch(() => ({}))) as {
+            message?: string;
             error?: string;
           };
-          throw new Error(body.error ?? `Error ${res.status}`);
+          throw new Error(body.message ?? body.error ?? `Error ${res.status}`);
         }
         setConversations((prev) =>
           prev.map((c) =>
@@ -517,10 +523,12 @@ export default function ChatInboxSidebar({
           body: JSON.stringify({ key, label }),
         });
         if (!res.ok) {
+          // Rust problem: detail in `message`, title in `error`.
           const body = (await res.json().catch(() => ({}))) as {
+            message?: string;
             error?: string;
           };
-          throw new Error(body.error ?? `Error ${res.status}`);
+          throw new Error(body.message ?? body.error ?? `Error ${res.status}`);
         }
         const folder = (await res.json()) as ChatFolder;
         const folderId = String(folder.id);

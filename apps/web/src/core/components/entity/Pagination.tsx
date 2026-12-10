@@ -78,11 +78,21 @@ function pageNumberList(currentPage: number, totalPages: number): number[] {
   return out;
 }
 
-function buildPageHref(apiName: string, mode: PaginationMode, page: number): string {
+function buildPageHref(
+  apiName: string,
+  mode: PaginationMode,
+  page: number,
+  baseParams?: URLSearchParams,
+): string {
   // The component is a leaf RSC — it does not own URL state. The parent
   // passes pre-computed prevHref/nextHref; this helper is exported for
-  // EntityList to call when rendering legacy page numbers.
-  const params = new URLSearchParams();
+  // EntityList to call when rendering legacy page numbers. `baseParams`
+  // are the current search params (q, sort, filters, pageSize, ...): all
+  // are kept, only `page` (and `legacy`) are replaced.
+  const params = new URLSearchParams(baseParams);
+  params.delete('page');
+  params.delete('cursor');
+  params.delete('legacy');
   if (mode === 'legacy') {
     params.set('legacy', 'offset');
     if (page > 1) params.set('page', String(page));
@@ -91,6 +101,17 @@ function buildPageHref(apiName: string, mode: PaginationMode, page: number): str
   }
   const qs = params.toString();
   return qs ? `?${qs}` : '';
+}
+
+/**
+ * Current view params, recovered from the parent-built prev/next hrefs
+ * (they already carry q / sort / filters / pageSize).
+ */
+function paramsFromHrefs(...hrefs: Array<string | null>): URLSearchParams {
+  const href = hrefs.find((h): h is string => h !== null);
+  if (!href) return new URLSearchParams();
+  const q = href.indexOf('?');
+  return new URLSearchParams(q >= 0 ? href.slice(q + 1) : '');
 }
 
 function renderPrevButton(href: string | null, label = 'Anterior'): ReactNode {
@@ -159,6 +180,8 @@ export default function Pagination({
       ? ellipsize(pageNumbers && pageNumbers.length > 0 ? pageNumbers : pageNumberList(currentPage ?? 1, totalPages))
       : [];
 
+  const baseParams = paramsFromHrefs(nextHref, prevHref);
+
   return (
     <div
       data-testid="pagination"
@@ -187,7 +210,7 @@ export default function Pagination({
               ) : (
                 <li key={n}>
                   <Link
-                    href={buildPageHref(apiName, mode, n)}
+                    href={buildPageHref(apiName, mode, n, baseParams)}
                     data-testid={`pagination-page-${n}`}
                     aria-current={n === currentPage ? 'page' : undefined}
                     className={

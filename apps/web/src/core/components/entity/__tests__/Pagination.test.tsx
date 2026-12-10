@@ -137,4 +137,35 @@ describe('Pagination (RSC)', () => {
     expect(html).toContain('data-testid="pagination-page-2"');
     expect(html).toContain('data-testid="pagination-page-3"');
   });
+
+  it('numbered page links keep q, sort and filter params; only page/legacy change', () => {
+    const html = render({
+      ...baseProps,
+      mode: 'legacy',
+      prevHref: '/x?q=ana&sort=-name&filter%5Bstatus%5D=open&pageSize=50&legacy=offset&page=2',
+      nextHref: '/x?q=ana&sort=-name&filter%5Bstatus%5D=open&pageSize=50&legacy=offset&page=4',
+      currentPage: 3,
+      totalPages: 5,
+    });
+    const hrefOf = (n: number): URLSearchParams => {
+      const m = html.match(
+        new RegExp(`<a [^>]*data-testid="pagination-page-${n}"[^>]*href="([^"]*)"`),
+      ) ?? html.match(
+        new RegExp(`<a [^>]*href="([^"]*)"[^>]*data-testid="pagination-page-${n}"`),
+      );
+      expect(m).not.toBeNull();
+      return new URLSearchParams(m![1]!.replace(/&amp;/g, '&').replace(/^[^?]*\?/, ''));
+    };
+    const p4 = hrefOf(4);
+    expect(p4.get('q')).toBe('ana');
+    expect(p4.get('sort')).toBe('-name');
+    expect(p4.get('filter[status]')).toBe('open');
+    expect(p4.get('pageSize')).toBe('50');
+    expect(p4.get('legacy')).toBe('offset');
+    expect(p4.get('page')).toBe('4');
+    const p1 = hrefOf(1);
+    expect(p1.get('q')).toBe('ana');
+    expect(p1.get('filter[status]')).toBe('open');
+    expect(p1.get('page')).toBeNull();
+  });
 });

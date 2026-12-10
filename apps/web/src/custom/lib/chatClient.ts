@@ -16,6 +16,7 @@
  *
  * Expone:
  *   - listConversations() — inbox.
+ *   - listFoldersAdmin() / listFolderRules() — Setup (Rust legacy `/api/chat/*`).
  *
  * Las mutaciones y lecturas de la consola compacta (mensajes, HITL, nombre,
  * rating, carpeta) viven en el BFF `/api/chat/*` (chatProxy), no acá.
@@ -23,8 +24,13 @@
 
 import 'server-only';
 import { cookies } from 'next/headers';
-import type { ChatMessageDto } from '@vantegrate/api-types';
+import type {
+  ChatFolderRuleDto,
+  ChatFoldersAdminDto,
+  ChatMessageDto,
+} from '@vantegrate/api-types';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { backServerFetchLegacy } from '@/core/lib/backServerFetch';
 
 const TIMEOUT_MS = 10_000;
 
@@ -74,20 +80,6 @@ export interface ChatFolder {
   sortOrder: number;
   archivedAt: string | null;
   conversationCount?: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface ChatFolderRule {
-  id: string;
-  folderId: string;
-  name: string;
-  matchChannel: 'Whatsapp' | 'Instagram' | 'TikTok' | 'Web' | null;
-  matchNeedsHuman: boolean | null;
-  matchIsHitl: boolean | null;
-  matchIsClosed: boolean | null;
-  enabled: boolean;
-  priority: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -191,71 +183,15 @@ export const chatClient = {
     );
   },
 
-  listFolders: (): Promise<{ folders: ChatFolder[]; unfiledCount?: number }> => {
-    return request<{ folders: ChatFolder[]; unfiledCount?: number }>(
-      'GET',
-      '/chat/folders',
-    );
-  },
+  /**
+   * Admin folder list (archived included). Rust keeps the chat API on its
+   * legacy `/api/chat/*` paths (n8n/widget compatibility), outside `/api/v1`.
+   */
+  listFoldersAdmin: (): Promise<ChatFoldersAdminDto> =>
+    backServerFetchLegacy<ChatFoldersAdminDto>('/chat/folders/admin'),
 
-  listFoldersAdmin: (): Promise<{ folders: ChatFolder[]; unfiledCount?: number }> => {
-    return request<{ folders: ChatFolder[]; unfiledCount?: number }>(
-      'GET',
-      '/chat/folders/admin',
-    );
-  },
-
-  createFolder: (body: {
-    key: string;
-    label: string;
-    sortOrder?: number;
-  }): Promise<ChatFolder> => {
-    return request<ChatFolder>('POST', '/chat/folders/admin', body);
-  },
-
-  updateFolder: (
-    id: string,
-    body: { label?: string; sortOrder?: number; archived?: boolean },
-  ): Promise<ChatFolder> => {
-    return request<ChatFolder>('PATCH', `/chat/folders/${id}`, body);
-  },
-
-  listFolderRules: (): Promise<ChatFolderRule[]> => {
-    return request<ChatFolderRule[]>('GET', '/chat/folder-rules');
-  },
-
-  createFolderRule: (body: {
-    folderId: string;
-    name: string;
-    matchChannel?: 'Whatsapp' | 'Instagram' | 'TikTok' | 'Web' | null;
-    matchNeedsHuman?: boolean | null;
-    matchIsHitl?: boolean | null;
-    matchIsClosed?: boolean | null;
-    enabled?: boolean;
-    priority?: number;
-  }): Promise<ChatFolderRule> => {
-    return request<ChatFolderRule>('POST', '/chat/folder-rules', body);
-  },
-
-  updateFolderRule: (
-    id: string,
-    body: Partial<{
-      folderId: string;
-      name: string;
-      matchChannel: 'Whatsapp' | 'Instagram' | 'TikTok' | 'Web' | null;
-      matchNeedsHuman: boolean | null;
-      matchIsHitl: boolean | null;
-      matchIsClosed: boolean | null;
-      enabled: boolean;
-      priority: number;
-    }>,
-  ): Promise<ChatFolderRule> => {
-    return request<ChatFolderRule>('PATCH', `/chat/folder-rules/${id}`, body);
-  },
-
-  deleteFolderRule: (id: string): Promise<void> => {
-    return request<void>('DELETE', `/chat/folder-rules/${id}`);
-  },
+  listFolderRules: (): Promise<ChatFolderRuleDto[]> =>
+    backServerFetchLegacy<ChatFolderRuleDto[]>('/chat/folder-rules'),
 };
 
 // Export para tests / para consumidores que prefieran prefijo explícito.

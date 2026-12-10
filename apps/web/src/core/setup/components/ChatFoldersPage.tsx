@@ -7,7 +7,10 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import type { ChatFolder, ChatFolderRule } from '@/custom/lib/chatClient';
+import type {
+  ChatFolderAdminDto as ChatFolder,
+  ChatFolderRuleDto as ChatFolderRule,
+} from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 
 function slugifyKey(label: string): string {
@@ -18,6 +21,18 @@ function slugifyKey(label: string): string {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '')
     .slice(0, 40);
+}
+
+/**
+ * Rust problem adaptation puts the detail in `message` and the title in
+ * `error`; the human text is `message ?? error`.
+ */
+async function problemText(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as {
+    message?: string;
+    error?: string;
+  };
+  return body.message ?? body.error ?? fallback;
 }
 
 export interface ChatFoldersPageProps {
@@ -70,9 +85,8 @@ export function ChatFoldersPage({
         body: JSON.stringify({ key, label }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
         toast({
-          title: body.error ?? 'No se pudo crear la carpeta',
+          title: await problemText(res, 'No se pudo crear la carpeta'),
           type: 'error',
         });
         return;
@@ -93,7 +107,10 @@ export function ChatFoldersPage({
         body: JSON.stringify({ archived }),
       });
       if (!res.ok) {
-        toast({ title: 'No se pudo actualizar la carpeta', type: 'error' });
+        toast({
+          title: await problemText(res, 'No se pudo actualizar la carpeta'),
+          type: 'error',
+        });
         return;
       }
       const folder = (await res.json()) as ChatFolder;
@@ -130,9 +147,8 @@ export function ChatFoldersPage({
         body: JSON.stringify({ label }),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
         toast({
-          title: body.error ?? 'No se pudo renombrar la carpeta',
+          title: await problemText(res, 'No se pudo renombrar la carpeta'),
           type: 'error',
         });
         return;
@@ -213,9 +229,8 @@ export function ChatFoldersPage({
         body: JSON.stringify(body),
       });
       if (!res.ok) {
-        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
         toast({
-          title: errBody.error ?? 'No se pudo crear la regla',
+          title: await problemText(res, 'No se pudo crear la regla'),
           type: 'error',
         });
         return;
