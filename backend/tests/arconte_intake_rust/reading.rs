@@ -1,0 +1,333 @@
+//! The reading job: mapping, statuses, failures, reprocess and the control re-reading.
+
+use super::*;
+
+const REPROCESS_FROM_ERROR: &str = "reprocess";
+
+fn num(v: &Value) -> f64 {
+    v.as_str()
+        .map(|s| s.parse::<f64>().unwrap())
+        .or_else(|| v.as_f64())
+        .unwrap_or_else(|| panic!("not a number: {v}"))
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn a_clean_reading_fills_the_document_and_lines_and_validates_it() {
+    stub::ensure();
+    configure(&["read/good"], "ctrl/agree", json!({})).await;
+    let (t, id, bytes) = upload_one(&token("good-")).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "validated", "{doc}");
+    assert_eq!(doc["errorMessage"], Value::Null);
+    assert_eq!(doc["documentType"], "Factura");
+    assert_eq!(doc["letter"], "A");
+    assert_eq!(doc["supplierName"], "Ferretería Sur S.A.");
+    assert_eq!(doc["supplierTaxId"], "30-71234567-8");
+    assert_eq!(doc["buyerName"], "Comercial Sur Austral S.R.L.");
+    assert_eq!(doc["buyerTaxId"], "30-36151743-8");
+    assert_eq!(doc["pointOfSale"], "0004");
+    assert_eq!(doc["documentNumber"], "00001234");
+    assert_eq!(doc["issueDate"], "2026-06-18");
+    assert_eq!(doc["dueDate"], Value::Null);
+    assert_eq!(doc["cae"], "70123456789012");
+    assert_eq!(doc["caeDueDate"], "2026-06-28");
+    assert_eq!(doc["currency"], "ARS");
+    assert_eq!(doc["paymentTerms"], "Contado");
+    assert_eq!(doc["notes"], "Sello de recibido a mano");
+    assert_eq!(num(&doc["netAmount"]), 1000.0);
+    assert_eq!(num(&doc["vatAmount"]), 210.0);
+    assert_eq!(num(&doc["totalAmount"]), 1210.0);
+    assert_eq!(doc["supplierForeign"], false);
+    assert_eq!(num(&doc["confidence"]), 95.0);
+    assert_eq!(doc["fieldConfidence"]["totalAmount"], 95);
+    assert_eq!(doc["fieldConfidence"]["documentNumber"], 95);
+    assert!(
+        doc["fieldConfidence"].get("dueDate").is_none(),
+        "no value, no confidence"
+    );
+    assert_eq!(doc["model"], "read/good");
+    assert!(doc["processingMs"].as_i64().is_some());
+    assert_eq!(doc["humanTouched"], false);
+    let lines = doc["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["lineNumber"], 1);
+    assert_eq!(lines[0]["code"], "T-10");
+    assert_eq!(lines[0]["description"], "Tornillos 10 mm");
+    assert_eq!(num(&lines[0]["quantity"]), 10.0);
+    assert_eq!(lines[0]["unit"], "u");
+    assert_eq!(num(&lines[0]["unitPrice"]), 50.0);
+    assert_eq!(num(&lines[0]["vatRate"]), 21.0);
+    assert_eq!(num(&lines[1]["amount"]), 500.0);
+    assert_eq!(lines[1]["description"], "Flete");
+    let key: Option<String> =
+        sqlx::query_scalar("SELECT unique_key FROM arconte_documents WHERE id = $1")
+            .bind(id.parse::<Uuid>().unwrap())
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
+    assert_eq!(key.as_deref(), Some("30712345678|Factura|A|4|1234"));
+
+    // What the server sent to n8n: the pilot's request, once (the confidence is high: no re-read).
+    let sent = stub::requests_for(&bytes);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let mut keys: Vec<&String> = sent[0].as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["base64", "mime", "model", "prompt"]);
+    assert_eq!(sent[0]["model"], "read/good");
+    assert_eq!(sent[0]["mime"], "application/pdf");
+    assert!(
+        sent[0]["prompt"]
+            .as_str()
+            .unwrap()
+            .starts_with("Sos Arconte")
+    );
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn a_doubtful_reading_goes_to_review_and_the_default_model_is_the_flows() {
+    stub::ensure();
+    // Reread off: the doubt stays for a person. Defaults otherwise: the first reading model is the
+    // one the n8n flow accepts by default.
+    reset_settings().await;
+    let t = admin(ACME).await;
+    let settings = get(ACME, &format!("{API}/settings"), &t).await.ok(200);
+    assert_eq!(settings["readingModels"][0], "google/gemini-3.1-flash-lite");
+    configure(
+        &["read/low"],
+        "ctrl/agree",
+        json!({"features": {"Reread": false}}),
+    )
+    .await;
+    let (t, id, bytes) = upload_one(&token("low-")).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "review", "{doc}");
+    assert_eq!(doc["fieldConfidence"]["documentNumber"], 60);
+    assert!(num(&doc["confidence"]) < 85.0);
+    assert_eq!(
+        stub::requests_for(&bytes).len(),
+        1,
+        "no re-reading with Reread off"
+    );
+    assert_eq!(doc["validation"], json!([]));
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn n8n_failures_end_in_error_with_a_spanish_message() {
+    stub::ensure();
+    let cases = [
+        (
+            "fail/http500",
+            "No se pudo conectar con el servicio de lectura. Probá volver a procesar el documento.",
+        ),
+        (
+            "slow/timeout",
+            "La lectura tardó demasiado en responder. Probá volver a procesar el documento.",
+        ),
+        (
+            "fail/okfalse",
+            "El servicio de lectura no pudo procesar el documento.",
+        ),
+        (
+            "fail/garbage",
+            "El servicio de lectura no pudo procesar el documento.",
+        ),
+        (
+            "fail/nodoc",
+            "La lectura no devolvió los datos del comprobante.",
+        ),
+    ];
+    for (model, message) in cases {
+        configure(&[model], "ctrl/agree", json!({})).await;
+        let (t, id, _) = upload_one(&token("fail-")).await;
+        let doc = wait_read(ACME, &t, &id).await;
+        assert_eq!(doc["status"], "error", "{model}: {doc}");
+        assert_eq!(doc["errorMessage"], message, "{model}");
+        assert_eq!(doc["lines"], json!([]), "{model}");
+        assert_eq!(doc["model"], Value::Null, "{model}");
+    }
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn an_unreadable_stored_file_is_an_error_too() {
+    stub::ensure();
+    configure(&["read/good"], "ctrl/agree", json!({})).await;
+    let (t, id, bytes) = upload_one(&token("lost-")).await;
+    wait_read(ACME, &t, &id).await;
+    // The reference to the stored file is lost: reprocessing cannot read it.
+    sqlx::query("UPDATE arconte_documents SET storage_key = NULL WHERE id = $1")
+        .bind(id.parse::<Uuid>().unwrap())
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    raw(
+        Method::POST,
+        ACME,
+        &format!("{}/reprocess", doc_path(&id)),
+        Some(&t),
+        None,
+    )
+    .await
+    .ok(200);
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "error");
+    assert_eq!(
+        doc["errorMessage"],
+        "No se pudo recuperar el archivo subido. Probá volver a subirlo."
+    );
+    assert_eq!(
+        stub::requests_for(&bytes).len(),
+        1,
+        "n8n was not called again"
+    );
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn reprocess_reads_the_file_again() {
+    stub::ensure();
+    let _ = REPROCESS_FROM_ERROR;
+    configure(&["fail/http500"], "ctrl/agree", json!({})).await;
+    let (t, id, bytes) = upload_one(&token("again-")).await;
+    let failed = wait_read(ACME, &t, &id).await;
+    assert_eq!(failed["status"], "error");
+    // The tenant fixes its setting; reprocess enqueues the same job.
+    configure(&["read/good"], "ctrl/agree", json!({})).await;
+    let res = raw(
+        Method::POST,
+        ACME,
+        &format!("{}/reprocess", doc_path(&id)),
+        Some(&t),
+        None,
+    )
+    .await
+    .ok(200);
+    assert_eq!(res["status"], "processing");
+    assert_eq!(res["errorMessage"], Value::Null);
+    let queued: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE queue = 'arconte.read' AND payload->>'documentId' = $1",
+    )
+    .bind(&id)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(queued, 2, "the upload's job and the reprocess job");
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["status"], "validated", "{doc}");
+    assert_eq!(doc["errorMessage"], Value::Null);
+    assert_eq!(doc["supplierName"], "Ferretería Sur S.A.");
+    assert_eq!(doc["lines"].as_array().unwrap().len(), 2);
+    let models: Vec<Value> = stub::requests_for(&bytes)
+        .iter()
+        .map(|r| r["model"].clone())
+        .collect();
+    assert_eq!(models, ["fail/http500", "read/good"]);
+    // A second reprocess replaces the lines instead of adding to them.
+    raw(
+        Method::POST,
+        ACME,
+        &format!("{}/reprocess", doc_path(&id)),
+        Some(&t),
+        None,
+    )
+    .await
+    .ok(200);
+    let again = wait_read(ACME, &t, &id).await;
+    assert_eq!(again["lines"].as_array().unwrap().len(), 2);
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
+    stub::ensure();
+    configure(&["read/low"], "ctrl/agree", json!({})).await;
+    let (t, id, bytes) = upload_one(&token("reread-")).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    let sent = stub::requests_for(&bytes);
+    let models: Vec<&str> = sent.iter().map(|r| r["model"].as_str().unwrap()).collect();
+    assert_eq!(
+        models,
+        ["read/low", "ctrl/agree"],
+        "first reading, then the control model"
+    );
+    let note = sent[1]["prompt"].as_str().unwrap();
+    assert!(note.starts_with("Sos Arconte"), "the same prompt");
+    assert!(note.contains("numero (leído antes: 00001234)"), "{note}");
+    assert!(!sent[0]["prompt"].as_str().unwrap().contains("leído antes"));
+
+    // The first reading stays the document's value; the confidence moves per field.
+    assert_eq!(doc["model"], "read/low");
+    assert_eq!(
+        num(&doc["totalAmount"]),
+        1210.0,
+        "the control's 1200 is not taken"
+    );
+    let c = &doc["fieldConfidence"];
+    assert_eq!(
+        c["documentNumber"], 85,
+        "agreeing doubt rises to the threshold"
+    );
+    assert_eq!(c["issueDate"], 85);
+    assert_eq!(c["supplierName"], 85);
+    assert!(
+        c["totalAmount"].as_i64().unwrap() < 85,
+        "the disagreement is flagged: {c}"
+    );
+    assert_eq!(doc["status"], "review");
+    let check = &doc["validation"][0];
+    assert_eq!(check["code"], "REREAD");
+    assert_eq!(check["severity"], "WARN");
+    let message = check["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("Relectura con ctrl/agree."),
+        "{message}"
+    );
+    assert!(
+        message.contains("Coinciden:") && message.contains("número"),
+        "{message}"
+    );
+    assert!(message.contains("Difieren: total."), "{message}");
+
+    // Agreement off: two equal readings do not settle a doubt.
+    configure(
+        &["read/low"],
+        "ctrl/agree",
+        json!({"features": {"Agreement": false}}),
+    )
+    .await;
+    let (t, id, _) = upload_one(&token("reread-noagree-")).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(doc["fieldConfidence"]["documentNumber"], 60);
+    assert_eq!(doc["status"], "review");
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and ARCONTE_STUB_ADDR"]
+async fn a_failed_control_reading_keeps_the_first_one() {
+    stub::ensure();
+    configure(&["read/low"], "fail/http500", json!({})).await;
+    let (t, id, bytes) = upload_one(&token("reread-fail-")).await;
+    let doc = wait_read(ACME, &t, &id).await;
+    assert_eq!(stub::requests_for(&bytes).len(), 2);
+    assert_eq!(doc["status"], "review", "{doc}");
+    assert_eq!(doc["model"], "read/low");
+    assert_eq!(doc["fieldConfidence"]["documentNumber"], 60);
+    assert_eq!(doc["supplierName"], "Ferretería Sur S.A.");
+    let check = &doc["validation"][0];
+    assert_eq!(check["code"], "REREAD");
+    assert_eq!(check["severity"], "WARN");
+    assert_eq!(
+        check["message"],
+        "La relectura con fail/http500 no se pudo completar: se conserva la primera lectura."
+    );
+    reset_settings().await;
+}

@@ -126,6 +126,14 @@ path = "arconte_rust/main.rs"
 name = "arconte_documents_rust"
 path = "arconte_documents_rust/main.rs"
 
+# Arconte intake and reading (T7 of arconte-os): `POST /api/v1/arconte/documents/upload` (per-file
+# limits, capability, tenant isolation, real MinIO), the `arconte.read` job against a stand-in n8n
+# served by the test process (ARCONTE_STUB_ADDR), mapping, failures, reprocess and the control
+# re-reading (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Serial: tests set acme's settings.
+[[test]]
+name = "arconte_intake_rust"
+path = "arconte_intake_rust/main.rs"
+
 # Orders (T57, ADR-0001 D47): the builtin Order object through the records API plus the order
 # actions (lines, numbering, state machine, stock with its ledger, OWD/capabilities, concurrent
 # confirms, tenant isolation) over HTTP (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Tests use
