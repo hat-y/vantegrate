@@ -19,6 +19,7 @@ import type {
   PermissionSetGroupAssignmentDto,
   PermissionSetGroupDto,
   SetupApiError,
+  SetupFieldError,
 } from './types';
 
 /**
@@ -37,14 +38,24 @@ function normalizeSet(raw: PermissionSetDto): PermissionSetDto {
 async function parseError(res: Response): Promise<SetupApiError> {
   let message = `Error ${res.status}`;
   let code: string | undefined;
+  let fieldErrors: SetupFieldError[] | undefined;
   try {
     const body = (await res.json()) as {
       error?: string;
       message?: string;
       code?: string;
+      errors?: unknown;
     };
     code = body.code;
-    if (code === 'VALIDATION_ERROR') {
+    if (Array.isArray(body.errors)) {
+      fieldErrors = body.errors.filter(
+        (e): e is SetupFieldError =>
+          !!e && typeof e.pointer === 'string' && typeof e.detail === 'string',
+      );
+    }
+    if (fieldErrors?.length) {
+      message = fieldErrors[0].detail;
+    } else if (code === 'VALIDATION_ERROR') {
       message =
         'No se pudo guardar: un permiso de campo o tab no tenía un formato válido.';
     } else {
@@ -53,7 +64,7 @@ async function parseError(res: Response): Promise<SetupApiError> {
   } catch {
     // ignore non-JSON
   }
-  return { message, code, status: res.status };
+  return { message, code, status: res.status, ...(fieldErrors?.length ? { fieldErrors } : {}) };
 }
 
 export async function fetchObjectCatalog(): Promise<SetupObjectCatalog> {
@@ -201,6 +212,7 @@ function normalizeGroup(raw: PermissionSetGroupDto): PermissionSetGroupDto {
     createdBy: raw.createdBy ?? null,
     lastModifiedBy: raw.lastModifiedBy ?? null,
     mutingSetKey: raw.mutingSetKey ?? null,
+    defaultAppSlug: raw.defaultAppSlug ?? null,
   };
 }
 

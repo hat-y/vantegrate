@@ -45,11 +45,11 @@ describe('ChangePasswordForm', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('posts both passwords, then goes to the dashboard', async () => {
+  it('posts both passwords, then goes to the landing route', async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, revoked: 0 }) });
     render(<ChangePasswordForm forced />);
     fill('Temporal-pass-123', 'Nueva-clave-segura-1');
-    await waitFor(() => expect(assign).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/inicio'));
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/auth/password');
     expect(init.method).toBe('POST');

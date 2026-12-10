@@ -15,10 +15,12 @@ import {
   createPermissionSetGroup,
   deletePermissionSetGroup,
 } from '../permissions/client';
+import { fieldErrorFor } from '../permissions/types';
 import type {
   PermissionSetGroupDto,
   SetupApiError,
 } from '../permissions/types';
+import { DefaultAppSelect } from './DefaultAppSelect';
 
 export interface PermissionSetGroupsPageProps {
   initialGroups: PermissionSetGroupDto[];
@@ -98,6 +100,10 @@ function normalizeGroup(
       raw.mutingSetKey !== undefined
         ? raw.mutingSetKey
         : (fallback?.mutingSetKey ?? null),
+    defaultAppSlug:
+      raw.defaultAppSlug !== undefined
+        ? raw.defaultAppSlug
+        : (fallback?.defaultAppSlug ?? null),
   };
 }
 
@@ -171,6 +177,8 @@ export function PermissionSetGroupsPage({
   const [description, setDescription] = useState('');
   const [keyTouched, setKeyTouched] = useState(false);
   const [cloneSetKeys, setCloneSetKeys] = useState<string[]>([]);
+  const [defaultApp, setDefaultApp] = useState<string | null>(null);
+  const [defaultAppError, setDefaultAppError] = useState<string | null>(null);
 
   const filteredGroups = useMemo(
     () => groups.filter((g) => matchesFind(g, listFind)),
@@ -220,6 +228,8 @@ export function PermissionSetGroupsPage({
     setDescription('');
     setKeyTouched(false);
     setCloneSetKeys([]);
+    setDefaultApp(null);
+    setDefaultAppError(null);
     setMode({ kind: 'create' });
     router.push('/setup/administracion/permission-set-groups?new=1');
   };
@@ -230,6 +240,8 @@ export function PermissionSetGroupsPage({
     setDescription(source.description ?? '');
     setKeyTouched(true);
     setCloneSetKeys(source.componentSets.map((c) => c.key));
+    setDefaultApp(source.defaultAppSlug ?? null);
+    setDefaultAppError(null);
     setMode({ kind: 'create', cloneFrom: source });
     router.push('/setup/administracion/permission-set-groups?new=1');
   };
@@ -264,6 +276,7 @@ export function PermissionSetGroupsPage({
   );
 
   const handleCreateSave = () => {
+    setDefaultAppError(null);
     runPending(async () => {
       try {
         const created = await createPermissionSetGroup({
@@ -271,6 +284,7 @@ export function PermissionSetGroupsPage({
           label,
           description: description.trim() || null,
           initialSets: cloneSetKeys,
+          ...(defaultApp ? { defaultAppSlug: defaultApp } : {}),
         });
         const normalized = normalizeGroup(created, {
           label,
@@ -287,7 +301,9 @@ export function PermissionSetGroupsPage({
             : 'Grupo de conjuntos de permisos creado.',
         );
       } catch (err) {
-        notifyError(errorMessage(err, 'No se pudo crear.'));
+        const appError = fieldErrorFor(err, '/defaultAppSlug');
+        if (appError) setDefaultAppError(appError);
+        else notifyError(errorMessage(err, 'No se pudo crear.'));
       }
     });
   };
@@ -590,6 +606,13 @@ export function PermissionSetGroupsPage({
                 />
               </div>
             </div>
+            <DefaultAppSelect
+              id="psg-default-app"
+              value={defaultApp}
+              onChange={setDefaultApp}
+              disabled={pending}
+              error={defaultAppError}
+            />
             {mode.cloneFrom ? (
               <p className="text-[12px] text-text-muted">
                 Se copiará{cloneSetKeys.length === 1 ? '' : 'n'} {cloneSetKeys.length}{' '}

@@ -46,7 +46,7 @@ export function ChangePasswordForm({ forced }: { forced: boolean }) {
       }
       // Hard navigation: the (app) layout must re-read /me (the gate is gone) and the
       // workspace starts clean.
-      window.location.assign('/dashboard');
+      window.location.assign('/inicio');
     } catch {
       setError('Error de conexión. Por favor, intentá de nuevo.');
     } finally {

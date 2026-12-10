@@ -52,13 +52,17 @@ export function unique(prefix: string): string {
   return `${prefix} ${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
 }
 
-/** Real login form (email + password), ending on the dashboard with the session cookies set. */
+/** Where the shell sends a user after login: an app route, never the login or the landing itself. */
+export const LANDED_IN_APP = (url: URL): boolean =>
+  !['/login', '/inicio', '/dashboard'].includes(url.pathname);
+
+/** Real login form (email + password), ending inside an app (the landing decides which) with the session cookies set. */
 export async function login(page: Page, user: SeedUser): Promise<void> {
   await page.goto(tenantUrl(user.slug, '/login'));
   await page.getByLabel('Correo electrónico').fill(user.email);
   await page.getByLabel('Contraseña').fill(PASSWORD);
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await page.waitForURL('**/dashboard');
+  await page.waitForURL(LANDED_IN_APP);
 }
 
 /** A fresh browser context + page logged in as `user` (cookies are per host, so tenants never mix). */

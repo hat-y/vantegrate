@@ -24,7 +24,7 @@ export default async function AccesoDenegadoPage({
         administrador que active la App en Profiles.
       </p>
       <Link
-        href="/dashboard"
+        href="/inicio"
         className="mt-6 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
       >
         Volver al inicio

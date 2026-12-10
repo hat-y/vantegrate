@@ -88,6 +88,24 @@ describe('persistence', () => {
   });
 
   describe('readPersisted', () => {
+    it('drops the retired pinned-dashboard tab (the fake Inicio) and keeps the rest', () => {
+      const stale = makeTab({ id: 'pinned-dashboard', appName: 'core', tabSlug: 'dashboard', pinned: true });
+      const real = makeTab({ id: 'real', tabSlug: 'chat-console' });
+      storage.store.set('vantegrate:tabs:v2', JSON.stringify(makeShape([stale, real], 'pinned-dashboard')));
+      const r = readPersisted('vantegrate:tabs:v2');
+      expect(r.evictionReason).toBeNull();
+      expect(r.shape?.tabs.map((t) => t.id)).toEqual(['real']);
+      // The stale tab was the active one: no active tab rather than a dangling id.
+      expect(r.shape?.activeTabId).toBeNull();
+    });
+
+    it('keeps the active tab when only another tab was the retired one', () => {
+      const stale = makeTab({ id: 'pinned-dashboard', pinned: true });
+      const real = makeTab({ id: 'real' });
+      storage.store.set('vantegrate:tabs:v2', JSON.stringify(makeShape([stale, real], 'real')));
+      expect(readPersisted('vantegrate:tabs:v2').shape?.activeTabId).toBe('real');
+    });
+
     it('returns "absent" when the storage key is unset', () => {
       const r = readPersisted('vantegrate:tabs:v1');
       expect(r.shape).toBeNull();

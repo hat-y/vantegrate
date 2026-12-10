@@ -1,5 +1,4 @@
 import React from 'react';
-import DashboardPage from '../pages/DashboardPage';
 import { ComponentRegistry } from './types';
 
 // Core registered pages.
@@ -17,7 +16,6 @@ import { ComponentRegistry } from './types';
 // `core-custom-boundary` PR8 (REQ-CCB-008). It is now registered via
 // `customRegistry`.
 export const coreRegistry: ComponentRegistry = {
-  DashboardPage,
 };
 
 /**

@@ -14,7 +14,7 @@ import {
 export const SETUP_MANAGE_PERMISSION = 'setup:manage';
 
 export type MeResult =
-  | { kind: 'ok'; user: MeUser; modules: string[] }
+  | { kind: 'ok'; user: MeUser; modules: string[]; defaultAppSlug: string | null }
   /** No session cookie at all. */
   | { kind: 'no-session' }
   /** A session cookie the backend refuses (expired / revoked). */
@@ -46,6 +46,7 @@ export const fetchMe = cache(async (): Promise<MeResult> => {
     const body = (await res.json()) as {
       user?: Partial<MeUser>;
       modules?: unknown;
+      defaultAppSlug?: unknown;
     };
     const user = body?.user;
     if (
@@ -62,6 +63,10 @@ export const fetchMe = cache(async (): Promise<MeResult> => {
       modules: Array.isArray(body.modules)
         ? body.modules.filter((m): m is string => typeof m === 'string')
         : [],
+      defaultAppSlug:
+        typeof body.defaultAppSlug === 'string' && body.defaultAppSlug !== ''
+          ? body.defaultAppSlug
+          : null,
     };
   } catch {
     return { kind: 'error' };
@@ -88,7 +93,7 @@ export async function redirectWithoutSession(me: MeResult): Promise<void> {
   const canRefresh = !!cookieStore.get(REFRESH_COOKIE_NAME)?.value;
   const justRefreshed = !!cookieStore.get(REFRESHED_MARKER_COOKIE)?.value;
   if (canRefresh && !justRefreshed) {
-    const path = (await headers()).get('x-vantegrate-path') ?? '/dashboard';
+    const path = (await headers()).get('x-vantegrate-path') ?? '/inicio';
     redirect(refreshRedirectPath(path));
   }
   redirect('/api/auth/logout');
@@ -104,5 +109,5 @@ export async function requireSetupManage(): Promise<void> {
   if (me.kind === 'no-session' || me.kind === 'rejected') {
     await redirectWithoutSession(me);
   }
-  if (!canManageSetup(me)) redirect('/dashboard');
+  if (!canManageSetup(me)) redirect('/inicio');
 }

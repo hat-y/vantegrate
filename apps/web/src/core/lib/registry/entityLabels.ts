@@ -38,6 +38,7 @@ const FIELD_LABEL_ES: Record<string, string> = {
   priceCents: 'Precio',
   currency: 'Moneda',
   stock: 'Stock',
+  minStock: 'Stock mínimo',
   imageKeys: 'Imágenes',
   customerId: 'Cliente',
   productId: 'Producto',

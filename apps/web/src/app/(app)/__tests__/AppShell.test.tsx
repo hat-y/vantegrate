@@ -2,7 +2,7 @@
 /* eslint-disable react/no-children-prop -- React.createElement with TS requires children in props for functional components */
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 
 import {
   resetNavigationStore,
@@ -168,7 +168,7 @@ describe('AppShell onPin/onUnpin wiring', () => {
     expect(screen.getByLabelText('Fijar Chat Console')).toBeTruthy();
   });
 
-  it('Dashboard has no pin/unpin button even after wiring', () => {
+  it('the logo goes to the landing route (/inicio), not to a fake dashboard', () => {
     render(
       React.createElement(
         AppShell,
@@ -176,8 +176,8 @@ describe('AppShell onPin/onUnpin wiring', () => {
       ),
     );
 
-    expect(screen.getByText('Dashboard')).toBeTruthy();
-    expect(screen.queryByLabelText('Desfijar Dashboard')).toBeNull();
+    const logo = screen.getByLabelText('Volver al inicio');
+    expect(logo.getAttribute('href')).toBe('/inicio');
   });
 });
 
@@ -477,6 +477,22 @@ describe('AppShell Setup entry (setup:manage from /me, never the profile label)'
 
   it('hides the Setup gear without setup:manage even when the profile says "admin"', () => {
     shell({ profile: 'admin', canManageSetup: false });
+    expect(screen.queryByTestId('suite-bar-setup')).toBeNull();
+  });
+
+  it('the "Configuración" account-menu entry is present with setup:manage', () => {
+    shell({ profile: 'admin', canManageSetup: true });
+    fireEvent.click(screen.getByRole('button', { name: /^Cuenta de test/ }));
+    const menu = screen.getByRole('menu', { name: 'Menú de cuenta' });
+    const entry = within(menu).getByRole('menuitem', { name: 'Configuración' });
+    expect(entry.getAttribute('href')).toBe('/setup');
+  });
+
+  it('the "Configuración" account-menu entry is absent without setup:manage', () => {
+    shell({ profile: 'admin', canManageSetup: false });
+    fireEvent.click(screen.getByRole('button', { name: /^Cuenta de test/ }));
+    const menu = screen.getByRole('menu', { name: 'Menú de cuenta' });
+    expect(within(menu).queryByRole('menuitem', { name: 'Configuración' })).toBeNull();
     expect(screen.queryByTestId('suite-bar-setup')).toBeNull();
   });
 });

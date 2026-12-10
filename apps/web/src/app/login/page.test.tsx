@@ -32,11 +32,11 @@ function stubLogin(status: number, body: unknown) {
 }
 
 describe('login page (email)', () => {
-  it('posts {email, password} to /api/auth/login and goes to the dashboard', async () => {
+  it('posts {email, password} to /api/auth/login and goes to the landing route', async () => {
     const fetchMock = stubLogin(200, { success: true, expiresIn: 900 });
     render(<LoginPage />);
     submit();
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/inicio'));
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/auth/login');
     expect(JSON.parse(init.body)).toEqual({ email: 'ana@sapsa.com', password: 'Secret-123' });

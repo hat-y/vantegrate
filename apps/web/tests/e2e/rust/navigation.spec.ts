@@ -34,7 +34,7 @@ test.describe('dynamic navigation', () => {
       expect(tab.status(), await tab.text()).toBe(201);
 
       // The shell reads the navigation on load: the launcher lists the new tab...
-      await page.goto(tenantUrl('acme', '/dashboard'));
+      await page.goto(tenantUrl('acme', '/inicio'));
       const launcher = await openLauncher(page);
       const tabs = launcher.getByTestId('app-launcher-tabs');
       await expect(tabs.getByRole('button', { name: label })).toBeVisible();
@@ -50,7 +50,7 @@ test.describe('dynamic navigation', () => {
         isActive: false,
       });
       expect(disabled.status(), await disabled.text()).toBe(200);
-      await page.goto(tenantUrl('acme', '/dashboard'));
+      await page.goto(tenantUrl('acme', '/inicio'));
       const again = await openLauncher(page);
       await expect(again.getByTestId('app-launcher-tabs')).toBeVisible();
       await expect(again.getByTestId('app-launcher-tabs').getByRole('button', { name: label })).toHaveCount(0);
@@ -82,7 +82,7 @@ test.describe('dynamic navigation', () => {
       });
       expect(tab.status(), await tab.text()).toBe(201);
 
-      await agent.page.goto(tenantUrl('acme', '/dashboard'));
+      await agent.page.goto(tenantUrl('acme', '/inicio'));
       const launcher = await openLauncher(agent.page);
       await expect(launcher.getByTestId('app-launcher-tabs').getByRole('button', { name: 'Clientes' })).toBeVisible();
       await expect(launcher).not.toContainText(label);

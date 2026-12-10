@@ -36,7 +36,7 @@ export default function LoginPage() {
       // cookie via Set-Cookie on this response. The browser no longer
       // needs to (and must not) write the token via document.cookie.
 
-      router.push('/dashboard');
+      router.push('/inicio');
       router.refresh();
     } catch {
       setError('Error de conexión. Por favor, intentá de nuevo.');

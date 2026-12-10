@@ -35,8 +35,12 @@ describe('middleware session handling', () => {
     expect(res.headers.get('x-middleware-request-x-vantegrate-path')).toBe('/setup/users?tab=2');
   });
 
-  it('logged-in users on /login go to the dashboard', () => {
-    expect(location(go('/login', 'vantegrate_session=s'))).toBe('/dashboard');
+  it('logged-in users on /login go to the landing route', () => {
+    expect(location(go('/login', 'vantegrate_session=s'))).toBe('/inicio');
+  });
+
+  it('the root path goes to the landing route (the app is decided there, never hard-coded)', () => {
+    expect(location(go('/', 'vantegrate_session=s'))).toBe('/inicio');
   });
 
   describe('temporary password hint (S29): the redirect happens before any render', () => {

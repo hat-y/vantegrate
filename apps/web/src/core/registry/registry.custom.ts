@@ -26,7 +26,6 @@ import EntityScreen from '@/core/components/entity/EntityScreen';
  *   CategoryPage             — Categorías NavApp tab (/sellium/categories)
  *   OrderPage                — orders NavApp tab (/sellium/orders)
  *
- * DashboardPage lives in `src/core/pages/` and is resolved by coreRegistry.
  * AccountsPage lives in `src/core/pages/accounts/` and is registered here
  * (moved out of core as of REQ-CCB-008).
  * UsersPage lives in `src/core/pages/` (file exists) but is intentionally NOT

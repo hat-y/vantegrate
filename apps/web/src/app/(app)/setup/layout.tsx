@@ -19,6 +19,6 @@ export default async function SetupLayout({
   if (me.kind === 'no-session' || me.kind === 'rejected') {
     await redirectWithoutSession(me);
   }
-  if (!canManageSetup(me)) redirect('/dashboard');
+  if (!canManageSetup(me)) redirect('/inicio');
   return <SetupShell sections={SETUP_REGISTRY}>{children}</SetupShell>;
 }

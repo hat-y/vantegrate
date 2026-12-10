@@ -62,7 +62,7 @@ export default function AppShell({
     return detach;
   }, [tabs]);
 
-  // Display tabs = pinned Dashboard + persisted tabs from the store.
+  // Display tabs = persisted tabs from the store.
   // The store is seeded by the launcher (explicit user picks) and by
   // TabsAutoTrack (implicit route navigation). At most one tab is active,
   // decided by the current pathname.
@@ -78,11 +78,6 @@ export default function AppShell({
     const routeKey = (appName: string, tabSlug: string): string =>
       `${appName.toLowerCase()}|${tabSlug.toLowerCase()}`;
 
-    // The Dashboard lives in the store (seeded via `pinnedSeed` in
-    // tabs-config.ts) and flows through the loop below like any other
-    // tab. That way MOVE works on it the same as any other pinned tab
-    // — no synthetic item that would silently no-op on drop.
-    //
     // Use orderForBar to sort state.tabs by (pinnedAt ?? openedAt ASC,
     // id ASC) within pinned and normal blocks before converting to bar
     // items. The pinnedAt field is what drives the pinned-block order
@@ -98,7 +93,7 @@ export default function AppShell({
       if (seenByRoute.has(key)) continue;
       seenByRoute.add(key);
 
-      const href = t.id === 'pinned-dashboard' ? '/dashboard' : buildTabHref(t.appName, t.tabSlug);
+      const href = buildTabHref(t.appName, t.tabSlug);
 
       out.push({
         id: t.id,
@@ -107,13 +102,8 @@ export default function AppShell({
         closeable: !t.pinned,
         openedAt: t.openedAt,
         pinnedAt: t.pinnedAt,
-        // The Dashboard tab is also "active" when the user lands on
-        // the root path `/`, since the middleware redirects to /dashboard
-        // but a stale `pathname === '/'` can show up in dev.
         href,
-        active:
-          pathname === href ||
-          (t.id === 'pinned-dashboard' && pathname === '/'),
+        active: pathname === href,
         openedFrom: t.openedFrom,
       });
     }
@@ -122,9 +112,6 @@ export default function AppShell({
   }, [pathname, tabs.state.tabs]);
 
   const handleActivate = (id: string): void => {
-    // The Dashboard now lives in the store (seeded by pinnedSeed), so
-    // it goes through the same activate path as every other tab.
-    // No more synthetic-item special case.
     if (tabs.state.tabs.some((t) => t.id === id)) {
       tabs.activateTab(id);
     }
@@ -135,7 +122,7 @@ export default function AppShell({
       <header className="sticky top-0 z-50 bg-surface border-b border-border-subtle shadow-sm">
         <div className="mx-auto flex h-14 w-full min-w-0 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex flex-shrink-0 items-center gap-4">
-            <Link href="/dashboard" aria-label="Volver al inicio">
+            <Link href="/inicio" aria-label="Volver al inicio">
               <Image
                 src="/logo_v5.png"
                 alt="Vantegrate"
@@ -174,7 +161,7 @@ export default function AppShell({
         aria-label="Pestañas de trabajo"
         className={[
           'bg-surface-workspace border-b border-border-subtle sticky top-14 z-40 shadow-xs',
-          // Setup is its own console surface — hide the Dashboard tab rail
+          // Setup is its own console surface — hide the workspace tab rail
           // so orientation matches Administración, not the app workspace.
           pathname?.startsWith('/setup') ? 'hidden' : 'hidden md:flex',
         ].join(' ')}
@@ -197,8 +184,7 @@ export default function AppShell({
               if (item && !item.closeable) return;
               // Mirror the reducer's pickNeighbor semantics, but
               // computed against the *visible* workspace (which
-              // includes the pinned Dashboard row that isn't in
-              // state.tabs). When the closed tab was the active
+              // is built from state.tabs). When the closed tab was the active
               // one we navigate to the next-or-previous neighbor
               // so the URL doesn't get stranded on a route whose
               // tab no longer exists.
@@ -212,11 +198,10 @@ export default function AppShell({
                 if (nextTab && nextTab.href) {
                   router.push(nextTab.href);
                 } else {
-                  // No tab left to navigate to (the user closed
-                  // their last non-pinned tab). Fall back to the
-                  // Dashboard so the URL doesn't stay stranded on
-                  // the closed tab's route.
-                  router.push('/dashboard');
+                  // No tab left to navigate to: the landing route picks
+                  // the app so the URL doesn't stay stranded on the
+                  // closed tab's route.
+                  router.push('/inicio');
                 }
               }
             }}

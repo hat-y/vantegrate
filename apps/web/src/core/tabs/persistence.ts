@@ -31,6 +31,12 @@ function dedupeByRoute(tabs: Tab[]): Tab[] {
   return out;
 }
 
+/**
+ * Ids of tabs that no longer exist in the product. The fake "Inicio"/Dashboard pinned tab was
+ * removed (there is no general home): a store written by an older build is cleaned on read.
+ */
+const RETIRED_TAB_IDS: ReadonlySet<string> = new Set(['pinned-dashboard']);
+
 export function readPersisted(storageKey: string): ReadResult {
   const storage = getLocalStorage();
   if (!storage) return { shape: null, evictionReason: 'absent' };
@@ -65,10 +71,14 @@ export function readPersisted(storageKey: string): ReadResult {
       : {};
   const localLamport: number =
     typeof obj.localLamport === 'number' ? obj.localLamport : 1;
+  const liveTabs = (Array.isArray(obj.tabs) ? (obj.tabs as Tab[]) : []).filter(
+    (t) => !RETIRED_TAB_IDS.has(t?.id),
+  );
+  const rawActive = (obj.activeTabId as string) ?? null;
   const healed: TabsPersistedShape = {
     schemaVersion: TABS_SCHEMA_VERSION,
-    tabs: dedupeByRoute(obj.tabs as Tab[]),
-    activeTabId: (obj.activeTabId as string) ?? null,
+    tabs: dedupeByRoute(liveTabs),
+    activeTabId: rawActive !== null && RETIRED_TAB_IDS.has(rawActive) ? null : rawActive,
     tombstones,
     lastSeenByActor,
     localLamport,

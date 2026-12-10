@@ -78,17 +78,17 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  // Logged-in users land on Dashboard (not Sellium) so a hidden-app
-  // profile is not bounced into /sellium/chat-console.
+  // Logged-in users go to the landing route (/inicio), which picks the app: last used, group
+  // default, first visible, or "sin aplicaciones". Never a hard-coded app.
   if (sessionToken && pathname === '/login') {
     const url = req.nextUrl.clone();
-    url.pathname = '/dashboard';
+    url.pathname = '/inicio';
     return NextResponse.redirect(url);
   }
 
   if (pathname === '/') {
     const url = req.nextUrl.clone();
-    url.pathname = '/dashboard';
+    url.pathname = '/inicio';
     return NextResponse.redirect(url);
   }
 

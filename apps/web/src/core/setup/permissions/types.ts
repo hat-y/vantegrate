@@ -41,11 +41,21 @@ export type PermissionSetDto = Omit<
   lastModifiedBy?: string | null;
 };
 
+/** One member of an RFC 9457 `errors[]` (`pointer` is a JSON pointer such as `/defaultAppSlug`). */
+export type SetupFieldError = { pointer: string; detail: string };
+
 export type SetupApiError = {
   message: string;
   code?: string;
   status?: number;
+  fieldErrors?: SetupFieldError[];
 };
+
+/** The detail the backend reported for one request field (by JSON pointer), if any. */
+export function fieldErrorFor(err: unknown, pointer: string): string | null {
+  const list = err && typeof err === 'object' ? (err as SetupApiError).fieldErrors : undefined;
+  return list?.find((e) => e.pointer === pointer)?.detail ?? null;
+}
 
 /** One row of `GET /api/v1/users`: users are identified by `email`; the role is optional. */
 export type AssignableUserDto = AssignableUser;
@@ -57,8 +67,10 @@ export type PermissionSetGroupComponentDto = Component;
 
 export type PermissionSetGroupDto = Omit<
   Group,
-  'description' | 'createdBy' | 'lastModifiedBy' | 'mutingSetKey'
+  'description' | 'createdBy' | 'lastModifiedBy' | 'mutingSetKey' | 'defaultAppSlug'
 > & {
+  /** Slug of the group's initial app; `null` (typeshare: absent) when none. */
+  defaultAppSlug?: string | null;
   description: string | null;
   /** Key of the group's muting set; `null` (typeshare: absent) when it has none. */
   mutingSetKey?: string | null;

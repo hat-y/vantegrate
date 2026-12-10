@@ -26,7 +26,7 @@ test.describe('temporary password', () => {
     await page.waitForURL('**/account/password');
     await expect(page.getByRole('heading', { name: 'Cambiar contraseña' })).toBeVisible();
     await expect(page.getByText('Tu contraseña es temporal')).toBeVisible();
-    await page.goto(tenantUrl(SLUG, '/dashboard'));
+    await page.goto(tenantUrl(SLUG, '/inicio'));
     await page.waitForURL('**/account/password');
 
     // The API agrees: /me says so and any other route is refused.
@@ -56,8 +56,9 @@ test.describe('temporary password', () => {
     // The right one unlocks the app without logging in again.
     await page.getByLabel('Contraseña actual').fill(TEMPORARY);
     await page.getByRole('button', { name: 'Cambiar contraseña' }).click();
-    await page.waitForURL('**/dashboard');
-    await expect(page).toHaveURL(/\/dashboard$/);
+    // The change page is left for the landing: an app, or "sin aplicaciones" (/inicio) when the
+    // provisioned tenant has no app the user can see.
+    await page.waitForURL((url) => url.pathname !== '/account/password' && url.pathname !== '/login');
     await expect(accountMenuButton(page)).toBeVisible();
     const after = await bff(page, SLUG, 'GET', '/api/auth/me');
     expect(((await after.json()) as { user: { mustChangePassword: boolean } }).user.mustChangePassword).toBe(false);
@@ -72,7 +73,8 @@ test.describe('temporary password', () => {
     await expect(page.locator('main [role="alert"]')).toBeVisible();
     await page.getByLabel('Contraseña').fill(NEW_PASSWORD);
     await page.getByRole('button', { name: 'Entrar' }).click();
-    await page.waitForURL('**/dashboard');
-    await expect(page).toHaveURL(/\/dashboard$/);
+    // Same landing as above: no forced change any more.
+    await page.waitForURL((url) => url.pathname !== '/login' && url.pathname !== '/account/password');
+    expect(new URL(page.url()).pathname).not.toBe('/account/password');
   });
 });

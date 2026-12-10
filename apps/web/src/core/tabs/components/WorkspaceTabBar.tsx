@@ -458,7 +458,7 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
 
   const labelEl = (
     <>
-      {pinned && id !== 'pinned-dashboard' && onTogglePin ? (
+      {pinned && onTogglePin ? (
         <button
           type="button"
           onClick={(e) => {
@@ -473,7 +473,7 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
           <PinOff className="w-3.5 h-3.5 absolute opacity-0 transition-opacity group-hover/pin:opacity-100" />
         </button>
       ) : null}
-      {pinned && id !== 'pinned-dashboard' ? (
+      {pinned ? (
         <span
           role="img"
           aria-label="Fijada"
@@ -511,7 +511,7 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
       // signaling and keeps the controls laid out together.
       className="ml-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
     >
-      {onTogglePin && !pinned && id !== 'pinned-dashboard' && (
+      {onTogglePin && !pinned && (
         <button
           type="button"
           aria-label={pinLabel}
@@ -576,8 +576,8 @@ function WorkspaceTabPill(props: WorkspaceTabPillProps) {
   );
 
   // The draggable attribute and handlers attach to whichever element
-  // we render (link or button). For non-draggable pills (Dashboard,
-  // or when onMove is not provided) we just don't set the attribute.
+  // we render (link or button). For non-draggable pills
+  // (or when onMove is not provided) we just don't set the attribute.
   const dragProps = canDrag
     ? {
         draggable: true as const,

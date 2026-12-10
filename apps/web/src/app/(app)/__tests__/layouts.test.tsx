@@ -72,12 +72,12 @@ describe('Setup layout gate (setup:manage from /me)', () => {
 
   it('redirects away from Setup without setup:manage (even with role_key admin)', async () => {
     await start(meReply(['customers:read'], 'admin'));
-    await expect(SetupLayout({ children: child })).rejects.toThrow('REDIRECT:/dashboard');
+    await expect(SetupLayout({ children: child })).rejects.toThrow('REDIRECT:/inicio');
   });
 
   it('fails closed when /me errors', async () => {
     await start({ status: 500, body: '{}' });
-    await expect(SetupLayout({ children: child })).rejects.toThrow('REDIRECT:/dashboard');
+    await expect(SetupLayout({ children: child })).rejects.toThrow('REDIRECT:/inicio');
   });
 
   it('no session: /login', async () => {
@@ -90,7 +90,7 @@ describe('Setup layout gate (setup:manage from /me)', () => {
 describe('Setup page gate (client navigation does not re-run the layout)', () => {
   it('the page itself redirects without setup:manage', async () => {
     await start(meReply(['customers:read'], 'admin'));
-    await expect(SetupPage()).rejects.toThrow('REDIRECT:/dashboard');
+    await expect(SetupPage()).rejects.toThrow('REDIRECT:/inicio');
   });
 
   it('the page renders with setup:manage', async () => {

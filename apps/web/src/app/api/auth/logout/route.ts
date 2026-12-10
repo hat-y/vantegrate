@@ -67,7 +67,7 @@ const CONFIRM_HTML = `<!doctype html>
 <body><main><h1>¿Cerrar sesión?</h1>
 <p>Llegaste a esta página desde otro sitio. Tu sesión sigue abierta hasta que lo confirmes.</p>
 <form method="post" action="/api/auth/logout"><button type="submit">Cerrar sesión</button></form>
-<p><a href="/dashboard">Volver a Vantegrate</a></p></main></body></html>`;
+<p><a href="/inicio">Volver a Vantegrate</a></p></main></body></html>`;
 
 /**
  * GET variant: `(app)/layout.tsx` and the server-side auth guards redirect here

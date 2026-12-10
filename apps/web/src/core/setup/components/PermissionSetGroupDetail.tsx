@@ -24,6 +24,8 @@ import type {
   PermissionSetGroupDto,
   SetupApiError,
 } from '../permissions/types';
+import { fieldErrorFor } from '../permissions/types';
+import { DEFAULT_APP_HELP, DefaultAppSelect, useTenantApps } from './DefaultAppSelect';
 import type { GroupDetailPane } from '../permissions/detailPane';
 import { isAssignableUserRow } from '../permissions/objectCatalog';
 import { formatAuditDate } from '../permissions/formatAuditDate';
@@ -78,7 +80,7 @@ export function PermissionSetGroupDetail(props: PermissionSetGroupDetailProps) {
   const { group } = props;
   // Remount when the group's metadata changes so the label/description
   // drafts start from the saved values.
-  const resetKey = [group.key, group.label, group.description ?? '', group.mutingSetKey ?? ''].join('|');
+  const resetKey = [group.key, group.label, group.description ?? '', group.mutingSetKey ?? '', group.defaultAppSlug ?? ''].join('|');
   return <PermissionSetGroupDetailInner key={resetKey} {...props} />;
 }
 
@@ -105,6 +107,14 @@ function PermissionSetGroupDetailInner({
   const [label, setLabel] = useState(group.label);
   const [description, setDescription] = useState(group.description ?? '');
   const [editingMeta, setEditingMeta] = useState(false);
+  const [defaultApp, setDefaultApp] = useState<string | null>(group.defaultAppSlug ?? null);
+  const [defaultAppError, setDefaultAppError] = useState<string | null>(null);
+  const tenantApps = useTenantApps();
+  const savedApp = group.defaultAppSlug ?? null;
+  const savedAppLabel =
+    savedApp === null
+      ? 'Ninguna'
+      : (tenantApps.data?.find((a) => a.slug === savedApp)?.label ?? savedApp);
 
   const goOverview = useCallback(() => {
     setEditingMeta(false);
@@ -122,11 +132,14 @@ function PermissionSetGroupDetailInner({
   const saveMetadata = () => {
     onError(null);
     onStatus(null);
+    setDefaultAppError(null);
     onPending(async () => {
       try {
         const updated = await updatePermissionSetGroup(group.key, {
           label,
           description: description.trim() || null,
+          // Absent = unchanged, null = clear (PUT is partial).
+          ...(defaultApp !== savedApp ? { defaultAppSlug: defaultApp } : {}),
         });
         onGroupUpdated({
           ...group,
@@ -138,7 +151,9 @@ function PermissionSetGroupDetailInner({
         setEditingMeta(false);
         onStatus('Cambios guardados.');
       } catch (err) {
-        onError(errorMessage(err, 'No se pudo guardar.'));
+        const appError = fieldErrorFor(err, '/defaultAppSlug');
+        if (appError) setDefaultAppError(appError);
+        else onError(errorMessage(err, 'No se pudo guardar.'));
       }
     });
   };
@@ -146,6 +161,8 @@ function PermissionSetGroupDetailInner({
   const cancelMetadata = () => {
     setLabel(group.label);
     setDescription(group.description ?? '');
+    setDefaultApp(savedApp);
+    setDefaultAppError(null);
     setEditingMeta(false);
   };
 
@@ -278,6 +295,22 @@ function PermissionSetGroupDetailInner({
                 </p>
               )}
             </MetaField>
+          </div>
+          <div className="sm:col-span-2">
+            {editingMeta ? (
+              <DefaultAppSelect
+                id="psg-default-app"
+                value={defaultApp}
+                onChange={setDefaultApp}
+                disabled={pending}
+                error={defaultAppError}
+              />
+            ) : (
+              <MetaField label="Aplicación inicial">
+                <p className="text-sm text-text-main">{savedAppLabel}</p>
+                <p className="mt-0.5 text-[12px] text-text-muted">{DEFAULT_APP_HELP}</p>
+              </MetaField>
+            )}
           </div>
           <MetaField label="Conjuntos de permisos">
             <p className="text-sm text-text-main">

@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   USERS,
   accountMenuButton,
+  LANDED_IN_APP,
   bff,
   login,
   loginAs,
@@ -44,11 +45,12 @@ test.describe('routes around the shell', () => {
 });
 
 test.describe('workspace tab bar', () => {
-  test('the first load seeds the pinned Inicio tab, which cannot be closed', async ({ browser }) => {
+  test('there is no pinned Inicio tab: the first load lands in an app with only that app tab open', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      await expect(tabPill(page, 'Inicio')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Esta página no se puede cerrar.' })).toBeDisabled();
+      await expect(tabPill(page, 'Inicio')).toHaveCount(0);
+      await expect(page.locator('[data-tab-id="pinned-dashboard"]')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Esta página no se puede cerrar.' })).toHaveCount(0);
     } finally {
       await context.close();
     }
@@ -70,8 +72,7 @@ test.describe('workspace tab bar', () => {
       for (const label of ['Consola de chat', 'Clientes', 'Productos', 'Pedidos']) {
         await expect(tabPill(page, label)).toBeVisible();
       }
-      // The pinned Inicio stays the first pill.
-      await expect(page.getByRole('tab').first()).toHaveAttribute('data-tab-id', 'pinned-dashboard');
+      await expect(page.locator('[data-tab-id="pinned-dashboard"]')).toHaveCount(0);
     } finally {
       await context.close();
     }
@@ -114,8 +115,8 @@ test.describe('workspace tab bar', () => {
 
       await page.reload();
       await expect(page.getByRole('button', { name: 'Desfijar Productos', exact: true })).toBeVisible();
-      // Dashboard and Productos are pinned now: both close buttons are disabled.
-      await expect(page.getByRole('button', { name: 'Esta página no se puede cerrar.' })).toHaveCount(2);
+      // Productos is the only pinned tab: its close button is disabled.
+      await expect(page.getByRole('button', { name: 'Esta página no se puede cerrar.' })).toHaveCount(1);
     } finally {
       await context.close();
     }
@@ -126,18 +127,6 @@ test.describe('workspace tab bar', () => {
   }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      const dashboard = {
-        id: 'pinned-dashboard',
-        kind: 'route-fixed',
-        appName: 'core',
-        tabSlug: 'dashboard',
-        componentKey: 'DashboardPage',
-        label: 'Dashboard',
-        pinned: true,
-        openedAt: 0,
-        lastAccessedAt: 0,
-        membershipVersion: { counter: 1, actorId: 'dashboard-seed' },
-      };
       const seeded = Array.from({ length: 25 }, (_, i) => ({
         id: `seed-${i}`,
         kind: 'route-resolved',
@@ -152,8 +141,8 @@ test.describe('workspace tab bar', () => {
       }));
       const shape = {
         schemaVersion: 'v2',
-        tabs: [dashboard, ...seeded],
-        activeTabId: 'pinned-dashboard',
+        tabs: seeded,
+        activeTabId: 'seed-24',
         tombstones: [],
         lastSeenByActor: {},
         localLamport: 2,
@@ -167,7 +156,9 @@ test.describe('workspace tab bar', () => {
         },
         { key: STORAGE_KEY, value: shape },
       );
-      await page.reload();
+      // Reload on a page that is not a workspace tab: reloading inside an app would track that
+      // app's tab as the 26th and open the cap modal before the launcher is used.
+      await page.goto(new URL('/account/password', page.url()).toString());
       await expect(tabPill(page, 'Seed 24')).toBeVisible();
 
       const launcher = await openLauncher(page);
@@ -183,7 +174,7 @@ test.describe('workspace tab bar', () => {
     }
   });
 
-  test('a stale store schema is discarded and re-seeded with the pinned Inicio', async ({ browser }) => {
+  test('a stale store schema is discarded and no Inicio tab is seeded', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       await page.evaluate((key) => {
@@ -194,16 +185,56 @@ test.describe('workspace tab bar', () => {
       }, STORAGE_KEY);
       await page.reload();
 
-      await expect(tabPill(page, 'Inicio')).toBeVisible();
       await expect(tabPill(page, 'Ghost')).toHaveCount(0);
+      await expect(tabPill(page, 'Inicio')).toHaveCount(0);
       await expect
         .poll(async () => {
           const raw = await storedTabs(page);
-          if (!raw) return null;
-          const parsed = JSON.parse(raw) as { schemaVersion: string; tabs: Array<{ id: string; pinned: boolean }> };
-          return [parsed.schemaVersion, parsed.tabs.map((t) => t.id)];
+          return raw === null || (!raw.includes('ghost') && !raw.includes('pinned-dashboard'));
         })
-        .toEqual(['v2', ['pinned-dashboard']]);
+        .toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a store written by an older build drops the retired pinned Inicio and keeps the other tabs', async ({
+    browser,
+  }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      const tab = (id: string, appName: string, tabSlug: string, label: string, pinned: boolean) => ({
+        id,
+        kind: 'route-resolved',
+        appName,
+        tabSlug,
+        componentKey: 'X',
+        label,
+        pinned,
+        openedAt: 1,
+        lastAccessedAt: 1,
+        membershipVersion: { counter: 1, actorId: 'e2e' },
+      });
+      const shape = {
+        schemaVersion: 'v2',
+        tabs: [
+          { ...tab('pinned-dashboard', 'core', 'dashboard', 'Inicio', true), kind: 'route-fixed' },
+          tab('old-customers', 'sellium', 'customers', 'Clientes', false),
+        ],
+        activeTabId: 'pinned-dashboard',
+        tombstones: [],
+        lastSeenByActor: {},
+        localLamport: 2,
+      };
+      await page.evaluate(
+        ({ key, value }) => window.localStorage.setItem(key, JSON.stringify(value)),
+        { key: STORAGE_KEY, value: shape },
+      );
+      await page.reload();
+
+      await expect(tabPill(page, 'Clientes')).toBeVisible();
+      await expect(tabPill(page, 'Inicio')).toHaveCount(0);
+      await expect(page.locator('[data-tab-id="pinned-dashboard"]')).toHaveCount(0);
     } finally {
       await context.close();
     }
@@ -213,8 +244,8 @@ test.describe('workspace tab bar', () => {
     const { context, page: a } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const b = await context.newPage();
-      await b.goto(tenantUrl('bravik', '/dashboard'));
-      await expect(tabPill(b, 'Inicio')).toBeVisible();
+      await b.goto(tenantUrl('bravik', '/inicio'));
+      await b.waitForURL(LANDED_IN_APP);
 
       await openSelliumApp(a);
       await expect(tabPill(b, 'Clientes')).toBeVisible();
@@ -251,13 +282,13 @@ test.describe('session and the tab store', () => {
   test('an expired access token is refreshed transparently and the request is replayed', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      await expect(tabPill(page, 'Inicio')).toBeVisible();
+      await expect(accountMenuButton(page)).toBeVisible();
       // Only the access cookie is gone; the refresh cookie still holds the session.
       await context.clearCookies({ name: 'vantegrate_session' });
       const status = await page.evaluate(async () => (await fetch('/api/core/v1/navigation')).status);
       expect(status).toBe(200);
       expect((await context.cookies()).some((c) => c.name === 'vantegrate_session')).toBe(true);
-      await expect(page).toHaveURL(/\/dashboard$/);
+      expect(LANDED_IN_APP(new URL(page.url()))).toBe(true);
       const me = await bff(page, 'bravik', 'GET', '/api/auth/me');
       expect(me.status()).toBe(200);
     } finally {

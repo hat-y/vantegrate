@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { TabsProvider, useTabs } from '@/core/tabs/TabsProvider';
 import { TABS_CONFIG } from '@/core/tabs-config';
 import { findTabInNav } from '@/core/navigation';
+import { rememberLastApp } from '@/core/navigation/landing';
 import {
   ensureNavigationLoaded,
   getNavigationSnapshot,
@@ -41,7 +42,7 @@ function TabsAutoTrack(): null {
     if (!pathname) return;
     if (pathname === lastHandledPathRef.current) return;
 
-    if (pathname === '/' || pathname === '/dashboard') {
+    if (pathname === '/' || pathname === '/inicio' || pathname === '/dashboard') {
       lastHandledPathRef.current = pathname;
       return;
     }
@@ -64,6 +65,9 @@ function TabsAutoTrack(): null {
       lastHandledPathRef.current = pathname;
       return;
     }
+
+    // The user entered an app they can see: the next landing goes back to it (S7).
+    rememberLastApp(appName);
 
     // Schedule the actual open in a microtask so it runs AFTER
     // TabsProvider's hydration/SEED effect (the provider's hydration

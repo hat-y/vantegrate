@@ -60,6 +60,7 @@ type Call = { method: string; url: string; body: unknown };
 let calls: Call[];
 let muting: MutingSet | null;
 let assigned: boolean;
+let putReply: (() => Response) | null;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -68,12 +69,26 @@ beforeEach(() => {
   calls = [];
   muting = aMuting;
   assigned = false;
+  putReply = null;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, url, body });
+      if (url === '/api/setup/navigation') {
+        return json({
+          apps: [
+            { slug: 'sellium', label: 'Sellium', sortOrder: 1, isActive: true, tabs: [] },
+            { slug: 'arconte', label: 'Arconte', sortOrder: 2, isActive: true, tabs: [] },
+          ],
+        });
+      }
+      if (url === '/api/setup/permission-set-groups/team' && method === 'PUT') {
+        if (putReply) return putReply();
+        const b = body as { label?: string; defaultAppSlug?: string | null };
+        return json({ ...baseGroup, label: b.label ?? baseGroup.label, defaultAppSlug: b.defaultAppSlug ?? null });
+      }
       if (url === '/api/setup/permission-sets') return json([aSet, outsideSet]);
       if (url === '/api/setup/users') return json(users);
       if (url === '/api/setup/permission-set-groups/team/assignments') {
@@ -287,5 +302,88 @@ describe('PermissionSetGroupDetail assignments by email', () => {
       target: { value: 'ANA@acme' },
     });
     expect(screen.getByText('ana@acme.test')).toBeTruthy();
+  });
+});
+
+describe('PermissionSetGroupDetail "Aplicación inicial" (S10)', () => {
+  const HELP =
+    'Al entrar, cada persona va a la última aplicación que usó; la primera vez, a la aplicación inicial de su grupo (si está en varios, el primero por orden alfabético).';
+  const withApp = { ...baseGroup, description: null, defaultAppSlug: 'arconte' } as PermissionSetGroupDto;
+  const editApp = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const select = (await screen.findByLabelText('Aplicación inicial')) as HTMLSelectElement;
+    await screen.findByRole('option', { name: 'Arconte' });
+    return select;
+  };
+
+  it('shows the saved app by its label with the help text', async () => {
+    renderDetail(withApp);
+    expect(await screen.findByText('Arconte')).toBeTruthy();
+    expect(screen.getByText(HELP)).toBeTruthy();
+  });
+
+  it('shows "Ninguna" for a group without an initial app', () => {
+    renderDetail({ ...withApp, defaultAppSlug: null });
+    expect(screen.getByText('Ninguna')).toBeTruthy();
+  });
+
+  it('offers the tenant apps plus "Ninguna" and saves the chosen app with the metadata', async () => {
+    const { onGroupUpdated } = renderDetail(withoutMuting);
+    const select = await editApp();
+    expect([...select.options].map((o) => o.text)).toEqual(['Ninguna', 'Sellium', 'Arconte']);
+    expect(screen.getByText(HELP)).toBeTruthy();
+    fireEvent.change(select, { target: { value: 'sellium' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({
+      method: 'PUT',
+      url: '/api/setup/permission-set-groups/team',
+      body: { label: 'Team', description: null, defaultAppSlug: 'sellium' },
+    });
+    await waitFor(() =>
+      expect(onGroupUpdated).toHaveBeenCalledWith(expect.objectContaining({ defaultAppSlug: 'sellium' })),
+    );
+  });
+
+  it('choosing "Ninguna" clears the app with an explicit null', async () => {
+    renderDetail(withApp);
+    const select = await editApp();
+    expect(select.value).toBe('arconte');
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]?.body).toEqual({ label: 'Team', description: null, defaultAppSlug: null });
+  });
+
+  it('leaves the app out of the PUT when it did not change (absent = unchanged)', async () => {
+    renderDetail(withApp);
+    await editApp();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]?.body).toEqual({ label: 'Team', description: null });
+  });
+
+  it('shows the 400 pointer error under the field, not as a generic message', async () => {
+    putReply = () =>
+      json(
+        {
+          statusCode: 400,
+          code: 'VALIDATION_ERROR',
+          message: 'La solicitud no es válida.',
+          errors: [
+            { pointer: '/defaultAppSlug', detail: 'La aplicación «no-existe» no existe en esta empresa' },
+          ],
+        },
+        400,
+      );
+    const { onError, onStatus } = renderDetail(withoutMuting);
+    const select = await editApp();
+    fireEvent.change(select, { target: { value: 'arconte' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('La aplicación «no-existe» no existe en esta empresa');
+    expect(select.getAttribute('aria-describedby')).toContain(alert.id);
+    expect(onError).not.toHaveBeenCalledWith(expect.stringMatching(/\S/));
+    expect(onStatus).not.toHaveBeenCalledWith('Cambios guardados.');
   });
 });

@@ -6,56 +6,16 @@ import { useTabs } from '@/core/tabs/useTabs';
 import { orderForBar } from '@/core/tabs/orderForBar';
 import type { NavApp, NavTab, Tab, TabsConfig } from '@/core/tabs/types';
 
-/**
- * Apps whose tab URL lives at the root (`/<slug>`) instead of under the
- * app prefix (`/<appName>/<slug>`). Currently unused — CRM object tabs
- * use redirects into `/sellium/...` routes. Workspace tabs (chat-console) keep
- * `/<appName>/<slug>` because their page modules live
- * `app/(app)/sellium/...`.
- */
-export const ROOT_LEVEL_SLUGS = new Set<string>();
+import { ROOT_LEVEL_SLUGS, buildTabHref, hrefFor } from './tabHref';
+
+export { ROOT_LEVEL_SLUGS, buildTabHref, hrefFor };
+
 
 /**
- * Build the URL for a tab given only its app+slug pair. Used both by the
- * launcher (when calling `openTabOrFocus`) and by `AppShell` (when
- * computing which workspace tab is "active" for highlighting). Keeping a
- * single canonical implementation ensures the URL the launcher navigates
- * to matches the URL `AppShell` uses for the `active` highlight check.
+ * Where the user lands when no tab of the workspace is left: the landing
+ * route decides (last app used, group default, first app or "sin aplicaciones").
  */
-export function buildTabHref(appName: string, tabSlug: string): string {
-  if (ROOT_LEVEL_SLUGS.has(tabSlug.toLowerCase())) {
-    return `/${tabSlug.toLowerCase()}`;
-  }
-  return `/${appName.toLowerCase()}/${tabSlug.toLowerCase()}`;
-}
-
-export function hrefFor(app: NavApp, tab: NavTab): string {
-  return buildTabHref(app.NAME, tab.SLUG);
-}
-
-/**
- * Canonical dashboard href. The pinned Dashboard tab in the store
- * (see `src/custom/tabs-config.ts`) carries appName='core' and
- * tabSlug='dashboard', which `buildTabHref` would render as
- * `/core/dashboard`. The actual route is `/dashboard`
- * (defined by `app/(app)/dashboard/page.tsx`), so any fallback that
- * lands on the dashboard must use this canonical href — otherwise
- * the dynamic `[appName]/[tabKey]` page receives the request and
- * 404s.
- */
-export const DASHBOARD_HREF = '/dashboard';
-
-/**
- * Resolve the canonical href for a given tab. Currently identical to
- * `buildTabHref` except for the dashboard pinned tab, which always
- * resolves to `/dashboard` regardless of its stored appName/tabSlug.
- */
-function canonicalHrefForTab(t: Tab): string {
-  if (t.tabSlug === 'dashboard') {
-    return DASHBOARD_HREF;
-  }
-  return buildTabHref(t.appName, t.tabSlug);
-}
+export const LANDING_HREF = '/inicio';
 
 /**
  * Compute the fallback href to navigate to after a bulk app close
@@ -63,19 +23,13 @@ function canonicalHrefForTab(t: Tab): string {
  * tab in bar order (pinned block first, normal block after, both
  * stable by id) whose canonical href is not in `closingHrefs`. If no
  * surviving tab is eligible — or `remaining` is empty — returns
- * `/dashboard`.
- *
- * `closingHrefs` may contain entries produced by either `buildTabHref`
- * (e.g. `/core/dashboard`) or the canonical mapping (e.g. `/dashboard`);
- * the helper normalizes them so membership checks work either way.
+ * the landing route (`LANDING_HREF`).
  *
  * Notes:
  *  - Bulk-close semantics, not individual-close: the helper does NOT
  *    try to find a next-or-previous neighbor relative to a single
  *    closed tab. AppShell's individual-close handler keeps its own
  *    in-line policy and is not refactored to use this helper.
- *  - The dashboard pinned tab always maps to `/dashboard` so the
- *    user lands on the canonical route, never `/core/dashboard`.
  */
 export function pickCloseFallbackHref(
   closingHrefs: ReadonlySet<string>,
@@ -84,12 +38,12 @@ export function pickCloseFallbackHref(
   const { pinned, normal } = orderForBar(remaining);
   const ordered = [...pinned, ...normal];
   for (const t of ordered) {
-    const href = canonicalHrefForTab(t);
+    const href = buildTabHref(t.appName, t.tabSlug);
     if (!closingHrefs.has(href) && !closingHrefs.has(buildTabHref(t.appName, t.tabSlug))) {
       return href;
     }
   }
-  return DASHBOARD_HREF;
+  return LANDING_HREF;
 }
 
 /**
@@ -198,11 +152,8 @@ export function VantegrateCatalogAdapter(props: VantegrateCatalogAdapterProps) {
     const closingTabs = state.tabs.filter(
       (t) => t.appName === appName && !t.pinned,
     );
-    // Use the canonical href mapping so the dashboard pinned tab's
-    // href is normalized to '/dashboard' (not '/core/dashboard')
-    // and matches what `pickCloseFallbackHref` produces.
     const closingHrefs = new Set(
-      closingTabs.map((t) => canonicalHrefForTab(t)),
+      closingTabs.map((t) => buildTabHref(t.appName, t.tabSlug)),
     );
 
     closeAppTabs(appName);
@@ -213,7 +164,7 @@ export function VantegrateCatalogAdapter(props: VantegrateCatalogAdapterProps) {
     if (!pathname || !closingHrefs.has(pathname)) return;
 
     const remaining = state.tabs.filter(
-      (t) => !closingHrefs.has(canonicalHrefForTab(t)),
+      (t) => !closingHrefs.has(buildTabHref(t.appName, t.tabSlug)),
     );
     const fallbackHref = pickCloseFallbackHref(closingHrefs, remaining);
     router.push(fallbackHref);

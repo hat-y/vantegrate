@@ -194,7 +194,7 @@ afterEach(() => {
 });
 
 describe('VantegrateCatalogAdapter.onCloseApp route-awareness', () => {
-  it('closing all Sellium tabs while on a Sellium route navigates to /dashboard', () => {
+  it('closing all Sellium tabs while on a Sellium route navigates to the landing route (/inicio)', () => {
     mockPathname = '/sellium/chat-console';
     mockTabsState = {
       tabs: [
@@ -219,13 +219,13 @@ describe('VantegrateCatalogAdapter.onCloseApp route-awareness', () => {
     expect(capturedOnCloseApp).not.toBeNull();
     capturedOnCloseApp!(apps[0]);
 
-    // RED: today no navigation happens. The fix must push to /dashboard
+    // The fix must push to the landing route
     // when there are no remaining tabs of any app.
-    expect(mockPush).toHaveBeenCalledWith('/dashboard');
+    expect(mockPush).toHaveBeenCalledWith('/inicio');
   });
 
   it('TRIANGULATE: closing Sellium tabs while on an unrelated route does NOT navigate', () => {
-    mockPathname = '/dashboard'; // user is on the Dashboard, not Sellium
+    mockPathname = '/account/password'; // an unrelated route, not Sellium
     mockTabsState = {
       tabs: [
         makeTab({ id: 'tab-chat', tabSlug: 'chat-console' }),
@@ -251,32 +251,16 @@ describe('VantegrateCatalogAdapter.onCloseApp route-awareness', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it('TRIANGULATE: closing Sellium tabs while on Sellium and the pinned Dashboard is the only survivor → navigate to /dashboard exactly', () => {
+  it('closing Sellium tabs while on Sellium and a pinned tab of another app survives → navigates to that tab', () => {
     mockPathname = '/sellium/chat-console';
     mockTabsState = {
       tabs: [
-        // dashboard is pinned (route-fixed), so it survives the close.
-        // Production seed in src/custom/tabs-config.ts uses
-        // appName='core' (not 'sellium'); mirror it here so the
-        // canonical /dashboard route resolution is exercised end-to-end.
-        makeTab({
-          id: 'tab-dashboard',
-          kind: 'route-fixed',
-          appName: 'core',
-          tabSlug: 'dashboard',
-          componentKey: 'DashboardPage',
-          label: 'Dashboard',
-          pinned: true,
-          openedAt: 0,
-          lastAccessedAt: 0,
-        }),
+        makeTab({ id: 'tab-arconte', appName: 'arconte', tabSlug: 'estadisticas', pinned: true }),
         makeTab({ id: 'tab-chat', tabSlug: 'chat-console' }),
       ],
     };
-
     const apps: NavApp[] = [makeSelliumNav()];
     let capturedOnCloseApp: ((app: NavApp) => void) | null = null;
-
     render(
       React.createElement(VantegrateCatalogAdapter, {
         config: mockTabsConfig,
@@ -286,52 +270,19 @@ describe('VantegrateCatalogAdapter.onCloseApp route-awareness', () => {
         },
       }),
     );
-
     capturedOnCloseApp!(apps[0]);
-
-    // The dashboard pinned tab is the only survivor; its canonical
-    // route is '/dashboard' (defined by app/(app)/dashboard/page.tsx).
-    // The adapter MUST push exactly '/dashboard' — never
-    // '/core/dashboard' (which 404s through the [appName]/[tabKey]
-    // dynamic page) or any other variant.
     expect(mockPush).toHaveBeenCalledTimes(1);
-    expect(mockPush).toHaveBeenCalledWith('/dashboard');
+    expect(mockPush).toHaveBeenCalledWith('/arconte/estadisticas');
   });
 });
 
 describe('pickCloseFallbackHref (central close-navigation policy)', () => {
-  it('returns /dashboard when no tabs remain', () => {
+  it('returns /inicio when no tabs remain', () => {
     const closingHrefs = new Set<string>([
       buildTabHref('sellium', 'chat-console'),
     ]);
     const remaining: Tab[] = [];
-    expect(pickCloseFallbackHref(closingHrefs, remaining)).toBe('/dashboard');
-  });
-
-  it('returns /dashboard when the pinned Dashboard is the only survivor (canonical route, not /core/dashboard)', () => {
-    const closingHrefs = new Set<string>([
-      buildTabHref('sellium', 'chat-console'),
-    ]);
-    const remaining: Tab[] = [
-      makeRealTab({
-        id: 'tab-dashboard',
-        kind: 'route-fixed',
-        appName: 'core',
-        tabSlug: 'dashboard',
-        componentKey: 'DashboardPage',
-        label: 'Dashboard',
-        pinned: true,
-        openedAt: 0,
-        lastAccessedAt: 0,
-      }),
-    ];
-    // The dashboard pinned tab lives at appName='core', tabSlug=
-    // 'dashboard', which buildTabHref would render as '/core/
-    // dashboard'. The canonical route for the dashboard is
-    // '/dashboard' (defined by app/(app)/dashboard/page.tsx); the
-    // adapter must use the canonical href so the URL doesn't 404
-    // through the dynamic [appName]/[tabKey] page.
-    expect(pickCloseFallbackHref(closingHrefs, remaining)).toBe('/dashboard');
+    expect(pickCloseFallbackHref(closingHrefs, remaining)).toBe('/inicio');
   });
 
   it('returns the next non-dashboard survivor when the pinned Dashboard is itself in the closing set', () => {
@@ -372,13 +323,13 @@ describe('pickCloseFallbackHref (central close-navigation policy)', () => {
   it('skips remaining tabs whose href is in the closing set', () => {
     // Edge case: every remaining tab shares its href with a closing
     // tab (shouldn't happen in practice but the helper must not loop
-    // forever). Falls back to /dashboard.
+    // forever). Falls back to /inicio.
     const closingHrefs = new Set<string>([
       buildTabHref('sellium', 'chat-console'),
     ]);
     const remaining: Tab[] = [
       makeRealTab({ id: 'tab-stale', tabSlug: 'chat-console' }),
     ];
-    expect(pickCloseFallbackHref(closingHrefs, remaining)).toBe('/dashboard');
+    expect(pickCloseFallbackHref(closingHrefs, remaining)).toBe('/inicio');
   });
 });

@@ -36,10 +36,10 @@ afterEach(async () => {
 });
 
 describe('AdminCustomObjectsPage setup:manage gate (Rust /api/v1/auth/me)', () => {
-  it('redirects to /dashboard without setup:manage, even if the role key says admin', async () => {
+  it('redirects to /inicio without setup:manage, even if the role key says admin', async () => {
     stub = await startStubBackend({ status: 200, body: meBody(['customers:read']) });
     process.env.BACK_URL = stub.url;
-    await expect(Page()).rejects.toThrow('REDIRECT:/dashboard');
+    await expect(Page()).rejects.toThrow('REDIRECT:/inicio');
     expect(stub.requests[0].url).toBe('/api/v1/auth/me');
     expect(stub.requests[0].headers.cookie).toBe('vantegrate_session=acc');
   });
