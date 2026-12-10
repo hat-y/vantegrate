@@ -37,6 +37,12 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
           DESCRIPTION:
             'Elegí la moneda por defecto de la organización (ARS o USD) para los productos nuevos.',
         },
+        {
+          ID: 'navegacion',
+          LABEL: 'Apps y pestañas',
+          DESCRIPTION:
+            'Ordená, renombrá, ocultá y creá las apps y pestañas del menú. Nada se elimina: se ocultan.',
+        },
       ],
     },
     {

@@ -18,6 +18,7 @@ import {
 import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGroupsPage';
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
+import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { chatClient } from '@/custom/lib/chatClient';
 import type {
@@ -101,6 +102,10 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'moneda') {
     return <CurrencySettingsPage />;
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'navegacion') {
+    return <NavigationAdminPage />;
   }
 
   if (
