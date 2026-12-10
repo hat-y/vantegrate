@@ -17,7 +17,7 @@ COPY apps/web/package.json apps/web/package-lock.json* ./
 RUN npm ci
 COPY packages/api-types /app/packages/api-types
 # Explicit list: only what `next build` reads (never local env files or tooling dirs).
-COPY apps/web/next.config.ts apps/web/tsconfig.json apps/web/postcss.config.mjs apps/web/next-env.d.ts ./
+COPY apps/web/next.config.ts apps/web/tsconfig.json apps/web/postcss.config.mjs ./
 COPY apps/web/src ./src
 COPY apps/web/public ./public
 RUN npm run build
