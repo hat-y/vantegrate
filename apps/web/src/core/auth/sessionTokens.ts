@@ -4,6 +4,7 @@ import { backendFetch, type HostSource } from '@/core/lib/backend/backendFetch';
 import {
   SESSION_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
+  PASSWORD_CHANGE_COOKIE,
   buildSessionCookieOptions,
   buildRefreshCookieOptions,
   refreshTtlSeconds,
@@ -63,7 +64,23 @@ export function setSessionCookies(response: NextResponse, tokens: SessionTokens)
   response.cookies.set(REFRESH_COOKIE_NAME, tokens.refreshToken, buildRefreshCookieOptions());
 }
 
+/**
+ * UX hint for the middleware (S29): the user still holds a temporary password, so every page
+ * must go to the change page BEFORE rendering (a redirect inside a layout loops the client
+ * router after login). Never an authority: the backend refuses the API itself.
+ */
+export function setPasswordChangeHint(response: NextResponse): void {
+  response.cookies.set(PASSWORD_CHANGE_COOKIE, '1', {
+    ...buildRefreshCookieOptions(),
+  });
+}
+
+export function clearPasswordChangeHint(response: NextResponse): void {
+  response.cookies.set(PASSWORD_CHANGE_COOKIE, '', { ...buildRefreshCookieOptions(), maxAge: 0 });
+}
+
 export function clearSessionCookies(response: NextResponse): void {
+  clearPasswordChangeHint(response);
   response.cookies.set(SESSION_COOKIE_NAME, '', { ...buildSessionCookieOptions(), maxAge: 0 });
   response.cookies.set(REFRESH_COOKIE_NAME, '', { ...buildRefreshCookieOptions(), maxAge: 0 });
 }

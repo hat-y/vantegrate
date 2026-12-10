@@ -29,3 +29,16 @@ describe('UserProfileDropdown Setup link', () => {
     expect(screen.getByRole('menuitem', { name: 'Cerrar sesión' })).toBeTruthy();
   });
 });
+
+describe('UserProfileDropdown password entry', () => {
+  it('links every user, admin or not, to the change password page', () => {
+    for (const canManageSetup of [true, false]) {
+      render(<UserProfileDropdown username="Ana" profile="user" canManageSetup={canManageSetup} />);
+      open();
+      expect(
+        screen.getByRole('menuitem', { name: 'Cambiar contraseña' }).getAttribute('href'),
+      ).toBe('/account/password');
+      cleanup();
+    }
+  });
+});

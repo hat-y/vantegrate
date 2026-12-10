@@ -30,7 +30,7 @@ let stub: Stub;
 const ME_URL = '/api/v1/auth/me';
 const meBody = (permissions: string[]): MeResponse => ({
   // The Rust JWT/me carries no admin role: capability only.
-  user: { email: 'ana@acme.test', role_key: 'agent', displayName: 'Ana', permissions },
+  user: { email: 'ana@acme.test', role_key: 'agent', displayName: 'Ana', permissions, mustChangePassword: false },
   modules: [],
 });
 const me = { reply: undefined as undefined | { status: number; body: string } };

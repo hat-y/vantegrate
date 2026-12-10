@@ -13,7 +13,7 @@ import {
  * run talks to three tenants: http://<slug>.localhost:<web port> (the tenant comes from the host).
  */
 
-export type TenantSlug = 'acme' | 'globex' | 'bravik-tool';
+export type TenantSlug = 'acme' | 'globex' | 'bravik-tool' | 'e2e-provisioned';
 
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'E2e-Seed-Pass-1!';
 const WEB_PORT = process.env.E2E_WEB_PORT ?? '3950';

@@ -3,13 +3,16 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startStubBackend } from '@/core/lib/backend/__tests__/stubServer';
 
-const jar = vi.hoisted(() => ({ cookies: {} as Record<string, string> }));
+const jar = vi.hoisted(() => ({
+  cookies: {} as Record<string, string>,
+  path: null as string | null,
+}));
 vi.mock('server-only', () => ({}));
 vi.mock('next/headers', () => ({
   cookies: async () => ({
     get: (n: string) => (jar.cookies[n] !== undefined ? { value: jar.cookies[n] } : undefined),
   }),
-  headers: async () => new Headers(),
+  headers: async () => new Headers(jar.path ? { 'x-vantegrate-path': jar.path } : {}),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => {
@@ -37,16 +40,23 @@ async function start(r: Parameters<typeof startStubBackend>[0]) {
 }
 beforeEach(() => {
   jar.cookies = { vantegrate_session: 'acc' };
+  jar.path = null;
 });
 afterEach(async () => {
   delete process.env.BACK_URL;
   await stub?.close();
 });
 
-const meReply = (permissions: string[], role_key = 'viewer') => ({
+const meReply = (permissions: string[], role_key = 'viewer', mustChangePassword = false) => ({
   status: 200,
   body: JSON.stringify({
-    user: { email: 'ana@sapsa.com', role_key, displayName: 'Ana Pérez', permissions },
+    user: {
+      email: 'ana@sapsa.com',
+      role_key,
+      displayName: 'Ana Pérez',
+      permissions,
+      mustChangePassword,
+    },
     modules: [],
   }),
 });
@@ -118,5 +128,28 @@ describe('App layout', () => {
   it('fails closed (renders nothing) when /me errors', async () => {
     await start({ status: 500, body: '{}' });
     await expect(AppLayout({ children: child })).rejects.toThrow(/No se pudo cargar tu sesión/);
+  });
+
+  describe('temporary password (S29)', () => {
+    it('sends every page to the change page', async () => {
+      await start(meReply(['setup:manage'], 'viewer', true));
+      for (const path of ['/dashboard', '/setup/users?tab=1', '/sellium/orders', '/account/passwords']) {
+        jar.path = path;
+        await expect(AppLayout({ children: child })).rejects.toThrow('REDIRECT:/account/password');
+      }
+    });
+
+    it('lets the change page itself render (no redirect loop)', async () => {
+      await start(meReply([], 'viewer', true));
+      jar.path = '/account/password';
+      const out = shellProps(await AppLayout({ children: child }));
+      expect(out.username).toBe('Ana Pérez');
+    });
+
+    it('does not redirect a user without the flag, whatever the path', async () => {
+      await start(meReply([], 'viewer', false));
+      jar.path = '/dashboard';
+      expect(shellProps(await AppLayout({ children: child })).username).toBe('Ana Pérez');
+    });
   });
 });

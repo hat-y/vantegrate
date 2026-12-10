@@ -45,7 +45,7 @@ let stub: Stub;
 
 const ME_URL = '/api/v1/auth/me';
 const meBody = (permissions: string[]): MeResponse => ({
-  user: { email: 'ana@acme.test', role_key: 'admin', displayName: 'Ana', permissions },
+  user: { email: 'ana@acme.test', role_key: 'admin', displayName: 'Ana', permissions, mustChangePassword: false },
   modules: [],
 });
 // What GET /api/v1/auth/me answers: the gate asks Rust for setup:manage.

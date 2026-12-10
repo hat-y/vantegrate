@@ -1,5 +1,8 @@
 import React from 'react';
+import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { canManageSetup, fetchMe, redirectWithoutSession } from '@/core/auth/me';
+import { passwordChangeRedirect } from '@/core/auth/passwordGate';
 import AppShell from './AppShell';
 import { TabsIntegration } from '@/core/components/ui/TabsIntegration';
 
@@ -20,6 +23,14 @@ export default async function AppLayout({
     // Fail-closed: without a readable /me nothing of the app is rendered.
     throw new Error('No se pudo cargar tu sesión. Intentá de nuevo en unos minutos.');
   }
+
+  // A temporary (provisioned) password must be replaced first (S29): every page of the app
+  // goes to the change page, except the page itself. The backend refuses the API anyway.
+  const gate = passwordChangeRedirect(
+    me.user.mustChangePassword,
+    (await headers()).get('x-vantegrate-path'),
+  );
+  if (gate) redirect(gate);
 
   // The Setup entries show for `setup:manage` (S23), never for the role key
   // or the profile label. A role key of `admin` without the permission must

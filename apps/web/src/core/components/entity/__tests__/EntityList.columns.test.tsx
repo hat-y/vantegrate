@@ -21,8 +21,8 @@
 //     wins; this contract only governs the out-of-the-box default.
 // ---------------------------------------------------------------------------
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, cleanup, act } from '@testing-library/react';
 import React from 'react';
 
 // Mock customObjectsClient at the module boundary.
@@ -105,6 +105,21 @@ beforeEach(() => {
   });
 });
 
+// Rendering inside an async `act` lets the effects (and the promises they start) settle
+// before the assertions, and unmounting afterwards leaves nothing for React's scheduler to run
+// once the test environment is torn down ("window is not defined").
+afterEach(async () => {
+  await act(async () => {
+    cleanup();
+  });
+});
+
+async function renderSettled(ui: React.ReactElement): Promise<void> {
+  await act(async () => {
+    render(ui);
+  });
+}
+
 // Build a FieldDefinition using apiNames that are NOT in FIELD_LABEL_ES, so
 // the visible label is just `label` (what we pass in). Keeps assertions
 // independent of i18n lookup tables.
@@ -166,7 +181,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
       slug: 'customers',
       searchParams: Promise.resolve({}),
     });
-    render(withPermissions(jsx as React.ReactElement));
+    await renderSettled(withPermissions(jsx as React.ReactElement));
 
     // 4 sortable headers, one per field. (Plus the Acciones <th> at the
     // end, which is not a SortableHeader — counted via testid above.)
@@ -185,7 +200,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
       slug: 'customers',
       searchParams: Promise.resolve({}),
     });
-    render(withPermissions(jsx as React.ReactElement));
+    await renderSettled(withPermissions(jsx as React.ReactElement));
 
     expect(renderedColumnApiNames().length).toBe(8);
   });
@@ -204,7 +219,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
       slug: 'customers',
       searchParams: Promise.resolve({}),
     });
-    render(withPermissions(jsx as React.ReactElement));
+    await renderSettled(withPermissions(jsx as React.ReactElement));
 
     expect(renderedColumnApiNames().length).toBe(10);
   });
@@ -224,7 +239,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
         fields: `${UNTRANSLATED_PREFIX}Field0,${UNTRANSLATED_PREFIX}Field1`,
       }),
     });
-    render(withPermissions(jsx as React.ReactElement));
+    await renderSettled(withPermissions(jsx as React.ReactElement));
 
     expect(renderedColumnApiNames().length).toBe(2);
   });

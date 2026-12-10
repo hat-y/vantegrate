@@ -38,4 +38,27 @@ describe('middleware session handling', () => {
   it('logged-in users on /login go to the dashboard', () => {
     expect(location(go('/login', 'vantegrate_session=s'))).toBe('/dashboard');
   });
+
+  describe('temporary password hint (S29): the redirect happens before any render', () => {
+    const hinted = 'vantegrate_session=s; vantegrate_pwchange=1';
+
+    it('sends every page to the change page with a plain redirect', () => {
+      for (const path of ['/dashboard', '/', '/login', '/setup/users?tab=2', '/sellium/orders']) {
+        const res = go(path, hinted);
+        expect(res.status, path).toBe(307);
+        expect(location(res), path).toBe('/account/password');
+      }
+    });
+
+    it('lets the change page, logout and every API route through', () => {
+      for (const path of ['/account/password', '/api/auth/logout', '/api/auth/password', '/api/core/orders']) {
+        expect(go(path, hinted).headers.get('location'), path).toBeNull();
+      }
+    });
+
+    it('does nothing without the hint or without a session', () => {
+      expect(go('/dashboard', 'vantegrate_session=s').headers.get('location')).toBeNull();
+      expect(location(go('/dashboard', 'vantegrate_pwchange=1'))).toBe('/login');
+    });
+  });
 });

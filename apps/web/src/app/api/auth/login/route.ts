@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
-import { setSessionCookies, tokensFromPayload } from '@/core/auth/sessionTokens';
+import {
+  sessionCookieHeader,
+  setPasswordChangeHint,
+  setSessionCookies,
+  tokensFromPayload,
+} from '@/core/auth/sessionTokens';
 
 /**
  * Email + password login against the Rust API (`POST /api/v1/auth/login`,
@@ -30,6 +35,27 @@ export const LOGIN_MESSAGES = {
 
 function fail(message: string, status: number, headers?: Record<string, string>) {
   return NextResponse.json({ error: message }, { status, headers });
+}
+
+/** Whether /me says the temporary password is still in place; any failure means "unknown" (false). */
+async function mustChangePassword(req: NextRequest, accessToken: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOGIN_TIMEOUT_MS);
+  try {
+    const res = await backendFetch(req, '/api/v1/auth/me', {
+      headers: { Cookie: sessionCookieHeader(accessToken), Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) return false;
+    const body = (await res.json().catch(() => null)) as {
+      user?: { mustChangePassword?: unknown };
+    } | null;
+    return body?.user?.mustChangePassword === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -84,6 +110,7 @@ export async function POST(req: NextRequest) {
 
   const response = NextResponse.json({ success: true, expiresIn: tokens.expiresIn });
   setSessionCookies(response, tokens);
+  if (await mustChangePassword(req, tokens.accessToken)) setPasswordChangeHint(response);
   response.headers.set('Cache-Control', 'no-store');
   return response;
 }

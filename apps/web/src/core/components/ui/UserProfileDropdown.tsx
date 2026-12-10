@@ -3,7 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useLogout } from '@/core/auth/useLogout';
-import { LogOut, Settings, User } from 'lucide-react';
+import { KeyRound, LogOut, Settings, User } from 'lucide-react';
 
 interface UserProfileDropdownProps {
   username: string;
@@ -96,6 +96,16 @@ export function UserProfileDropdown({
             <span className="flex-1">Mi perfil</span>
             <span className="text-xs">Próximamente</span>
           </div>
+
+          <Link
+            href="/account/password"
+            role="menuitem"
+            className="w-full text-left px-4 py-2 text-sm text-text-main hover:bg-surface-alt hover:text-primary transition-colors flex items-center gap-3"
+            onClick={() => setOpen(false)}
+          >
+            <KeyRound className="w-4 h-4 text-text-muted" />
+            Cambiar contraseña
+          </Link>
 
           {canManageSetup ? (
             <Link

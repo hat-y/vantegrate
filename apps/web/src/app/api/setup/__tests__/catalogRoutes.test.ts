@@ -28,7 +28,7 @@ let stub: Stub;
 const ME_URL = '/api/v1/auth/me';
 const me = vi.hoisted(() => ({ reply: undefined as undefined | { status: number; body: string } }));
 const meBody = (permissions: string[]): MeResponse => ({
-  user: { email: 'ana@acme.test', role_key: 'admin', displayName: 'Ana', permissions },
+  user: { email: 'ana@acme.test', role_key: 'admin', displayName: 'Ana', permissions, mustChangePassword: false },
   modules: [],
 });
 const asAdmin = () => ({ status: 200, body: JSON.stringify(meBody(['setup:manage'])) });

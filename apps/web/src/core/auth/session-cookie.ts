@@ -14,6 +14,9 @@ export const SESSION_COOKIE_NAME = 'vantegrate_session';
  */
 export const REFRESH_COOKIE_NAME = 'vantegrate_refresh';
 
+/** Hint cookie of the temporary-password gate (S29), read by the middleware; see sessionTokens. */
+export const PASSWORD_CHANGE_COOKIE = 'vantegrate_pwchange';
+
 export function isProductionNodeEnv(): boolean {
   return process.env.NODE_ENV === 'production';
 }

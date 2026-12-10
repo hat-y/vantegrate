@@ -20,6 +20,7 @@ function expectCleared(res: Response) {
   const cookies = setCookies(res);
   expect(cookies.vantegrate_session).toMatchObject({ value: '', maxAge: 0 });
   expect(cookies.vantegrate_refresh).toMatchObject({ value: '', maxAge: 0 });
+  expect(cookies.vantegrate_pwchange).toMatchObject({ value: '', maxAge: 0 });
 }
 
 describe('POST /api/auth/logout', () => {

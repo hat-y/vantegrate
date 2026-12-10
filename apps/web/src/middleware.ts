@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { passwordChangeRedirect } from '@/core/auth/passwordGate';
+import { PASSWORD_CHANGE_COOKIE } from '@/core/auth/session-cookie';
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -61,6 +63,19 @@ export function middleware(req: NextRequest) {
     const url = req.nextUrl.clone();
     url.pathname = '/login';
     return NextResponse.redirect(url);
+  }
+
+  // A temporary password (S29): pages go to the change page here, as a plain redirect, so no
+  // layout has to redirect during a client navigation. Hint cookie set by login; the (app)
+  // layout and the backend gate stay the real enforcement.
+  if (sessionToken && req.cookies.get(PASSWORD_CHANGE_COOKIE)?.value === '1' && !pathname.startsWith('/api/')) {
+    const target = passwordChangeRedirect(true, pathname);
+    if (target) {
+      const url = req.nextUrl.clone();
+      url.pathname = target;
+      url.search = '';
+      return NextResponse.redirect(url);
+    }
   }
 
   // Logged-in users land on Dashboard (not Sellium) so a hidden-app

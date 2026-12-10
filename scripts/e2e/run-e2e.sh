@@ -76,6 +76,41 @@ echo "[e2e] seeding acme, globex and bravik-tool (as $MIGRATOR_ROLE)"
 MIGRATION_DATABASE_URL="$MIGRATOR_URL" SEED_PASSWORD="$E2E_PASSWORD" \
 SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
 
+# S29: one tenant created by the REAL `provision` command (as vantegrate_migrator), so the suite meets
+# a user holding a one-time password (`must_change_password`) exactly as production creates it. Chosen
+# over a SQL helper because it is the production path, needs no test-only code and is deterministic:
+# the file is fixed and the printed `email<TAB>password` line is handed to Playwright.
+PROVISION_SLUG="e2e-provisioned"
+mkdir -p "$LOG_DIR/provision"
+cat >"$LOG_DIR/provision/$PROVISION_SLUG.toml" <<TOML
+slug = "$PROVISION_SLUG"
+name = "E2E Provisioned"
+modules = []
+
+[[profiles]]
+slug = "default"
+label = "Default"
+
+[[permission_sets]]
+key = "system_administrator"
+label = "System Administrator"
+grants = ["setup:manage"]
+
+[[users]]
+email = "first-admin@$PROVISION_SLUG.example.test"
+display_name = "First Admin"
+profile = "default"
+permission_sets = ["system_administrator"]
+TOML
+echo "[e2e] provisioning $PROVISION_SLUG (as $MIGRATOR_ROLE)"
+PROVISIONED_LINE="$(MIGRATION_DATABASE_URL="$MIGRATOR_URL" "$BIN" provision --file "$LOG_DIR/provision/$PROVISION_SLUG.toml")"
+E2E_PROVISIONED_EMAIL="${PROVISIONED_LINE%%$'\t'*}"
+E2E_PROVISIONED_PASSWORD="${PROVISIONED_LINE#*$'\t'}"
+if [[ -z "$E2E_PROVISIONED_EMAIL" || "$E2E_PROVISIONED_EMAIL" == "$PROVISIONED_LINE" || -z "$E2E_PROVISIONED_PASSWORD" ]]; then
+  echo "[e2e] provision printed no email<TAB>password line" >&2
+  exit 1
+fi
+
 # Waits for a URL to answer 2xx; fails fast when the process died.
 wait_ready() {
   local name="$1" pid="$2" url="$3" log="$4" tries="$5"
@@ -116,7 +151,7 @@ wait_ready "next dev" "$WEB_PID" "http://$HOST:$WEB_PORT/api/health" "$LOG_DIR/w
 
 # Warm up the routes the suite opens first (next dev compiles on demand; the first hit is slow and
 # would eat the per-test timeout). Each tenant host goes through the real Host-based tenant lookup.
-for slug in acme globex bravik-tool; do
+for slug in acme globex bravik-tool "$PROVISION_SLUG"; do
   curl -sS --max-time 120 -o /dev/null --resolve "$slug.localhost:$WEB_PORT:$HOST" \
     "http://$slug.localhost:$WEB_PORT/login" || true
 done
@@ -125,5 +160,7 @@ echo "[e2e] playwright test"
 rc=0
 E2E_WEB_PORT="$WEB_PORT" E2E_API_URL="http://$HOST:$API_PORT" E2E_PASSWORD="$E2E_PASSWORD" \
 E2E_OUTPUT_DIR="$LOG_DIR/playwright-results" \
+E2E_PROVISIONED_SLUG="$PROVISION_SLUG" E2E_PROVISIONED_EMAIL="$E2E_PROVISIONED_EMAIL" \
+E2E_PROVISIONED_PASSWORD="$E2E_PROVISIONED_PASSWORD" \
   ./node_modules/.bin/playwright test "$@" || rc=$?
 exit $rc

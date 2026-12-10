@@ -40,7 +40,7 @@ let stub: Stub;
 
 const ME_URL = '/api/v1/auth/me';
 const meBody = (permissions: string[]): MeResponse => ({
-  user: { email: 'ana@acme.test', role_key: 'admin', displayName: 'Ana', permissions },
+  user: { email: 'ana@acme.test', role_key: 'admin', displayName: 'Ana', permissions, mustChangePassword: false },
   modules: [],
 });
 const me = vi.hoisted(() => ({ reply: undefined as undefined | { status: number; body: string } }));

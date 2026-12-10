@@ -90,7 +90,7 @@ describe('POST /api/auth/login (email, Rust /api/v1/auth/login)', () => {
     expect(Buffer.byteLength(email)).toBe(254);
     const res = await login({ email, password: 'p'.repeat(1024) });
     expect(res.status).toBe(200);
-    expect(stub.requests).toHaveLength(1);
+    expect(calls(stub.requests, '/api/v1/auth/login')).toHaveLength(1);
   });
 
   it('backend 500: 502 generic message and no cookies', async () => {
@@ -123,5 +123,41 @@ describe('POST /api/auth/login (email, Rust /api/v1/auth/login)', () => {
     );
     expect(res.status).toBe(400);
     expect(stub.requests).toEqual([]);
+  });
+
+  describe('temporary password hint (S29)', () => {
+    const me = (mustChangePassword: boolean) =>
+      json(200, {
+        user: { email: 'a@b.co', displayName: 'A', permissions: [], mustChangePassword },
+        modules: [],
+      });
+    const replyWithMe = (mustChangePassword: boolean) => (r: { url: string }) =>
+      r.url === '/api/v1/auth/me' ? me(mustChangePassword) : json(200, loginBody('acc-A', 'ref-A'));
+
+    it('a temporary password sets the hint cookie, read from /me with the new access token', async () => {
+      await start(replyWithMe(true) as never);
+      const res = await login({ email: 'a@b.co', password: 'pw' });
+      expect(res.status).toBe(200);
+      expect(setCookies(res).vantegrate_pwchange).toMatchObject({ value: '1', httpOnly: true });
+      const [upstream] = calls(stub.requests, '/api/v1/auth/me');
+      expect(upstream.headers.cookie).toBe('vantegrate_session=acc-A');
+      expect(upstream.headers.host).toBe(HOST);
+    });
+
+    it('a permanent password sets no hint', async () => {
+      await start(replyWithMe(false) as never);
+      const res = await login({ email: 'a@b.co', password: 'pw' });
+      expect(res.status).toBe(200);
+      expect(setCookies(res).vantegrate_pwchange).toBeUndefined();
+    });
+
+    it('an unreadable /me never fails the login (the layout and the backend still gate)', async () => {
+      await start(((r: { url: string }) =>
+        r.url === '/api/v1/auth/me' ? problem(500, 'INTERNAL', 'boom') : json(200, loginBody('acc-A', 'ref-A'))) as never);
+      const res = await login({ email: 'a@b.co', password: 'pw' });
+      expect(res.status).toBe(200);
+      expect(setCookies(res).vantegrate_session.value).toBe('acc-A');
+      expect(setCookies(res).vantegrate_pwchange).toBeUndefined();
+    });
   });
 });
