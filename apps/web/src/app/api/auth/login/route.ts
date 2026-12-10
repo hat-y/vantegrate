@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
 import {
+  clearPasswordChangeHint,
   sessionCookieHeader,
   setPasswordChangeHint,
   setSessionCookies,
@@ -110,7 +111,9 @@ export async function POST(req: NextRequest) {
 
   const response = NextResponse.json({ success: true, expiresIn: tokens.expiresIn });
   setSessionCookies(response, tokens);
+  // Set the first-login hint, or clear a leftover one from a previous user on this browser.
   if (await mustChangePassword(req, tokens.accessToken)) setPasswordChangeHint(response);
+  else clearPasswordChangeHint(response);
   response.headers.set('Cache-Control', 'no-store');
   return response;
 }

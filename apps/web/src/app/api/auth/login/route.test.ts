@@ -144,11 +144,11 @@ describe('POST /api/auth/login (email, Rust /api/v1/auth/login)', () => {
       expect(upstream.headers.host).toBe(HOST);
     });
 
-    it('a permanent password sets no hint', async () => {
+    it('a permanent password clears any leftover hint (a previous user on the same browser)', async () => {
       await start(replyWithMe(false) as never);
       const res = await login({ email: 'a@b.co', password: 'pw' });
       expect(res.status).toBe(200);
-      expect(setCookies(res).vantegrate_pwchange).toBeUndefined();
+      expect(setCookies(res).vantegrate_pwchange?.maxAge).toBe(0);
     });
 
     it('an unreadable /me never fails the login (the layout and the backend still gate)', async () => {
@@ -157,7 +157,8 @@ describe('POST /api/auth/login (email, Rust /api/v1/auth/login)', () => {
       const res = await login({ email: 'a@b.co', password: 'pw' });
       expect(res.status).toBe(200);
       expect(setCookies(res).vantegrate_session.value).toBe('acc-A');
-      expect(setCookies(res).vantegrate_pwchange).toBeUndefined();
+      // No hint is set; a leftover one is cleared (the backend gate stays authoritative).
+      expect(setCookies(res).vantegrate_pwchange?.maxAge).toBe(0);
     });
   });
 });
