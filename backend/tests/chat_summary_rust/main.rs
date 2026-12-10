@@ -8,6 +8,9 @@
 //! `sellium-chat` licence and the stub's call log is read by position. Every conversation is
 //! unique to its test.
 
+#[path = "../common/licence_guard.rs"]
+mod licence_guard;
+
 mod stub;
 mod summary;
 

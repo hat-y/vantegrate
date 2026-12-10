@@ -7,6 +7,9 @@
 //! query filters the tenant) and `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`.
 //! Run with `--test-threads=1`: one test flips globex's `arconte` licence.
 
+#[path = "../common/licence_guard.rs"]
+mod licence_guard;
+
 #[path = "../common/raw_http.rs"]
 mod raw_http;
 

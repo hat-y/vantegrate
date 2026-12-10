@@ -23,6 +23,9 @@ fn tab<'a>(app: &'a Value, slug: &str) -> &'a Value {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn me_lists_the_modules_the_tenant_is_licensed_for() {
+    // Restores the licences even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("acme", "media");
+    let _licence_1 = licence_guard::LicenceGuard::new("acme", "arconte");
     reset().await;
     let t = admin().await;
     let res = call(Method::GET, ME, Some(&t), None).await;
@@ -45,6 +48,10 @@ async fn me_lists_the_modules_the_tenant_is_licensed_for() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn navigation_hides_an_unlicensed_app_and_tab_and_shows_them_once_licensed() {
+    // Restores the licences even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("acme", "arconte");
+    let _licence_1 = licence_guard::LicenceGuard::new("acme", "sellium-chat");
+    let _licence_2 = licence_guard::LicenceGuard::new("acme", "sellium-orders");
     reset().await;
     let t = admin().await;
     let full = nav(&t).await;
@@ -81,6 +88,9 @@ async fn navigation_hides_an_unlicensed_app_and_tab_and_shows_them_once_licensed
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_admin_list_keeps_unlicensed_entries_and_flags_them() {
+    // Restores the licences even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("acme", "arconte");
+    let _licence_1 = licence_guard::LicenceGuard::new("acme", "sellium-chat");
     reset().await;
     let t = admin().await;
     let list = listing(&t).await;
@@ -127,6 +137,8 @@ async fn stored(pool: &sqlx::PgPool) -> (i64, i64, i64) {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn the_admin_refuses_a_module_the_tenant_lacks_and_stores_nothing() {
+    // Restores the licences even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("acme", "media");
     reset().await;
     let pool = sql().await;
     let t = admin().await;

@@ -301,7 +301,8 @@ fn category(row: &CatalogCategoryRow) -> CatalogCategoryDto {
 /// mimeType, byteLength, width, height, createdAt}` as TS plus a presigned GET `url` (the public
 /// route cannot serve bytes to an anonymous caller any other way) and the alt text, first image
 /// first. No images, an unconfigured storage or an image whose URL cannot be signed leave the list
-/// empty: the catalog keeps serving, as TS did when the media projection failed.
+/// empty: the catalog keeps serving, as TS did when the media projection failed (a database failure
+/// of the projection included: it runs in a savepoint and is logged).
 async fn product_images(
     state: &AppState,
     tenant: &TenantContext,
@@ -313,7 +314,19 @@ async fn product_images(
         return Ok(out);
     }
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-    let media = tx.product_media_for(&ids).await.map_err(|e| internal(&e))?;
+    // A failing projection must not take the page down: it runs in a savepoint (an aborted
+    // statement would poison the transaction the products were read in) and degrades to `[]`.
+    let media = match tx
+        .product_media_for_isolated(&ids)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        Ok(media) => media,
+        Err(failure) => {
+            tracing::warn!(error = %failure, "catalog images skipped: the media projection failed");
+            return Ok(out);
+        }
+    };
     let Ok(scope) = Scope::new(tenant.id(), modules::MEDIA) else {
         return Ok(out);
     };

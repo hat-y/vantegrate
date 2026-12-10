@@ -7,6 +7,9 @@
 //! customers, products go through the public records API). Run with `--test-threads=1`: one test
 //! flips globex's `sellium-orders` licence. Counts are compared before/after, never absolute.
 
+#[path = "../common/licence_guard.rs"]
+mod licence_guard;
+
 mod auth;
 mod from_agent;
 mod preview;

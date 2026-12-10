@@ -134,6 +134,34 @@ impl TenantTx {
         }
     }
 
+    /// [`product_media_for`](Self::product_media_for) inside a savepoint, so a database failure of
+    /// the projection cannot abort the surrounding transaction: the outer `Err` is a broken
+    /// transaction (fatal); the inner `Err` is the projection failure, rolled back to the
+    /// savepoint, so the caller may log it and keep using the transaction (the public catalog
+    /// degrades to `media: []`).
+    pub async fn product_media_for_isolated(
+        &mut self,
+        product_ids: &[Uuid],
+    ) -> Result<Result<Vec<ProductMediaRow>, StoreError>, StoreError> {
+        sqlx::query("SAVEPOINT catalog_media")
+            .execute(&mut **self)
+            .await?;
+        match self.product_media_for(product_ids).await {
+            Ok(rows) => {
+                sqlx::query("RELEASE SAVEPOINT catalog_media")
+                    .execute(&mut **self)
+                    .await?;
+                Ok(Ok(rows))
+            }
+            Err(failure) => {
+                sqlx::query("ROLLBACK TO SAVEPOINT catalog_media")
+                    .execute(&mut **self)
+                    .await?;
+                Ok(Err(failure))
+            }
+        }
+    }
+
     /// The live images of several products (the public catalog page), first image first.
     pub async fn product_media_for(
         &mut self,

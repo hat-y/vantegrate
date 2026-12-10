@@ -81,6 +81,8 @@ async fn a_valid_bearer_and_hmac_signature_reaches_both_handlers() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
 async fn a_tenant_without_the_sellium_orders_licence_gets_403_before_any_write() {
+    // Restores the licence(s) even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("globex", "sellium-orders");
     let (acme_host, globex_host) = (acme(), globex());
     set_orders_licence("globex", true).await;
     let gt = admin(&globex_host).await;

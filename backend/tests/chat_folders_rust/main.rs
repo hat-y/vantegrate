@@ -8,6 +8,9 @@
 //! compared before/after, and a test removes the enabled rules it created (an enabled rule would
 //! file conversations of the other suites).
 
+#[path = "../common/licence_guard.rs"]
+mod licence_guard;
+
 mod access;
 mod folders;
 mod isolation;

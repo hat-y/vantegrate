@@ -199,6 +199,8 @@ async fn authentication_then_the_read_tool_are_required() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn an_unlicensed_tenant_gets_403_module_not_licensed_before_the_capability_check() {
+    // Restores the licence(s) even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("globex", "sellium-chat");
     stub::ensure();
     set_licence("globex", true).await;
     let admin_token = admin(GLOBEX).await; // holds the read tool from the seed

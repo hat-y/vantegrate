@@ -600,9 +600,13 @@ export interface ChatMessageDto {
 }
 
 export interface ChatMessagePageDto {
-	/** Oldest first. */
+	/** Oldest first, also with `order=desc` (which picks the newest page). */
 	messages: ChatMessageDto[];
-	/** More messages follow this page: pass it as `cursor`; `null` on the last page. */
+	/**
+	 * More messages follow this page: pass it as `cursor`; `null` on the last page. With
+	 * `order=desc` it is the position of the first (oldest) message of the page: pass it as
+	 * `cursor` with `order=desc` to load the page of older messages.
+	 */
 	nextCursor?: string;
 	/**
 	 * Position of the last message returned (`null` for an empty page): pass it as `cursor` to

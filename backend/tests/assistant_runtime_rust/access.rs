@@ -49,6 +49,8 @@ async fn licence(host: &str, on: bool) {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME/PASSWORD"]
 async fn without_the_licence_every_route_is_403_module_not_licensed_before_anything_else() {
+    // Restores the licence(s) even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("globex", "assistant-runtime");
     licence(GLOBEX, true).await; // heals a run that died with the licence removed
     let token = admin(GLOBEX).await;
     let plain = plain_user(GLOBEX).await;

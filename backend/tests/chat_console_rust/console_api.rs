@@ -374,3 +374,38 @@ async fn paging_returns_every_row_exactly_once_even_with_equal_timestamps() {
         .await
         .assert_problem(400, "VALIDATION_ERROR");
 }
+
+/// Several users with different grant states in ONE listing: nothing bleeds between them (the
+/// capabilities of all the users come from one set-based query).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn operators_of_many_users_each_get_their_own_capabilities() {
+    let reader = user_with(ACME, &[READ]).await;
+    let sender = user_with(ACME, &[SEND]).await;
+    let expired = user_with(ACME, &[SEND]).await;
+    let both = user_with(ACME, &[SEND, TAKE]).await;
+    let returner = user_with(ACME, &[RETURN]).await;
+    let nothing = user_with(ACME, &[]).await;
+    sqlx::query("UPDATE user_permission_sets SET expiration_date = now() - interval '1 hour' WHERE user_id = $1")
+        .bind(sub(&expired))
+        .execute(&sql().await)
+        .await
+        .unwrap();
+
+    let res = get(ACME, &format!("{API}/operators"), &reader).await;
+    res.assert_status(200);
+    let ids = operator_ids(&res);
+    for (name, t, expected) in [
+        ("sender", &sender, true),
+        ("expired", &expired, false),
+        ("both", &both, true),
+        ("returner", &returner, false),
+        ("nothing", &nothing, false),
+        ("reader", &reader, false),
+    ] {
+        assert_eq!(ids.contains(&sub(t).to_string()), expected, "{name}");
+    }
+    // Same result on a second call (no state kept) and in name-then-id order.
+    let again = get(ACME, &format!("{API}/operators"), &reader).await;
+    assert_eq!(again.body["operators"], res.body["operators"]);
+}

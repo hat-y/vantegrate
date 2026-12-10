@@ -7,6 +7,9 @@
 //! tag (display name and session key) and the assertions look at that tag only; counts are
 //! compared before/after.
 
+#[path = "../common/licence_guard.rs"]
+mod licence_guard;
+
 mod access;
 mod concurrency;
 mod console_api;
@@ -268,6 +271,31 @@ pub(crate) async fn seed_message(
     .bind(!inbound)
     .bind(if inbound { "channel" } else { "bot" })
     .bind(age_secs as f64)
+    .execute(&pool)
+    .await
+    .unwrap();
+    id
+}
+
+/// Inserts a message sent at exactly `sent_date` (an RFC 3339 instant); returns its id. Ids are
+/// UUIDv7 taken at call time, so two calls with the same instant sort by call order.
+pub(crate) async fn seed_message_at(
+    host: &str,
+    conversation: Uuid,
+    text: &str,
+    sent_date: &str,
+) -> Uuid {
+    let pool = sql().await;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO console_messages (id, tenant_id, conversation_id, text, is_inbound, is_agent_message, \
+            source, sent_date) VALUES ($1, $2, $3, $4, true, false, 'channel', $5::timestamptz)",
+    )
+    .bind(id)
+    .bind(tenant_id(&pool, host).await)
+    .bind(conversation)
+    .bind(text)
+    .bind(sent_date)
     .execute(&pool)
     .await
     .unwrap();

@@ -352,6 +352,8 @@ async fn invalid_bodies_are_400_and_store_nothing() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn an_unlicensed_tenant_gets_403_and_nothing_is_stored() {
+    // Restores the licence(s) even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("globex", "sellium-chat");
     let pool = sql().await;
     let tenant = tenant_id(&pool, GLOBEX).await;
     let set = |licensed: bool| {

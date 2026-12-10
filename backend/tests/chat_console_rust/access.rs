@@ -97,6 +97,8 @@ async fn every_route_needs_a_session() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn an_unlicensed_tenant_gets_403_module_not_licensed_before_any_capability_error() {
+    // Restores the licence(s) even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("globex", "sellium-chat");
     set_licence("globex", true).await;
     let admin_token = admin(GLOBEX).await; // holds every console tool from the seed
     let no_tools = user_with(GLOBEX, &[]).await;

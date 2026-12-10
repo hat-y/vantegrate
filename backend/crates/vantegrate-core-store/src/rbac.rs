@@ -8,6 +8,8 @@
 //! the owner role (seed, tests) and become the building blocks of the CRUD routes (T9b2/T9c),
 //! which add the DML grants they need.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 use vantegrate_core_types::grants::{
@@ -77,48 +79,71 @@ impl TenantTx {
         &mut self,
         user_id: Uuid,
     ) -> Result<CapabilitySet, StoreError> {
-        let rows: Vec<GrantRow> = sqlx::query_as(
+        Ok(self
+            .effective_capabilities_of(&[user_id])
+            .await?
+            .remove(&user_id)
+            .unwrap_or_default())
+    }
+
+    /// [`effective_capabilities`](Self::effective_capabilities) for several users in ONE statement
+    /// (same rules, same result per user: the single-user form is this with one id). Every id of
+    /// `user_ids` is a key of the map; a user with no grants maps to an empty set.
+    pub async fn effective_capabilities_of(
+        &mut self,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, CapabilitySet>, StoreError> {
+        let rows: Vec<(Uuid, String, String, i32)> = sqlx::query_as(
             "WITH user_groups AS ( \
-                 SELECT permission_set_group_id AS group_id \
+                 SELECT user_id, permission_set_group_id AS group_id \
                  FROM user_permission_set_groups \
-                 WHERE user_id = $1 AND (expiration_date IS NULL OR expiration_date > now()) \
+                 WHERE user_id = ANY($1) AND (expiration_date IS NULL OR expiration_date > now()) \
              ), group_added AS ( \
-                 SELECT ug.group_id, g.resource_type, g.resource_key, \
+                 SELECT ug.user_id, ug.group_id, g.resource_type, g.resource_key, \
                         bit_or(g.actions_mask) AS mask \
                  FROM user_groups ug \
                  JOIN permission_set_group_components c ON c.permission_set_group_id = ug.group_id \
                  JOIN permission_set_grants g ON g.permission_set_id = c.permission_set_id \
-                 GROUP BY ug.group_id, g.resource_type, g.resource_key \
+                 GROUP BY ug.user_id, ug.group_id, g.resource_type, g.resource_key \
              ), group_muted AS ( \
-                 SELECT ug.group_id, mg.resource_type, mg.resource_key, \
+                 SELECT ug.user_id, ug.group_id, mg.resource_type, mg.resource_key, \
                         bit_or(mg.actions_mask) AS mask \
                  FROM user_groups ug \
                  JOIN muting_permission_sets m ON m.permission_set_group_id = ug.group_id \
                  JOIN muting_permission_set_grants mg ON mg.muting_permission_set_id = m.id \
-                 GROUP BY ug.group_id, mg.resource_type, mg.resource_key \
+                 GROUP BY ug.user_id, ug.group_id, mg.resource_type, mg.resource_key \
              ), granted AS ( \
-                 SELECT g.resource_type, g.resource_key, g.actions_mask AS mask \
+                 SELECT ups.user_id, g.resource_type, g.resource_key, g.actions_mask AS mask \
                  FROM user_permission_sets ups \
                  JOIN permission_set_grants g ON g.permission_set_id = ups.permission_set_id \
-                 WHERE ups.user_id = $1 \
+                 WHERE ups.user_id = ANY($1) \
                    AND (ups.expiration_date IS NULL OR ups.expiration_date > now()) \
                  UNION ALL \
-                 SELECT a.resource_type, a.resource_key, (a.mask & ~COALESCE(m.mask, 0)) AS mask \
+                 SELECT a.user_id, a.resource_type, a.resource_key, \
+                        (a.mask & ~COALESCE(m.mask, 0)) AS mask \
                  FROM group_added a \
-                 LEFT JOIN group_muted m USING (group_id, resource_type, resource_key) \
+                 LEFT JOIN group_muted m USING (user_id, group_id, resource_type, resource_key) \
              ) \
-             SELECT resource_type, resource_key, bit_or(mask)::int4 AS actions_mask \
-             FROM granted GROUP BY resource_type, resource_key \
+             SELECT user_id, resource_type, resource_key, bit_or(mask)::int4 AS actions_mask \
+             FROM granted GROUP BY user_id, resource_type, resource_key \
              HAVING bit_or(mask) <> 0",
         )
-        .bind(user_id)
+        .bind(user_ids)
         .fetch_all(&mut **self)
         .await?;
-        Ok(CapabilitySet::from_grants(
-            rows.into_iter()
-                .map(grant_from_row)
-                .collect::<Result<Vec<_>, _>>()?,
-        ))
+        let mut grants: HashMap<Uuid, Vec<Grant>> =
+            user_ids.iter().map(|id| (*id, Vec::new())).collect();
+        for (user_id, resource_type, resource_key, mask) in rows {
+            grants.entry(user_id).or_default().push(grant_from_row((
+                resource_type,
+                resource_key,
+                mask,
+            ))?);
+        }
+        Ok(grants
+            .into_iter()
+            .map(|(id, g)| (id, CapabilitySet::from_grants(g)))
+            .collect())
     }
 
     /// Last-administrator guard (S26, T22, T9c), step 1 of 2: call it FIRST in every write that can

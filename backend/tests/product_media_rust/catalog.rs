@@ -287,3 +287,65 @@ async fn another_tenants_catalog_never_shows_an_image() {
         .await
         .assert_problem(404, "NOT_FOUND");
 }
+
+/// A database failure of the media projection (the app role loses SELECT on `product_media` for
+/// the duration of the test) must not take the public page down: the products are still served
+/// with `media: []`, on the list and on the detail, and the images come back with the grant.
+/// The grant is restored whether or not the assertions pass.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, STORAGE_S3_*"]
+async fn a_database_failure_in_the_media_projection_degrades_to_no_images_not_a_500() {
+    let c = catalog_product(&acme()).await;
+    upload(
+        &c.host,
+        &c.token,
+        &c.product,
+        "image/png",
+        &png(30, 20, 300, 41),
+    )
+    .await
+    .assert_status(201);
+    let with_image = public_get(&c.host, &list_path(&c)).await;
+    with_image.assert_status(200);
+    assert_eq!(
+        with_image.body["items"][0]["media"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let mut expected = with_image.body["items"][0].clone();
+    expected["media"] = json!([]);
+
+    let pool = sql().await;
+    sqlx::query("REVOKE SELECT ON product_media FROM vantegrate_app")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let host = c.host.clone();
+    let (list_path, slug) = (list_path(&c), c.slug.clone());
+    let outcome = tokio::spawn(async move {
+        let list = public_get(&host, &list_path).await;
+        list.assert_status(200);
+        assert_eq!(list.body["total"], 1);
+        assert_eq!(
+            list.body["items"][0], expected,
+            "the page is whole, only media is empty"
+        );
+        let detail = public_get(&host, &format!("/api/products/{slug}")).await;
+        detail.assert_status(200);
+        assert_eq!(detail.body["media"], json!([]));
+        assert_eq!(detail.body["imageKeys"], json!(["img-a.jpg", "img-b.jpg"]));
+    })
+    .await;
+    sqlx::query("GRANT SELECT ON product_media TO vantegrate_app")
+        .execute(&pool)
+        .await
+        .unwrap();
+    outcome.unwrap();
+
+    // The grant is back: the image is listed again.
+    let back = public_get(&c.host, &format!("/api/products/{}", c.slug)).await;
+    back.assert_status(200);
+    assert_eq!(back.body["media"].as_array().unwrap().len(), 1);
+}

@@ -520,13 +520,14 @@ async fn messages_come_oldest_first_page_by_cursor_and_poll_by_cursor_or_since()
     )
     .await;
     assert_eq!(ids(&polled), [m4.to_string()]);
-    // `since` (an RFC 3339 date) is strictly after.
+    // `since` (an RFC 3339 date) is inclusive of that instant (ADR-0001 D65): the message the
+    // client already holds comes back with the newer ones, and the client drops it by id.
     let since = all.body["messages"][2]["sentDate"]
         .as_str()
         .unwrap()
         .to_string();
     let polled = get(ACME, &format!("{}?since={since}", path(id, "messages")), &t).await;
-    assert_eq!(ids(&polled), [m4.to_string()]);
+    assert_eq!(ids(&polled), [m3, m4].map(|m| m.to_string()));
 
     let both = format!("cursor={latest}&since={since}");
     for (query, pointer) in [
@@ -550,4 +551,142 @@ async fn messages_come_oldest_first_page_by_cursor_and_poll_by_cursor_or_since()
     )
     .await
     .assert_problem(404, "CONVERSATION_NOT_FOUND");
+}
+
+fn message_ids(res: &Res) -> Vec<String> {
+    res.body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn order_desc_opens_on_the_newest_page_and_the_cursor_loads_older_ones_without_gaps() {
+    let t = user_with(ACME, &[READ]).await;
+    let id = seed_conversation(ACME, &Spec::new(&tag("latest"))).await;
+    let mut all = Vec::new();
+    for (n, age) in [60, 50, 40, 30, 20].into_iter().enumerate() {
+        all.push(
+            seed_message(ACME, id, &format!("m{n}"), n % 2 == 0, age)
+                .await
+                .to_string(),
+        );
+    }
+    let url = |query: &str| format!("{}?{query}", path(id, "messages"));
+
+    // The newest two, still displayed oldest -> newest, with a cursor to the older ones.
+    let first = get(ACME, &url("order=desc&limit=2"), &t).await;
+    first.assert_status(200);
+    assert_eq!(message_ids(&first), all[3..].to_vec());
+    assert_eq!(
+        first.body["latestCursor"],
+        get(ACME, &url("limit=5"), &t).await.body["latestCursor"]
+    );
+    let older = first.body["nextCursor"]
+        .as_str()
+        .expect("older messages exist")
+        .to_string();
+
+    let second = get(
+        ACME,
+        &url(&format!("order=desc&limit=2&cursor={older}")),
+        &t,
+    )
+    .await;
+    second.assert_status(200);
+    assert_eq!(message_ids(&second), all[1..3].to_vec());
+    let older = second.body["nextCursor"]
+        .as_str()
+        .expect("one older message")
+        .to_string();
+
+    let third = get(
+        ACME,
+        &url(&format!("order=desc&limit=2&cursor={older}")),
+        &t,
+    )
+    .await;
+    assert_eq!(message_ids(&third), all[..1].to_vec());
+    assert_eq!(third.body["nextCursor"], Value::Null);
+
+    // A window that holds the whole thread has nothing older; the default order is unchanged.
+    let whole = get(ACME, &url("order=desc&limit=5"), &t).await;
+    assert_eq!(message_ids(&whole), all);
+    assert_eq!(whole.body["nextCursor"], Value::Null);
+    assert_eq!(
+        message_ids(&get(ACME, &url("limit=2"), &t).await),
+        all[..2].to_vec()
+    );
+    assert_eq!(
+        message_ids(&get(ACME, &url("order=asc&limit=2"), &t).await),
+        all[..2].to_vec()
+    );
+
+    // The latest cursor of the newest page polls forward exactly as before.
+    let latest = first.body["latestCursor"].as_str().unwrap().to_string();
+    let m5 = seed_message(ACME, id, "m5", true, 1).await;
+    let polled = get(ACME, &url(&format!("cursor={latest}")), &t).await;
+    assert_eq!(message_ids(&polled), [m5.to_string()]);
+
+    // Invalid combinations are 400 with the offending member.
+    let cursor = first.body["latestCursor"].as_str().unwrap().to_string();
+    let since = "2030-01-01T00:00:00Z";
+    for (query, pointer) in [
+        ("order=sideways".to_string(), "/order"),
+        (format!("order=desc&since={since}"), "/since"),
+        (
+            format!("order=desc&cursor={cursor}&since={since}"),
+            "/since",
+        ),
+        ("order=desc&cursor=zz".to_string(), "/cursor"),
+        ("order=desc&limit=0".to_string(), "/limit"),
+        ("order=asc&order=desc".to_string(), "/order"),
+    ] {
+        let res = get(ACME, &url(&query), &t).await;
+        res.assert_problem(400, "VALIDATION_ERROR");
+        assert_eq!(res.pointers(), [pointer], "{query}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn messages_sharing_an_instant_are_never_missed_by_a_poller() {
+    let t = user_with(ACME, &[READ]).await;
+    let id = seed_conversation(ACME, &Spec::new(&tag("same"))).await;
+    let url = |query: &str| format!("{}?{query}", path(id, "messages"));
+    let instant = "2026-03-01T10:00:00.123456Z";
+    let a = seed_message_at(ACME, id, "a", instant).await;
+
+    let held = get(ACME, &url(""), &t).await;
+    assert_eq!(message_ids(&held), [a.to_string()]);
+    let cursor = held.body["latestCursor"].as_str().unwrap().to_string();
+    let since = held.body["messages"][0]["sentDate"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // A second message with the SAME instant arrives after the poller read the first.
+    let b = seed_message_at(ACME, id, "b", instant).await;
+    // The exact keyset cursor sees exactly the new one ...
+    let by_cursor = get(ACME, &url(&format!("cursor={cursor}")), &t).await;
+    assert_eq!(message_ids(&by_cursor), [b.to_string()]);
+    // ... and `since` (inclusive) sees it too, together with the one the client holds (dedupe by id).
+    let by_since = get(ACME, &url(&format!("since={since}")), &t).await;
+    assert_eq!(message_ids(&by_since), [a, b].map(|m| m.to_string()));
+
+    // Newest page and older pages keep both of them, once.
+    let newest = get(ACME, &url("order=desc&limit=1"), &t).await;
+    assert_eq!(message_ids(&newest), [b.to_string()]);
+    let older = newest.body["nextCursor"].as_str().unwrap().to_string();
+    let rest = get(
+        ACME,
+        &url(&format!("order=desc&limit=1&cursor={older}")),
+        &t,
+    )
+    .await;
+    assert_eq!(message_ids(&rest), [a.to_string()]);
+    assert_eq!(rest.body["nextCursor"], Value::Null);
 }

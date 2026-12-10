@@ -739,6 +739,33 @@ impl TenantTx {
         Ok(Page::from_rows(rows, limit))
     }
 
+    /// The newest messages of a conversation, or the ones strictly older than `before` (the
+    /// (sent_date, id) of the oldest message the client has). Soft-deleted excluded. Picked newest
+    /// first by (sent_date, id) and returned oldest first within the page; `has_more` says older
+    /// messages exist.
+    pub async fn list_chat_messages_before(
+        &mut self,
+        conversation_id: Uuid,
+        before: Option<(DateTime<Utc>, Uuid)>,
+        limit: i64,
+    ) -> Result<Page<ChatMessage>, StoreError> {
+        let rows: Vec<ChatMessage> = sqlx::query_as(&format!(
+            "SELECT {MESSAGE_COLS} FROM console_messages \
+             WHERE conversation_id = $1 AND deleted_at IS NULL \
+               AND ($2::timestamptz IS NULL OR (sent_date, id) < ($2::timestamptz, $3::uuid)) \
+             ORDER BY sent_date DESC, id DESC LIMIT $4"
+        ))
+        .bind(conversation_id)
+        .bind(before.map(|a| a.0))
+        .bind(before.map(|a| a.1))
+        .bind(limit.max(0) + 1)
+        .fetch_all(&mut **self)
+        .await?;
+        let mut page = Page::from_rows(rows, limit);
+        page.items.reverse();
+        Ok(page)
+    }
+
     /// Appends an event; `None` when the (tenant, external_id) already exists (a replayed
     /// provider event: nothing is written, the transaction stays usable).
     pub async fn record_chat_event(

@@ -42,6 +42,8 @@ async fn all_routes(host: &str, t: Option<&str>) -> Vec<Res> {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn an_unlicensed_tenant_gets_403_module_not_licensed_before_any_other_error() {
+    // Restores the licence(s) even if an assertion below fails or panics.
+    let _licence_0 = licence_guard::LicenceGuard::new("globex", "arconte");
     set_licence("globex", true).await;
     let t = admin(GLOBEX).await; // setup:manage, holds app.arconte:visible from the seed
     let no_grants = user_with(GLOBEX, &[]).await; // no capability either

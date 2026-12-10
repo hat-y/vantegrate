@@ -12,7 +12,7 @@
 //! | `GET /conversations/{id}` | read | 200 one conversation (the list DTO) |
 //! | `GET /operators` | read | 200 assignable users + `currentUserId` |
 //! | `GET /folders` | read | 200 folders + `unfiledCount` |
-//! | `GET /conversations/{id}/messages` | read | 200 page, oldest first |
+//! | `GET /conversations/{id}/messages` | read | 200 page, oldest first (`order=desc`: newest page) |
 //! | `PUT /conversations/{id}/human-in-the-loop` | take-control (on) / return-control (off) | 200 conversation |
 //! | `POST /conversations/{id}/messages` | send | 201 message (stored + outbox row) |
 //! | `PATCH /conversations/{id}/display-name` | send | 200 |
@@ -748,15 +748,18 @@ async fn list_operators(
         .list_active_chat_users()
         .await
         .map_err(|e| internal(&e))?;
+    let ids: Vec<Uuid> = users.iter().map(|u| u.id).collect();
+    let capabilities = tx
+        .effective_capabilities_of(&ids)
+        .await
+        .map_err(|e| internal(&e))?;
     let mut operators = Vec::new();
     for user in users {
-        let caps = tx
-            .effective_capabilities(user.id)
-            .await
-            .map_err(|e| internal(&e))?;
-        let assignable = [TOOL_SEND, TOOL_TAKE_CONTROL]
-            .iter()
-            .any(|tool| caps.allows(ResourceType::Tool, tool, Action::Execute));
+        let assignable = capabilities.get(&user.id).is_some_and(|caps| {
+            [TOOL_SEND, TOOL_TAKE_CONTROL]
+                .iter()
+                .any(|tool| caps.allows(ResourceType::Tool, tool, Action::Execute))
+        });
         if assignable {
             operators.push(ChatOperatorDto {
                 id: user.id.to_string(),
@@ -842,36 +845,67 @@ async fn list_messages(
     let limit = params.limit(50, 200)?;
     let cursor = params.get(&["cursor"])?;
     let since = params.get(&["since"])?;
-    let after = match (cursor, since) {
-        (Some(_), Some(_)) => {
+    let newest_first = match params.get(&["order"])? {
+        None | Some("asc") => false,
+        Some("desc") => true,
+        Some(_) => {
             return Err(ApiError::validation(vec![field(
-                "/since",
-                "use either cursor or since",
+                "/order",
+                "order must be asc or desc",
             )]));
         }
-        (Some(raw), None) => Some(decode_message_cursor(raw)?),
-        // Strictly after `since`: the largest id sorts last among messages of the same instant.
-        (None, Some(raw)) => {
+    };
+    if cursor.is_some() && since.is_some() {
+        return Err(ApiError::validation(vec![field(
+            "/since",
+            "use either cursor or since",
+        )]));
+    }
+    if newest_first && since.is_some() {
+        return Err(ApiError::validation(vec![field(
+            "/since",
+            "since cannot be used with order=desc",
+        )]));
+    }
+    let position = match cursor {
+        Some(raw) => Some(decode_message_cursor(raw)?),
+        None => None,
+    };
+    // `since` is INCLUSIVE: messages can share an instant, so a poller that resumes from the
+    // `sentDate` it holds must see the others of that instant (it drops the ones it has by id).
+    // The cursor is the exact (sent_date, id) keyset and has no such ambiguity.
+    let since_from = match since {
+        Some(raw) => {
             let at = DateTime::parse_from_rfc3339(raw)
                 .map_err(|_| {
                     ApiError::validation(vec![field("/since", "since must be an RFC 3339 date")])
                 })?
                 .with_timezone(&Utc);
-            Some((at, Uuid::max()))
+            Some((at, Uuid::nil()))
         }
-        (None, None) => None,
+        None => None,
     };
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     tx.find_chat_conversation(id)
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(conversation_not_found)?;
-    let page = tx
-        .list_chat_messages(id, after, limit)
-        .await
-        .map_err(|e| internal(&e))?;
+    let page = if newest_first {
+        tx.list_chat_messages_before(id, position, limit).await
+    } else {
+        tx.list_chat_messages(id, position.or(since_from), limit)
+            .await
+    }
+    .map_err(|e| internal(&e))?;
     let latest_cursor = page.items.last().map(encode_message_cursor);
-    let next_cursor = page.has_more.then(|| latest_cursor.clone()).flatten();
+    // Ascending: more NEWER messages follow the last one. Descending: older ones precede the first.
+    let next_cursor = if newest_first {
+        page.has_more
+            .then(|| page.items.first().map(encode_message_cursor))
+            .flatten()
+    } else {
+        page.has_more.then(|| latest_cursor.clone()).flatten()
+    };
     let outgoing: Vec<Uuid> = page
         .items
         .iter()

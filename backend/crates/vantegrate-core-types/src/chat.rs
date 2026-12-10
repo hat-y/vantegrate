@@ -122,9 +122,11 @@ pub struct ChatMessageDto {
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChatMessagePageDto {
-    /// Oldest first.
+    /// Oldest first, also with `order=desc` (which picks the newest page).
     pub messages: Vec<ChatMessageDto>,
-    /// More messages follow this page: pass it as `cursor`; `null` on the last page.
+    /// More messages follow this page: pass it as `cursor`; `null` on the last page. With
+    /// `order=desc` it is the position of the first (oldest) message of the page: pass it as
+    /// `cursor` with `order=desc` to load the page of older messages.
     #[serde(rename = "nextCursor")]
     pub next_cursor: Option<String>,
     /// Position of the last message returned (`null` for an empty page): pass it as `cursor` to

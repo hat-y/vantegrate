@@ -12,6 +12,9 @@
 //! in `GET /api/chat/messages` only because replies are stored as messages regardless of the
 //! outbox delivery: that is what these tests prove.
 
+#[path = "../common/licence_guard.rs"]
+mod licence_guard;
+
 mod limits;
 mod read;
 mod send;

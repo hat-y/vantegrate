@@ -9,6 +9,9 @@
 //! `--test-threads=1`: one test flips globex's `assistant-runtime` licence and the stubs' logs are
 //! read by position. Every bot key is unique to its test (the tenants are shared).
 
+#[path = "../common/licence_guard.rs"]
+mod licence_guard;
+
 mod access;
 mod chat;
 mod lifecycle;
