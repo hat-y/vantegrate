@@ -12,6 +12,9 @@ home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorep
 - **S5** Already done in this request: "Chat Console" -> "Consola de chat" (web labels, Setup, permission catalog, backend navigation seed for new tenants; existing tenant renamed through the admin navigation).
 
 - **S6** (user, verbatim): "No me gusto el Inicio realmente, para que sirve este inicio? Porque acordate que no todos van a tener sellium en si". Decision: "Entrar directo a la app (Recomendado)" — like Salesforce, each profile has a default app and on login the user lands on that app's Panel (or the last app used); the "Aplicaciones" selector switches apps; there is no general Inicio, only a "sin aplicaciones" screen when the company has none. The fake /dashboard is removed.
+- **S7** Landing app (user answer): "Última usada (o la predeterminada)" — the user enters the last app they used; the first time, the default app of their profile (configured per profile in Configuración, like Salesforce).
+- **S8** Panels (user answer): "Panel de Sellium con datos reales" — Sellium's Panel shows real figures from the database (conversations without assignee, needing a person, orders to confirm, etc.), no invented data; Arconte uses its Estadísticas tab as entry.
+- **S9** Gear (user answer): "Sí, ocultarla" — users without the Setup permission do not see the Configuración gear.
 
 ## Tasks
 
@@ -34,4 +37,5 @@ home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorep
 - **L6** T1 done: rename committed; checks tsc 0, eslint 0, vitest 2485 passed (navigation snapshot updated), run-rust green, e2e 52/52 with the new label. Production: bravik tab renamed via PATCH /api/v1/admin/navigation/apps/sellium/tabs/chat-console (200; /api/v1/navigation returns "Consola de chat"). Web deploy carries the Setup/permission texts.
 - **L7** T5 mockup in design/inicio/ (01 con apps, admin; 02 sin apps, usuario/admin toggle; 03 solo Sellium nuevo con primeros pasos). Real shell from the validated Arconte artboards; rendered with Playwright, no errors; parent reviewed 01. Open points for implementation: real per-app counts need summary endpoints per app; gear hidden for non-admins (worker's assumption, matches setup:manage gating); "Vistos recientemente" needs a recent-records source.
 - **L8** (user, verbatim): "No me gusto el Inicio realmente, para que sirve este inicio? Porque acordate que no todos van a tener sellium en si" -> S6 (enter directly into the app).
+- **L9** (user answers) S7 last-used/default app, S8 real Sellium Panel, S9 hide the gear for non-admins.
 
