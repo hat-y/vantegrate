@@ -134,6 +134,18 @@ fn local_day(d: NaiveDate) -> String {
     format!("{:02}/{:02}/{:04}", d.day(), d.month(), d.year())
 }
 
+/// Neutralizes a free-text cell for spreadsheets (OWASP CSV injection): a text that starts with
+/// `=`, `+`, `-`, `@`, TAB or CR would run as a formula, so it gets a leading single quote. Only
+/// text cells go through this; amount and quantity columns are [`Cell::Number`] and may be
+/// legitimately negative (a credit note total).
+pub(crate) fn neutralize(value: &str) -> String {
+    if value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{value}")
+    } else {
+        value.to_string()
+    }
+}
+
 /// A text as a delimited cell: line breaks become a space; tabs have no quoting (the text cannot
 /// carry one), the other separators quote a cell that holds the separator or a quote.
 fn quoted(value: &str, separator: char) -> String {
@@ -170,7 +182,7 @@ fn delimited(
             .iter()
             .map(|c| match c {
                 Cell::Empty => String::new(),
-                Cell::Text(t) => quoted(t, separator),
+                Cell::Text(t) => quoted(&neutralize(t), separator),
                 Cell::Date(d) if local_dates => local_day(*d),
                 Cell::Date(d) => iso_day(*d),
                 Cell::Number(n) if decimal_comma => n.replace('.', ","),
@@ -182,7 +194,32 @@ fn delimited(
     lines.join("\r\n") + "\r\n"
 }
 
-fn workbook(table: &[Vec<Cell>]) -> Result<Vec<u8>, XlsxError> {
+/// Why an export could not be built.
+#[derive(Debug)]
+pub(crate) enum ExportError {
+    Xlsx(XlsxError),
+    /// A stored decimal that is not a number (never exported as 0).
+    BadNumber(String),
+}
+
+impl std::fmt::Display for ExportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Xlsx(e) => write!(f, "xlsx export failed: {e}"),
+            Self::BadNumber(n) => write!(f, "stored decimal is not a number: {n:?}"),
+        }
+    }
+}
+
+impl std::error::Error for ExportError {}
+
+impl From<XlsxError> for ExportError {
+    fn from(e: XlsxError) -> Self {
+        Self::Xlsx(e)
+    }
+}
+
+fn workbook(table: &[Vec<Cell>]) -> Result<Vec<u8>, ExportError> {
     let mut book = Workbook::new();
     let sheet = book.add_worksheet();
     sheet.set_name(SHEET_NAME)?;
@@ -208,7 +245,7 @@ fn workbook(table: &[Vec<Cell>]) -> Result<Vec<u8>, XlsxError> {
                     sheet.write_datetime_with_format(r, c, &when, &day)?;
                 }
                 Cell::Number(n) => {
-                    let value: f64 = n.parse().unwrap_or(0.0);
+                    let value: f64 = n.parse().map_err(|_| ExportError::BadNumber(n.clone()))?;
                     // Two-decimal amounts get the thousands format; other numbers stay plain.
                     if n.rsplit_once('.').is_some_and(|(_, f)| f.len() == 2) {
                         sheet.write_number_with_format(r, c, value, &money)?;
@@ -220,14 +257,14 @@ fn workbook(table: &[Vec<Cell>]) -> Result<Vec<u8>, XlsxError> {
             c += 1;
         }
     }
-    book.save_to_buffer()
+    Ok(book.save_to_buffer()?)
 }
 
 /// The file for `format` (`xlsx`, `csv`, `csv-semicolon`, `tsv`; anything else is a caller bug).
 pub(crate) fn build(
     docs: &[(ArconteDocumentRow, Vec<ArconteLineRow>)],
     format: &str,
-) -> Result<Vec<u8>, XlsxError> {
+) -> Result<Vec<u8>, ExportError> {
     let table = rows(docs);
     Ok(match format {
         "xlsx" => workbook(&table)?,
@@ -280,6 +317,42 @@ mod tests {
                 .unwrap()
                 .contains("\tPerez, \"Hnos\" SA\t")
         );
+    }
+
+    #[test]
+    fn neutralize_prefixes_formula_starters_only() {
+        for t in ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx"] {
+            assert_eq!(neutralize(t), format!("'{t}"));
+        }
+        for t in ["", "Perez", "a=b", "'=x", " =x", "1-2"] {
+            assert_eq!(neutralize(t), t);
+        }
+    }
+
+    #[test]
+    fn text_is_neutralized_but_numbers_keep_their_sign() {
+        let mut row = vec![Cell::Empty; HEADERS.len()];
+        row[7] = Cell::Text("=HYPERLINK(\"x\")".into());
+        row[22] = Cell::Number("-123.45".into());
+        let table = vec![row];
+        let csv = delimited(&table, ',', false, false);
+        assert!(csv.contains("\"'=HYPERLINK(\"\"x\"\")\""));
+        assert!(csv.contains(",-123.45,"));
+        let semi = delimited(&table, ';', true, true);
+        assert!(semi.contains(";-123,45;"));
+        let tsv = delimited(&table, '\t', false, false);
+        assert!(tsv.contains("\t'=HYPERLINK(\"x\")\t"));
+        assert!(tsv.contains("\t-123.45\t"));
+    }
+
+    #[test]
+    fn xlsx_fails_on_a_stored_decimal_that_is_not_a_number() {
+        let mut row = vec![Cell::Empty; HEADERS.len()];
+        row[22] = Cell::Number("abc".into());
+        assert!(matches!(
+            workbook(&[row]),
+            Err(ExportError::BadNumber(n)) if n == "abc"
+        ));
     }
 
     #[test]

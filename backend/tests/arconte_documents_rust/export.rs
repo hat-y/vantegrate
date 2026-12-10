@@ -310,3 +310,73 @@ async fn a_document_without_lines_is_one_row_and_a_blank_format_uses_the_default
     );
     assert_eq!(cells[25], code);
 }
+
+/// An approved document without lines whose supplier is `name` and whose total is `total`.
+async fn approved_with(name: &str, total: &str) -> Uuid {
+    let (id, _) = insert_doc(ACME, &Seed::new("approved").supplier(name)).await;
+    sqlx::query("UPDATE arconte_documents SET total_amount = $2::text::numeric WHERE id = $1")
+        .bind(id)
+        .bind(total)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    id
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn text_cells_that_look_like_formulas_are_neutralized_in_delimited_exports() {
+    let t = admin(ACME).await;
+    let formula = "=HYPERLINK(\"x\")";
+    let cases = [
+        ("csv", "\"'=HYPERLINK(\"\"x\"\")\"", ","),
+        ("csv-semicolon", "\"'=HYPERLINK(\"\"x\"\")\"", ";"),
+        ("tsv", "'=HYPERLINK(\"x\")", "\t"),
+    ];
+    for (format, cell, sep) in cases {
+        let id = approved_with(formula, "1210.50").await;
+        let res = export(&t, format, id).await;
+        assert_eq!(res.status, 200, "{}", res.text());
+        let body = res.text();
+        assert!(
+            body.contains(&format!("{sep}{cell}{sep}")),
+            "{format}: {body}"
+        );
+        assert!(!body.contains(&format!("{sep}{formula}{sep}")), "{format}");
+        assert!(
+            !body.contains(&format!("{sep}\"{formula}\"{sep}")),
+            "{format}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_negative_credit_note_total_is_not_prefixed() {
+    let t = admin(ACME).await;
+    for (format, sep, total) in [
+        ("csv", ",", "-123.45"),
+        ("csv-semicolon", ";", "-123,45"),
+        ("tsv", "\t", "-123.45"),
+    ] {
+        let id = approved_with("Nota de credito SA", "-123.45").await;
+        let body = export(&t, format, id).await.text();
+        assert!(
+            body.contains(&format!("{sep}{total}{sep}")),
+            "{format}: {body}"
+        );
+        assert!(!body.contains(&format!("'{total}")), "{format}: {body}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn xlsx_still_exports_a_formula_looking_supplier_as_a_string() {
+    // `write_string` never makes a formula; the workbook is built and the document leaves.
+    let t = admin(ACME).await;
+    let id = approved_with("=HYPERLINK(\"x\")", "-123.45").await;
+    let res = export(&t, "xlsx", id).await;
+    assert_eq!(res.status, 200, "{}", String::from_utf8_lossy(&res.bytes));
+    assert_eq!(&res.bytes[..2], b"PK");
+    assert_eq!(status_of(id).await, "exported");
+}

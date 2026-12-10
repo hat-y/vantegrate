@@ -1015,19 +1015,28 @@ async fn patch_document(
                 confidence.remove(s.api);
             }
         }
-        tx.update_arconte_document(
-            id,
-            &assignments,
-            &corrected,
-            &Value::Object(confidence).to_string(),
-        )
-        .await
-        .map_err(|e| internal(&e))?;
-    }
-    if let Some(lines) = &lines {
-        tx.replace_arconte_lines(id, lines)
+        if !tx
+            .update_arconte_document(
+                id,
+                &assignments,
+                &corrected,
+                &Value::Object(confidence).to_string(),
+            )
             .await
-            .map_err(|e| internal(&e))?;
+            .map_err(|e| internal(&e))?
+        {
+            return Err(not_editable(&row.status));
+        }
+    }
+    // Replacing the lines also records "lines" in `corrected_fields` and marks the document as
+    // touched, so a lines-only correction leaves a trace like any field edit.
+    if let Some(lines) = &lines
+        && !tx
+            .replace_arconte_lines(id, lines)
+            .await
+            .map_err(|e| internal(&e))?
+    {
+        return Err(not_editable(&row.status));
     }
     let out = detail(&mut tx, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
@@ -1060,9 +1069,15 @@ async fn approve_document(
             "El documento tiene errores de validación sin resolver: corregilos antes de aprobar.",
         ));
     }
-    tx.approve_arconte_document(id, principal.user.id)
+    if !tx
+        .approve_arconte_document(id, principal.user.id)
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| internal(&e))?
+    {
+        return Err(invalid_state(
+            "Solo se puede aprobar un documento en Revisión o Validado.",
+        ));
+    }
     let out = detail(&mut tx, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
@@ -1087,9 +1102,15 @@ async fn reprocess_document(
             "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
         ));
     }
-    tx.reprocess_arconte_document(id)
+    if !tx
+        .reprocess_arconte_document(id)
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| internal(&e))?
+    {
+        return Err(invalid_state(
+            "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
+        ));
+    }
     let out = detail(&mut tx, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
@@ -1107,9 +1128,13 @@ async fn delete_document(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
-    tx.soft_delete_arconte_document(id)
+    if !tx
+        .soft_delete_arconte_document(id)
         .await
-        .map_err(|e| internal(&e))?;
+        .map_err(|e| internal(&e))?
+    {
+        return Err(not_found());
+    }
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1175,9 +1200,15 @@ async fn export_documents(
     }
     let file = crate::arconte_export::build(&docs, &format).map_err(|e| ApiError::internal(&e))?;
     let exported: Vec<Uuid> = docs.iter().map(|(d, _)| d.id).collect();
-    tx.mark_arconte_exported(&exported)
+    let marked = tx
+        .mark_arconte_exported(&exported)
         .await
         .map_err(|e| internal(&e))?;
+    if marked != exported.len() as u64 {
+        return Err(invalid_state(
+            "Algún documento cambió de estado durante la exportación: volvé a intentarlo.",
+        ));
+    }
     tx.commit().await.map_err(|e| internal(&e))?;
     let name = format!(
         "arconte-export-{}.{}",

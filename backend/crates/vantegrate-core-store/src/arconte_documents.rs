@@ -277,14 +277,16 @@ impl TenantTx {
     }
 
     /// Applies a person's edit: the assigned columns, the corrected-field list, the per-field
-    /// confidence (jsonb text) and `human_touched`.
+    /// confidence (jsonb text) and `human_touched`. Only a live document in `review`, `validated`
+    /// or `error` is touched (defense in depth: the API already locks and checks); `false` = no
+    /// row matched.
     pub async fn update_arconte_document(
         &mut self,
         id: Uuid,
         assignments: &[(&'static str, PatchValue)],
         corrected_fields: &[String],
         field_confidence: &str,
-    ) -> Result<(), StoreError> {
+    ) -> Result<bool, StoreError> {
         let mut q = QueryBuilder::new("UPDATE arconte_documents SET human_touched = true, ");
         q.push("updated_at = clock_timestamp(), corrected_fields = ")
             .push_bind(corrected_fields.to_vec())
@@ -300,17 +302,35 @@ impl TenantTx {
                 PatchValue::Numeric(v) => q.push_bind(v.clone()).push("::text::numeric"),
             };
         }
-        q.push(" WHERE id = ").push_bind(id);
-        q.build().execute(&mut **self).await?;
-        Ok(())
+        q.push(
+            " WHERE deleted_at IS NULL AND status IN ('review', 'validated', 'error') AND id = ",
+        )
+        .push_bind(id);
+        Ok(q.build().execute(&mut **self).await?.rows_affected() > 0)
     }
 
-    /// Replaces every line of the document (numbered 1..n in order).
+    /// Replaces every line of the document (numbered 1..n in order). The edit leaves a trace:
+    /// `human_touched` and `"lines"` in `corrected_fields` (a lines-only correction included).
+    /// Only a live document in `review`, `validated` or `error` is touched; `false` = no row
+    /// matched and the lines are left as they were.
     pub async fn replace_arconte_lines(
         &mut self,
         id: Uuid,
         lines: &[ArconteLineRow],
-    ) -> Result<(), StoreError> {
+    ) -> Result<bool, StoreError> {
+        let touched = sqlx::query(
+            "UPDATE arconte_documents SET updated_at = clock_timestamp(), human_touched = true, \
+               corrected_fields = CASE WHEN 'lines' = ANY(corrected_fields) THEN corrected_fields \
+                 ELSE array_append(corrected_fields, 'lines') END \
+             WHERE id = $1 AND deleted_at IS NULL AND status IN ('review', 'validated', 'error')",
+        )
+        .bind(id)
+        .execute(&mut **self)
+        .await?
+        .rows_affected();
+        if touched == 0 {
+            return Ok(false);
+        }
         sqlx::query("DELETE FROM arconte_document_lines WHERE document_id = $1")
             .bind(id)
             .execute(&mut **self)
@@ -336,51 +356,55 @@ impl TenantTx {
             .execute(&mut **self)
             .await?;
         }
-        sqlx::query("UPDATE arconte_documents SET updated_at = clock_timestamp(), human_touched = true WHERE id = $1")
-            .bind(id)
-            .execute(&mut **self)
-            .await?;
-        Ok(())
+        Ok(true)
     }
 
-    /// `approved`, stamped with who and when; a person approved it, so it counts as touched.
+    /// `approved`, stamped with who and when; a person approved it, so it counts as touched. Only a
+    /// live document in `review` or `validated` changes; `false` = no row matched.
     pub async fn approve_arconte_document(
         &mut self,
         id: Uuid,
         approver: Uuid,
-    ) -> Result<(), StoreError> {
-        sqlx::query(
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
             "UPDATE arconte_documents SET status = 'approved', approved_at = clock_timestamp(), \
-               approved_by = $2, human_touched = true, updated_at = clock_timestamp() WHERE id = $1",
+               approved_by = $2, human_touched = true, updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND status IN ('review', 'validated')",
         )
         .bind(id)
         .bind(approver)
         .execute(&mut **self)
-        .await?;
-        Ok(())
+        .await?
+        .rows_affected()
+            > 0)
     }
 
     /// Back to `processing` (T7 enqueues the reading); clears the error and the approval stamp.
-    pub async fn reprocess_arconte_document(&mut self, id: Uuid) -> Result<(), StoreError> {
-        sqlx::query(
+    /// Only a live document in `review`, `validated` or `error` changes; `false` = no row matched.
+    pub async fn reprocess_arconte_document(&mut self, id: Uuid) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
             "UPDATE arconte_documents SET status = 'processing', error_message = NULL, \
-               approved_at = NULL, approved_by = NULL, updated_at = clock_timestamp() WHERE id = $1",
+               approved_at = NULL, approved_by = NULL, updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND status IN ('review', 'validated', 'error')",
         )
         .bind(id)
         .execute(&mut **self)
-        .await?;
-        Ok(())
+        .await?
+        .rows_affected()
+            > 0)
     }
 
-    pub async fn soft_delete_arconte_document(&mut self, id: Uuid) -> Result<(), StoreError> {
-        sqlx::query(
+    /// Soft delete of a live document (any status); `false` = no row matched.
+    pub async fn soft_delete_arconte_document(&mut self, id: Uuid) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
             "UPDATE arconte_documents SET deleted_at = clock_timestamp(), \
-               updated_at = clock_timestamp() WHERE id = $1",
+               updated_at = clock_timestamp() WHERE id = $1 AND deleted_at IS NULL",
         )
         .bind(id)
         .execute(&mut **self)
-        .await?;
-        Ok(())
+        .await?
+        .rows_affected()
+            > 0)
     }
 
     /// Documents to export (at most 500, by issue date then code) with their lines: `ids` empty =
@@ -409,15 +433,18 @@ impl TenantTx {
         Ok(out)
     }
 
-    pub async fn mark_arconte_exported(&mut self, ids: &[Uuid]) -> Result<(), StoreError> {
-        sqlx::query(
+    /// Moves the live `approved` / already `exported` documents among `ids` to `exported`;
+    /// returns how many rows changed.
+    pub async fn mark_arconte_exported(&mut self, ids: &[Uuid]) -> Result<u64, StoreError> {
+        Ok(sqlx::query(
             "UPDATE arconte_documents SET status = 'exported', exported_at = clock_timestamp(), \
-               updated_at = clock_timestamp() WHERE id = ANY($1)",
+               updated_at = clock_timestamp() \
+             WHERE id = ANY($1) AND deleted_at IS NULL AND status IN ('approved', 'exported')",
         )
         .bind(ids.to_vec())
         .execute(&mut **self)
-        .await?;
-        Ok(())
+        .await?
+        .rows_affected())
     }
 
     /// The tenant's stored settings; `None` while nobody saved them (the API then uses defaults).

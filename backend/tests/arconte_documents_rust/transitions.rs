@@ -193,6 +193,28 @@ async fn lines_are_replaced_as_a_numbered_set() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_lines_only_edit_records_lines_in_corrected_fields() {
+    let t = admin(ACME).await;
+    let (id, _) = insert_doc(ACME, &Seed::new("review")).await;
+    assert_eq!(
+        get(ACME, &doc_path(id), &t).await.ok(200)["correctedFields"],
+        json!([])
+    );
+    let lines = json!({"lines": [{"description": "Tornillo", "quantity": 1}]});
+    let doc = patch(ACME, &doc_path(id), &t, lines.clone()).await.ok(200);
+    assert_eq!(doc["humanTouched"], true);
+    assert_eq!(doc["correctedFields"], json!(["lines"]));
+    // Editing the lines again, or a field after, keeps a single "lines" entry.
+    let doc = patch(ACME, &doc_path(id), &t, lines).await.ok(200);
+    assert_eq!(doc["correctedFields"], json!(["lines"]));
+    let doc = patch(ACME, &doc_path(id), &t, json!({"supplierName": "Nuevo SA"}))
+        .await
+        .ok(200);
+    assert_eq!(doc["correctedFields"], json!(["lines", "supplierName"]));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn a_bad_edit_is_a_400_that_changes_nothing() {
     let t = admin(ACME).await;
     let (id, _) = insert_doc(ACME, &Seed::new("review").supplier("Intacto SA")).await;

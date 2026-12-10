@@ -240,3 +240,34 @@ async fn codes_are_numbered_per_tenant_without_gaps() {
     assert_eq!(code_number(&code), code_number(&a2) + 1);
     assert_eq!(get(ACME, &doc_path(id), &t).await.ok(200)["code"], code);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_approved_document_of_one_tenant_never_leaves_through_another_tenants_export() {
+    let _licence = licence_guard::LicenceGuard::new("globex", "arconte");
+    set_licence("globex", true).await;
+    let acme = admin(ACME).await;
+    let globex = admin(GLOBEX).await;
+    let name = token("Exportable ");
+    let (id, _) = insert_doc(GLOBEX, &Seed::new("approved").supplier(&name)).await;
+    let export_url = format!("{API}/documents/export");
+
+    // By id: acme cannot export it, and it stays approved.
+    post(ACME, &export_url, &acme, Some(json!({"ids": [id]})))
+        .await
+        .problem(409, "ARCONTE_NOTHING_TO_EXPORT", None);
+    assert_eq!(status_of(id).await, "approved");
+
+    // Without ids: acme exports only its own approved documents (or has nothing to export).
+    let all = post(ACME, &export_url, &acme, Some(json!({"format": "csv"}))).await;
+    assert!(matches!(all.status.as_u16(), 200 | 409), "{}", all.text());
+    assert!(!all.text().contains(&name));
+    assert_eq!(status_of(id).await, "approved");
+
+    // Its own tenant still lists and exports it.
+    let q = format!("{API}/documents?q={}", name.replace(' ', "%20"));
+    assert_eq!(get(GLOBEX, &q, &globex).await.ok(200)["total"], 1);
+    let own = post(GLOBEX, &export_url, &globex, Some(json!({"ids": [id], "format": "csv"}))).await;
+    assert_eq!(own.status, 200, "{}", own.text());
+    assert!(own.text().contains(&name));
+}
