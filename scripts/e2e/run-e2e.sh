@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Playwright e2e of apps/web against the Rust backend (T54, S2, S32), black box through a real browser:
+#   throwaway database (lib-db.sh, owned by vantegrate_migrator + hardened) -> migrate + seed-dev
+#   (tenants/acme, globex, bravik-tool) as vantegrate_migrator -> `vantegrate-core-api serve` as the
+#   NON-superuser vantegrate_app role (BASE_DOMAIN=localhost, CHAT_DISPATCH_ENABLED=false, login and
+#   web-chat limits effectively off, bot batch window far away so no bot job fires) -> `next dev` with
+#   BACK_URL pointing at it and the SAME JWT_SECRET -> `playwright test` (apps/web/playwright.config.ts).
+# Tenants are reached as http://<slug>.localhost:<web port> (Chromium resolves *.localhost); the
+# public web-chat calls go straight to the API with a Host header.
+# Always stops both servers (whole process groups) and drops the database; logs are kept on failure.
+# The exit code is Playwright's (or the first setup failure).
+# Env overrides: see lib-db.sh; E2E_API_PORT (3948), E2E_WEB_PORT (3950); extra arguments are passed
+# to `playwright test` (e.g. scripts/e2e/run-e2e.sh auth).
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+API_PORT="${E2E_API_PORT:-3948}"
+WEB_PORT="${E2E_WEB_PORT:-3950}"
+HOST=127.0.0.1
+# shellcheck source=../contracts/lib-db.sh
+source "$REPO_ROOT/scripts/contracts/lib-db.sh"
+DB_NAME="e2e_rust_$(date +%s)_$$"
+LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/e2e-rust.XXXXXX")"
+API_PID=""
+WEB_PID=""
+
+export PATH="$HOME/.cargo/bin:$PATH"
+export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.100.1}"
+export MISE_AUTO_INSTALL=0
+
+# Shared by the API (verifies the session JWT) and the web (its BFF verifies it locally too).
+JWT_SECRET="e2e-secret-that-is-at-least-32-chars-long-0123"
+E2E_PASSWORD="E2e-Seed-Pass-1!"
+
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM
+  for pid in "$WEB_PID" "$API_PID"; do
+    [[ -n "$pid" ]] || continue
+    kill -- "-$pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    kill -9 -- "-$pid" 2>/dev/null || true
+  done
+  drop_database "$DB_NAME" \
+    && echo "[e2e] dropped database $DB_NAME" || echo "[e2e] WARNING: could not drop $DB_NAME" >&2
+  if [[ $rc -ne 0 ]]; then echo "[e2e] logs kept at $LOG_DIR" >&2; else rm -rf "$LOG_DIR"; fi
+  exit $rc
+}
+trap cleanup EXIT INT TERM
+
+MIGRATOR_URL="postgres://$MIGRATOR_ROLE:$MIGRATOR_PASSWORD@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
+APP_URL="postgres://$APP_ROLE:$APP_ROLE_PASSWORD@$PGHOST_NAME:$PGPORT_NAME/$DB_NAME"
+
+# Fail early (before the slow steps) when a port is already taken: a stale server would answer
+# the readiness probes and the suite would run against the wrong backend.
+for port in "$API_PORT" "$WEB_PORT"; do
+  if curl -sS --max-time 2 -o /dev/null "http://$HOST:$port/" 2>/dev/null; then
+    echo "[e2e] port $port is already in use (set E2E_API_PORT / E2E_WEB_PORT)" >&2
+    exit 1
+  fi
+done
+
+ensure_postgres
+echo "[e2e] creating database $DB_NAME (owner $MIGRATOR_ROLE, hardened)"
+create_hardened_database "$DB_NAME"
+
+echo "[e2e] building the API"
+cd "$REPO_ROOT/backend"
+cargo build --quiet -p vantegrate-core-api
+BIN="$REPO_ROOT/backend/target/debug/vantegrate-core-api"
+
+echo "[e2e] migrating (as $MIGRATOR_ROLE)"
+MIGRATION_DATABASE_URL="$MIGRATOR_URL" "$BIN" migrate
+
+echo "[e2e] seeding acme, globex and bravik-tool (as $MIGRATOR_ROLE)"
+MIGRATION_DATABASE_URL="$MIGRATOR_URL" SEED_PASSWORD="$E2E_PASSWORD" \
+SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
+
+# Waits for a URL to answer 2xx; fails fast when the process died.
+wait_ready() {
+  local name="$1" pid="$2" url="$3" log="$4" tries="$5"
+  for _ in $(seq 1 "$tries"); do
+    if ! kill -0 "$pid" 2>/dev/null; then echo "[e2e] $name exited early:" >&2; tail -n 80 "$log" >&2; exit 1; fi
+    if curl -fsS --max-time 5 -o /dev/null "$url" 2>/dev/null; then return 0; fi
+    sleep 0.5
+  done
+  echo "[e2e] $name not ready ($url):" >&2; tail -n 80 "$log" >&2; exit 1
+}
+
+echo "[e2e] starting the API on $HOST:$API_PORT as $APP_ROLE"
+# Each server runs in its own process group (setpgrp): cleanup signals the whole group.
+# The bot is wired to a dead address with a 10 min batch window: no bot job runs during the suite,
+# so the web-chat conversation stays quiet until the operator takes control.
+env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY -u CHANNEL_SECRETS_KEY \
+  -u CHAT_OPENROUTER_URL -u CHAT_OPENROUTER_KEY -u META_GRAPH_BASE_URL \
+  -u STORAGE_S3_ENDPOINT -u STORAGE_S3_BUCKET -u STORAGE_S3_ACCESS_KEY_ID -u STORAGE_S3_SECRET_ACCESS_KEY \
+  DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$API_PORT" BASE_DOMAIN=localhost LOG_FILTER=info \
+  JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=8 SHUTDOWN_DRAIN_SECS=5 \
+  LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
+  CHAT_DISPATCH_ENABLED=false \
+  N8N_WEBHOOK_URL="http://$HOST:1/webhook/chat" CHAT_BATCH_WINDOW_MS=600000 \
+  WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \
+  WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000 \
+  perl -e 'setpgrp(0, 0); exec @ARGV' "$BIN" serve >"$LOG_DIR/api.log" 2>&1 &
+API_PID=$!
+disown "$API_PID"
+wait_ready "API" "$API_PID" "http://$HOST:$API_PORT/readyz" "$LOG_DIR/api.log" 60
+
+echo "[e2e] starting next dev on :$WEB_PORT (BACK_URL=http://$HOST:$API_PORT)"
+cd "$REPO_ROOT/apps/web"
+env BACK_URL="http://$HOST:$API_PORT" JWT_SECRET="$JWT_SECRET" NEXT_TELEMETRY_DISABLED=1 \
+  perl -e 'setpgrp(0, 0); exec @ARGV' ./node_modules/.bin/next dev -p "$WEB_PORT" >"$LOG_DIR/web.log" 2>&1 &
+WEB_PID=$!
+disown "$WEB_PID"
+wait_ready "next dev" "$WEB_PID" "http://$HOST:$WEB_PORT/api/health" "$LOG_DIR/web.log" 240
+
+# Warm up the routes the suite opens first (next dev compiles on demand; the first hit is slow and
+# would eat the per-test timeout). Each tenant host goes through the real Host-based tenant lookup.
+for slug in acme globex bravik-tool; do
+  curl -sS --max-time 120 -o /dev/null --resolve "$slug.localhost:$WEB_PORT:$HOST" \
+    "http://$slug.localhost:$WEB_PORT/login" || true
+done
+
+echo "[e2e] playwright test"
+rc=0
+E2E_WEB_PORT="$WEB_PORT" E2E_API_URL="http://$HOST:$API_PORT" E2E_PASSWORD="$E2E_PASSWORD" \
+E2E_OUTPUT_DIR="$LOG_DIR/playwright-results" \
+  ./node_modules/.bin/playwright test "$@" || rc=$?
+exit $rc
