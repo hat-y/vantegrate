@@ -1,9 +1,9 @@
 -- Chat console permissions. (1) S5: assigning a conversation moves from the send tool to its own tool,
 -- `tool.chat-console-transfer:execute`. Every permission set that let its holders send (and every
 -- set that manages setup, which already gets all console tools) keeps the ability to assign, so no
--- operator loses it. (2) S3: the console tab is now shown by `tool.chat-console-read:execute`, so every set
--- that holds the tab grant `tab:sellium.chat-console` (visible bit 128) also gets the read tool and
--- keeps its access. Idempotent: ON CONFLICT DO NOTHING never widens or duplicates a grant.
+-- operator loses it. The console tab now also needs `tool.chat-console-read:execute` (S3); sets that hold
+-- only the tab grant are deliberately NOT given the read tool, which would widen API access (L8).
+-- Idempotent: ON CONFLICT DO NOTHING never duplicates a grant.
 
 -- UUIDv7 (RFC 9562) in SQL, for data migrations (AGENTS.md rule 4: ids are v7; the store makes them
 -- in Rust, SQL had no generator and Postgres 17 has no uuidv7()). Layout: 48-bit unix time in
@@ -44,13 +44,6 @@ BEGIN
                 AND ((g.resource_type = 'tool' AND g.resource_key = 'chat-console-send'
                       AND (g.actions_mask & 1024) = 1024)
                      OR g.resource_type = 'setup'))
-        ON CONFLICT DO NOTHING;
-        INSERT INTO permission_set_grants
-            (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask)
-        SELECT public.gen_uuid_v7(), g.tenant_id, g.permission_set_id, 'tool', 'chat-console-read', 1024
-        FROM permission_set_grants g
-        WHERE g.tenant_id = t AND g.resource_type = 'tab' AND g.resource_key = 'sellium.chat-console'
-          AND (g.actions_mask & 128) = 128
         ON CONFLICT DO NOTHING;
     END LOOP;
     PERFORM set_config('app.tenant_id', '', true);

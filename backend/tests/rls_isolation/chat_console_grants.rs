@@ -89,7 +89,7 @@ async fn in_tenant(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, tenant: 
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0035_gives_transfer_to_senders_and_read_to_console_tab_holders_once() {
+async fn migration_0035_gives_transfer_to_senders_once_and_never_read_to_tab_holders() {
     let pool = pool(1).await;
     let (acme, globex) = (
         tenant_id(&pool, "acme").await,
@@ -170,11 +170,11 @@ async fn migration_0035_gives_transfer_to_senders_and_read_to_console_tab_holder
             .unwrap();
             reads.push(n);
         }
-        // Only the set with the console tab grant gets read (the reader set already held it: 1).
+        // No read is granted: only the reader set keeps the one it already held (L8).
         assert_eq!(
             reads,
-            [0, 1, 0, 1, 0],
-            "round {round}: read follows the console tab grant"
+            [0, 1, 0, 0, 0],
+            "round {round}: the tab grant never brings the read tool"
         );
     }
 
