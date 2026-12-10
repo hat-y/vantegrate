@@ -41,7 +41,7 @@ beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
   useEffectivePermissions.mockReturnValue({
-    permissions: new Set(['chat:read', 'chat:configure_agent']),
+    permissions: new Set(['tool.chat-console-read:execute', 'setup:manage']),
     loading: false,
     error: null,
   });
@@ -52,9 +52,9 @@ beforeEach(() => {
 });
 
 describe('AgentPersonalityControl', () => {
-  it('hides the gear when chat grants exist without configure_agent', () => {
+  it('hides the gear when chat grants exist without setup:manage', () => {
     useEffectivePermissions.mockReturnValue({
-      permissions: new Set(['chat:read', 'chat:send']),
+      permissions: new Set(['tool.chat-console-read:execute', 'tool.chat-console-send:execute']),
       loading: false,
       error: null,
     });

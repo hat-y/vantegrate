@@ -53,11 +53,11 @@ describe('createNavApp', () => {
           label: 'Chat',
           slug: 'chat-console',
           componentKey: 'ChatPage',
-          requiredPermission: 'chat:read',
+          requiredPermission: 'tool.chat-console-read:execute',
         },
       ],
     });
-    expect(app.tabs[0]?.REQUIRED_PERMISSION).toBe('chat:read');
+    expect(app.tabs[0]?.REQUIRED_PERMISSION).toBe('tool.chat-console-read:execute');
   });
 
   it('handles empty tabs array', () => {

@@ -15,7 +15,7 @@ export interface CreateNavTabInput {
   componentKey: string;
   /**
    * Effective permission required to show/open this tab
-   * (e.g. `chat:read`). Optional — omit for unrestricted tabs.
+   * (e.g. `tool.chat-console-read:execute`). Optional — omit for unrestricted tabs.
    */
   requiredPermission?: string;
 }

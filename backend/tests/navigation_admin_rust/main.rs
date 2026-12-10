@@ -6,6 +6,7 @@
 //! with `na-`) before and after, and restores the system apps.
 
 mod audit;
+mod chat_console_tab;
 mod crud;
 mod edit;
 mod reorder;

@@ -133,7 +133,7 @@ describe('chat folders setup BFF -> Rust /api/chat/folders*, /api/chat/folder-ru
   });
 
   it.each(CASES)('$name answers 403 without setup:manage and never calls the route', async (c) => {
-    me.reply = { status: 200, body: JSON.stringify(meBody(['chat:read'])) };
+    me.reply = { status: 200, body: JSON.stringify(meBody(['tool.chat-console-read:execute'])) };
     expect((await c.call()).status).toBe(403);
     expect(upstream()).toHaveLength(0);
   });

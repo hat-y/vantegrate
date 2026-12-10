@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // Chat Console personality actions. Distinct from assistantRuntimeActions:
 // those stay admin-only (Setup draft/publish). These gate on
-// chat:configure_agent so client operators can change live identity/tone
+// setup:manage so client operators can change live identity/tone
 // without opening Setup.
 //
 // tenantId / botId never come from the caller — resolveAssistantRuntimeTarget
@@ -28,7 +28,7 @@ import {
   type AssistantRuntimeConfig,
 } from "@/core/types/assistantRuntime";
 
-const CONFIGURE_AGENT_GRANT = "chat:configure_agent";
+const CONFIGURE_AGENT_GRANT = "setup:manage";
 
 async function requireConfigureAgent(): Promise<
   { ok: true } | { ok: false; result: ActionResult<never> }

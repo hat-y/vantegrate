@@ -3,8 +3,8 @@
 /**
  * Chat Console → agent personality gear.
  *
- * Inbox header for operators with `chat:configure_agent` (admin by default;
- * others via Setup → Acciones). Opens a Sellium modal: name, tone, how it
+ * Inbox header for operators with `setup:manage` (the capability the
+ * backend personality route requires). Opens a Sellium modal: name, tone, how it
  * speaks. Role / versions stay in Setup.
  */
 
@@ -27,7 +27,7 @@ import {
 } from '@/core/modules/assistant/lib/assistantPersonalityActions';
 import type { AssistantConfig } from '@/core/types/assistantRuntime';
 
-const CONFIGURE_AGENT_GRANT = 'chat:configure_agent';
+const CONFIGURE_AGENT_GRANT = 'setup:manage';
 
 type LoadState =
   | { kind: 'idle' }
