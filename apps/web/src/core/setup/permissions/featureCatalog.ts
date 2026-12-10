@@ -2,7 +2,7 @@
  * Console feature permissions (non-object tools): chat, process, …
  *
  * Keys are backend-owned `resource:action` (no dots in resource).
- * Tab Settings (`tab.*`) stay separate; this matrix is the “qué puede hacer”
+ * Configuración de pestañas (`tab.*`) stay separate; this matrix is the “qué puede hacer”
  * layer next to Available / Visible.
  */
 
@@ -60,7 +60,7 @@ export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
   {
     id: 'assistant_runtime',
     resource: 'assistant_runtime',
-    label: 'Vantegrate · Assistant Runtime',
+    label: 'Vantegrate · Asistente (runtime)',
     // No dedicated nav tab yet. Rust has no `:write` action (grants.rs); the runtime is gated
     // by `setup:manage` + the module licence, so only `read` is kept for the grant round-trip.
     tabSlugs: [],

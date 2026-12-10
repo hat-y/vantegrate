@@ -109,7 +109,7 @@ describe('EntityDetailHeader — FE-007 status toast', () => {
     );
     // The breadcrumb is the aria-current link target — `Inicio / Pedidos /
     // ORD-2026-042` collapses to the visible orderNumber in the DOM.
-    const breadcrumb = document.querySelector('nav[aria-label="Breadcrumb"]');
+    const breadcrumb = document.querySelector('nav[aria-label="Migas de pan"]');
     expect(breadcrumb?.textContent).toContain(orderNumber);
     expect(breadcrumb?.textContent).not.toContain('Pedido aaaaaaaa');
     // The page <h1> reuses the same display label.

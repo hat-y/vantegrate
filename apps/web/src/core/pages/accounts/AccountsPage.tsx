@@ -23,7 +23,7 @@ export default function AccountsPage() {
           </svg>
         </div>
         <div className="space-y-2">
-          <h2 className="text-xl font-bold text-white">Sin Cuentas Vinculadas</h2>
+          <h2 className="text-xl font-bold text-white">Sin cuentas vinculadas</h2>
           <p className="text-slate-400 text-sm max-w-md mx-auto leading-relaxed">
             Aquí se listarán las cuentas asignadas a tu agente de ventas Sellium una vez que se conecten los orígenes de datos.
           </p>

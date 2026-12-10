@@ -4,12 +4,43 @@
  * `{statusCode, error, message, code, ...}`. This is the one place that
  * converts between them, used by every BFF route that relays backend errors.
  *
- *   detail -> message (title when detail is absent)
+ *   detail -> message (when detail is absent: the Spanish copy of `code`, else the Spanish
+ *             copy of the HTTP status; the English backend `title` never becomes the message)
  *   title  -> error,  status -> statusCode
  *   every other member (code, type, instance, traceId, errors[], ...) is kept.
  *
  * Non-problem responses are returned as the very same object, unread.
  */
+
+import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
+
+const STATUS_COPY_ES: Record<number, string> = {
+  400: 'La solicitud no es válida.',
+  401: 'Tu sesión venció. Iniciá sesión de nuevo.',
+  403: 'No tenés permisos para realizar esta acción.',
+  404: 'No se encontró lo que buscabas.',
+  405: 'Esta acción no está permitida.',
+  409: 'La acción entra en conflicto con el estado actual. Recargá e intentá de nuevo.',
+  412: 'Los datos cambiaron desde que los abriste. Recargá e intentá de nuevo.',
+  422: 'Revisá los datos ingresados.',
+  429: 'Hiciste demasiados intentos. Esperá un momento e intentá de nuevo.',
+  500: 'Ocurrió un error en el servidor. Intentá de nuevo.',
+  502: 'No se pudo contactar el servidor. Intentá de nuevo.',
+  503: 'El servidor no está disponible por el momento. Intentá de nuevo.',
+  504: 'El servidor no respondió a tiempo. Intentá de nuevo.',
+};
+
+const GENERIC_COPY_ES = 'Ocurrió un error. Intentá de nuevo.';
+
+function fallbackMessage(code: unknown, status: number): string {
+  if (typeof code === 'string') {
+    const copy = errorCopyForCode(code);
+    if (copy !== undefined) return copy;
+  }
+  return Object.prototype.hasOwnProperty.call(STATUS_COPY_ES, status)
+    ? STATUS_COPY_ES[status]
+    : GENERIC_COPY_ES;
+}
 
 function isProblem(res: Response): boolean {
   const ct = res.headers?.get('content-type');
@@ -42,7 +73,7 @@ export async function adaptProblemResponse(res: Response): Promise<Response> {
     ...problem,
     statusCode: status,
     ...(title !== undefined ? { error: title } : {}),
-    message: detail ?? title ?? 'Error',
+    message: detail ?? fallbackMessage(problem.code, status),
   };
   headers.set('content-type', 'application/json');
   return new Response(JSON.stringify(adapted), { status: res.status, headers });

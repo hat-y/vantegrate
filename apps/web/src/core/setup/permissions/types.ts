@@ -2,9 +2,9 @@
  * Setup → Permisos domain types.
  *
  * Maps the bravik-back Salesforce-style model:
- *   - Permission Sets hold `resource:action` grant keys
+ *   - Conjuntos de permisos hold `resource:action` grant keys
  *   - Roles are only a visibility hierarchy (ADR-0002); there are no profiles or role grants
- *   - Assignment of a Permission Set or Group is to Users (by id; the list shows email)
+ *   - Assignment of a conjunto de permisos or Group is to Users (by id; the list shows email)
  *   - Wire DTOs are the typeshare types of `@vantegrate/api-types` (never redefined here)
  */
 

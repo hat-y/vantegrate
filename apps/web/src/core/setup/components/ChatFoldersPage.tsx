@@ -316,7 +316,7 @@ export function ChatFoldersPage({
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Key
+            Clave
             <input
               value={newKey}
               onChange={(e) => setNewKey(e.target.value)}

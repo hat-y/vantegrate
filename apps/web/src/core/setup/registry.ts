@@ -37,7 +37,7 @@ export const SETUP_REGISTRY: SetupSection[] = [
       },
       {
         ID: 'herramientas',
-        LABEL: 'Herramientas (Tools)',
+        LABEL: 'Herramientas',
         DESCRIPTION:
           'Tools y funciones que los agentes pueden invocar durante una conversación.',
         BADGE: 'Pronto',

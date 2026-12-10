@@ -4,7 +4,7 @@ import { authorizeSetupAdmin, proxyToBack } from '../../../_shared';
 type Ctx = { params: Promise<{ key: string }> };
 
 /**
- * BFF: add / remove Permission Sets from a group.
+ * BFF: add / remove conjuntos de permisos from a group.
  * Proxies POST|DELETE /api/v1/permission-set-groups/:key/components
  */
 export async function POST(request: NextRequest, context: Ctx) {

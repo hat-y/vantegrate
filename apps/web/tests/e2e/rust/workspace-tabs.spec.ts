@@ -44,10 +44,10 @@ test.describe('routes around the shell', () => {
 });
 
 test.describe('workspace tab bar', () => {
-  test('the first load seeds the pinned Dashboard tab, which cannot be closed', async ({ browser }) => {
+  test('the first load seeds the pinned Inicio tab, which cannot be closed', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      await expect(tabPill(page, 'Dashboard')).toBeVisible();
+      await expect(tabPill(page, 'Inicio')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Esta página no se puede cerrar.' })).toBeDisabled();
     } finally {
       await context.close();
@@ -70,7 +70,7 @@ test.describe('workspace tab bar', () => {
       for (const label of ['Consola de chat', 'Clientes', 'Productos', 'Pedidos']) {
         await expect(tabPill(page, label)).toBeVisible();
       }
-      // The pinned Dashboard stays the first pill.
+      // The pinned Inicio stays the first pill.
       await expect(page.getByRole('tab').first()).toHaveAttribute('data-tab-id', 'pinned-dashboard');
     } finally {
       await context.close();
@@ -183,7 +183,7 @@ test.describe('workspace tab bar', () => {
     }
   });
 
-  test('a stale store schema is discarded and re-seeded with the pinned Dashboard', async ({ browser }) => {
+  test('a stale store schema is discarded and re-seeded with the pinned Inicio', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       await page.evaluate((key) => {
@@ -194,7 +194,7 @@ test.describe('workspace tab bar', () => {
       }, STORAGE_KEY);
       await page.reload();
 
-      await expect(tabPill(page, 'Dashboard')).toBeVisible();
+      await expect(tabPill(page, 'Inicio')).toBeVisible();
       await expect(tabPill(page, 'Ghost')).toHaveCount(0);
       await expect
         .poll(async () => {
@@ -214,7 +214,7 @@ test.describe('workspace tab bar', () => {
     try {
       const b = await context.newPage();
       await b.goto(tenantUrl('bravik', '/dashboard'));
-      await expect(tabPill(b, 'Dashboard')).toBeVisible();
+      await expect(tabPill(b, 'Inicio')).toBeVisible();
 
       await openSelliumApp(a);
       await expect(tabPill(b, 'Clientes')).toBeVisible();
@@ -251,7 +251,7 @@ test.describe('session and the tab store', () => {
   test('an expired access token is refreshed transparently and the request is replayed', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      await expect(tabPill(page, 'Dashboard')).toBeVisible();
+      await expect(tabPill(page, 'Inicio')).toBeVisible();
       // Only the access cookie is gone; the refresh cookie still holds the session.
       await context.clearCookies({ name: 'vantegrate_session' });
       const status = await page.evaluate(async () => (await fetch('/api/core/v1/navigation')).status);

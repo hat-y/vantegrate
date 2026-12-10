@@ -3,7 +3,7 @@ import { authorizeSetupAdmin, proxyToBack } from '../../../_shared';
 
 /**
  * BFF: /api/setup/permission-sets/[key]/assignments
- * Lists users currently granted this Permission Set.
+ * Lists users currently granted this conjunto de permisos.
  */
 export async function GET(
   _request: NextRequest,

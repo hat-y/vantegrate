@@ -7,7 +7,7 @@ import {
 export type TabNavFilterMode = 'available' | 'visible';
 
 /**
- * Filter NavApps by Tab Settings grants (`tab.<app>.<slug>:available|visible`).
+ * Filter NavApps by Configuración de pestañas grants (`tab.<app>.<slug>:available|visible`).
  *
  * Default-deny like Rust: a tab stays only with its own grant (`available` accepts
  * `:available` or `:visible`; `visible` needs `:visible`). An empty set, or grants of

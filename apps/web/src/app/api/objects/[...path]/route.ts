@@ -91,7 +91,7 @@ function permissionErrorToResponse(err: unknown, recordLevel: boolean): NextResp
     );
   }
   return NextResponse.json(
-    { error: 'Backend: error de autorizacion.' },
+    { error: 'Error de autorización con el servidor.' },
     { status: 500 },
   );
 }
@@ -140,8 +140,8 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     cookieHeader: auth.cookieHeader,
     timeoutMs: TIMEOUT_MS,
     messages: {
-      timeout: 'Backend: el servicio no respondio a tiempo.',
-      unreachable: 'Backend: no se pudo contactar el servicio.',
+      timeout: 'El servidor no respondió a tiempo.',
+      unreachable: 'No se pudo contactar el servidor.',
     },
   });
 }

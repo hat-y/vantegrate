@@ -15,12 +15,12 @@ const SECTIONS: SetupSection[] = [
         items: [
           {
             ID: 'permission-sets',
-            LABEL: 'Permission Sets',
+            LABEL: 'Conjuntos de permisos',
             DESCRIPTION: 'Conjuntos reutilizables',
           },
           {
             ID: 'permission-set-groups',
-            LABEL: 'Permission Set Groups',
+            LABEL: 'Grupos de conjuntos de permisos',
             DESCRIPTION: 'Paquetes de permission sets',
           },
         ],
@@ -74,7 +74,7 @@ describe('matchSetupQuickFind', () => {
       const match = matchSetupQuickFind(SETUP_REGISTRY, query);
       expect(match.hits.map((h) => h.itemId)).not.toContain('profiles');
     }
-    const all = matchSetupQuickFind(SETUP_REGISTRY, 'permission');
+    const all = matchSetupQuickFind(SETUP_REGISTRY, 'conjuntos de permisos');
     expect(all.hits.map((h) => h.href)).toEqual([
       '/setup/administracion/permission-sets',
       '/setup/administracion/permission-set-groups',

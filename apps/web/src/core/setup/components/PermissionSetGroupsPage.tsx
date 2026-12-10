@@ -109,9 +109,9 @@ function errorMessage(err: unknown, fallback: string): string {
 }
 
 /**
- * Setup → User → Permission Set Groups.
+ * Setup → User → Grupos de conjuntos de permisos.
  *
- * List → Nuevo (metadata) → Detail → Permission Sets components / Assignments.
+ * List → Nuevo (metadata) → Detail → Conjuntos de permisos components / Assignments.
  */
 export function PermissionSetGroupsPage({
   initialGroups,
@@ -183,21 +183,21 @@ export function PermissionSetGroupsPage({
     switch (detailPane.id) {
       case 'components':
         return {
-          title: 'Permission Sets',
-          subtitle: `Componentes del Permission Set Group “${groupLabel}”.`,
-          crumb: 'Permission Sets',
+          title: 'Conjuntos de permisos',
+          subtitle: `Componentes del grupo de conjuntos de permisos “${groupLabel}”.`,
+          crumb: 'Conjuntos de permisos',
         };
       case 'assignments':
         return {
           title: 'Administrar asignaciones',
-          subtitle: `Usuarios del sistema para asignar o quitar el Permission Set Group “${groupLabel}”.`,
+          subtitle: `Usuarios del sistema para asignar o quitar el grupo de conjuntos de permisos “${groupLabel}”.`,
           crumb: 'Asignaciones',
         };
       default:
         return {
           title: groupLabel,
           subtitle:
-            'Resumen del grupo. Editá la metadata, administrá asignaciones o gestioná sus Permission Sets.',
+            'Resumen del grupo. Editá la metadata, administrá asignaciones o gestioná sus conjuntos de permisos.',
           crumb: groupLabel,
         };
     }
@@ -283,8 +283,8 @@ export function PermissionSetGroupsPage({
         openDetail(normalized);
         notifySuccess(
           cloneSetKeys.length > 0
-            ? 'Permission Set Group clonado.'
-            : 'Permission Set Group creado.',
+            ? 'Grupo de conjuntos de permisos clonado.'
+            : 'Grupo de conjuntos de permisos creado.',
         );
       } catch (err) {
         notifyError(errorMessage(err, 'No se pudo crear.'));
@@ -295,7 +295,7 @@ export function PermissionSetGroupsPage({
   const handleDelete = (group: PermissionSetGroupDto) => {
     if (
       !window.confirm(
-        `¿Eliminar el Permission Set Group “${group.label}”? Esta acción no se puede deshacer.`,
+        `¿Eliminar el grupo de conjuntos de permisos “${group.label}”? Esta acción no se puede deshacer.`,
       )
     ) {
       return;
@@ -305,7 +305,7 @@ export function PermissionSetGroupsPage({
         await deletePermissionSetGroup(group.key);
         setGroups((prev) => prev.filter((g) => g.key !== group.key));
         goList();
-        notifySuccess('Permission Set Group eliminado.');
+        notifySuccess('Grupo de conjuntos de permisos eliminado.');
       } catch (err) {
         notifyError(errorMessage(err, 'No se pudo eliminar.'));
       }
@@ -336,7 +336,7 @@ export function PermissionSetGroupsPage({
                 onClick={() => goList()}
                 className="hover:text-primary"
               >
-                Permission Set Groups
+                Grupos de conjuntos de permisos
               </button>
               <span className="mx-1.5">/</span>
               {mode.kind === 'create' ? (
@@ -365,7 +365,7 @@ export function PermissionSetGroupsPage({
             </>
           ) : (
             <span className="font-semibold text-text-main">
-              Permission Set Groups
+              Grupos de conjuntos de permisos
             </span>
           )}
         </nav>
@@ -374,19 +374,19 @@ export function PermissionSetGroupsPage({
             <h1 className="font-display text-2xl font-bold text-text-main">
               {mode.kind === 'create'
                 ? mode.cloneFrom
-                  ? 'Clonar Permission Set Group'
-                  : 'Nuevo Permission Set Group'
+                  ? 'Clonar grupo de conjuntos de permisos'
+                  : 'Nuevo grupo de conjuntos de permisos'
                 : mode.kind === 'detail'
                   ? (detailHeading?.title ?? mode.group.label)
-                  : 'Permission Set Groups'}
+                  : 'Grupos de conjuntos de permisos'}
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-text-muted">
               {mode.kind === 'list'
-                ? 'Empaquetá Permission Sets y asigná el grupo a usuarios.'
+                ? 'Empaquetá conjuntos de permisos y asigná el grupo a usuarios.'
                 : mode.kind === 'create'
                   ? mode.cloneFrom
-                    ? 'Se crea una copia con los mismos Permission Sets componentes.'
-                    : 'Definí Etiqueta, API Name y una Descripción. Los Permission Sets se agregan después.'
+                    ? 'Se crea una copia con los mismos conjuntos de permisos componentes.'
+                    : 'Definí Etiqueta, Nombre de API y una Descripción. Los conjuntos de permisos se agregan después.'
                   : (detailHeading?.subtitle ?? '')}
             </p>
           </div>
@@ -426,7 +426,7 @@ export function PermissionSetGroupsPage({
                 type="search"
                 value={listFind}
                 onChange={(e) => setListFind(e.target.value)}
-                placeholder="Buscar Permission Set Group…"
+                placeholder="Buscar grupo de conjuntos de permisos…"
                 className="w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
               />
             </div>
@@ -438,10 +438,10 @@ export function PermissionSetGroupsPage({
           {groups.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
               <h2 className="text-sm font-semibold text-text-main">
-                No hay Permission Set Groups
+                No hay grupos de conjuntos de permisos
               </h2>
               <p className="mx-auto mt-1 max-w-md text-xs text-text-muted">
-                Creá uno para empaquetar Permission Sets y asignarlos juntos.
+                Creá uno para empaquetar conjuntos de permisos y asignarlos juntos.
               </p>
               <button
                 type="button"
@@ -458,14 +458,14 @@ export function PermissionSetGroupsPage({
           ) : (
             <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface shadow-card">
               <table className="w-full min-w-[36rem] text-left text-sm">
-                <caption className="sr-only">Permission Set Groups</caption>
+                <caption className="sr-only">Grupos de conjuntos de permisos</caption>
                 <thead>
                   <tr className="border-b border-border-subtle bg-surface-alt">
                     <th className="px-4 py-3 font-semibold text-text-main">
                       Nombre
                     </th>
                     <th className="px-4 py-3 font-semibold text-text-main">
-                      API Name
+                      Nombre de API
                     </th>
                     <th className="px-4 py-3 font-semibold text-text-main">
                       Componentes
@@ -553,7 +553,7 @@ export function PermissionSetGroupsPage({
                   htmlFor="psg-key"
                   className="mb-1.5 block text-xs font-semibold text-text-main"
                 >
-                  API Name
+                  Nombre de API
                   <span className="text-status-danger"> *</span>
                 </label>
                 <input
@@ -586,13 +586,13 @@ export function PermissionSetGroupsPage({
                   disabled={pending}
                   rows={4}
                   className={`${fieldClass} resize-y leading-relaxed`}
-                  placeholder="Qué Permission Sets agrupa y a quién está dirigido."
+                  placeholder="Qué conjuntos de permisos agrupa y a quién está dirigido."
                 />
               </div>
             </div>
             {mode.cloneFrom ? (
               <p className="text-[12px] text-text-muted">
-                Se copiarán {cloneSetKeys.length} Permission Set
+                Se copiarán {cloneSetKeys.length} Conjunto de permisos
                 {cloneSetKeys.length === 1 ? '' : 's'} del grupo original.
               </p>
             ) : null}

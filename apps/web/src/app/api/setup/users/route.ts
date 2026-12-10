@@ -3,7 +3,7 @@ import { authorizeSetupAdmin, proxyToBack } from '../_shared';
 
 /**
  * BFF: /api/setup/users
- * Assignable users for Permission Set Manage Assignments.
+ * Assignable users for conjunto de permisos Manage Assignments.
  */
 export async function GET(_request: NextRequest) {
   const auth = await authorizeSetupAdmin();

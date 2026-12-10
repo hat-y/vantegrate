@@ -91,7 +91,7 @@ describe('EntityDetailHeader', () => {
     );
 
     expect(screen.getByRole('heading', { level: 1, name: 'ACME Corp' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: /breadcrumb/i })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: /migas de pan/i })).toBeTruthy();
   });
 
   it('renders the status badge when a status picklist is present and has a value', () => {

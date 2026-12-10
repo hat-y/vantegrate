@@ -52,11 +52,56 @@ describe('adaptProblemResponse', () => {
     expect(body.message).toBe('Validation failed');
   });
 
-  it('falls back to the title when detail is missing and to the HTTP status when status is missing', async () => {
+  it('falls back to Spanish copy (never the English title) when detail is missing', async () => {
     const out = await adaptProblemResponse(problem({ title: 'Conflict' }, 409));
     const body = await out.json();
-    expect(body.message).toBe('Conflict');
+    expect(body.message).toBe(
+      'La acción entra en conflicto con el estado actual. Recargá e intentá de nuevo.',
+    );
     expect(body.statusCode).toBe(409);
+  });
+
+  it.each([
+    [400, 'Bad Request'],
+    [401, 'Unauthorized'],
+    [403, 'Forbidden'],
+    [404, 'Not Found'],
+    [405, 'Method Not Allowed'],
+    [409, 'Conflict'],
+    [412, 'Precondition Failed'],
+    [422, 'Unprocessable Entity'],
+    [429, 'Too Many Requests'],
+    [500, 'Internal Server Error'],
+    [502, 'Bad Gateway'],
+    [503, 'Service Unavailable'],
+    [504, 'Gateway Timeout'],
+    [418, "I'm a teapot"],
+  ])('status %i without detail yields Spanish copy, not the title %s', async (status, title) => {
+    const body = await (await adaptProblemResponse(problem({ title, status }, status))).json();
+    expect(body.message).not.toBe(title);
+    expect(body.message).toMatch(/[áéíóúñ]/);
+    expect(body.message.endsWith('.')).toBe(true);
+  });
+
+  it('prefers the Spanish copy of the code over the status when detail is missing', async () => {
+    const body = await (
+      await adaptProblemResponse(problem({ title: 'Not Found', code: 'RECORD_NOT_FOUND' }, 404))
+    ).json();
+    expect(body.message).toBe('No se encontró el registro solicitado.');
+  });
+
+  it('uses the generic Spanish copy for an unmapped status and a missing title', async () => {
+    const body = await (await adaptProblemResponse(problem({}, 418))).json();
+    expect(body.message).toBe('Ocurrió un error. Intentá de nuevo.');
+  });
+
+  it('keeps the backend detail when present, even with a known code', async () => {
+    const body = await (
+      await adaptProblemResponse(
+        problem({ title: 'Not Found', detail: 'Detalle', code: 'RECORD_NOT_FOUND' }, 404),
+      )
+    ).json();
+    expect(body.message).toBe('Detalle');
   });
 
   it('accepts a content type with parameters', async () => {

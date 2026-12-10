@@ -45,7 +45,7 @@ function FallbackIcon({
       height={size}
       viewBox="0 0 24 24"
       role="img"
-      aria-label={ariaLabel ?? name ?? 'Unknown icon'}
+      aria-label={ariaLabel ?? name ?? 'Ícono desconocido'}
       className={className}
     >
       <rect

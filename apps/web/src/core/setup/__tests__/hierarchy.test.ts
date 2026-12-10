@@ -13,7 +13,7 @@ const LONE: SetupSection = {
       items: [
         {
           ID: 'permission-sets',
-          LABEL: 'Permission Sets',
+          LABEL: 'Conjuntos de permisos',
           DESCRIPTION: 'x',
         },
       ],

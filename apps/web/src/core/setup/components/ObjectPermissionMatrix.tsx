@@ -62,7 +62,7 @@ export function ObjectPermissionMatrix({
   if (rows.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-4 py-8 text-center text-xs text-text-muted">
-        Este objeto no está en el catálogo de Object Settings.
+        Este objeto no está en el catálogo de Configuración de objetos.
       </div>
     );
   }

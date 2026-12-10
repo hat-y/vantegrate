@@ -25,7 +25,7 @@ export default async function DynamicPage({ params }: PageProps) {
   if (!sessionToken) {
     return (
       <div className="p-8 text-center bg-surface border border-border-subtle rounded-lg">
-        <h2 className="text-xl font-bold text-red-500 mb-2">No Autorizado</h2>
+        <h2 className="text-xl font-bold text-red-500 mb-2">No autorizado</h2>
         <p className="text-slate-500">
           Inicia sesión para acceder a este recurso.
         </p>

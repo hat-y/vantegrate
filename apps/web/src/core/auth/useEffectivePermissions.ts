@@ -11,7 +11,7 @@ type MeState = {
 };
 
 /**
- * Loads effective permissions from /api/auth/me for Tab Settings and
+ * Loads effective permissions from /api/auth/me for Configuración de pestañas and
  * REQUIRED_PERMISSION enforcement in the App Launcher.
  */
 export function useEffectivePermissions(): MeState {

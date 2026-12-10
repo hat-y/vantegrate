@@ -40,8 +40,8 @@ export interface ProxyErrorMessages {
 }
 
 const DEFAULT_MESSAGES: ProxyErrorMessages = {
-  timeout: 'Backend: el servicio no respondió a tiempo.',
-  unreachable: 'Backend: no se pudo contactar el servicio.',
+  timeout: 'El servidor no respondió a tiempo.',
+  unreachable: 'No se pudo contactar el servidor.',
 };
 
 export interface ProxyOptions {

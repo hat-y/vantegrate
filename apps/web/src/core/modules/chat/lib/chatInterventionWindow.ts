@@ -79,17 +79,18 @@ export function formatThreadDayLabel(
  * Intl.DateTimeFormat with an explicit timeZone makes the output
  * deterministic: same value on server (UTC) and client (America/
  * Argentina/Buenos_Aires), so React hydration does not mismatch. The
- * `en-GB` locale gives `HH:mm` (24-hour, zero-padded) without the
- * narrow-space trap that `es-AR` triggers under Node's ICU.
+ * `es-AR` locale with `hourCycle: 'h23'` gives `HH:mm` (24-hour,
+ * zero-padded) without the "p. m." suffix and its narrow-space trap.
  */
 const CLOCK_TZ = 'America/Argentina/Buenos_Aires';
 export function formatMessageClock(value: Date | string | number): string {
   const ms = toMillis(value);
   if (!Number.isFinite(ms)) return '';
-  return new Intl.DateTimeFormat('en-GB', {
+  return new Intl.DateTimeFormat('es-AR', {
     timeZone: CLOCK_TZ,
     hour: '2-digit',
     minute: '2-digit',
+    hourCycle: 'h23',
   }).format(new Date(ms));
 }
 

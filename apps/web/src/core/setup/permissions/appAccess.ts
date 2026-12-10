@@ -1,5 +1,5 @@
 /**
- * Profile-level Vantegrate App access (separate from Tab Settings).
+ * Profile-level Vantegrate App access (separate from Configuración de pestañas).
  *
  * Keys are the Rust grant strings (core-types/src/grants.rs, ResourceType::App):
  * `app.<appName>:visible` | `app.<appName>:hidden`.

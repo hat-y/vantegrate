@@ -54,7 +54,7 @@ export default function LoginPage() {
           {/* Logo Image */}
           <Image
             src="/logo.png"
-            alt="Vantegrate Logo"
+            alt="Logo de Vantegrate"
             width={160}
             height={64}
             priority
@@ -142,7 +142,7 @@ export default function LoginPage() {
 
         <div className="mt-8 text-center border-t border-border-subtle pt-6">
           <p className="text-xs text-text-muted">
-            Vantegrate OS Console Template v1
+            Consola de Vantegrate OS
           </p>
         </div>
       </div>

@@ -135,7 +135,7 @@ export default function AppShell({
       <header className="sticky top-0 z-50 bg-surface border-b border-border-subtle shadow-sm">
         <div className="mx-auto flex h-14 w-full min-w-0 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex flex-shrink-0 items-center gap-4">
-            <Link href="/dashboard" aria-label="Volver al Dashboard">
+            <Link href="/dashboard" aria-label="Volver al inicio">
               <Image
                 src="/logo_v5.png"
                 alt="Vantegrate"
@@ -171,7 +171,7 @@ export default function AppShell({
       </header>
 
       <nav
-        aria-label="Pestañas del workspace"
+        aria-label="Pestañas de trabajo"
         className={[
           'bg-surface-workspace border-b border-border-subtle sticky top-14 z-40 shadow-xs',
           // Setup is its own console surface — hide the Dashboard tab rail

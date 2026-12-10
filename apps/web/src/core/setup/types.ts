@@ -9,7 +9,7 @@
  * Hierarchy:
  *   - Section: top-level sidebar group (e.g. "Administración", "Agentes")
  *   - Group (optional): nested dropdown under a section (e.g. "User")
- *   - Item: leaf configurable surface (e.g. "Permission Sets")
+ *   - Item: leaf configurable surface (e.g. "Conjuntos de permisos")
  *
  * URLs stay two-level: `/setup/<sectionId>/<itemId>`. Groups are a
  * sidebar/IA concern only — same pattern as Salesforce folders.

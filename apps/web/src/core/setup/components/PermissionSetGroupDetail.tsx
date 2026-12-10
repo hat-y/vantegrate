@@ -72,7 +72,7 @@ export interface PermissionSetGroupDetailProps {
 }
 
 /**
- * Permission Set Group detail: metadata + component Permission Sets + user assignments.
+ * Grupo de conjuntos de permisos detail: metadata + component conjuntos de permisos + user assignments.
  */
 export function PermissionSetGroupDetail(props: PermissionSetGroupDetailProps) {
   const { group } = props;
@@ -259,7 +259,7 @@ function PermissionSetGroupDetailInner({
               <p className="text-sm text-text-main">{group.label}</p>
             )}
           </MetaField>
-          <MetaField label="API Name">
+          <MetaField label="Nombre de API">
             <p className="font-mono text-sm text-text-muted">{group.key}</p>
           </MetaField>
           <div className="sm:col-span-2">
@@ -279,7 +279,7 @@ function PermissionSetGroupDetailInner({
               )}
             </MetaField>
           </div>
-          <MetaField label="Permission Sets">
+          <MetaField label="Conjuntos de permisos">
             <p className="text-sm text-text-main">
               {group.componentSets.length} componente
               {group.componentSets.length === 1 ? '' : 's'}
@@ -323,7 +323,7 @@ function PermissionSetGroupDetailInner({
             Componentes
           </h2>
           <p className="mt-0.5 text-[12px] text-text-muted">
-            Un Permission Set Group empaqueta Permission Sets. Al asignarlo a
+            Un grupo de conjuntos de permisos empaqueta conjuntos de permisos. Al asignarlo a
             un usuario, hereda la unión de esos sets.
           </p>
         </div>
@@ -334,10 +334,10 @@ function PermissionSetGroupDetailInner({
         >
           <span className="min-w-0">
             <span className="block text-sm font-semibold text-primary group-hover:underline">
-              Permission Sets
+              Conjuntos de permisos
             </span>
             <span className="mt-0.5 block text-[12px] leading-relaxed text-text-muted">
-              Agregá o quitá Permission Sets de este grupo.
+              Agregá o quitá conjuntos de permisos de este grupo.
             </span>
           </span>
           <span
@@ -431,7 +431,7 @@ function GroupComponents({
 
   const setsError = setsQuery.error;
   const reportSetsError = useEffectEvent((err: unknown) => {
-    onError(errorMessage(err, 'No se pudieron cargar Permission Sets.'));
+    onError(errorMessage(err, 'No se pudieron cargar los conjuntos de permisos.'));
   });
   useEffect(() => {
     if (setsError) reportSetsError(setsError);
@@ -451,10 +451,10 @@ function GroupComponents({
       try {
         const updated = await addPermissionSetToGroup(group.key, pickKey);
         onGroupUpdated(updated);
-        onStatus('Permission Set agregado al grupo.');
+        onStatus('Conjunto de permisos agregado al grupo.');
 
       } catch (err) {
-        onError(errorMessage(err, 'No se pudo agregar el Permission Set.'));
+        onError(errorMessage(err, 'No se pudo agregar el conjunto de permisos.'));
       }
     });
   };
@@ -462,7 +462,7 @@ function GroupComponents({
   const removeSet = (setKey: string, setLabel: string) => {
     if (
       !window.confirm(
-        `¿Quitar “${setLabel}” de este Permission Set Group?`,
+        `¿Quitar “${setLabel}” de este grupo de conjuntos de permisos?`,
       )
     ) {
       return;
@@ -473,9 +473,9 @@ function GroupComponents({
       try {
         const updated = await removePermissionSetFromGroup(group.key, setKey);
         onGroupUpdated(updated);
-        onStatus('Permission Set quitado del grupo.');
+        onStatus('Conjunto de permisos quitado del grupo.');
       } catch (err) {
-        onError(errorMessage(err, 'No se pudo quitar el Permission Set.'));
+        onError(errorMessage(err, 'No se pudo quitar el conjunto de permisos.'));
       }
     });
   };
@@ -486,10 +486,10 @@ function GroupComponents({
         type="button"
         onClick={onBack}
         className={btnSecondary}
-        aria-label="Volver al overview del Permission Set Group"
+        aria-label="Volver al overview del grupo de conjuntos de permisos"
         autoFocus
       >
-        ← Permission Set Group
+        ← Grupo de conjuntos de permisos
       </button>
       <p className="text-sm text-text-muted">
         Componentes de “{group.label}”. La unión de sus permisos define lo que
@@ -502,7 +502,7 @@ function GroupComponents({
             htmlFor="psg-add-set"
             className="mb-1 block text-xs font-semibold text-text-main"
           >
-            Agregar Permission Set
+            Agregar conjunto de permisos
           </label>
           <select
             id="psg-add-set"
@@ -547,7 +547,7 @@ function GroupComponents({
       <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface shadow-card">
         {group.componentSets.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-text-muted">
-            Este grupo aún no tiene Permission Sets. Agregá al menos uno
+            Este grupo aún no tiene conjuntos de permisos. Agregá al menos uno
             antes de asignarlo a usuarios.
           </p>
         ) : visibleComponents.length === 0 ? (
@@ -559,10 +559,10 @@ function GroupComponents({
             <thead>
               <tr className="border-b border-border-subtle bg-surface-alt">
                 <th className="px-4 py-3 font-semibold text-text-main">
-                  Permission Set
+                  Conjunto de permisos
                 </th>
                 <th className="px-4 py-3 font-semibold text-text-main">
-                  API Name
+                  Nombre de API
                 </th>
                 <th className="px-4 py-3 text-right font-semibold text-text-main">
                   Acción
@@ -748,7 +748,7 @@ function ManageGroupAssignments({
   const revoke = (userId: string, userLabel: string) => {
     if (
       !window.confirm(
-        `¿Quitar este Permission Set Group de “${userLabel}”?`,
+        `¿Quitar este grupo de conjuntos de permisos de “${userLabel}”?`,
       )
     ) {
       return;
@@ -776,7 +776,7 @@ function ManageGroupAssignments({
     const n = selectedAssignable.length;
     if (
       !window.confirm(
-        `¿Asignar este Permission Set Group a ${n} usuario${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'}?`,
+        `¿Asignar este grupo de conjuntos de permisos a ${n} usuario${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'}?`,
       )
     ) {
       return;
@@ -799,8 +799,8 @@ function ManageGroupAssignments({
       if (failures.length === 0) {
         onStatus(
           ok === 1
-            ? 'Permission Set Group asignado a 1 usuario.'
-            : `Permission Set Group asignado a ${ok} usuarios.`,
+            ? 'Grupo de conjuntos de permisos asignado a 1 usuario.'
+            : `Grupo de conjuntos de permisos asignado a ${ok} usuarios.`,
         );
       } else {
         onError(
@@ -817,7 +817,7 @@ function ManageGroupAssignments({
     const n = selectedRevocable.length;
     if (
       !window.confirm(
-        `¿Quitar este Permission Set Group de ${n} usuario${n === 1 ? '' : 's'}?`,
+        `¿Quitar este grupo de conjuntos de permisos de ${n} usuario${n === 1 ? '' : 's'}?`,
       )
     ) {
       return;
@@ -859,10 +859,10 @@ function ManageGroupAssignments({
         type="button"
         onClick={onBack}
         className={btnSecondary}
-        aria-label="Volver al overview del Permission Set Group"
+        aria-label="Volver al overview del grupo de conjuntos de permisos"
         autoFocus
       >
-        ← Permission Set Group
+        ← Grupo de conjuntos de permisos
       </button>
 
       <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
@@ -981,7 +981,7 @@ function ManageGroupAssignments({
           ) : (
             <table className="w-full min-w-[40rem] text-left text-sm">
               <caption className="sr-only">
-                Usuarios para asignar este Permission Set Group
+                Usuarios para asignar este grupo de conjuntos de permisos
               </caption>
               <thead>
                 <tr className="border-b border-border-subtle bg-surface-alt">
@@ -999,7 +999,7 @@ function ManageGroupAssignments({
                     Nombre
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                    Email
+                    Correo
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-text-main">
                     Estado
@@ -1150,7 +1150,7 @@ function GroupMuting({
 
   const loadError = mutingQuery.error;
   const reportLoadError = useEffectEvent((err: unknown) => {
-    onError(errorMessage(err, 'No se pudo cargar el muting.'));
+    onError(errorMessage(err, 'No se pudo cargar el silenciado.'));
   });
   useEffect(() => {
     if (loadError) reportLoadError(loadError);
@@ -1168,7 +1168,7 @@ function GroupMuting({
 
   const startCreate = () => {
     setDraftKey(`${group.key}-muting`);
-    setDraftLabel(`Muting de ${group.label}`);
+    setDraftLabel(`Silenciado de ${group.label}`);
     setDraftDescription('');
     setDraftMutes(new Set());
     setMode('create');
@@ -1219,13 +1219,13 @@ function GroupMuting({
         } else {
           // Edit mode without a muting set to update: nothing was written, so never claim it was.
           onError(
-            'No se pudo guardar el muting: el grupo ya no tiene un muting set. Recargá la página.',
+            'No se pudo guardar el silenciado: el grupo ya no tiene un conjunto de silenciado. Recargá la página.',
           );
           return;
         }
-        onStatus('Muting guardado.');
+        onStatus('Silenciado guardado.');
       } catch (err) {
-        onError(errorMessage(err, 'No se pudo guardar el muting.'));
+        onError(errorMessage(err, 'No se pudo guardar el silenciado.'));
       }
     });
   };
@@ -1234,7 +1234,7 @@ function GroupMuting({
     if (!mutingKey) return;
     if (
       !window.confirm(
-        `¿Eliminar el muting de “${group.label}”? Los usuarios del grupo recuperan los permisos silenciados.`,
+        `¿Eliminar el silenciado de “${group.label}”? Los usuarios del grupo recuperan los permisos silenciados.`,
       )
     ) {
       return;
@@ -1246,9 +1246,9 @@ function GroupMuting({
         await deleteMutingSet(mutingKey);
         queryClient.removeQueries({ queryKey: ['setup', 'muting-set', mutingKey] });
         onGroupUpdated({ ...group, mutingSetKey: null });
-        onStatus('Muting eliminado.');
+        onStatus('Silenciado eliminado.');
       } catch (err) {
-        onError(errorMessage(err, 'No se pudo eliminar el muting.'));
+        onError(errorMessage(err, 'No se pudo eliminar el silenciado.'));
       }
     });
   };
@@ -1262,10 +1262,10 @@ function GroupMuting({
           id="psg-muting-heading"
           className="font-display text-base font-semibold text-text-main"
         >
-          Muting
+          Silenciado
         </h2>
         <p className="mt-0.5 text-[12px] text-text-muted">
-          Un muting set silencia permisos de los Permission Sets de este grupo
+          Un conjunto de silenciado silencia permisos de los conjuntos de permisos de este grupo
           solo para sus miembros. Cada grupo tiene como máximo uno.
         </p>
       </div>
@@ -1280,11 +1280,11 @@ function GroupMuting({
                     htmlFor="psg-muting-key"
                     className="mb-1 block text-xs font-semibold text-text-main"
                   >
-                    API Name del muting
+                    Nombre de API del silenciado
                   </label>
                   <input
                     id="psg-muting-key"
-                    aria-label="Key del muting"
+                    aria-label="Clave del silenciado"
                     value={draftKey}
                     onChange={(e) => setDraftKey(e.target.value)}
                     disabled={pending}
@@ -1297,7 +1297,7 @@ function GroupMuting({
                   htmlFor="psg-muting-label"
                   className="mb-1 block text-xs font-semibold text-text-main"
                 >
-                  Etiqueta del muting
+                  Etiqueta del silenciado
                 </label>
                 <input
                   id="psg-muting-label"
@@ -1312,7 +1312,7 @@ function GroupMuting({
                   htmlFor="psg-muting-description"
                   className="mb-1 block text-xs font-semibold text-text-main"
                 >
-                  Descripción del muting
+                  Descripción del silenciado
                 </label>
                 <textarea
                   id="psg-muting-description"
@@ -1333,7 +1333,7 @@ function GroupMuting({
                 <p className="text-sm text-text-muted">Cargando permisos…</p>
               ) : candidates.length === 0 ? (
                 <p className="text-sm text-text-muted">
-                  Los Permission Sets del grupo no otorgan permisos para silenciar.
+                  Los conjuntos de permisos del grupo no otorgan permisos para silenciar.
                 </p>
               ) : (
                 <ul className="grid gap-1.5 sm:grid-cols-2">
@@ -1375,14 +1375,14 @@ function GroupMuting({
                 }
                 className={btnPrimary}
               >
-                Guardar muting
+                Guardar silenciado
               </button>
             </div>
           </>
         ) : mutingKey === null ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-text-muted">
-              Este grupo no tiene muting set.
+              Este grupo no tiene conjunto de silenciado.
             </p>
             <button
               type="button"
@@ -1390,12 +1390,12 @@ function GroupMuting({
               disabled={pending}
               className={btnPrimary}
             >
-              Crear muting
+              Crear silenciado
             </button>
           </div>
         ) : !muting ? (
           <p className="text-sm text-text-muted">
-            {mutingQuery.isError ? 'No se pudo cargar el muting.' : 'Cargando muting…'}
+            {mutingQuery.isError ? 'No se pudo cargar el silenciado.' : 'Cargando silenciado…'}
           </p>
         ) : (
           <>
@@ -1414,7 +1414,7 @@ function GroupMuting({
                   disabled={pending}
                   className={btnSecondary}
                 >
-                  Editar muting
+                  Editar silenciado
                 </button>
                 <button
                   type="button"
@@ -1422,7 +1422,7 @@ function GroupMuting({
                   disabled={pending}
                   className="rounded-lg border border-status-danger/40 px-3 py-1.5 text-xs font-semibold text-status-danger hover:bg-status-danger/10 disabled:opacity-40 transition-colors"
                 >
-                  Eliminar muting
+                  Eliminar silenciado
                 </button>
               </div>
             </div>

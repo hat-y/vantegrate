@@ -24,7 +24,7 @@ function Harness({ initial }: { initial: string[] }) {
 }
 
 const box = (action: string) =>
-  screen.getByRole('checkbox', { name: `${action} en Customer` }) as HTMLInputElement;
+  screen.getByRole('checkbox', { name: `${action} en Cliente` }) as HTMLInputElement;
 const saved = () =>
   JSON.parse(screen.getByTestId('saved').textContent ?? '[]') as string[];
 

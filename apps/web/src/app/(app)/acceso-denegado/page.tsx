@@ -27,7 +27,7 @@ export default async function AccesoDenegadoPage({
         href="/dashboard"
         className="mt-6 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
       >
-        Volver al dashboard
+        Volver al inicio
       </Link>
     </div>
   );

@@ -1,5 +1,5 @@
 /**
- * Object catalog types + static fallbacks for Setup → Object Settings.
+ * Object catalog types + static fallbacks for Setup → Configuración de objetos.
  *
  * Live catalog comes from GET /api/setup/object-catalog (object_definitions
  * + field_definitions). Category is a built-in object_definition (resource
@@ -38,9 +38,9 @@ export const LEGACY_OBJECT_ENTRIES: ReadonlyArray<{
  */
 export const FALLBACK_OBJECT_CATALOG: ReadonlyArray<ObjectCatalogEntry> = [
   { resource: 'categories', label: 'Categoría', apiName: 'Category', isSystem: true },
-  { resource: 'customers', label: 'Customer', apiName: 'Customer', isSystem: true },
-  { resource: 'products', label: 'Product', apiName: 'Product', isSystem: true },
-  { resource: 'orders', label: 'Order', apiName: 'Order', isSystem: true },
+  { resource: 'customers', label: 'Cliente', apiName: 'Customer', isSystem: true },
+  { resource: 'products', label: 'Producto', apiName: 'Product', isSystem: true },
+  { resource: 'orders', label: 'Pedido', apiName: 'Order', isSystem: true },
 ];
 
 /** @deprecated Prefer FALLBACK_OBJECT_CATALOG or the live catalog. */

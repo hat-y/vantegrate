@@ -12,7 +12,7 @@ export interface TabPermissionMatrixProps {
 }
 
 /**
- * Salesforce-shaped Tab Settings matrix: Available | Visible.
+ * Salesforce-shaped Configuración de pestañas matrix: Available | Visible.
  * Visible implies Available when toggled on.
  */
 export function TabPermissionMatrix({
@@ -43,13 +43,13 @@ export function TabPermissionMatrix({
   return (
     <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface shadow-card">
       <table className="w-full min-w-[36rem] text-left text-sm">
-        <caption className="sr-only">Tab Settings</caption>
+        <caption className="sr-only">Configuración de pestañas</caption>
         <thead>
           <tr className="border-b border-border-subtle bg-surface-alt">
-            <th className="px-4 py-3 font-semibold text-text-main">Tab</th>
-            <th className="px-4 py-3 font-semibold text-text-main">App</th>
+            <th className="px-4 py-3 font-semibold text-text-main">Pestaña</th>
+            <th className="px-4 py-3 font-semibold text-text-main">Aplicación</th>
             <th className="px-4 py-3 text-center font-semibold text-text-main">
-              Available
+              Disponible
             </th>
             <th className="px-4 py-3 text-center font-semibold text-text-main">
               Visible
@@ -78,7 +78,7 @@ export function TabPermissionMatrix({
                   type="checkbox"
                   checked={row.available}
                   disabled={disabled}
-                  aria-label={`Available · ${row.tabLabel}`}
+                  aria-label={`Disponible · ${row.tabLabel}`}
                   onChange={(e) =>
                     updateRow(row.tabId, { available: e.target.checked })
                   }

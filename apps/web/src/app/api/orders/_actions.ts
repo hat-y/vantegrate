@@ -87,8 +87,8 @@ export async function handleOrderAction(
     bodyText: hasBody ? await req.text() : '',
     timeoutMs: TIMEOUT_MS,
     messages: {
-      timeout: 'Backend: el servicio no respondió a tiempo.',
-      unreachable: 'Backend: no se pudo contactar el servicio.',
+      timeout: 'El servidor no respondió a tiempo.',
+      unreachable: 'No se pudo contactar el servidor.',
     },
   });
   return localize(res);

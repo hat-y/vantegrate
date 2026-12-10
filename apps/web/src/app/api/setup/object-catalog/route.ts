@@ -92,7 +92,7 @@ async function listFieldsForObject(
 /**
  * GET /api/setup/object-catalog
  *
- * Dynamic Object Settings catalog from object_definitions + fields.
+ * Dynamic Configuración de objetos catalog from object_definitions + fields.
  * Admin-only. Categories are appended as a legacy supplement.
  */
 export async function GET() {

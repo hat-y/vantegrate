@@ -1,5 +1,5 @@
 /**
- * Tab Settings catalog + grant keys (Salesforce Available / Visible).
+ * Configuración de pestañas catalog + grant keys (Salesforce Available / Visible).
  *
  * Permission key shape (REQ-RBAC-003):
  *   tab.<app>.<tabSlug>:available | tab.<app>.<tabSlug>:visible
@@ -74,10 +74,10 @@ export function buildTabCatalog(apps: ReadonlyArray<NavApp>): TabCatalogEntry[] 
 }
 
 /**
- * Tab Settings catalog from the admin navigation (`GET /api/v1/admin/navigation`).
+ * Configuración de pestañas catalog from the admin navigation (`GET /api/v1/admin/navigation`).
  * Only active apps and active tabs (an object tab also needs an active object)
  * are listed; slugs stay raw. Object tabs carry the dynamic id of their object so
- * Object Settings can pair them (`findTabsForResource`).
+ * Configuración de objetos can pair them (`findTabsForResource`).
  */
 export function buildTabCatalogFromAdminNavigation(
   apps: ReadonlyArray<AdminAppDto>,
@@ -159,7 +159,7 @@ export function userHasAnyTabGrant(
   return false;
 }
 
-/** True when the user has at least one Tab Settings grant for this app. */
+/** True when the user has at least one Configuración de pestañas grant for this app. */
 export function userHasTabGrantForApp(
   permissions: ReadonlySet<string> | ReadonlyArray<string>,
   appName: string,
@@ -198,7 +198,7 @@ export function isTabVisible(
 
 /**
  * Tabs whose slug or dynamic object key matches an object resource.
- * Returns at most one canonical tab so Object Settings never shows
+ * Returns at most one canonical tab so Configuración de objetos never shows
  * Clientes + customers duplicates for the same entity.
  */
 export function findTabsForResource(

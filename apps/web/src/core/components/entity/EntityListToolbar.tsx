@@ -122,7 +122,7 @@ export default function EntityListToolbar({
             }}
             onDebouncedChange={handleSearchChange}
             ariaLabel="Buscar en registros"
-            placeholder="Buscar en registros…  (atajo /)"
+            placeholder="Buscar en registros… (atajo /)"
             testId="entity-list-search"
           />
         </div>

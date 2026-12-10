@@ -11,7 +11,7 @@ const dashboardPinned: Tab = {
   appName: 'core',
   tabSlug: 'dashboard',
   componentKey: 'DashboardPage',
-  label: 'Dashboard',
+  label: 'Inicio',
   pinned: true,
   openedAt: 0,
   lastAccessedAt: 0,

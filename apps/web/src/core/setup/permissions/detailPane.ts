@@ -1,5 +1,5 @@
 /**
- * Permission Set / Group detail deep-link panes (URL query sync).
+ * Conjunto de permisos / Group detail deep-link panes (URL query sync).
  * Kept free of 'use client' so Server Components can parse searchParams.
  */
 
@@ -33,7 +33,7 @@ export function parseDetailPane(query: {
   return { id: 'overview' };
 }
 
-/** Parse Permission Set Group detail pane (`overview` | `components` | `assignments`). */
+/** Parse grupo de conjuntos de permisos detail pane (`overview` | `components` | `assignments`). */
 export function parseGroupDetailPane(query: {
   pane?: string | null;
 }): GroupDetailPane {

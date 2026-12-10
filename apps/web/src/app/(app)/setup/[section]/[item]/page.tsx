@@ -32,7 +32,7 @@ function PermissionSetsPageBoundary(
   return (
     <Suspense
       fallback={
-        <p className="p-6 text-sm text-text-muted">Cargando Permission Sets…</p>
+        <p className="p-6 text-sm text-text-muted">Cargando conjuntos de permisos…</p>
       }
     >
       <PermissionSetsPage {...props} />
@@ -47,7 +47,7 @@ function PermissionSetGroupsPageBoundary(
     <Suspense
       fallback={
         <p className="p-6 text-sm text-text-muted">
-          Cargando Permission Set Groups…
+          Cargando grupos de conjuntos de permisos…
         </p>
       }
     >
@@ -162,7 +162,7 @@ async function renderPermissionSetsPage(
           message:
             err instanceof Error
               ? err.message
-              : 'No se pudo cargar Permission Sets.',
+              : 'No se pudieron cargar los conjuntos de permisos.',
           code: 'UPSTREAM_ERROR',
         }}
       />
@@ -213,7 +213,7 @@ async function renderPermissionSetGroupsPage(
           message:
             err instanceof Error
               ? err.message
-              : 'No se pudo cargar Permission Set Groups.',
+              : 'No se pudieron cargar los grupos de conjuntos de permisos.',
           code: 'UPSTREAM_ERROR',
         }}
       />

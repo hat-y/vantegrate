@@ -22,7 +22,7 @@ export type CatalogFieldInput = {
 };
 
 /**
- * Build Setup Object Settings catalog from object_definitions + fields.
+ * Build Setup Configuración de objetos catalog from object_definitions + fields.
  * Inactive objects/fields are omitted. Legacy Category is appended when
  * no definition already owns the `categories` resource.
  */

@@ -132,7 +132,7 @@ export function toggleObjectAction(
 }
 
 function isFieldLevelGrant(key: string): boolean {
-  // Tab Settings + Profile app access also contain dots —
+  // Configuración de pestañas + Profile app access also contain dots —
   // they must not be treated as FLS or they get wiped on object save.
   if (isTabGrantKey(key) || isAppAccessGrantKey(key)) return false;
   const left = key.split(':')[0] ?? '';
@@ -256,7 +256,7 @@ type ObjectFlsFlags = Pick<
 >;
 
 /**
- * When Object Settings Leer / Crear+Editar flip on, seed every field on
+ * When Configuración de objetos Leer / Crear+Editar flip on, seed every field on
  * that object so FLS starts as "all open" and the admin can uncheck Name.
  * Turning object access off clears the matching field flags.
  */
@@ -293,7 +293,7 @@ export function seedFieldMatrixFromObjectChange(
 }
 
 /**
- * Permission Sets that only have object CRUD (no FLS rows yet) stay
+ * Conjuntos de permisos that only have object CRUD (no FLS rows yet) stay
  * fail-open until saved. Persist all-open FLS on save so unchecking Name
  * afterwards actually enforces.
  */

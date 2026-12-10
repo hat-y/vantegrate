@@ -12,7 +12,7 @@ import { capabilitiesFromGrants } from '@/core/lib/permissions/capabilitiesFromG
 /**
  * Categorías must follow the same permission surfaces as Clientes / Productos /
  * Pedidos: object CRUD via categories:*, launcher via REQUIRED_PERMISSION, and
- * Tab Settings via tab.sellium.categories:*.
+ * Configuración de pestañas via tab.sellium.categories:*.
  */
 describe('Categorías permission parity', () => {
   const apps = [SELLIUM_NAV];
@@ -49,7 +49,7 @@ describe('Categorías permission parity', () => {
     expect(filtered[0]?.tabs.map((t) => t.SLUG)).toContain('categories');
   });
 
-  it('appears in Tab Settings catalog with stable grant keys', () => {
+  it('appears in Configuración de pestañas catalog with stable grant keys', () => {
     const catalog = buildTabCatalog(apps);
     const entry = catalog.find((t) => t.tabSlug === 'categories');
     expect(entry).toMatchObject({
@@ -65,7 +65,7 @@ describe('Categorías permission parity', () => {
     );
   });
 
-  it('Object Settings links Categoría to the Categorías tab', () => {
+  it('Configuración de objetos links Categoría to the Categorías tab', () => {
     const catalog = buildTabCatalog(apps);
     expect(
       findTabsForResource(catalog, 'categories', 'Category').map(
@@ -74,7 +74,7 @@ describe('Categorías permission parity', () => {
     ).toEqual(['categories']);
   });
 
-  it('Tab Settings can hide Categorías when Sellium tab grants exist', () => {
+  it('Configuración de pestañas can hide Categorías when Sellium tab grants exist', () => {
     const perms = new Set([
       'tab.sellium.customers:available',
       'tab.sellium.customers:visible',
@@ -88,7 +88,7 @@ describe('Categorías permission parity', () => {
     expect(filtered[0]?.tabs.map((t) => t.SLUG)).not.toContain('categories');
   });
 
-  it('Tab Settings keeps Categorías when its available grant is set', () => {
+  it('Configuración de pestañas keeps Categorías when its available grant is set', () => {
     const perms = new Set([
       'tab.sellium.categories:available',
       'tab.sellium.categories:visible',

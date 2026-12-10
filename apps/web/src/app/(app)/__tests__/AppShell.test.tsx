@@ -437,7 +437,7 @@ describe('AppShell second header (P1.8 + P1.11) — <nav> wrapper with hidden md
     );
 
     const nav = screen.getByRole('navigation', {
-      name: 'Pestañas del workspace',
+      name: 'Pestañas de trabajo',
     });
     expect(nav).toBeTruthy();
   });
@@ -453,7 +453,7 @@ describe('AppShell second header (P1.8 + P1.11) — <nav> wrapper with hidden md
     );
 
     const nav = screen.getByRole('navigation', {
-      name: 'Pestañas del workspace',
+      name: 'Pestañas de trabajo',
     });
     expect(nav.className).toMatch(/\bhidden\b/);
     expect(nav.className).toMatch(/\bmd:flex\b/);

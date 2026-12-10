@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 /**
  * GET /api/setup/tab-catalog
  *
- * Tab Settings catalog from the admin navigation (Rust
+ * Configuración de pestañas catalog from the admin navigation (Rust
  * `/api/v1/admin/navigation`): the tabs the tenant really has, with their raw
  * slugs (Rust checks `tab.{app}.{slug}`; hyphens are never rewritten). No
  * static fallback: when the backend fails its error is relayed.

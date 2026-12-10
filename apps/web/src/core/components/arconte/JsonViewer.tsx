@@ -88,7 +88,7 @@ export function JsonViewer({ data, defaultMode = 'tree' }: JsonViewerProps) {
       </div>
       {mode === 'tree' ? (
         <div className="rounded-xl border border-slate-700 bg-[#0f1430] p-3.5 text-[0.82rem] text-slate-100 overflow-auto max-h-[420px]">
-          <JsonNode label="root" value={data} />
+          <JsonNode label="raíz" value={data} />
         </div>
       ) : (
         <pre className="rounded-xl border border-slate-700 bg-[#0f1430] p-3.5 text-[0.82rem] text-slate-100 overflow-auto max-h-[420px] whitespace-pre-wrap">

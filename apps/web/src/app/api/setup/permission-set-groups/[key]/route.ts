@@ -5,7 +5,7 @@ type Ctx = { params: Promise<{ key: string }> };
 
 /**
  * BFF: /api/setup/permission-set-groups/[key]
- * GET / PUT / DELETE a Permission Set Group.
+ * GET / PUT / DELETE a grupo de conjuntos de permisos.
  */
 export async function GET(_request: NextRequest, context: Ctx) {
   const auth = await authorizeSetupAdmin();

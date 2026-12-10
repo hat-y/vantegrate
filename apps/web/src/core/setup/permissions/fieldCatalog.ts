@@ -2,7 +2,7 @@
  * Field permission helpers for Setup → Field Permissions.
  *
  * Keys persist as `resource.fieldApiName:read` / `:edit` and are
- * upserted by bravik-back when first saved on a Permission Set.
+ * upserted by bravik-back when first saved on a conjunto de permisos.
  */
 
 export type { FieldCatalogEntry } from './objectCatalog';

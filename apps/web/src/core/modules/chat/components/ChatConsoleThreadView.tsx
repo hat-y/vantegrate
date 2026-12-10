@@ -49,7 +49,7 @@ export default async function ChatConsoleThreadView({
           scroll={false}
           className="mt-6 inline-flex h-11 items-center rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-text-main hover:bg-primary-soft"
         >
-          Volver al inbox
+          Volver a la bandeja de entrada
         </Link>
       </section>
     );

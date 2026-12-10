@@ -106,7 +106,7 @@ export interface PermissionSetDetailProps {
 }
 
 /**
- * Salesforce-shaped Permission Set detail (Vantegrate chrome):
+ * Salesforce-shaped conjunto de permisos detail (Vantegrate chrome):
  * Overview → Configuración de objetos → object Edit; Administrar asignaciones → Users.
  */
 export function PermissionSetDetail(props: PermissionSetDetailProps) {
@@ -339,7 +339,7 @@ function PermissionSetDetailInner({
           set.grants,
           catalog.objects,
         );
-        // Persist Tab Settings for this object (and any other tab rows in state).
+        // Persist Configuración de pestañas for this object (and any other tab rows in state).
         const grants = tabMatrixToGrants(tabMatrix, objectGrants);
         const updated = await updatePermissionSet(set.key, { grants });
         const normalized: PermissionSetDto = {
@@ -478,15 +478,15 @@ function PermissionSetDetailInner({
             {heading}
           </h2>
           <p className="mt-1 text-sm text-text-muted">
-            Tab Settings y permisos de feature para este tool del console.
+            Configuración de pestañas y permisos de funcionalidad para esta herramienta de la consola.
           </p>
         </header>
 
         <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-text-main">Tab Settings</h3>
+          <h3 className="text-sm font-semibold text-text-main">Configuración de pestañas</h3>
           <p className="text-[12px] text-text-muted">
-            Available muestra el tab en el App Launcher. Visible lo abre por
-            defecto. Visible implica Available.
+            Disponible muestra la pestaña en el lanzador de apps. Visible la abre por
+            defecto. Visible implica Disponible.
           </p>
           {tabRow.length > 0 ? (
             <TabPermissionMatrix
@@ -512,7 +512,7 @@ function PermissionSetDetailInner({
               Permisos de feature
             </h3>
             <p className="text-[12px] text-text-muted">
-              Qué puede hacer este Permission Set dentro de {featureDef.label}.
+              Qué puede hacer este conjunto de permisos dentro de {featureDef.label}.
             </p>
             <FeaturePermissionMatrix
               def={featureDef}
@@ -529,7 +529,7 @@ function PermissionSetDetailInner({
           </div>
         ) : (
           <p className="rounded-xl border border-dashed border-border-subtle bg-surface px-4 py-4 text-xs text-text-muted">
-            Este tab todavía no tiene permisos de feature en el catálogo.
+            Este tab todavía no tiene permisos de funcionalidad en el catálogo.
           </p>
         )}
       </section>
@@ -602,13 +602,13 @@ function PermissionSetDetailInner({
           <p className="mt-1 text-sm text-text-muted">
             {objectRow.length === 0
               ? `El recurso «${pane.resource}» no está en el catálogo.`
-              : 'Permisos de objeto, campo y Tab Settings (Available / Visible) para este recurso.'}
+              : 'Permisos de objeto, campo y Configuración de pestañas (Disponible / Visible) para este recurso.'}
           </p>
         </header>
 
         {objectRow.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border-subtle bg-surface px-4 py-6 text-center text-sm text-text-muted">
-            Este objeto no está en el catálogo de Object Settings. Volvé a la
+            Este objeto no está en el catálogo de Configuración de objetos. Volvé a la
             lista e elegí un objeto o tab válido.
           </p>
         ) : null}
@@ -616,11 +616,11 @@ function PermissionSetDetailInner({
         {objectRow.length > 0 && linkedTabRows.length > 0 ? (
           <div className="space-y-3">
             <h3 className="text-sm font-semibold text-text-main">
-              Tab Settings
+              Configuración de pestañas
             </h3>
             <p className="text-[12px] text-text-muted">
-              Available muestra el tab en el App Launcher. Visible lo abre por
-              defecto. Visible implica Available.
+              Disponible muestra la pestaña en el lanzador de apps. Visible la abre por
+              defecto. Visible implica Disponible.
             </p>
             <TabPermissionMatrix
               rows={linkedTabRows}
@@ -796,7 +796,7 @@ function PermissionSetDetailInner({
               <p className="text-sm text-text-main">{set.label}</p>
             )}
           </MetaField>
-          <MetaField label="API Name">
+          <MetaField label="Nombre de API">
             <p className="font-mono text-sm text-text-muted">{set.key}</p>
           </MetaField>
           <div className="sm:col-span-2">
@@ -854,15 +854,14 @@ function PermissionSetDetailInner({
             Aplicaciones
           </h2>
           <p className="mt-0.5 text-[12px] text-text-muted">
-            Objetos y tabs del console: permisos y Tab Settings (Available /
-            Visible).
+            Objetos y pestañas de la consola: permisos y Configuración de pestañas (Disponible / Visible).
           </p>
         </div>
         <ul className="space-y-2">
           <li>
             <RelatedLink
               title="Configuración de objetos"
-              description="Objetos (permisos + tabs) y tabs del console como Procesar."
+              description="Objetos (permisos + tabs) y pestañas de la consola como Procesar."
               onClick={() => setPane({ id: 'object-settings' })}
             />
           </li>
@@ -926,7 +925,7 @@ function RelatedLink({
 
 function tabAccessLabel(row: TabSettingRow): string {
   if (row.visible) return 'Visible';
-  if (row.available) return 'Available';
+  if (row.available) return 'Disponible';
   return 'Sin acceso';
 }
 
@@ -1045,7 +1044,7 @@ function ObjectSettingsList({
 
   const emptyCopy = (() => {
     if (rows.length === 0) {
-      return 'El catálogo todavía no tiene objetos ni tabs del console.';
+      return 'El catálogo todavía no tiene objetos ni pestañas de la consola.';
     }
     if (query) {
       return 'Ningún objeto o tab coincide con la búsqueda.';
@@ -1054,7 +1053,7 @@ function ObjectSettingsList({
       return 'No hay objetos en el catálogo para este filtro.';
     }
     if (kindFilter === 'tab') {
-      return 'No hay tabs del console sin objeto asociado.';
+      return 'No hay pestañas de la consola sin objeto asociado.';
     }
     return 'No hay elementos para mostrar.';
   })();
@@ -1081,16 +1080,16 @@ function ObjectSettingsList({
   return (
     <section className="space-y-5">
       <button type="button" onClick={onBack} className={btnSecondary}>
-        ← Permission Set
+        ← Conjunto de permisos
       </button>
 
       <div className="space-y-4">
         <div>
           <h2 className="font-display text-base font-semibold text-text-main">
-            Object Settings
+            Configuración de objetos
           </h2>
           <p className="mt-0.5 text-sm text-text-muted">
-            Separá objetos de datos y tabs del console. El Tipo indica cuál
+            Separá objetos de datos y pestañas de la consola. El Tipo indica cuál
             estás abriendo.
           </p>
         </div>
@@ -1163,7 +1162,7 @@ function ObjectSettingsList({
                       ) : null}
                     </td>
                     <td className="px-4 py-3 text-text-muted">
-                      {row.kind === 'object' ? 'Objeto' : 'Tab'}
+                      {row.kind === 'object' ? 'Objeto' : 'Pestaña'}
                     </td>
                     <td className="px-4 py-3 text-text-main">{row.access}</td>
                   </tr>
@@ -1317,7 +1316,7 @@ function ManageAssignments({
       try {
         await grantPermissionSetToUser(userId, setKey);
         await reload();
-        onStatus('Permission Set asignado.');
+        onStatus('Conjunto de permisos asignado.');
       } catch (err) {
         onError(errorMessage(err, 'No se pudo asignar.'));
       }
@@ -1325,7 +1324,7 @@ function ManageAssignments({
   };
 
   const revoke = (userId: string, userLabel: string) => {
-    if (!window.confirm(`¿Quitar este Permission Set de “${userLabel}”?`)) return;
+    if (!window.confirm(`¿Quitar este conjunto de permisos de “${userLabel}”?`)) return;
     onError(null);
     onStatus(null);
     onPending(async () => {
@@ -1349,7 +1348,7 @@ function ManageAssignments({
     const n = selectedAssignable.length;
     if (
       !window.confirm(
-        `¿Asignar este Permission Set a ${n} usuario${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'}?`,
+        `¿Asignar este conjunto de permisos a ${n} usuario${n === 1 ? '' : 's'} activo${n === 1 ? '' : 's'}?`,
       )
     ) {
       return;
@@ -1372,8 +1371,8 @@ function ManageAssignments({
       if (failures.length === 0) {
         onStatus(
           ok === 1
-            ? 'Permission Set asignado a 1 usuario.'
-            : `Permission Set asignado a ${ok} usuarios.`,
+            ? 'Conjunto de permisos asignado a 1 usuario.'
+            : `Conjunto de permisos asignado a ${ok} usuarios.`,
         );
       } else {
         onError(
@@ -1390,7 +1389,7 @@ function ManageAssignments({
     const n = selectedRevocable.length;
     if (
       !window.confirm(
-        `¿Quitar este Permission Set de ${n} usuario${n === 1 ? '' : 's'}?`,
+        `¿Quitar este conjunto de permisos de ${n} usuario${n === 1 ? '' : 's'}?`,
       )
     ) {
       return;
@@ -1429,7 +1428,7 @@ function ManageAssignments({
   return (
     <section className="space-y-5">
       <button type="button" onClick={onBack} className={btnSecondary} autoFocus>
-        ← Permission Set
+        ← Conjunto de permisos
       </button>
 
       <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
@@ -1548,7 +1547,7 @@ function ManageAssignments({
           ) : (
             <table className="w-full min-w-[40rem] text-left text-sm">
               <caption className="sr-only">
-                Usuarios del sistema para asignar este Permission Set
+                Usuarios del sistema para asignar este conjunto de permisos
               </caption>
               <thead>
                 <tr className="border-b border-border-subtle bg-surface-alt">
@@ -1566,7 +1565,7 @@ function ManageAssignments({
                     Nombre
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                    Email
+                    Correo
                   </th>
                   <th scope="col" className="px-4 py-3 font-semibold text-text-main">
                     Estado

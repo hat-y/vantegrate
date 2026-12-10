@@ -4,7 +4,7 @@ import { authorizeSetupAdmin, proxyToBack } from '../../../../_shared';
 type Ctx = { params: Promise<{ id: string; key: string }> };
 
 /**
- * BFF: grant / revoke a Permission Set on a user.
+ * BFF: grant / revoke a conjunto de permisos on a user.
  * Proxies Rust /api/v1/users/:id/permission-sets/:key
  */
 export async function POST(request: NextRequest, context: Ctx) {

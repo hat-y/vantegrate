@@ -651,7 +651,7 @@ export default async function EntityList({
       // working) and surface the rejection through the SortFeedback toast.
       if (isCursorUnstableSort(err) && url.mode === 'cursor') {
         const rejection: SortRejection = {
-          message: (err as { message?: string })?.message ?? 'Sort key not supported',
+          message: (err as { message?: string })?.message ?? 'Orden no admitido',
           requestedSort: [...requestedSort],
         };
         return {

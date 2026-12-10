@@ -156,27 +156,27 @@ describe('PermissionSetGroupDetail muting', () => {
 
   it('edits the mutes (picked from what the group components grant) and saves with PUT', async () => {
     const { onStatus } = renderDetail(withMuting);
-    fireEvent.click(await screen.findByRole('button', { name: 'Editar muting' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar silenciado' }));
     const orderRead = await screen.findByLabelText('Silenciar orders:read');
     // Only what the group's components grant can be muted.
     expect(screen.queryByLabelText('Silenciar invoices:read')).toBeNull();
     expect(screen.queryByLabelText('Silenciar invoices:delete')).toBeNull();
     expect((screen.getByLabelText('Silenciar orders:delete') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(orderRead);
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar muting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar silenciado' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({
       method: 'PUT',
       url: '/api/setup/muting-permission-sets/team-muting',
       body: { label: 'Team muting', description: null, mutes: ['orders:delete', 'orders:read'] },
     });
-    await waitFor(() => expect(onStatus).toHaveBeenCalledWith('Muting guardado.'));
+    await waitFor(() => expect(onStatus).toHaveBeenCalledWith('Silenciado guardado.'));
   });
 
   it('offers exactly the grants of the group component sets, not those of other sets', async () => {
     muting = null;
     renderDetail(withoutMuting);
-    fireEvent.click(await screen.findByRole('button', { name: 'Crear muting' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear silenciado' }));
     await screen.findByLabelText('Silenciar customers:read');
     const offered = screen
       .getAllByRole('checkbox')
@@ -193,12 +193,12 @@ describe('PermissionSetGroupDetail muting', () => {
   it('creates the muting set of a group without one and links it to the group', async () => {
     muting = null;
     const { onGroupUpdated } = renderDetail(withoutMuting);
-    fireEvent.click(await screen.findByRole('button', { name: 'Crear muting' }));
-    fireEvent.change(await screen.findByLabelText('Etiqueta del muting'), {
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear silenciado' }));
+    fireEvent.change(await screen.findByLabelText('Etiqueta del silenciado'), {
       target: { value: 'Team muting' },
     });
     fireEvent.click(await screen.findByLabelText('Silenciar customers:read'));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar muting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar silenciado' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({
       method: 'POST',
@@ -220,7 +220,7 @@ describe('PermissionSetGroupDetail muting', () => {
   it('deletes the muting set after confirming and clears the link', async () => {
     vi.stubGlobal('confirm', vi.fn(() => true));
     const { onGroupUpdated } = renderDetail(withMuting);
-    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar muting' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar silenciado' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({
       method: 'DELETE',
@@ -237,13 +237,13 @@ describe('PermissionSetGroupDetail muting', () => {
   it('does not delete when the confirmation is declined', async () => {
     vi.stubGlobal('confirm', vi.fn(() => false));
     renderDetail(withMuting);
-    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar muting' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar silenciado' }));
     expect(writes()).toHaveLength(0);
   });
 
   it('reports the backend error when saving fails and keeps the editor open', async () => {
     const { onError } = renderDetail(withMuting);
-    fireEvent.click(await screen.findByRole('button', { name: 'Editar muting' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar silenciado' }));
     const original = globalThis.fetch;
     vi.stubGlobal(
       'fetch',
@@ -254,9 +254,9 @@ describe('PermissionSetGroupDetail muting', () => {
       ),
     );
     fireEvent.click(await screen.findByLabelText('Silenciar orders:read'));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar muting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar silenciado' }));
     await waitFor(() => expect(onError).toHaveBeenCalledWith('Mute not in group'));
-    expect(screen.getByRole('button', { name: 'Guardar muting' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Guardar silenciado' })).toBeTruthy();
   });
 });
 
@@ -265,7 +265,7 @@ describe('PermissionSetGroupDetail assignments by email', () => {
     const { onStatus } = renderDetail(withMuting, { pane: { id: 'assignments' } });
     expect(await screen.findByText('ana@acme.test')).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Perfil' })).toBeNull();
-    expect(screen.getByRole('columnheader', { name: 'Email' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Correo' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({

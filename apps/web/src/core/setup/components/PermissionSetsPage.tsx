@@ -95,9 +95,9 @@ function normalizeSet(
 }
 
 /**
- * Setup → User → Permission Sets (Salesforce-shaped, Vantegrate chrome).
+ * Setup → User → Conjuntos de permisos (Salesforce-shaped, Vantegrate chrome).
  *
- * List → New (metadata) → Detail overview → Object Settings / Manage Assignments.
+ * List → New (metadata) → Detail overview → Configuración de objetos / Manage Assignments.
  */
 export function PermissionSetsPage({
   initialSets,
@@ -167,32 +167,32 @@ export function PermissionSetsPage({
       case 'object-settings':
         return {
           title: 'Configuración de objetos',
-          subtitle: `Object Settings y Tab Settings del Permission Set “${setLabel}”.`,
+          subtitle: `Configuración de objetos y Configuración de pestañas del conjunto de permisos “${setLabel}”.`,
           crumb: 'Configuración de objetos',
         };
       case 'object':
         return {
           title: detailNav.objectLabel ?? detailNav.pane.resource,
-          subtitle: `Permisos de objeto, campo y Tab Settings · ${setLabel}`,
+          subtitle: `Permisos de objeto, campo y Configuración de pestañas · ${setLabel}`,
           crumb: detailNav.objectLabel ?? detailNav.pane.resource,
         };
       case 'tab':
         return {
           title: detailNav.tabLabel ?? detailNav.pane.tabId,
-          subtitle: `Tab Settings y permisos de feature · ${setLabel}`,
+          subtitle: `Configuración de pestañas y permisos de funcionalidad · ${setLabel}`,
           crumb: detailNav.tabLabel ?? detailNav.pane.tabId,
         };
       case 'assignments':
         return {
           title: 'Administrar asignaciones',
-          subtitle: `Usuarios del sistema para asignar o quitar el Permission Set “${setLabel}”.`,
+          subtitle: `Usuarios del sistema para asignar o quitar el conjunto de permisos “${setLabel}”.`,
           crumb: 'Asignaciones',
         };
       default:
         return {
           title: setLabel,
           subtitle:
-            'Resumen del Permission Set. Editá la metadata, administrá asignaciones o abrí Aplicaciones → Configuración de objetos.',
+            'Resumen del conjunto de permisos. Editá la metadata, administrá asignaciones o abrí Aplicaciones → Configuración de objetos.',
           crumb: setLabel,
         };
     }
@@ -272,8 +272,8 @@ export function PermissionSetsPage({
         openDetail(normalized);
         notifySuccess(
           cloneGrants.length > 0
-            ? 'Permission Set clonado.'
-            : 'Permission Set creado.',
+            ? 'Conjunto de permisos clonado.'
+            : 'Conjunto de permisos creado.',
         );
       } catch (err) {
         notifyError(errorMessage(err, 'No se pudo crear.'));
@@ -284,7 +284,7 @@ export function PermissionSetsPage({
   const handleDelete = (set: PermissionSetDto) => {
     if (
       !window.confirm(
-        `¿Eliminar el Permission Set “${set.label}”? Esta acción no se puede deshacer.`,
+        `¿Eliminar el conjunto de permisos “${set.label}”? Esta acción no se puede deshacer.`,
       )
     ) {
       return;
@@ -296,7 +296,7 @@ export function PermissionSetsPage({
         if (mode.kind === 'detail' && mode.set.key === set.key) {
           goList();
         }
-        notifySuccess('Permission Set eliminado.');
+        notifySuccess('Conjunto de permisos eliminado.');
       } catch (err) {
         notifyError(errorMessage(err, 'No se pudo eliminar.'));
       }
@@ -324,7 +324,7 @@ export function PermissionSetsPage({
                 onClick={() => goList()}
                 className="hover:text-primary"
               >
-                Permission Sets
+                Conjuntos de permisos
               </button>
               <span className="mx-1.5">/</span>
               {mode.kind === 'create' ? (
@@ -371,7 +371,7 @@ export function PermissionSetsPage({
               )}
             </>
           ) : (
-            <span className="font-semibold text-text-main">Permission Sets</span>
+            <span className="font-semibold text-text-main">Conjuntos de permisos</span>
           )}
         </nav>
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -379,19 +379,19 @@ export function PermissionSetsPage({
             <h1 className="font-display text-2xl font-bold text-text-main">
               {mode.kind === 'create'
                 ? mode.cloneFrom
-                  ? 'Clonar Permission Set'
-                  : 'Nuevo Permission Set'
+                  ? 'Clonar conjunto de permisos'
+                  : 'Nuevo conjunto de permisos'
                 : mode.kind === 'detail'
                   ? (detailHeading?.title ?? mode.set.label)
-                  : 'Permission Sets'}
+                  : 'Conjuntos de permisos'}
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-text-muted">
               {mode.kind === 'list'
-                ? 'Abrí un Permission Set para configurar objetos o administrar asignaciones.'
+                ? 'Abrí un conjunto de permisos para configurar objetos o administrar asignaciones.'
                 : mode.kind === 'create'
                   ? mode.cloneFrom
-                    ? 'Se crea una copia; ajustá Etiqueta y API Name si hace falta.'
-                    : 'Definí Etiqueta, API Name y una descripción clara.'
+                    ? 'Se crea una copia; ajustá Etiqueta y Nombre de API si hace falta.'
+                    : 'Definí Etiqueta, Nombre de API y una descripción clara.'
                   : (detailHeading?.subtitle ?? '')}
             </p>
           </div>
@@ -524,7 +524,7 @@ function PermissionSetListView({
             type="search"
             value={findQuery}
             onChange={(e) => onFindChange(e.target.value)}
-            placeholder="Buscar Permission Set…"
+            placeholder="Buscar conjunto de permisos…"
             className="w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
           />
         </div>
@@ -536,10 +536,10 @@ function PermissionSetListView({
       {totalCount === 0 ? (
         <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
           <h2 className="text-sm font-semibold text-text-main">
-            No hay Permission Sets
+            No hay conjuntos de permisos
           </h2>
           <p className="mx-auto mt-1 max-w-md text-xs text-text-muted">
-            Creá uno con Etiqueta, API Name y Descripción.
+            Creá uno con Etiqueta, Nombre de API y Descripción.
           </p>
           <button
             type="button"
@@ -551,19 +551,19 @@ function PermissionSetListView({
         </div>
       ) : sets.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-8 text-center text-xs text-text-muted">
-          Ningún Permission Set coincide con “{findQuery}”.
+          Ningún conjunto de permisos coincide con “{findQuery}”.
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface shadow-card">
           <table className="w-full min-w-[36rem] text-left text-sm">
-            <caption className="sr-only">Permission Sets</caption>
+            <caption className="sr-only">Conjuntos de permisos</caption>
             <thead>
               <tr className="border-b border-border-subtle bg-surface-alt">
                 <th scope="col" className="px-4 py-3 font-semibold text-text-main">
                   Nombre
                 </th>
                 <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                  API Name
+                  Nombre de API
                 </th>
                 <th scope="col" className="px-4 py-3 font-semibold text-text-main">
                   Descripción
@@ -673,7 +673,7 @@ function CreatePermissionSetForm({
               htmlFor="ps-key"
               className="mb-1.5 block text-xs font-semibold text-text-main"
             >
-              API Name
+              Nombre de API
               <span className="text-status-danger"> *</span>
             </label>
             <input
@@ -703,13 +703,13 @@ function CreatePermissionSetForm({
               disabled={pending}
               rows={4}
               className={`${fieldClass} resize-y leading-relaxed`}
-              placeholder="Qué permite este Permission Set y a quién está dirigido."
+              placeholder="Qué permite este conjunto de permisos y a quién está dirigido."
             />
           </div>
         </div>
         {isClone ? (
           <p className="text-[12px] text-text-muted">
-            Se copiarán Object y Field Permissions del Permission Set original.
+            Se copiarán Permisos de objeto y de campo del conjunto de permisos original.
           </p>
         ) : null}
       </div>

@@ -305,7 +305,7 @@ describe('/api/arconte/[...path] BFF proxy', () => {
 
     expect(res.status).toBe(502);
     const body = await res.json();
-    expect(body.error).toContain('no se pudo contactar');
+    expect(body.error).toBe('No se pudo contactar el servidor.');
   });
 
   // Also test TimeoutError → 504 (some runtimes throw TimeoutError)

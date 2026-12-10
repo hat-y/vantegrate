@@ -105,7 +105,7 @@ export default function EntityDetailHeader({
   return (
     <div className="space-y-3" data-testid="entity-detail-header">
       <EntityDetailHotkeys />
-      <nav aria-label="Breadcrumb" className="text-sm text-text-muted">
+      <nav aria-label="Migas de pan" className="text-sm text-text-muted">
         <Link
           href={`/sellium/${slug}`}
           className="hover:text-primary hover:underline font-medium"

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The "Administrar asignaciones" pane of a Permission Set identifies users by
+// The "Administrar asignaciones" pane of a conjunto de permisos identifies users by
 // email (Rust has no username, and profiles no longer exist).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -66,11 +66,11 @@ function renderPane() {
 }
 
 describe('PermissionSetDetail assignments pane', () => {
-  it('shows each user by email under an Email column, without the removed Perfil column', async () => {
+  it('shows each user by email under a Correo column, without the removed Perfil column', async () => {
     renderPane();
     expect(await screen.findByText('ana@acme.test')).toBeTruthy();
     expect(screen.getByText('beto@acme.test')).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: 'Email' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Correo' })).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Perfil' })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Usuario' })).toBeNull();
   });
