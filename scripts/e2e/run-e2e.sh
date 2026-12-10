@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Playwright e2e of apps/web against the Rust backend (T54, S2, S32), black box through a real browser:
 #   throwaway database (lib-db.sh, owned by vantegrate_migrator + hardened) -> migrate + seed-dev
-#   (tenants/acme, globex, bravik-tool) as vantegrate_migrator -> `vantegrate-core-api serve` as the
+#   (tenants/acme, globex, bravik) as vantegrate_migrator -> `vantegrate-core-api serve` as the
 #   NON-superuser vantegrate_app role (BASE_DOMAIN=localhost, CHAT_DISPATCH_ENABLED=false, login and
 #   web-chat limits effectively off, bot batch window far away so no bot job fires) -> `next dev` with
 #   BACK_URL pointing at it and the SAME JWT_SECRET -> `playwright test` (apps/web/playwright.config.ts).
@@ -72,7 +72,7 @@ BIN="$REPO_ROOT/backend/target/debug/vantegrate-core-api"
 echo "[e2e] migrating (as $MIGRATOR_ROLE)"
 MIGRATION_DATABASE_URL="$MIGRATOR_URL" "$BIN" migrate
 
-echo "[e2e] seeding acme, globex and bravik-tool (as $MIGRATOR_ROLE)"
+echo "[e2e] seeding acme, globex and bravik (as $MIGRATOR_ROLE)"
 MIGRATION_DATABASE_URL="$MIGRATOR_URL" SEED_PASSWORD="$E2E_PASSWORD" \
 SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
 
@@ -151,7 +151,7 @@ wait_ready "next dev" "$WEB_PID" "http://$HOST:$WEB_PORT/api/health" "$LOG_DIR/w
 
 # Warm up the routes the suite opens first (next dev compiles on demand; the first hit is slow and
 # would eat the per-test timeout). Each tenant host goes through the real Host-based tenant lookup.
-for slug in acme globex bravik-tool "$PROVISION_SLUG"; do
+for slug in acme globex bravik "$PROVISION_SLUG"; do
   curl -sS --max-time 120 -o /dev/null --resolve "$slug.localhost:$WEB_PORT:$HOST" \
     "http://$slug.localhost:$WEB_PORT/login" || true
 done

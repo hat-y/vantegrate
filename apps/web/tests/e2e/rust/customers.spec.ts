@@ -3,17 +3,17 @@ import { USERS, activePanel, bff, createRecord, loginAs, tenantUrl, unique } fro
 
 /**
  * Customers beyond create/edit (records.spec): inline field edit, the status path, soft delete from
- * the list and the related Pedidos list of a customer. All on bravik-tool (orders licensed there).
+ * the list and the related Pedidos list of a customer. All on bravik (orders licensed there).
  */
 test.describe('customers: detail and lifecycle', () => {
   test('edits Notas inline from the detail page and the record keeps it', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      const customer = await createRecord(page, 'bravik-tool', 'Customer', {
+      const customer = await createRecord(page, 'bravik', 'Customer', {
         Name: unique('E2E Cliente nota'),
         notas: 'Nota inicial',
       });
-      await page.goto(tenantUrl('bravik-tool', `/sellium/customers/${customer.id}`));
+      await page.goto(tenantUrl('bravik', `/sellium/customers/${customer.id}`));
       await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
 
       const field = page.locator('[data-testid="inline-detail-notas"]:visible');
@@ -24,7 +24,7 @@ test.describe('customers: detail and lifecycle', () => {
       await field.getByTestId('inline-field-save').click();
       await expect(field).toContainText(note);
 
-      const res = await bff(page, 'bravik-tool', 'GET', `/api/objects/Customer/records/${customer.id}`);
+      const res = await bff(page, 'bravik', 'GET', `/api/objects/Customer/records/${customer.id}`);
       expect(res.status()).toBe(200);
       expect(((await res.json()) as { data: { notas: string } }).data.notas).toBe(note);
     } finally {
@@ -35,15 +35,15 @@ test.describe('customers: detail and lifecycle', () => {
   test('moves the status path to inactivo and back to activo', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      const customer = await createRecord(page, 'bravik-tool', 'Customer', {
+      const customer = await createRecord(page, 'bravik', 'Customer', {
         Name: unique('E2E Cliente estado'),
         status: 'activo',
       });
-      await page.goto(tenantUrl('bravik-tool', `/sellium/customers/${customer.id}`));
+      await page.goto(tenantUrl('bravik', `/sellium/customers/${customer.id}`));
       await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
 
       const statusOf = async (): Promise<string> => {
-        const res = await bff(page, 'bravik-tool', 'GET', `/api/objects/Customer/records/${customer.id}`);
+        const res = await bff(page, 'bravik', 'GET', `/api/objects/Customer/records/${customer.id}`);
         return ((await res.json()) as { data: { status: string } }).data.status;
       };
 
@@ -69,9 +69,9 @@ test.describe('customers: detail and lifecycle', () => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const name = unique('E2E Cliente baja');
-      const customer = await createRecord(page, 'bravik-tool', 'Customer', { Name: name });
+      const customer = await createRecord(page, 'bravik', 'Customer', { Name: name });
 
-      await page.goto(tenantUrl('bravik-tool', '/sellium/customers'));
+      await page.goto(tenantUrl('bravik', '/sellium/customers'));
       const panel = activePanel(page, 'Clientes');
       const row = panel.getByRole('row').filter({ hasText: name });
       await expect(row).toBeVisible();
@@ -82,7 +82,7 @@ test.describe('customers: detail and lifecycle', () => {
       await expect(row).toHaveCount(0);
 
       // Soft delete: the detail keeps answering 404 for readers...
-      const gone = await bff(page, 'bravik-tool', 'GET', `/api/objects/Customer/records/${customer.id}`);
+      const gone = await bff(page, 'bravik', 'GET', `/api/objects/Customer/records/${customer.id}`);
       expect(gone.status()).toBe(404);
 
       // ...but the object's Papelera de reciclaje lists it, with Restaurar.
@@ -95,9 +95,9 @@ test.describe('customers: detail and lifecycle', () => {
       await expect(binRow).toHaveCount(0);
 
       // Back in the list, and the detail answers again.
-      await page.goto(tenantUrl('bravik-tool', '/sellium/customers'));
+      await page.goto(tenantUrl('bravik', '/sellium/customers'));
       await expect(activePanel(page, 'Clientes').getByRole('row').filter({ hasText: name })).toBeVisible();
-      const back = await bff(page, 'bravik-tool', 'GET', `/api/objects/Customer/records/${customer.id}`);
+      const back = await bff(page, 'bravik', 'GET', `/api/objects/Customer/records/${customer.id}`);
       expect(back.status()).toBe(200);
     } finally {
       await context.close();
@@ -107,21 +107,21 @@ test.describe('customers: detail and lifecycle', () => {
   test('the Relacionados tab lists the orders of the customer', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      const customer = await createRecord(page, 'bravik-tool', 'Customer', { Name: unique('E2E Cliente rel') });
-      const product = await createRecord(page, 'bravik-tool', 'Product', {
+      const customer = await createRecord(page, 'bravik', 'Customer', { Name: unique('E2E Cliente rel') });
+      const product = await createRecord(page, 'bravik', 'Product', {
         Name: unique('E2E Producto rel'),
         stock: 5,
         priceCents: 500,
       });
       const order = await createRecord(
         page,
-        'bravik-tool',
+        'bravik',
         'Order',
         { Name: unique('E2E Pedido rel'), customerId: customer.id },
         { items: [{ productId: product.id, qty: 1 }] },
       );
 
-      await page.goto(tenantUrl('bravik-tool', `/sellium/customers/${customer.id}`));
+      await page.goto(tenantUrl('bravik', `/sellium/customers/${customer.id}`));
       await expect(page.locator('[data-testid="entity-detail-tabs"]:visible')).toBeVisible();
       await page.getByRole('tab', { name: /Relacionados/ }).click();
 
@@ -132,8 +132,8 @@ test.describe('customers: detail and lifecycle', () => {
       await expect(related.locator(`a[href$="/sellium/orders/${order.id}"]`).first()).toBeVisible();
 
       // A customer with no orders shows the empty state, never an error.
-      const lonely = await createRecord(page, 'bravik-tool', 'Customer', { Name: unique('E2E Cliente solo') });
-      await page.goto(tenantUrl('bravik-tool', `/sellium/customers/${lonely.id}`));
+      const lonely = await createRecord(page, 'bravik', 'Customer', { Name: unique('E2E Cliente solo') });
+      await page.goto(tenantUrl('bravik', `/sellium/customers/${lonely.id}`));
       await page.getByRole('tab', { name: /Relacionados/ }).click();
       await expect(page.locator('[data-testid="related-list-empty"]:visible')).toBeVisible();
       await expect(page.locator('[data-testid="related-list-error"]:visible')).toHaveCount(0);

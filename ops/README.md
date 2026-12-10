@@ -41,7 +41,7 @@ $C up -d --no-deps core-api                          # serve
 $C logs -f core-api
 ```
 
-**provision** (L187 decision 3): idempotent, creates the tenant, its first admin with a one-time password (printed once on stdout; keep it out of CI logs), licences, grants and navigation. Copy the production `deploy/tenants/<slug>.toml` (no `dev_fixture`; the file name must be `<slug>.toml`) to `/opt/vantegrate-core/tenants/` first; the compose mounts `./tenants` read-only at `/tenants`. The first tenant is `bravik-tool` (`deploy/tenants/bravik-tool.toml` in the repository; copy it as `/opt/vantegrate-core/tenants/bravik-tool.toml`). The CD does not sync tenant files: copy them by hand (they hold no secrets).
+**provision** (L187 decision 3): idempotent, creates the tenant, its first admin with a one-time password (printed once on stdout; keep it out of CI logs), licences, grants and navigation. Copy the production `deploy/tenants/<slug>.toml` (no `dev_fixture`; the file name must be `<slug>.toml`) to `/opt/vantegrate-core/tenants/` first; the compose mounts `./tenants` read-only at `/tenants`. The first tenant is `bravik` (`deploy/tenants/bravik.toml` in the repository; copy it as `/opt/vantegrate-core/tenants/bravik.toml`). The CD does not sync tenant files: copy them by hand (they hold no secrets).
 
 ## Variables and secrets
 

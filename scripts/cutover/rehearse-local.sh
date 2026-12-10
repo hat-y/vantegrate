@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Local rehearsal of the bravik-tool cutover (T15, L187): the REAL Docker image, the REAL
+# Local rehearsal of the bravik cutover (T15, L187): the REAL Docker image, the REAL
 # `provision` command and the production tenant file, against a throwaway database.
 #
 #   docker build backend/Dockerfile -> throwaway DB on the compose Postgres (lib-db.sh, owned by
 #   vantegrate_migrator + hardened) -> `migrate` and `provision --file` run FROM THE IMAGE (with a
-#   rehearsal copy of deploy/tenants/bravik-tool.toml whose admin email is a valid test address) ->
+#   rehearsal copy of deploy/tenants/bravik.toml whose admin email is a valid test address) ->
 #   `serve` from the image as the NON-superuser vantegrate_app role -> curl smoke checks with
-#   Host: bravik-tool.localhost.
-# Runbook: docs/runbooks/cutover-bravik-tool.md. Needs docker (OrbStack), curl and perl.
+#   Host: bravik.localhost.
+# Runbook: docs/runbooks/cutover-bravik.md. Needs docker (OrbStack), curl and perl.
 # The first failed check prints "FAIL: ..." and the script exits non-zero. A trap always removes the
 # container, the throwaway database and the scratch directory (logs are printed on failure).
 #
@@ -25,7 +25,7 @@ source "$REPO_ROOT/scripts/contracts/lib-db.sh"
 PORT="${REHEARSE_PORT:-3961}"
 IMAGE="${REHEARSE_IMAGE:-vantegrate-core-api:rehearsal}"
 DOCKER_DB_HOST="${DOCKER_DB_HOST:-host.docker.internal}"
-SLUG="bravik-tool"
+SLUG="bravik"
 HOST_HEADER="$SLUG.localhost"
 DB_NAME="rehearse_$(date +%s)_$$"
 CONTAINER="vantegrate-rehearse-$$"
@@ -131,7 +131,7 @@ kill_after 300 docker run --rm --add-host host.docker.internal:host-gateway \
   || fail "migrate failed"
 ok "migrate"
 
-# --- 4. provision bravik-tool, from the image ------------------------------------------------
+# --- 4. provision bravik, from the image ------------------------------------------------
 # The file name must be <slug>.toml. Same content as the production file except the user email
 # (whatever the production file holds, placeholder or real) so the rehearsal never uses it.
 TENANT_DIR="$SCRATCH/tenants"

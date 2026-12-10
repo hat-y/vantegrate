@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { USERS, activePanel, createRecord, loginAs, tenantUrl } from './support';
 
 /**
- * The Salesforce-style filter panel of the Clientes list (bravik-tool admin), end to end: what the
+ * The Salesforce-style filter panel of the Clientes list (bravik admin), end to end: what the
  * panel writes to the URL, and which rows the Rust list answers for it. Each test creates its own
  * customers under a unique tag, so nothing depends on what other tests left behind.
  */
@@ -15,7 +15,7 @@ function panel(page: Page) {
 }
 
 async function openCustomers(page: Page, query = ''): Promise<void> {
-  await page.goto(tenantUrl('bravik-tool', `/sellium/customers${query}`));
+  await page.goto(tenantUrl('bravik', `/sellium/customers${query}`));
   await expect(panel(page).getByTestId('filter-panel-trigger')).toBeVisible();
 }
 
@@ -37,8 +37,8 @@ test.describe('filter panel', () => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const t = tag();
-      await createRecord(page, 'bravik-tool', 'Customer', { Name: `Cliente ${t}-sur` });
-      await createRecord(page, 'bravik-tool', 'Customer', { Name: `Cliente ${t}-norte` });
+      await createRecord(page, 'bravik', 'Customer', { Name: `Cliente ${t}-sur` });
+      await createRecord(page, 'bravik', 'Customer', { Name: `Cliente ${t}-norte` });
 
       await openCustomers(page);
       await openFilterPanel(page);
@@ -99,8 +99,8 @@ test.describe('filter panel', () => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const t = tag();
-      await createRecord(page, 'bravik-tool', 'Customer', { Name: `Cliente ${t}-activo`, status: 'activo' });
-      await createRecord(page, 'bravik-tool', 'Customer', { Name: `Cliente ${t}-inactivo`, status: 'inactivo' });
+      await createRecord(page, 'bravik', 'Customer', { Name: `Cliente ${t}-activo`, status: 'activo' });
+      await createRecord(page, 'bravik', 'Customer', { Name: `Cliente ${t}-inactivo`, status: 'inactivo' });
 
       await openCustomers(page);
       await openFilterPanel(page);

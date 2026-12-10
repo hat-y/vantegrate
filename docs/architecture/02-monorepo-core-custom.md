@@ -17,7 +17,7 @@ vantegrate/
 │   ├── user-guide/core/         # Manual base del producto
 │   └── llms.txt                 # Índice Markdown para agentes
 ├── packages/design-tokens/      # W3C DTCG + Style Dictionary
-├── tenants/                     # SOLO configuración por cliente (sapsa/, porala/, bravik-tool/; dev: acme/, globex/)
+├── tenants/                     # SOLO configuración por cliente (sapsa/, porala/, bravik/; dev: acme/, globex/)
 ├── apps/web/
 │   ├── src/core/                # [READ-ONLY] AppShell, auth, registry, primitivas
 │   │   └── modules/<módulo>/    # Módulos de producto (chat, orders, assistant, arconte, media...) habilitados por licencia

@@ -1,11 +1,10 @@
-# PRODUCTION tenant definition for the Bravik Tool demo (T15, L140/L164/L187). Applied with
-#   vantegrate-core-api provision --file deploy/tenants/bravik-tool.toml
-# (runbook: docs/runbooks/provisioning.md). Same roles, permission sets and licences as the dev
-# fixture tenants/bravik-tool/tenant.toml, but there is no `dev_fixture` key (provision refuses
-# `dev_fixture = true`), no password anywhere (the command prints a one-time password for each
-# NEW user) and only the initial admin: replace the CHANGE-ME placeholder below with the real
-# address BEFORE the first run; provision refuses an email ending in CHANGE-ME.
-slug = "bravik-tool"
+# DEV/TEST FIXTURE ONLY. NOT a production tenant and never to be used as one.
+#
+# Demo tenant for braviktools-front running against the Rust backend (local/dev): it is tested
+# exactly like a real client (own host bravik.localhost, own users, own licences).
+# Loaded by `vantegrate-core-api seed-dev`; every dev user gets the password in SEED_PASSWORD.
+dev_fixture = true
+slug = "bravik"
 name = "Bravik Tool"
 
 # Module licences (exact keys of vantegrate-core-types::modules): chat console, orders, product
@@ -111,8 +110,15 @@ grants = [
 ]
 
 [[users]]
-email = "test@test.com"
+email = "admin@bravik.example.test"
 display_name = "Bravik Tool Admin"
 profile = "default"
 role = "ceo"
 permission_sets = ["system_administrator"]
+
+[[users]]
+email = "operator@bravik.example.test"
+display_name = "Bravik Tool Operator"
+profile = "default"
+role = "operator"
+permission_sets = ["operator"]

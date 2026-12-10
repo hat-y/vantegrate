@@ -13,7 +13,7 @@ import {
  * run talks to three tenants: http://<slug>.localhost:<web port> (the tenant comes from the host).
  */
 
-export type TenantSlug = 'acme' | 'globex' | 'bravik-tool' | 'e2e-provisioned';
+export type TenantSlug = 'acme' | 'globex' | 'bravik' | 'e2e-provisioned';
 
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'E2e-Seed-Pass-1!';
 const WEB_PORT = process.env.E2E_WEB_PORT ?? '3950';
@@ -25,13 +25,13 @@ export const USERS = {
   acmeAgent: { slug: 'acme', email: 'agent@example.test', displayName: 'Acme Agent' },
   globexAdmin: { slug: 'globex', email: 'admin@example.test', displayName: 'Globex Admin' },
   bravikAdmin: {
-    slug: 'bravik-tool',
-    email: 'admin@bravik-tool.example.test',
+    slug: 'bravik',
+    email: 'admin@bravik.example.test',
     displayName: 'Bravik Tool Admin',
   },
   bravikOperator: {
-    slug: 'bravik-tool',
-    email: 'operator@bravik-tool.example.test',
+    slug: 'bravik',
+    email: 'operator@bravik.example.test',
     displayName: 'Bravik Tool Operator',
   },
 } as const satisfies Record<string, { slug: TenantSlug; email: string; displayName: string }>;

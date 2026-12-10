@@ -10,4 +10,4 @@
 # Carpetas por cliente (solo configuración: TOML/metadata, grants, licencias, branding)
 /tenants/sapsa/                     @vantegrate/sapsa-team
 /tenants/porala/                    @vantegrate/porala-team
-/tenants/bravik-tool/               @vantegrate/core-leads
+/tenants/bravik/               @vantegrate/core-leads

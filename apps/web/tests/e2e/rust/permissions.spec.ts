@@ -12,7 +12,7 @@ import {
 /**
  * Object permissions as the UI and the BFF enforce them (S21, S23). Capabilities come from the
  * seeded permission sets only (tenants/<slug>/tenant.toml): the admin holds every object action, the
- * bravik-tool operator reads customers/products and can create orders, the acme agent has the
+ * bravik operator reads customers/products and can create orders, the acme agent has the
  * sales_agent set minus the muting of `orders:delete`.
  */
 
@@ -28,7 +28,7 @@ test.describe('permissions', () => {
   test('the admin holds every object action and operates Clientes, Productos and Pedidos', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      const grants = await grantsOf(page, 'bravik-tool');
+      const grants = await grantsOf(page, 'bravik');
       expect(grants).toEqual(
         expect.arrayContaining([
           'customers:read',
@@ -48,14 +48,14 @@ test.describe('permissions', () => {
         ['/sellium/products', 'Productos'],
         ['/sellium/orders', 'Pedidos'],
       ] as const) {
-        await page.goto(tenantUrl('bravik-tool', path));
+        await page.goto(tenantUrl('bravik', path));
         await expect(page.getByRole('heading', { name: heading })).toBeVisible();
         await expect(createButton(page)).toBeVisible();
       }
 
       // A customer detail offers edit and both tabs.
-      const customer = await createRecord(page, 'bravik-tool', 'Customer', { Name: unique('E2E Cliente admin') });
-      await page.goto(tenantUrl('bravik-tool', `/sellium/customers/${customer.id}`));
+      const customer = await createRecord(page, 'bravik', 'Customer', { Name: unique('E2E Cliente admin') });
+      await page.goto(tenantUrl('bravik', `/sellium/customers/${customer.id}`));
       await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
       await expect(page.locator('[data-testid="entity-detail-edit"]:visible')).toBeVisible();
       await expect(page.getByRole('tab', { name: 'Detalles' })).toBeVisible();
@@ -68,7 +68,7 @@ test.describe('permissions', () => {
   test('the operator can create orders but not customers or products (UI and BFF)', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikOperator);
     try {
-      const grants = await grantsOf(page, 'bravik-tool');
+      const grants = await grantsOf(page, 'bravik');
       expect(grants).toEqual(
         expect.arrayContaining(['customers:read', 'customers:edit', 'orders:create', 'orders:edit', 'products:read']),
       );
@@ -76,24 +76,24 @@ test.describe('permissions', () => {
         expect(grants).not.toContain(denied);
       }
 
-      await page.goto(tenantUrl('bravik-tool', '/sellium/customers'));
+      await page.goto(tenantUrl('bravik', '/sellium/customers'));
       await expect(page.getByRole('heading', { name: 'Clientes' })).toBeVisible();
       await expect(createButton(page)).toHaveCount(0);
 
-      await page.goto(tenantUrl('bravik-tool', '/sellium/products'));
+      await page.goto(tenantUrl('bravik', '/sellium/products'));
       await expect(page.getByRole('heading', { name: 'Productos' })).toBeVisible();
       await expect(createButton(page)).toHaveCount(0);
 
-      await page.goto(tenantUrl('bravik-tool', '/sellium/orders'));
+      await page.goto(tenantUrl('bravik', '/sellium/orders'));
       await expect(page.getByRole('heading', { name: 'Pedidos' })).toBeVisible();
       await expect(createButton(page)).toBeVisible();
 
       // The BFF repeats the check: no create capability, no upstream call.
-      const customer = await bff(page, 'bravik-tool', 'POST', '/api/objects/Customer/records', {
+      const customer = await bff(page, 'bravik', 'POST', '/api/objects/Customer/records', {
         data: { Name: unique('E2E Cliente denegado') },
       });
       expect(customer.status()).toBe(403);
-      const product = await bff(page, 'bravik-tool', 'POST', '/api/objects/Product/records', {
+      const product = await bff(page, 'bravik', 'POST', '/api/objects/Product/records', {
         data: { Name: unique('E2E Producto denegado') },
       });
       expect(product.status()).toBe(403);

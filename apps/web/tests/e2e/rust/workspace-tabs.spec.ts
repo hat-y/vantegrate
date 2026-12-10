@@ -12,7 +12,7 @@ import {
 } from './support';
 
 /**
- * The workspace tab bar and the app launcher (bravik-tool admin: Sellium with chat console,
+ * The workspace tab bar and the app launcher (bravik admin: Sellium with chat console,
  * customers, products, categories and orders). The tab store lives in localStorage
  * (`vantegrate:tabs:v2`) and is shared between the windows of one browser through a
  * BroadcastChannel; every test works in its own browser context.
@@ -24,18 +24,18 @@ const storedTabs = (page: Page) => page.evaluate((key) => window.localStorage.ge
 
 test.describe('routes around the shell', () => {
   test('a visitor without a session is sent to /login', async ({ page }) => {
-    await page.goto(tenantUrl('bravik-tool', '/sellium/customers'));
+    await page.goto(tenantUrl('bravik', '/sellium/customers'));
     await page.waitForURL('**/login');
   });
 
   test('the legacy /customers and /chat/inbox URLs redirect to the Sellium routes', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      await page.goto(tenantUrl('bravik-tool', '/customers'));
+      await page.goto(tenantUrl('bravik', '/customers'));
       await page.waitForURL(/\/sellium\/customers$/);
       await expect(page.getByRole('heading', { name: 'Clientes' })).toBeVisible();
 
-      await page.goto(tenantUrl('bravik-tool', '/chat/inbox'));
+      await page.goto(tenantUrl('bravik', '/chat/inbox'));
       await page.waitForURL(/\/sellium\/chat-console$/);
     } finally {
       await context.close();
@@ -213,7 +213,7 @@ test.describe('workspace tab bar', () => {
     const { context, page: a } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const b = await context.newPage();
-      await b.goto(tenantUrl('bravik-tool', '/dashboard'));
+      await b.goto(tenantUrl('bravik', '/dashboard'));
       await expect(tabPill(b, 'Dashboard')).toBeVisible();
 
       await openSelliumApp(a);
@@ -258,7 +258,7 @@ test.describe('session and the tab store', () => {
       expect(status).toBe(200);
       expect((await context.cookies()).some((c) => c.name === 'vantegrate_session')).toBe(true);
       await expect(page).toHaveURL(/\/dashboard$/);
-      const me = await bff(page, 'bravik-tool', 'GET', '/api/auth/me');
+      const me = await bff(page, 'bravik', 'GET', '/api/auth/me');
       expect(me.status()).toBe(200);
     } finally {
       await context.close();

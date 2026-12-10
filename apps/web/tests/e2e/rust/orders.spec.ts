@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { USERS, bff, createRecord, loginAs, tenantUrl, unique } from './support';
 
 /**
- * Orders (module sellium-orders, licensed only in bravik-tool): an order with lines is created
+ * Orders (module sellium-orders, licensed only in bravik): an order with lines is created
  * through the BFF (the form's own wire), then confirmed from the detail page with the status
  * button; the Rust state machine and stock ledger answer.
  */
@@ -10,13 +10,13 @@ test.describe('orders', () => {
   test('creates an order with lines and confirms it with the status button', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      const customer = await createRecord(page, 'bravik-tool', 'Customer', { Name: unique('E2E Cliente') });
-      const p1 = await createRecord(page, 'bravik-tool', 'Product', {
+      const customer = await createRecord(page, 'bravik', 'Customer', { Name: unique('E2E Cliente') });
+      const p1 = await createRecord(page, 'bravik', 'Product', {
         Name: unique('E2E Producto A'),
         stock: 10,
         priceCents: 1250,
       });
-      const p2 = await createRecord(page, 'bravik-tool', 'Product', {
+      const p2 = await createRecord(page, 'bravik', 'Product', {
         Name: unique('E2E Producto B'),
         stock: 5,
         priceCents: 300,
@@ -24,7 +24,7 @@ test.describe('orders', () => {
 
       const created = await createRecord(
         page,
-        'bravik-tool',
+        'bravik',
         'Order',
         { Name: unique('E2E Pedido'), customerId: customer.id },
         {
@@ -41,7 +41,7 @@ test.describe('orders', () => {
       expect(created.body.totalCents).toBe(3400);
       expect((created.body.data as { status: string }).status).toBe('borrador');
 
-      await page.goto(tenantUrl('bravik-tool', `/sellium/orders/${orderId}`));
+      await page.goto(tenantUrl('bravik', `/sellium/orders/${orderId}`));
       await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
       const actions = page.locator('[data-testid="order-status-actions"]:visible');
       await expect(actions).toBeVisible();
@@ -52,7 +52,7 @@ test.describe('orders', () => {
       await expect(page.locator('[data-testid="order-action-ship"]:visible')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Confirmar', exact: true })).toHaveCount(0);
 
-      const res = await bff(page, 'bravik-tool', 'GET', `/api/objects/Order/records/${orderId}`);
+      const res = await bff(page, 'bravik', 'GET', `/api/objects/Order/records/${orderId}`);
       expect(res.status()).toBe(200);
       const body = (await res.json()) as { data: { status: string }; totalCents: number };
       expect(body.data.status).toBe('confirmado');
@@ -65,27 +65,27 @@ test.describe('orders', () => {
   test('confirming with too little stock is refused and the order stays a draft', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
-      const customer = await createRecord(page, 'bravik-tool', 'Customer', { Name: unique('E2E Cliente') });
-      const product = await createRecord(page, 'bravik-tool', 'Product', {
+      const customer = await createRecord(page, 'bravik', 'Customer', { Name: unique('E2E Cliente') });
+      const product = await createRecord(page, 'bravik', 'Product', {
         Name: unique('E2E Producto escaso'),
         stock: 1,
         priceCents: 100,
       });
       const order = await createRecord(
         page,
-        'bravik-tool',
+        'bravik',
         'Order',
         { Name: unique('E2E Pedido'), customerId: customer.id },
         { items: [{ productId: product.id, qty: 5 }] },
       );
 
       // Visited tabs stay mounted (hidden): act only on what is visible.
-      await page.goto(tenantUrl('bravik-tool', `/sellium/orders/${order.id}`));
+      await page.goto(tenantUrl('bravik', `/sellium/orders/${order.id}`));
       await page.getByRole('button', { name: 'Confirmar', exact: true }).click();
       await expect(page.locator('[data-testid="order-action-error"]:visible')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Confirmar', exact: true })).toBeVisible();
 
-      const res = await bff(page, 'bravik-tool', 'GET', `/api/objects/Order/records/${order.id}`);
+      const res = await bff(page, 'bravik', 'GET', `/api/objects/Order/records/${order.id}`);
       expect(((await res.json()) as { data: { status: string } }).data.status).toBe('borrador');
     } finally {
       await context.close();

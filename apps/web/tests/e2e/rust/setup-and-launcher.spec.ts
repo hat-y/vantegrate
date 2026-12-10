@@ -6,7 +6,7 @@ test.describe('setup visibility', () => {
   test('Setup is hidden for the operator and visible for the admin (setup:manage)', async ({ browser }) => {
     const operator = await loginAs(browser, USERS.bravikOperator);
     try {
-      const me = await bff(operator.page, 'bravik-tool', 'GET', '/api/auth/me');
+      const me = await bff(operator.page, 'bravik', 'GET', '/api/auth/me');
       const perms = ((await me.json()) as { user: { permissions: string[] } }).user.permissions;
       expect(perms).not.toContain('setup:manage');
 
@@ -21,7 +21,7 @@ test.describe('setup visibility', () => {
 
     const admin = await loginAs(browser, USERS.bravikAdmin);
     try {
-      const me = await bff(admin.page, 'bravik-tool', 'GET', '/api/auth/me');
+      const me = await bff(admin.page, 'bravik', 'GET', '/api/auth/me');
       const perms = ((await me.json()) as { user: { permissions: string[] } }).user.permissions;
       expect(perms).toContain('setup:manage');
 
@@ -79,7 +79,7 @@ test.describe('app launcher', () => {
       await admin.context.close();
     }
 
-    // bravik-tool licenses orders and chat (not Arconte): the admin sees both tabs.
+    // bravik licenses orders and chat (not Arconte): the admin sees both tabs.
     const bravik = await loginAs(browser, USERS.bravikAdmin);
     try {
       const launcher = await openLauncher(bravik.page);
@@ -90,7 +90,7 @@ test.describe('app launcher', () => {
       }
       await expect(launcher).not.toContainText('Arconte');
       // The same truth through the BFF (what feeds the launcher).
-      const nav = await bff(bravik.page, 'bravik-tool', 'GET', '/api/navigation');
+      const nav = await bff(bravik.page, 'bravik', 'GET', '/api/navigation');
       expect(nav.status()).toBe(200);
       expect(JSON.stringify(await nav.json())).not.toContain('arconte');
     } finally {

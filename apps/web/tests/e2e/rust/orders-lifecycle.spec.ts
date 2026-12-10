@@ -5,27 +5,27 @@ import { USERS, activePanel, bff, createRecord, loginAs, tenantUrl, unique } fro
  * Order lifecycle beyond `orders.spec` (create via BFF + confirm + stock refusal): the create form
  * with several product lines, and every status action of the Rust state machine from the detail
  * page (confirm -> ship -> deliver, cancel from draft, rollback). Module sellium-orders is licensed
- * in bravik-tool only.
+ * in bravik only.
  */
 
 const action = (page: Page, name: string) => page.locator(`[data-testid="order-action-${name}"]:visible`);
 
 async function orderStatus(page: Page, id: string): Promise<string> {
-  const res = await bff(page, 'bravik-tool', 'GET', `/api/objects/Order/records/${id}`);
+  const res = await bff(page, 'bravik', 'GET', `/api/objects/Order/records/${id}`);
   expect(res.status()).toBe(200);
   return ((await res.json()) as { data: { status: string } }).data.status;
 }
 
 async function draftOrder(page: Page): Promise<{ id: string }> {
-  const customer = await createRecord(page, 'bravik-tool', 'Customer', { Name: unique('E2E Cliente') });
-  const product = await createRecord(page, 'bravik-tool', 'Product', {
+  const customer = await createRecord(page, 'bravik', 'Customer', { Name: unique('E2E Cliente') });
+  const product = await createRecord(page, 'bravik', 'Product', {
     Name: unique('E2E Producto'),
     stock: 10,
     priceCents: 100,
   });
   return createRecord(
     page,
-    'bravik-tool',
+    'bravik',
     'Order',
     { Name: unique('E2E Pedido'), customerId: customer.id },
     { items: [{ productId: product.id, qty: 1 }] },
@@ -42,12 +42,12 @@ test.describe('orders: form and status actions', () => {
       const customerName = unique('E2E Cliente form');
       const productA = unique('E2E Producto form A');
       const productB = unique('E2E Producto form B');
-      await createRecord(page, 'bravik-tool', 'Customer', { Name: customerName });
-      await createRecord(page, 'bravik-tool', 'Product', { Name: productA, stock: 10, priceCents: 1250 });
-      await createRecord(page, 'bravik-tool', 'Product', { Name: productB, stock: 5, priceCents: 300 });
+      await createRecord(page, 'bravik', 'Customer', { Name: customerName });
+      await createRecord(page, 'bravik', 'Product', { Name: productA, stock: 10, priceCents: 1250 });
+      await createRecord(page, 'bravik', 'Product', { Name: productB, stock: 5, priceCents: 300 });
 
       // The lookups load when the form opens, so the records above exist before it does.
-      await page.goto(tenantUrl('bravik-tool', '/sellium/orders'));
+      await page.goto(tenantUrl('bravik', '/sellium/orders'));
       await expect(page.getByRole('heading', { name: 'Pedidos' })).toBeVisible();
       await page.locator('[data-testid="create-entity-button"]:visible').click();
       const dialog = page.getByRole('dialog', { name: /Crear/ });
@@ -83,7 +83,7 @@ test.describe('orders: form and status actions', () => {
       await page.waitForURL(/\/sellium\/orders\/[0-9a-f-]{36}$/);
       const id = page.url().split('/').pop() as string;
 
-      const res = await bff(page, 'bravik-tool', 'GET', `/api/objects/Order/records/${id}`);
+      const res = await bff(page, 'bravik', 'GET', `/api/objects/Order/records/${id}`);
       expect(res.status()).toBe(200);
       const order = (await res.json()) as {
         data: { status: string };
@@ -121,7 +121,7 @@ test.describe('orders: form and status actions', () => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const order = await draftOrder(page);
-      await page.goto(tenantUrl('bravik-tool', `/sellium/orders/${order.id}`));
+      await page.goto(tenantUrl('bravik', `/sellium/orders/${order.id}`));
       await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
 
       await action(page, 'cancel').click();
@@ -137,7 +137,7 @@ test.describe('orders: form and status actions', () => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const order = await draftOrder(page);
-      await page.goto(tenantUrl('bravik-tool', `/sellium/orders/${order.id}`));
+      await page.goto(tenantUrl('bravik', `/sellium/orders/${order.id}`));
       await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
 
       await action(page, 'confirm').click();

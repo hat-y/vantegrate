@@ -7,7 +7,7 @@ test.describe('records: Customer', () => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const name = unique('E2E Cliente');
-      await page.goto(tenantUrl('bravik-tool', '/sellium/customers'));
+      await page.goto(tenantUrl('bravik', '/sellium/customers'));
       await expect(page.getByRole('heading', { name: 'Clientes' })).toBeVisible();
 
       await page.getByTestId('create-entity-button').first().click();
@@ -33,7 +33,7 @@ test.describe('records: Customer', () => {
       await expect(page.getByRole('heading', { name: renamed })).toBeVisible();
 
       // The Rust record carries the edit (not just the screen).
-      const res = await bff(page, 'bravik-tool', 'GET', `/api/objects/Customer/records/${id}`);
+      const res = await bff(page, 'bravik', 'GET', `/api/objects/Customer/records/${id}`);
       expect(res.status()).toBe(200);
       const body = (await res.json()) as { data: { Name: string } };
       expect(body.data.Name).toBe(renamed);
@@ -48,7 +48,7 @@ test.describe('records: Customer', () => {
       const prefix = unique('E2E Paginado');
       const created: string[] = [];
       for (let i = 0; i < 5; i += 1) {
-        created.push((await createRecord(page, 'bravik-tool', 'Customer', { Name: `${prefix} ${i}` })).id);
+        created.push((await createRecord(page, 'bravik', 'Customer', { Name: `${prefix} ${i}` })).id);
       }
 
       // The API envelope: items + total + page + pageSize (legacy offset).
@@ -56,7 +56,7 @@ test.describe('records: Customer', () => {
       const list = async (n: number): Promise<Env> => {
         const res = await bff(
           page,
-          'bravik-tool',
+          'bravik',
           'GET',
           `/api/objects/Customer/records?legacy=offset&page=${n}&pageSize=2&sort=-createdAt`,
         );
@@ -77,7 +77,7 @@ test.describe('records: Customer', () => {
       expect(firstIds).toEqual([created[4], created[3]]);
 
       // The screen: the pager shows the offset mode and Next goes to page 2.
-      await page.goto(tenantUrl('bravik-tool', '/sellium/customers?pageSize=2'));
+      await page.goto(tenantUrl('bravik', '/sellium/customers?pageSize=2'));
       // Visited tabs stay mounted (hidden), so scope to the active Clientes panel.
       const panel = page.getByRole('tabpanel', { name: 'Clientes' });
       const pager = panel.getByTestId('pagination');

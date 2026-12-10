@@ -537,7 +537,7 @@ mod tests {
 
     #[test]
     fn repository_fixtures_declare_acme_and_globex_with_a_shared_email() {
-        // The twin fixtures that prove per-tenant identity; the bravik-tool demo tenant has its
+        // The twin fixtures that prove per-tenant identity; the bravik demo tenant has its
         // own e-mails and is covered by its own test below.
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
         let loaded = load_fixtures(&root).unwrap();
@@ -545,7 +545,7 @@ mod tests {
         let all: Vec<_> = loaded
             .fixtures
             .into_iter()
-            .filter(|f| f.slug != "bravik-tool")
+            .filter(|f| f.slug != "bravik")
             .collect();
         let slugs: Vec<_> = all.iter().map(|f| f.slug.as_str()).collect();
         assert_eq!(slugs, ["acme", "globex"]);
@@ -564,7 +564,7 @@ mod tests {
             .unwrap()
             .fixtures
             .into_iter()
-            .filter(|f| f.slug != "bravik-tool")
+            .filter(|f| f.slug != "bravik")
         {
             let admin_set = f
                 .permission_sets
@@ -763,15 +763,15 @@ mod tests {
     }
 
     #[test]
-    fn the_repository_fixtures_load_and_the_bravik_tool_demo_has_its_modules() {
+    fn the_repository_fixtures_load_and_the_bravik_demo_has_its_modules() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
         let loaded = load_fixtures(&dir).unwrap();
         let slugs: Vec<_> = loaded.fixtures.iter().map(|f| f.slug.as_str()).collect();
-        assert_eq!(slugs, ["acme", "bravik-tool", "globex"]);
+        assert_eq!(slugs, ["acme", "bravik", "globex"]);
         let demo = loaded
             .fixtures
             .iter()
-            .find(|f| f.slug == "bravik-tool")
+            .find(|f| f.slug == "bravik")
             .unwrap();
         assert_eq!(
             demo.licensed_modules(),
@@ -792,8 +792,8 @@ mod tests {
         assert_eq!(
             emails,
             [
-                "admin@bravik-tool.example.test",
-                "operator@bravik-tool.example.test"
+                "admin@bravik.example.test",
+                "operator@bravik.example.test"
             ]
         );
         let operator = &demo.users[1];
@@ -813,9 +813,9 @@ mod tests {
     }
 
     #[test]
-    fn the_production_bravik_tool_file_refuses_a_placeholder_and_matches_the_fixture() {
+    fn the_production_bravik_file_refuses_a_placeholder_and_matches_the_fixture() {
         let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../deploy/tenants");
-        let file = deploy.join("bravik-tool.toml");
+        let file = deploy.join("bravik.toml");
 
         // The same text with the user email swapped for the placeholder is refused.
         let dir = std::env::temp_dir().join(format!("seed-test-{}", new_id()));
@@ -826,8 +826,8 @@ mod tests {
             .find(|l| l.trim_start().starts_with("email ="))
             .expect("the production file has a user email");
         let placeholder = text.replace(email_line, "email = \"admin@CHANGE-ME\"");
-        std::fs::write(dir.join("bravik-tool.toml"), placeholder).unwrap();
-        let refused = load_tenant_file(&dir.join("bravik-tool.toml"));
+        std::fs::write(dir.join("bravik.toml"), placeholder).unwrap();
+        let refused = load_tenant_file(&dir.join("bravik.toml"));
         std::fs::remove_dir_all(&dir).unwrap();
         let refused = refused.unwrap_err().to_string();
         assert!(refused.contains("CHANGE-ME placeholder"), "{refused}");
@@ -843,7 +843,7 @@ mod tests {
             .unwrap()
             .fixtures
             .into_iter()
-            .find(|f| f.slug == "bravik-tool")
+            .find(|f| f.slug == "bravik")
             .unwrap();
         assert_eq!(prod.modules, dev.modules);
         assert_eq!(prod.roles, dev.roles);

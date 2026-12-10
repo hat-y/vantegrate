@@ -3,7 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { USERS, activePanel, createRecord, loginAs, tenantUrl } from './support';
 
 /**
- * List controls of the Clientes list (bravik-tool admin): search, sort, the column picker and the
+ * List controls of the Clientes list (bravik admin): search, sort, the column picker and the
  * URL as the single source of truth for the view (a reload restores it).
  */
 
@@ -14,7 +14,7 @@ function panel(page: Page) {
 }
 
 async function openCustomers(page: Page, query = ''): Promise<void> {
-  await page.goto(tenantUrl('bravik-tool', `/sellium/customers${query}`));
+  await page.goto(tenantUrl('bravik', `/sellium/customers${query}`));
   await expect(panel(page).getByRole('searchbox', { name: 'Buscar en registros' })).toBeVisible();
 }
 
@@ -24,8 +24,8 @@ test.describe('list controls', () => {
     try {
       const needle = randomUUID().slice(0, 8);
       const other = randomUUID().slice(0, 8);
-      await createRecord(page, 'bravik-tool', 'Customer', { Name: `Buscable ${needle} uno` });
-      await createRecord(page, 'bravik-tool', 'Customer', { Name: `Buscable ${other} dos` });
+      await createRecord(page, 'bravik', 'Customer', { Name: `Buscable ${needle} uno` });
+      await createRecord(page, 'bravik', 'Customer', { Name: `Buscable ${other} dos` });
 
       await openCustomers(page);
       await panel(page).getByRole('searchbox', { name: 'Buscar en registros' }).fill(needle);
@@ -102,7 +102,7 @@ test.describe('list controls', () => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const needle = randomUUID().slice(0, 8);
-      await createRecord(page, 'bravik-tool', 'Customer', { Name: `Restaurable ${needle} vista` });
+      await createRecord(page, 'bravik', 'Customer', { Name: `Restaurable ${needle} vista` });
       await openCustomers(page, `?sort=-Name&q=${needle}&fields=Name,email`);
       const search = panel(page).getByRole('searchbox', { name: 'Buscar en registros' });
       await expect(search).toHaveValue(needle);

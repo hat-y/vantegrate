@@ -19,7 +19,7 @@ rechaza). Reglas que el comando exige antes de tocar la base:
 - `modules = [...]` explícito (licencias; `[]` = ninguna).
 - Al menos un usuario (el admin inicial, con el permission set que tenga `setup:manage`).
 - Ningún email termina en `CHANGE-ME`: reemplazar el placeholder (`admin@CHANGE-ME` en
-  `deploy/tenants/bravik-tool.toml`) por la dirección real **antes** de la primera corrida.
+  `deploy/tenants/bravik.toml`) por la dirección real **antes** de la primera corrida.
 - Sin contraseñas en el archivo (cualquier clave desconocida es un error).
 
 ## Qué hace
