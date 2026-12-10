@@ -32,16 +32,16 @@
       "height": 900
     },
     {
-      "file": "05-sellium-whatsapp.html",
-      "title": "Sellium · factura por WhatsApp",
-      "tradeoff": "El operador ve el documento y su estado sin salir de la conversación; suma tarjetas al hilo",
+      "file": "05-arconte-consola-whatsapp.html",
+      "title": "Consola de Arconte · WhatsApp",
+      "tradeoff": "Arconte tiene su propia consola filtrada a conversaciones con documentos; repite la interfaz de Sellium y exige mantener ambas en sincronía",
       "width": 1440,
       "height": 900
     },
     {
-      "file": "06-sellium-email.html",
-      "title": "Sellium · factura por correo (futuro)",
-      "tradeoff": "Unifica correo y WhatsApp en una consola; requiere sumar el canal de correo a Sellium",
+      "file": "06-arconte-consola-correo.html",
+      "title": "Consola de Arconte · correo",
+      "tradeoff": "Suma el correo a la misma consola de Arconte; depende de crear el canal de correo, hoy inexistente (función futura)",
       "width": 1440,
       "height": 900
     }
