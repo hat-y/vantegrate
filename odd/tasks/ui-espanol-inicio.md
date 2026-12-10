@@ -15,6 +15,8 @@ home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorep
 - **S7** Landing app (user answer): "Última usada (o la predeterminada)" — the user enters the last app they used; the first time, the default app of their profile (configured per profile in Configuración, like Salesforce).
 - **S8** Panels (user answer): "Panel de Sellium con datos reales" — Sellium's Panel shows real figures from the database (conversations without assignee, needing a person, orders to confirm, etc.), no invented data; Arconte uses its Estadísticas tab as entry.
 - **S9** Gear (user answer): "Sí, ocultarla" — users without the Setup permission do not see the Configuración gear.
+- **S10** Default app (user answer): "Por grupo de conjuntos de permisos" — each permission set group defines its initial app; if a user belongs to several groups, the first one by order wins (order = group label alphabetical, documented and shown in Setup). Profiles stay out of the app (earlier decision). S7 then reads: last used app, else the default app of the user's first group with one, else the first app the user can see, else "sin aplicaciones".
+- **S11** Sellium Panel definitions (user answer): "Stock mínimo por producto" — each product has a "Stock mínimo" field; low stock = available stock ≤ minimum. "Pedidos por confirmar" = orders created and not yet confirmed.
 
 ## Tasks
 
@@ -25,7 +27,10 @@ home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorep
 | T3 | User reviews the audit list | S2 | user | |
 | T4 | Apply translations + tests | S1, S2 | worker(s) | |
 | T5 | Inicio mockup (superseded by S6; design/inicio kept as history) | S3, S4 | design | 1a4def6 |
-| T6 | Land on the default/last app; remove the fake dashboard; "sin aplicaciones" screen; per-app Panel | S6 | after the user answers the open points | |
+| T6 | Backend: group default app (migration + admin API + /me defaultAppSlug), product minimum stock, Sellium panel summary endpoint | S7, S8, S10, S11 | worker | |
+| T7 | Web: landing (last used -> group default -> first app -> sin aplicaciones), remove fake dashboard, sin-aplicaciones page, Setup field for the group default app, product minimum stock field | S6, S7, S9, S10 | worker | |
+| T8 | Web: Sellium Panel tab with real figures (+ add the tab to bravik via admin API) | S8, S11 | worker | |
+| T9 | Remaining backend problem details in Spanish | S1 | worker | |
 
 ## Log
 
@@ -38,4 +43,5 @@ home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorep
 - **L7** T5 mockup in design/inicio/ (01 con apps, admin; 02 sin apps, usuario/admin toggle; 03 solo Sellium nuevo con primeros pasos). Real shell from the validated Arconte artboards; rendered with Playwright, no errors; parent reviewed 01. Open points for implementation: real per-app counts need summary endpoints per app; gear hidden for non-admins (worker's assumption, matches setup:manage gating); "Vistos recientemente" needs a recent-records source.
 - **L8** (user, verbatim): "No me gusto el Inicio realmente, para que sirve este inicio? Porque acordate que no todos van a tener sellium en si" -> S6 (enter directly into the app).
 - **L9** (user answers) S7 last-used/default app, S8 real Sellium Panel, S9 hide the gear for non-admins.
+- **L10** Explorer map for T6: login and / redirect to /dashboard (login page, middleware, app/page.tsx, safeNextPath, me.ts, many tests); no last-used app anywhere; profiles.default_app_slug exists but unused and profiles have no app grants/route/UI; chat views/counts gives Sin asignar/Necesitan persona/Con el agente/No leídas/Abiertas; no orders-by-status, customers/products totals or low-stock aggregate; Sellium has no Panel tab; gear already hidden without setup:manage (needs an AppShell test); fake dashboard files and tests listed; empty navigation shows nothing. User answers S10, S11. Production: bravik permission sets renamed (Administrador del sistema, Operador) via PUT /api/v1/permission-sets/{key}, roles renamed (Director general, Operador) via PATCH /api/v1/roles/{key}; verified by listing. The "Default" profile has no route/UI (not user-visible). i18n part 1 deployed (backend-cd 48609087710, web-cd 48609094268).
 
