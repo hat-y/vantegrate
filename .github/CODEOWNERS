@@ -4,11 +4,12 @@
 /docs/architecture/                 @vantegrate/core-leads
 /packages/design-tokens/            @vantegrate/core-leads
 /apps/web/src/core/                 @vantegrate/core-leads
+# Transitorio (T14): custom/ se vacía y se elimina; mientras exista lo gobierna Core.
+/apps/web/src/custom/               @vantegrate/core-leads
 /backend/crates/vantegrate-core-*   @vantegrate/core-leads
 /backend/tests/rls_isolation/       @vantegrate/core-leads
 
-# Carpetas aisladas por cliente
+# Carpetas por cliente (solo configuración: TOML/metadata, grants, licencias, branding)
 /tenants/sapsa/                     @vantegrate/sapsa-team
-/apps/web/src/custom/tenants/sapsa/ @vantegrate/sapsa-team
 /tenants/porala/                    @vantegrate/porala-team
-/apps/web/src/custom/tenants/porala/ @vantegrate/porala-team
+/tenants/bravik-tool/               @vantegrate/core-leads

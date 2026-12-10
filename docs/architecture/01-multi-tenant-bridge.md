@@ -7,7 +7,7 @@ Basado en [AWS Well-Architected SaaS Lens](https://docs.aws.amazon.com/es_es/wel
 
 ## Flujo Multi-Equipo (Ejemplo: Sapsa y Porala)
 - **80% Metadata (`tenants/<slug>/`):** cada cliente tiene sus definiciones declarativas de `meta_apps`, `meta_tabs`, `meta_objects`, `meta_fields`, permisos y `theme.override.css`. Los equipos de Sapsa y Porala nunca se pisan en Git.
-- **20% Código Custom (`src/custom/tenants/<slug>/` y `crates/vantegrate-custom/src/tenants/<slug>/`):** las claves en el registry llevan prefijo (`"sapsa:SapsaDashboard"`) y se cargan con `next/dynamic` / `React.lazy` para que un cliente jamás descargue código de otro.
+- **20% Código Custom (decisión T14):** `tenants/<slug>/` contiene solo configuración; el código de producto vive en `apps/web/src/core/modules/<módulo>/` habilitado por licencia. Un override de cliente futuro se registra en el registry con clave `"<slug>:Componente"` (p. ej. `"sapsa:SapsaDashboard"`) y se carga con `next/dynamic` / `import()` dinámico para que un cliente jamás descargue código de otro. En Rust, las extensiones por cliente van en `crates/vantegrate-custom/src/tenants/<slug>/`. Ver `02-monorepo-core-custom.md`.
 - **Local:** se prueba por subdominio (`sapsa.localhost:3000` vs `porala.localhost:3000`) contra el mismo backend.
 
 ## Feature Flags por Tenant
