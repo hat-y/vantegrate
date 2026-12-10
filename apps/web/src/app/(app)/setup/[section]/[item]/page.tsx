@@ -1,7 +1,10 @@
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { requireSetupManage } from '@/core/auth/me';
-import { SETUP_REGISTRY } from '@/core/setup/registry';
+import { fetchMe, requireSetupManage } from '@/core/auth/me';
+import { setupSectionsFor } from '@/core/setup/sections';
+import ArconteSetupPage, {
+  isArconteSetupView,
+} from '@/core/modules/arconte/components/ArconteSetupPage';
 import { StubItemForm } from '@/core/setup/components/StubItemForm';
 import { sectionLeafItems } from '@/core/setup/types';
 import AssistantRuntimeSettings from '@/core/modules/assistant/components/AssistantRuntimeSettings';
@@ -75,7 +78,8 @@ export default async function SetupItemPage({
 
   const { section, item } = await params;
   const query = await searchParams;
-  const knownSection = SETUP_REGISTRY.find(
+  const me = await fetchMe();
+  const knownSection = setupSectionsFor(me.kind === 'ok' ? me.modules : []).find(
     (s) => s.ID === section.toLowerCase(),
   );
   if (!knownSection) {
@@ -87,6 +91,18 @@ export default async function SetupItemPage({
   );
   if (!knownItem) {
     notFound();
+  }
+
+  if (knownSection.ID === 'arconte' && isArconteSetupView(knownItem.ID)) {
+    return (
+      <ArconteSetupPage
+        key={knownItem.ID}
+        view={knownItem.ID}
+        section={knownSection}
+        item={knownItem}
+        canManage
+      />
+    );
   }
 
   if (knownSection.ID === 'agentes' && knownItem.ID === 'general') {

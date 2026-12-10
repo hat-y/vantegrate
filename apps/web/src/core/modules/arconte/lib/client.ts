@@ -7,6 +7,7 @@
 import type {
   ArconteDocument,
   ArconteDocumentList,
+  ArconteInsights,
   ArconteSettings,
   ArconteUploadFile,
   ArconteUploadResponse,
@@ -14,29 +15,52 @@ import type {
 
 const BASE = '/api/arconte';
 
+/** One rejected member of a body (`errors[]` of the RFC 9457 problem): JSON pointer + Spanish detail. */
+export interface FieldProblem {
+  pointer: string;
+  detail: string;
+}
+
 export class ArconteRequestError extends Error {
   readonly status: number;
   readonly code: string | null;
-  constructor(status: number, message: string, code: string | null = null) {
+  readonly fields: FieldProblem[];
+  constructor(status: number, message: string, code: string | null = null, fields: FieldProblem[] = []) {
     super(message);
     this.name = 'ArconteRequestError';
     this.status = status;
     this.code = code;
+    this.fields = fields;
   }
+}
+
+function fieldsOf(value: unknown): FieldProblem[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((e) => {
+    const o = e as { pointer?: unknown; detail?: unknown };
+    return typeof o?.pointer === 'string' && typeof o.detail === 'string'
+      ? [{ pointer: o.pointer, detail: o.detail }]
+      : [];
+  });
 }
 
 const GENERIC = 'Ocurrió un error. Intentá de nuevo.';
 
 function problemOf(status: number, text: string): ArconteRequestError {
   try {
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown; code?: unknown };
+    const body = JSON.parse(text) as { message?: unknown; error?: unknown; code?: unknown; errors?: unknown };
     const message =
       typeof body.message === 'string' && body.message
         ? body.message
         : typeof body.error === 'string' && body.error
           ? body.error
           : GENERIC;
-    return new ArconteRequestError(status, message, typeof body.code === 'string' ? body.code : null);
+    return new ArconteRequestError(
+      status,
+      message,
+      typeof body.code === 'string' ? body.code : null,
+      fieldsOf(body.errors),
+    );
   } catch {
     return new ArconteRequestError(status, GENERIC);
   }
@@ -84,6 +108,8 @@ export const arconteDocuments = {
     json<ArconteDocument>('POST', `documents/${encodeURIComponent(id)}/reprocess`, {}),
   remove: (id: string) => json<void>('DELETE', `documents/${encodeURIComponent(id)}`),
   settings: () => json<ArconteSettings>('GET', 'settings'),
+  saveSettings: (body: Record<string, unknown>) => json<ArconteSettings>('PUT', 'settings', body),
+  insights: (days: number) => json<ArconteInsights>('GET', 'insights', undefined, { days }),
   /** URL of the stored original (served through the BFF, same origin, for the preview). */
   fileUrl: (id: string) => url(`documents/${encodeURIComponent(id)}/file`),
 };

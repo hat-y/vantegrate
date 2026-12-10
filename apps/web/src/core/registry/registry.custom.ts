@@ -5,7 +5,8 @@ import ChatInboxPage from '@/core/modules/chat/pages/inbox/page';
 import SelliumChatConsolePage from '@/core/pages/sellium/chat-console/page';
 import SelliumPanelPage from '@/core/pages/sellium/panel/page';
 import ArconteInboxPage from '@/core/modules/arconte/pages/inbox/page';
-import { ArconteConsolePage, ArconteStatsPage } from '@/core/modules/arconte/pages/placeholders/page';
+import { ArconteConsolePage } from '@/core/modules/arconte/pages/placeholders/page';
+import ArconteStatsPage from '@/core/modules/arconte/pages/insights/page';
 import AccountsPage from '@/core/pages/accounts/AccountsPage';
 import EntityScreen from '@/core/components/entity/EntityScreen';
 
@@ -25,7 +26,7 @@ import EntityScreen from '@/core/components/entity/EntityScreen';
  *                              /sellium/chat-console, wraps ChatInboxPage)
  *   SelliumPanelPage         — sellium Panel tab (/sellium/panel, real figures)
  *   ArconteInboxPage         — arconte Mesa de entrada tab (/arconte/mesa-de-entrada)
- *   ArconteStatsPage / ArconteConsolePage — arconte Estadísticas / Consola tabs (placeholders)
+ *   ArconteStatsPage — arconte Estadísticas tab; ArconteConsolePage — Consola tab (placeholder)
  *   CustomerPage             — customers NavApp tab (/sellium/customers)
  *   ProductPage              — products NavApp tab (/sellium/products)
  *   CategoryPage             — Categorías NavApp tab (/sellium/categories)

@@ -1,0 +1,210 @@
+// @vitest-environment jsdom
+// Estadísticas, seen from the outside: the figures of the API in the cards and charts (es-AR),
+// the period selector and Actualizar (the requests that leave the browser), and the empty and
+// error states.
+
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import InsightsPage from '../InsightsPage';
+import type { ArconteInsights } from '../../lib/contract';
+import { installFetch, json, problem, renderWithProviders } from './kit';
+
+function insights(over: Partial<ArconteInsights> = {}): ArconteInsights {
+  return {
+    days: 30,
+    granularity: 'day',
+    received: 214,
+    read: 199,
+    untouched: 151,
+    waiting: 17,
+    failed: 9,
+    withAlerts: 28,
+    averageSeconds: '11.4',
+    manualMinutes: 5,
+    hoursSaved: '12.6',
+    amountProcessed: '48732915.40',
+    amountCurrency: 'ARS',
+    totals: [
+      { key: 'ARS', total: 159, amount: '48732915.40', currency: undefined },
+      { key: 'USD', total: 2, amount: '900.00', currency: undefined },
+    ],
+    series: [
+      { key: '2026-06-01', total: 9, amount: undefined, currency: undefined },
+      { key: '2026-06-02', total: 0, amount: undefined, currency: undefined },
+      { key: '2026-06-03', total: 12, amount: undefined, currency: undefined },
+    ],
+    topSuppliers: [
+      { key: 'Distribuidora Pampeana S.A.', total: 38, amount: '14280450.00', currency: 'ARS' },
+      { key: 'Logística Andina S.R.L.', total: 27, amount: '9865120.50', currency: 'ARS' },
+    ],
+    byStatus: [
+      { key: 'processing', total: 6 },
+      { key: 'review', total: 17 },
+      { key: 'validated', total: 23 },
+      { key: 'approved', total: 118 },
+      { key: 'exported', total: 41 },
+      { key: 'error', total: 9 },
+    ].map((s) => ({ ...s, amount: undefined, currency: undefined })),
+    bySource: [
+      { key: 'upload', total: 96 },
+      { key: 'whatsapp', total: 71 },
+      { key: 'email', total: 47 },
+    ].map((s) => ({ ...s, amount: undefined, currency: undefined })),
+    ...over,
+  };
+}
+
+function api(byDays: Record<number, ArconteInsights | Response>) {
+  return installFetch((c) => {
+    if (c.url.pathname !== '/api/arconte/insights') return undefined;
+    const out = byDays[Number(c.url.searchParams.get('days'))];
+    return out instanceof Response ? out : out ? json(out) : undefined;
+  });
+}
+
+const kpi = (id: string) => screen.getByTestId(`kpi-${id}`).textContent;
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('Estadísticas', () => {
+  it('shows the real figures of the period in Argentine format', async () => {
+    const fetch = api({ 30: insights() });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+
+    expect(fetch.last('GET', '/api/arconte/insights')?.url.searchParams.get('days')).toBe('30');
+    expect(kpi('received')).toBe('214');
+    expect(kpi('untouched')).toBe('76%'); // 151 of 199 read
+    expect(screen.getByText('151 de 199 documentos leídos')).toBeTruthy();
+    expect(kpi('waiting')).toBe('17');
+    expect(kpi('failed')).toBe('9');
+    expect(kpi('alerts')).toBe('28');
+    expect(kpi('average')).toBe('11,4 s');
+    expect(kpi('hours')).toBe('12,6 h');
+    expect(screen.getByText('Estimado: 5 min por documento que nadie tocó')).toBeTruthy();
+    expect(kpi('amount')).toBe('$ 48.732.915');
+    expect(screen.getByText('En 159 documentos aprobados o exportados (más otras monedas)')).toBeTruthy();
+  });
+
+  it('draws the suppliers, the status donut and the channels from the API', async () => {
+    api({ 30: insights() });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+
+    const suppliers = within(screen.getByRole('list', { name: 'Proveedores con mayor monto' }));
+    expect(suppliers.getByText('Distribuidora Pampeana S.A.')).toBeTruthy();
+    expect(suppliers.getByText('14.280.450,00')).toBeTruthy();
+    expect(suppliers.getByText('38 doc.')).toBeTruthy();
+
+    const donut = screen.getByRole('img', { name: /Documentos por estado: Procesando 6, Revisión 17/ });
+    expect(donut.getAttribute('aria-label')).toContain('Aprobado 118');
+    expect(screen.getByText('55,1%')).toBeTruthy(); // 118 of 214
+
+    const channels = within(screen.getByRole('list', { name: 'Documentos por canal de ingreso' }));
+    expect(channels.getByText('Subida manual')).toBeTruthy();
+    expect(channels.getByText('96 · 45%')).toBeTruthy();
+    expect(channels.getByText('71 · 33%')).toBeTruthy();
+  });
+
+  it('shows the volume of the last bucket and moves with the arrow keys', async () => {
+    api({ 30: insights() });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+
+    expect(screen.getByTestId('volume-selected').textContent).toBe('12');
+    expect(screen.getByText('03/06/2026', { selector: 'strong' })).toBeTruthy();
+    const chart = screen.getByRole('group', { name: /Gráfico de documentos recibidos por día: 21 en el período/ });
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' });
+    expect(screen.getByTestId('volume-selected').textContent).toBe('0');
+    fireEvent.keyDown(chart, { key: 'Home' });
+    expect(screen.getByTestId('volume-selected').textContent).toBe('9');
+  });
+
+  it('switches the period, asking the API for it, and labels weekly series', async () => {
+    const fetch = api({
+      30: insights(),
+      365: insights({
+        days: 365,
+        granularity: 'week',
+        received: 1000,
+        series: [
+          { key: '2026-06-01', total: 40, amount: undefined, currency: undefined },
+          { key: '2026-06-08', total: 55, amount: undefined, currency: undefined },
+        ],
+      }),
+    });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+    expect(screen.getByRole('button', { name: '30 días' }).getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: '1 año' }));
+    await waitFor(() => expect(kpi('received')).toBe('1.000'));
+    expect(fetch.last('GET', '/api/arconte/insights')?.url.searchParams.get('days')).toBe('365');
+    expect(screen.getByRole('button', { name: '1 año' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('Por semana, en el período elegido')).toBeTruthy();
+    expect(screen.getByText('la semana del', { exact: false })).toBeTruthy();
+  });
+
+  it('Actualizar asks again for the same period', async () => {
+    const fetch = api({ 30: insights() });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+    expect(fetch.count('GET', '/api/arconte/insights')).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    await waitFor(() => expect(fetch.count('GET', '/api/arconte/insights')).toBe(2));
+  });
+
+  it('shows no amount nor suppliers when nothing was approved', async () => {
+    api({
+      30: insights({
+        untouched: 0,
+        averageSeconds: undefined,
+        hoursSaved: '0.0',
+        amountProcessed: '0',
+        amountCurrency: undefined,
+        totals: [],
+        topSuppliers: [],
+      }),
+    });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+    expect(kpi('amount')).toBe('—');
+    expect(kpi('average')).toBe('—');
+    expect(kpi('hours')).toBe('0,0 h');
+    expect(screen.getByText('Todavía no hay documentos aprobados')).toBeTruthy();
+    expect(screen.getByText('Todavía no hay documentos aprobados con proveedor y total.')).toBeTruthy();
+  });
+
+  it('explains an empty period and offers the last year', async () => {
+    api({
+      30: insights({ received: 0, read: 0, untouched: 0, waiting: 0, failed: 0, withAlerts: 0 }),
+      365: insights({ days: 365, granularity: 'week' }),
+    });
+    renderWithProviders(<InsightsPage />);
+    const empty = await screen.findByTestId('insights-empty');
+    expect(empty.textContent).toContain('No se recibieron documentos en este período.');
+    expect(screen.queryByTestId('kpi-received')).toBeNull();
+    fireEvent.click(within(empty).getByRole('button', { name: 'Ver el último año' }));
+    await screen.findByTestId('kpi-received');
+  });
+
+  it('shows the API error and retries', async () => {
+    let fail = true;
+    const fetch = installFetch((c) => {
+      if (c.url.pathname !== '/api/arconte/insights') return undefined;
+      return fail ? problem(500, 'El servidor no respondió.', 'INTERNAL') : json(insights());
+    });
+    renderWithProviders(<InsightsPage />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('No se pudieron cargar las estadísticas.');
+    expect(alert.textContent).toContain('El servidor no respondió.');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByTestId('kpi-received');
+    expect(fetch.count('GET', '/api/arconte/insights')).toBe(2);
+  });
+});

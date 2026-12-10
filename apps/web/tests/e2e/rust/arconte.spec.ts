@@ -35,6 +35,9 @@ test.describe('Arconte, Mesa de entrada', () => {
     const { context, page } = await loginAs(browser, USERS.acmeAdmin);
     try {
       await page.goto(tenantUrl('acme', '/arconte/mesa-de-entrada'));
+      // Choosing a file before hydration is lost (the input has no React handler yet): wait until
+      // the page has settled (the first list request answered) before picking the file.
+      await page.waitForLoadState('networkidle');
       const name = `${unique('factura').replace(/\s+/g, '-')}.pdf`;
       await page.getByLabel('Elegir documentos').setInputFiles({
         name,
