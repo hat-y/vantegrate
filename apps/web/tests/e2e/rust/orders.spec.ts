@@ -42,8 +42,8 @@ test.describe('orders', () => {
       expect((created.body.data as { status: string }).status).toBe('borrador');
 
       await page.goto(tenantUrl('bravik-tool', `/sellium/orders/${orderId}`));
-      await expect(page.getByTestId('entity-detail-header')).toBeVisible();
-      const actions = page.getByTestId('order-status-actions');
+      await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
+      const actions = page.locator('[data-testid="order-status-actions"]:visible');
       await expect(actions).toBeVisible();
       await expect(page.locator('[data-testid="order-action-ship"]:visible')).toHaveCount(0); // a draft cannot ship yet
 

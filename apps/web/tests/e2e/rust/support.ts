@@ -160,3 +160,31 @@ export function apiCall(
 export function accountMenuButton(page: Page) {
   return page.getByRole('button', { name: /^Cuenta de / });
 }
+
+/**
+ * The active workspace panel of an entity screen. Visited tabs stay mounted but hidden, and
+ * `getByRole` ignores hidden elements, so this resolves to the panel the user is looking at.
+ */
+export function activePanel(page: Page, tabLabel: string) {
+  return page.getByRole('tabpanel', { name: tabLabel });
+}
+
+/** Opens the app launcher from the header and returns it. */
+export async function openLauncher(page: Page) {
+  await page.getByRole('button', { name: 'Selector de aplicación' }).click();
+  const launcher = page.getByTestId('app-launcher');
+  await expect(launcher).toBeVisible();
+  return launcher;
+}
+
+/** Opens every tab of the Sellium app from the launcher tile. */
+export async function openSelliumApp(page: Page): Promise<void> {
+  const launcher = await openLauncher(page);
+  await launcher.getByTestId('app-launcher-tile').filter({ hasText: 'Sellium' }).click();
+  await expect(launcher).toBeHidden();
+}
+
+/** A pill of the workspace tab bar (role `tab`, named by its label). */
+export function tabPill(page: Page, label: string) {
+  return page.getByRole('tab', { name: label, exact: true });
+}

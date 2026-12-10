@@ -10,9 +10,9 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
+    "test:e2e": "bash ../../scripts/e2e/run-e2e.sh",
     "e2e": "bash ../../scripts/e2e/run-e2e.sh",
-    "test:e2e:filters": "playwright test filter-panel"
+    "test:e2e:filters": "bash ../../scripts/e2e/run-e2e.sh filter-panel"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",

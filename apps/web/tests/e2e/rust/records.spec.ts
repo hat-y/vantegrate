@@ -19,7 +19,7 @@ test.describe('records: Customer', () => {
 
       // Open it, edit the name, save.
       await page.getByText(name).first().click();
-      await expect(page.getByTestId('entity-detail-header')).toBeVisible();
+      await expect(page.locator('[data-testid="entity-detail-header"]:visible')).toBeVisible();
       await expect(page.getByRole('heading', { name })).toBeVisible();
       const detailUrl = page.url();
       const id = detailUrl.split('/').pop() as string;

@@ -45,7 +45,7 @@ test.describe('tenant isolation', () => {
       // By URL in the browser: the detail page of globex does not render acme's record.
       await globex.page.goto(tenantUrl('globex', `/sellium/customers/${secret.id}`));
       await globex.page.waitForLoadState('load');
-      await expect(globex.page.getByTestId('entity-detail-header')).toHaveCount(0);
+      await expect(globex.page.locator('[data-testid="entity-detail-header"]:visible')).toHaveCount(0);
       await expect(globex.page.getByText(name)).toHaveCount(0);
 
       // acme's record is untouched.

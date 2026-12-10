@@ -1,0 +1,286 @@
+import { test, expect, type Page } from '@playwright/test';
+import {
+  USERS,
+  accountMenuButton,
+  bff,
+  login,
+  loginAs,
+  openLauncher,
+  openSelliumApp,
+  tabPill,
+  tenantUrl,
+} from './support';
+
+/**
+ * The workspace tab bar and the app launcher (bravik-tool admin: Sellium with chat console,
+ * customers, products, categories and orders). The tab store lives in localStorage
+ * (`vantegrate:tabs:v2`) and is shared between the windows of one browser through a
+ * BroadcastChannel; every test works in its own browser context.
+ */
+
+const STORAGE_KEY = 'vantegrate:tabs:v2';
+
+const storedTabs = (page: Page) => page.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEY);
+
+test.describe('routes around the shell', () => {
+  test('a visitor without a session is sent to /login', async ({ page }) => {
+    await page.goto(tenantUrl('bravik-tool', '/sellium/customers'));
+    await page.waitForURL('**/login');
+  });
+
+  test('the legacy /customers and /chat/inbox URLs redirect to the Sellium routes', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await page.goto(tenantUrl('bravik-tool', '/customers'));
+      await page.waitForURL(/\/sellium\/customers$/);
+      await expect(page.getByRole('heading', { name: 'Clientes' })).toBeVisible();
+
+      await page.goto(tenantUrl('bravik-tool', '/chat/inbox'));
+      await page.waitForURL(/\/sellium\/chat-console$/);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+test.describe('workspace tab bar', () => {
+  test('the first load seeds the pinned Dashboard tab, which cannot be closed', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await expect(tabPill(page, 'Dashboard')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Esta página no se puede cerrar.' })).toBeDisabled();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('the launcher opens every tab of an app, a pill navigates, and a reload keeps them', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await openSelliumApp(page);
+      for (const label of ['Chat Console', 'Clientes', 'Productos', 'Pedidos']) {
+        await expect(tabPill(page, label)).toBeVisible();
+      }
+
+      await tabPill(page, 'Pedidos').click();
+      await page.waitForURL(/\/sellium\/orders$/);
+      await expect(page.getByRole('heading', { name: 'Pedidos' })).toBeVisible();
+
+      await page.reload();
+      for (const label of ['Chat Console', 'Clientes', 'Productos', 'Pedidos']) {
+        await expect(tabPill(page, label)).toBeVisible();
+      }
+      // The pinned Dashboard stays the first pill.
+      await expect(page.getByRole('tab').first()).toHaveAttribute('data-tab-id', 'pinned-dashboard');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('Escape closes the app launcher', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      const launcher = await openLauncher(page);
+      await page.keyboard.press('Escape');
+      await expect(launcher).toBeHidden();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('closing a tab and pressing Ctrl+Shift+T reopens it', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await openSelliumApp(page);
+      await expect(tabPill(page, 'Productos')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Cerrar Productos', exact: true }).click();
+      await expect(tabPill(page, 'Productos')).toHaveCount(0);
+
+      await page.keyboard.press('Control+Shift+T');
+      await expect(tabPill(page, 'Productos')).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('pinning a tab persists across a reload and makes it non-closeable', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await openSelliumApp(page);
+      await tabPill(page, 'Productos').hover();
+      await page.getByRole('button', { name: 'Fijar Productos', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Desfijar Productos', exact: true })).toBeVisible();
+
+      await page.reload();
+      await expect(page.getByRole('button', { name: 'Desfijar Productos', exact: true })).toBeVisible();
+      // Dashboard and Productos are pinned now: both close buttons are disabled.
+      await expect(page.getByRole('button', { name: 'Esta página no se puede cerrar.' })).toHaveCount(2);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('at the 25 tab cap the launcher shows the close-one modal, and closing one clears it', async ({
+    browser,
+  }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      const dashboard = {
+        id: 'pinned-dashboard',
+        kind: 'route-fixed',
+        appName: 'core',
+        tabSlug: 'dashboard',
+        componentKey: 'DashboardPage',
+        label: 'Dashboard',
+        pinned: true,
+        openedAt: 0,
+        lastAccessedAt: 0,
+        membershipVersion: { counter: 1, actorId: 'dashboard-seed' },
+      };
+      const seeded = Array.from({ length: 25 }, (_, i) => ({
+        id: `seed-${i}`,
+        kind: 'route-resolved',
+        appName: 'core',
+        tabSlug: `seed-${i}`,
+        componentKey: `Seed${i}Page`,
+        label: `Seed ${i}`,
+        pinned: false,
+        openedAt: 1,
+        lastAccessedAt: 1,
+        membershipVersion: { counter: 1, actorId: 'e2e' },
+      }));
+      const shape = {
+        schemaVersion: 'v2',
+        tabs: [dashboard, ...seeded],
+        activeTabId: 'pinned-dashboard',
+        tombstones: [],
+        lastSeenByActor: {},
+        localLamport: 2,
+      };
+      // Seeds the store once (the flag keeps later reloads from overwriting what the app writes).
+      await context.addInitScript(
+        ({ key, value }) => {
+          if (window.sessionStorage.getItem('e2e-tabs-seeded')) return;
+          window.localStorage.setItem(key, JSON.stringify(value));
+          window.sessionStorage.setItem('e2e-tabs-seeded', '1');
+        },
+        { key: STORAGE_KEY, value: shape },
+      );
+      await page.reload();
+      await expect(tabPill(page, 'Seed 24')).toBeVisible();
+
+      const launcher = await openLauncher(page);
+      await launcher.getByTestId('app-launcher-tile').filter({ hasText: 'Sellium' }).click();
+      const modal = page.getByTestId('cap-modal-backdrop');
+      await expect(modal).toBeVisible();
+
+      await modal.getByRole('button', { name: 'Cerrar Seed 0', exact: true }).click();
+      await expect(modal).toBeHidden();
+      await expect(tabPill(page, 'Seed 0')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a stale store schema is discarded and re-seeded with the pinned Dashboard', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await page.evaluate((key) => {
+        window.localStorage.setItem(
+          key,
+          JSON.stringify({ schemaVersion: 'v9', tabs: [{ id: 'ghost', label: 'Ghost' }], activeTabId: 'ghost' }),
+        );
+      }, STORAGE_KEY);
+      await page.reload();
+
+      await expect(tabPill(page, 'Dashboard')).toBeVisible();
+      await expect(tabPill(page, 'Ghost')).toHaveCount(0);
+      await expect
+        .poll(async () => {
+          const raw = await storedTabs(page);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw) as { schemaVersion: string; tabs: Array<{ id: string; pinned: boolean }> };
+          return [parsed.schemaVersion, parsed.tabs.map((t) => t.id)];
+        })
+        .toEqual(['v2', ['pinned-dashboard']]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('two windows of one browser stay in sync: open and close propagate', async ({ browser }) => {
+    const { context, page: a } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      const b = await context.newPage();
+      await b.goto(tenantUrl('bravik-tool', '/dashboard'));
+      await expect(tabPill(b, 'Dashboard')).toBeVisible();
+
+      await openSelliumApp(a);
+      await expect(tabPill(b, 'Clientes')).toBeVisible();
+
+      await a.getByRole('button', { name: 'Cerrar Clientes', exact: true }).click();
+      await expect(tabPill(a, 'Clientes')).toHaveCount(0);
+      await expect(tabPill(b, 'Clientes')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+test.describe('session and the tab store', () => {
+  test('logout wipes the tab store: the next session does not inherit the open tabs', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await openSelliumApp(page);
+      await expect(tabPill(page, 'Clientes')).toBeVisible();
+
+      await accountMenuButton(page).click();
+      await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+      await page.waitForURL('**/login');
+      const raw = await storedTabs(page);
+      expect(raw === null || !raw.includes('customers')).toBe(true);
+
+      await login(page, USERS.bravikAdmin);
+      await expect(tabPill(page, 'Clientes')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('an expired access token is refreshed transparently and the request is replayed', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await expect(tabPill(page, 'Dashboard')).toBeVisible();
+      // Only the access cookie is gone; the refresh cookie still holds the session.
+      await context.clearCookies({ name: 'vantegrate_session' });
+      const status = await page.evaluate(async () => (await fetch('/api/core/v1/navigation')).status);
+      expect(status).toBe(200);
+      expect((await context.cookies()).some((c) => c.name === 'vantegrate_session')).toBe(true);
+      await expect(page).toHaveURL(/\/dashboard$/);
+      const me = await bff(page, 'bravik-tool', 'GET', '/api/auth/me');
+      expect(me.status()).toBe(200);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a session that cannot be refreshed clears the tab store and lands on /login', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      await openSelliumApp(page);
+      await expect(tabPill(page, 'Clientes')).toBeVisible();
+
+      // Both cookies gone: the next API call is a 401 whose refresh fails too.
+      await context.clearCookies();
+      await page.evaluate(() => {
+        void fetch('/api/core/v1/navigation');
+      });
+      await page.waitForURL('**/login');
+      const raw = await storedTabs(page);
+      expect(raw === null || !raw.includes('customers')).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+});
