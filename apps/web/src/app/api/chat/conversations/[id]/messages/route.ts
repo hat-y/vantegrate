@@ -1,5 +1,5 @@
 /**
- * GET /api/chat/conversations/[id]/messages — message page (limit, cursor, since) relayed as is (T61); the thread polls it.
+ * GET /api/chat/conversations/[id]/messages — message page (limit, cursor, since, order) relayed as is (T61); the thread polls it.
  */
 
 import { chatProxy } from '../../../_proxy';

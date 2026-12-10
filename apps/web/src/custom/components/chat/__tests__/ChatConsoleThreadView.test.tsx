@@ -72,6 +72,18 @@ describe('ChatConsoleThreadView', () => {
     expect(single.headers.cookie).toBe('vantegrate_session=tok');
   });
 
+  it('opens on the newest page (order=desc) and hands nextCursor to the body', async () => {
+    const base = answer;
+    answer = (req) =>
+      req.url.startsWith(`/api/chat/conversations/${ID}/messages`)
+        ? { body: JSON.stringify({ messages: [], nextCursor: 'v1.older' }) }
+        : base(req);
+    const el = (await ChatConsoleThreadView({ conversationId: ID })) as unknown as Rendered;
+    const msgs = stub.requests.find((r) => r.url.startsWith(`/api/chat/conversations/${ID}/messages`))!;
+    expect(new URL(msgs.url, 'http://x').searchParams.get('order')).toBe('desc');
+    expect(el.props.initialNextCursor).toBe('v1.older');
+  });
+
   it('a conversation beyond the first 50 of the list opens (no list search)', async () => {
     // The stub has no list route at all: only the single GET can find it.
     const el = (await ChatConsoleThreadView({ conversationId: ID })) as unknown as Rendered;

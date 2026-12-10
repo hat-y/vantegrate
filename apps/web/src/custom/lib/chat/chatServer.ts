@@ -34,8 +34,14 @@ export async function getConversationServer(id: string): Promise<ChatConversatio
   }
 }
 
-/** First page of the thread, oldest first; throws when the backend does not answer 2xx. */
-export async function listMessagesServer(id: string, limit = 100): Promise<ChatMessageDto[]> {
+/**
+ * Newest page of the thread (`order=desc`, D65), still oldest -> newest within the page;
+ * `nextCursor` is set while older messages exist. Throws when the backend does not answer 2xx.
+ */
+export async function listMessagesServer(
+  id: string,
+  limit = 100,
+): Promise<{ messages: ChatMessageDto[]; nextCursor: string | null }> {
   const token = (await cookies()).get('vantegrate_session')?.value;
   if (!token) throw new Error('chat: no hay sesión de usuario (vantegrate_session)');
 
@@ -44,7 +50,7 @@ export async function listMessagesServer(id: string, limit = 100): Promise<ChatM
   try {
     const res = await backendFetch(
       null,
-      `/api/chat/conversations/${encodeURIComponent(id)}/messages?limit=${limit}`,
+      `/api/chat/conversations/${encodeURIComponent(id)}/messages?order=desc&limit=${limit}`,
       {
         method: 'GET',
         headers: { Cookie: `vantegrate_session=${token}` },
@@ -52,7 +58,8 @@ export async function listMessagesServer(id: string, limit = 100): Promise<ChatM
       },
     );
     if (!res.ok) throw new Error(`chat backend devolvió ${res.status}`);
-    return ((await res.json()) as ChatMessagePageDto).messages;
+    const page = (await res.json()) as ChatMessagePageDto;
+    return { messages: page.messages, nextCursor: page.nextCursor ?? null };
   } finally {
     clearTimeout(timer);
   }

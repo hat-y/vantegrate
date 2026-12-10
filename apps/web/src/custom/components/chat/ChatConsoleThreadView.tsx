@@ -20,6 +20,7 @@ export default async function ChatConsoleThreadView({
 }) {
   let conversation: ChatConversationDto | null = null;
   let messages: ChatMessageDto[] = [];
+  let nextCursor: string | null = null;
   let error: string | null = null;
 
   try {
@@ -27,7 +28,8 @@ export default async function ChatConsoleThreadView({
       listMessagesServer(conversationId, 100),
       getConversationServer(conversationId),
     ]);
-    messages = thread;
+    messages = thread.messages;
+    nextCursor = thread.nextCursor;
     conversation = found;
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
@@ -63,6 +65,7 @@ export default async function ChatConsoleThreadView({
     <ChatConversationBody
       conversationId={conversationId}
       initialMessages={messages}
+      initialNextCursor={nextCursor}
       isHumanInTheLoop={conversation?.isHumanInTheLoop ?? false}
       lastMessageDate={messages.at(-1)?.sentDate ?? conversation?.lastMessageDate ?? null}
       channel={conversation?.channel}

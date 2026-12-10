@@ -13,7 +13,7 @@
  * system, artboard 04).
  */
 
-import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { listMessages } from '@/custom/lib/chat/chatApi';
 import type { Message } from '@/custom/lib/chatClient';
@@ -26,6 +26,8 @@ import ChatMessageItem from './ChatMessageItem';
 interface ChatThreadProps {
   conversationId: string;
   initialMessages: Message[];
+  /** Position of the oldest loaded message while older ones exist (D65). */
+  initialNextCursor?: string | null;
   onLatestActivity?: (sentDate: string) => void;
 }
 
@@ -34,10 +36,16 @@ const POLL_MS = 5000;
 export default function ChatThread({
   conversationId,
   initialMessages,
+  initialNextCursor = null,
   onLatestActivity,
 }: ChatThreadProps) {
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [olderCursor, setOlderCursor] = useState<string | null>(initialNextCursor);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState(false);
+  // Scroll height before a prepend (restored after it) / flag that skips the jump to the bottom.
+  const prependFromRef = useRef<number | null>(null);
   // Effect Event keeps the latest `onLatestActivity` without mirroring it into a
   // ref during render: the polling effect reads it, the identity change never
   // re-arms the effect.
@@ -75,10 +83,34 @@ export default function ChatThread({
     });
   }, [polled]);
 
-  // Auto-scroll al último mensaje.
-  useEffect(() => {
+  async function loadOlder() {
+    if (!olderCursor || loadingOlder) return;
+    setLoadingOlder(true);
+    setOlderError(false);
+    try {
+      const page = await listMessages(conversationId, { order: 'desc', cursor: olderCursor, limit: 100 });
+      prependFromRef.current = scrollRef.current?.scrollHeight ?? 0;
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        return [...page.messages.filter((m) => !seen.has(m.id)), ...prev];
+      });
+      setOlderCursor(page.nextCursor ?? null);
+    } catch {
+      setOlderError(true);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  // Auto-scroll al último mensaje; al anteponer mensajes viejos se mantiene la posición.
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    if (prependFromRef.current !== null) {
+      el.scrollTop += el.scrollHeight - prependFromRef.current;
+      prependFromRef.current = null;
+      return;
+    }
     el.scrollTop = el.scrollHeight;
   }, [messages.length]);
 
@@ -87,6 +119,23 @@ export default function ChatThread({
       ref={scrollRef}
       className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto bg-background px-4 py-3"
     >
+      {olderCursor ? (
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void loadOlder()}
+            disabled={loadingOlder}
+            className="inline-flex h-8 items-center rounded-lg border border-border-subtle bg-surface px-3 text-xs font-semibold text-text-main hover:bg-surface-alt disabled:cursor-not-allowed disabled:text-text-muted"
+          >
+            {loadingOlder ? 'Cargando…' : 'Cargar mensajes anteriores'}
+          </button>
+          {olderError ? (
+            <p role="alert" className="text-xs text-status-warning">
+              No se pudieron cargar los mensajes anteriores. Reintentá.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {messages.length === 0 ? (
         <div className="flex items-center justify-center h-full text-sm text-text-muted">
           Esta conversación todavía no tiene mensajes.

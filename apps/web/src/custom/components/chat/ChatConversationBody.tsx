@@ -20,6 +20,8 @@ import { invalidateConsole, useMarkReadMutation } from '@/custom/lib/chat/chatCo
 export interface ChatConversationBodyProps {
   conversationId: string;
   initialMessages: Message[];
+  /** Position of the oldest loaded message while older ones exist (D65). */
+  initialNextCursor?: string | null;
   isHumanInTheLoop: boolean;
   lastMessageDate: string | null;
   channel: string | null | undefined;
@@ -37,6 +39,7 @@ export interface ChatConversationBodyProps {
 export default function ChatConversationBody({
   conversationId,
   initialMessages,
+  initialNextCursor = null,
   isHumanInTheLoop,
   lastMessageDate,
   channel,
@@ -132,6 +135,7 @@ export default function ChatConversationBody({
         <ChatThread
           conversationId={conversationId}
           initialMessages={initialMessages}
+          initialNextCursor={initialNextCursor}
           onLatestActivity={setLatestActivity}
         />
         <MessageComposer
