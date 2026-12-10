@@ -6,4 +6,4 @@
  * any resolution path that does not use that layout.
  */
 
-export { default } from '@/custom/pages/chat/inbox/page';
+export { default } from '@/core/modules/chat/pages/inbox/page';

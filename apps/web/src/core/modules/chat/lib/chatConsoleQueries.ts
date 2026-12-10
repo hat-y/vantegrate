@@ -1,0 +1,152 @@
+'use client';
+
+/** react-query hooks of the compact console (data layer, T31). */
+
+import { useEffect } from 'react';
+import {
+  useInfiniteQuery,
+  type InfiniteData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
+import type { ChatConversationDto, ChatConversationPageDto } from '@vantegrate/api-types';
+import type { ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import {
+  assignConversation,
+  getViewCounts,
+  listConversations,
+  listFolders,
+  listOperators,
+  markConversationRead,
+  summarizeConversation,
+} from './chatApi';
+
+export const chatKeys = {
+  all: ['chat-console'] as const,
+  conversations: (view: ChatViewKey, search: string) =>
+    ['chat-console', 'conversations', view, search] as const,
+  counts: ['chat-console', 'view-counts'] as const,
+  folders: ['chat-console', 'folders'] as const,
+  operators: ['chat-console', 'operators'] as const,
+};
+
+/** Inbox refresh cadence (replaces the old `router.refresh()` poll). */
+export const POLL_MS = 5_000;
+
+const poll = { refetchInterval: POLL_MS, refetchIntervalInBackground: false } as const;
+
+type ConversationPages = InfiniteData<ChatConversationPageDto, string | undefined>;
+
+/**
+ * Folds a freshly fetched first page into the loaded pages. Its rows lead the
+ * first page; rows the old first page had beyond them stay (they may have
+ * shifted past the fresh page), and a row that moved up is dropped from the
+ * deeper pages so nothing shows twice. Page cursors are kept when more pages
+ * are loaded, so "Cargar más" keeps its place.
+ */
+export function mergeFirstPage(
+  data: ConversationPages | undefined,
+  fresh: ChatConversationPageDto,
+): ConversationPages | undefined {
+  if (!data || data.pages.length === 0) return data;
+  const [first, ...rest] = data.pages;
+  const freshIds = new Set(fresh.conversations.map((c) => c.id));
+  const kept = first.conversations.filter((c) => !freshIds.has(c.id));
+  const merged: ChatConversationPageDto = {
+    ...first,
+    conversations: [...fresh.conversations, ...kept],
+    nextCursor: rest.length > 0 ? first.nextCursor : fresh.nextCursor,
+  };
+  const deeper = rest.map((page) => ({
+    ...page,
+    conversations: page.conversations.filter((c) => !freshIds.has(c.id)),
+  }));
+  return { ...data, pages: [merged, ...deeper] };
+}
+
+/**
+ * Keyset pages of the list (`nextCursor`); `search` is the API's own text
+ * search. The 5 s poll refreshes only the first page (merged into the loaded
+ * ones), so its cost does not grow with "Cargar más" (react-query's own
+ * `refetchInterval` would refetch every loaded page).
+ */
+export function useConversationsQuery(view: ChatViewKey, search = '') {
+  const term = search.trim();
+  const queryClient = useQueryClient();
+  const queryKey = chatKeys.conversations(view, term);
+  const query = useInfiniteQuery({
+    queryKey,
+    queryFn: ({ pageParam }) => listConversations({ view, search: term, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+
+  const key = queryKey.join('|');
+  useEffect(() => {
+    let stopped = false;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      listConversations({ view, search: term })
+        .then((fresh) => {
+          if (stopped) return;
+          queryClient.setQueryData<ConversationPages>(queryKey, (data) => mergeFirstPage(data, fresh));
+        })
+        .catch(() => {
+          // The next tick tries again; the loaded rows stay.
+        });
+    }, POLL_MS);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+    // `key` stands for the query key (a new array each render).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, view, term, key]);
+
+  return query;
+}
+
+export function useViewCountsQuery() {
+  return useQuery({ queryKey: chatKeys.counts, queryFn: getViewCounts, ...poll });
+}
+
+export function useFoldersQuery() {
+  return useQuery({ queryKey: chatKeys.folders, queryFn: listFolders, ...poll });
+}
+
+export function useOperatorsQuery(enabled: boolean) {
+  return useQuery({ queryKey: chatKeys.operators, queryFn: listOperators, enabled });
+}
+
+/** Lists and counts change with assignment, take/return control and reads. */
+export function invalidateConsole(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ queryKey: chatKeys.all });
+}
+
+export function useAssignMutation(
+  conversationId: string,
+  onAssigned: (conversation: ChatConversationDto) => void,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string | null) => assignConversation(conversationId, userId),
+    onSuccess: (conversation) => {
+      onAssigned(conversation);
+      void invalidateConsole(queryClient);
+    },
+  });
+}
+
+export function useMarkReadMutation(conversationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (upTo: string) => markConversationRead(conversationId, upTo),
+    onSuccess: () => void invalidateConsole(queryClient),
+  });
+}
+
+export function useSummarizeMutation(conversationId: string) {
+  return useMutation({ mutationFn: () => summarizeConversation(conversationId) });
+}

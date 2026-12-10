@@ -7,7 +7,7 @@
 import type { ReactNode } from 'react';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/core/auth/jwt';
-import ChatConsoleShellView from '@/custom/components/chat/ChatConsoleShellView';
+import ChatConsoleShellView from '@/core/modules/chat/components/ChatConsoleShellView';
 
 async function currentUserKey(): Promise<string | undefined> {
   try {

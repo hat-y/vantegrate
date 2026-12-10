@@ -4,7 +4,7 @@
  * Layout keeps the inbox sidebar mounted; this page is the thread pane + details drawer.
  */
 
-import ChatConsoleThreadView from '@/custom/components/chat/ChatConsoleThreadView';
+import ChatConsoleThreadView from '@/core/modules/chat/components/ChatConsoleThreadView';
 
 export default async function SelliumChatThreadRoute({
   params,

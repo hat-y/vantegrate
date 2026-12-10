@@ -1,7 +1,7 @@
 import React from 'react';
 import { ComponentRegistry } from './types';
 import { createMergedRegistry } from '@/core/registry/componentRegistry';
-import ChatInboxPage from '@/custom/pages/chat/inbox/page';
+import ChatInboxPage from '@/core/modules/chat/pages/inbox/page';
 import SelliumChatConsolePage from '@/core/pages/sellium/chat-console/page';
 import ArconteProcessPage from '@/core/pages/arconte/process/page';
 import AccountsPage from '@/custom/pages/accounts/AccountsPage';

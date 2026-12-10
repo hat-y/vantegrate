@@ -5,7 +5,7 @@
  */
 
 import { chatClient } from '@/custom/lib/chatClient';
-import ChatInboxEmptyPane from '@/custom/pages/chat/ChatInboxEmptyPane';
+import ChatInboxEmptyPane from '@/core/modules/chat/pages/ChatInboxEmptyPane';
 
 export default async function SelliumChatConsoleRoute() {
   let conversationCount = 0;
