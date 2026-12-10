@@ -1,0 +1,31 @@
+# UI en español e Inicio
+
+Every user-visible text of Vantegrate OS in Spanish (Argentina), and replace the fake "Dashboard General"
+home with an "Inicio" built from the tenant's enabled apps. Branch: feat/monorepo-bootstrap.
+
+## Specs
+
+- **S1** (user, verbatim): "Si todo lo que este en ingles debe estar en espaniol"
+- **S2** Approach (user answer): "Auditoría primero, después corrijo todo" — first the complete list of English user-visible texts per screen with the proposed translation for the user to review, then fix everything with tests.
+- **S3** (user, verbatim): "por cierto el panel entiendo yo que aca deberia de ser el panel de sellium pero si no hay ninguna app activa que podriamos poner?"
+- **S4** Home (user answer): "\"Inicio\" con las apps habilitadas (Recomendado)" — like the Salesforce home: cards of the apps the company has (Sellium, Arconte…) with their real summary (e.g. "3 conversaciones sin asignar", "5 facturas para revisar") and the last records viewed; each app keeps its own "Panel" inside; with no apps: "Tu empresa todavía no tiene aplicaciones habilitadas; pedile al administrador" and, for admins, the shortcut to Configuración. No invented numbers anywhere.
+- **S5** Already done in this request: "Chat Console" -> "Consola de chat" (web labels, Setup, permission catalog, backend navigation seed for new tenants; existing tenant renamed through the admin navigation).
+
+## Tasks
+
+| ID | Task | Specs | Route | Commit |
+|---|---|---|---|---|
+| T1 | "Consola de chat" rename (web + seed + bravik tab via admin API) | S5 | inline | |
+| T2 | Audit: English user-visible texts per screen with proposed Spanish | S1, S2 | explorer | |
+| T3 | User reviews the audit list | S2 | user | |
+| T4 | Apply translations + tests | S1, S2 | worker(s) | |
+| T5 | Inicio design (mockup) then implementation, replacing the fake dashboard | S3, S4 | design + worker | |
+
+## Log
+
+- **L1** (user, verbatim): "Si corregi tambien eso" (answer to fixing "Chat Console" in the real app).
+- **L2** (user, verbatim): "Si todo lo que este en ingles debe estar en espaniol, por cierto el panel entiendo yo que aca deberia de ser el panel de sellium pero si no hay ninguna app activa que podriamos poner?"
+- **L3** Observation: production /dashboard ("Dashboard General") shows invented figures ($124,500.00 ingresos, 1,240 clientes, 854 pedidos, 142 productos) on an empty tenant. Sellium's app tab is "Dashboard". Answers recorded in S2 and S4.
+- **L4** Audit (explorer, T2): English concentrated in the fake dashboard (~45 strings/figures), Setup permissions (~35: Permission Sets, Permission Set Groups, Muting, Tab Settings, Key, Available, Tab), shell/login/pages (~12: "Volver al Dashboard", "Pestañas del workspace", "Unknown icon", "Breadcrumb", "Vantegrate Logo", "Vantegrate OS Console Template v1", "No Autorizado"), chat/arconte (~8: "Volver al inbox", "root", "Backend inicializando", model notes), BFF errors with "Backend:" and missing accents, problem.ts falling back to English backend titles ("Not Found"), en-GB time format in chatInterventionWindow, Bravik roles/profiles in DB (CEO, Operator, Default, System Administrator). Coverage gaps to check in T4: tabCatalog, objectCatalog, fieldCatalog, full chat/assistant trees, tenants/globex, tabs-config pinned "Dashboard", AppLauncherGeneric, other Rust problem details.
+- **L5** (user answers, T3): permission terms -> "Traducir (Recomendado)" (Conjuntos de permisos, Grupos de conjuntos de permisos, Silenciado, Configuración de pestañas); Bravik roles/profiles -> "Sí, desde la administración" (Director general, Operador, Predeterminado, Administrador del sistema via the admin API + tenant file); words -> "servidor / bandeja de entrada / trabajo"; template leftovers -> "Dejar el pie del login traducido" ("Consola de Vantegrate OS" without "Template v1"; the "Descargar Reporte" button goes with the fake home in T5).
+
