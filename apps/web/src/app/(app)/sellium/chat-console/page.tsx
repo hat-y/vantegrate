@@ -4,7 +4,7 @@
  * Layout provides ChatConsoleShellView; this page is the empty right pane.
  */
 
-import { chatClient } from '@/custom/lib/chatClient';
+import { chatClient } from '@/core/modules/chat/lib/chatClient';
 import ChatInboxEmptyPane from '@/core/modules/chat/pages/ChatInboxEmptyPane';
 
 export default async function SelliumChatConsoleRoute() {

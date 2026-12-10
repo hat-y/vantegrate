@@ -7,7 +7,7 @@
 import { patchRecord } from '@/custom/lib/customObjectsClient';
 import { requireCapability } from '@/custom/lib/permissions/requireCapability';
 import { humanizeErrorCode } from '@/custom/lib/errors/errorCopy';
-import { valueFromFormData } from '@/custom/lib/forms/formDataCoercion';
+import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import {
   CustomObjectError,
   type FieldKind,

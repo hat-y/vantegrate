@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 
-vi.mock('@/custom/lib/chatClient', () => ({
+vi.mock('@/core/modules/chat/lib/chatClient', () => ({
   chatClient: {
     listConversations: vi.fn().mockResolvedValue([]),
     listMessages: vi.fn().mockResolvedValue([]),

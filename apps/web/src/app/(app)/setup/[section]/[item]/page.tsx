@@ -20,7 +20,7 @@ import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
-import { chatClient } from '@/custom/lib/chatClient';
+import { chatClient } from '@/core/modules/chat/lib/chatClient';
 import type {
   PermissionSetDto,
   PermissionSetGroupDto,

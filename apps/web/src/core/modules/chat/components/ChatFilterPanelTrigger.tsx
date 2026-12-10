@@ -7,9 +7,9 @@
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
-import FilterPanel from '@/custom/components/entity/FilterPanel';
-import type { ChatFolder } from '@/custom/lib/chatClient';
-import { buildConversationFilterFields } from '@/custom/lib/conversationFilterCatalog';
+import FilterPanel from '@/core/components/entity/FilterPanel';
+import type { ChatFolder } from '@/core/modules/chat/lib/chatClient';
+import { buildConversationFilterFields } from '@/core/modules/chat/lib/conversationFilterCatalog';
 import {
   type FilterCriterion,
   isCriterionComplete,

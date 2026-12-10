@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, act } from '@testing-library/react';
 import React from 'react';
 import SearchInput from '../SearchInput';
-import CustomSearchInput from '@/custom/components/SearchInput';
+import CustomSearchInput from '@/core/components/ui/SearchInput';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {

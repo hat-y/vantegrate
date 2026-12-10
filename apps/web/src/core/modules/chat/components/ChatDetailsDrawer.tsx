@@ -12,7 +12,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { getChannelLabel } from '@/custom/lib/format';
-import { formatMessageClock } from '@/custom/lib/chatInterventionWindow';
+import { formatMessageClock } from '@/core/modules/chat/lib/chatInterventionWindow';
 import {
   useChatConsoleChrome,
   type DrawerTab,

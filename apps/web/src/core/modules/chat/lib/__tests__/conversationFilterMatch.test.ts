@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Conversation } from '@/custom/lib/chatClient';
+import type { Conversation } from '@/core/modules/chat/lib/chatClient';
 import {
   conversationMatchesCriteria,
   chipsFromCriteria,
   criteriaFromChipChange,
-} from '@/custom/lib/conversationFilterMatch';
-import { FOLDER_NONE_VALUE } from '@/custom/lib/conversationFilterCatalog';
+} from '@/core/modules/chat/lib/conversationFilterMatch';
+import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
 import type { FilterCriterion } from '@/custom/lib/filterOperators';
 
 function conv(overrides: Partial<Conversation> = {}): Conversation {

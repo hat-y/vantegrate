@@ -2,12 +2,12 @@
  * Apply FilterPanel criteria (AND) to a Conversation.
  */
 
-import type { Conversation } from '@/custom/lib/chatClient';
+import type { Conversation } from '@/core/modules/chat/lib/chatClient';
 import {
   type FilterCriterion,
   isCriterionComplete,
 } from '@/custom/lib/filterOperators';
-import { FOLDER_NONE_VALUE } from '@/custom/lib/conversationFilterCatalog';
+import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
 
 function fieldValue(c: Conversation, apiName: string): unknown {
   switch (apiName) {

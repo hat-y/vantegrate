@@ -19,7 +19,7 @@
  *                                     phoneNumber basura.
  */
 
-import type { Conversation } from './chatClient';
+import type { Conversation } from '@/core/modules/chat/lib/chatClient';
 
 // ============================================================================
 // Teléfono

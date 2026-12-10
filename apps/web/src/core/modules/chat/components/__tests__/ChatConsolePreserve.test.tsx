@@ -3,7 +3,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ChatFolder, Conversation } from '@/custom/lib/chatClient';
+import type { ChatFolder, Conversation } from '@/core/modules/chat/lib/chatClient';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 

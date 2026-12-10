@@ -4,7 +4,7 @@
  */
 
 import type { ChatViewCountsDto } from '@vantegrate/api-types';
-import type { Conversation } from '@/custom/lib/chatClient';
+import type { Conversation } from '@/core/modules/chat/lib/chatClient';
 
 // ---------------------------------------------------------------------------
 // Views (view bar)

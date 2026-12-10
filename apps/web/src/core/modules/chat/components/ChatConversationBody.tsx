@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ChatConversationDto } from '@vantegrate/api-types';
-import type { Message } from '@/custom/lib/chatClient';
+import type { Message } from '@/core/modules/chat/lib/chatClient';
 import ChatDetailsDrawer from './ChatDetailsDrawer';
 import ChatThread from './ChatThread';
 import ChatThreadHeader from './ChatThreadHeader';

@@ -32,8 +32,8 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import type { ChatFolder, Conversation } from '@/custom/lib/chatClient';
-import { formatMessageClock } from '@/custom/lib/chatInterventionWindow';
+import type { ChatFolder, Conversation } from '@/core/modules/chat/lib/chatClient';
+import { formatMessageClock } from '@/core/modules/chat/lib/chatInterventionWindow';
 import { getInitials, getContactDisplay } from '@/custom/lib/format';
 import ChannelAvatar from '@/core/modules/chat/components/ChannelAvatar';
 import ChatFilterPanelTrigger from '@/core/modules/chat/components/ChatFilterPanelTrigger';
@@ -52,7 +52,7 @@ import {
   conversationMatchesCriteria,
   criteriaFromChipChange,
   chipsFromCriteria,
-} from '@/custom/lib/conversationFilterMatch';
+} from '@/core/modules/chat/lib/conversationFilterMatch';
 
 import './chatFolderDnD.css';
 

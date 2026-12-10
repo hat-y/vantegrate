@@ -7,7 +7,7 @@
  */
 
 import type { ChatConversationDto, ChatFolderDto } from '@vantegrate/api-types';
-import type { ChatFolder, Conversation } from '@/custom/lib/chatClient';
+import type { ChatFolder, Conversation } from '@/core/modules/chat/lib/chatClient';
 import type { ConversationExtras } from '@/core/modules/chat/components/chatConsoleModel';
 
 export type ConsoleConversation = Conversation & ConversationExtras;

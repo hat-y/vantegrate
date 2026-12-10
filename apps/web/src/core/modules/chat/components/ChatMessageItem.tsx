@@ -6,8 +6,8 @@
  */
 
 import { Bot } from 'lucide-react';
-import type { Message } from '@/custom/lib/chatClient';
-import { formatMessageClock } from '@/custom/lib/chatInterventionWindow';
+import type { Message } from '@/core/modules/chat/lib/chatClient';
+import { formatMessageClock } from '@/core/modules/chat/lib/chatInterventionWindow';
 import { MESSAGE_ROLE_LABEL, messageRole } from './chatConsoleModel';
 import MarkdownText from './MarkdownText';
 

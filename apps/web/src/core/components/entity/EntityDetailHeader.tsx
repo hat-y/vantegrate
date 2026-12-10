@@ -10,7 +10,7 @@
 import { useTransition } from 'react';
 import Link from 'next/link';
 import type { FieldDefinition, RecordEnvelope } from '@/custom/types/customObjects';
-import { recordDisplayLabel } from '@/custom/lib/recordDisplayLabel';
+import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
 import { pluralLabelEs } from '@/core/lib/registry/entityLabels';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import StatusPath from '@/core/components/ui/StatusPath';

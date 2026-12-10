@@ -22,7 +22,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { RefObject, SelectHTMLAttributes } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import type { FieldDefinition } from '@/custom/types/customObjects';
-import { displayFieldLabel } from '@/custom/lib/entityLabels';
+import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import {
   type FilterCriterion,
   type PanelOperator,

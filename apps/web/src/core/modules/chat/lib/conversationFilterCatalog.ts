@@ -4,7 +4,7 @@
  */
 
 import type { FieldDefinition } from '@/custom/types/customObjects';
-import type { ChatFolder } from '@/custom/lib/chatClient';
+import type { ChatFolder } from '@/core/modules/chat/lib/chatClient';
 
 const SYNTH_OBJECT_ID = 'chat-conversation';
 const NOW = '1970-01-01T00:00:00.000Z';

@@ -73,7 +73,7 @@ describe('CapFullModal mount', () => {
 
     // Require the component fresh after setting the mock state
     const { CapFullModalMount } = await import(
-      '@/custom/components/tabs/CapFullModalMount'
+      '@/core/components/tabs/CapFullModalMount'
     );
 
     render(React.createElement(CapFullModalMount));
@@ -129,7 +129,7 @@ describe('CapFullModal mount', () => {
     mockTabs.dispatch = vi.fn();
 
     const { CapFullModalMount } = await import(
-      '@/custom/components/tabs/CapFullModalMount'
+      '@/core/components/tabs/CapFullModalMount'
     );
 
     render(React.createElement(CapFullModalMount));
@@ -164,7 +164,7 @@ describe('CapFullModal mount', () => {
         };
 
         const { CapFullModalMount } = await import(
-          '@/custom/components/tabs/CapFullModalMount'
+          '@/core/components/tabs/CapFullModalMount'
         );
 
         render(React.createElement(CapFullModalMount));

@@ -22,7 +22,7 @@ import {
   interventionWindowErrorMessage,
   isLiveForIntervention,
   WINDOW_EXPIRED_COPY,
-} from '@/custom/lib/chatInterventionWindow';
+} from '@/core/modules/chat/lib/chatInterventionWindow';
 
 interface MessageComposerProps {
   conversationId: string;

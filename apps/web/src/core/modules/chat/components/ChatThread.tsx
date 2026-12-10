@@ -16,11 +16,11 @@
 import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { listMessages } from '@/core/modules/chat/lib/chatApi';
-import type { Message } from '@/custom/lib/chatClient';
+import type { Message } from '@/core/modules/chat/lib/chatClient';
 import {
   formatThreadDayLabel,
   localDayKey,
-} from '@/custom/lib/chatInterventionWindow';
+} from '@/core/modules/chat/lib/chatInterventionWindow';
 import ChatMessageItem from './ChatMessageItem';
 
 interface ChatThreadProps {

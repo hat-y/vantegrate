@@ -51,7 +51,7 @@ describe('ReopenShortcut', () => {
 
     // Import the component — this installs the keydown listener
     const { ReopenShortcut } = await import(
-      '@/custom/components/tabs/ReopenShortcut'
+      '@/core/components/tabs/ReopenShortcut'
     );
     // We need to render the component to activate the useEffect
     const React = await import('react');
@@ -79,7 +79,7 @@ describe('ReopenShortcut', () => {
     mockRingSize.mockReturnValue(0); // empty ring
 
     const { ReopenShortcut } = await import(
-      '@/custom/components/tabs/ReopenShortcut'
+      '@/core/components/tabs/ReopenShortcut'
     );
     const React = await import('react');
     const { render } = await import('@testing-library/react');
@@ -110,7 +110,7 @@ describe('ReopenShortcut', () => {
     input.focus();
 
     const { ReopenShortcut } = await import(
-      '@/custom/components/tabs/ReopenShortcut'
+      '@/core/components/tabs/ReopenShortcut'
     );
     const React = await import('react');
     const { render } = await import('@testing-library/react');
@@ -136,7 +136,7 @@ describe('ReopenShortcut', () => {
     mockRingSize.mockReturnValue(1);
 
     const { ReopenShortcut } = await import(
-      '@/custom/components/tabs/ReopenShortcut'
+      '@/core/components/tabs/ReopenShortcut'
     );
     const React = await import('react');
     const { render } = await import('@testing-library/react');
@@ -160,7 +160,7 @@ describe('ReopenShortcut', () => {
     mockRingSize.mockReturnValue(1);
 
     const { ReopenShortcut } = await import(
-      '@/custom/components/tabs/ReopenShortcut'
+      '@/core/components/tabs/ReopenShortcut'
     );
     const React = await import('react');
     const { render } = await import('@testing-library/react');
@@ -184,7 +184,7 @@ describe('ReopenShortcut', () => {
     mockRingSize.mockReturnValue(1);
 
     const { ReopenShortcut } = await import(
-      '@/custom/components/tabs/ReopenShortcut'
+      '@/core/components/tabs/ReopenShortcut'
     );
     const React = await import('react');
     const { render } = await import('@testing-library/react');

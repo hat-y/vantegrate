@@ -13,7 +13,7 @@ import {
   interventionWindowErrorMessage,
   isLiveForIntervention,
   WINDOW_EXPIRED_COPY,
-} from '@/custom/lib/chatInterventionWindow';
+} from '@/core/modules/chat/lib/chatInterventionWindow';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 
 export interface HitlControlButtonProps {
