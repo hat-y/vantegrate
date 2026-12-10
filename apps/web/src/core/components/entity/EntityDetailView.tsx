@@ -1,4 +1,3 @@
-// arch-guard-exempt-file: pre-existing JSX props `apiName={...}` forward the apiName to RestoreEntityButton; PR5a does not own this debt.
 'use client';
 import { useCallback, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -7,7 +6,6 @@ import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types'
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import EntityDetailLayout from './EntityDetailLayout';
 import EntityFormModal from './EntityFormModal';
-import RestoreEntityButton from './RestoreEntityButton';
 import { usePermissions } from './PermissionProvider';
 
 export interface EntityDetailViewProps {
@@ -20,28 +18,6 @@ export interface EntityDetailViewProps {
   relatedLists?: RelatedListPayload[];
   objectLabels?: ObjectLabelInfo;
   onSaved?: (recordId: string) => void;
-}
-
-function RestoreEntityWrapper({
-  apiName,
-  recordId,
-}: {
-  apiName: string;
-  recordId: string;
-}) {
-  const { canDelete } = usePermissions();
-  if (!canDelete) return null;
-
-  return (
-    <div
-      data-testid="restore-entity-button"
-      data-api-name={apiName}
-      data-record-id={recordId}
-      className="mt-3"
-    >
-      <RestoreEntityButton apiName={apiName} recordId={recordId} />
-    </div>
-  );
 }
 
 export default function EntityDetailView({
@@ -99,7 +75,6 @@ export default function EntityDetailView({
       ? null
       : ({ ...record, data: recordData } as RecordEnvelope);
 
-  const isRecordDeleted = record != null && record.deletedAt != null;
   return (
     <>
       <EntityDetailLayout
@@ -116,9 +91,6 @@ export default function EntityDetailView({
         relatedLists={relatedLists}
         objectLabels={objectLabels}
       />
-      {isRecordDeleted ? (
-        <RestoreEntityWrapper apiName={objectKey} recordId={recordId} />
-      ) : null}
       <EntityFormModal
         description="Editá los campos del registro y guardá los cambios."
         open={isEditOpen}

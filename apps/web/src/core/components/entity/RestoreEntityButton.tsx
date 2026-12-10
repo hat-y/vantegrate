@@ -10,7 +10,7 @@ import { useToast } from '@/core/components/ui/Toast';
 // RestoreEntityButton.tsx
 //
 // Pairs with DeleteEntityButton.tsx so a deleted record can be brought back
-// from the soft-delete tombstone on the same detail surface. The backend
+// from the Recycle Bin of its list (the detail of a deleted record is 404). The backend
 // hard-fails restoration on a non-deleted record (RECORD_NOT_ACTIVE_DELETED,
 // 409); we surface that message verbatim so the user understands why the
 // button was a no-op.
@@ -27,6 +27,8 @@ export interface RestoreEntityButtonProps {
   recordId: string;
   label?: string;
   variant?: 'link' | 'button';
+  /** Called after the backend confirmed the restore (the Recycle Bin drops the row). */
+  onRestored?: () => void;
 }
 
 const VARIANT_CLASSES = {
@@ -40,9 +42,10 @@ export default function RestoreEntityButton({
   recordId,
   label = 'Restaurar',
   variant = 'button',
+  onRestored,
 }: RestoreEntityButtonProps) {
   const router = useRouter();
-  const { showConfirm } = useConfirm();
+  const { showConfirm, dialog } = useConfirm();
   const { toast } = useToast();
   const [isRestoring, setIsRestoring] = useState(false);
 
@@ -63,6 +66,7 @@ export default function RestoreEntityButton({
         title: 'Registro restaurado',
         description: 'Volvió al listado activo.',
       });
+      onRestored?.();
       router.refresh();
     } catch (error: unknown) {
       toast({
@@ -76,14 +80,17 @@ export default function RestoreEntityButton({
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleRestore}
-      disabled={isRestoring}
-      aria-busy={isRestoring}
-      className={VARIANT_CLASSES[variant]}
-    >
-      {isRestoring ? 'Restaurando…' : label}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={handleRestore}
+        disabled={isRestoring}
+        aria-busy={isRestoring}
+        className={VARIANT_CLASSES[variant]}
+      >
+        {isRestoring ? 'Restaurando…' : label}
+      </button>
+      {dialog}
+    </>
   );
 }

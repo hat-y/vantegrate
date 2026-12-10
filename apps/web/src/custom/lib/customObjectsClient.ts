@@ -168,6 +168,8 @@ function buildListQuery(input: {
   /** Lisp-like `AND(1,OR(2,3))`. Honored by back when FEATURE_FILTER_TREE_ENABLED. */
   filterLogic?: string;
   sort?: string[];
+  /** Recycle Bin: the soft-deleted rows (always the offset envelope, D66). */
+  deleted?: boolean;
 }): string {
   const qs = new URLSearchParams();
   // Mode dispatch (PR2b D3 / PR3a D1):
@@ -180,7 +182,9 @@ function buildListQuery(input: {
   // given (legacy + cursor is a 400) or when `q` is set without an explicit mode, because the Rust
   // offset envelope ignores `q`.
   const offset =
-    input.legacy === 'offset' || (input.cursor === undefined && !hasQuery);
+    input.deleted === true ||
+    input.legacy === 'offset' ||
+    (input.cursor === undefined && !hasQuery);
   if (offset) {
     const page = input.page ?? 1;
     const pageSize = input.pageSize ?? input.limit;
@@ -201,6 +205,7 @@ function buildListQuery(input: {
   }
   if (input.sort && input.sort.length > 0) qs.set('sort', input.sort.join(','));
   if (input.q && input.q.trim().length > 0) qs.set('q', input.q.trim());
+  if (input.deleted === true) qs.set('deleted', 'true');
   return qs.toString();
 }
 
@@ -220,6 +225,8 @@ export async function listRecords<T = Record<string, unknown>>(input: {
   filter?: Record<string, unknown>;
   filterLogic?: string;
   sort?: string[];
+  /** Recycle Bin (D66): list the soft-deleted rows; needs the `delete` capability. */
+  deleted?: boolean;
 }): Promise<RecordListEnvelope<T>> {
   // Orders list as plain records on the generic route (lines come with GET / actions).
   const qs = buildListQuery(input);

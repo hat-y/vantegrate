@@ -69,6 +69,7 @@ import { fromViewFilters } from '@/custom/lib/filterLogic';
 import { fieldCapabilitiesFromGrants } from '@/custom/lib/permissions/fieldCapabilitiesFromGrants';
 import { scalarCellValue, lineQtyByLookupId } from '@/core/lib/registry/relatedListValues';
 import SortFeedback from './SortFeedback';
+import RecycleBin from './RecycleBin';
 
 export interface EntityListProps {
   objectKey: string;
@@ -81,6 +82,11 @@ export interface EntityListProps {
   canRead?: boolean;
   /** Effective `/me` grants for FLS column hiding. */
   grants?: readonly string[];
+  /**
+   * `delete` on the object: gates the Papelera de reciclaje entry and view (restore needs the same
+   * right as delete, D66). Defaults to true; the backend enforces it either way.
+   */
+  canDelete?: boolean;
 }
 
 const MAX_PRIMARY_COLUMNS = 10;
@@ -109,6 +115,8 @@ interface ParsedUrlState {
   page: number;
   /** Effective page size. */
   pageSize: number;
+  /** `?bin=1`: the Papelera de reciclaje of the object instead of the list. */
+  bin: boolean;
   /** Effective cursor (cursor only). */
   cursor: string | undefined;
   /** Effective sort (string[]). */
@@ -130,6 +138,7 @@ async function readUrlState(
     mode: 'legacy',
     page: 1,
     pageSize: DEFAULT_PAGE_SIZE,
+    bin: false,
     cursor: undefined,
     sortKeys: [],
     fields: [],
@@ -185,6 +194,7 @@ async function readUrlState(
     mode,
     page,
     pageSize,
+    bin: firstString(sp.bin) === '1',
     cursor,
     sortKeys,
     fields,
@@ -299,6 +309,7 @@ function ListChrome({
   baselineView,
   objectLabels,
   lookupOptions,
+  canDelete,
   children,
 }: {
   objectKey: string;
@@ -311,6 +322,7 @@ function ListChrome({
   baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null;
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
+  canDelete: boolean;
   children: ReactNode;
 }) {
   return (
@@ -320,7 +332,16 @@ function ListChrome({
         <h1 className="font-display text-2xl font-bold text-text-main tracking-tight">
           {pluralLabelEs(objectKey, objectLabels)}
         </h1>
-        <div className="shrink-0">
+        <div className="flex shrink-0 items-center gap-3">
+          {canDelete ? (
+            <Link
+              href="?bin=1"
+              data-testid="recycle-bin-link"
+              className="text-sm font-medium text-text-muted hover:text-primary hover:underline"
+            >
+              Papelera de reciclaje
+            </Link>
+          ) : null}
           <CreateEntityButton
             objectKey={objectKey}
             slug={slug}
@@ -365,6 +386,7 @@ function EmptyState({
   baselineView,
   objectLabels,
   lookupOptions,
+  canDelete,
 }: {
   objectKey: string;
   slug: string;
@@ -375,6 +397,7 @@ function EmptyState({
   baselineView: import('@/custom/types/viewPreferences').ViewPreferenceDTO | null;
   objectLabels?: ObjectLabelInfo;
   lookupOptions?: Record<string, Array<{ value: string; label: string }>>;
+  canDelete: boolean;
 }) {
   return (
     <ListChrome
@@ -387,6 +410,7 @@ function EmptyState({
       baselineView={baselineView}
       objectLabels={objectLabels}
       lookupOptions={lookupOptions}
+      canDelete={canDelete}
     >
       <div
         data-testid="entity-list-empty"
@@ -546,11 +570,25 @@ export default async function EntityList({
   searchParams,
   canRead = true,
   grants = [],
+  canDelete = true,
 }: EntityListProps) {
   // Parse URL state (cheap), then schema + records + view preferences in
   // parallel. listViewPreferences tolerates 404 (returns []) — the toolbar's
   // auto-save flow will POST a fresh view on the user's first action.
   const url = await readUrlState(searchParams);
+
+  if (url.bin) {
+    // Called as a function (not mounted as an element): the bin is a server render of this list.
+    return RecycleBin({
+      objectKey,
+      slug,
+      page: url.page,
+      pageSize: url.pageSize,
+      viewParams: url.flatParams,
+      objectLabels: await resolveObjectLabelInfo(objectKey),
+      canDelete,
+    });
+  }
 
   // Surface the requested sort keys so the SortFeedback client component
   // can toast a clear error if the backend rejects them. The implicit
@@ -684,6 +722,7 @@ export default async function EntityList({
           baselineView={baselineView}
           objectLabels={objectLabels}
           lookupOptions={lookupOptions}
+          canDelete={canDelete}
         />
       </>
     );
@@ -745,6 +784,7 @@ export default async function EntityList({
         baselineView={baselineView}
         objectLabels={objectLabels}
         lookupOptions={lookupOptions}
+        canDelete={canDelete}
       >
         <EntityListBulkTable
           objectKey={objectKey}

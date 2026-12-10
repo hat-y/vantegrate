@@ -11,10 +11,11 @@
 //   (c) Clicking Editar opens the edit modal in 'edit' mode.
 //   (d) Closing the modal returns to the detail layout.
 //   (e) The modal is closed by default.
-//   (f) RestoreEntityButton is shown on the detail surface when the record
-//       has `deletedAt` set (soft-delete tombstone is recoverable).
-//   (g) RestoreEntityButton is NOT shown for active records.
-//   (h) RestoreEntityButton is NOT shown when the record is null.
+//   (f) The detail never offers Restaurar, not even for a record with
+//       `deletedAt` (a deleted record is 404 on the detail; restoring lives in
+//       the Recycle Bin of the list, D66).
+//   (g) Nor for active records.
+//   (h) Nor when the record is null.
 // ---------------------------------------------------------------------------
 
 import React from 'react';
@@ -244,7 +245,7 @@ describe('EntityDetailView', () => {
     expect(screen.queryByTestId('entity-form-modal')).toBeNull();
   });
 
-  it('(f) renders RestoreEntityButton when record.deletedAt is set', () => {
+  it('(f) offers no Restaurar even when record.deletedAt is set', () => {
     render(
       withPermissions(
         <EntityDetailView
@@ -257,13 +258,11 @@ describe('EntityDetailView', () => {
       ),
     );
 
-    const restore = screen.getByTestId('restore-entity-button');
-    expect(restore).toBeTruthy();
-    expect(restore.getAttribute('data-api-name')).toBe('Order');
-    expect(restore.getAttribute('data-record-id')).toBe('rec-42');
+    expect(screen.queryByTestId('restore-entity-button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Restaurar/ })).toBeNull();
   });
 
-  it('(g) does NOT render RestoreEntityButton when record is active', () => {
+  it('(g) offers no Restaurar when record is active', () => {
     render(
       withPermissions(
         <EntityDetailView
@@ -279,7 +278,7 @@ describe('EntityDetailView', () => {
     expect(screen.queryByTestId('restore-entity-button')).toBeNull();
   });
 
-  it('(h) does NOT render RestoreEntityButton when record is null', () => {
+  it('(h) offers no Restaurar when record is null', () => {
     render(
       withPermissions(
         <EntityDetailView

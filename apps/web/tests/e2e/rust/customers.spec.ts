@@ -65,7 +65,7 @@ test.describe('customers: detail and lifecycle', () => {
     }
   });
 
-  test('deletes a customer from the list (soft delete) and it can be restored', async ({ browser }) => {
+  test('deletes a customer from the list (soft delete) and restores it from the Papelera', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
       const name = unique('E2E Cliente baja');
@@ -81,22 +81,24 @@ test.describe('customers: detail and lifecycle', () => {
       await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Eliminar' }).click();
       await expect(row).toHaveCount(0);
 
-      // Soft delete: the record is gone for readers...
+      // Soft delete: the detail keeps answering 404 for readers...
       const gone = await bff(page, 'bravik-tool', 'GET', `/api/objects/Customer/records/${customer.id}`);
       expect(gone.status()).toBe(404);
 
-      // ...and comes back with the restore endpoint.
-      const restored = await bff(
-        page,
-        'bravik-tool',
-        'POST',
-        `/api/objects/Customer/records/${customer.id}/restore`,
-      );
-      expect(restored.ok(), await restored.text()).toBe(true);
+      // ...but the object's Papelera de reciclaje lists it, with Restaurar.
+      await panel.getByTestId('recycle-bin-link').click();
+      const bin = activePanel(page, 'Clientes');
+      const binRow = bin.getByTestId('recycle-bin-row').filter({ hasText: name });
+      await expect(binRow).toBeVisible();
+      await binRow.getByRole('button', { name: 'Restaurar' }).click();
+      await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Restaurar' }).click();
+      await expect(binRow).toHaveCount(0);
+
+      // Back in the list, and the detail answers again.
+      await page.goto(tenantUrl('bravik-tool', '/sellium/customers'));
+      await expect(activePanel(page, 'Clientes').getByRole('row').filter({ hasText: name })).toBeVisible();
       const back = await bff(page, 'bravik-tool', 'GET', `/api/objects/Customer/records/${customer.id}`);
       expect(back.status()).toBe(200);
-      await page.reload();
-      await expect(activePanel(page, 'Clientes').getByRole('row').filter({ hasText: name })).toBeVisible();
     } finally {
       await context.close();
     }

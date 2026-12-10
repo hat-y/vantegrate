@@ -136,6 +136,7 @@ async function EntityScreenBody({
         | Promise<Record<string, string | string[] | undefined>>
         | undefined}
       canRead={permissions.canRead}
+      canDelete={permissions.canDelete}
       grants={permissions.grants}
     />
   );
