@@ -1,0 +1,276 @@
+name: web-cd
+
+# Build + push the Next.js web (apps/web) image to OCIR and deploy it to the shared OCI VM next to
+# the Rust API, mirroring backend-cd.yml (same OCIR/VM secrets, VM-architecture detection,
+# digest-pinned image, SSH deploy, smoke test, rollback). NOT triggered by pushes to branches:
+# manual dispatch or a `web-v*` tag only.
+#
+# The web is the `web` service of /opt/vantegrate-core/docker-compose.prod.yml (alias
+# `vantegrate-web` on vantegrate_default). Caddy must split the tenant host between it and core-api
+# with ops/caddy/tenant-host.caddy (pasted by the operator into braviktools-back's Caddyfile
+# template); the public smoke below fails until that block is live.
+#
+# Secrets: same as backend-cd.yml (OCIR_REGION, OCIR_NAMESPACE, OCIR_USERNAME, OCIR_AUTH_TOKEN,
+#   VM_HOST, VM_USER, SSH_PRIVATE_KEY). Optional variables: WEB_IMAGE_NAME (default
+#   vantegrate-web), WEB_PUBLIC_HOST (tenant FQDN for the public smoke; falls back to
+#   BACKEND_PUBLIC_HOST; skipped when both are unset).
+# Runtime values (JWT_SECRET, ...) live ONLY in /opt/vantegrate-core/vars.env on the VM. The API
+#   (core-api) must already be deployed and healthy: run backend-cd first.
+#
+# Build cost: apps/web/Dockerfile builds natively on the runner and only the runtime stage (a
+# prebuilt sharp install) runs under QEMU when the VM is arm64, so it is far faster than the Rust
+# image; the timeout below is still generous.
+
+on:
+  push:
+    tags: ["web-v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to build (branch/tag/sha). Defaults to the triggering ref."
+        required: false
+        default: ""
+      deploy:
+        description: "Deploy to the VM after pushing the image (false = build and push only)."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-cd
+  cancel-in-progress: false # never cancel an in-flight deploy
+
+jobs:
+  deploy:
+    name: Build, push to OCIR, deploy vantegrate-web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment:
+      name: production
+    steps:
+      - name: Validate required secrets
+        env:
+          OCIR_REGION: ${{ secrets.OCIR_REGION }}
+          OCIR_NAMESPACE: ${{ secrets.OCIR_NAMESPACE }}
+          OCIR_USERNAME: ${{ secrets.OCIR_USERNAME }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCIR_AUTH_TOKEN }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          MISSING=()
+          for s in OCIR_REGION OCIR_NAMESPACE OCIR_USERNAME OCIR_AUTH_TOKEN \
+                   VM_HOST VM_USER SSH_PRIVATE_KEY; do
+            if [ -z "${!s}" ]; then MISSING+=("${s}"); fi
+          done
+          if [ ${#MISSING[@]} -gt 0 ]; then
+            printf '::error::Missing required secret(s): %s\n' "${MISSING[*]}"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+
+      - name: Resolve short SHA
+        id: sha
+        run: echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Detect the VM architecture
+        id: arch
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          KEY="$(mktemp)"
+          trap 'rm -f "${KEY}"' EXIT
+          printf '%s\n' "${SSH_PRIVATE_KEY}" > "${KEY}"
+          chmod 600 "${KEY}"
+          MACHINE="$(ssh -i "${KEY}" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=20 "${VM_USER}@${VM_HOST}" uname -m)"
+          case "${MACHINE}" in
+            x86_64) PLATFORM=linux/amd64 ;;
+            aarch64|arm64) PLATFORM=linux/arm64 ;;
+            *) echo "::error::unsupported VM architecture: ${MACHINE}"; exit 1 ;;
+          esac
+          echo "VM architecture: ${MACHINE} -> building ${PLATFORM} only"
+          echo "platform=${PLATFORM}" >> "$GITHUB_OUTPUT"
+
+      # Only the runtime stage (sharp install + load check) needs the emulated platform.
+      - name: Set up QEMU
+        if: steps.arch.outputs.platform != 'linux/amd64'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+
+      - name: Login to OCI Container Registry
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
+        with:
+          registry: ${{ secrets.OCIR_REGION }}.ocir.io
+          username: ${{ secrets.OCIR_USERNAME }}
+          password: ${{ secrets.OCIR_AUTH_TOKEN }}
+
+      - name: Compute image tag
+        id: tags
+        env:
+          OCIR_REGION: ${{ secrets.OCIR_REGION }}
+          OCIR_NAMESPACE: ${{ secrets.OCIR_NAMESPACE }}
+          IMAGE_NAME: ${{ vars.WEB_IMAGE_NAME || 'vantegrate-web' }}
+          SHORT_SHA: ${{ steps.sha.outputs.short_sha }}
+        run: |
+          echo "repo=${OCIR_REGION}.ocir.io/${OCIR_NAMESPACE}/${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "image=${OCIR_REGION}.ocir.io/${OCIR_NAMESPACE}/${IMAGE_NAME}:git-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image (VM architecture only)
+        id: build
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          platforms: ${{ steps.arch.outputs.platform }}
+          push: true
+          tags: ${{ steps.tags.outputs.image }}
+          labels: |
+            org.opencontainers.image.title=vantegrate-web
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Pin the image by digest
+        id: digest
+        env:
+          REPO: ${{ steps.tags.outputs.repo }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test -n "${DIGEST}" || { echo "::error::build produced no digest"; exit 1; }
+          echo "image=${REPO}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "Pinned image: ${REPO}@${DIGEST}"
+
+      - name: Sync compose and vars template to the VM
+        if: github.event_name == 'push' || inputs.deploy
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "ops/compose/docker-compose.prod.yml,ops/compose/vars.template"
+          target: "~/vantegrate-core-sync/"
+
+      - name: Deploy (recreate web only; core-api is left untouched)
+        if: github.event_name == 'push' || inputs.deploy
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        env:
+          OCIR_REGION: ${{ secrets.OCIR_REGION }}
+          OCIR_USERNAME: ${{ secrets.OCIR_USERNAME }}
+          OCIR_AUTH_TOKEN: ${{ secrets.OCIR_AUTH_TOKEN }}
+          NEW_IMAGE: ${{ steps.digest.outputs.image }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: true
+          command_timeout: 10m
+          envs: OCIR_REGION,OCIR_USERNAME,OCIR_AUTH_TOKEN,NEW_IMAGE
+          script: |
+            set -euo pipefail
+            DIR=/opt/vantegrate-core
+            SRC=~/vantegrate-core-sync
+            test -d "${SRC}" || { echo "::error::synced files not found at ${SRC}"; exit 1; }
+            sudo test -f "${DIR}/vars.env" || { echo "::error::${DIR}/vars.env missing: run backend-cd first"; exit 1; }
+            sudo cp "${SRC}/ops/compose/docker-compose.prod.yml" "${DIR}/docker-compose.prod.yml"
+            echo "${OCIR_AUTH_TOKEN}" | sudo docker login "${OCIR_REGION}.ocir.io" -u "${OCIR_USERNAME}" --password-stdin
+
+            # The web needs the API's JWT_SECRET (never defaulted here) and BACK_URL (defaulted
+            # in the compose too, written only to make the file explicit).
+            sudo grep -q '^JWT_SECRET=.\+' "${DIR}/vars.env" || { echo "::error::JWT_SECRET is empty in vars.env"; exit 1; }
+            sudo grep -q '^BACK_URL=' "${DIR}/vars.env" || echo 'BACK_URL=http://core-api:3000' | sudo tee -a "${DIR}/vars.env" > /dev/null
+
+            # Rollback target = the web image currently in vars.env (empty on the first deploy).
+            PREVIOUS_IMAGE=$(sudo grep '^WEB_IMAGE=' "${DIR}/vars.env" | cut -d= -f2- || true)
+            printf '%s' "${PREVIOUS_IMAGE}" | sudo tee "${DIR}/.previous_web_image" > /dev/null
+            if sudo grep -q '^WEB_IMAGE=' "${DIR}/vars.env"; then
+              sudo sed -i "s|^WEB_IMAGE=.*|WEB_IMAGE=${NEW_IMAGE}|" "${DIR}/vars.env"
+            else
+              echo "WEB_IMAGE=${NEW_IMAGE}" | sudo tee -a "${DIR}/vars.env" > /dev/null
+            fi
+            echo "WEB_IMAGE now: ${NEW_IMAGE}"
+
+            cd "${DIR}"
+            COMPOSE="sudo docker compose --env-file ${DIR}/vars.env -f ${DIR}/docker-compose.prod.yml"
+            # The API must be up: the web is useless (its BFF answers 502) without it.
+            API_CID=$(${COMPOSE} ps -q core-api)
+            test -n "${API_CID}" || { echo "::error::core-api is not running: run backend-cd first"; exit 1; }
+            API_STATUS=$(sudo docker inspect --format='{{.State.Health.Status}}' "${API_CID}" 2>/dev/null || echo unknown)
+            test "${API_STATUS}" = "healthy" || { echo "::error::core-api is ${API_STATUS}, not healthy"; exit 1; }
+
+            ${COMPOSE} pull web
+            ${COMPOSE} up -d --no-deps web
+
+            CID=$(${COMPOSE} ps -q web)
+            for i in $(seq 1 30); do
+              STATUS=$(sudo docker inspect --format='{{.State.Health.Status}}' "${CID}" 2>/dev/null || echo starting)
+              if [ "${STATUS}" = "healthy" ]; then echo "web healthy after ${i} attempt(s)"; break; fi
+              if [ "$i" -eq 30 ]; then
+                echo "::error::web not healthy after 90s; last logs:"
+                sudo docker logs "${CID}" --tail 30 || true
+                exit 1
+              fi
+              sleep 3
+            done
+
+      - name: Smoke test (public web and API through the Caddy path split)
+        if: (github.event_name == 'push' || inputs.deploy) && (vars.WEB_PUBLIC_HOST != '' || vars.BACKEND_PUBLIC_HOST != '')
+        env:
+          HOST: ${{ vars.WEB_PUBLIC_HOST || vars.BACKEND_PUBLIC_HOST }}
+        run: |
+          set -euo pipefail
+          HEALTH=$(curl -fsS --max-time 10 "https://${HOST}/api/health")
+          printf '%s\n' "${HEALTH}"
+          printf '%s' "${HEALTH}" | grep -q '"status":"ok"' \
+            || { echo "::error::/api/health did not come from the web: is the ops/caddy/tenant-host.caddy block live in the platform Caddyfile?"; exit 1; }
+          # Rust-only paths must still reach the API on the same host.
+          READYZ=$(curl -fsS --max-time 10 "https://${HOST}/readyz")
+          printf '%s\n' "${READYZ}"
+          # The login page is served by the web.
+          curl -fsS --max-time 10 -o /dev/null "https://${HOST}/login"
+
+      - name: Rollback on failure
+        if: failure() && (github.event_name == 'push' || inputs.deploy)
+        continue-on-error: true
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: true
+          command_timeout: 5m
+          script: |
+            set -euo pipefail
+            DIR=/opt/vantegrate-core
+            PREVIOUS=$(sudo cat "${DIR}/.previous_web_image" 2>/dev/null || true)
+            COMPOSE="sudo docker compose --env-file ${DIR}/vars.env -f ${DIR}/docker-compose.prod.yml"
+            if [ -z "${PREVIOUS}" ]; then
+              echo "::warning::No previous web image (first deploy): stopping the web service."
+              ${COMPOSE} stop web || true
+              exit 0
+            fi
+            echo "Rolling back to: ${PREVIOUS}"
+            sudo sed -i "s|^WEB_IMAGE=.*|WEB_IMAGE=${PREVIOUS}|" "${DIR}/vars.env"
+            ${COMPOSE} pull web
+            ${COMPOSE} up -d --no-deps web
+
+      - name: Notify on failure
+        if: failure()
+        run: |
+          echo "::error::web CD failed for ${{ github.sha }}"
+          echo "Inspect: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

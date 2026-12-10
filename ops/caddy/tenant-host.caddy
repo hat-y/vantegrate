@@ -1,0 +1,61 @@
+# Caddy site block for a tenant host: the new Next.js web (apps/web) and the Rust API (core-api)
+# share ONE host and Caddy splits them by path.
+#
+# SOURCE OF TRUTH. The live Caddy (container platform-caddy-1 on the vantegrate_default network)
+# is rendered by the sibling repo braviktools-back from scripts/platform/templates/Caddyfile on
+# every `platform.sh apply`; a block hand-added to /opt/platform/Caddyfile is LOST on the next
+# apply. Paste this block into that template (the operator does it; this repo never edits it).
+# Add more tenant hosts on the same site line, comma separated (a wildcard certificate/DNS
+# challenge is a separate decision; one host per tenant needs no extra Caddy setup):
+#   bravik.my.vantegrateos.com, sapsa.my.vantegrateos.com {
+#
+# Upstreams (aliases on vantegrate_default, see ops/compose/docker-compose.prod.yml):
+#   core-api:3000       Rust API
+#   vantegrate-web:3000 apps/web (Next standalone)
+#
+# Rules this relies on:
+#  - reverse_proxy keeps the original Host (the tenant is resolved from it by the API and by the
+#    web BFF, which forwards the browser Host to the API) and appends X-Forwarded-For, which the
+#    API reads only from TRUSTED_PROXIES (= this Caddy's address).
+#  - Caddy `path` matching is case-insensitive; `*` does not cross `/`; `/x/*` does not match
+#    `/x` itself, so exact paths are listed separately.
+#  - Everything NOT listed in @rust goes to the web (pages, /_next, /api/auth, /api/setup,
+#    /api/objects, /api/orders, /api/navigation, /api/arconte, /api/admin/custom-objects,
+#    /api/core/* except media, /api/health, /health and the console BFF routes below).
+#
+# Path ownership of /api/chat/* (the only place both servers define routes):
+#   RUST  (public widget of the external landing, n8n, Meta, bearer clients; no cookie session)
+#     /api/chat/send                       POST  public web chat send      (chat_web.rs)
+#     /api/chat/messages                   GET   public web chat poll      (chat_web.rs; EXACT path)
+#     /api/chat/needs-human, /display-name POST/PATCH n8n tools            (chat_provider.rs; EXACT)
+#     /api/chat/folders/*                  console folder admin (admin, {id}) (chat_folders_admin.rs)
+#     /api/chat/folder-rules[/*]           folder rules                    (chat_folders_admin.rs)
+#     /api/chat/conversations/*/{human-in-the-loop,display-name,rating,folder}
+#     /api/chat/conversations/*/messages/*/retry   Rust-only console actions (the web BFF reaches
+#                                          them through its own /api/chat/{hitl,display-name,
+#                                          rating,folder}/[id] routes, server side)
+#   WEB   (cookie session through the BFF; the browser console calls these)
+#     /api/chat/conversations, /conversations/{id}, /{id}/messages, /{id}/read, /{id}/summarize,
+#     /{id}/assign, /api/chat/operators, /api/chat/views/counts, /api/chat/folders (EXACT),
+#     /api/chat/messages/{id} (operator send), /api/chat/hitl/{id}, /rating/{id},
+#     /display-name/{id}, /folder/{id}
+#   The shared names (conversations*, operators, views/counts, folders) go to the web because the
+#   browser console depends on the BFF (session check, refresh-and-retry, Spanish problem
+#   mapping); the public widget and n8n never call them. The two exact-path pairs
+#   (/api/chat/messages vs /messages/{id}, /api/chat/display-name vs /display-name/{id})
+#   split by path alone.
+#
+# /health is served by the web (its smoke route); the API's own probes are /readyz and /livez.
+
+bravik.my.vantegrateos.com {
+	# Rust-only prefixes. One `path` line on purpose: one matcher, patterns OR-ed.
+	@rust path /api/v1/* /readyz /livez /webhooks/meta/* /api/chat/send /api/chat/messages /api/chat/needs-human /api/chat/display-name /api/chat/folders/* /api/chat/folder-rules /api/chat/folder-rules/* /api/chat/conversations/*/human-in-the-loop /api/chat/conversations/*/display-name /api/chat/conversations/*/rating /api/chat/conversations/*/folder /api/chat/conversations/*/messages/*/retry /api/products /api/products/* /api/categories /api/customers/from-agent /api/admin/products/* /api/assistant-runtime-configs /api/assistant-runtime-configs/* /api/core/media/*
+
+	handle @rust {
+		reverse_proxy core-api:3000
+	}
+
+	handle {
+		reverse_proxy vantegrate-web:3000
+	}
+}

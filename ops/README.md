@@ -8,6 +8,10 @@ Deploys the same way braviktools-back does today: Docker on the shared OCI VM, i
 | Stack | `ops/compose/docker-compose.prod.yml` (`core-api`, `postgres`, one-shots `migrate` and `provision` under profile `tools`) |
 | Variables template | `ops/compose/vars.template` -> `/opt/vantegrate-core/vars.env` on the VM |
 | CD | `.github/workflows/backend-cd.yml` (manual dispatch or `backend-v*` tag; never on branch pushes) |
+| Web image | `apps/web/Dockerfile` (context `apps/web`; Next standalone, port 3000, healthcheck `/api/health`) |
+| Web service | `web` in the same compose (alias `vantegrate-web` on `vantegrate_default`, image `WEB_IMAGE`) |
+| Web CD | `.github/workflows/web-cd.yml` (manual dispatch or `web-v*` tag; deploys only `web`) |
+| Caddy tenant-host block | `ops/caddy/tenant-host.caddy` (source of truth, see "Web on the tenant host") |
 
 ## Build
 
@@ -30,6 +34,19 @@ Migrations are embedded in the binary (`sqlx::migrate!`), so the image needs no 
    ```
 4. CD runs `migrate` before swapping the API, then `up -d --no-deps core-api` and waits for the healthcheck.
 
+## Web on the tenant host (apps/web)
+
+The new web is served on the same host as the API (`<slug>.my.<domain>`, e.g. `bravik.my.vantegrateos.com`): its BFF forwards the browser `Host` to the API (the tenant is resolved from it) and its cookies are host-only. Caddy splits the host by path:
+
+- API (`core-api:3000`): `/api/v1/*`, `/readyz`, `/livez`, `/webhooks/meta/*`, the public web chat and n8n paths (`/api/chat/send`, `GET /api/chat/messages`, `/api/chat/needs-human`, `/api/chat/display-name`), `/api/chat/folders/*`, `/api/chat/folder-rules*`, Rust-only conversation actions, the public catalog, `/api/customers/from-agent`, `/api/admin/products/*`, `/api/assistant-runtime-configs*`, `/api/core/media/*`.
+- Web (`vantegrate-web:3000`): everything else. Names both define under `/api/chat/*` (`conversations*`, `operators`, `views/counts`, `folders`) belong to the web (cookie session through the BFF); the exact-path pairs `/api/chat/messages` vs `/messages/{id}` and `/api/chat/display-name` vs `/display-name/{id}` split by path alone. The full table and rationale are in the header of `ops/caddy/tenant-host.caddy`.
+
+The Caddy block is NOT applied by this repo. The live Caddy is rendered by braviktools-back (`scripts/platform/templates/Caddyfile`) on every `platform.sh apply`, so the operator pastes `ops/caddy/tenant-host.caddy` into that template; anything added only to `/opt/platform/Caddyfile` is lost on the next apply (this also applies to the `htglobal.vantegrateos.com` and `usaautopartsexport.vantegrateos.com` blocks, pre-existing and out of scope here).
+
+Deploy: run `backend-cd` first (the API must be healthy), then `web-cd`. `web-cd` builds `apps/web/Dockerfile` (native build on the runner; only the runtime stage, a prebuilt `sharp` install, is emulated for an arm64 VM), pins the image by digest, writes `WEB_IMAGE` in `vars.env`, copies the compose and runs `up -d --no-deps web` (the API is not recreated), then smoke-tests `https://<host>/api/health` (web), `/readyz` (API) and `/login`. Variables (`/opt/vantegrate-core/vars.env`): `WEB_IMAGE` (written by CD), `JWT_SECRET` (the same value as the API), `BACK_URL` (default `http://core-api:3000`, host-only), optional `SESSION_TTL_SECONDS`, `REFRESH_TTL_SECONDS`, `ASSISTANT_RUNTIME_TENANT_ID`, `ASSISTANT_RUNTIME_BOT_ID`. `TRUST_FORWARDED_HOST` stays unset because Caddy keeps the browser `Host`. Optional repo variables: `WEB_IMAGE_NAME`, `WEB_PUBLIC_HOST`. Rollback: the previous image is in `.previous_web_image` and is restored on failure (first deploy: `web` is stopped).
+
+Known limit: the BFF calls the API without `X-Forwarded-For`, so logins through the web share the API's per-IP login budget (the peer is the `web` container, not a trusted proxy). Watch for login 429s and raise `LOGIN_RATE_IP_MAX_ATTEMPTS` until the BFF forwards the client IP.
+
 ## Day-to-day commands (on the VM, in `/opt/vantegrate-core`)
 
 ```sh
@@ -38,6 +55,7 @@ $C pull core-api
 $C --profile tools run --rm migrate                  # DDL as vantegrate_migrator
 $C --profile tools run --rm provision --file /tenants/<slug>.toml   # see below
 $C up -d --no-deps core-api                          # serve
+$C up -d --no-deps web                               # apps/web (WEB_IMAGE must be set; web-cd does this)
 $C logs -f core-api
 ```
 

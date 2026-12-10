@@ -1,0 +1,9 @@
+# Used by `docker build -f apps/web/Dockerfile .` (context = repository root): send only the web
+# app and the generated contract types; the Dockerfile then copies an explicit file list.
+*
+!apps/web
+!packages/api-types
+apps/web/node_modules
+apps/web/.next
+apps/web/tests
+apps/web/coverage

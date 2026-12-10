@@ -13,6 +13,12 @@
 #   docker compose --env-file ./vars.env -f docker-compose.prod.yml --profile tools run --rm migrate
 #   docker compose --env-file ./vars.env -f docker-compose.prod.yml up -d core-api
 #
+# The web (apps/web, Next standalone) runs in the same project as `web`, aliased `vantegrate-web` on
+# the edge network. Caddy splits the tenant host between it and core-api by path
+# (ops/caddy/tenant-host.caddy). The web reaches the API at http://core-api:3000 and must share
+# its JWT_SECRET. Its image is written by .github/workflows/web-cd.yml (WEB_IMAGE); until then it
+# carries a placeholder so backend-only commands interpolate (the web is never started by them).
+#
 # Optional numeric settings carry the code defaults of config.rs: the server rejects a blank
 # numeric value, so `${VAR:-}` would break boot. Keep them in sync with config.rs when changing.
 
@@ -106,6 +112,35 @@ services:
       retries: 3
       start_period: 20s
     stop_grace_period: 40s # > SHUTDOWN_DRAIN_SECS (30)
+
+  web:
+    image: ${WEB_IMAGE:-vantegrate-web:unset}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # Host-only base URL: the web appends /api/... itself (backBaseUrl.ts).
+      BACK_URL: ${BACK_URL:-http://core-api:3000}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required (same value as the API)}
+      # Caddy keeps the browser Host, so X-Forwarded-Host is NOT trusted (TRUST_FORWARDED_HOST unset).
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-}
+      REFRESH_TTL_SECONDS: ${REFRESH_TTL_SECONDS:-}
+      ASSISTANT_RUNTIME_TENANT_ID: ${ASSISTANT_RUNTIME_TENANT_ID:-}
+      ASSISTANT_RUNTIME_BOT_ID: ${ASSISTANT_RUNTIME_BOT_ID:-}
+    networks:
+      edge:
+        # Caddy upstream: vantegrate-web:3000 (ops/caddy/tenant-host.caddy).
+        aliases: [vantegrate-web]
+    depends_on:
+      core-api:
+        condition: service_healthy
+    healthcheck:
+      # Next standalone binds to the container hostname, not 127.0.0.1 (same probe as the image).
+      test: ["CMD", "node", "-e", "require('http').get('http://'+process.env.HOSTNAME+':3000/api/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
   # One-shot DDL as the table owner: `docker compose --profile tools run --rm migrate`.
   # Migrations are embedded in the image. Run it BEFORE swapping the API (CD does).

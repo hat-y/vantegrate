@@ -85,7 +85,8 @@ Opción B (sin tocar código ni el challenge DNS de Caddy). El dominio es `vante
 
 En ambos casos el Caddy de la plataforma debe hacer `reverse_proxy core-api:3000` (alias en la red
 `vantegrate_default`) **conservando el `Host` original** (el tenant sale del Host) y enviando
-`X-Forwarded-For`. Deben llegar a la API los prefijos `/api/*` y `/webhooks/*`. Mientras dure la
+`X-Forwarded-For`. Desde el paso 7.0 el host del tenant también sirve `apps/web`: el Caddy reparte por
+path entre la API y la web con `ops/caddy/tenant-host.caddy` (fuente de verdad; ver 7.0). Mientras dure la
 convivencia, el host de bravik apunta a la API Rust y el TS conserva su host actual; el switch real
 del front es el paso 7 (no tocar el Caddy del TS todavía).
 
@@ -295,7 +296,54 @@ Cualquier 5xx: `$C logs --tail 100 core-api` (los logs son JSON con `request_id`
 Hacerlos en este orden y **uno por uno**, verificando cada uno antes del siguiente. Mientras tanto el
 TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
 
-### 7. braviktools-front
+### 7. Web (`apps/web`) y braviktools-front
+
+- [ ] **7.0 Desplegar `apps/web` en el host del tenant** (junto a la API, mismo host: el BFF reenvía el
+  `Host` del navegador a la API y las cookies son host-only). Orden:
+  1. **API primero:** `backend-cd` ya corrió y `core-api` está healthy (paso 4).
+  2. **Imagen y servicio `web`:** correr el workflow `web-cd` (dispatch manual, o tag `web-v*`). Construye
+     `apps/web/Dockerfile` (build nativo en el runner; solo la etapa final, la instalación de `sharp`, corre
+     bajo QEMU si la VM es arm64), la sube a OCIR fijada por digest, escribe `WEB_IMAGE` en
+     `/opt/vantegrate-core/vars.env` (más `BACK_URL=http://core-api:3000` si falta), copia el compose y
+     levanta solo `web` (`up -d --no-deps web`, alias `vantegrate-web` en `vantegrate_default`, healthcheck
+     `/api/health`) sin tocar `core-api`. Usa el mismo `JWT_SECRET` de `vars.env` (debe ser el de la API).
+     Variable opcional del repo: `WEB_PUBLIC_HOST` (si no, usa `BACKEND_PUBLIC_HOST`) para el smoke público.
+     Rollback automático a la imagen previa (`.previous_web_image`); en el primer deploy detiene `web`.
+  3. **Caddy (a cargo del operador):** pegar el bloque de `ops/caddy/tenant-host.caddy` en
+     `scripts/platform/templates/Caddyfile` de **braviktools-back** (otro repo; este repo no lo edita) y
+     aplicar la plataforma. **Es obligatorio persistirlo ahí:** cada `platform.sh apply` re-renderiza el
+     `/opt/platform/Caddyfile` vivo desde esa plantilla y borra cualquier bloque agregado a mano. El bloque
+     de `bravik.my.vantegrateos.com` agregado a mano en el paso 1.3 se reemplaza por este (misma línea de
+     sitio; más tenants se agregan separados por coma en esa línea). Hasta que el bloque esté vivo, `/` y
+     `/api/health` siguen cayendo en la API (404) y el smoke de `web-cd` falla con ese mensaje.
+  4. **Reparto por path** (detalle y evidencia en el encabezado del archivo `.caddy`): a la **API** van
+     `/api/v1/*`, `/readyz`, `/livez`, `/webhooks/meta/*`, el chat público y de n8n (`/api/chat/send`,
+     `GET /api/chat/messages`, `/api/chat/needs-human`, `/api/chat/display-name`), `/api/chat/folders/*`,
+     `/api/chat/folder-rules*`, las acciones solo-Rust bajo `/api/chat/conversations/{id}/…`
+     (`human-in-the-loop`, `display-name`, `rating`, `folder`, `messages/{mid}/retry`), el catálogo público
+     (`/api/products*`, `/api/categories`), `/api/customers/from-agent`, `/api/admin/products/*`,
+     `/api/assistant-runtime-configs*` y `/api/core/media/*`. **Todo lo demás va a la web** (páginas, `/_next`,
+     `/api/auth/*`, `/api/setup/*`, `/api/objects/*`, `/api/orders/*`, `/api/navigation`, `/api/arconte/*`,
+     `/api/admin/custom-objects/*`, `/api/core/*`, `/health`, `/api/health`). Los nombres que ambos definen
+     bajo `/api/chat/*` (`conversations*`, `operators`, `views/counts`, `folders`) van a la **web**: la consola
+     del navegador usa cookie de sesión a través del BFF (chequeo de sesión, refresh y reintento, mensajes
+     en español) y ni el widget público ni n8n los llaman; los pares `/api/chat/messages` vs
+     `/api/chat/messages/{id}` y `/api/chat/display-name` vs `/api/chat/display-name/{id}` se separan solo
+     por path (el exacto va a la API). `/health` lo sirve la web; las sondas de la API son `/readyz` y `/livez`.
+  5. **Verificar** (sobre `https://bravik.my.vantegrateos.com`): `/login` carga la web; `/api/health` →
+     `{"status":"ok",...}` (la web); `/readyz` → 200 `{"db":"up"}` (la API); login con el admin de bravik
+     (cambio de contraseña forzado, 5.3); la consola `/sellium/chat-console` lista conversaciones; el
+     widget (7.4) sigue enviando por `POST /api/chat/send`.
+  6. **Pendiente conocido (preexistente, fuera de alcance):** los bloques `htglobal.vantegrateos.com` y
+     `usaautopartsexport.vantegrateos.com` del Caddyfile vivo también se agregaron a mano y se pierden en el
+     próximo `platform apply`, igual que el de bravik antes de este paso; hay que persistirlos en la misma
+     plantilla de braviktools-back.
+  7. **Límite de login por IP:** el BFF de la web llama a la API por la red interna sin reenviar
+     `X-Forwarded-For`, así que los logins que pasan por la web comparten el cupo por IP de la API
+     (`LOGIN_RATE_IP_*`, el peer es el contenedor `web`, que no está en `TRUSTED_PROXIES`). Vigilar 429 de login
+     en el monitoreo (sección 10) y subir `LOGIN_RATE_IP_MAX_ATTEMPTS` si hace falta, hasta que el BFF
+     reenvíe la IP del cliente.
+
 
 - [ ] **7.1 Rama.** Mergear/desplegar la rama `feat/async-web-chat` de `braviktools-front` (commits
   `824018b` fix del filtro de categorías y `7114615` widget de chat asíncrono: envío 202 + polling con

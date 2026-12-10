@@ -5,6 +5,8 @@
 
 # --- Image (written by the CD workflow; digest-pinned) ---
 CORE_API_IMAGE=
+# Written by .github/workflows/web-cd.yml (digest-pinned); the web is not started without it.
+WEB_IMAGE=
 POSTGRES_IMAGE=postgres:17
 
 # --- Postgres container (initdb runs backend/db/bootstrap.sql on the first start) ---
@@ -37,3 +39,12 @@ STORAGE_S3_ACCESS_KEY_ID=
 STORAGE_S3_SECRET_ACCESS_KEY=
 STORAGE_S3_REGION=
 STORAGE_S3_PATH_STYLE=
+
+# --- Web (apps/web); JWT_SECRET above must be the same value the API uses ---
+# Host-only base URL of the API on the edge network (no /api suffix).
+BACK_URL=http://core-api:3000
+# Optional: cookie lifetimes in seconds (blank = 3600 / 604800) and the assistant-runtime target.
+SESSION_TTL_SECONDS=
+REFRESH_TTL_SECONDS=
+ASSISTANT_RUNTIME_TENANT_ID=
+ASSISTANT_RUNTIME_BOT_ID=
