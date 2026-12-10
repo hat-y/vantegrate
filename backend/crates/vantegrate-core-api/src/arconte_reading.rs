@@ -827,6 +827,7 @@ async fn handle(ctx: JobContext, outbound: Outbound, storage: Storage) -> Result
         let marked = async {
             let mut tx = store.begin_tenant(&tenant).await?;
             tx.fail_arconte_reading(id, READ_FAILED).await?;
+            crate::arconte_whatsapp::reply_after_reading(&mut tx, id).await?;
             tx.commit().await
         }
         .await;
@@ -883,10 +884,12 @@ async fn process(
                 .await?;
             if stored {
                 crate::arconte_validation::assess(&mut tx, id, &settings).await?;
+                crate::arconte_whatsapp::reply_after_reading(&mut tx, id).await?;
             }
         }
         Err(message) => {
             tx.fail_arconte_reading(id, &message).await?;
+            crate::arconte_whatsapp::reply_after_reading(&mut tx, id).await?;
         }
     }
     tx.commit().await?;

@@ -552,7 +552,7 @@ fn conversation_dto(
 }
 
 /// The DTOs of `rows` with the rating, assignee name and unread flag of `viewer`.
-async fn conversation_dtos(
+pub(crate) async fn conversation_dtos(
     tx: &mut TenantTx,
     rows: Vec<ChatConversation>,
     viewer: Uuid,
@@ -840,7 +840,18 @@ async fn list_messages(
     Path(raw_id): Path<String>,
     Query(pairs): Query<Vec<(String, String)>>,
 ) -> Result<Json<ChatMessagePageDto>, ApiError> {
-    let id = conversation_id(&raw_id)?;
+    read_messages(&state, &guard.principal, &raw_id, pairs).await
+}
+
+/// The page of messages of a conversation (see the route table); the Arconte console serves the
+/// same thread under its own gates.
+pub(crate) async fn read_messages(
+    state: &AppState,
+    principal: &Principal,
+    raw_id: &str,
+    pairs: Vec<(String, String)>,
+) -> Result<Json<ChatMessagePageDto>, ApiError> {
+    let id = conversation_id(raw_id)?;
     let params = Params(pairs);
     let limit = params.limit(50, 200)?;
     let cursor = params.get(&["cursor"])?;
@@ -885,7 +896,7 @@ async fn list_messages(
         }
         None => None,
     };
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let mut tx = begin(state, &principal.tenant).await?;
     tx.find_chat_conversation(id)
         .await
         .map_err(|e| internal(&e))?

@@ -43,6 +43,8 @@ pub enum MessageSource {
     Bot,
     Human,
     System,
+    /// Arconte's automatic reply about a document (migration 0040).
+    Arconte,
 }
 
 impl MessageSource {
@@ -52,6 +54,7 @@ impl MessageSource {
             MessageSource::Bot => "bot",
             MessageSource::Human => "human",
             MessageSource::System => "system",
+            MessageSource::Arconte => "arconte",
         }
     }
 }

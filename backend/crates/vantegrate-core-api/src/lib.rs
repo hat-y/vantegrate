@@ -2,11 +2,13 @@
 
 pub mod app;
 pub mod arconte;
+mod arconte_console;
 pub mod arconte_documents;
 mod arconte_export;
 mod arconte_intake;
 pub mod arconte_reading;
 mod arconte_validation;
+pub mod arconte_whatsapp;
 pub mod assistant_prompt;
 pub mod assistant_runtime;
 pub mod auth;

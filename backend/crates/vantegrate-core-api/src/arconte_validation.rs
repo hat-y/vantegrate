@@ -940,6 +940,7 @@ mod tests {
             created_by: None,
             created_at: now,
             updated_at: now,
+            conversation_id: None,
         }
     }
 

@@ -63,6 +63,18 @@ pub fn routes() -> Router<AppState> {
         .route("/documents/{id}/reprocess", post(reprocess_document))
         .route("/settings", get(get_settings).put(put_settings))
         .route("/insights", get(get_insights))
+        .route(
+            "/conversations",
+            get(crate::arconte_console::list_conversations),
+        )
+        .route(
+            "/conversations/{id}/documents",
+            get(crate::arconte_console::conversation_documents),
+        )
+        .route(
+            "/conversations/{id}/messages",
+            get(crate::arconte_console::conversation_messages),
+        )
 }
 
 // ── Capabilities ───────────────────────────────────────────────────────────────────────────────
@@ -246,7 +258,7 @@ fn line_dto(l: ArconteLineRow) -> ArconteDocumentLine {
     }
 }
 
-fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) -> ArconteDocument {
+pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) -> ArconteDocument {
     ArconteDocument {
         id: r.id.to_string(),
         code: r.code,

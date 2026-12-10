@@ -17,8 +17,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use uuid::Uuid;
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage, UploadPolicy};
 use vantegrate_core_store::arconte_documents::NewArconteUpload;
-use vantegrate_core_store::new_id;
 use vantegrate_core_store::stored_objects::NewStoredObject;
+use vantegrate_core_store::{Store, TenantContext, new_id};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::arconte_documents::{
     ArconteUploadFile, ArconteUploadResponse, UPLOAD_BODY_LIMIT, UPLOAD_CONTENT_TYPES,
@@ -32,7 +32,6 @@ use crate::arconte_documents::{Cap, require};
 use crate::arconte_reading::enqueue_reading;
 use crate::error::{ApiError, code};
 use crate::multipart;
-use crate::permission_sets::begin;
 
 pub const FILE_TYPE_NOT_SUPPORTED: &str = "ARCONTE_FILE_TYPE_NOT_SUPPORTED";
 pub const FILE_TOO_LARGE: &str = "ARCONTE_FILE_TOO_LARGE";
@@ -131,15 +130,28 @@ async fn delete_quietly(storage: &Storage, scope: &Scope, key: &ObjectKey) {
     }
 }
 
-async fn accept(
-    state: &AppState,
-    principal: &crate::capability::Principal,
+/// Where a stored file came from: the columns of the document besides the file itself.
+pub(crate) struct Origin<'a> {
+    /// `upload`, `whatsapp` or `email`.
+    pub source: &'a str,
+    pub reference: Option<&'a str>,
+    pub conversation: Option<Uuid>,
+    pub created_by: Option<Uuid>,
+}
+
+/// Stores one accepted file and records its document (status `processing`) and the reading job in
+/// one transaction; returns the document id. When the database write fails the object is deleted
+/// again. Shared by the manual upload and the WhatsApp intake.
+pub(crate) async fn store_document(
+    store: &Store,
+    storage: &Storage,
+    tenant: &TenantContext,
     name: &str,
     content_type: &'static str,
     data: &[u8],
+    origin: &Origin<'_>,
 ) -> Result<Uuid, String> {
-    let storage = &state.storage;
-    let scope = Scope::new(principal.tenant.id(), modules::ARCONTE).map_err(|e| e.to_string())?;
+    let scope = Scope::new(tenant.id(), modules::ARCONTE).map_err(|e| e.to_string())?;
     let key = ObjectKey::generate(&scope);
     let policy = UploadPolicy {
         max_bytes: UPLOAD_MAX_BYTES,
@@ -158,9 +170,10 @@ async fn accept(
     };
     let id = new_id();
     let recorded = async {
-        let mut tx = begin(state, &principal.tenant)
+        let mut tx = store
+            .begin_tenant(tenant)
             .await
-            .map_err(|e| e.detail)?;
+            .map_err(|e| e.to_string())?;
         let object_key = stored.object_key.to_string();
         let size = i64::try_from(data.len()).map_err(|e| e.to_string())?;
         tx.record_stored_object(&NewStoredObject {
@@ -169,17 +182,20 @@ async fn accept(
             content_type,
             size_bytes: size,
             sha256: &stored.sha256,
-            created_by: Some(principal.user.id),
+            created_by: origin.created_by,
         })
         .await
         .map_err(|e| e.to_string())?;
         tx.insert_arconte_upload(&NewArconteUpload {
             id,
+            source: origin.source,
+            source_reference: origin.reference,
+            conversation_id: origin.conversation,
             storage_key: &object_key,
             file_name: name,
             content_type,
             file_size: size,
-            created_by: principal.user.id,
+            created_by: origin.created_by,
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -194,6 +210,31 @@ async fn accept(
             Err(e)
         }
     }
+}
+
+async fn accept(
+    state: &AppState,
+    principal: &crate::capability::Principal,
+    name: &str,
+    content_type: &'static str,
+    data: &[u8],
+) -> Result<Uuid, String> {
+    let origin = Origin {
+        source: "upload",
+        reference: None,
+        conversation: None,
+        created_by: Some(principal.user.id),
+    };
+    store_document(
+        &state.store,
+        &state.storage,
+        &principal.tenant,
+        name,
+        content_type,
+        data,
+        &origin,
+    )
+    .await
 }
 
 /// `POST /documents/upload`: 200 `{ files: [{ fileName, accepted, documentId?, code?, reason? }] }`

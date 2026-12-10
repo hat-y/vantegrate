@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{StoreError, TenantTx, new_id};
 
-const DOC_COLS: &str = "id, code, status, source, source_reference, file_name, content_type, \
+pub(crate) const DOC_COLS: &str = "id, code, status, source, source_reference, file_name, content_type, \
     file_size, document_type, letter, point_of_sale, document_number, issue_date, due_date, \
     supplier_name, supplier_tax_id, supplier_foreign, buyer_name, buyer_tax_id, payment_terms, \
     currency, net_amount::text AS net_amount, non_taxed_amount::text AS non_taxed_amount, \
@@ -17,7 +17,8 @@ const DOC_COLS: &str = "id, code, status, source, source_reference, file_name, c
     total_amount::text AS total_amount, cae, cae_due_date, confidence::text AS confidence, \
     field_confidence::text AS field_confidence, corrected_fields, human_touched, qr_status, notes, \
     alert_count, validation::text AS validation, alerts::text AS alerts, error_message, \
-    processing_ms, model, approved_at, approved_by, exported_at, created_by, created_at, updated_at";
+    processing_ms, model, approved_at, approved_by, exported_at, created_by, created_at, updated_at, \
+    conversation_id";
 
 const LINE_COLS: &str = "line_number, code, description, quantity::text AS quantity, unit, \
     unit_price::text AS unit_price, vat_rate::text AS vat_rate, amount::text AS amount";
@@ -73,6 +74,8 @@ pub struct ArconteDocumentRow {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Conversation of the console the document arrived in (WhatsApp); `None` for uploads.
+    pub conversation_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -97,15 +100,21 @@ pub enum PatchValue {
     Numeric(Option<String>),
 }
 
-/// A file received by the upload intake: the document starts in `processing`.
+/// A file received by an intake (manual upload, WhatsApp): the document starts in `processing`.
 #[derive(Debug, Clone)]
 pub struct NewArconteUpload<'a> {
     pub id: Uuid,
+    /// `upload`, `whatsapp` or `email`.
+    pub source: &'a str,
+    /// `<conversation id>:<message id>` for WhatsApp; `None` for uploads.
+    pub source_reference: Option<&'a str>,
+    pub conversation_id: Option<Uuid>,
     pub storage_key: &'a str,
     pub file_name: &'a str,
     pub content_type: &'a str,
     pub file_size: i64,
-    pub created_by: Uuid,
+    /// The person who uploaded it; `None` when it arrived by itself (WhatsApp).
+    pub created_by: Option<Uuid>,
 }
 
 /// What the reading worker needs of a document: its status and the stored file.
@@ -422,12 +431,15 @@ impl TenantTx {
         u: &NewArconteUpload<'_>,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "INSERT INTO arconte_documents (id, tenant_id, status, source, storage_key, \
-               file_name, content_type, file_size, created_by) \
-             VALUES ($1, $2, 'processing', 'upload', $3, $4, $5, $6, $7)",
+            "INSERT INTO arconte_documents (id, tenant_id, status, source, source_reference, \
+               conversation_id, storage_key, file_name, content_type, file_size, created_by) \
+             VALUES ($1, $2, 'processing', $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(u.id)
         .bind(self.tenant_id)
+        .bind(u.source)
+        .bind(u.source_reference)
+        .bind(u.conversation_id)
         .bind(u.storage_key)
         .bind(u.file_name)
         .bind(u.content_type)

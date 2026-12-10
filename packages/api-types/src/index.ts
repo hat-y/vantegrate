@@ -145,6 +145,61 @@ export interface ArconteAlert {
 	field?: string;
 }
 
+/** Conversations per view of the bar (independent of the list's filters). */
+export interface ArconteConsoleCounts {
+	all: number;
+	review: number;
+	error: number;
+	approved: number;
+	mine: number;
+	exported: number;
+}
+
+export interface ChatConversationDto {
+	id: string;
+	/** The channel's identifier of the contact (phone number, subscriber or web session). */
+	sessionKey: string;
+	/** Same value as `sessionKey` (the TS name the web client reads). */
+	phoneNumber: string;
+	subscriberId?: string;
+	displayName?: string;
+	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
+	channel: string;
+	isHumanInTheLoop: boolean;
+	needsHumanIntervention: boolean;
+	hadHumanIntervention: boolean;
+	isClosed: boolean;
+	closedAt?: string;
+	lastMessageDate: string;
+	lastMessagePreview?: string;
+	folderId?: string;
+	/** Latest rating 1-5, `null` when never rated. */
+	rating?: number;
+	/** Operator in charge (S37); `null` when nobody is. */
+	assignedUserId?: string;
+	assignedUserName?: string;
+	assignmentGroupKey?: string;
+	assignedAt?: string;
+	/** Has an inbound message newer than the caller's read marker. */
+	isUnread: boolean;
+	createdAt: string;
+}
+
+/** The newest live document of a conversation: what the row's chip shows ("ARC-000147 · En revisión"). */
+export interface ArconteLatestDocument {
+	code: string;
+	/** Status key: `processing`, `review`, `validated`, `approved`, `exported`, `error`. */
+	status: string;
+	supplierName?: string;
+}
+
+/** A conversation of the console (the chat console's own DTO) with its Arconte documents summary. */
+export interface ArconteConversation {
+	conversation: ChatConversationDto;
+	latestDocument: ArconteLatestDocument;
+	documentCount: number;
+}
+
 /** Severity of a validation check (T8): `OK`, `WARN` or `ERROR`. An `ERROR` blocks the approval. */
 export enum ArconteSeverity {
 	Ok = "OK",
@@ -231,6 +286,19 @@ export interface ArconteDocument {
 	createdAt: string;
 	updatedAt: string;
 	lines?: ArconteDocumentLine[];
+}
+
+/** `GET /api/v1/arconte/conversations/{id}/documents`: the documents of the conversation, oldest first. */
+export interface ArconteConversationDocuments {
+	documents: ArconteDocument[];
+}
+
+/** `GET /api/v1/arconte/conversations`. */
+export interface ArconteConversationList {
+	conversations: ArconteConversation[];
+	/** Pass it as `cursor` for the next page; `null` on the last page. */
+	nextCursor?: string;
+	counts: ArconteConsoleCounts;
 }
 
 /** Counts for the filter bar: per status and per source (each ignores its own filter). */
@@ -720,36 +788,6 @@ export interface ChannelIntegrationsDto {
 export interface ChatAssignRequestDto {
 	userId?: string;
 	group?: string;
-}
-
-export interface ChatConversationDto {
-	id: string;
-	/** The channel's identifier of the contact (phone number, subscriber or web session). */
-	sessionKey: string;
-	/** Same value as `sessionKey` (the TS name the web client reads). */
-	phoneNumber: string;
-	subscriberId?: string;
-	displayName?: string;
-	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
-	channel: string;
-	isHumanInTheLoop: boolean;
-	needsHumanIntervention: boolean;
-	hadHumanIntervention: boolean;
-	isClosed: boolean;
-	closedAt?: string;
-	lastMessageDate: string;
-	lastMessagePreview?: string;
-	folderId?: string;
-	/** Latest rating 1-5, `null` when never rated. */
-	rating?: number;
-	/** Operator in charge (S37); `null` when nobody is. */
-	assignedUserId?: string;
-	assignedUserName?: string;
-	assignmentGroupKey?: string;
-	assignedAt?: string;
-	/** Has an inbound message newer than the caller's read marker. */
-	isUnread: boolean;
-	createdAt: string;
 }
 
 export interface ChatConversationPageDto {
