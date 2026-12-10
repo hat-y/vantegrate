@@ -132,11 +132,12 @@ kill_after 300 docker run --rm --add-host host.docker.internal:host-gateway \
 ok "migrate"
 
 # --- 4. provision bravik-tool, from the image ------------------------------------------------
-# The file name must be <slug>.toml. Same content as the production file except the admin email
-# (provision refuses CHANGE-ME placeholders).
+# The file name must be <slug>.toml. Same content as the production file except the user email
+# (whatever the production file holds, placeholder or real) so the rehearsal never uses it.
 TENANT_DIR="$SCRATCH/tenants"
 mkdir -p "$TENANT_DIR"
-sed "s/admin@CHANGE-ME/$ADMIN_EMAIL/" "$REPO_ROOT/deploy/tenants/$SLUG.toml" >"$TENANT_DIR/$SLUG.toml"
+sed -E "s/^([[:space:]]*email[[:space:]]*=[[:space:]]*)\"[^\"]*\"/\\1\"$ADMIN_EMAIL\"/" \
+  "$REPO_ROOT/deploy/tenants/$SLUG.toml" >"$TENANT_DIR/$SLUG.toml"
 if grep -Eqi '^[[:space:]]*email[[:space:]]*=.*CHANGE-ME' "$TENANT_DIR/$SLUG.toml"; then fail "the rehearsal copy still holds a CHANGE-ME placeholder"; fi
 grep -q "$ADMIN_EMAIL" "$TENANT_DIR/$SLUG.toml" || fail "the rehearsal copy lost the admin email"
 chmod 755 "$TENANT_DIR"; chmod 644 "$TENANT_DIR/$SLUG.toml" # the container runs as uid 10001
