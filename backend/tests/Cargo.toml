@@ -251,3 +251,11 @@ path = "product_media_rust/main.rs"
 [[test]]
 name = "provision_rust"
 path = "provision_rust/main.rs"
+
+# Sellium Panel summary (ui-espanol-inicio S8, S11): `GET /api/v1/sellium/panel` (licence, per-section
+# capabilities, record visibility, counts that move with the data, tenant isolation, the product
+# minimum stock). Serial: chat counts are tenant-wide and tests flip globex's licences
+# (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL).
+[[test]]
+name = "sellium_panel_rust"
+path = "sellium_panel_rust/main.rs"

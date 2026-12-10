@@ -743,6 +743,8 @@ export interface CreateGroupRequest {
 	label?: string;
 	description?: string;
 	initialSets?: string[];
+	/** Slug of an app of the tenant, or absent/`null` for none. */
+	defaultAppSlug?: string;
 }
 
 /** `POST /api/v1/muting-permission-sets` body. */
@@ -837,6 +839,12 @@ export interface Group {
 	description?: string;
 	componentSets: Component[];
 	mutingSetKey?: string;
+	/**
+	 * Slug of the app the members of this group land on; `null` = none. A user in several
+	 * groups lands on the default app of the first group (by label, case-insensitive, then key)
+	 * whose app the user can see; see `MeResponse.defaultAppSlug`.
+	 */
+	defaultAppSlug?: string;
 	createdAt: string;
 	updatedAt: string;
 	createdBy?: string;
@@ -881,6 +889,25 @@ export interface LogoutResponse {
 	ok: boolean;
 }
 
+/** A product at or under its minimum stock. */
+export interface LowStockItemDto {
+	id: string;
+	name: string;
+	/** Available stock (the inventory row, else the product's `stock`). */
+	available: number;
+	/** The product's "Stock mínimo" (always greater than 0 here). */
+	minimum: number;
+}
+
+/**
+ * Active products whose available stock is at or under their minimum (a minimum of 0 means
+ * "no minimum" and never counts). `items` are the 5 most urgent (lowest stock first).
+ */
+export interface LowStockDto {
+	count: number;
+	items: LowStockItemDto[];
+}
+
 /**
  * TS `{username, role_key, displayName, permissions[]}` with `email` instead of `username`.
  * `role_key` is `null` and `permissions` empty until RBAC lands (T9).
@@ -905,6 +932,14 @@ export interface MeResponse {
 	 * hides the UI of the others.
 	 */
 	modules: string[];
+	/**
+	 * Slug of the app the user lands on when there is no last-used app (ui-espanol-inicio S10):
+	 * among the permission set groups the user holds now (expired assignments excluded) that
+	 * have a default app, the FIRST by group label (case-insensitive alphabetical, then group
+	 * key) whose app the user can see (active, licensed module, `app.<slug>` visible and not
+	 * hidden, same rules as `GET /api/v1/navigation`). `null` when there is none.
+	 */
+	defaultAppSlug?: string;
 }
 
 /** A muting set as every muting route renders it; `description` is `null` when empty. */
@@ -1243,6 +1278,23 @@ export interface SeedReport {
 	productRecordsSeeded: number;
 }
 
+/** `GET /api/v1/sellium/panel` response. */
+export interface SelliumPanelDto {
+	/** Chat counts of the caller (needs `sellium-chat` and the chat read tool). */
+	chat?: ChatViewCountsDto;
+	/**
+	 * Orders created and not yet confirmed (status `borrador`) the caller can read (needs
+	 * `sellium-orders` and `orders:read`).
+	 */
+	ordersToConfirm?: number;
+	/** Needs `products:read`. */
+	lowStockProducts?: LowStockDto;
+	/** Live customers the caller can read (needs `customers:read`). */
+	customersTotal?: number;
+	/** Live products with status `activo` the caller can read (needs `products:read`). */
+	productsActive?: number;
+}
+
 /**
  * `PUT /api/v1/roles/:key/parent` body. `parentKey` must be present; `null` makes a root (like
  * the TS Zod `z.string().nullable()`).
@@ -1317,6 +1369,8 @@ export interface UpdateCurrencyRequest {
 export interface UpdateGroupRequest {
 	label?: string;
 	description?: string | null;
+	/** Absent = unchanged, `null` = clear, a slug = set (must be an app of the tenant). */
+	defaultAppSlug?: string | null;
 }
 
 /** `PUT /api/v1/muting-permission-sets/:key` body: only the members present change. */

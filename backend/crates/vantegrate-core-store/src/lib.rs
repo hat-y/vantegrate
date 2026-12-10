@@ -27,6 +27,7 @@ pub mod rbac;
 pub mod records;
 pub mod secrets;
 pub mod seed;
+pub mod sellium_panel;
 pub mod settings;
 pub mod setup_audit;
 pub mod sharing;

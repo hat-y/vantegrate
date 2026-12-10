@@ -49,6 +49,7 @@ pub fn router(state: AppState) -> Router {
         .nest("/n8n/orders", crate::orders_n8n::routes())
         .nest("/navigation", crate::navigation::routes())
         .nest("/admin/navigation", crate::navigation_admin::routes())
+        .nest("/sellium", crate::sellium_panel::routes())
         .nest("/admin/settings", crate::settings::routes())
         .nest(
             "/admin/integrations/channels",
