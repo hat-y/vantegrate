@@ -4,16 +4,16 @@ import { redirect } from 'next/navigation';
 import {
   createRecord,
   patchRecord,
-} from '@/custom/lib/customObjectsClient';
+} from '@/core/lib/customObjectsClient';
 
 import { CustomObjectError } from '@/core/types/customObjects';
-import { requireCapability } from '@/custom/lib/permissions/requireCapability';
+import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import {
   fieldCapabilitiesFromGrants,
   resourceHasFlsGrants,
-} from '@/custom/lib/permissions/fieldCapabilitiesFromGrants';
+} from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { permissionResourceFromApiName } from '@/core/setup/permissions/resourceKey';
-import { humanizeErrorCode, humanizeIssue } from '@/custom/lib/errors/errorCopy';
+import { humanizeErrorCode, humanizeIssue } from '@/core/lib/errors/errorCopy';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
   FieldDefinition,

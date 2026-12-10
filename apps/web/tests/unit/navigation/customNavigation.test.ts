@@ -13,7 +13,7 @@ vi.mock('next/headers', () => ({
   headers: vi.fn(async () => new Headers({ host: 'acme.localhost:3000' })),
 }));
 
-import { resolveCustomNavigation } from '@/custom/components/navigation/customNavigation';
+import { resolveCustomNavigation } from '@/core/navigation/serverNavigation';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;
 let stub: Stub | undefined;

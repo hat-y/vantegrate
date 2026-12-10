@@ -13,7 +13,7 @@ import { buildConversationFilterFields } from '@/core/modules/chat/lib/conversat
 import {
   type FilterCriterion,
   isCriterionComplete,
-} from '@/custom/lib/filterOperators';
+} from '@/core/lib/filterOperators';
 
 export interface ChatFilterPanelTriggerProps {
   folders: ChatFolder[];

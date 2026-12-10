@@ -6,8 +6,8 @@
  * Role stays in Setup; language, ask-name, and CTA stay on the published row.
  */
 
-import PersonalityVoiceFields from '@/custom/components/assistant/PersonalityVoiceFields';
-import RegionalStyleField from '@/custom/components/assistant/RegionalStyleField';
+import PersonalityVoiceFields from '@/core/modules/assistant/components/PersonalityVoiceFields';
+import RegionalStyleField from '@/core/modules/assistant/components/RegionalStyleField';
 import type { AssistantConfig } from '@/core/types/assistantRuntime';
 
 const INPUT_CLASS =

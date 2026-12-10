@@ -4,12 +4,12 @@ import { requireSetupManage } from '@/core/auth/me';
 import { SETUP_REGISTRY } from '@/core/setup/registry';
 import { StubItemForm } from '@/core/setup/components/StubItemForm';
 import { sectionLeafItems } from '@/core/setup/types';
-import AssistantRuntimeSettings from '@/custom/components/assistant/AssistantRuntimeSettings';
+import AssistantRuntimeSettings from '@/core/modules/assistant/components/AssistantRuntimeSettings';
 import {
   AssistantRuntimeConfigError,
   resolveAssistantRuntimeTarget,
-} from '@/custom/lib/assistantRuntimeTarget';
-import { listAssistantRuntimeConfigs } from '@/custom/lib/assistantRuntimeClient';
+} from '@/core/modules/assistant/lib/assistantRuntimeTarget';
+import { listAssistantRuntimeConfigs } from '@/core/modules/assistant/lib/assistantRuntimeClient';
 import { PermissionSetsPage } from '@/core/setup/components/PermissionSetsPage';
 import {
   parseDetailPane,

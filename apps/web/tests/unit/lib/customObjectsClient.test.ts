@@ -16,7 +16,7 @@ import {
   getRecord,
   createRecord,
   patchRecord,
-} from '@/custom/lib/customObjectsClient';
+} from '@/core/lib/customObjectsClient';
 
 import { CustomObjectError } from '@/core/types/customObjects';
 

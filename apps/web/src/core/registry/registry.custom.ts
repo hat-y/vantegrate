@@ -4,7 +4,7 @@ import { createMergedRegistry } from '@/core/registry/componentRegistry';
 import ChatInboxPage from '@/core/modules/chat/pages/inbox/page';
 import SelliumChatConsolePage from '@/core/pages/sellium/chat-console/page';
 import ArconteProcessPage from '@/core/pages/arconte/process/page';
-import AccountsPage from '@/custom/pages/accounts/AccountsPage';
+import AccountsPage from '@/core/pages/accounts/AccountsPage';
 import EntityScreen from '@/core/components/entity/EntityScreen';
 
 /**
@@ -27,7 +27,7 @@ import EntityScreen from '@/core/components/entity/EntityScreen';
  *   OrderPage                — orders NavApp tab (/sellium/orders)
  *
  * DashboardPage lives in `src/core/pages/` and is resolved by coreRegistry.
- * AccountsPage lives in `src/custom/pages/accounts/` and is registered here
+ * AccountsPage lives in `src/core/pages/accounts/` and is registered here
  * (moved out of core as of REQ-CCB-008).
  * UsersPage lives in `src/core/pages/` (file exists) but is intentionally NOT
  * registered (admin-users-rewire-to-backend follow-up).

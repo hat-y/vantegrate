@@ -16,7 +16,7 @@ const { mockRequireCapability, mockAuthorizeObjectsRequest, mockRequireAppAccess
     mockRequireAppAccess: vi.fn(),
   }));
 
-vi.mock('@/custom/lib/permissions/requireCapability', () => ({
+vi.mock('@/core/lib/permissions/requireCapability', () => ({
   requireCapability: mockRequireCapability,
 }));
 

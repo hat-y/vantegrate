@@ -20,11 +20,11 @@ import {
   isAssistantConfigEqual,
   toClientPersonalityApply,
   withPersonalityDials,
-} from '@/custom/components/assistant/assistantRuntimeHelpers';
+} from '@/core/modules/assistant/components/assistantRuntimeHelpers';
 import {
   applyAssistantPersonalityAction,
   getPublishedAssistantPersonalityAction,
-} from '@/custom/lib/assistantPersonalityActions';
+} from '@/core/modules/assistant/lib/assistantPersonalityActions';
 import type { AssistantConfig } from '@/core/types/assistantRuntime';
 
 const CONFIGURE_AGENT_GRANT = 'chat:configure_agent';

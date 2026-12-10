@@ -5,7 +5,7 @@ import {
   isObjectsPathAllowed,
   resolveApiNameFromPath,
 } from '../_shared';
-import { requireCapability } from '@/custom/lib/permissions/requireCapability';
+import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import { CustomObjectError } from '@/core/types/customObjects';
 import { proxyToBackend } from '@/core/lib/backend/proxy';
 

@@ -30,12 +30,12 @@ import {
   isCriterionComplete,
   operatorArity,
   operatorsForKind,
-} from '@/custom/lib/filterOperators';
+} from '@/core/lib/filterOperators';
 import {
   type FilterLogicMode,
   describeFilterLogicError,
   filterLogicForUrl,
-} from '@/custom/lib/filterLogic';
+} from '@/core/lib/filterLogic';
 
 export interface FilterPanelProps {
   /** Filterable fields, already sorted by displayOrder. */

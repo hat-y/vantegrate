@@ -21,7 +21,6 @@ const SCAN_EXTENSIONS = new Set(['.ts', '.tsx']);
 // removal-test fixture).
 const EXCLUDED_PATHS = [
   'src/core/components/entity/__tests__/createCustomerForm.removed.test.ts',
-  'src/custom/components/entity/__tests__/createCustomerForm.removed.test.ts',
 ];
 
 function walk(dir: string, acc: string[] = []): string[] {

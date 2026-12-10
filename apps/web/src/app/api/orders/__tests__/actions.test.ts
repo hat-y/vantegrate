@@ -16,7 +16,7 @@ const { authorize, requireAppAccess, grantsFor } = vi.hoisted(() => ({
   grantsFor: vi.fn(),
 }));
 vi.mock('@/core/auth/requireAppAccess', () => ({ requireAppAccess }));
-vi.mock('@/custom/lib/permissions/fetchEffectiveGrants', () => ({
+vi.mock('@/core/lib/permissions/fetchEffectiveGrants', () => ({
   fetchEffectiveGrants: grantsFor,
 }));
 vi.mock('@/app/api/objects/_shared', async () => {

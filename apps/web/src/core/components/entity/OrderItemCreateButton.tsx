@@ -19,7 +19,7 @@ import { QuantityInput } from '@/core/components/forms/QuantityInput';
 import Modal from '@/core/components/ui/Modal';
 import { useToast } from '@/core/components/ui/Toast';
 import type { FieldDefinition } from '@/core/types/customObjects';
-import { errorCopyForCode } from '@/custom/lib/errors/errorCopy';
+import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
 import { usePermissions } from './PermissionProvider';
 
 export interface OrderItemCreateButtonProps {

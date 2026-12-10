@@ -1,6 +1,6 @@
 /**
  * Tests for the browser-side Arconte client
- * (`src/custom/lib/arconte/api.ts`).
+ * (`src/core/lib/arconte/api.ts`).
  *
  * The client wraps `/api/arconte/*` calls. The hard contract it must keep:
  *

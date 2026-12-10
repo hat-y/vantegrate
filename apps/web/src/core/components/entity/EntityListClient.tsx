@@ -21,7 +21,7 @@ import EntityListToolbar from './EntityListToolbar';
 import ColumnPickerTrigger from './ColumnPickerTrigger';
 import ViewIndicator from './ViewIndicator';
 import { useListViewState } from '@/core/lib/registry/useListViewState';
-import { useViewPreferences } from '@/custom/hooks/useViewPreferences';
+import { useViewPreferences } from '@/core/hooks/useViewPreferences';
 
 export interface EntityListClientProps {
   objectKey: string;

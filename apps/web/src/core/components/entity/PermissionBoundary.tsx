@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import type {
   Capability,
   ResolvedTablePermissions,
-} from '@/custom/lib/permissions/types';
+} from '@/core/lib/permissions/types';
 
 export interface PermissionBoundaryProps {
   capability: Capability;

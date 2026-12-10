@@ -5,8 +5,8 @@ import { findTabInNav } from '@/core/navigation';
 import { getRegisteredComponent } from '@/core/registry/componentRegistry';
 import { mergedRegistry } from '@/core/registry/registry.custom';
 import TabPlaceholder from '@/core/components/ui/TabPlaceholder';
-import { resolveCustomNavigation } from '@/custom/components/navigation/customNavigation';
-import { resolveDynamicTab } from '@/custom/components/navigation/resolveDynamicTab';
+import { resolveCustomNavigation } from '@/core/navigation/serverNavigation';
+import { resolveDynamicTab } from '@/core/navigation/resolveDynamicTab';
 import { assertAppAccessOrRedirect } from '@/core/auth/requireAppAccess';
 
 interface PageProps {

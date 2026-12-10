@@ -4,11 +4,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mockRequireCapability = vi.fn();
 const mockPatchRecord = vi.fn();
 
-vi.mock('@/custom/lib/permissions/requireCapability', () => ({
+vi.mock('@/core/lib/permissions/requireCapability', () => ({
   requireCapability: mockRequireCapability,
 }));
 
-vi.mock('@/custom/lib/customObjectsClient', () => ({
+vi.mock('@/core/lib/customObjectsClient', () => ({
   patchRecord: mockPatchRecord,
 }));
 

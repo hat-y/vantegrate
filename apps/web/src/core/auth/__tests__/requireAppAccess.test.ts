@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
   redirect: (url: string) => mockRedirect(url),
 }));
 
-vi.mock('@/custom/lib/permissions/fetchEffectiveGrants', () => ({
+vi.mock('@/core/lib/permissions/fetchEffectiveGrants', () => ({
   fetchEffectiveGrants: (...args: unknown[]) =>
     mockFetchEffectiveGrants(...args),
 }));

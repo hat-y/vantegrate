@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
   redirect: vi.fn(),
 }));
 
-vi.mock('@/custom/lib/customObjectsClient', () => ({
+vi.mock('@/core/lib/customObjectsClient', () => ({
   listFields: vi.fn(),
   getRecord: vi.fn(),
   createRecord: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock('@/custom/lib/customObjectsClient', () => ({
   listObjects: vi.fn(),
 }));
 
-vi.mock('@/custom/lib/permissions/requireCapability', () => ({
+vi.mock('@/core/lib/permissions/requireCapability', () => ({
   requireCapability: vi.fn().mockResolvedValue({ profile: 'admin', grants: [] }),
 }));
 
@@ -39,7 +39,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { redirect } from 'next/navigation';
-import { createRecord, patchRecord } from '@/custom/lib/customObjectsClient';
+import { createRecord, patchRecord } from '@/core/lib/customObjectsClient';
 import { submitEntityAction } from '@/core/components/entity/EntityForm.actions';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 

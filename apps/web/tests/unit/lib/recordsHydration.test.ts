@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { hydrateRecords } from '@/custom/lib/recordsHydration';
+import { hydrateRecords } from '@/core/lib/recordsHydration';
 import type {
   FieldDefinition,
   ObjectDefinition,

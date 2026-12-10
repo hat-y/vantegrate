@@ -13,7 +13,7 @@ import { ComponentRegistry } from './types';
 // through to <TabPlaceholder>. The file `src/core/pages/UsersPage.tsx`
 // remains on disk as the source-of-truth that the follow-up will reuse.
 //
-// `AccountsPage` was moved to `src/custom/pages/accounts/` as of
+// `AccountsPage` was moved to `src/core/pages/accounts/` as of
 // `core-custom-boundary` PR8 (REQ-CCB-008). It is now registered via
 // `customRegistry`.
 export const coreRegistry: ComponentRegistry = {

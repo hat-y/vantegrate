@@ -25,7 +25,7 @@ import React from 'react';
 import type { RecordEnvelope } from '@/core/types/customObjects';
 
 // Mock the child components and the client.
-vi.mock('@/custom/lib/customObjectsClient', () => ({
+vi.mock('@/core/lib/customObjectsClient', () => ({
   listFields: vi.fn().mockResolvedValue([]),
   listRecords: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 }),
   getRecord: vi.fn().mockResolvedValue(null),
@@ -33,7 +33,7 @@ vi.mock('@/custom/lib/customObjectsClient', () => ({
   hydrateLookupFieldOptions: vi.fn().mockResolvedValue({}),
 }));
 
-vi.mock('@/custom/lib/permissions/resolveTablePermissions', () => ({
+vi.mock('@/core/lib/permissions/resolveTablePermissions', () => ({
   resolveTablePermissions: vi.fn().mockResolvedValue({
     apiName: 'Customer',
     canRead: true,
@@ -85,9 +85,9 @@ vi.mock('../EntitySuccessBanner', () => ({
 // We need to import after mocks are set up so that the module graph
 // resolves the mocked children.
 const { EntityScreenBody } = await import('../EntityScreen');
-const { getRecord } = await import('@/custom/lib/customObjectsClient');
+const { getRecord } = await import('@/core/lib/customObjectsClient');
 const { resolveTablePermissions } = await import(
-  '@/custom/lib/permissions/resolveTablePermissions'
+  '@/core/lib/permissions/resolveTablePermissions'
 );
 
 function makeRecord(data: Record<string, unknown>, id = 'rec-1'): RecordEnvelope {

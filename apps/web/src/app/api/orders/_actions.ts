@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { proxyToBackend } from '@/core/lib/backend/proxy';
 import { isOrderAction, sqlOrderActionPath } from '@/core/lib/registry/sqlOrderHelpers';
-import { fetchEffectiveGrants } from '@/custom/lib/permissions/fetchEffectiveGrants';
-import { errorCopyForCode } from '@/custom/lib/errors/errorCopy';
+import { fetchEffectiveGrants } from '@/core/lib/permissions/fetchEffectiveGrants';
+import { errorCopyForCode } from '@/core/lib/errors/errorCopy';
 import { authorizeObjectsRequest } from '../objects/_shared';
 
 /**

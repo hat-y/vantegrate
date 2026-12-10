@@ -11,8 +11,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 import Link from 'next/link';
-import AreaTrendChart from '@/custom/components/charts/AreaTrendChart';
-import DistributionDonutChart from '@/custom/components/charts/DistributionDonutChart';
+import AreaTrendChart from '@/core/components/charts/AreaTrendChart';
+import DistributionDonutChart from '@/core/components/charts/DistributionDonutChart';
 
 export default function DashboardPage() {
   return (

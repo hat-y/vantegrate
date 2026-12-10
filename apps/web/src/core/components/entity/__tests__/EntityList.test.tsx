@@ -8,7 +8,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 import React from 'react';
 
 // Mock customObjectsClient at the module boundary.
-vi.mock('@/custom/lib/customObjectsClient', () => ({
+vi.mock('@/core/lib/customObjectsClient', () => ({
   listFields: vi.fn(),
   listRecords: vi.fn(),
   hydrateLookupFieldOptions: vi.fn().mockResolvedValue({}),
@@ -39,7 +39,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import EntityList from '../EntityList';
-import { listFields, listRecords } from '@/custom/lib/customObjectsClient';
+import { listFields, listRecords } from '@/core/lib/customObjectsClient';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { CustomObjectError } from '@/core/types/customObjects';
 import { withPermissions } from './permissionTestUtils';

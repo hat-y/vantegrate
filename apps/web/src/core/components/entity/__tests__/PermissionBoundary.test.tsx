@@ -3,7 +3,7 @@ import React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import PermissionBoundary from '../PermissionBoundary';
-import type { ResolvedTablePermissions } from '@/custom/lib/permissions/types';
+import type { ResolvedTablePermissions } from '@/core/lib/permissions/types';
 
 const allowed: ResolvedTablePermissions = {
   apiName: 'Customer',

@@ -17,18 +17,18 @@ import { Filter } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import FilterPanel from './FilterPanel';
 import { loadFilterLookupOptions, type FilterLookupOptions } from './FilterLookup.actions';
-import { useListViewState } from '@/custom/hooks/useListViewState';
+import { useListViewState } from '@/core/hooks/useListViewState';
 import {
   type FilterCriterion,
   clauseToCriterion,
   criterionToClause,
   isCriterionComplete,
-} from '@/custom/lib/filterOperators';
+} from '@/core/lib/filterOperators';
 import {
   type FilterLogicMode,
   filterLogicForUrl,
   modeFromFilterLogic,
-} from '@/custom/lib/filterLogic';
+} from '@/core/lib/filterLogic';
 
 export interface FilterPanelTriggerProps {
   objectKey: string;

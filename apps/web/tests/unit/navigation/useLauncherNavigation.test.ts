@@ -7,7 +7,7 @@ import { resetNavigationStore } from '@/core/navigation/navigationStore';
 import {
   NAVIGATION_ERROR_MESSAGE,
   useLauncherNavigation,
-} from '@/custom/components/navigation/useLauncherNavigation';
+} from '@/core/navigation/useLauncherNavigation';
 
 const mockFetch = vi.fn();
 

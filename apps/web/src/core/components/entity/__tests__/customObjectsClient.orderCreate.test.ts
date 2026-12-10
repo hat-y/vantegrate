@@ -7,7 +7,7 @@ vi.mock('@/core/lib/backServerFetch', () => ({
 }));
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 
-import { createRecord } from '@/custom/lib/customObjectsClient';
+import { createRecord } from '@/core/lib/customObjectsClient';
 
 const CUSTOMER = '0190a000-0000-7000-8000-000000000001';
 const PRODUCT = '0190a000-0000-7000-8000-000000000002';

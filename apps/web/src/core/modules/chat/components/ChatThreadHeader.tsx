@@ -13,7 +13,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, Info } from 'lucide-react';
 import type { ChatConversationDto } from '@vantegrate/api-types';
-import { getChannelLabel } from '@/custom/lib/format';
+import { getChannelLabel } from '@/core/lib/format';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { getChannelIconSrc } from './ChannelGlyph';
 import ChatAssignPanel from './ChatAssignPanel';

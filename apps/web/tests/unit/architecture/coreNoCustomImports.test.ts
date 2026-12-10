@@ -21,8 +21,8 @@ async function lint(files: Record<string, string>) {
   }
 }
 
-describe('architecture: core must not import custom (T14)', () => {
-  it('fails a new core file importing @/custom, relatively, re-exporting, dynamically or mocking', async () => {
+describe('architecture: no file may import custom (T14)', () => {
+  it('fails a new file importing @/custom, relatively, re-exporting, dynamically or mocking', async () => {
     const msgs = await lint({
       'a.ts': "import x from '@/custom/lib/x';\nexport const a = x;\n",
       'b.ts': "import y from '../../custom/lib/y';\nexport const b = y;\n",
@@ -30,7 +30,7 @@ describe('architecture: core must not import custom (T14)', () => {
       'd.ts': "export const d = () => import('@/custom/lib/w');\n",
       'e.ts': "import { vi } from 'vitest';\nvi.mock('@/custom/lib/v', () => ({}));\n",
     });
-    expect(msgs.map((m) => m.message)).toEqual(expect.arrayContaining([expect.stringContaining('core must not')]));
+    expect(msgs.map((m) => m.message)).toEqual(expect.arrayContaining([expect.stringContaining('src/custom was removed')]));
     expect(msgs.length).toBe(5);
   });
 

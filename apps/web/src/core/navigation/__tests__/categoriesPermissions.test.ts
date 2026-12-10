@@ -7,7 +7,7 @@ import {
   findTabsForResource,
   tabGrantKey,
 } from '@/core/setup/permissions/tabCatalog';
-import { capabilitiesFromGrants } from '@/custom/lib/permissions/capabilitiesFromGrants';
+import { capabilitiesFromGrants } from '@/core/lib/permissions/capabilitiesFromGrants';
 
 /**
  * Categorías must follow the same permission surfaces as Clientes / Productos /

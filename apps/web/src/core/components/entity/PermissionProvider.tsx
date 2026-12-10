@@ -14,7 +14,7 @@ import {
   fieldCapabilitiesFromGrants,
   type FieldAccess,
   OPEN_FIELD_ACCESS,
-} from '@/custom/lib/permissions/fieldCapabilitiesFromGrants';
+} from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 
 export type { FieldAccess };
 

@@ -15,8 +15,8 @@ vi.mock('next/navigation', () => ({
     throw new Error(`REDIRECT:${url}`);
   },
 }));
-vi.mock('@/custom/lib/customObjectsAdmin', () => ({ listAdminObjectsService: async () => [] }));
-vi.mock('@/custom/components/admin/AdminCustomObjectsPanel', () => ({ default: () => null }));
+vi.mock('@/core/lib/customObjectsAdmin', () => ({ listAdminObjectsService: async () => [] }));
+vi.mock('@/core/components/admin/AdminCustomObjectsPanel', () => ({ default: () => null }));
 
 import Page from '../page';
 

@@ -4,8 +4,6 @@
 /docs/architecture/                 @vantegrate/core-leads
 /packages/design-tokens/            @vantegrate/core-leads
 /apps/web/src/core/                 @vantegrate/core-leads
-# Transitorio (T14): custom/ se vacía y se elimina; mientras exista lo gobierna Core.
-/apps/web/src/custom/               @vantegrate/core-leads
 /backend/crates/vantegrate-core-*   @vantegrate/core-leads
 /backend/tests/rls_isolation/       @vantegrate/core-leads
 

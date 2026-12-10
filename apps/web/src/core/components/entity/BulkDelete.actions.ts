@@ -1,6 +1,6 @@
 'use server';
 
-import { softDeleteRecord } from '@/custom/lib/customObjectsClient';
+import { softDeleteRecord } from '@/core/lib/customObjectsClient';
 
 /**
  * Soft-delete many records sequentially. Stops collecting after the first

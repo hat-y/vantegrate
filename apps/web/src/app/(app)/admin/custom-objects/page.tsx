@@ -1,6 +1,6 @@
 import { requireSetupManage } from '@/core/auth/me';
-import AdminCustomObjectsPanel from '@/custom/components/admin/AdminCustomObjectsPanel';
-import { listAdminObjectsService } from '@/custom/lib/customObjectsAdmin';
+import AdminCustomObjectsPanel from '@/core/components/admin/AdminCustomObjectsPanel';
+import { listAdminObjectsService } from '@/core/lib/customObjectsAdmin';
 
 // ---------------------------------------------------------------------------
 // /admin/custom-objects — admin server-component shell.

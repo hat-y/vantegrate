@@ -21,7 +21,7 @@ describe('EntityExtension', () => {
   it('renders the OrderLineItemsEditor in form context for Order', () => {
     // The EntityForm mounts EntityExtension inside the form (context="form")
     // and supplies the orderLines state. The Order branch must render the
-    // editor from `src/custom/components/entity/EntityExtension/`.
+    // editor from `src/core/modules/orders/components/`.
     renderWithQuery(
       <EntityExtension
         objectKey="Order"

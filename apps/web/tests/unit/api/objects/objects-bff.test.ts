@@ -22,7 +22,7 @@ vi.mock('@/core/auth/jwt', () => ({
 // The BFF calls requireCapability for defense-in-depth authorization.
 // The tests below drive auth + cookies directly, so we short-circuit the
 // permission check here and only exercise the proxy plumbing.
-vi.mock('@/custom/lib/permissions/requireCapability', () => ({
+vi.mock('@/core/lib/permissions/requireCapability', () => ({
   requireCapability: vi.fn().mockResolvedValue({
     profile: 'admin',
     grants: [],

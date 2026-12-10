@@ -1,6 +1,6 @@
 'use server';
 
-import { hydrateLookupFieldOptions, listFields } from '@/custom/lib/customObjectsClient';
+import { hydrateLookupFieldOptions, listFields } from '@/core/lib/customObjectsClient';
 
 export type FilterLookupOptions = Record<string, Array<{ value: string; label: string }>>;
 

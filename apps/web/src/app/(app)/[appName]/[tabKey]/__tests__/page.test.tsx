@@ -16,7 +16,7 @@ vi.mock('@/core/auth/requireAppAccess', () => ({
   assertAppAccessOrRedirect: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('@/custom/components/navigation/customNavigation', () => ({
+vi.mock('@/core/navigation/serverNavigation', () => ({
   resolveCustomNavigation: vi.fn(),
 }));
 
@@ -26,7 +26,7 @@ vi.mock('@/core/registry/registry.custom', () => ({
 }));
 
 import TabPlaceholder from '@/core/components/ui/TabPlaceholder';
-import { resolveCustomNavigation } from '@/custom/components/navigation/customNavigation';
+import { resolveCustomNavigation } from '@/core/navigation/serverNavigation';
 import DynamicPage from '../page';
 
 const navMock = resolveCustomNavigation as unknown as ReturnType<typeof vi.fn>;

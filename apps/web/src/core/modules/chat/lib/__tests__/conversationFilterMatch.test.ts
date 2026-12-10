@@ -6,7 +6,7 @@ import {
   criteriaFromChipChange,
 } from '@/core/modules/chat/lib/conversationFilterMatch';
 import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
-import type { FilterCriterion } from '@/custom/lib/filterOperators';
+import type { FilterCriterion } from '@/core/lib/filterOperators';
 
 function conv(overrides: Partial<Conversation> = {}): Conversation {
   return {

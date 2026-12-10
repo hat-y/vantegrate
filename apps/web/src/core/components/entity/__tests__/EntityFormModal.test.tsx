@@ -25,7 +25,7 @@ vi.mock('next/navigation', () => ({
   redirect: vi.fn(),
 }));
 
-vi.mock('@/custom/lib/customObjectsClient', () => ({
+vi.mock('@/core/lib/customObjectsClient', () => ({
   createRecord: vi.fn(),
   patchRecord: vi.fn(),
   listFields: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock('@/custom/lib/customObjectsClient', () => ({
 // The action calls `requireCapability` to authorize the create/edit before
 // hitting the data plane. The tests below mock the data plane but do not
 // stand up a session, so we short-circuit the permission check here.
-vi.mock('@/custom/lib/permissions/requireCapability', () => ({
+vi.mock('@/core/lib/permissions/requireCapability', () => ({
   requireCapability: vi.fn().mockResolvedValue({
     profile: 'admin',
     grants: [],
@@ -62,7 +62,7 @@ vi.mock('@/core/components/ui/Toast', () => ({
 // Imports
 // ---------------------------------------------------------------------------
 
-import { createRecord, patchRecord } from '@/custom/lib/customObjectsClient';
+import { createRecord, patchRecord } from '@/core/lib/customObjectsClient';
 import { submitEntityAction } from '@/core/components/entity/EntityForm.actions';
 import type { RecordEnvelope } from '@/core/types/customObjects';
 import { readFileSync } from 'node:fs';

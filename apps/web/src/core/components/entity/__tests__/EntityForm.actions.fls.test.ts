@@ -2,16 +2,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
-vi.mock('@/custom/lib/customObjectsClient', () => ({
+vi.mock('@/core/lib/customObjectsClient', () => ({
   createRecord: vi.fn(),
   patchRecord: vi.fn(),
 }));
-vi.mock('@/custom/lib/permissions/requireCapability', () => ({
+vi.mock('@/core/lib/permissions/requireCapability', () => ({
   requireCapability: vi.fn(),
 }));
 
-import { createRecord } from '@/custom/lib/customObjectsClient';
-import { requireCapability } from '@/custom/lib/permissions/requireCapability';
+import { createRecord } from '@/core/lib/customObjectsClient';
+import { requireCapability } from '@/core/lib/permissions/requireCapability';
 import { submitEntityAction } from '@/core/components/entity/EntityForm.actions';
 
 // Field-level grants exist for orders → FLS is active.

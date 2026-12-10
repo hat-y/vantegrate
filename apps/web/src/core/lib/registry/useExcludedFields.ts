@@ -5,7 +5,7 @@
 // EntityDetailContent should NOT render as standard fields. Today the only
 // exclusion is for Pedido (`productId` / `qty`) — those fields are owned by
 // the Order line-items editor, which lives in
-// `src/custom/components/entity/EntityExtension/OrderLineItemsEditor.tsx`
+// `src/core/modules/orders/components/OrderLineItemsEditor.tsx`
 // (per OBJ-POLISH-FE-010).
 //
 // The hook routes the per-object decision through the registry layer so

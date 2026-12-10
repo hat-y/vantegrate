@@ -4,9 +4,9 @@
 // InlineEdit.actions.ts — single-field PATCH for InlineEditableFieldRow.
 // ---------------------------------------------------------------------------
 
-import { patchRecord } from '@/custom/lib/customObjectsClient';
-import { requireCapability } from '@/custom/lib/permissions/requireCapability';
-import { humanizeErrorCode } from '@/custom/lib/errors/errorCopy';
+import { patchRecord } from '@/core/lib/customObjectsClient';
+import { requireCapability } from '@/core/lib/permissions/requireCapability';
+import { humanizeErrorCode } from '@/core/lib/errors/errorCopy';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import {
   CustomObjectError,

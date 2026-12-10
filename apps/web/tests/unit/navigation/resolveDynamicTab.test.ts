@@ -25,7 +25,7 @@ vi.mock('@/core/registry/registry.custom', () => ({
   },
 }));
 
-import { resolveDynamicTab } from '@/custom/components/navigation/resolveDynamicTab';
+import { resolveDynamicTab } from '@/core/navigation/resolveDynamicTab';
 
 describe('resolveDynamicTab (REQ-DYN-005/006)', () => {
   function makeDynamicTab(objectKey: string, slug: string): NavTab {

@@ -1,5 +1,5 @@
 /**
- * Tests for `extractFirstJson` (src/custom/lib/arconte/promptJson.ts).
+ * Tests for `extractFirstJson` (src/core/lib/arconte/promptJson.ts).
  *
  * The function's job is to find a JSON value embedded inside free-form prompt
  * text and return it parsed, or null if no valid JSON exists. It is the

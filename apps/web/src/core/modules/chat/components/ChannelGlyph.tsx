@@ -8,7 +8,7 @@
 // circular profile photo; this component is the compact badge form.
 // ---------------------------------------------------------------------------
 
-import { getChannelLabel } from '@/custom/lib/format';
+import { getChannelLabel } from '@/core/lib/format';
 
 export type ChannelGlyphSize = 'sm' | 'md';
 

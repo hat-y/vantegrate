@@ -8,7 +8,7 @@ import { notFound } from 'next/navigation';
 import type { ChatConversationDto, ChatMessageDto } from '@vantegrate/api-types';
 import { getConversationServer, listMessagesServer } from '@/core/modules/chat/lib/chatServer';
 import { toConsoleConversation } from '@/core/modules/chat/lib/consoleConversation';
-import { extractPhoneFromMessages, getContactDisplay } from '@/custom/lib/format';
+import { extractPhoneFromMessages, getContactDisplay } from '@/core/lib/format';
 import ChatConversationBody from './ChatConversationBody';
 
 const INBOX_HREF = '/sellium/chat-console';

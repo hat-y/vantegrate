@@ -12,7 +12,7 @@
 // byte-identical per REQ-NEG-004.
 // ---------------------------------------------------------------------------
 
-import { patchRecord } from '@/custom/lib/customObjectsClient';
+import { patchRecord } from '@/core/lib/customObjectsClient';
 
 // ---------------------------------------------------------------------------
 // Result type

@@ -21,7 +21,7 @@ vi.mock('@/core/tabs/useTabs', () => ({
   }),
 }));
 
-import { AppLauncher } from '@/custom/components/AppLauncher';
+import { AppLauncher } from '@/core/navigation/AppLauncher';
 import { resetNavigationStore } from '@/core/navigation/navigationStore';
 
 const tab = (slug: string, over: Partial<NavTabDto> = {}): NavTabDto => ({

@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { fetchEffectiveGrants } from '@/custom/lib/permissions/fetchEffectiveGrants';
+import { fetchEffectiveGrants } from '@/core/lib/permissions/fetchEffectiveGrants';
 import { effectiveAppAccess } from '@/core/setup/permissions/appAccess';
 import { tabPermSegment } from '@/core/setup/permissions/tabCatalog';
 import { CustomObjectError } from '@/core/types/customObjects';

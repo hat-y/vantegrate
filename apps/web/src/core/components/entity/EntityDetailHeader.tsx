@@ -26,7 +26,7 @@ import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { useToast } from '@/core/components/ui/Toast';
 import { useFieldAccess } from './PermissionProvider';
 import { ORDER_KEY } from '@/core/lib/registry/entityExtensionKeys';
-import { ConnectedOrderStatusActions } from '@/custom/components/entity/EntityExtension/OrderStatusActions';
+import { ConnectedOrderStatusActions } from '@/core/modules/orders/components/OrderStatusActions';
 
 export interface EntityDetailHeaderProps {
   objectKey: string;

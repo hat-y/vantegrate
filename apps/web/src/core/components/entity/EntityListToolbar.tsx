@@ -29,14 +29,14 @@ import { X } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
 import SearchInput from '@/core/components/ui/SearchInput';
 import FilterPanelTrigger from './FilterPanelTrigger';
-import { useListViewState } from '@/custom/hooks/useListViewState';
+import { useListViewState } from '@/core/hooks/useListViewState';
 import { displayFieldLabel } from '@/core/lib/registry/entityLabels';
 import {
   clauseToCriterion,
   criterionValueLabel,
   isFilterableField,
   operatorChipLabel,
-} from '@/custom/lib/filterOperators';
+} from '@/core/lib/filterOperators';
 
 export interface EntityListToolbarProps {
   objectKey: string;

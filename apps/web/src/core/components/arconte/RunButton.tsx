@@ -12,7 +12,7 @@ interface RunButtonProps {
  * Stateless button. The graceful "Backend initializing" UX lives in the
  * parent page (ArconteProcessPage) via `<BackendInitializingNotice />`,
  * which renders the inline copy from
- * `src/custom/components/arconte/BackendInitializingNotice.tsx`. The
+ * `src/core/components/arconte/BackendInitializingNotice.tsx`. The
  * `error-initializing` state here only disables the button so the user
  * can't re-submit while the backend is unreachable.
  */

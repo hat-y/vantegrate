@@ -12,7 +12,7 @@ vi.mock('@/core/auth/useEffectivePermissions', () => ({
 
 const getPublishedAssistantPersonalityAction = vi.fn();
 const applyAssistantPersonalityAction = vi.fn();
-vi.mock('@/custom/lib/assistantPersonalityActions', () => ({
+vi.mock('@/core/modules/assistant/lib/assistantPersonalityActions', () => ({
   getPublishedAssistantPersonalityAction: (...args: unknown[]) =>
     getPublishedAssistantPersonalityAction(...args),
   applyAssistantPersonalityAction: (...args: unknown[]) =>

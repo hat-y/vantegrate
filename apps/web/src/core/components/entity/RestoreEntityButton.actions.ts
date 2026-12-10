@@ -1,6 +1,6 @@
 'use server';
 
-import { restoreRecord } from '@/custom/lib/customObjectsClient';
+import { restoreRecord } from '@/core/lib/customObjectsClient';
 
 /**
  * Server action backing <RestoreEntityButton>.

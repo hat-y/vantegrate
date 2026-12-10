@@ -6,7 +6,7 @@ import type { Conversation } from '@/core/modules/chat/lib/chatClient';
 import {
   type FilterCriterion,
   isCriterionComplete,
-} from '@/custom/lib/filterOperators';
+} from '@/core/lib/filterOperators';
 import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
 
 function fieldValue(c: Conversation, apiName: string): unknown {

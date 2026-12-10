@@ -4,7 +4,7 @@
 // ChannelAvatar — channel app icon as the contact profile photo.
 // ---------------------------------------------------------------------------
 
-import { getChannelLabel } from '@/custom/lib/format';
+import { getChannelLabel } from '@/core/lib/format';
 import { getChannelIconSrc } from './ChannelGlyph';
 
 export interface ChannelAvatarProps {

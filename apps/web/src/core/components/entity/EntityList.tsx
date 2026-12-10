@@ -35,7 +35,7 @@ import {
   hydrateLookupFieldOptions,
   listFields,
   listRecords,
-} from '@/custom/lib/customObjectsClient';
+} from '@/core/lib/customObjectsClient';
 import {
   type FieldDefinition,
   type RecordEnvelope,
@@ -62,11 +62,11 @@ import {
 import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
 import { statusVariant } from '@/core/components/ui/statusVariant';
 import { labelForPicklistValue } from '@/core/lib/registry/picklistLabels';
-import { listViewPreferences } from '@/custom/lib/viewPreferencesClient';
+import { listViewPreferences } from '@/core/lib/viewPreferencesClient';
 import { looksLikeOrderReference } from '@/core/lib/registry/looksLikeOrderReference';
-import { clauseToListFilterEntry } from '@/custom/lib/filterOperators';
-import { fromViewFilters } from '@/custom/lib/filterLogic';
-import { fieldCapabilitiesFromGrants } from '@/custom/lib/permissions/fieldCapabilitiesFromGrants';
+import { clauseToListFilterEntry } from '@/core/lib/filterOperators';
+import { fromViewFilters } from '@/core/lib/filterLogic';
+import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { scalarCellValue, lineQtyByLookupId } from '@/core/lib/registry/relatedListValues';
 import SortFeedback from './SortFeedback';
 import RecycleBin from './RecycleBin';

@@ -9,7 +9,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { listRecords } from '@/custom/lib/customObjectsClient';
+import { listRecords } from '@/core/lib/customObjectsClient';
 import type { RecordListOffsetEnvelope } from '@/core/types/customObjects';
 import { pluralLabelEs, type ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import Pagination from './Pagination';

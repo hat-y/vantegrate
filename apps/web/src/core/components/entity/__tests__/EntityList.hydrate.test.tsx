@@ -26,7 +26,7 @@ const listViewPreferences = vi.fn();
 const resolveObjectLabelInfo = vi.fn();
 const hydrateLookupFieldOptions = vi.fn();
 
-vi.mock('@/custom/lib/customObjectsClient', () => ({
+vi.mock('@/core/lib/customObjectsClient', () => ({
   listFields: (...args: unknown[]) => listFields(...args),
   listRecords: (...args: unknown[]) => listRecords(...args),
   listViewPreferences: (...args: unknown[]) => listViewPreferences(...args),
@@ -36,7 +36,7 @@ vi.mock('@/custom/lib/customObjectsClient', () => ({
   getRecord: vi.fn(),
 }));
 
-vi.mock('@/custom/lib/viewPreferencesClient', () => ({
+vi.mock('@/core/lib/viewPreferencesClient', () => ({
   listViewPreferences: (...args: unknown[]) => listViewPreferences(...args),
 }));
 

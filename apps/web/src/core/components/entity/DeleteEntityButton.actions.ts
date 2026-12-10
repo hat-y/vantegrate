@@ -1,6 +1,6 @@
 'use server';
 
-import { softDeleteRecord } from '@/custom/lib/customObjectsClient';
+import { softDeleteRecord } from '@/core/lib/customObjectsClient';
 
 export async function deleteEntity(input: {
   apiName: string;

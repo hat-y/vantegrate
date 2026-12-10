@@ -11,7 +11,7 @@ import {
 } from '@/core/tabs/components/WorkspaceTabBar';
 import { orderForBar } from '@/core/tabs/orderForBar';
 import { SuiteBarIcons } from '@/core/components/ui/SuiteBarIcons';
-import { AppLauncher } from '@/custom/components/AppLauncher';
+import { AppLauncher } from '@/core/navigation/AppLauncher';
 import { ActiveAppBadge } from '@/core/components/ui/ActiveAppBadge';
 import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { UserProfileDropdown } from '@/core/components/ui/UserProfileDropdown';

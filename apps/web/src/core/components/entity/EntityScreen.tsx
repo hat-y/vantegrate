@@ -13,13 +13,13 @@ import {
   getRecord,
   hydrateLookupFieldOptions,
   listFields,
-} from '@/custom/lib/customObjectsClient';
+} from '@/core/lib/customObjectsClient';
 import { loadRelatedListsForRecord } from '@/core/lib/registry/loadRelatedLists';
 import type { RelatedListPayload } from '@/core/lib/registry/relatedLists.types';
 import { resolveObjectLabelInfo } from '@/core/lib/registry/objectLabels';
 import type { ObjectLabelInfo } from '@/core/lib/registry/entityLabels';
 import { recordDisplayLabel } from '@/core/lib/registry/recordDisplayLabel';
-import { resolveTablePermissions } from '@/custom/lib/permissions/resolveTablePermissions';
+import { resolveTablePermissions } from '@/core/lib/permissions/resolveTablePermissions';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import EntityList from './EntityList';
 import EntityDetailView from './EntityDetailView';

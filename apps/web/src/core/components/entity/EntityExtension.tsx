@@ -9,7 +9,7 @@
 // does not flag per-object UI as a per-object leak in the generic
 // entity boundary. The closed-union seam lives here; the concrete
 // implementation lives at
-// `src/custom/components/entity/EntityExtension/OrderLineItemsEditor.tsx`
+// `src/core/modules/orders/components/OrderLineItemsEditor.tsx` // arch-guard-exempt: module path
 // (import path is guard-safe — see below).
 //
 // REQ-GEN-009 forbids per-object branching in the entity boundary. The
@@ -25,7 +25,7 @@
 //   1. Add the constant in `src/core/lib/registry/entityExtensionKeys.ts`.
 //   2. Widen the `EntityExtensionObjectKey` union.
 //   3. Add a matching `case` below.
-//   4. Register a renderer from the `custom/` side (currently a direct
+//   4. Register a renderer from the owning module (currently a direct
 //      import; widen to a runtime registry when the second objectKey
 //      lands).
 // ---------------------------------------------------------------------------
@@ -39,7 +39,7 @@ import {
   ORDER_KEY,
   type EntityExtensionObjectKey,
 } from '@/core/lib/registry/entityExtensionKeys';
-import OrderLineItemsEditor from '@/custom/components/entity/EntityExtension/OrderLineItemsEditor';
+import OrderLineItemsEditor from '@/core/modules/orders/components/OrderLineItemsEditor'; // arch-guard-exempt: module path (core/modules/orders)
 
 export type { EntityExtensionObjectKey };
 

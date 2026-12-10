@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 import type { ChatFolder, Conversation } from '@/core/modules/chat/lib/chatClient';
 import { formatMessageClock } from '@/core/modules/chat/lib/chatInterventionWindow';
-import { getInitials, getContactDisplay } from '@/custom/lib/format';
+import { getInitials, getContactDisplay } from '@/core/lib/format';
 import ChannelAvatar from '@/core/modules/chat/components/ChannelAvatar';
 import ChatFilterPanelTrigger from '@/core/modules/chat/components/ChatFilterPanelTrigger';
 import { useChatConsoleChrome } from '@/core/modules/chat/components/ChatConsoleChrome';
@@ -45,7 +45,7 @@ import {
   conversationExtras,
   type ChatViewKey,
 } from '@/core/modules/chat/components/chatConsoleModel';
-import type { FilterCriterion } from '@/custom/lib/filterOperators';
+import type { FilterCriterion } from '@/core/lib/filterOperators';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import {
   type FolderFilter,
