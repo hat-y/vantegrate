@@ -22,7 +22,14 @@ to see and try it, then the real implementation. Branch: feat/monorepo-bootstrap
 | T4 | Mockup artboards: Insights + Setup de Arconte (design/arconte-os/03, 04) | S1-S3, S6, S7 | worker B | |
 | T5 | design.json manifest, canvas open, UX self-check | S7 | inline | |
 | T2 | User reviews the mockup; decide v1 scope and data model | S1 | user | |
-| T3 | Implementation plan (data model, API, web, n8n, channels) after T2 | S4-S6 | inline | |
+| T3 | Implementation plan (data model, API, web, n8n, channels) after T2 | S4-S6 | inline | L14 |
+| T6 | Backend data model + API: documents, lines, settings (RLS, statuses, edit, approve, reprocess, delete, export xlsx/csv/tsv) | S6, S8 | worker | |
+| T7 | Backend intake + reading: manual multi-file upload to storage, n8n reading per model (as the T39 pilot), field mapping with per-field confidence, reread/control | S4, S5, S8 | worker | |
+| T8 | Backend validations + alerts (SF ArconteValidator / ArconteAlerts) | S6, S8 | worker | |
+| T9 | Web: Mesa de entrada + Revisión de documento as in the mockup (replaces the pilot page) | S7, S8 | worker | |
+| T10 | Web: Estadísticas + Setup de Arconte (Preguntale a Arconte later) | S7, S8 | worker | |
+| T11 | Consola de Arconte (chat console filtered to conversations with documents) + WhatsApp intake/reply | S4, L11 | worker | |
+| T12 | Correo as a channel (Sellium + Arconte) — separate project, to plan | S4 | later | |
 
 ## Log
 
@@ -39,4 +46,6 @@ to see and try it, then the real implementation. Branch: feat/monorepo-bootstrap
 - **L11** (user, verbatim): "Para mi Arconte deberia de tener solo Consola, y con los filtros para poder ver cosas de arconte nomas, porque Sellium es otra aplicacion digamos. Asi que la tab de Consola deberia estar en Arconte ponele". Clarification answers (verbatim): tabs -> "Si que sellium tambien las pueda ver pero en este caso el cliente que tenga arconte que solo pueda ver la Consola digamos se entiende?"; same WhatsApp line -> "Queda en las dos". Decision: Arconte gets its own "Consola" tab (app bar: Mesa de entrada · Consola · Estadísticas) that shows only the conversations where documents arrived, with Arconte filters (document status, para revisar, con error, proveedor, canal); a company with only Arconte (no Sellium) sees that console inside Arconte; Sellium keeps seeing every conversation (same line, conversation in both). Artboards 05/06 become the Arconte Consola (WhatsApp and correo); a smaller note keeps how the same conversation shows in Sellium.
 - **L12** Mockup updated for L11: Arconte tabs Mesa de entrada · Consola · Estadísticas in 01-03; new 05-arconte-consola-whatsapp.html and 06-arconte-consola-correo.html (Arconte views: Todas con documentos, Para revisar, Con error, Listas para exportar, Mías, Exportadas; filters Canal/Estado/Proveedor; document-status chips; "Queda en las dos" note); old Sellium 05/06 removed. Parent reviewed 05 render (no page errors). Arconte's automatic reply no longer quotes an unverified total. Known gaps: ARC-000152 not in the 01 list; view counts do not follow filters.
 - **L13** (user, verbatim): "Lo de la maqueta no entiendo las configuraciones que tienen, ademas esta bien que sea Arconte separado o que tenga una etiqueta master que sea como Aplicaciones y ahi tener todas? Las tabs se pueden acomodar de otra manera? tipo Estadisticas, mesa de entrada y consola". Mockup tabs reordered to Estadísticas · Mesa de entrada · Consola in all artboards (real app: tab order is admin-editable in Configuración → Apps y pestañas). Setup explained in plain words; app separation question answered (pending the user's choice).
+- **L14** (user, verbatim): "Hagamoslo entonces asi, como esta ahora" -> no alternative mockups; implement Arconte as the current mockup (design/arconte-os, tabs Estadísticas · Mesa de entrada · Consola, Setup including the workers' additions). Plan T6-T12 above; the T39 pilot page is replaced.
+- **S8** (L14): the real implementation follows the mockup as it is now (all six artboards) and the Salesforce behavior it was derived from.
 
