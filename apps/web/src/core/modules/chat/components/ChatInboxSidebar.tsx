@@ -39,6 +39,10 @@ import ChannelAvatar from '@/core/modules/chat/components/ChannelAvatar';
 import ChatFilterPanelTrigger from '@/core/modules/chat/components/ChatFilterPanelTrigger';
 import { useChatConsoleChrome } from '@/core/modules/chat/components/ChatConsoleChrome';
 import ChatViewBar from '@/core/modules/chat/components/ChatViewBar';
+import { useChatConsoleMode } from '@/core/modules/chat/components/ChatConsoleMode';
+import ConsoleFilters from '@/core/modules/arconte/components/ConsoleFilters';
+import StatusBadge from '@/core/components/ui/StatusBadge';
+import { CONSOLE_STATUS_TONE, chipText } from '@/core/modules/arconte/lib/console';
 import { ChatViewsContext } from '@/core/modules/chat/components/ChatViewsContext';
 import {
   availableViews,
@@ -59,7 +63,6 @@ import './chatFolderDnD.css';
 const FOLDER_DND = 'application/x-vantegrate-folder-id';
 const CONV_DND = 'application/x-vantegrate-conversation-id';
 const DROP_RECEIVE_MS = 720;
-const CHAT_CONSOLE_BASE = '/sellium/chat-console';
 const RAIL_ORDER_KEY = 'vantegrate.chat.folderRailOrder';
 const RAIL_ALL = 'all';
 const RAIL_NONE = 'none';
@@ -104,7 +107,7 @@ function mergeRailOrder(
 function conversationIdFromPath(pathname: string | null): string | undefined {
   if (!pathname) return undefined;
   const match = pathname.match(
-    /\/(?:sellium\/chat-console|chat\/inbox)\/([^/?#]+)/,
+    /\/(?:sellium\/chat-console|arconte\/consola|chat\/inbox)\/([^/?#]+)/,
   );
   return match?.[1];
 }
@@ -164,6 +167,8 @@ export default function ChatInboxSidebar({
 }: ChatInboxSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { mode, basePath } = useChatConsoleMode();
+  const arconte = mode === 'arconte';
   const activeId =
     activeConversationId ?? conversationIdFromPath(pathname);
   const { permissions, loading: permsLoading } = useEffectivePermissions();
@@ -266,7 +271,7 @@ export default function ChatInboxSidebar({
     setFolderDropIndex(index);
   };
 
-  const views = useMemo(() => availableViews(), []);
+  const views = useMemo(() => availableViews(undefined, mode), [mode]);
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, '');
@@ -640,9 +645,9 @@ export default function ChatInboxSidebar({
             className={`w-full rounded-lg border border-border-subtle bg-surface pl-9 pr-9 text-text-main outline-none placeholder:text-text-placeholder focus:border-primary focus:ring-1 focus:ring-primary ${
               phone ? 'h-11 text-base' : 'h-8 text-sm'
             }`}
-            placeholder="Buscar en todas las conversaciones"
+            placeholder={arconte ? 'Buscar proveedor, comprobante o código' : 'Buscar en todas las conversaciones'}
             type="search"
-            aria-label="Buscar en todas las conversaciones"
+            aria-label={arconte ? 'Buscar proveedor, comprobante o código' : 'Buscar en todas las conversaciones'}
           />
           {searching ? (
             <button
@@ -682,6 +687,10 @@ export default function ChatInboxSidebar({
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
         </div>
+
+        {arconte && server?.arconte ? (
+          <ConsoleFilters filters={server.arconte.filters} onChange={server.arconte.setFilters} />
+        ) : null}
 
         {showFolderRail && (
           <div
@@ -1168,7 +1177,11 @@ export default function ChatInboxSidebar({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="chat-list-scroll">
         {filtered.length === 0 ? (
           <div className="p-4 text-center text-sm text-text-muted">
-            {hasActiveFilters ? 'Sin resultados' : 'No hay conversaciones.'}
+            {hasActiveFilters
+              ? 'Sin resultados'
+              : arconte
+                ? 'No hay conversaciones con documentos para este filtro.'
+                : 'No hay conversaciones.'}
           </div>
         ) : (
           filtered.map((c) => {
@@ -1204,10 +1217,12 @@ export default function ChatInboxSidebar({
                 } ${isActive ? 'bg-primary-soft shadow-inset-primary' : 'hover:bg-surface-alt'}`}
               >
                 <Link
-                  href={`${CHAT_CONSOLE_BASE}/${c.id}`}
+                  href={`${basePath}/${c.id}`}
                   scroll={false}
                   aria-current={isActive ? 'true' : undefined}
-                  className="grid h-14 cursor-grab grid-cols-[28px_1fr] items-center gap-2 pl-2.5 pr-2 active:cursor-grabbing"
+                  className={`grid cursor-grab grid-cols-[28px_1fr] items-center gap-2 pl-2.5 pr-2 active:cursor-grabbing ${
+                    arconte ? 'min-h-[4.75rem] py-1.5' : 'h-14'
+                  }`}
                 >
                   <ChannelAvatar channel={c.channel} initials={getInitials(c)} size="sm" active={isActive} />
                   <span className="flex min-w-0 flex-col gap-0.5">
@@ -1223,6 +1238,7 @@ export default function ChatInboxSidebar({
                       <span className="min-w-0 flex-1 truncate text-xs leading-4 text-text-muted">
                         {c.lastMessagePreview ?? 'Sin mensajes'}
                       </span>
+
                       <span className="ml-1 inline-flex shrink-0 items-center gap-2">
                         {label ? (
                           <span role="img" aria-label={`Carpeta ${label}`} title={`Carpeta ${label}`}>
@@ -1254,6 +1270,16 @@ export default function ChatInboxSidebar({
                         ) : null}
                       </span>
                     </span>
+                    {arconte && extras.latestDocument ? (
+                      <span className="flex min-w-0 items-center gap-1">
+                        <StatusBadge status={CONSOLE_STATUS_TONE[extras.latestDocument.status] ?? 'neutral'}>
+                          {chipText(extras.latestDocument)}
+                        </StatusBadge>
+                        {(extras.documentCount ?? 0) > 1 ? (
+                          <span className="text-xs text-text-muted">+{(extras.documentCount ?? 1) - 1}</span>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </span>
                 </Link>
               </div>

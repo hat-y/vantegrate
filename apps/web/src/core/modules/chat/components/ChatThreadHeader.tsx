@@ -17,11 +17,10 @@ import { getChannelLabel } from '@/core/lib/format';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { getChannelIconSrc } from './ChannelGlyph';
 import ChatAssignPanel from './ChatAssignPanel';
+import { useChatConsoleMode } from './ChatConsoleMode';
 import ChatThreadMenu from './ChatThreadMenu';
 import HitlControlButton from './HitlControlButton';
 import { conversationStatuses, type StatusTag } from './chatConsoleModel';
-
-const INBOX_HREF = '/sellium/chat-console';
 
 export interface ChatThreadHeaderProps {
   conversationId: string;
@@ -51,6 +50,7 @@ const TAG =
 export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const { breakpoint, drawerOpen, openDrawer, closeDrawer } =
     useChatConsoleChrome();
+  const { basePath: INBOX_HREF } = useChatConsoleMode();
   const phone = breakpoint === 'phone';
   const statuses = conversationStatuses(props);
   const [first, ...rest] = statuses;

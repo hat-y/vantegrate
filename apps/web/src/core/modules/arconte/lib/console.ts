@@ -1,15 +1,11 @@
 /**
- * Pure model of the Arconte Consola (T11, L11): the views of the bar, the Spanish copy of a
- * document status in the console, the document chip of a row and the order of a thread (messages
- * with the Arconte card of each document right after the message that carried it).
+ * Pure model of the Arconte mode of the chat console (T11/T13, L11, L19): the Arconte views of the
+ * bar, the Spanish copy of a document status, the filters sent to the chat list (`scope=arconte`),
+ * the chip of a row and where the card of a document goes in a thread (right after the message
+ * that carried it).
  */
 
-import type {
-  ArconteConversation,
-  ArconteConsoleCounts,
-  ArconteDocument,
-  ChatMessageDto,
-} from './contract';
+import type { ArconteConsoleCounts, ArconteDocument } from './contract';
 
 export type ConsoleViewKey = 'all' | 'review' | 'error' | 'approved' | 'mine' | 'exported';
 
@@ -22,9 +18,11 @@ export const CONSOLE_VIEWS: { key: ConsoleViewKey; label: string }[] = [
   { key: 'exported', label: 'Exportadas' },
 ];
 
+export const CONSOLE_VIEW_NAMES: readonly string[] = CONSOLE_VIEWS.map((view) => view.key);
+
 /** The count of a view in the bar (the API names them like the view keys). */
-export function viewCount(key: ConsoleViewKey, counts: ArconteConsoleCounts): number {
-  return counts[key];
+export function viewCount(name: ConsoleViewKey, counts: ArconteConsoleCounts): number {
+  return counts[name];
 }
 
 /** Status of a document as the console says it ("En revisión", not the table's "Revisión"). */
@@ -64,34 +62,31 @@ export function chipText(latest: { code: string; status: string }): string {
   return `${latest.code} · ${statusLabel(latest.status)}`;
 }
 
-export interface ConsoleFilters {
-  view: ConsoleViewKey;
+/** The filters of the list besides the view (the bar's Canal, Estado and Proveedor). */
+export interface ArconteFilters {
   canal: string;
   estado: string;
   proveedor: string;
-  search: string;
 }
 
-export const NO_FILTERS: ConsoleFilters = { view: 'all', canal: '', estado: '', proveedor: '', search: '' };
+export const NO_FILTERS: ArconteFilters = { canal: '', estado: '', proveedor: '' };
 
-/** The query of the list: the default view and empty filters are left out. */
-export function consoleQuery(f: ConsoleFilters): Record<string, string> {
-  const q: Record<string, string> = {};
-  if (f.view !== 'all') q.view = f.view;
-  if (f.canal) q.canal = f.canal;
-  if (f.estado) q.estado = f.estado;
-  if (f.proveedor.trim()) q.proveedor = f.proveedor.trim();
-  if (f.search.trim()) q.search = f.search.trim();
-  return q;
-}
-
-/** How many filters besides the view are on (the badge of "Filtros"). */
-export function activeFilterCount(f: ConsoleFilters): number {
+/** How many filters are on (the badge of "Filtros"). */
+export function activeFilterCount(f: ArconteFilters): number {
   return [f.canal, f.estado, f.proveedor.trim()].filter(Boolean).length;
 }
 
-export function conversationTitle(c: ArconteConversation): string {
-  return c.conversation.displayName?.trim() || c.conversation.phoneNumber;
+/**
+ * The query of the chat list in Arconte mode: `scope=arconte`, plus `view` (the default view is
+ * left out), `channel`, `estado` and `proveedor` when they are on.
+ */
+export function arconteListParams(view: ConsoleViewKey, f: ArconteFilters): Record<string, string> {
+  const q: Record<string, string> = { scope: 'arconte' };
+  if (view !== 'all') q.view = view;
+  if (f.canal) q.channel = f.canal;
+  if (f.estado) q.estado = f.estado;
+  if (f.proveedor.trim()) q.proveedor = f.proveedor.trim();
+  return q;
 }
 
 /** The message a document came in: its `sourceReference` is `<conversation id>:<message id>`. */
@@ -102,28 +97,22 @@ export function sourceMessageId(doc: ArconteDocument): string | null {
   return id || null;
 }
 
-export type ThreadEntry =
-  | { kind: 'message'; message: ChatMessageDto }
-  | { kind: 'card'; document: ArconteDocument };
+export interface ThreadCards {
+  /** Cards to show right after the message of each id. */
+  byMessage: Map<string, ArconteDocument[]>;
+  /** Cards whose message is not in the loaded page (older than it): they close the thread. */
+  loose: ArconteDocument[];
+}
 
-/**
- * The thread in order: every message, and after the one that carried a document its Arconte card.
- * A card whose message is not in the page (older than it) closes the thread, oldest first.
- */
-export function threadEntries(messages: ChatMessageDto[], documents: ArconteDocument[]): ThreadEntry[] {
+/** Where each document's card goes among the loaded `messageIds` (documents come oldest first). */
+export function threadCards(messageIds: string[], documents: ArconteDocument[]): ThreadCards {
+  const known = new Set(messageIds);
   const byMessage = new Map<string, ArconteDocument[]>();
   const loose: ArconteDocument[] = [];
-  const known = new Set(messages.map((m) => m.id));
   for (const d of documents) {
     const id = sourceMessageId(d);
     if (id && known.has(id)) byMessage.set(id, [...(byMessage.get(id) ?? []), d]);
     else loose.push(d);
   }
-  const out: ThreadEntry[] = [];
-  for (const m of messages) {
-    out.push({ kind: 'message', message: m });
-    for (const d of byMessage.get(m.id) ?? []) out.push({ kind: 'card', document: d });
-  }
-  for (const d of loose) out.push({ kind: 'card', document: d });
-  return out;
+  return { byMessage, loose };
 }

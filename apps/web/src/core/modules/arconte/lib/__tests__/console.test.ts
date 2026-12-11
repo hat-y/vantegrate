@@ -4,16 +4,15 @@ import {
   NO_FILTERS,
   activeFilterCount,
   chipText,
-  consoleQuery,
+  arconteListParams,
   sourceMessageId,
   statusLabel,
-  threadEntries,
+  threadCards,
   viewCount,
 } from '../console';
-import type { ArconteConsoleCounts, ArconteDocument, ChatMessageDto } from '../contract';
+import type { ArconteConsoleCounts, ArconteDocument } from '../contract';
 
 const doc = (over: Partial<ArconteDocument>) => ({ id: 'd1', code: 'ARC-000147', status: 'review', ...over }) as ArconteDocument;
-const msg = (id: string) => ({ id, text: id, isInbound: true, source: 'channel' }) as ChatMessageDto;
 
 describe('console model', () => {
   it('names the views like the mockup and reads each count from the API counts', () => {
@@ -35,27 +34,27 @@ describe('console model', () => {
     expect(statusLabel('approved')).toBe('Aprobado');
   });
 
-  it('sends only the filters that are on', () => {
-    expect(consoleQuery(NO_FILTERS)).toEqual({});
-    expect(
-      consoleQuery({ view: 'review', canal: 'Whatsapp', estado: 'error', proveedor: ' Pampa ', search: ' ARC-1 ' }),
-    ).toEqual({ view: 'review', canal: 'Whatsapp', estado: 'error', proveedor: 'Pampa', search: 'ARC-1' });
+  it('asks the chat list for the Arconte scope and only the filters that are on', () => {
+    expect(arconteListParams('all', NO_FILTERS)).toEqual({ scope: 'arconte' });
+    expect(arconteListParams('review', { canal: 'Whatsapp', estado: 'error', proveedor: ' Pampa ' })).toEqual({
+      scope: 'arconte',
+      view: 'review',
+      channel: 'Whatsapp',
+      estado: 'error',
+      proveedor: 'Pampa',
+    });
     expect(activeFilterCount({ ...NO_FILTERS, canal: 'Web', proveedor: '  ' })).toBe(1);
   });
 
   it('puts the card right after the message that carried the document', () => {
     expect(sourceMessageId(doc({ sourceReference: 'conv:m2' }))).toBe('m2');
     expect(sourceMessageId(doc({}))).toBeNull();
-    const entries = threadEntries(
-      [msg('m1'), msg('m2'), msg('m3')],
-      [doc({ id: 'a', sourceReference: 'c:m2' }), doc({ id: 'b', sourceReference: 'c:older' })],
+    const { byMessage, loose } = threadCards(
+      ['m1', 'm2', 'm3'],
+      [doc({ id: 'a', sourceReference: 'c:m2' }), doc({ id: 'b', sourceReference: 'c:older' }), doc({ id: 'c' })],
     );
-    expect(entries.map((e) => (e.kind === 'card' ? `card:${e.document.id}` : e.message.id))).toEqual([
-      'm1',
-      'm2',
-      'card:a',
-      'm3',
-      'card:b',
-    ]);
+    expect([...byMessage.entries()].map(([id, docs]) => [id, docs.map((d) => d.id)])).toEqual([['m2', ['a']]]);
+    // A card whose message is not in the loaded page (or that has none) closes the thread.
+    expect(loose.map((d) => d.id)).toEqual(['b', 'c']);
   });
 });
