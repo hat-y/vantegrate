@@ -27,7 +27,33 @@ function RawProbe() {
   );
 }
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  // Node 25+ leaves localStorage undefined unless --localstorage-file is set,
+  // and jsdom then skips installing its own.
+  if (typeof window.localStorage?.clear !== 'function') {
+    const store = new Map<string, string>();
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+        setItem: (key: string, value: string) => {
+          store.set(key, String(value));
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+        clear: () => {
+          store.clear();
+        },
+        key: (index: number) => [...store.keys()][index] ?? null,
+        get length() {
+          return store.size;
+        },
+      },
+    });
+  }
+  window.localStorage.clear();
+});
 afterEach(() => cleanup());
 
 describe('useLocalStorage', () => {

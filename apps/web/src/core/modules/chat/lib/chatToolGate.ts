@@ -10,6 +10,8 @@ export const CHAT_TOOL = {
   returnControl: 'tool.chat-console-return-control:execute',
   send: 'tool.chat-console-send:execute',
   transfer: 'tool.chat-console-transfer:execute',
+  close: 'tool.chat-console-close:execute',
+  dismiss: 'tool.chat-console-dismiss:execute',
 } as const;
 
 export interface PermissionState {

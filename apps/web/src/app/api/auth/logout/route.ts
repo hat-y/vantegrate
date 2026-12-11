@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
 import { REFRESH_COOKIE_NAME } from '@/core/auth/session-cookie';
 import { clearSessionCookies, readCookie } from '@/core/auth/sessionTokens';
+import { publicRedirectUrl } from '@/core/auth/publicRedirect';
 import { requestOrigin } from '@/core/auth/requestOrigin';
 
 /**
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
   await revokeUpstream(req);
   // The confirmation form below is a document navigation: land on /login.
   if (req.headers.get('sec-fetch-dest') === 'document') {
-    const redirect = NextResponse.redirect(new URL('/login', req.url), 303);
+    const redirect = NextResponse.redirect(publicRedirectUrl(req, '/login'), 303);
     clearSessionCookies(redirect);
     return redirect;
   }
@@ -90,7 +91,7 @@ export async function GET(req: Request): Promise<NextResponse> {
     });
   }
   await revokeUpstream(req);
-  const response = NextResponse.redirect(new URL('/login', req.url), 307);
+  const response = NextResponse.redirect(publicRedirectUrl(req, '/login'), 307);
   clearSessionCookies(response);
   return response;
 }

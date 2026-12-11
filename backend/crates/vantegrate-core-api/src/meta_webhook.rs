@@ -487,13 +487,14 @@ async fn process(
             .resolve_channel_line(PROVIDER_META_CLOUD, line)
             .await
             .map_err(|e| internal(&e))?;
+        let owner_line_id = owner.as_ref().map(|l| l.line_id);
         if owner.is_none_or(|l| l.tenant_id != tenant.id()) {
             // Not this tenant's (or no) active line: never touch the tenant's data for it.
             tracing::warn!(event = "meta.webhook.foreign_line", tenant = %tenant.slug(), line);
             continue;
         }
         for message in &batch.messages {
-            store_inbound(state, tenant, line, message, chat).await?;
+            store_inbound(state, tenant, line, owner_line_id, message, chat).await?;
         }
         if !batch.receipts.is_empty() {
             apply_receipts(state, tenant, &batch.receipts).await?;
@@ -516,6 +517,7 @@ async fn store_inbound(
     state: &AppState,
     tenant: &TenantContext,
     line: &str,
+    line_id: Option<uuid::Uuid>,
     m: &Inbound,
     chat: bool,
 ) -> Result<(), ApiError> {
@@ -541,6 +543,12 @@ async fn store_inbound(
         )
         .await
         .map_err(|e| internal(&e))?;
+    // The header shows the line the customer wrote to.
+    if let Some(line_id) = line_id {
+        tx.set_chat_conversation_line(conversation.id, line_id)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
     // The contact's profile name only fills a missing name: an operator's rename is kept.
     if let (None, Some(name)) = (&conversation.display_name, &name) {
         tx.set_chat_display_name(conversation.id, name)

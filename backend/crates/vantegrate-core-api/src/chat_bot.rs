@@ -347,6 +347,9 @@ mod tests {
             assigned_user_id: None,
             assignment_group_key: None,
             assigned_at: None,
+            channel_line_id: None,
+            segment: None,
+            escalation_reason: None,
             created_at: Utc::now(),
         };
         let items = vec![
@@ -392,6 +395,9 @@ mod tests {
             assigned_user_id: None,
             assignment_group_key: None,
             assigned_at: None,
+            channel_line_id: None,
+            segment: None,
+            escalation_reason: None,
             created_at: Utc::now(),
         };
         let items = vec![json!({

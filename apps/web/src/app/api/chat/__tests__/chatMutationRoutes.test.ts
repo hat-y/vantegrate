@@ -12,6 +12,9 @@ import * as rating from '../rating/[id]/route';
 import * as displayName from '../display-name/[id]/route';
 import * as folder from '../folder/[id]/route';
 import * as hitl from '../hitl/[id]/route';
+import * as close from '../conversations/[id]/close/route';
+import * as reopen from '../conversations/[id]/reopen/route';
+import * as discard from '../conversations/[id]/discard/route';
 import * as messages from '../conversations/[id]/messages/route';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;
@@ -77,6 +80,30 @@ const cases: Case[] = [
     backendPath: (id) => `/api/chat/conversations/${id}/human-in-the-loop`,
     body: '{"isHumanInTheLoop":false,"unassign":true}',
     ok: { id: ID, isHumanInTheLoop: false },
+  },
+  {
+    name: 'close',
+    call: (id) => close.POST(incoming('POST', `/api/chat/conversations/${ID}/close`), ctx(id)),
+    method: 'POST',
+    backendPath: (id) => `/api/chat/conversations/${id}/close`,
+    body: undefined,
+    ok: { id: ID, isClosed: true },
+  },
+  {
+    name: 'reopen',
+    call: (id) => reopen.POST(incoming('POST', `/api/chat/conversations/${ID}/reopen`), ctx(id)),
+    method: 'POST',
+    backendPath: (id) => `/api/chat/conversations/${id}/reopen`,
+    body: undefined,
+    ok: { id: ID, isClosed: true },
+  },
+  {
+    name: 'discard',
+    call: (id) => discard.POST(incoming('POST', `/api/chat/conversations/${ID}/discard`), ctx(id)),
+    method: 'POST',
+    backendPath: (id) => `/api/chat/conversations/${id}/discard`,
+    body: undefined,
+    ok: { id: ID, isClosed: true },
   },
   {
     name: 'messages GET (thread poll)',

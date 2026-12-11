@@ -21,6 +21,12 @@
 //! | `PATCH /conversations/{id}/folder` | send | 200 |
 //! | `POST /conversations/{id}/assign` | transfer | 200 conversation (audited) |
 //! | `POST /conversations/{id}/read` | read | 200 |
+//! | `POST /conversations/{id}/close` | close | 200 conversation (409 `CONVERSATION_ALREADY_CLOSED`) |
+//! | `POST /conversations/{id}/reopen` | close | 200 conversation (409 `CONVERSATION_NOT_CLOSED`) |
+//! | `POST /conversations/{id}/discard` | dismiss | 200 conversation (409 `NO_INTERVENTION_PENDING`) |
+//!
+//! `discard` is Salesforce's "Descartar" (`dismissIntervention`): it clears the pending request for
+//! a person (`needsHumanIntervention`, `escalationReason`) and nothing else; it does not take control.
 //!
 //! Errors: 404 `CONVERSATION_NOT_FOUND` (unknown, foreign tenant or malformed id), 409 for an
 //! invalid transition, 400 `VALIDATION_ERROR` with `errors[].pointer`. Nothing is dispatched here:
@@ -50,11 +56,12 @@ use vantegrate_core_types::arconte_console::{
 };
 use vantegrate_core_types::arconte_documents::STATUSES as DOCUMENT_STATUSES;
 use vantegrate_core_types::chat::{
-    ChatConversationDto, ChatConversationPageDto, ChatDisplayNameDto, ChatFolderDto,
-    ChatFolderMoveDto, ChatFoldersDto, ChatMessageDto, ChatMessagePageDto, ChatOperatorDto,
-    ChatOperatorsDto, ChatRatingDto, ChatReadDto, ChatViewCountsDto, INTERVENTION_WINDOW_HOURS,
-    MAX_COMMENT_CHARS, MAX_DISPLAY_NAME_CHARS, MAX_GROUP_CHARS, MAX_MESSAGE_CHARS, TOOL_READ,
-    TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
+    ChatAiState, ChatConversationDto, ChatConversationPageDto, ChatDisplayNameDto, ChatFolderDto,
+    ChatFolderMoveDto, ChatFoldersDto, ChatLineDto, ChatMessageDto, ChatMessagePageDto,
+    ChatOperatorDto, ChatOperatorsDto, ChatRatingDto, ChatRatingStatsDto, ChatReadDto,
+    ChatReplyWindowDto, ChatViewCountsDto, INTERVENTION_WINDOW_HOURS, MAX_COMMENT_CHARS,
+    MAX_DISPLAY_NAME_CHARS, MAX_GROUP_CHARS, MAX_MESSAGE_CHARS, REPLY_WINDOW_HOURS, TOOL_CLOSE,
+    TOOL_DISMISS, TOOL_READ, TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
 };
 use vantegrate_core_types::grants::{Action, ResourceType};
 
@@ -89,6 +96,14 @@ console_tool!(
     /// `tool.chat-console-transfer:execute`: assign or reassign a conversation (split from send).
     ChatTransfer = TOOL_TRANSFER
 );
+console_tool!(
+    /// `tool.chat-console-close:execute`: close and reopen.
+    ChatClose = TOOL_CLOSE
+);
+console_tool!(
+    /// `tool.chat-console-dismiss:execute`: discard a request for a person.
+    ChatDismiss = TOOL_DISMISS
+);
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -117,6 +132,18 @@ pub fn routes() -> Router<AppState> {
         .route("/api/chat/conversations/{id}/folder", patch(move_to_folder))
         .route("/api/chat/conversations/{id}/assign", post(assign))
         .route("/api/chat/conversations/{id}/read", post(mark_read))
+        .route(
+            "/api/chat/conversations/{id}/close",
+            post(close_conversation),
+        )
+        .route(
+            "/api/chat/conversations/{id}/reopen",
+            post(reopen_conversation),
+        )
+        .route(
+            "/api/chat/conversations/{id}/discard",
+            post(discard_request),
+        )
 }
 
 // ---- Parsing ------------------------------------------------------------------------------
@@ -530,12 +557,54 @@ pub(crate) fn decode_message_cursor(raw: &str) -> Result<(DateTime<Utc>, Uuid), 
 
 // ---- DTOs ---------------------------------------------------------------------------------
 
-fn conversation_dto(
-    c: ChatConversation,
+/// What the header shows about a conversation besides its own columns.
+struct Extras {
     rating: Option<i16>,
+    rating_stats: Option<(f64, i64)>,
     assigned_user_name: Option<String>,
     is_unread: bool,
-) -> ChatConversationDto {
+    line_label: Option<String>,
+    last_inbound: Option<DateTime<Utc>>,
+}
+
+/// The 24 h customer-service window (WhatsApp): it closes [`REPLY_WINDOW_HOURS`] after the
+/// customer's last message and reopens only when the customer writes again. Channels without such a
+/// window (web chat, and Instagram/TikTok, which are not delivered) have none: `None`. A WhatsApp
+/// conversation where the customer never wrote has a closed window without a closing time.
+fn reply_window(
+    channel: &str,
+    last_inbound: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Option<ChatReplyWindowDto> {
+    if channel != ChatChannel::Whatsapp.as_str() {
+        return None;
+    }
+    let closes_at = last_inbound.map(|at| at + Duration::hours(REPLY_WINDOW_HOURS));
+    Some(ChatReplyWindowDto {
+        open: closes_at.is_some_and(|at| at > now),
+        closes_at: closes_at.map(iso),
+    })
+}
+
+/// Who answers: a person (`human`), nobody until a person acts on the bot's request (`paused`), or
+/// the agent (`bot`).
+fn ai_state(c: &ChatConversation) -> ChatAiState {
+    if c.is_human_in_the_loop {
+        ChatAiState::Human
+    } else if c.needs_human_intervention {
+        ChatAiState::Paused
+    } else {
+        ChatAiState::Bot
+    }
+}
+
+fn conversation_dto(c: ChatConversation, x: Extras, now: DateTime<Utc>) -> ChatConversationDto {
+    let ai_state = ai_state(&c);
+    let reply_window = reply_window(&c.channel, x.last_inbound, now);
+    let channel_line = c.channel_line_id.map(|id| ChatLineDto {
+        id: id.to_string(),
+        label: x.line_label.unwrap_or_default(),
+    });
     ChatConversationDto {
         id: c.id.to_string(),
         phone_number: c.session_key.clone(),
@@ -551,13 +620,23 @@ fn conversation_dto(
         last_message_date: iso(c.last_message_date),
         last_message_preview: c.last_message_preview,
         folder_id: c.folder_id.map(|f| f.to_string()),
-        rating,
+        rating: x.rating,
         assigned_user_id: c.assigned_user_id.map(|u| u.to_string()),
-        assigned_user_name,
+        assigned_user_name: x.assigned_user_name,
         assignment_group_key: c.assignment_group_key,
         assigned_at: c.assigned_at.map(iso),
-        is_unread,
+        is_unread: x.is_unread,
         created_at: iso(c.created_at),
+        channel_line,
+        segment: c.segment,
+        reply_window,
+        calls_enabled: false,
+        related_record: None,
+        ai_state,
+        escalation_reason: c.escalation_reason,
+        rating_stats: x
+            .rating_stats
+            .map(|(average, count)| ChatRatingStatsDto { average, count }),
         latest_document: None,
         document_count: None,
     }
@@ -571,25 +650,41 @@ pub(crate) async fn conversation_dtos(
 ) -> Result<Vec<ChatConversationDto>, ApiError> {
     let ids: Vec<Uuid> = rows.iter().map(|c| c.id).collect();
     let assignees: Vec<Uuid> = rows.iter().filter_map(|c| c.assigned_user_id).collect();
+    let lines: Vec<Uuid> = rows.iter().filter_map(|c| c.channel_line_id).collect();
     let ratings = tx
         .latest_chat_ratings(&ids)
         .await
         .map_err(|e| internal(&e))?;
+    let stats = tx.chat_rating_stats(&ids).await.map_err(|e| internal(&e))?;
     let names = tx
         .chat_user_names(&assignees)
+        .await
+        .map_err(|e| internal(&e))?;
+    let line_labels = tx
+        .chat_line_labels(&lines)
+        .await
+        .map_err(|e| internal(&e))?;
+    let inbound = tx
+        .chat_last_inbound_dates(&ids)
         .await
         .map_err(|e| internal(&e))?;
     let unread = tx
         .unread_chat_conversations(viewer, &ids)
         .await
         .map_err(|e| internal(&e))?;
+    let now = Utc::now();
     Ok(rows
         .into_iter()
         .map(|c| {
-            let rating = ratings.get(&c.id).copied();
-            let name = c.assigned_user_id.and_then(|u| names.get(&u).cloned());
-            let is_unread = unread.contains(&c.id);
-            conversation_dto(c, rating, name, is_unread)
+            let extras = Extras {
+                rating: ratings.get(&c.id).copied(),
+                rating_stats: stats.get(&c.id).copied(),
+                assigned_user_name: c.assigned_user_id.and_then(|u| names.get(&u).cloned()),
+                is_unread: unread.contains(&c.id),
+                line_label: c.channel_line_id.and_then(|l| line_labels.get(&l).cloned()),
+                last_inbound: inbound.get(&c.id).copied(),
+            };
+            conversation_dto(c, extras, now)
         })
         .collect())
 }
@@ -1585,6 +1680,112 @@ async fn assign(
     Ok(Json(dto))
 }
 
+/// Folder rules after a state change; non-fatal like after a HITL change (a failure is logged and
+/// rolled back to its savepoint).
+async fn refile(tx: &mut TenantTx, id: Uuid, after: &str) -> Result<(), ApiError> {
+    if let Err(rule_error) = tx
+        .apply_chat_folder_rules_isolated(id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        tracing::warn!(conversation = %id, error = %rule_error, "chat folder rules failed after {after}");
+    }
+    Ok(())
+}
+
+/// Closes (`close`) or reopens a conversation: an open/closed switch with `closed_at` sealed on the
+/// way in and cleared on the way out. Needs no body. A repeat is 409 (Salesforce answers "no change").
+async fn set_closed(
+    state: &AppState,
+    licence: ConsoleLicence,
+    principal: Principal,
+    raw_id: &str,
+    close: bool,
+) -> Result<Json<ChatConversationDto>, ApiError> {
+    let id = conversation_id(raw_id)?;
+    let actor = actor_of(&principal);
+    let mut tx = begin(state, &principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
+    let current = tx
+        .lock_chat_conversation(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(conversation_not_found)?;
+    if current.is_closed == close {
+        return Err(if close {
+            conflict(
+                code::CONVERSATION_ALREADY_CLOSED,
+                "La conversación ya está cerrada",
+            )
+        } else {
+            conflict(
+                code::CONVERSATION_NOT_CLOSED,
+                "La conversación no está cerrada",
+            )
+        });
+    }
+    tx.set_chat_closed(id, close, &actor, Utc::now())
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(conversation_not_found)?;
+    refile(&mut tx, id, if close { "closing" } else { "reopening" }).await?;
+    let dto = one_conversation_dto(&mut tx, id, principal.user.id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(dto))
+}
+
+async fn close_conversation(
+    State(state): State<AppState>,
+    licence: ConsoleLicence,
+    guard: RequireCapability<ChatClose>,
+    Path(raw_id): Path<String>,
+) -> Result<Json<ChatConversationDto>, ApiError> {
+    set_closed(&state, licence, guard.principal, &raw_id, true).await
+}
+
+async fn reopen_conversation(
+    State(state): State<AppState>,
+    licence: ConsoleLicence,
+    guard: RequireCapability<ChatClose>,
+    Path(raw_id): Path<String>,
+) -> Result<Json<ChatConversationDto>, ApiError> {
+    set_closed(&state, licence, guard.principal, &raw_id, false).await
+}
+
+/// "Descartar" (Salesforce `dismissIntervention`): clears the pending request for a person without
+/// taking control. 409 `NO_INTERVENTION_PENDING` when none is pending.
+async fn discard_request(
+    State(state): State<AppState>,
+    licence: ConsoleLicence,
+    guard: RequireCapability<ChatDismiss>,
+    Path(raw_id): Path<String>,
+) -> Result<Json<ChatConversationDto>, ApiError> {
+    let id = conversation_id(&raw_id)?;
+    let principal = guard.principal;
+    let actor = actor_of(&principal);
+    let mut tx = begin(&state, &principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
+    let current = tx
+        .lock_chat_conversation(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(conversation_not_found)?;
+    if !current.needs_human_intervention {
+        return Err(conflict(
+            code::NO_INTERVENTION_PENDING,
+            "La conversación no tiene un pedido de intervención humana pendiente",
+        ));
+    }
+    tx.dismiss_chat_intervention(id, &actor)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(conversation_not_found)?;
+    refile(&mut tx, id, "dismissing a request").await?;
+    let dto = one_conversation_dto(&mut tx, id, principal.user.id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(dto))
+}
+
 async fn mark_read(
     State(state): State<AppState>,
     licence: ConsoleLicence,
@@ -1856,6 +2057,9 @@ mod tests {
             assignment_group_key: None,
             assigned_at: None,
             created_at: now,
+            channel_line_id: None,
+            segment: None,
+            escalation_reason: None,
         };
         assert!(is_live(&base, now));
         let stale = ChatConversation {
@@ -1863,5 +2067,78 @@ mod tests {
             ..base
         };
         assert!(!is_live(&stale, now));
+    }
+
+    fn conv(channel: &str) -> ChatConversation {
+        let now = Utc::now();
+        ChatConversation {
+            id: Uuid::now_v7(),
+            channel: channel.into(),
+            session_key: "s".into(),
+            subscriber_id: None,
+            display_name: None,
+            is_human_in_the_loop: false,
+            needs_human_intervention: false,
+            had_human_intervention: false,
+            had_error: false,
+            is_closed: false,
+            closed_at: None,
+            follow_up_sent: false,
+            last_message_date: now,
+            last_message_preview: None,
+            folder_id: None,
+            assigned_user_id: None,
+            assignment_group_key: None,
+            assigned_at: None,
+            created_at: now,
+            channel_line_id: None,
+            segment: None,
+            escalation_reason: None,
+        }
+    }
+
+    #[test]
+    fn the_whatsapp_reply_window_closes_24_hours_after_the_last_inbound_message() {
+        let now = Utc::now();
+        let last = now - Duration::hours(23);
+        let open = reply_window("Whatsapp", Some(last), now).unwrap();
+        assert!(open.open);
+        assert_eq!(open.closes_at, Some(iso(last + Duration::hours(24))));
+
+        let last = now - Duration::hours(25);
+        let closed = reply_window("Whatsapp", Some(last), now).unwrap();
+        assert!(!closed.open);
+        assert_eq!(closed.closes_at, Some(iso(last + Duration::hours(24))));
+
+        // Exactly 24 h: the window is closed at its closing instant.
+        let edge = reply_window("Whatsapp", Some(now - Duration::hours(24)), now).unwrap();
+        assert!(!edge.open);
+    }
+
+    #[test]
+    fn a_whatsapp_conversation_the_customer_never_wrote_in_has_a_closed_window_without_a_time() {
+        let w = reply_window("Whatsapp", None, Utc::now()).unwrap();
+        assert!(!w.open);
+        assert_eq!(w.closes_at, None);
+    }
+
+    #[test]
+    fn channels_without_a_customer_service_window_have_none() {
+        let now = Utc::now();
+        for channel in ["Web", "Instagram", "TikTok"] {
+            assert_eq!(reply_window(channel, Some(now), now), None, "{channel}");
+        }
+    }
+
+    #[test]
+    fn the_ai_state_follows_who_answers() {
+        let mut c = conv("Web");
+        assert_eq!(ai_state(&c), ChatAiState::Bot);
+        c.needs_human_intervention = true;
+        assert_eq!(ai_state(&c), ChatAiState::Paused);
+        c.is_human_in_the_loop = true;
+        assert_eq!(ai_state(&c), ChatAiState::Human);
+        c.needs_human_intervention = false;
+        assert_eq!(ai_state(&c), ChatAiState::Human);
     }
 }

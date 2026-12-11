@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { REFRESH_COOKIE_NAME } from '@/core/auth/session-cookie';
+import { publicRedirectUrl } from '@/core/auth/publicRedirect';
 import {
   REFRESHED_MARKER_COOKIE,
   clearSessionCookies,
@@ -53,7 +54,7 @@ export async function GET(req: Request): Promise<NextResponse> {
   const refreshValue = readCookie(req, REFRESH_COOKIE_NAME);
 
   const toLogin = () => {
-    const response = NextResponse.redirect(new URL('/login', url), 307);
+    const response = NextResponse.redirect(publicRedirectUrl(req, '/login'), 307);
     clearSessionCookies(response);
     return response;
   };
@@ -64,7 +65,7 @@ export async function GET(req: Request): Promise<NextResponse> {
     if (outcome.rejected) return toLogin();
     return NextResponse.json({ error: MESSAGES.unavailable }, { status: 502 });
   }
-  const response = NextResponse.redirect(new URL(next, url), 307);
+  const response = NextResponse.redirect(publicRedirectUrl(req, next), 307);
   setSessionCookies(response, outcome.tokens);
   // Loop guard: a rejected session right after this redirect means logout.
   response.cookies.set(REFRESHED_MARKER_COOKIE, '1', {

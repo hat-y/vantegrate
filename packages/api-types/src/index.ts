@@ -746,6 +746,45 @@ export interface ChatAssignRequestDto {
 	group?: string;
 }
 
+/** The integration line a conversation came through. */
+export interface ChatLineDto {
+	id: string;
+	/** The line's display name. */
+	label: string;
+}
+
+/** The customer-service reply window of a conversation. */
+export interface ChatReplyWindowDto {
+	/** Last customer message + 24 h (ISO 8601); `null` when the customer never wrote. */
+	closesAt?: string;
+	/** Whether `closesAt` is still in the future when the response was built. */
+	open: boolean;
+}
+
+/** The record linked to a conversation (Salesforce "Ver registro"). */
+export interface ChatRelatedRecordDto {
+	objectApiName: string;
+	id: string;
+	name: string;
+}
+
+/** Who answers the customer now (the "AI state" of the header strip). */
+export enum ChatAiState {
+	/** The agent (bot) answers. */
+	Bot = "bot",
+	/** A person has the conversation (human in the loop). */
+	Human = "human",
+	/** The bot asked for a person and is silent until somebody takes or dismisses the request. */
+	Paused = "paused",
+}
+
+/** Average and number of the ratings of a conversation. */
+export interface ChatRatingStatsDto {
+	/** Mean of the 1-5 ratings, rounded to two decimals. */
+	average: number;
+	count: number;
+}
+
 export interface ChatConversationDto {
 	id: string;
 	/** The channel's identifier of the contact (phone number, subscriber or web session). */
@@ -774,6 +813,24 @@ export interface ChatConversationDto {
 	/** Has an inbound message newer than the caller's read marker. */
 	isUnread: boolean;
 	createdAt: string;
+	/**
+	 * Integration line the conversation came through; `null` for web chat (and for history that
+	 * predates the line being stored).
+	 */
+	channelLine?: ChatLineDto;
+	/** Segment of the contact; `null` unless set (Salesforce shows it behind a flag). */
+	segment?: string;
+	/** 24 h reply window from the last inbound message; `null` for channels without one (web). */
+	replyWindow?: ChatReplyWindowDto;
+	/** Whether the header offers "Llamar". Always `false`: the backend has no calling capability. */
+	callsEnabled: boolean;
+	/** Linked record; always `null` today: conversations are not linked to a Customer. */
+	relatedRecord?: ChatRelatedRecordDto;
+	aiState: ChatAiState;
+	/** Why the bot asked for a person; `null` when no request is pending. */
+	escalationReason?: string;
+	/** Average and count of all ratings; `null` when never rated. `rating` keeps the latest one. */
+	ratingStats?: ChatRatingStatsDto;
 	/** Arconte mode (`scope=arconte`) only: the newest live document of the conversation. */
 	latestDocument?: ArconteLatestDocument;
 	/** Arconte mode only: how many live documents the conversation carries. */

@@ -99,6 +99,9 @@ async fn another_tenant_gets_404_on_every_route_and_changes_nothing() {
             path(id, "read"),
             Some(json!({ "upTo": "2030-01-01T00:00:00Z" })),
         ),
+        (Method::POST, path(id, "close"), None),
+        (Method::POST, path(id, "reopen"), None),
+        (Method::POST, path(id, "discard"), None),
     ];
     for (method, p, body) in calls {
         let res = call(method.clone(), GLOBEX, &p, Some(&foreign), body.clone()).await;
