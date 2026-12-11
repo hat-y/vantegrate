@@ -102,23 +102,48 @@ impl TenantTx {
 
     /// Every folder (archived included) by (sort_order, id) with its live conversation count.
     pub async fn list_chat_folders_admin(&mut self) -> Result<Vec<AdminFolder>, StoreError> {
+        self.list_chat_folders_admin_in(false).await
+    }
+
+    /// [`Self::list_chat_folders_admin`]; with `arconte_only` the counts only have conversations
+    /// that carry a live Arconte document.
+    pub async fn list_chat_folders_admin_in(
+        &mut self,
+        arconte_only: bool,
+    ) -> Result<Vec<AdminFolder>, StoreError> {
         Ok(sqlx::query_as(
             "SELECT f.id, f.key, f.label, f.sort_order, f.archived_at, \
                     count(c.id) AS conversation_count, f.created_at, f.updated_at \
              FROM chat_folders f \
              LEFT JOIN console_conversations c \
                     ON c.folder_id = f.id AND c.tenant_id = f.tenant_id AND c.deleted_at IS NULL \
+                   AND (NOT $1 OR EXISTS (SELECT 1 FROM arconte_documents d \
+                        WHERE d.conversation_id = c.id AND d.deleted_at IS NULL)) \
              GROUP BY f.id ORDER BY f.sort_order, f.id",
         )
+        .bind(arconte_only)
         .fetch_all(&mut **self)
         .await?)
     }
 
     /// Live conversations that sit in no folder.
     pub async fn count_unfiled_chat_conversations(&mut self) -> Result<i64, StoreError> {
+        self.count_unfiled_chat_conversations_in(false).await
+    }
+
+    /// [`Self::count_unfiled_chat_conversations`]; with `arconte_only` only those that carry a
+    /// live Arconte document.
+    pub async fn count_unfiled_chat_conversations_in(
+        &mut self,
+        arconte_only: bool,
+    ) -> Result<i64, StoreError> {
         Ok(sqlx::query_scalar(
-            "SELECT count(*) FROM console_conversations WHERE folder_id IS NULL AND deleted_at IS NULL",
+            "SELECT count(*) FROM console_conversations c \
+             WHERE c.folder_id IS NULL AND c.deleted_at IS NULL \
+               AND (NOT $1 OR EXISTS (SELECT 1 FROM arconte_documents d \
+                    WHERE d.conversation_id = c.id AND d.deleted_at IS NULL))",
         )
+        .bind(arconte_only)
         .fetch_one(&mut **self)
         .await?)
     }

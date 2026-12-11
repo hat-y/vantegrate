@@ -160,7 +160,7 @@ async fn a_pdf_on_whatsapp_becomes_a_linked_document_that_is_read_and_answered_o
     // The thread shows it, and the console lists the conversation with the document's chip data.
     let thread = get(
         ACME,
-        &format!("{API}/conversations/{conversation}/messages"),
+        &format!("/api/chat/conversations/{conversation}/messages"),
         &t,
     )
     .await
@@ -175,11 +175,16 @@ async fn a_pdf_on_whatsapp_becomes_a_linked_document_that_is_read_and_answered_o
         sources.contains(&"arconte") && sources.contains(&"channel"),
         "{sources:?}"
     );
-    let list = get(ACME, &format!("{API}/conversations?search={from}"), &t)
-        .await
-        .ok(200);
+    let list = get(
+        ACME,
+        &format!("/api/chat/conversations?scope=arconte&search={from}"),
+        &t,
+    )
+    .await
+    .ok(200);
     let row = &list["conversations"][0];
-    assert_eq!(row["conversation"]["id"], conversation.to_string());
+    assert_eq!(row["id"], conversation.to_string());
+    assert_eq!(row["latestDocument"]["id"], id.as_str());
     assert_eq!(row["latestDocument"]["code"], doc["code"]);
     assert_eq!(row["latestDocument"]["status"], doc["status"]);
     assert_eq!(row["documentCount"], 1);

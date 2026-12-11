@@ -155,51 +155,6 @@ export interface ArconteConsoleCounts {
 	exported: number;
 }
 
-export interface ChatConversationDto {
-	id: string;
-	/** The channel's identifier of the contact (phone number, subscriber or web session). */
-	sessionKey: string;
-	/** Same value as `sessionKey` (the TS name the web client reads). */
-	phoneNumber: string;
-	subscriberId?: string;
-	displayName?: string;
-	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
-	channel: string;
-	isHumanInTheLoop: boolean;
-	needsHumanIntervention: boolean;
-	hadHumanIntervention: boolean;
-	isClosed: boolean;
-	closedAt?: string;
-	lastMessageDate: string;
-	lastMessagePreview?: string;
-	folderId?: string;
-	/** Latest rating 1-5, `null` when never rated. */
-	rating?: number;
-	/** Operator in charge (S37); `null` when nobody is. */
-	assignedUserId?: string;
-	assignedUserName?: string;
-	assignmentGroupKey?: string;
-	assignedAt?: string;
-	/** Has an inbound message newer than the caller's read marker. */
-	isUnread: boolean;
-	createdAt: string;
-}
-
-/** The newest live document of a conversation: what the row's chip shows ("ARC-000147 · En revisión"). */
-export interface ArconteLatestDocument {
-	code: string;
-	/** Status key: `processing`, `review`, `validated`, `approved`, `exported`, `error`. */
-	status: string;
-	supplierName?: string;
-}
-
-/** A conversation of the console (the chat console's own DTO) with its Arconte documents summary. */
-export interface ArconteConversation {
-	conversation: ChatConversationDto;
-	latestDocument: ArconteLatestDocument;
-	documentCount: number;
-}
-
 /** Severity of a validation check (T8): `OK`, `WARN` or `ERROR`. An `ERROR` blocks the approval. */
 export enum ArconteSeverity {
 	Ok = "OK",
@@ -293,14 +248,6 @@ export interface ArconteConversationDocuments {
 	documents: ArconteDocument[];
 }
 
-/** `GET /api/v1/arconte/conversations`. */
-export interface ArconteConversationList {
-	conversations: ArconteConversation[];
-	/** Pass it as `cursor` for the next page; `null` on the last page. */
-	nextCursor?: string;
-	counts: ArconteConsoleCounts;
-}
-
 /** Counts for the filter bar: per status and per source (each ignores its own filter). */
 export interface ArconteDocumentCounts {
 	byStatus: Record<string, number>;
@@ -381,6 +328,15 @@ export interface ArconteInsights {
 	byStatus: ArconteInsightsSlice[];
 	/** One entry per channel, zeros included. */
 	bySource: ArconteInsightsSlice[];
+}
+
+/** The newest live document of a conversation: what the row's chip shows ("ARC-000147 · En revisión"). */
+export interface ArconteLatestDocument {
+	id: string;
+	code: string;
+	/** Status key: `processing`, `review`, `validated`, `approved`, `exported`, `error`. */
+	status: string;
+	supplierName?: string;
 }
 
 /**
@@ -790,6 +746,40 @@ export interface ChatAssignRequestDto {
 	group?: string;
 }
 
+export interface ChatConversationDto {
+	id: string;
+	/** The channel's identifier of the contact (phone number, subscriber or web session). */
+	sessionKey: string;
+	/** Same value as `sessionKey` (the TS name the web client reads). */
+	phoneNumber: string;
+	subscriberId?: string;
+	displayName?: string;
+	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
+	channel: string;
+	isHumanInTheLoop: boolean;
+	needsHumanIntervention: boolean;
+	hadHumanIntervention: boolean;
+	isClosed: boolean;
+	closedAt?: string;
+	lastMessageDate: string;
+	lastMessagePreview?: string;
+	folderId?: string;
+	/** Latest rating 1-5, `null` when never rated. */
+	rating?: number;
+	/** Operator in charge (S37); `null` when nobody is. */
+	assignedUserId?: string;
+	assignedUserName?: string;
+	assignmentGroupKey?: string;
+	assignedAt?: string;
+	/** Has an inbound message newer than the caller's read marker. */
+	isUnread: boolean;
+	createdAt: string;
+	/** Arconte mode (`scope=arconte`) only: the newest live document of the conversation. */
+	latestDocument?: ArconteLatestDocument;
+	/** Arconte mode only: how many live documents the conversation carries. */
+	documentCount?: number;
+}
+
 export interface ChatConversationPageDto {
 	conversations: ChatConversationDto[];
 	/** Pass it as `cursor` for the next page; `null` on the last page. */
@@ -965,6 +955,8 @@ export interface ChatViewCountsDto {
 	withAgent: number;
 	unread: number;
 	open: number;
+	/** Conversations per Arconte view: only with `scope=arconte` (or a tenant without Sellium chat). */
+	arconte?: ArconteConsoleCounts;
 }
 
 /** A set that is a component of a group. */

@@ -64,16 +64,8 @@ pub fn routes() -> Router<AppState> {
         .route("/settings", get(get_settings).put(put_settings))
         .route("/insights", get(get_insights))
         .route(
-            "/conversations",
-            get(crate::arconte_console::list_conversations),
-        )
-        .route(
             "/conversations/{id}/documents",
             get(crate::arconte_console::conversation_documents),
-        )
-        .route(
-            "/conversations/{id}/messages",
-            get(crate::arconte_console::conversation_messages),
         )
 }
 

@@ -235,16 +235,29 @@ impl TenantTx {
         &mut self,
         include_archived: bool,
     ) -> Result<Vec<ChatFolder>, StoreError> {
+        self.list_chat_folders_in(include_archived, false).await
+    }
+
+    /// [`Self::list_chat_folders`]; with `arconte_only` each count only has the conversations
+    /// that carry a live Arconte document.
+    pub async fn list_chat_folders_in(
+        &mut self,
+        include_archived: bool,
+        arconte_only: bool,
+    ) -> Result<Vec<ChatFolder>, StoreError> {
         Ok(sqlx::query_as(
             "SELECT f.id, f.key, f.label, f.sort_order, f.archived_at, \
                     count(c.id) AS conversation_count \
              FROM chat_folders f \
              LEFT JOIN console_conversations c \
                     ON c.folder_id = f.id AND c.tenant_id = f.tenant_id AND c.deleted_at IS NULL \
+                   AND (NOT $2 OR EXISTS (SELECT 1 FROM arconte_documents d \
+                        WHERE d.conversation_id = c.id AND d.deleted_at IS NULL)) \
              WHERE ($1 OR f.archived_at IS NULL) \
              GROUP BY f.id ORDER BY f.sort_order, f.id",
         )
         .bind(include_archived)
+        .bind(arconte_only)
         .fetch_all(&mut **self)
         .await?)
     }
@@ -437,7 +450,19 @@ pub struct ConversationFilter {
     pub assigned: bool,
     /// Only conversations unread for this user (see `chat_assign::unread_sql`).
     pub unread_for: Option<Uuid>,
+    /// Arconte scope: only conversations with at least one live Arconte document, narrowed by the
+    /// status/supplier of the LATEST document; `search` then reaches the documents too.
+    pub arconte: Option<ArconteFilter>,
     pub after: Option<ConversationCursor>,
+}
+
+/// The document filters of [`ConversationFilter::arconte`] (all AND, both optional).
+#[derive(Debug, Clone, Default)]
+pub struct ArconteFilter {
+    /// A document status key (`review`, `error`, `approved`, `exported`...).
+    pub status: Option<String>,
+    /// Case-insensitive substring of the supplier name.
+    pub supplier: Option<String>,
 }
 
 /// A page and whether more rows follow it (the query reads `limit + 1`, like TS).
@@ -675,6 +700,13 @@ impl TenantTx {
         };
         let after = filter.after.as_ref();
         let unread = unread_sql("console_conversations", "$14");
+        let latest = "(SELECT d.{} FROM arconte_documents d \
+             WHERE d.conversation_id = console_conversations.id AND d.deleted_at IS NULL \
+             ORDER BY d.created_at DESC, d.id DESC LIMIT 1)";
+        let (latest_status, latest_supplier) = (
+            latest.replacen("{}", "status", 1),
+            latest.replacen("{}", "supplier_name", 1),
+        );
         let rows: Vec<ChatConversation> = sqlx::query_as(&format!(
             "SELECT {CONV_COLS} FROM console_conversations \
              WHERE deleted_at IS NULL \
@@ -687,7 +719,18 @@ impl TenantTx {
                AND ($7::text IS NULL \
                     OR strpos(lower(COALESCE(display_name, '')), lower($7)) > 0 \
                     OR strpos(lower(session_key), lower($7)) > 0 \
-                    OR strpos(lower(COALESCE(last_message_preview, '')), lower($7)) > 0) \
+                    OR strpos(lower(COALESCE(last_message_preview, '')), lower($7)) > 0 \
+                    OR ($16 AND EXISTS (SELECT 1 FROM arconte_documents d \
+                        WHERE d.conversation_id = console_conversations.id \
+                          AND d.deleted_at IS NULL \
+                          AND (strpos(lower(d.code), lower($7)) > 0 \
+                            OR strpos(lower(COALESCE(d.supplier_name, '')), lower($7)) > 0 \
+                            OR strpos(lower(COALESCE(d.file_name, '')), lower($7)) > 0)))) \
+               AND (NOT $16 OR EXISTS (SELECT 1 FROM arconte_documents d \
+                    WHERE d.conversation_id = console_conversations.id AND d.deleted_at IS NULL)) \
+               AND ($17::text IS NULL OR {latest_status} = $17) \
+               AND ($18::text IS NULL \
+                    OR strpos(lower(COALESCE({latest_supplier}, '')), lower($18)) > 0) \
                AND ($8::int IS NULL \
                     OR (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END, \
                         last_message_date, id) < ($8::int, $9::timestamptz, $10::uuid)) \
@@ -714,6 +757,9 @@ impl TenantTx {
         .bind(filter.unassigned)
         .bind(filter.unread_for)
         .bind(filter.assigned)
+        .bind(filter.arconte.is_some())
+        .bind(filter.arconte.as_ref().and_then(|a| a.status.as_deref()))
+        .bind(filter.arconte.as_ref().and_then(|a| a.supplier.as_deref()))
         .fetch_all(&mut **self)
         .await?;
         Ok(Page::from_rows(rows, limit))

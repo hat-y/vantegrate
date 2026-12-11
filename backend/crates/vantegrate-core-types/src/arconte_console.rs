@@ -1,11 +1,14 @@
-//! DTOs of the Arconte console (`/api/v1/arconte/conversations`, T11 of arconte-os, L11): the chat
-//! console's conversations that carry at least one Arconte document. Member names are camelCase.
+//! DTOs of the Arconte side of the chat console (T11/T13 of arconte-os, L11, L19): the console is
+//! the Sellium chat console (`/api/chat/*`) in "Arconte mode" (`scope=arconte`, or a tenant with
+//! Arconte and no Sellium chat), whose conversations carry at least one Arconte document. The rows
+//! add [`ArconteLatestDocument`] and a document count to the chat DTO, the counts add
+//! [`ArconteConsoleCounts`]; the cards of a thread come from
+//! `GET /api/v1/arconte/conversations/{id}/documents`. Member names are camelCase.
 
 use serde::Serialize;
 use typeshare::typeshare;
 
 use crate::arconte_documents::ArconteDocument;
-use crate::chat::ChatConversationDto;
 
 /// Views of the console bar: `all` (todas con documentos), `review` (para revisar), `error` (con
 /// error), `approved` (listas para exportar), `mine` (mías: assigned to the caller), `exported`.
@@ -16,26 +19,16 @@ pub const VIEWS: [&str; 6] = ["all", "review", "error", "approved", "mine", "exp
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArconteLatestDocument {
+    pub id: String,
     pub code: String,
     /// Status key: `processing`, `review`, `validated`, `approved`, `exported`, `error`.
     pub status: String,
     pub supplier_name: Option<String>,
 }
 
-/// A conversation of the console (the chat console's own DTO) with its Arconte documents summary.
-#[typeshare]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArconteConversation {
-    pub conversation: ChatConversationDto,
-    pub latest_document: ArconteLatestDocument,
-    #[typeshare(serialized_as = "i32")]
-    pub document_count: i64,
-}
-
 /// Conversations per view of the bar (independent of the list's filters).
 #[typeshare]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArconteConsoleCounts {
     #[typeshare(serialized_as = "i32")]
@@ -50,17 +43,6 @@ pub struct ArconteConsoleCounts {
     pub mine: i64,
     #[typeshare(serialized_as = "i32")]
     pub exported: i64,
-}
-
-/// `GET /api/v1/arconte/conversations`.
-#[typeshare]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ArconteConversationList {
-    pub conversations: Vec<ArconteConversation>,
-    /// Pass it as `cursor` for the next page; `null` on the last page.
-    pub next_cursor: Option<String>,
-    pub counts: ArconteConsoleCounts,
 }
 
 /// `GET /api/v1/arconte/conversations/{id}/documents`: the documents of the conversation, oldest first.

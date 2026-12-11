@@ -68,6 +68,7 @@ async fn every_route_needs_a_session() {
 async fn an_unlicensed_tenant_gets_403_module_not_licensed_before_any_capability_error() {
     // Restores the licence(s) even if an assertion below fails or panics.
     let _licence_0 = licence_guard::LicenceGuard::new("globex", "sellium-chat");
+    let _licence_1 = licence_guard::LicenceGuard::new("globex", "arconte");
     set_licence("globex", true).await;
     let admin_token = admin(GLOBEX).await; // holds setup:manage
     let no_caps = user_with(GLOBEX, &[]).await;
@@ -150,6 +151,7 @@ async fn every_route_needs_setup_manage_and_a_refusal_changes_nothing() {
 async fn the_licence_check_precedes_body_and_id_validation() {
     // Restores the licence(s) even if an assertion below fails or panics.
     let _licence_0 = licence_guard::LicenceGuard::new("globex", "sellium-chat");
+    let _licence_1 = licence_guard::LicenceGuard::new("globex", "arconte");
     set_licence("globex", true).await;
     let t = admin(GLOBEX).await;
     set_licence("globex", false).await;

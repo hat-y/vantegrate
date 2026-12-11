@@ -23,8 +23,9 @@ use vantegrate_core_types::chat::{ChatSummaryDto, ChatSummaryUsageDto};
 use crate::app::AppState;
 use crate::capability::RequireCapability;
 use crate::chat_console::ChatRead;
+use crate::chat_console::ensure_in_scope;
 use crate::error::{ApiError, code};
-use crate::modules::{RequireModule, SelliumChat};
+use crate::modules::ConsoleLicence;
 use crate::permission_sets::{begin, internal};
 
 /// TS `listMessagesService({ limit: 100 })`.
@@ -93,7 +94,7 @@ fn token_count(v: Option<f64>) -> Option<u32> {
 
 async fn summarize(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
     Path(raw_id): Path<String>,
 ) -> Result<Json<ChatSummaryDto>, ApiError> {
@@ -107,6 +108,7 @@ async fn summarize(
     let id = Uuid::parse_str(&raw_id).map_err(|_| not_found())?;
     let messages = {
         let mut tx = begin(&state, &guard.principal.tenant).await?;
+        ensure_in_scope(&mut tx, &licence, id).await?;
         tx.find_chat_conversation(id)
             .await
             .map_err(|e| internal(&e))?

@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
+use crate::arconte_console::{ArconteConsoleCounts, ArconteLatestDocument};
+
 /// Tool keys of the console. The TS permissions `chat:{read,send,take_control,return_control}`
 /// became four tools granted with `:execute` (a tool has one action; adding actions needs a
 /// migration of the grants CHECK). Granted to every set holding `setup:manage` by the seed.
@@ -73,6 +75,13 @@ pub struct ChatConversationDto {
     pub is_unread: bool,
     #[serde(rename = "createdAt")]
     pub created_at: String,
+    /// Arconte mode (`scope=arconte`) only: the newest live document of the conversation.
+    #[serde(rename = "latestDocument", skip_serializing_if = "Option::is_none")]
+    pub latest_document: Option<ArconteLatestDocument>,
+    /// Arconte mode only: how many live documents the conversation carries.
+    #[serde(rename = "documentCount", skip_serializing_if = "Option::is_none")]
+    #[typeshare(serialized_as = "Option<i32>")]
+    pub document_count: Option<i64>,
 }
 
 #[typeshare]
@@ -158,6 +167,9 @@ pub struct ChatViewCountsDto {
     pub unread: i64,
     #[typeshare(serialized_as = "u32")]
     pub open: i64,
+    /// Conversations per Arconte view: only with `scope=arconte` (or a tenant without Sellium chat).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arconte: Option<ArconteConsoleCounts>,
 }
 
 #[typeshare]
