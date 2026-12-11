@@ -785,8 +785,11 @@ async fn get_insights(
     let settings = load_settings(&mut tx).await?;
     let days = requested.unwrap_or_else(|| i64::from(settings.default_days));
     let weekly = days > 90;
-    let now = Utc::now();
-    let since = now - Duration::days(days);
+    // Period and buckets in the business timezone (see ARCONTE_BUSINESS_TIMEZONE).
+    let (since, since_day, today) = tx
+        .arconte_insight_period(days)
+        .await
+        .map_err(|e| internal(&e))?;
     let row = tx
         .arconte_insights(since, weekly)
         .await
@@ -823,7 +826,7 @@ async fn get_insights(
             .into_iter()
             .map(|(key, total, amount)| slice(key, total, amount, None))
             .collect(),
-        series: fill_series(since.date_naive(), now.date_naive(), weekly, &row.series),
+        series: fill_series(since_day, today, weekly, &row.series),
         top_suppliers: top
             .into_iter()
             .map(|(key, total, amount)| slice(key, total, amount, main.as_deref()))

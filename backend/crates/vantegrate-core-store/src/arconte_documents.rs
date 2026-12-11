@@ -178,6 +178,16 @@ pub struct ArconteSummaryRow {
 /// `(key, documents, amount)` of one slice of the Estadísticas aggregates.
 pub type ArconteSliceRow = (String, i64, Option<String>);
 
+/// The business timezone of the Estadísticas page: period boundaries and day/week buckets use
+/// its calendar days (a document created at 02:30 UTC counts on the previous Buenos Aires day).
+/// There is no tenant timezone setting yet; a per-tenant value replaces this constant later.
+pub const ARCONTE_BUSINESS_TIMEZONE: &str = "America/Argentina/Buenos_Aires";
+
+/// The `date_trunc` unit of the insights series.
+fn series_bucket(weekly: bool) -> &'static str {
+    if weekly { "week" } else { "day" }
+}
+
 /// Raw aggregates of the Estadísticas page (see `arconte_insights`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArconteInsightsRow {
@@ -327,8 +337,27 @@ impl TenantTx {
         })
     }
 
+    /// The period of the Estadísticas page: `days` business days back from today, in
+    /// [`ARCONTE_BUSINESS_TIMEZONE`]. Returns the instant the first business day starts, that
+    /// day and today (both business-local dates), so the window and the day/week buckets agree.
+    pub async fn arconte_insight_period(
+        &mut self,
+        days: i64,
+    ) -> Result<(DateTime<Utc>, NaiveDate, NaiveDate), StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT (d.since::timestamp AT TIME ZONE $1), d.since, d.today FROM ( \
+               SELECT (now() AT TIME ZONE $1)::date AS today, \
+                      (now() AT TIME ZONE $1)::date - ($2::int) AS since) d",
+        )
+        .bind(ARCONTE_BUSINESS_TIMEZONE)
+        .bind(days as i32)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
     /// The raw aggregates of the Estadísticas page for the documents created since `since`
-    /// (T10; port of the Salesforce `ArconteInsights.getImpact`). Days and weeks are UTC.
+    /// (T10; port of the Salesforce `ArconteInsights.getImpact`). Days and weeks are those of
+    /// [`ARCONTE_BUSINESS_TIMEZONE`], not UTC.
     pub async fn arconte_insights(
         &mut self,
         since: DateTime<Utc>,
@@ -379,14 +408,15 @@ impl TenantTx {
         .bind(since)
         .fetch_all(&mut **self)
         .await?;
-        let bucket = if weekly { "week" } else { "day" };
         let series = sqlx::query_as(&format!(
-            "SELECT to_char(date_trunc('{bucket}', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD'), \
+            "SELECT to_char(date_trunc('{}', created_at AT TIME ZONE $2), 'YYYY-MM-DD'), \
                     count(*), NULL::text \
              FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
-             GROUP BY 1 ORDER BY 1"
+             GROUP BY 1 ORDER BY 1",
+            series_bucket(weekly)
         ))
         .bind(since)
+        .bind(ARCONTE_BUSINESS_TIMEZONE)
         .fetch_all(&mut **self)
         .await?;
         Ok(ArconteInsightsRow {
@@ -891,5 +921,21 @@ mod tests {
     fn a_search_is_taken_literally_inside_a_like() {
         assert_eq!(like_pattern("acme"), "%acme%");
         assert_eq!(like_pattern("100%_x\\"), "%100\\%\\_x\\\\%");
+    }
+}
+
+#[cfg(test)]
+mod insights_tests {
+    use super::*;
+
+    #[test]
+    fn the_series_bucket_follows_the_granularity() {
+        assert_eq!(series_bucket(false), "day");
+        assert_eq!(series_bucket(true), "week");
+    }
+
+    #[test]
+    fn the_business_timezone_is_a_named_iana_zone() {
+        assert_eq!(ARCONTE_BUSINESS_TIMEZONE, "America/Argentina/Buenos_Aires");
     }
 }

@@ -148,6 +148,47 @@ async fn the_figures_follow_the_seeded_documents_and_the_period() {
     assert_eq!(wide["series"].as_array().unwrap().len(), 61);
 }
 
+fn series_total(v: &Value, key: &str) -> i64 {
+    v["series"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == key)
+        .map_or(0, |s| s["total"].as_i64().unwrap())
+}
+
+/// The days are Buenos Aires days: a document created at 02:30 UTC (23:30 the day before in
+/// Buenos Aires, UTC-3) counts on the previous day, not on its UTC date.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_series_buckets_by_buenos_aires_day() {
+    let t = admin(ACME).await;
+    let path = format!("{API}/insights?days=30");
+    let before = get(ACME, &path, &t).await.ok(200);
+    let utc_day = chrono::Utc::now().date_naive() - chrono::Duration::days(5);
+    let ba_day = utc_day - chrono::Duration::days(1);
+    let (utc_key, ba_key) = (utc_day.to_string(), ba_day.to_string());
+    let (id, _) = insert_doc(ACME, &Seed::new("review")).await;
+    sqlx::query("UPDATE arconte_documents SET created_at = $2::timestamptz WHERE id = $1")
+        .bind(id)
+        .bind(format!("{utc_key} 02:30:00+00"))
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let after = get(ACME, &path, &t).await.ok(200);
+    assert_eq!(
+        series_total(&after, &ba_key) - series_total(&before, &ba_key),
+        1,
+        "{ba_key}"
+    );
+    assert_eq!(
+        series_total(&after, &utc_key),
+        series_total(&before, &utc_key),
+        "{utc_key}"
+    );
+    assert_eq!(n(&after, "received") - n(&before, "received"), 1);
+}
+
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn a_year_is_weekly_and_the_period_is_validated() {
