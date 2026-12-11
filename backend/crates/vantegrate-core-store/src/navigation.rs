@@ -63,7 +63,7 @@ const CORE_APPS: &[CoreApp] = &[
             licensed(
                 tab(
                     "chat-console",
-                    "Consola de chat",
+                    "Consola",
                     "SelliumChatConsolePage",
                     None,
                 ),

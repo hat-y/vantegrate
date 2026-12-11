@@ -21,7 +21,7 @@ export const SELLIUM_NAV = createNavApp({
     },
     {
       id: 'chat-console',
-      label: 'Consola de chat',
+      label: 'Consola',
       slug: 'chat-console',
       componentKey: 'SelliumChatConsolePage',
       requiredPermission: CHAT_TOOL.read,

@@ -41,11 +41,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         role={containerRole}
         aria-live={containerLive}
         aria-atomic="true"
-        className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 pointer-events-none"
+        className="fixed top-32 right-4 z-[9999] flex flex-col gap-2 pointer-events-none"
       >
         <style>{`
           @keyframes toastSlideIn {
-            from { opacity: 0; transform: translateY(20px) scale(0.95); }
+            from { opacity: 0; transform: translateY(-12px) scale(0.95); }
             to { opacity: 1; transform: translateY(0) scale(1); }
           }
           .animate-toast-in {
@@ -68,6 +68,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               {t.description && <p className="text-sm opacity-80 mt-0.5">{t.description}</p>}
             </div>
             <button
+              type="button"
               onClick={() => setToasts((prev) => prev.filter((toast) => toast.id !== t.id))}
               className="text-current opacity-50 hover:opacity-100 transition-opacity p-1 -mr-2 -mt-1 rounded hover:bg-black/5"
             >

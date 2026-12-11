@@ -107,4 +107,24 @@ describe('Toast — A11Y-001 (aria-live container)', () => {
     expect(container).toBeTruthy();
     expect(container!.textContent).toContain('ID rec-42');
   });
+
+  it('stacks every toast at the top right, under the app bar', () => {
+    let api!: ReturnType<typeof useToast>["toast"];
+    render(
+      <ToastProvider>
+        <Harness onReady={(a) => (api = a)} />
+      </ToastProvider>,
+    );
+
+    act(() => {
+      api({ type: 'success', title: 'Archivo generado' });
+      api({ type: 'success', title: 'Se aceptó 1 archivo' });
+    });
+
+    const stack = getContainer();
+    expect(stack?.className).toContain('top-32');
+    expect(stack?.className).toContain('right-4');
+    expect(stack?.textContent).toContain('Archivo generado');
+    expect(stack?.textContent).toContain('Se aceptó 1 archivo');
+  });
 });

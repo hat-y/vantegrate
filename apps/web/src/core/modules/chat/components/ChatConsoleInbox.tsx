@@ -11,7 +11,6 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Info } from 'lucide-react';
 import { CONSOLE_VIEW_NAMES, NO_FILTERS, type ArconteFilters } from '@/core/modules/arconte/lib/console';
 import ChatInboxSidebar from '@/core/modules/chat/components/ChatInboxSidebar';
 import {
@@ -46,7 +45,7 @@ export const SEARCH_DEBOUNCE_MS = 300;
 /**
  * `mode="arconte"` is the Arconte face of the console (L19): the list calls use `scope=arconte`,
  * the bar shows the Arconte views with their counts, the Canal / Estado / Proveedor filters go to
- * the server, rows carry the document chip, and the "Queda en las dos" note closes the column.
+ * the server, and rows carry the document chip.
  */
 export default function ChatConsoleInbox({
   headerActions,
@@ -144,15 +143,6 @@ export default function ChatConsoleInbox({
             headerActions={headerActions}
           />
         </div>
-        {arconte ? (
-          <p role="note" className="flex items-start gap-2 border-t border-border-subtle px-3 py-2 text-xs text-text-muted">
-            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            <span>
-              <b className="text-text-main">Queda en las dos.</b> Si la empresa también tiene Sellium, esta misma
-              conversación se ve en su consola. Si solo tiene Arconte, se ve acá.
-            </span>
-          </p>
-        ) : null}
       </div>
     </ChatViewsContext.Provider>
     </ChatConsoleModeProvider>
