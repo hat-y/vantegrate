@@ -22,6 +22,46 @@ const PROJECT_ROOT = resolve(
 );
 const SRC_DIR = join(PROJECT_ROOT, 'src');
 
+/** Attributes of a JSX opening tag. `>` inside a string or a nested (), {} or [] does not close it. */
+function jsxOpeningAttributes(source: string, openAt: number): string | null {
+  let i = openAt + 1;
+  while (i < source.length && /[A-Za-z0-9.]/.test(source.charAt(i))) i += 1;
+  const attrsAt = i;
+  let brace = 0;
+  let paren = 0;
+  let bracket = 0;
+  let quote: '"' | "'" | '`' | null = null;
+  while (i < source.length) {
+    const c = source.charAt(i);
+    if (quote) {
+      if (c === '\\') {
+        i += 2;
+        continue;
+      }
+      if (c === quote) quote = null;
+      i += 1;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      quote = c;
+      i += 1;
+      continue;
+    }
+    if (c === '{') brace += 1;
+    else if (c === '}') brace = Math.max(0, brace - 1);
+    else if (c === '(') paren += 1;
+    else if (c === ')') paren = Math.max(0, paren - 1);
+    else if (c === '[') bracket += 1;
+    else if (c === ']') bracket = Math.max(0, bracket - 1);
+    else if (c === '>' && brace === 0 && paren === 0 && bracket === 0) {
+      const end = source[i - 1] === '/' ? i - 1 : i;
+      return source.slice(attrsAt, end);
+    }
+    i += 1;
+  }
+  return null;
+}
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
@@ -49,14 +89,13 @@ describe('modal-description audit (FE-002)', () => {
       const hasFileAnnotation = /modal-no-description\s*:/i.test(text);
       if (hasFileAnnotation) continue;
 
-      // Naive scanner: every <Modal|EntityFormModal|ConfirmDialog JSX opening
-      // tag must be followed by a description= attr within the same line or
-      // the next line. We tolerate simple whitespace.
-      const re = /<((?:EntityFormModal|Modal|ConfirmDialog))\b([^>]*?)\/?>/g;
+      // The opening tag runs until a `>` that is not inside a string, (), {} or [].
+      // An arrow (`=>`) or a comparison inside a prop is not the end of the tag.
+      const openRe = /<(EntityFormModal|Modal|ConfirmDialog)\b/g;
       let m: RegExpExecArray | null;
-      while ((m = re.exec(text)) !== null) {
-        const attrs = m[2];
-        if (!/\bdescription\s*=/.test(attrs)) {
+      while ((m = openRe.exec(text)) !== null) {
+        const attrs = jsxOpeningAttributes(text, m.index);
+        if (attrs == null || !/\bdescription\s*=/.test(attrs)) {
           violations.push(
             `${relative(PROJECT_ROOT, file)} — <${m[1]}> missing description=`,
           );
@@ -70,5 +109,22 @@ describe('modal-description audit (FE-002)', () => {
       );
     }
     expect(true).toBe(true);
+  });
+
+  it('keeps a description that comes after an arrow function', () => {
+    const source = `<Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Contactos bloqueados"
+        description="No entran mensajes."
+      >`;
+    const attrs = jsxOpeningAttributes(source, source.indexOf('<Modal'));
+    expect(attrs).toMatch(/\bdescription\s*=/);
+  });
+
+  it('still flags an opening tag that has no description', () => {
+    const source = `<Modal open onClose={() => setOpen(false)} title="t">x</Modal>`;
+    const attrs = jsxOpeningAttributes(source, 0);
+    expect(attrs != null && /\bdescription\s*=/.test(attrs)).toBe(false);
   });
 });
