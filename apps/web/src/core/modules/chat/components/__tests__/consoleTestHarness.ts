@@ -45,5 +45,29 @@ export function installLayoutStubs(): void {
 }
 
 export function clearPrefs(): void {
+  // Node 25+ exposes a broken localStorage unless --localstorage-file is set,
+  // and jsdom then skips installing its own. Give the tests a memory one.
+  if (typeof window.localStorage?.clear !== 'function') {
+    const store = new Map<string, string>();
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+        setItem: (key: string, value: string) => {
+          store.set(key, String(value));
+        },
+        removeItem: (key: string) => {
+          store.delete(key);
+        },
+        clear: () => {
+          store.clear();
+        },
+        key: (index: number) => [...store.keys()][index] ?? null,
+        get length() {
+          return store.size;
+        },
+      },
+    });
+  }
   window.localStorage.clear();
 }
