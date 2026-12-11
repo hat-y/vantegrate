@@ -338,7 +338,9 @@ describe('reply window (WhatsApp, 24 h)', () => {
   });
 
   it('counts down every minute and locks the composer when it runs out', () => {
-    vi.useFakeTimers();
+    // Only the minute clock. Faking every timer and then jumping two hours
+    // walks react-query's own retries and never returns.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     thread({ isHumanInTheLoop: true, replyWindow: { closesAt: at(hours(2, 3) - 1_000), open: true } });
     expect(screen.getByTestId('reply-window-strip').textContent).toBe('Podés responder durante 02:02');
     const box = screen.getByRole('textbox', { name: 'Mensaje' }) as HTMLTextAreaElement;
@@ -347,7 +349,10 @@ describe('reply window (WhatsApp, 24 h)', () => {
     act(() => void vi.advanceTimersByTime(60_000));
     expect(screen.getByTestId('reply-window-strip').textContent).toBe('Podés responder durante 02:01');
 
-    act(() => void vi.advanceTimersByTime(hours(2, 2)));
+    act(() => {
+      vi.setSystemTime(Date.now() + hours(2, 2));
+      vi.advanceTimersByTime(60_000);
+    });
     expect(screen.getByTestId('reply-window-strip').textContent).toBe(
       'La ventana de respuesta se cerró. El contacto tiene que escribir primero.',
     );
