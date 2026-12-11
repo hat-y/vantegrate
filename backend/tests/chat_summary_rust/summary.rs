@@ -9,7 +9,8 @@ async fn set_licence(tenant: &str, licensed: bool) {
     let sql = if licensed {
         "INSERT INTO tenant_modules (tenant_id, module_key) VALUES ($1, 'sellium-chat') ON CONFLICT DO NOTHING"
     } else {
-        "DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'sellium-chat'"
+        // The console (summary included) accepts sellium-chat OR arconte: closing it drops both.
+        "DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key IN ('sellium-chat', 'arconte')"
     };
     sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
 }
@@ -201,6 +202,7 @@ async fn authentication_then_the_read_tool_are_required() {
 async fn an_unlicensed_tenant_gets_403_module_not_licensed_before_the_capability_check() {
     // Restores the licence(s) even if an assertion below fails or panics.
     let _licence_0 = licence_guard::LicenceGuard::new("globex", "sellium-chat");
+    let _licence_1 = licence_guard::LicenceGuard::new("globex", "arconte");
     stub::ensure();
     set_licence("globex", true).await;
     let admin_token = admin(GLOBEX).await; // holds the read tool from the seed

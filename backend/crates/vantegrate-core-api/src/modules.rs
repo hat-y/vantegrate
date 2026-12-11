@@ -86,6 +86,42 @@ impl<M: ModuleRequirement + Send + Sync> FromRequestParts<AppState> for RequireM
     }
 }
 
+/// Licence of the chat console (L19): `sellium-chat` OR `arconte`. A tenant with only Arconte gets
+/// the console limited to the conversations that carry an Arconte document ([`Self::arconte_only`]);
+/// 403 `MODULE_NOT_LICENSED` (naming `sellium-chat`) when it has neither.
+pub struct ConsoleLicence {
+    /// Licensed for Arconte but not for Sellium chat: every console route is scoped to the
+    /// conversations with at least one live Arconte document.
+    pub arconte_only: bool,
+}
+
+/// What the licences of a tenant allow of the chat console, `None` when neither is held.
+pub fn console_licence(modules: &[String]) -> Option<ConsoleLicence> {
+    let has = |key: &str| modules.iter().any(|m| m == key);
+    if has(modules::SELLIUM_CHAT) {
+        Some(ConsoleLicence {
+            arconte_only: false,
+        })
+    } else if has(modules::ARCONTE) {
+        Some(ConsoleLicence { arconte_only: true })
+    } else {
+        None
+    }
+}
+
+impl FromRequestParts<AppState> for ConsoleLicence {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let principal = Principal::from_request_parts(parts, state).await?;
+        console_licence(&principal.modules)
+            .ok_or_else(|| ApiError::module_not_licensed(modules::SELLIUM_CHAT))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,5 +158,15 @@ mod tests {
             SelliumOrders::KEY,
         ];
         assert_eq!(keys, modules::MODULE_KEYS);
+    }
+
+    #[test]
+    fn the_console_takes_sellium_chat_or_arconte_and_scopes_arconte_alone() {
+        let l = |keys: &[&str]| console_licence(&licensed(keys)).map(|c| c.arconte_only);
+        assert_eq!(l(&["sellium-chat"]), Some(false));
+        assert_eq!(l(&["sellium-chat", "arconte"]), Some(false));
+        assert_eq!(l(&["arconte"]), Some(true));
+        assert_eq!(l(&["media"]), None);
+        assert_eq!(l(&[]), None);
     }
 }

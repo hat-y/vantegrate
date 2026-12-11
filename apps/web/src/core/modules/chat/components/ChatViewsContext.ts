@@ -10,6 +10,7 @@
 
 import { createContext } from 'react';
 import type { ChatViewCountsDto } from '@vantegrate/api-types';
+import type { ArconteFilters } from '@/core/modules/arconte/lib/console';
 import type { ChatViewKey } from './chatConsoleModel';
 
 export interface ChatViewsState {
@@ -25,6 +26,8 @@ export interface ChatViewsState {
   loadMore: () => void;
   /** Re-queries the console (the "Refrescar" button). */
   refresh: () => void;
+  /** Arconte mode only: the Canal / Estado / Proveedor filters of the server list. */
+  arconte?: { filters: ArconteFilters; setFilters: (next: ArconteFilters) => void };
 }
 
 export const ChatViewsContext = createContext<ChatViewsState | null>(null);

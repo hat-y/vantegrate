@@ -29,7 +29,7 @@ async fn settings_come_with_defaults_and_keep_what_was_saved() {
             "confidenceThreshold": 85, "amountPercent": 30, "pricePercent": 10, "oldDays": 180,
             "dueSoonDays": 7, "defaultDays": 30, "defaultExportFormat": "xlsx",
             "askObjects": ["arconte_documents", "arconte_document_lines"],
-            "manualMinutes": 5, "readingModels": ["google/gemini-2.5-flash"],
+            "manualMinutes": 5, "readingModels": ["google/gemini-3.1-flash-lite"],
             "controlModel": "openai/gpt-4.1-mini", "timeoutSec": 120
         })
     );

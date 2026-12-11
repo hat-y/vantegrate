@@ -246,7 +246,7 @@ caracteres) del admin. Se imprime una única vez y solo se guarda su hash.
 ```sh
 $C exec postgres psql -U postgres -d vantegrate -Atc \
   "select t.slug, (select count(*) from tenant_modules m where m.tenant_id=t.id), (select count(*) from users u where u.tenant_id=t.id) from tenants t"
-# bravik|4|1
+# bravik|5|1
 $C --profile tools run --rm provision --file /tenants/bravik.toml   # 2da corrida: no imprime nada
 ```
 
@@ -279,7 +279,7 @@ Usar un token del admin ya con la contraseña cambiada (login nuevo con la contr
 | # | Qué | Comando | Esperado |
 |---|---|---|---|
 | 6.1 | Login | `curl -sS -X POST $B/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"<ADMIN_EMAIL>","password":"<NUEVA>"}'` | 200 con `accessToken` |
-| 6.2 | Licencias y admin (`/me`) | `curl -sS $B/api/v1/auth/me -H "Authorization: Bearer $TOKEN"` | `user.mustChangePassword` `false`; `modules` = `["assistant-runtime","media","sellium-chat","sellium-orders"]` (sin `arconte`); `user.permissions` incluye `setup:manage` |
+| 6.2 | Licencias y admin (`/me`) | `curl -sS $B/api/v1/auth/me -H "Authorization: Bearer $TOKEN"` | `user.mustChangePassword` `false`; `modules` = `["arconte","assistant-runtime","media","sellium-chat","sellium-orders"]`; `user.permissions` incluye `setup:manage` |
 | 6.3 | Setup visible para el admin | Abrir `$B/` (o `/setup`) en el front, con ese usuario | aparece el menú Setup (el admin se decide por `setup:manage` en `/me`, no por rol) |
 | 6.4 | Records | `curl -sS -o /dev/null -w '%{http_code}\n' $B/api/v1/objects/Customer/records -H "Authorization: Bearer $TOKEN"` | 200 |
 | 6.5 | Catálogo público | `curl -sS -o /dev/null -w '%{http_code}\n' $B/api/products` y `$B/api/categories` | 200 sin token (catálogo vacío hasta cargar productos: `{"items":[],...}`) |

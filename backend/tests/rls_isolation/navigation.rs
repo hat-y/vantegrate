@@ -122,7 +122,14 @@ async fn every_tenant_has_the_core_apps_and_sees_only_its_own() {
                     o("Category")
                 ),
                 (s("sellium"), s("orders"), o("OrderPage"), o("Order")),
-                (s("arconte"), s("process"), o("ArconteProcessPage"), None),
+                (s("arconte"), s("estadisticas"), o("ArconteStatsPage"), None),
+                (
+                    s("arconte"),
+                    s("mesa-de-entrada"),
+                    o("ArconteInboxPage"),
+                    None
+                ),
+                (s("arconte"), s("consola"), o("ArconteConsolePage"), None),
             ]
         );
         let foreign: i64 =
@@ -156,7 +163,7 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
         ("app", "sellium"),
         ("app", "arconte"),
         ("tab", "sellium.chat-console"),
-        ("tab", "arconte.process"),
+        ("tab", "arconte.mesa-de-entrada"),
     ] {
         let n: i64 = sqlx::query_scalar(grants)
             .bind(kind)
@@ -184,6 +191,6 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(counts, (2, 7));
+    assert_eq!(counts, (2, 9));
     // Rolled back on drop.
 }

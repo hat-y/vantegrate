@@ -1,9 +1,10 @@
 //! Chat console API (T61, S2, S35, S37, ADR-0001 D54) at the legacy paths `/api/chat/*` the web
 //! client already calls (outside `/api/v1`, like the catalog). Port of braviktools-back
 //! `src/modules/chat/console/{routes,mutations.routes,folders.routes}.ts` plus the Sellium v2.29
-//! assignment and unread model. Every route needs the `sellium-chat` licence (403
-//! `MODULE_NOT_LICENSED`, first) and then one console tool (403 `FORBIDDEN`); everyone with the
-//! capability sees every conversation of the tenant (S37).
+//! assignment and unread model. Every route needs the `sellium-chat` licence or the `arconte`
+//! licence (403 `MODULE_NOT_LICENSED`, first; Arconte alone only sees conversations with
+//! documents) and then one console tool (403 `FORBIDDEN`); everyone with the capability sees
+//! every conversation of the tenant (S37).
 //!
 //! | Route | Tool | Success |
 //! |---|---|---|
@@ -36,14 +37,18 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::chat::{
-    Actor, ChatChannel, ChatConversation, ChatMessage, ConversationCursor, ConversationFilter,
-    FolderFilter, MessageSource, MoveOutcome, NewMessage,
+    Actor, ArconteFilter, ChatChannel, ChatConversation, ChatMessage, ConversationCursor,
+    ConversationFilter, FolderFilter, MessageSource, MoveOutcome, NewMessage,
 };
 use vantegrate_core_store::chat_assign::{AssignOutcome, ViewCounts};
 use vantegrate_core_store::chat_console::DeliveryInfo;
 use vantegrate_core_store::chat_outbound::RetryOutcome;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::FieldError;
+use vantegrate_core_types::arconte_console::{
+    ArconteConsoleCounts, ArconteLatestDocument, VIEWS as ARCONTE_VIEWS,
+};
+use vantegrate_core_types::arconte_documents::STATUSES as DOCUMENT_STATUSES;
 use vantegrate_core_types::chat::{
     ChatConversationDto, ChatConversationPageDto, ChatDisplayNameDto, ChatFolderDto,
     ChatFolderMoveDto, ChatFoldersDto, ChatMessageDto, ChatMessagePageDto, ChatOperatorDto,
@@ -57,7 +62,7 @@ use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::{Principal, RequireCapability, Requirement};
 use crate::error::{ApiError, code};
-use crate::modules::{RequireModule, SelliumChat};
+use crate::modules::ConsoleLicence;
 use crate::permission_sets::{begin, internal};
 
 macro_rules! console_tool {
@@ -553,11 +558,13 @@ fn conversation_dto(
         assigned_at: c.assigned_at.map(iso),
         is_unread,
         created_at: iso(c.created_at),
+        latest_document: None,
+        document_count: None,
     }
 }
 
 /// The DTOs of `rows` with the rating, assignee name and unread flag of `viewer`.
-async fn conversation_dtos(
+pub(crate) async fn conversation_dtos(
     tx: &mut TenantTx,
     rows: Vec<ChatConversation>,
     viewer: Uuid,
@@ -644,11 +651,121 @@ fn conflict(code: &'static str, detail: &str) -> ApiError {
     ApiError::conflict(code, detail)
 }
 
+// ---- Arconte scope (L19) ------------------------------------------------------------------
+
+/// A tenant with Arconte and no Sellium chat only reaches the conversations that carry a live
+/// Arconte document: any other id answers 404 `CONVERSATION_NOT_FOUND`, as if it did not exist.
+pub(crate) async fn ensure_in_scope(
+    tx: &mut TenantTx,
+    licence: &ConsoleLicence,
+    id: Uuid,
+) -> Result<(), ApiError> {
+    if licence.arconte_only
+        && !tx
+            .conversation_has_arconte_documents(id)
+            .await
+            .map_err(|e| internal(&e))?
+    {
+        return Err(conversation_not_found());
+    }
+    Ok(())
+}
+
+/// Whether a list/counts/folders request runs in Arconte scope: always for a tenant without
+/// Sellium chat, and on demand (`scope=arconte`) for any other.
+fn arconte_scope(licence: &ConsoleLicence, params: &Params) -> Result<bool, ApiError> {
+    match params.get(&["scope"])? {
+        None => Ok(licence.arconte_only),
+        Some("arconte") => Ok(true),
+        Some(_) => Err(ApiError::validation(vec![field(
+            "/scope",
+            "scope must be arconte",
+        )])),
+    }
+}
+
+/// The Arconte view/filters of a list request: `view` (`all`, `review`, `error`, `approved`,
+/// `mine`, `exported`), `estado` (a document status) and `proveedor` (supplier substring). The
+/// status filters apply to the LATEST document of each conversation. `None` when the filters
+/// contradict each other (a status view and a different `estado`): nothing can match.
+fn arconte_filter(
+    params: &Params,
+    me: Uuid,
+    filter: &mut ConversationFilter,
+) -> Result<Option<()>, ApiError> {
+    let mut status: Option<String> = None;
+    match params.get(&["view"])?.unwrap_or("all") {
+        "all" => {}
+        view @ ("review" | "error" | "approved" | "exported") => status = Some(view.to_string()),
+        "mine" => match filter.assigned_to {
+            Some(other) if other != me => return Ok(None),
+            _ => filter.assigned_to = Some(me),
+        },
+        _ => {
+            return Err(ApiError::validation(vec![field(
+                "/view",
+                format!("view must be one of: {}", ARCONTE_VIEWS.join(", ")),
+            )]));
+        }
+    }
+    if let Some(raw) = params.get(&["estado"])? {
+        if !DOCUMENT_STATUSES.contains(&raw) {
+            return Err(ApiError::validation(vec![field(
+                "/estado",
+                format!("estado must be one of: {}", DOCUMENT_STATUSES.join(", ")),
+            )]));
+        }
+        if status.as_deref().is_some_and(|v| v != raw) {
+            return Ok(None);
+        }
+        status = Some(raw.to_string());
+    }
+    let supplier = match params.get(&["proveedor"])? {
+        Some(raw) if raw.contains('\0') || raw.chars().count() > 200 => {
+            return Err(ApiError::validation(vec![field(
+                "/proveedor",
+                "proveedor must be at most 200 characters without NUL",
+            )]));
+        }
+        Some(raw) => Some(raw.trim().to_string()).filter(|s| !s.is_empty()),
+        None => None,
+    };
+    filter.arconte = Some(ArconteFilter { status, supplier });
+    Ok(Some(()))
+}
+
+/// Fills `latestDocument` and `documentCount` of the rows (Arconte mode).
+async fn with_arconte_documents(
+    tx: &mut TenantTx,
+    dtos: &mut [ChatConversationDto],
+) -> Result<(), ApiError> {
+    let ids: Vec<Uuid> = dtos.iter().filter_map(|d| d.id.parse().ok()).collect();
+    let latest = tx
+        .latest_arconte_documents(&ids)
+        .await
+        .map_err(|e| internal(&e))?;
+    for dto in dtos {
+        if let Some(row) = latest
+            .iter()
+            .find(|r| r.conversation_id.to_string() == dto.id)
+        {
+            dto.latest_document = Some(ArconteLatestDocument {
+                id: row.id.to_string(),
+                code: row.code.clone(),
+                status: row.status.clone(),
+                supplier_name: row.supplier_name.clone(),
+            });
+            dto.document_count = Some(row.document_count);
+        }
+    }
+    Ok(())
+}
+
 // ---- Reads --------------------------------------------------------------------------------
 
 async fn list_conversations(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
     Query(pairs): Query<Vec<(String, String)>>,
 ) -> Result<Json<ChatConversationPageDto>, ApiError> {
@@ -709,6 +826,23 @@ async fn list_conversations(
         )]));
     }
     filter.unread_for = params.flag(&["unread"])?.filter(|v| *v).map(|_| me);
+    let in_arconte = arconte_scope(&licence, &params)?;
+    if in_arconte {
+        if arconte_filter(&params, me, &mut filter)?.is_none() {
+            return Ok(Json(ChatConversationPageDto {
+                conversations: Vec::new(),
+                next_cursor: None,
+            }));
+        }
+    } else if let Some(key) = ["view", "estado", "proveedor"]
+        .into_iter()
+        .find(|k| params.get(&[k]).ok().flatten().is_some())
+    {
+        return Err(ApiError::validation(vec![field(
+            &format!("/{key}"),
+            format!("{key} needs scope=arconte"),
+        )]));
+    }
 
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let page = tx
@@ -719,7 +853,10 @@ async fn list_conversations(
         .has_more
         .then(|| page.items.last().map(encode_conversation_cursor))
         .flatten();
-    let conversations = conversation_dtos(&mut tx, page.items, me).await?;
+    let mut conversations = conversation_dtos(&mut tx, page.items, me).await?;
+    if in_arconte {
+        with_arconte_documents(&mut tx, &mut conversations).await?;
+    }
     Ok(Json(ChatConversationPageDto {
         conversations,
         next_cursor,
@@ -729,15 +866,18 @@ async fn list_conversations(
 /// One conversation in the list DTO (404 for unknown, foreign-tenant or malformed ids).
 async fn get_conversation(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
     Path(raw_id): Path<String>,
 ) -> Result<Json<ChatConversationDto>, ApiError> {
     let id = conversation_id(&raw_id)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
-    Ok(Json(
-        one_conversation_dto(&mut tx, id, guard.principal.user.id).await?,
-    ))
+    ensure_in_scope(&mut tx, &licence, id).await?;
+    let mut dto = one_conversation_dto(&mut tx, id, guard.principal.user.id).await?;
+    if licence.arconte_only {
+        with_arconte_documents(&mut tx, std::slice::from_mut(&mut dto)).await?;
+    }
+    Ok(Json(dto))
 }
 
 /// Users a conversation can be assigned to: active users whose effective capabilities hold the
@@ -745,7 +885,7 @@ async fn get_conversation(
 /// carries no chat data, so it is not added there.
 async fn list_operators(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    _licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
 ) -> Result<Json<ChatOperatorsDto>, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
@@ -781,9 +921,11 @@ async fn list_operators(
 
 async fn view_counts(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
+    Query(pairs): Query<Vec<(String, String)>>,
 ) -> Result<Json<ChatViewCountsDto>, ApiError> {
+    let in_arconte = arconte_scope(&licence, &Params(pairs))?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let ViewCounts {
         mine,
@@ -794,10 +936,27 @@ async fn view_counts(
         unread,
         open,
     } = tx
-        .chat_view_counts(guard.principal.user.id)
+        .chat_view_counts_in(guard.principal.user.id, in_arconte)
         .await
         .map_err(|e| internal(&e))?;
+    let arconte = if in_arconte {
+        let c = tx
+            .arconte_view_counts(guard.principal.user.id)
+            .await
+            .map_err(|e| internal(&e))?;
+        Some(ArconteConsoleCounts {
+            all: c.all,
+            review: c.to_review,
+            error: c.with_error,
+            approved: c.ready_to_export,
+            mine: c.mine,
+            exported: c.exported,
+        })
+    } else {
+        None
+    };
     Ok(Json(ChatViewCountsDto {
+        arconte,
         mine,
         unassigned,
         assigned,
@@ -810,16 +969,18 @@ async fn view_counts(
 
 async fn list_folders(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
+    Query(pairs): Query<Vec<(String, String)>>,
 ) -> Result<Json<ChatFoldersDto>, ApiError> {
+    let in_arconte = arconte_scope(&licence, &Params(pairs))?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let folders = tx
-        .list_chat_folders(false)
+        .list_chat_folders_in(false, in_arconte)
         .await
         .map_err(|e| internal(&e))?;
     let unfiled_count = tx
-        .count_unfiled_chat_conversations()
+        .count_unfiled_chat_conversations_in(in_arconte)
         .await
         .map_err(|e| internal(&e))?;
     Ok(Json(ChatFoldersDto {
@@ -840,12 +1001,23 @@ async fn list_folders(
 
 async fn list_messages(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
     Path(raw_id): Path<String>,
     Query(pairs): Query<Vec<(String, String)>>,
 ) -> Result<Json<ChatMessagePageDto>, ApiError> {
-    let id = conversation_id(&raw_id)?;
+    read_messages(&state, &licence, &guard.principal, &raw_id, pairs).await
+}
+
+/// The page of messages of a conversation (see the route table).
+async fn read_messages(
+    state: &AppState,
+    licence: &ConsoleLicence,
+    principal: &Principal,
+    raw_id: &str,
+    pairs: Vec<(String, String)>,
+) -> Result<Json<ChatMessagePageDto>, ApiError> {
+    let id = conversation_id(raw_id)?;
     let params = Params(pairs);
     let limit = params.limit(50, 200)?;
     let cursor = params.get(&["cursor"])?;
@@ -890,7 +1062,8 @@ async fn list_messages(
         }
         None => None,
     };
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let mut tx = begin(state, &principal.tenant).await?;
+    ensure_in_scope(&mut tx, licence, id).await?;
     tx.find_chat_conversation(id)
         .await
         .map_err(|e| internal(&e))?
@@ -989,11 +1162,11 @@ async fn audit(
 /// Taking assigns it to the caller (Sellium); returning keeps the assignee unless `unassign`.
 async fn set_human_in_the_loop(
     State(state): State<AppState>,
-    guard: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
+    principal: Principal,
     Path(raw_id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChatConversationDto>, ApiError> {
-    let principal = guard.principal;
     // The tool depends on the body; with neither, nothing about the body is learned.
     let (take, ret) = (TOOL_TAKE_CONTROL, TOOL_RETURN_CONTROL);
     if principal
@@ -1016,6 +1189,7 @@ async fn set_human_in_the_loop(
     let actor = actor_of(&principal);
     let now = Utc::now();
     let mut tx = begin(&state, &principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     let current = tx
         .lock_chat_conversation(id)
         .await
@@ -1095,7 +1269,7 @@ async fn set_human_in_the_loop(
 /// conversation to the replier (Sellium) and never takes it from another operator.
 async fn send_message(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatSend>,
     Path(raw_id): Path<String>,
     body: Bytes,
@@ -1120,6 +1294,7 @@ async fn send_message(
     }
 
     let mut tx = begin(&state, &principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     let current = tx
         .lock_chat_conversation(id)
         .await
@@ -1189,13 +1364,14 @@ async fn send_message(
 /// when Meta refused it with 131047 (the 24 h window is closed: it cannot succeed).
 async fn retry_message(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatSend>,
     Path((raw_id, raw_message)): Path<(String, String)>,
 ) -> Result<Json<ChatMessageDto>, ApiError> {
     let id = conversation_id(&raw_id)?;
     let message_id = Uuid::parse_str(&raw_message).map_err(|_| message_not_found())?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     tx.lock_chat_conversation(id)
         .await
         .map_err(|e| internal(&e))?
@@ -1236,7 +1412,7 @@ async fn retry_message(
 
 async fn set_display_name(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatSend>,
     Path(raw_id): Path<String>,
     body: Bytes,
@@ -1244,6 +1420,7 @@ async fn set_display_name(
     let id = conversation_id(&raw_id)?;
     let name = parse_display_name(&body)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     if !tx
         .set_chat_display_name(id, &name)
         .await
@@ -1260,7 +1437,7 @@ async fn set_display_name(
 
 async fn rate(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatSend>,
     Path(raw_id): Path<String>,
     body: Bytes,
@@ -1269,6 +1446,7 @@ async fn rate(
     let (rating, comment) = parse_rating(&body)?;
     let actor = actor_of(&guard.principal);
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     tx.add_chat_rating(id, rating, comment.as_deref(), &actor)
         .await
         .map_err(|e| internal(&e))?
@@ -1287,7 +1465,7 @@ async fn rate(
 
 async fn move_to_folder(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatSend>,
     Path(raw_id): Path<String>,
     body: Bytes,
@@ -1295,6 +1473,7 @@ async fn move_to_folder(
     let id = conversation_id(&raw_id)?;
     let folder = parse_folder(&body)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     tx.find_chat_conversation(id)
         .await
         .map_err(|e| internal(&e))?
@@ -1343,7 +1522,7 @@ async fn move_to_folder(
 /// nothing. Any operator with the transfer tool may assign (supervision by inbox comes later, S37).
 async fn assign(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatTransfer>,
     Path(raw_id): Path<String>,
     body: Bytes,
@@ -1353,6 +1532,7 @@ async fn assign(
     let principal = guard.principal;
     let actor = actor_of(&principal);
     let mut tx = begin(&state, &principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     let current = tx
         .lock_chat_conversation(id)
         .await
@@ -1407,7 +1587,7 @@ async fn assign(
 
 async fn mark_read(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatRead>,
     Path(raw_id): Path<String>,
     body: Bytes,
@@ -1416,6 +1596,7 @@ async fn mark_read(
     let up_to = parse_read(&body)?;
     let me = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     if !tx
         .mark_chat_read(id, me, up_to)
         .await

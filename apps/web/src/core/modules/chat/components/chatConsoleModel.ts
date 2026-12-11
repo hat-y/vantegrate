@@ -3,8 +3,23 @@
  * No React, no I/O — everything here is unit-testable.
  */
 
-import type { ChatViewCountsDto } from '@vantegrate/api-types';
+import type { ArconteLatestDocument, ChatViewCountsDto } from '@vantegrate/api-types';
 import type { Conversation } from '@/core/modules/chat/lib/chatClient';
+import { CONSOLE_VIEWS, viewCount as arconteViewCount } from '@/core/modules/arconte/lib/console';
+import type { ConsoleViewKey } from '@/core/modules/arconte/lib/console';
+
+/**
+ * The two faces of the console: Sellium (every conversation of the tenant) and Arconte (L19: the
+ * same console limited to the conversations that carry an Arconte document, with Arconte's views,
+ * filters, row chips and document cards in the thread).
+ */
+export type ChatConsoleMode = 'sellium' | 'arconte';
+
+/** Where each mode lives; the thread of a conversation is `<base>/<conversationId>`. */
+export const CONSOLE_BASE_PATH: Record<ChatConsoleMode, string> = {
+  sellium: '/sellium/chat-console',
+  arconte: '/arconte/consola',
+};
 
 // ---------------------------------------------------------------------------
 // Views (view bar)
@@ -22,7 +37,12 @@ export type ChatViewKey =
   | 'team'
   | 'unread'
   // Closed conversations (list filter `is_closed=true`).
-  | 'closed';
+  | 'closed'
+  // Arconte mode: by the status of the latest document (`all` and `mine` are shared keys).
+  | 'review'
+  | 'error'
+  | 'approved'
+  | 'exported';
 
 /**
  * Fields the console list adds to a conversation from the T61 DTO (assignment +
@@ -35,6 +55,9 @@ export interface ConversationExtras {
   assigneeId?: string | null;
   assigneeName?: string | null;
   assigneeInitials?: string | null;
+  /** Arconte mode only: the newest document of the conversation and how many it carries. */
+  latestDocument?: ArconteLatestDocument | null;
+  documentCount?: number | null;
 }
 
 export function conversationExtras(c: Conversation): ConversationExtras {
@@ -48,7 +71,17 @@ export const CHAT_DATA_CAPABILITIES = {
 } as const;
 
 /** Count the API reports for a view; "Todas" shows every open conversation (`open`, D63). */
-export function viewCount(key: ChatViewKey, counts: ChatViewCountsDto): number | null {
+export function viewCount(
+  key: ChatViewKey,
+  counts: ChatViewCountsDto,
+  mode: ChatConsoleMode = 'sellium',
+): number | null {
+  if (mode === 'arconte') {
+    const arconte = counts.arconte;
+    return arconte && CONSOLE_VIEWS.some((item) => item.key === key)
+      ? arconteViewCount(key as ConsoleViewKey, arconte)
+      : null;
+  }
   switch (key) {
     case 'all':
     case 'open':
@@ -67,6 +100,9 @@ export function viewCount(key: ChatViewKey, counts: ChatViewCountsDto): number |
       return counts.unread;
     case 'closed':
       // The counts API has no closed total: the bar shows no number.
+      return null;
+    default:
+      // Arconte-only keys have no Sellium count.
       return null;
   }
 }
@@ -124,9 +160,18 @@ const ALL_VIEWS: ChatViewDef[] = [
   },
 ];
 
+/** The Arconte views: the server already filtered, so no row is dropped locally. */
+const ARCONTE_VIEWS: ChatViewDef[] = CONSOLE_VIEWS.map((item) => ({
+  key: item.key,
+  label: item.label,
+  match: () => true,
+}));
+
 export function availableViews(
   capabilities: Record<keyof typeof CHAT_DATA_CAPABILITIES, boolean> = CHAT_DATA_CAPABILITIES,
+  mode: ChatConsoleMode = 'sellium',
 ): ChatViewDef[] {
+  if (mode === 'arconte') return ARCONTE_VIEWS;
   return ALL_VIEWS.filter((v) => !v.requires || capabilities[v.requires]);
 }
 
@@ -172,8 +217,11 @@ export const DRAWER_W = 480;
 export const DRAWER_GAP = 8;
 export const KEY_STEP = 16;
 
+/** `<base>/<conversationId>` of either mode. */
+export const THREAD_PATH = /\/(?:sellium\/chat-console|arconte\/consola)\/[^/]+/;
+
 export function hasOpenThread(pathname: string | null): boolean {
-  return !!pathname && /\/sellium\/chat-console\/[^/]+/.test(pathname);
+  return !!pathname && THREAD_PATH.test(pathname);
 }
 
 /** Largest list width that still leaves `THREAD_MIN` for the thread. */

@@ -53,6 +53,17 @@ export interface ProxyOptions {
   cookieHeader: string;
   /** Body already read by the caller; read from `source` when omitted. */
   bodyText?: string;
+  /**
+   * Binary request body (e.g. a multipart upload) relayed byte for byte with `bodyContentType`
+   * (the boundary included). Takes precedence over `bodyText`.
+   */
+  bodyBytes?: Uint8Array;
+  bodyContentType?: string;
+  /**
+   * Relay a non-JSON success body (a file or an export) as bytes with the upstream
+   * `Content-Type` and `Content-Disposition`, instead of coercing it to JSON text.
+   */
+  binary?: boolean;
   /** Query string including `?`; taken from `source.url` when omitted. */
   search?: string;
   timeoutMs?: number;
@@ -72,14 +83,16 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
   }
 
   let bodyText = opts.bodyText;
-  if (bodyText === undefined && source && method !== 'GET' && method !== 'HEAD') {
+  if (opts.bodyBytes === undefined && bodyText === undefined && source && method !== 'GET' && method !== 'HEAD') {
     bodyText = await source.text();
   }
   const search = opts.search ?? (source ? new URL(source.url).search : '');
 
   const headers: Record<string, string> = {};
   if (opts.cookieHeader) headers.Cookie = opts.cookieHeader;
-  if (bodyText) {
+  if (opts.bodyBytes !== undefined) {
+    headers['Content-Type'] = opts.bodyContentType ?? 'application/octet-stream';
+  } else if (bodyText) {
     headers['Content-Type'] = 'application/json';
   }
   for (const name of CONDITIONAL_HEADERS) {
@@ -94,7 +107,7 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
       backendFetch(source, `${opts.path}${search}`, {
         method,
         headers: h,
-        body: bodyText || undefined,
+        body: opts.bodyBytes ?? (bodyText || undefined),
         signal: controller.signal,
       });
     let raw = await send(headers);
@@ -123,6 +136,19 @@ export async function proxyToBackend(opts: ProxyOptions): Promise<NextResponse> 
     for (const name of ['etag', 'location']) {
       const value = upstream.headers.get(name);
       if (value) out.set(name, value);
+    }
+    const upstreamType = upstream.headers.get('Content-Type') ?? '';
+    const isJson =
+      upstreamType.startsWith('application/json') ||
+      upstreamType.startsWith('application/problem+json');
+    if (opts.binary && upstream.ok && upstream.status !== 204 && !isJson) {
+      out.set('Content-Type', upstreamType || 'application/octet-stream');
+      const disposition = upstream.headers.get('Content-Disposition');
+      if (disposition) out.set('Content-Disposition', disposition);
+      const bytes = await upstream.arrayBuffer();
+      const file = new NextResponse(bytes, { status: upstream.status, headers: out });
+      if (rotated) setSessionCookies(file, rotated);
+      return file;
     }
     const text = await upstream.text();
     const response = new NextResponse(upstream.status === 204 ? null : text, {

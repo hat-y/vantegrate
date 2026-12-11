@@ -1,5 +1,5 @@
-import { requireSetupManage } from '@/core/auth/me';
-import { SETUP_REGISTRY } from '@/core/setup/registry';
+import { fetchMe, requireSetupManage } from '@/core/auth/me';
+import { setupSectionsFor } from '@/core/setup/sections';
 import { SetupHome } from '@/core/setup/components/SetupHome';
 
 /**
@@ -11,6 +11,7 @@ import { SetupHome } from '@/core/setup/components/SetupHome';
  */
 export default async function SetupPage() {
   await requireSetupManage();
+  const me = await fetchMe();
 
-  return <SetupHome sections={SETUP_REGISTRY} />;
+  return <SetupHome sections={setupSectionsFor(me.kind === 'ok' ? me.modules : [])} />;
 }

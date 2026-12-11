@@ -8,7 +8,22 @@ import { isProxyMethod, proxyToBackend } from '@/core/lib/backend/proxy';
 // answers once every model has finished or timed out.
 const TIMEOUT_MS = 150_000;
 const MAX_BODY_BYTES = 16 * 1024 * 1024; // 16 MB
+// `POST documents/upload` (multipart): the API's own limit, 8 files of 4 MB plus the framing
+// (`UPLOAD_BODY_LIMIT` of `vantegrate-core-types`); the API answers per file past that.
+const MAX_UPLOAD_BYTES = 8 * 4 * 1024 * 1024 + 256 * 1024;
+const TOO_LARGE_UPLOAD = {
+  code: 'ARCONTE_BODY_TOO_LARGE',
+  error: 'Los archivos son demasiado grandes. Máximo 4 MB por archivo.',
+};
 
+
+/** The two routes that answer a file: the stored original and the export. Anything else is JSON. */
+function isFileResponse(method: string, segments: string[]): boolean {
+  if (method === 'POST') return segments.length === 2 && segments[0] === 'documents' && segments[1] === 'export';
+  return (
+    method === 'GET' && segments.length === 3 && segments[0] === 'documents' && segments[2] === 'file'
+  );
+}
 
 async function proxy(req: NextRequest, pathSegments: string[]) {
   const auth = await authorizeCoreRequest();
@@ -36,6 +51,25 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     return NextResponse.json({ error: 'Método no permitido.' }, { status: 405 });
   }
 
+  const tail = pathSegments.map((s) => encodeURIComponent(s)).join('/');
+
+  // Multipart upload: relayed byte for byte (boundary included), never read as text.
+  if (req.method === 'POST' && pathSegments.join('/') === 'documents/upload') {
+    const declared = Number.parseInt(req.headers.get('Content-Length') ?? '', 10);
+    if (declared > MAX_UPLOAD_BYTES) return NextResponse.json(TOO_LARGE_UPLOAD, { status: 413 });
+    const bytes = new Uint8Array(await req.arrayBuffer());
+    if (bytes.byteLength > MAX_UPLOAD_BYTES) return NextResponse.json(TOO_LARGE_UPLOAD, { status: 413 });
+    return proxyToBackend({
+      source: req,
+      path: `/api/v1/arconte/${tail}`,
+      method: req.method,
+      bodyBytes: bytes,
+      bodyContentType: req.headers.get('Content-Type') ?? 'multipart/form-data',
+      cookieHeader: auth.cookieHeader,
+      timeoutMs: TIMEOUT_MS,
+    });
+  }
+
   const contentLength = req.headers.get('Content-Length');
   if (contentLength && Number.parseInt(contentLength, 10) > MAX_BODY_BYTES) {
     return NextResponse.json(
@@ -53,12 +87,13 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     );
   }
 
-  const tail = pathSegments.map((s) => encodeURIComponent(s)).join('/');
   return proxyToBackend({
     source: req,
     path: `/api/v1/arconte/${tail}`,
     method: req.method,
     bodyText,
+    // The stored original (`documents/{id}/file`) and the exports (`documents/export`) are files.
+    binary: isFileResponse(req.method, pathSegments),
     cookieHeader: auth.cookieHeader,
     timeoutMs: TIMEOUT_MS,
   });

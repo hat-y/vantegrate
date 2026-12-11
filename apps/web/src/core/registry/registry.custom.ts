@@ -4,7 +4,9 @@ import { createMergedRegistry } from '@/core/registry/componentRegistry';
 import ChatInboxPage from '@/core/modules/chat/pages/inbox/page';
 import SelliumChatConsolePage from '@/core/pages/sellium/chat-console/page';
 import SelliumPanelPage from '@/core/pages/sellium/panel/page';
-import ArconteProcessPage from '@/core/pages/arconte/process/page';
+import ArconteInboxPage from '@/core/modules/arconte/pages/inbox/page';
+import ArconteConsolePage from '@/core/modules/arconte/pages/console/page';
+import ArconteStatsPage from '@/core/modules/arconte/pages/insights/page';
 import AccountsPage from '@/core/pages/accounts/AccountsPage';
 import EntityScreen from '@/core/components/entity/EntityScreen';
 
@@ -23,6 +25,8 @@ import EntityScreen from '@/core/components/entity/EntityScreen';
  *   SelliumChatConsolePage   — sellium Chat Console tab (canonical URL
  *                              /sellium/chat-console, wraps ChatInboxPage)
  *   SelliumPanelPage         — sellium Panel tab (/sellium/panel, real figures)
+ *   ArconteInboxPage         — arconte Mesa de entrada tab (/arconte/mesa-de-entrada)
+ *   ArconteStatsPage — arconte Estadísticas tab; ArconteConsolePage — Consola tab
  *   CustomerPage             — customers NavApp tab (/sellium/customers)
  *   ProductPage              — products NavApp tab (/sellium/products)
  *   CategoryPage             — Categorías NavApp tab (/sellium/categories)
@@ -68,7 +72,11 @@ export const customRegistry: ComponentRegistry = {
   ChatInboxPage,
   SelliumChatConsolePage,
   SelliumPanelPage,
-  ArconteProcessPage,
+  ArconteInboxPage,
+  ArconteStatsPage,
+  ArconteConsolePage,
+  // Tenants seeded before the Arconte screens still have the pilot tab: it opens the inbox.
+  ArconteProcessPage: ArconteInboxPage,
   AccountsPage,
   // NavApp pages resolve through the generic EntityScreen closure
   // (see bindEntityScreen above).

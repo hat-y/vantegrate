@@ -285,3 +285,94 @@ async fn reprocess_goes_back_to_processing_from_review_validated_or_error() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_document_stuck_in_processing_for_over_ten_minutes_can_be_reprocessed() {
+    let t = admin(ACME).await;
+    let (id, _) = insert_doc(ACME, &Seed::new("processing")).await;
+    let age = |minutes: i32| {
+        let pool_id = id;
+        async move {
+            sqlx::query(
+                "UPDATE arconte_documents SET updated_at = clock_timestamp() - make_interval(mins => $2) \
+                 WHERE id = $1",
+            )
+            .bind(pool_id)
+            .bind(minutes)
+            .execute(&sql().await)
+            .await
+            .unwrap();
+        }
+    };
+    // 9 minutes: the reading may still be running, so it is not accepted.
+    age(9).await;
+    post(ACME, &format!("{}/reprocess", doc_path(id)), &t, None)
+        .await
+        .problem(
+            409,
+            "ARCONTE_INVALID_STATE",
+            Some("Solo se puede volver a procesar un documento en Revisión, Validado o Error."),
+        );
+    assert_eq!(status_of(id).await, "processing");
+    // 11 minutes: its job is gone; the document goes through the reading again.
+    age(11).await;
+    let body = post(ACME, &format!("{}/reprocess", doc_path(id)), &t, None)
+        .await
+        .ok(200);
+    assert_eq!(body["status"], "processing");
+    let queued: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE queue = 'arconte.read' AND payload->>'documentId' = $1",
+    )
+    .bind(id.to_string())
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(queued, 1, "the reprocess enqueued the reading");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_edit_recomputes_the_validation_but_keeps_the_reread_note() {
+    let t = admin(ACME).await;
+    let mut seed = Seed::new("validated");
+    seed.validation = json!([
+        {"code": "REREAD", "severity": "WARN", "message": "Relectura con x/y. Difieren: total."},
+        {"code": "TOTALS", "severity": "ERROR", "message": "viejo"},
+    ]);
+    let (id, _) = insert_doc(ACME, &seed).await;
+    let doc = patch(ACME, &doc_path(id), &t, json!({"supplierName": "Otro SA"}))
+        .await
+        .ok(200);
+    let checks = doc["validation"].as_array().unwrap();
+    // The note of the second reading stays first; the stale TOTALS error is replaced by the
+    // check on the stored amounts (1000 + 0 + 210 + 0.50 = 1210.50: it adds up).
+    assert_eq!(checks[0]["code"], "REREAD");
+    assert_eq!(checks[0]["message"], "Relectura con x/y. Difieren: total.");
+    let totals = checks.iter().find(|c| c["code"] == "TOTALS").unwrap();
+    assert_eq!(totals["severity"], "OK", "{totals}");
+    assert_eq!(checks.iter().filter(|c| c["code"] == "TOTALS").count(), 1);
+    // The seeded CUIT (30-71234567-8) has a wrong check digit: an error now, so it is in review.
+    let cuit = checks
+        .iter()
+        .find(|c| c["code"] == "SUPPLIER_TAX_ID")
+        .unwrap();
+    assert_eq!(cuit["severity"], "ERROR");
+    assert_eq!(doc["status"], "review");
+    // An edit that changes nothing recomputes nothing: the stored checks stay as they are.
+    let again = patch(ACME, &doc_path(id), &t, json!({"supplierName": "Otro SA"}))
+        .await
+        .ok(200);
+    assert_eq!(again["validation"], doc["validation"]);
+    // An entry written without a message still shows (empty).
+    sqlx::query("UPDATE arconte_documents SET validation = '[{\"code\":\"CAE\",\"severity\":\"WARN\"}]' WHERE id = $1")
+        .bind(id)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let shown = get(ACME, &doc_path(id), &t).await.ok(200);
+    assert_eq!(
+        shown["validation"],
+        json!([{"code": "CAE", "severity": "WARN", "message": ""}])
+    );
+}

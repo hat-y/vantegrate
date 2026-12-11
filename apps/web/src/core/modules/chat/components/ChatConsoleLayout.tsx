@@ -33,6 +33,7 @@ import {
   type DrawerMode,
   type DrawerTab,
 } from './ChatConsoleChrome';
+import { useChatConsoleMode } from './ChatConsoleMode';
 import ChatListDivider from './ChatListDivider';
 import {
   DIVIDER_W,
@@ -66,6 +67,7 @@ export default function ChatConsoleLayout({
   userKey = 'anon',
 }: ChatConsoleLayoutProps) {
   const breakpoint = useBreakpoint();
+  const { mode } = useChatConsoleMode();
   const phone = breakpoint === 'phone';
   const tablet = breakpoint === 'tablet';
   const threadOpen = hasOpenThread(usePathname());
@@ -183,7 +185,8 @@ export default function ChatConsoleLayout({
         ref={frameRef}
         data-testid="chat-console-frame"
         data-layout="full-bleed"
-        data-accent="sellium"
+        // Arconte keeps the OS accent of its own app; Sellium remaps it to its emerald.
+        data-accent={mode === 'sellium' ? 'sellium' : undefined}
         data-breakpoint={breakpoint}
         // Full-bleed: AppShell centers <main> (max-w-7xl + padding); this frame
         // spans the viewport width and cancels the vertical padding instead.
