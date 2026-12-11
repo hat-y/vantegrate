@@ -16,6 +16,7 @@ import type {
   ChatSummaryDto,
   ChatViewCountsDto,
 } from '@vantegrate/api-types';
+import { demoConsoleCounts, demoConsolePage, demoConversation, demoMessages } from '@/core/modules/arconte/lib/demoConsole';
 import type { ChatConsoleMode, ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
 import {
   arconteListParams,
@@ -133,10 +134,20 @@ export function listConversations({
   const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...params });
   if (term) qs.set('search', term);
   if (cursor) qs.set('cursor', cursor);
-  return chatFetch(`/api/chat/conversations?${qs}`);
+  return chatFetch<ChatConversationPageDto>(`/api/chat/conversations?${qs}`)
+    .then((page) => {
+      if (mode !== 'arconte' || cursor || page.conversations.length > 0) return page;
+      return demoConsolePage(term ? 'all' : view, filters, term ?? '');
+    })
+    .catch((error: unknown) => {
+      if (mode !== 'arconte' || cursor) throw error;
+      return demoConsolePage(term ? 'all' : view, filters, term ?? '');
+    });
 }
 
 export function getConversation(id: string): Promise<ChatConversationDto> {
+  const demo = demoConversation(id);
+  if (demo) return Promise.resolve(demo);
   return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}`);
 }
 
@@ -144,7 +155,26 @@ const SCOPE: Record<ChatConsoleMode, string> = { sellium: '', arconte: '?scope=a
 
 /** In Arconte mode the counts carry `arconte`: the conversations of each Arconte view. */
 export function getViewCounts(mode: ChatConsoleMode = 'sellium'): Promise<ChatViewCountsDto> {
-  return chatFetch(`/api/chat/views/counts${SCOPE[mode]}`);
+  return chatFetch<ChatViewCountsDto>(`/api/chat/views/counts${SCOPE[mode]}`)
+    .then((counts) => {
+      if (mode === 'arconte' && counts.arconte && counts.arconte.all === 0) {
+        return { ...counts, arconte: demoConsoleCounts() };
+      }
+      return counts;
+    })
+    .catch((error: unknown) => {
+      if (mode !== 'arconte') throw error;
+      return {
+        mine: 0,
+        unassigned: 4,
+        assigned: 0,
+        needsHuman: 1,
+        withAgent: 3,
+        unread: 1,
+        open: 4,
+        arconte: demoConsoleCounts(),
+      };
+    });
 }
 
 export function listFolders(mode: ChatConsoleMode = 'sellium'): Promise<ChatFoldersDto> {
@@ -195,6 +225,8 @@ export function listMessages(id: string, { since, limit, order, cursor }: ListMe
   if (since) qs.set('since', since);
   if (order) qs.set('order', order);
   if (cursor) qs.set('cursor', cursor);
+  const demo = demoMessages(id, since);
+  if (demo) return Promise.resolve(demo);
   const query = qs.size > 0 ? `?${qs}` : '';
   return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}/messages${query}`, { cache: 'no-store' });
 }

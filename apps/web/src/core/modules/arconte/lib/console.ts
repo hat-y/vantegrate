@@ -46,6 +46,7 @@ export const CONSOLE_STATUS_TONE: Record<string, 'info' | 'warning' | 'primary' 
 
 export const CHANNEL_FILTERS = [
   { value: 'Whatsapp', label: 'WhatsApp' },
+  { value: 'Email', label: 'Correo' },
   { value: 'Web', label: 'Web' },
   { value: 'Instagram', label: 'Instagram' },
   { value: 'TikTok', label: 'TikTok' },
