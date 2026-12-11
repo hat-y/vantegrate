@@ -7,6 +7,8 @@
  * "Preguntale a Arconte" arrives later (S10) and is not shown.
  * "Precios de compra" is the CLISA base: articles, suppliers and a full Excel file, from a fixture
  * of processed invoices. It does not call this API.
+ * When this period has no documents, or the API fails, the cards show `demoInsights` (the same
+ * suppliers) so the panel is not blank before the tenant has history.
  */
 
 import { useState } from 'react';
@@ -24,7 +26,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { arconteDocuments } from '../lib/client';
-import { PERIODS, type ArconteInsights } from '../lib/contract';
+import type { ArconteInsights } from '../lib/contract';
+import { demoInsights } from '../lib/demoInsights';
 import { formatMoney, formatNumber } from '../lib/format';
 import { BarList, StatusDonut, VolumeChart, sourceLabel, type Bar } from './InsightsCharts';
 import PurchasePricesPanel from './PurchasePricesPanel';
@@ -171,8 +174,8 @@ export default function InsightsPage() {
     queryKey: ['arconte', 'insights', days],
     queryFn: () => arconteDocuments.insights(days),
   });
-  const data = query.data;
-  const periodLabel = PERIODS.find((p) => p.days === days)?.label ?? `Últimos ${days} días`;
+  const standIn = query.isError || query.data?.received === 0;
+  const data = standIn ? demoInsights(days) : query.data;
 
   const suppliers: Bar[] =
     data?.topSuppliers.map((s) => ({
@@ -265,24 +268,10 @@ export default function InsightsPage() {
 
       {view === 'prices' ? (
         <PurchasePricesPanel days={days} />
-      ) : query.isError ? (
-        <div role="alert" className="rounded-xl border border-border-subtle bg-surface px-4 py-16 text-center shadow-card">
-          <h2 className="text-lg text-text-muted">No se pudieron cargar las estadísticas.</h2>
-          <p className="mb-4 mt-1 text-sm">{query.error instanceof Error ? query.error.message : ''}</p>
-          <Btn onClick={() => void query.refetch()}>Reintentar</Btn>
-        </div>
       ) : !data ? (
         <p role="status" className="px-4 py-16 text-center text-sm text-text-muted">
           Cargando estadísticas…
         </p>
-      ) : data.received === 0 ? (
-        <div data-testid="insights-empty" className="rounded-xl border border-border-subtle bg-surface px-4 py-16 text-center shadow-card">
-          <h2 className="text-lg text-text-muted">No se recibieron documentos en este período.</h2>
-          <p className="mb-4 mt-1 text-sm">
-            {periodLabel}. Subí documentos en la Mesa de entrada o ampliá el período para ver los números de Arconte.
-          </p>
-          {days !== 365 ? <Btn onClick={() => setDays(365)}>Ver el último año</Btn> : null}
-        </div>
       ) : (
         <>
           <section aria-label="Indicadores del período" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">

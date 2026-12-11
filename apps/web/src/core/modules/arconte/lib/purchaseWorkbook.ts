@@ -8,13 +8,11 @@ import {
   AS_OF,
   BUYER,
   PRICE_LINES,
-  PRICE_NOTE,
   articleRows,
   changePct,
   latestQuotes,
   lineTotal,
   previousLine,
-  priceCoverage,
   type PriceLine,
 } from './purchasePrices';
 
@@ -52,8 +50,7 @@ function round1(n: number): number {
 
 /** Three sheets: one row per article, one per supplier quote, and every invoice line. */
 export function purchaseWorkbookXml(lines: readonly PriceLine[] = PRICE_LINES): string {
-  const coverage = priceCoverage(lines);
-  const note = `${BUYER}. ${PRICE_NOTE} ${coverage.lines} líneas de ${coverage.invoices} facturas, al ${isoToDmy(AS_OF)}.`;
+  const note = `Precios de compra ${BUYER}`;
   const articles = articleRows(lines);
 
   const summary: Cell[][] = [
@@ -157,7 +154,7 @@ export function purchaseWorkbookXml(lines: readonly PriceLine[] = PRICE_LINES): 
   return (
     '<?xml version="1.0" encoding="UTF-8"?>' +
     '<?mso-application progid="Excel.Sheet"?>' +
-    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+    '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:html="http://www.w3.org/TR/REC-html40">' +
     sheet('Resumen', summary) +
     sheet('Comparación', comparison) +
     sheet('Historial', history) +
@@ -167,7 +164,7 @@ export function purchaseWorkbookXml(lines: readonly PriceLine[] = PRICE_LINES): 
 
 /** Downloads the whole base. The period on screen does not limit the file. */
 export function downloadPurchaseWorkbook(): void {
-  const blob = new Blob([purchaseWorkbookXml(PRICE_LINES)], {
+  const blob = new Blob([`\uFEFF${purchaseWorkbookXml(PRICE_LINES)}`], {
     type: 'application/vnd.ms-excel;charset=utf-8',
   });
   const url = URL.createObjectURL(blob);
@@ -178,5 +175,5 @@ export function downloadPurchaseWorkbook(): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }

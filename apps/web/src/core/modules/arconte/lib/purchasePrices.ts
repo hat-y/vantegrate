@@ -27,9 +27,6 @@ export const BUYER = 'CLISA';
 export const AS_OF = '2026-12-10';
 export const PRICE_CURRENCY = 'ARS';
 
-export const PRICE_NOTE =
-  'Elaborado a partir de la totalidad de las facturas procesadas. La exportación incluye el historial de precios y no descuenta hojas del saldo contratado.';
-
 interface SupplierRef {
   name: string;
   taxId: string;
