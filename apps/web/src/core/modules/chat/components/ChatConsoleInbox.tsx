@@ -50,9 +50,12 @@ export const SEARCH_DEBOUNCE_MS = 300;
 export default function ChatConsoleInbox({
   headerActions,
   mode = 'sellium',
+  basePath,
 }: {
   headerActions?: ReactNode;
   mode?: ChatConsoleMode;
+  /** List URL when this inbox is the Arconte tab of the same console. */
+  basePath?: string;
 }) {
   const arconte = mode === 'arconte';
   const queryClient = useQueryClient();
@@ -122,7 +125,7 @@ export default function ChatConsoleInbox({
       : null;
 
   return (
-    <ChatConsoleModeProvider mode={mode}>
+    <ChatConsoleModeProvider mode={mode} basePath={basePath}>
     <ChatViewsContext.Provider value={state}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {problem ? (

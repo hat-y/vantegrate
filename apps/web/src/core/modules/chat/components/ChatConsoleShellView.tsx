@@ -2,8 +2,8 @@
  * ChatConsoleShellView — frame of the compact console: the list side loads its
  * own data on the client (ChatConsoleInbox, react-query over the BFF) and stays
  * mounted while a conversation is opened, so scroll, filters and the view bar
- * survive navigation. `mode="arconte"` is the Arconte "Consola" tab (L19): the
- * same console limited to the conversations with documents.
+ * survive navigation. Arconte's Consola is this same shell: pass `basePath`
+ * `/arconte/consola` so a conversation stays in Arconte.
  */
 
 import type { ReactNode } from 'react';
@@ -17,18 +17,22 @@ export default function ChatConsoleShellView({
   children,
   userKey,
   mode = 'sellium',
+  basePath,
 }: {
   children: ReactNode;
   userKey?: string;
   mode?: ChatConsoleMode;
+  /** List URL when this shell is mounted outside Sellium. */
+  basePath?: string;
 }) {
   return (
-    <ChatConsoleModeProvider mode={mode}>
+    <ChatConsoleModeProvider mode={mode} basePath={basePath}>
       <ChatConsoleLayout
         userKey={userKey}
         sidebar={
           <ChatConsoleInbox
             mode={mode}
+            basePath={basePath}
             headerActions={mode === 'sellium' ? <AgentPersonalityControl /> : undefined}
           />
         }

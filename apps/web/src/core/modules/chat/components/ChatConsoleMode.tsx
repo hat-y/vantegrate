@@ -1,9 +1,9 @@
 'use client';
 
 /**
- * Which face of the console the components below are on (L19): Sellium or Arconte. The shell view
- * provides it; the view bar, the list rows, the thread header and the thread read it (counts,
- * views, chips, cards, where "back to the list" goes). Without a provider the console is Sellium.
+ * Which list the components below are on. Sellium and Arconte share this console; `basePath` is
+ * the app that is showing it (`/sellium/chat-console` or `/arconte/consola`). Without a provider
+ * the console is Sellium.
  */
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
@@ -19,8 +19,20 @@ const SELLIUM: ChatConsoleModeValue = { mode: 'sellium', basePath: CONSOLE_BASE_
 
 const ChatConsoleModeContext = createContext<ChatConsoleModeValue>(SELLIUM);
 
-export function ChatConsoleModeProvider({ mode, children }: { mode: ChatConsoleMode; children: ReactNode }) {
-  const value = useMemo(() => ({ mode, basePath: CONSOLE_BASE_PATH[mode] }), [mode]);
+export function ChatConsoleModeProvider({
+  mode,
+  basePath,
+  children,
+}: {
+  mode: ChatConsoleMode;
+  /** Overrides the list URL. Arconte mounts this same console under `/arconte/consola`. */
+  basePath?: string;
+  children: ReactNode;
+}) {
+  const value = useMemo(
+    () => ({ mode, basePath: basePath ?? CONSOLE_BASE_PATH[mode] }),
+    [mode, basePath],
+  );
   return <ChatConsoleModeContext.Provider value={value}>{children}</ChatConsoleModeContext.Provider>;
 }
 
