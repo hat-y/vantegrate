@@ -194,3 +194,55 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
     assert_eq!(counts, (2, 9));
     // Rolled back on drop.
 }
+
+/// Migration 0041 hides the leftover Procesar pilot tab and does not touch Mesa de entrada.
+/// The SQL runs twice: the second time the tab is already hidden.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0041_hides_the_procesar_tab_and_leaves_mesa_de_entrada() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = tx_as(&pool, acme).await;
+    let app_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM meta_apps WHERE slug = 'arconte'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO meta_tabs (id, tenant_id, app_id, slug, label, component_key, is_system) \
+         VALUES ($1, $2, $3, 'process', 'Procesar', 'ArconteProcessPage', true)",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .bind(acme)
+    .bind(app_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let file = include_str!("../../migrations/0041_retire_arconte_process_tab.sql");
+    let sql = file
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0041");
+    sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(acme.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let active: bool = sqlx::query_scalar(
+        "SELECT is_active FROM meta_tabs WHERE slug = 'process' AND app_id = $1",
+    )
+    .bind(app_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(!active, "Procesar stays hidden");
+    let inbox: bool = sqlx::query_scalar(
+        "SELECT is_active FROM meta_tabs WHERE slug = 'mesa-de-entrada' AND app_id = $1",
+    )
+    .bind(app_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(inbox, "Mesa de entrada stays");
+}
