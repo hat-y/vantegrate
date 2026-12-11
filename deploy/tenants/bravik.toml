@@ -10,7 +10,7 @@ name = "Bravik Tool"
 
 # Module licences (exact keys of vantegrate-core-types::modules): chat console, orders, product
 # media and assistant runtime. Arconte is not used by this demo, so it is not licensed.
-modules = ["assistant-runtime", "media", "sellium-chat", "sellium-orders"]
+modules = ["arconte", "assistant-runtime", "media", "sellium-chat", "sellium-orders"]
 
 # --- RBAC fixtures (T9a, ADR-0002) ----------------------------------------------------------
 # Capabilities come ONLY from permission sets / groups minus muting sets; roles are a visibility

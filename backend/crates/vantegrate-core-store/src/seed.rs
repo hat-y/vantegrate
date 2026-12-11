@@ -776,6 +776,7 @@ mod tests {
         assert_eq!(
             demo.licensed_modules(),
             [
+                "arconte",
                 "assistant-runtime",
                 "media",
                 "sellium-chat",
