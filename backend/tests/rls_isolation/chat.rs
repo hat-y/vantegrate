@@ -604,7 +604,7 @@ async fn chat_checks_and_unique_keys_hold() {
             .execute(&mut *tx)
             .await
             .map(|_| ()),
-            "event type" => event(&mut tx, a, on, ("Closed", None, "Agent", &ext())).await,
+            "event type" => event(&mut tx, a, on, ("Teleported", None, "Agent", &ext())).await,
             "rating 0" => event(&mut tx, a, on, ("Rating", Some(0), "Agent", &ext())).await,
             "rating 6" => event(&mut tx, a, on, ("Rating", Some(6), "Agent", &ext())).await,
             "rating event without rating" => {

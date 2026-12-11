@@ -3,6 +3,7 @@
  * fetch stand-in for the only boundary the tests fake: the network.
  */
 
+import { ChatAiState } from '@vantegrate/api-types';
 import type {
   ChatOperatorsDto,
   ChatConversationDto,
@@ -30,6 +31,8 @@ export function conversationDto(
     lastMessagePreview: `hola ${id}`,
     isUnread: false,
     createdAt: NOW,
+    callsEnabled: false,
+    aiState: ChatAiState.Bot,
     ...over,
   };
 }

@@ -56,41 +56,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Detalles lives in the ⋮ menu: the (i) button is gone (Salesforce has none). */
+function openDetails(): HTMLElement {
+  const more = screen.getByRole('button', { name: 'Más acciones' });
+  fireEvent.click(more);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Detalles' }));
+  return more;
+}
+
 const selectedTab = () =>
   screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')?.textContent;
 
-describe('one-line header', () => {
-  it('shows the most urgent status and collapses the rest into +N', () => {
-    renderWithQuery(thread({ needsHumanIntervention: true, isHumanInTheLoop: true }));
-    expect(screen.getByTestId('status-tag').textContent).toBe('Necesita persona');
-    const more = screen.getByRole('img', { name: 'Otros estados: Atiende una persona' });
-    expect(more.textContent).toBe('+1');
-    expect(more.getAttribute('title')).toBe('Atiende una persona');
-    expect(screen.getByRole('img', { name: 'Estados: Necesita persona · Atiende una persona' }).textContent).toBe('+2');
-  });
-
-  it('shows a single status with no "+N" chip when there is nothing else to say', () => {
-    renderWithQuery(thread({ isClosed: true, needsHumanIntervention: true }));
-    expect(screen.getByTestId('status-tag').textContent).toBe('Cerrada');
-    expect(screen.queryByRole('img', { name: /Otros estados/ })).toBeNull();
-  });
-
-  it('offers Asignar in the ⋮ menu and still has no Cerrar (no endpoint closes a conversation)', () => {
-    renderWithQuery(thread());
-    expect(screen.queryByRole('button', { name: /cerrar/i })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
-    expect(screen.getByRole('menuitem', { name: 'Asignar' })).toBeTruthy();
-    expect(screen.queryByRole('menuitem', { name: /cerrar/i })).toBeNull();
-  });
-});
-
 describe('details drawer', () => {
-  it('opens from the info button on Detalles, closes with Escape and returns focus', () => {
+  it('opens from ⋮ on Detalles, closes with Escape and returns focus; the (i) button is gone', () => {
     renderWithQuery(thread());
     expect(screen.queryByTestId('chat-details-drawer')).toBeNull();
-    const info = screen.getByRole('button', { name: 'Detalles del contacto' });
-    info.focus();
-    fireEvent.click(info);
+    expect(screen.queryByRole('button', { name: 'Detalles del contacto' })).toBeNull();
+    const info = openDetails();
     expect(selectedTab()).toBe('Detalles');
     expect(screen.getByTestId('chat-details-drawer').textContent).toContain('+54 9 341 555-0142');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Detalles' }));
@@ -115,7 +97,7 @@ describe('details drawer', () => {
 
   it('moves between tabs with the arrow keys', () => {
     renderWithQuery(thread());
-    fireEvent.click(screen.getByRole('button', { name: 'Detalles del contacto' }));
+    openDetails();
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Detalles' }), { key: 'ArrowRight' });
     expect(selectedTab()).toBe('Resumen');
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Resumen' }), { key: 'ArrowLeft' });
@@ -126,12 +108,12 @@ describe('details drawer', () => {
     setViewport(1366);
     setFrameWidth(1366);
     renderWithQuery(thread());
-    fireEvent.click(screen.getByRole('button', { name: 'Detalles del contacto' }));
+    openDetails();
     fireEvent.click(screen.getByTestId('chat-drawer-scrim'));
     expect(screen.queryByTestId('chat-details-drawer')).toBeNull();
   });
 
-  it('on phone the info button is gone and ⋮ offers Detalles', () => {
+  it('on phone ⋮ offers Detalles and the back link is there', () => {
     setViewport(390);
     setFrameWidth(390);
     renderWithQuery(thread());

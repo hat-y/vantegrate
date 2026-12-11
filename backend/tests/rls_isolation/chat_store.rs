@@ -589,6 +589,7 @@ async fn needs_human_display_name_rating_and_event_replay() {
         .unwrap()
         .unwrap();
     assert!(flagged.needs_human_intervention && flagged.had_error);
+    assert_eq!(flagged.escalation_reason.as_deref(), Some("tool failed"));
     assert_eq!(flagged.last_message_date, at(900));
     assert!(tx.set_chat_display_name(id, "Carlos").await.unwrap());
     let renamed = tx.find_chat_conversation(id).await.unwrap().unwrap();

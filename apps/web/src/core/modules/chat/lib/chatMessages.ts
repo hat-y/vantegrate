@@ -56,3 +56,40 @@ export function operatorsErrorMessage(err: unknown): string {
   }
   return common(err) ?? `No se pudo cargar la lista de operadores (HTTP ${err.status}).`;
 }
+
+/** `POST .../close`, `.../reopen` and `.../discard`. */
+export function conversationActionErrorMessage(
+  err: unknown,
+  action: 'close' | 'reopen' | 'discard',
+): string {
+  if (err instanceof ChatNetworkError) return NETWORK;
+  const failed = {
+    close: 'No se pudo cerrar la conversación.',
+    reopen: 'No se pudo reabrir la conversación.',
+    discard: 'No se pudo descartar el pedido.',
+  }[action];
+  if (!(err instanceof ChatApiError)) return failed;
+  if (err.status === 409) {
+    return {
+      close: 'La conversación ya está cerrada.',
+      reopen: 'La conversación no está cerrada.',
+      discard: 'La conversación no tiene un pedido pendiente.',
+    }[action];
+  }
+  return common(err) ?? `${failed} (HTTP ${err.status})`;
+}
+
+/** `PATCH /api/chat/display-name/{id}`. */
+export function renameErrorMessage(err: unknown): string {
+  if (err instanceof ChatNetworkError) return NETWORK;
+  if (!(err instanceof ChatApiError)) return 'No se pudo cambiar el nombre.';
+  if (err.status === 400) return 'El nombre no es válido: usá entre 1 y 200 caracteres.';
+  return common(err) ?? `No se pudo cambiar el nombre (HTTP ${err.status}).`;
+}
+
+/** `PATCH /api/chat/folder/{id}`. */
+export function fileErrorMessage(err: unknown): string {
+  if (err instanceof ChatNetworkError) return NETWORK;
+  if (!(err instanceof ChatApiError)) return 'No se pudo archivar la conversación.';
+  return common(err) ?? `No se pudo archivar la conversación (HTTP ${err.status}).`;
+}

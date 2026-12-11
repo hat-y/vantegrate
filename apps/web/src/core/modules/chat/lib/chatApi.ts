@@ -8,6 +8,7 @@ import type {
   ChatAssignRequestDto,
   ChatConversationDto,
   ChatConversationPageDto,
+  ChatDisplayNameDto,
   ChatFoldersDto,
   ChatMessagePageDto,
   ChatOperatorsDto,
@@ -177,6 +178,36 @@ export function markConversationRead(id: string, upTo: string): Promise<ChatRead
 
 export function summarizeConversation(id: string): Promise<ChatSummaryDto> {
   return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/summarize`);
+}
+
+export function closeConversation(id: string): Promise<ChatConversationDto> {
+  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/close`);
+}
+
+export function reopenConversation(id: string): Promise<ChatConversationDto> {
+  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/reopen`);
+}
+
+/** Clears the pending request for a person without taking the conversation. */
+export function discardConversation(id: string): Promise<ChatConversationDto> {
+  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/discard`);
+}
+
+export function renameConversation(id: string, displayName: string): Promise<ChatDisplayNameDto> {
+  return chatFetch(`/api/chat/display-name/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ displayName }),
+  });
+}
+
+/** Files the conversation in a folder (`null`: "Sin carpeta"). */
+export function fileConversation(id: string, folderId: string | null): Promise<unknown> {
+  return chatFetch(`/api/chat/folder/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folderId }),
+  });
 }
 
 export interface ListMessagesArgs {

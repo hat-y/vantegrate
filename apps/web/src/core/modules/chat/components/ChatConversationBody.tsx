@@ -8,8 +8,21 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ChatConversationDto } from '@vantegrate/api-types';
+import type { ChatAiState } from '@vantegrate/api-types';
+
+/** String form of the API enum (the enum itself is type-only: api-types has no runtime module). */
+type AiState = `${ChatAiState}`;
+import type {
+  ChatConversationDto,
+  ChatLineDto,
+  ChatRatingStatsDto,
+  ChatRelatedRecordDto,
+  ChatReplyWindowDto,
+} from '@vantegrate/api-types';
+import { Clock } from 'lucide-react';
+import { replyWindowView, useMinuteClock } from '@/core/modules/chat/lib/chatReplyWindow';
 import type { Message } from '@/core/modules/chat/lib/chatClient';
 import ChatDetailsDrawer from './ChatDetailsDrawer';
 import ChatThread from './ChatThread';
@@ -34,6 +47,16 @@ export interface ChatConversationBodyProps {
   assignedUserId?: string | null;
   assignedUserName?: string | null;
   isUnread?: boolean;
+  /** Header data of the conversation DTO (SF parity); each is absent when the API sends none. */
+  channelLine?: ChatLineDto | null;
+  segment?: string | null;
+  replyWindow?: ChatReplyWindowDto | null;
+  callsEnabled?: boolean;
+  relatedRecord?: ChatRelatedRecordDto | null;
+  aiState?: AiState;
+  escalationReason?: string | null;
+  ratingStats?: ChatRatingStatsDto | null;
+  folderId?: string | null;
 }
 
 export default function ChatConversationBody({
@@ -51,7 +74,17 @@ export default function ChatConversationBody({
   assignedUserId = null,
   assignedUserName = null,
   isUnread = false,
+  channelLine = null,
+  segment = null,
+  replyWindow: replyWindowProp = null,
+  callsEnabled = false,
+  relatedRecord = null,
+  aiState,
+  escalationReason: escalationReasonProp = null,
+  ratingStats = null,
+  folderId: folderIdProp = null,
 }: ChatConversationBodyProps) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const markRead = useMarkReadMutation(conversationId);
   const [assignee, setAssignee] = useState({ id: assignedUserId, name: assignedUserName });
@@ -75,7 +108,31 @@ export default function ChatConversationBody({
     markReadNow(lastMessageDate, { onError: () => {} });
   }, [conversationId, isUnread, lastMessageDate, markReadNow]);
 
+  // What the last action answered (assign, take, close, discard…), until the
+  // server component sends fresh props.
+  const [live, setLive] = useState<ChatConversationDto | null>(null);
+  const propsSignature = JSON.stringify([
+    isClosed,
+    needsHumanIntervention,
+    aiState,
+    escalationReasonProp,
+    folderIdProp,
+    replyWindowProp,
+  ]);
+  const [prevSignature, setPrevSignature] = useState(propsSignature);
+  if (prevSignature !== propsSignature) {
+    setPrevSignature(propsSignature);
+    setLive(null);
+  }
+  const [renamed, setRenamed] = useState<string | null>(null);
+  const [prevTitle, setPrevTitle] = useState(contactTitle);
+  if (prevTitle !== contactTitle) {
+    setPrevTitle(contactTitle);
+    setRenamed(null);
+  }
+
   function onConversation(conversation: ChatConversationDto) {
+    setLive(conversation);
     setAssignee({
       id: conversation.assignedUserId ?? null,
       name: conversation.assignedUserName ?? null,
@@ -93,11 +150,36 @@ export default function ChatConversationBody({
     if (lastMessageDate) setLatestActivity(lastMessageDate);
   }
 
+  // The header flips `hitl` before the backend answers; the composer must not
+  // send until it has (the API refuses a reply without control: 409).
+  const [hitlPending, setHitlPending] = useState(false);
   const [hitl, setHitl] = useState(isHumanInTheLoop);
   const [prevHitl, setPrevHitl] = useState(isHumanInTheLoop);
   if (prevHitl !== isHumanInTheLoop) {
     setPrevHitl(isHumanInTheLoop);
     setHitl(isHumanInTheLoop);
+  }
+
+  const closed = live?.isClosed ?? isClosed;
+  const needs = live?.needsHumanIntervention ?? needsHumanIntervention;
+  const escalationReason = live ? (live.escalationReason ?? null) : escalationReasonProp;
+  const folderId = live ? (live.folderId ?? null) : folderIdProp;
+  const replyWindow = live ? (live.replyWindow ?? null) : replyWindowProp;
+  const stats = live ? (live.ratingStats ?? null) : ratingStats;
+  const liveAiState = live?.aiState ?? aiState;
+  const shownAiState = hitl
+    ? 'human'
+    : liveAiState === 'human'
+      ? 'bot'
+      : liveAiState;
+  const title = renamed ?? contactTitle;
+
+  const clock = useMinuteClock(replyWindow != null);
+  const windowView = replyWindowView(replyWindow, clock);
+
+  async function refreshThread() {
+    router.refresh();
+    await invalidateConsole(queryClient);
   }
 
   return (
@@ -109,17 +191,45 @@ export default function ChatConversationBody({
       >
         <ChatThreadHeader
           conversationId={conversationId}
-          contactTitle={contactTitle}
+          contactTitle={title}
+          contactSubtitle={contactSubtitle}
           channel={channel}
           isHumanInTheLoop={hitl}
-          needsHumanIntervention={needsHumanIntervention}
-          isClosed={isClosed}
+          needsHumanIntervention={needs}
+          isClosed={closed}
           latestActivity={latestActivity}
           onHitlChange={setHitl}
+          onHitlPendingChange={setHitlPending}
           assignedUserId={assignee.id}
           assignedUserName={assignee.name}
           onConversation={onConversation}
+          channelLine={channelLine}
+          segment={segment}
+          callsEnabled={callsEnabled}
+          relatedRecord={relatedRecord}
+          aiState={shownAiState}
+          escalationReason={escalationReason}
+          ratingStats={stats}
+          folderId={folderId}
+          onRenamed={setRenamed}
+          onChanged={() => router.refresh()}
+          onRefresh={refreshThread}
         />
+
+        {windowView ? (
+          <div
+            data-testid="reply-window-strip"
+            role="status"
+            className={`flex items-center gap-2 border-b px-3 py-1.5 text-xs ${
+              windowView.urgent
+                ? 'border-status-warning bg-status-warning-soft text-status-warning'
+                : 'border-border-subtle bg-surface-alt text-text-muted'
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>{windowView.text}</span>
+          </div>
+        ) : null}
 
         {/* The bot is muted while a person has control: say it in the thread. */}
         {hitl ? (
@@ -142,11 +252,13 @@ export default function ChatConversationBody({
           conversationId={conversationId}
           isHumanInTheLoop={hitl}
           lastMessageDate={latestActivity}
+          replyWindowClosed={windowView ? !windowView.open : false}
+          controlPending={hitlPending}
         />
       </section>
       <ChatDetailsDrawer
         conversationId={conversationId}
-        contactTitle={contactTitle}
+        contactTitle={title}
         contactSubtitle={contactSubtitle}
         channel={channel}
         isHumanInTheLoop={hitl}

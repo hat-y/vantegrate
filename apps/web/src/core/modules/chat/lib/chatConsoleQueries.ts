@@ -16,6 +16,11 @@ import type { ChatConsoleMode, ChatViewKey } from '@/core/modules/chat/component
 import type { ArconteFilters } from '@/core/modules/arconte/lib/console';
 import {
   assignConversation,
+  closeConversation,
+  discardConversation,
+  fileConversation,
+  renameConversation,
+  reopenConversation,
   getViewCounts,
   listConversations,
   listFolders,
@@ -126,8 +131,13 @@ export function useViewCountsQuery(mode: ChatConsoleMode = 'sellium') {
   return useQuery({ queryKey: chatKeys.counts(mode), queryFn: () => getViewCounts(mode), ...poll });
 }
 
-export function useFoldersQuery(mode: ChatConsoleMode = 'sellium') {
-  return useQuery({ queryKey: chatKeys.folders(mode), queryFn: () => listFolders(mode), ...poll });
+export function useFoldersQuery(mode: ChatConsoleMode = 'sellium', enabled = true) {
+  return useQuery({
+    queryKey: chatKeys.folders(mode),
+    queryFn: () => listFolders(mode),
+    enabled,
+    ...poll,
+  });
 }
 
 export function useOperatorsQuery(enabled: boolean) {
@@ -163,4 +173,46 @@ export function useMarkReadMutation(conversationId: string) {
 
 export function useSummarizeMutation(conversationId: string) {
   return useMutation({ mutationFn: () => summarizeConversation(conversationId) });
+}
+
+/** Close / reopen / discard answer the updated conversation; the console refetches after. */
+export function useConversationActionMutation(
+  conversationId: string,
+  onConversation: (conversation: ChatConversationDto) => void,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (action: 'close' | 'reopen' | 'discard') =>
+      action === 'close'
+        ? closeConversation(conversationId)
+        : action === 'reopen'
+          ? reopenConversation(conversationId)
+          : discardConversation(conversationId),
+    onSuccess: (conversation) => {
+      onConversation(conversation);
+      void invalidateConsole(queryClient);
+    },
+  });
+}
+
+export function useRenameMutation(conversationId: string, onRenamed: (displayName: string) => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (displayName: string) => renameConversation(conversationId, displayName),
+    onSuccess: (dto) => {
+      onRenamed(dto.displayName);
+      void invalidateConsole(queryClient);
+    },
+  });
+}
+
+export function useFileMutation(conversationId: string, onFiled: (folderId: string | null) => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (folderId: string | null) => fileConversation(conversationId, folderId),
+    onSuccess: (_data, folderId) => {
+      onFiled(folderId);
+      void invalidateConsole(queryClient);
+    },
+  });
 }
