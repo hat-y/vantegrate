@@ -27,8 +27,8 @@ pub use error::{
     UPSTREAM_TIMEOUT,
 };
 pub use meta::{
-    DEFAULT_META_BASE_URL, DEFAULT_META_TIMEOUT, MAX_BUBBLE_CHARS, MetaCloudClient, MetaError,
-    WINDOW_CLOSED_CODE, split_bubbles,
+    DEFAULT_META_BASE_URL, DEFAULT_META_TIMEOUT, MAX_BUBBLE_CHARS, MediaFile, MetaCloudClient,
+    MetaError, WINDOW_CLOSED_CODE, split_bubbles,
 };
 pub use n8n::{N8nClient, N8nResponse, reply_text};
 pub use openrouter::{

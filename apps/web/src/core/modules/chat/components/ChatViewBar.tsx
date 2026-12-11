@@ -22,11 +22,16 @@ import {
 } from 'lucide-react';
 import { useContext } from 'react';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
+import { useChatConsoleMode } from './ChatConsoleMode';
 import { ChatViewsContext } from './ChatViewsContext';
 import { viewCount, type ChatViewKey } from './chatConsoleModel';
 
 const VIEW_ICON: Partial<Record<ChatViewKey, LucideIcon>> = {
   all: List,
+  review: TriangleAlert,
+  error: TriangleAlert,
+  approved: CheckCheck,
+  exported: CheckCheck,
   open: MessageCircle,
   needs: TriangleAlert,
   agent: Bot,
@@ -61,12 +66,14 @@ export default function ChatViewBar({
   // With the inbox wired to the API the counts come from the server (T61), not
   // from the loaded page; `null` (no number) until they arrive.
   const server = useContext(ChatViewsContext);
+  const { mode } = useChatConsoleMode();
+  const arconte = mode === 'arconte';
   const countOf = (v: ChatViewBarItem): number | null =>
-    server ? (server.counts ? viewCount(v.key, server.counts) : null) : v.count;
+    server ? (server.counts ? viewCount(v.key, server.counts, mode) : null) : v.count;
 
   return (
     <nav
-      aria-label="Vistas de la bandeja"
+      aria-label={arconte ? 'Vistas de Arconte' : 'Vistas de la bandeja'}
       data-rail={rail ? 'true' : 'false'}
       style={phone ? undefined : { width: rail ? 68 : 216 }}
       className={`flex shrink-0 bg-surface ${
@@ -118,7 +125,10 @@ export default function ChatViewBar({
                 aria-current={active ? 'true' : undefined}
                 aria-label={count === null ? v.label : `${v.label}, ${count}`}
                 title={v.label}
-                onClick={() => onSelect(v.key)}
+                onClick={() => {
+                  onSelect(v.key);
+                  server?.select(v.key);
+                }}
                 className={`relative flex w-full items-center text-left text-sm ${
                   phone
                     ? 'h-11 gap-1.5 whitespace-nowrap rounded-full border px-3.5'
@@ -152,7 +162,11 @@ export default function ChatViewBar({
       </ul>
       {phone || rail ? null : (
         <p className="mt-auto border-t border-border-subtle px-3 py-2 text-xs text-text-muted">
-          {server ? 'Conteos de las conversaciones abiertas.' : 'Conteos de las conversaciones cargadas.'}
+          {arconte
+            ? 'Conteos de las conversaciones con documentos.'
+            : server
+              ? 'Conteos de las conversaciones abiertas.'
+              : 'Conteos de las conversaciones cargadas.'}
         </p>
       )}
     </nav>

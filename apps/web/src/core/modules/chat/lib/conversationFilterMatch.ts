@@ -8,7 +8,17 @@ import {
   isCriterionComplete,
 } from '@/core/lib/filterOperators';
 import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
-import type { ConsoleListFilter } from '@/core/modules/chat/components/chatConsoleModel';
+
+/** The list-route slice of a filter panel: one value per field the API can apply. */
+export interface ConsoleListFilter {
+  channel?: string;
+  folder?: string;
+  hitl?: boolean;
+  priority?: boolean;
+  closed?: boolean;
+  name?: string;
+  phone?: string;
+}
 
 function fieldValue(c: Conversation, apiName: string): unknown {
   switch (apiName) {

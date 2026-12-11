@@ -18,18 +18,21 @@ use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use chrono::{Duration, NaiveDate, Utc};
+use chrono::{Datelike, Duration, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use uuid::Uuid;
+use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
 use vantegrate_core_store::arconte_documents::{
     ArconteDocumentFilter, ArconteDocumentRow, ArconteLineRow, ArconteSettingsRow, PatchValue,
+    STUCK_PROCESSING_MINUTES,
 };
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
-    ArconteDocumentSummary, ArconteExportRequest, ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS,
-    SOURCES, STATUSES,
+    ArconteDocumentSummary, ArconteExportRequest, ArconteInsights, ArconteInsightsSlice,
+    ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
+use vantegrate_core_types::modules;
 
 use crate::app::AppState;
 use crate::arconte::{ArconteAccess, iso};
@@ -45,20 +48,31 @@ pub fn routes() -> Router<AppState> {
         .route("/documents", get(list_documents))
         .route("/documents/export", post(export_documents))
         .route(
+            "/documents/upload",
+            post(crate::arconte_intake::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(UPLOAD_BODY_LIMIT)),
+        )
+        .route(
             "/documents/{id}",
             get(get_document)
                 .patch(patch_document)
                 .delete(delete_document),
         )
+        .route("/documents/{id}/file", get(get_document_file))
         .route("/documents/{id}/approve", post(approve_document))
         .route("/documents/{id}/reprocess", post(reprocess_document))
         .route("/settings", get(get_settings).put(put_settings))
+        .route("/insights", get(get_insights))
+        .route(
+            "/conversations/{id}/documents",
+            get(crate::arconte_console::conversation_documents),
+        )
 }
 
 // ── Capabilities ───────────────────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy)]
-enum Cap {
+pub(crate) enum Cap {
     Read,
     Edit,
     Delete,
@@ -67,7 +81,7 @@ enum Cap {
 }
 
 /// `setup:manage` always passes; otherwise the action's own grant is required (403 names it).
-fn require(p: &Principal, cap: Cap) -> Result<(), ApiError> {
+pub(crate) fn require(p: &Principal, cap: Cap) -> Result<(), ApiError> {
     if p.require(ResourceType::Setup, SETUP_KEY, Action::Manage)
         .is_ok()
     {
@@ -206,6 +220,23 @@ fn json_or(text: &str, empty: Value) -> Value {
     serde_json::from_str(text).unwrap_or(empty)
 }
 
+/// The entries of a stored jsonb array (validation checks, alerts) that have the expected shape.
+fn list_of<T: serde::de::DeserializeOwned>(text: &str) -> Vec<T> {
+    serde_json::from_str::<Vec<Value>>(text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|mut v| {
+            // An entry written without a message (older or hand-made rows) shows an empty one.
+            if let Some(entry) = v.as_object_mut() {
+                entry
+                    .entry("message")
+                    .or_insert(Value::String(String::new()));
+            }
+            serde_json::from_value(v).ok()
+        })
+        .collect()
+}
+
 fn line_dto(l: ArconteLineRow) -> ArconteDocumentLine {
     ArconteDocumentLine {
         line_number: l.line_number,
@@ -219,7 +250,7 @@ fn line_dto(l: ArconteLineRow) -> ArconteDocumentLine {
     }
 }
 
-fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) -> ArconteDocument {
+pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) -> ArconteDocument {
     ArconteDocument {
         id: r.id.to_string(),
         code: r.code,
@@ -256,8 +287,8 @@ fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) -> ArconteD
         qr_status: r.qr_status,
         notes: r.notes,
         alert_count: r.alert_count,
-        validation: json_or(&r.validation, Value::Array(vec![])),
-        alerts: json_or(&r.alerts, Value::Array(vec![])),
+        validation: list_of(&r.validation),
+        alerts: list_of(&r.alerts),
         error_message: r.error_message,
         processing_ms: r.processing_ms,
         model: r.model,
@@ -292,7 +323,7 @@ const FISCAL_FORMATS: [&str; 1] = ["AR"];
 const ASK_OBJECTS: [&str; 2] = ["arconte_documents", "arconte_document_lines"];
 const PERIODS: [i32; 4] = [30, 60, 90, 365];
 
-fn default_settings() -> ArconteSettingsRow {
+pub(crate) fn default_settings() -> ArconteSettingsRow {
     ArconteSettingsRow {
         features: "{}".into(),
         fiscal_formats: vec!["AR".into()],
@@ -305,10 +336,19 @@ fn default_settings() -> ArconteSettingsRow {
         default_export_format: "xlsx".into(),
         ask_objects: ASK_OBJECTS.iter().map(|s| s.to_string()).collect(),
         manual_minutes: 5,
-        reading_models: vec!["google/gemini-2.5-flash".into()],
+        reading_models: vec!["google/gemini-3.1-flash-lite".into()],
         control_model: "openai/gpt-4.1-mini".into(),
         timeout_sec: 120,
     }
+}
+
+/// Is the feature switched on? The stored overrides win over the default of `FEATURES`.
+pub(crate) fn feature_on(features: &str, key: &str) -> bool {
+    let stored: Map<String, Value> = serde_json::from_str(features).unwrap_or_default();
+    stored
+        .get(key)
+        .and_then(Value::as_bool)
+        .unwrap_or_else(|| FEATURES.iter().any(|(k, on)| *k == key && *on))
 }
 
 fn settings_dto(s: &ArconteSettingsRow) -> ArconteSettings {
@@ -525,7 +565,7 @@ pub(crate) fn apply_settings(
     Ok(s)
 }
 
-async fn load_settings(
+pub(crate) async fn load_settings(
     tx: &mut vantegrate_core_store::TenantTx,
 ) -> Result<ArconteSettingsRow, ApiError> {
     Ok(tx
@@ -660,6 +700,142 @@ async fn list_documents(
     }))
 }
 
+// ── Insights (T10) ─────────────────────────────────────────────────────────────────────────────
+
+const INSIGHT_PERIODS: [i64; 4] = [30, 60, 90, 365];
+const TOP_SUPPLIERS: i64 = 6;
+
+fn slice(
+    key: String,
+    total: i64,
+    amount: Option<String>,
+    currency: Option<&str>,
+) -> ArconteInsightsSlice {
+    ArconteInsightsSlice {
+        key,
+        total,
+        amount,
+        currency: currency.map(str::to_string),
+    }
+}
+
+/// One entry per key of `keys` (zeros included), in that order.
+fn fixed_slices(
+    keys: &[&str],
+    found: Vec<(String, i64, Option<String>)>,
+) -> Vec<ArconteInsightsSlice> {
+    keys.iter()
+        .map(|k| {
+            let n = found.iter().find(|(key, _, _)| key == k).map_or(0, |r| r.1);
+            slice((*k).to_string(), n, None, None)
+        })
+        .collect()
+}
+
+/// One entry per day (or Monday of the week) from `since` to `today`, zeros included.
+fn fill_series(
+    since: NaiveDate,
+    today: NaiveDate,
+    weekly: bool,
+    found: &[(String, i64, Option<String>)],
+) -> Vec<ArconteInsightsSlice> {
+    let monday = |d: NaiveDate| d - Duration::days(i64::from(d.weekday().num_days_from_monday()));
+    let (mut cursor, end, step) = if weekly {
+        (monday(since), monday(today), 7)
+    } else {
+        (since, today, 1)
+    };
+    let mut out = Vec::new();
+    while cursor <= end {
+        let key = cursor.format("%Y-%m-%d").to_string();
+        let n = found.iter().find(|r| r.0 == key).map_or(0, |r| r.1);
+        out.push(slice(key, n, None, None));
+        cursor += Duration::days(step);
+    }
+    out
+}
+
+/// `untouched × minutes / 60` rounded half up to one decimal, as text (`12.5`).
+fn hours_saved(untouched: i64, minutes: i32) -> String {
+    let tenths = (untouched * i64::from(minutes) * 10 + 30) / 60;
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
+async fn get_insights(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<ArconteInsights>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let mut f = Fields::new();
+    let mut requested = None;
+    if let Some(v) = query.get("days").filter(|v| !v.is_empty()) {
+        match v.parse::<i64>() {
+            Ok(n) if INSIGHT_PERIODS.contains(&n) => requested = Some(n),
+            _ => {
+                f.reject(
+                    "/query/days",
+                    "El período debe ser de 30, 60, 90 o 365 días.",
+                );
+            }
+        }
+    }
+    f.finish()?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let settings = load_settings(&mut tx).await?;
+    let days = requested.unwrap_or_else(|| i64::from(settings.default_days));
+    let weekly = days > 90;
+    // Period and buckets in the business timezone (see ARCONTE_BUSINESS_TIMEZONE).
+    let (since, since_day, today) = tx
+        .arconte_insight_period(days)
+        .await
+        .map_err(|e| internal(&e))?;
+    let row = tx
+        .arconte_insights(since, weekly)
+        .await
+        .map_err(|e| internal(&e))?;
+    let main = row.totals.first().map(|t| t.0.clone());
+    let top = match &main {
+        Some(currency) => tx
+            .arconte_top_suppliers(since, currency, TOP_SUPPLIERS)
+            .await
+            .map_err(|e| internal(&e))?,
+        None => Vec::new(),
+    };
+    let amount_processed = row
+        .totals
+        .first()
+        .and_then(|t| t.2.clone())
+        .unwrap_or_else(|| "0".to_string());
+    Ok(Json(ArconteInsights {
+        days: days as i32,
+        granularity: if weekly { "week" } else { "day" }.to_string(),
+        received: row.received,
+        read: row.read,
+        untouched: row.untouched,
+        waiting: row.waiting,
+        failed: row.failed,
+        with_alerts: row.with_alerts,
+        average_seconds: row.average_seconds,
+        manual_minutes: settings.manual_minutes,
+        hours_saved: hours_saved(row.untouched, settings.manual_minutes),
+        amount_processed,
+        amount_currency: main.clone(),
+        totals: row
+            .totals
+            .into_iter()
+            .map(|(key, total, amount)| slice(key, total, amount, None))
+            .collect(),
+        series: fill_series(since_day, today, weekly, &row.series),
+        top_suppliers: top
+            .into_iter()
+            .map(|(key, total, amount)| slice(key, total, amount, main.as_deref()))
+            .collect(),
+        by_status: fixed_slices(&STATUSES, row.by_status),
+        by_source: fixed_slices(&SOURCES, row.by_source),
+    }))
+}
+
 async fn detail(
     tx: &mut vantegrate_core_store::TenantTx,
     id: Uuid,
@@ -685,6 +861,45 @@ async fn get_document(
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     Ok(Json(detail(&mut tx, id).await?))
+}
+
+/// `GET /documents/{id}/file`: the stored original (PDF or image) with its content type, inline,
+/// for the review page preview. Same gate as the detail; 404 for a missing, deleted or file-less
+/// document.
+async fn get_document_file(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    require(&principal, Cap::Read)?;
+    let id = doc_id(&id)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let file = tx
+        .arconte_document_file(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    drop(tx);
+    let key = file.storage_key.ok_or_else(not_found)?;
+    let scope =
+        Scope::new(principal.tenant.id(), modules::ARCONTE).map_err(|e| ApiError::internal(&e))?;
+    let key = ObjectKey::parse(&key).map_err(|e| ApiError::internal(&e))?;
+    let object = state.storage.get(&scope, &key).await?;
+    let content_type = file
+        .content_type
+        .or(object.content_type)
+        .unwrap_or_else(|| "application/octet-stream".to_string());
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            (header::CONTENT_DISPOSITION, "inline".to_string()),
+        ],
+        object.bytes,
+    )
+        .into_response())
 }
 
 // ── Edit ───────────────────────────────────────────────────────────────────────────────────────
@@ -1038,6 +1253,13 @@ async fn patch_document(
     {
         return Err(not_editable(&row.status));
     }
+    // Every edit recomputes the validations and alerts (and the status) on the saved data.
+    if !changed.is_empty() || lines.is_some() {
+        let settings = load_settings(&mut tx).await?;
+        crate::arconte_validation::assess(&mut tx, id, &settings)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
     let out = detail(&mut tx, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
@@ -1083,7 +1305,7 @@ async fn approve_document(
     Ok(Json(out))
 }
 
-/// Back to `processing`; the reading (T7) picks it up from there.
+/// Back to `processing` and enqueues the reading job (`arconte.read`) in the same transaction.
 async fn reprocess_document(
     State(state): State<AppState>,
     ArconteAccess(principal): ArconteAccess,
@@ -1097,7 +1319,11 @@ async fn reprocess_document(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
-    if !matches!(row.status.as_str(), "review" | "validated" | "error") {
+    // A document in `processing` for longer than STUCK_PROCESSING_MINUTES lost its reading job
+    // (the worker died): it can be read again like one in review, validated or error.
+    let stuck = row.status == "processing"
+        && Utc::now() - row.updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES));
+    if !stuck && !matches!(row.status.as_str(), "review" | "validated" | "error") {
         return Err(invalid_state(
             "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
         ));
@@ -1111,6 +1337,7 @@ async fn reprocess_document(
             "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
         ));
     }
+    crate::arconte_reading::enqueue_reading(&mut tx, id).await?;
     let out = detail(&mut tx, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
@@ -1301,6 +1528,26 @@ mod tests {
         assert!(validation_has_error(
             r#"[{"code":"TOTALS","severity":"ERROR"}]"#
         ));
+    }
+
+    #[test]
+    fn insights_helpers_fill_the_series_and_round_the_hours() {
+        let d = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let found = vec![("2026-06-03".to_string(), 4, None)];
+        let days = fill_series(d("2026-06-02"), d("2026-06-04"), false, &found);
+        let keys: Vec<_> = days.iter().map(|s| (s.key.as_str(), s.total)).collect();
+        assert_eq!(
+            keys,
+            [("2026-06-02", 0), ("2026-06-03", 4), ("2026-06-04", 0)]
+        );
+        // 2026-06-03 is a Wednesday: the weeks start on Monday 2026-06-01 and 2026-06-08.
+        let found = vec![("2026-06-01".to_string(), 2, None)];
+        let weeks = fill_series(d("2026-06-03"), d("2026-06-10"), true, &found);
+        let keys: Vec<_> = weeks.iter().map(|s| (s.key.as_str(), s.total)).collect();
+        assert_eq!(keys, [("2026-06-01", 2), ("2026-06-08", 0)]);
+        assert_eq!(hours_saved(0, 5), "0.0");
+        assert_eq!(hours_saved(7, 5), "0.6");
+        assert_eq!(hours_saved(30, 5), "2.5");
     }
 
     #[test]

@@ -13,7 +13,7 @@
  * system, artboard 04).
  */
 
-import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { listMessages } from '@/core/modules/chat/lib/chatApi';
 import type { Message } from '@/core/modules/chat/lib/chatClient';
@@ -21,6 +21,10 @@ import {
   formatThreadDayLabel,
   localDayKey,
 } from '@/core/modules/chat/lib/chatInterventionWindow';
+import ConversationDocumentCard from '@/core/modules/arconte/components/ConversationDocumentCard';
+import { threadCards } from '@/core/modules/arconte/lib/console';
+import { useConversationDocuments } from '@/core/modules/arconte/lib/useConversationDocuments';
+import { useChatConsoleMode } from './ChatConsoleMode';
 import ChatMessageItem from './ChatMessageItem';
 
 interface ChatThreadProps {
@@ -40,6 +44,14 @@ export default function ChatThread({
   onLatestActivity,
 }: ChatThreadProps) {
   const [messages, setMessages] = useState<Message[]>(initialMessages);
+  // Arconte mode: the card of each document goes right after the message that carried it.
+  const { mode } = useChatConsoleMode();
+  const documents = useConversationDocuments(conversationId, mode === 'arconte');
+  const documentList = documents.data?.documents;
+  const cards = useMemo(
+    () => threadCards(messages.map((m) => m.id), documentList ?? []),
+    [messages, documentList],
+  );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [olderCursor, setOlderCursor] = useState<string | null>(initialNextCursor);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -160,10 +172,21 @@ export default function ChatThread({
                 </div>
               )}
               <ChatMessageItem message={m} />
+              {cards.byMessage.get(m.id)?.map((doc) => (
+                <ConversationDocumentCard key={`doc-${doc.id}`} doc={doc} />
+              ))}
             </React.Fragment>
           );
         })
       )}
+      {cards.loose.map((doc) => (
+        <ConversationDocumentCard key={`doc-${doc.id}`} doc={doc} />
+      ))}
+      {documents.isError ? (
+        <p role="alert" className="text-xs text-status-danger">
+          No se pudieron cargar los documentos de Arconte de esta conversación.
+        </p>
+      ) : null}
     </div>
   );
 }

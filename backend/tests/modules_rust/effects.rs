@@ -113,7 +113,7 @@ async fn the_admin_list_keeps_unlicensed_entries_and_flags_them() {
     let arconte = find(&list, "arconte");
     assert_eq!(arconte["licensed"], false);
     // The tabs of an unlicensed app are unlicensed too, whatever their own key.
-    assert_eq!(tab(arconte, "process")["licensed"], false);
+    assert_eq!(tab(arconte, "mesa-de-entrada")["licensed"], false);
     let sellium = find(&list, "sellium");
     assert_eq!(sellium["licensed"], true);
     assert_eq!(tab(sellium, "chat-console")["licensed"], false);
@@ -230,7 +230,7 @@ async fn the_module_key_of_an_entry_cannot_be_changed() {
             json!({ "moduleKey": "media" }),
         ),
         (
-            format!("{ADMIN}/apps/arconte/tabs/process"),
+            format!("{ADMIN}/apps/arconte/tabs/mesa-de-entrada"),
             json!({ "moduleKey": null }),
         ),
     ] {

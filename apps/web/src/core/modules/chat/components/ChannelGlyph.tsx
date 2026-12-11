@@ -8,6 +8,7 @@
 // circular profile photo; this component is the compact badge form.
 // ---------------------------------------------------------------------------
 
+import { Mail } from 'lucide-react';
 import { getChannelLabel } from '@/core/lib/format';
 
 export type ChannelGlyphSize = 'sm' | 'md';
@@ -18,9 +19,10 @@ function normalizeChannel(channel: string | null | undefined): string {
 
 export function resolveChannelKind(
   channel: string | null | undefined,
-): 'whatsapp' | 'instagram' | 'tiktok' | 'web' | 'other' {
+): 'whatsapp' | 'instagram' | 'tiktok' | 'web' | 'email' | 'other' {
   const c = normalizeChannel(channel);
   if (c === 'whatsapp' || c === 'wa') return 'whatsapp';
+  if (c === 'email' || c === 'mail' || c === 'correo') return 'email';
   if (c === 'instagram' || c === 'ig') return 'instagram';
   if (c === 'tiktok' || c === 'tt') return 'tiktok';
   if (c === 'web' || c === 'webchat' || c === 'website' || c === 'widget') {
@@ -30,7 +32,7 @@ export function resolveChannelKind(
 }
 
 export const CHANNEL_ICON_SRC: Record<
-  Exclude<ReturnType<typeof resolveChannelKind>, 'other'>,
+  Exclude<ReturnType<typeof resolveChannelKind>, 'other' | 'email'>,
   string
 > = {
   whatsapp: '/channels/whatsapp.svg',
@@ -44,7 +46,7 @@ export function getChannelIconSrc(
   channel: string | null | undefined,
 ): string | null {
   const kind = resolveChannelKind(channel);
-  if (kind === 'other') return null;
+  if (kind === 'other' || kind === 'email') return null;
   return CHANNEL_ICON_SRC[kind];
 }
 
@@ -63,6 +65,18 @@ export default function ChannelGlyph({
   const kind = resolveChannelKind(channel);
   const label = getChannelLabel(channel) || 'Canal';
   const dim = size === 'md' ? 'w-6 h-6' : 'w-5 h-5';
+  if (kind === 'email') {
+    return (
+      <span
+        role="img"
+        aria-label={label}
+        title={label}
+        className={`grid place-items-center rounded-[5px] bg-primary-soft text-primary ${dim} ${className}`}
+      >
+        <Mail className={size === 'md' ? 'size-3.5' : 'size-3'} aria-hidden />
+      </span>
+    );
+  }
   const src =
     kind === 'other' ? CHANNEL_ICON_SRC.web : CHANNEL_ICON_SRC[kind];
 

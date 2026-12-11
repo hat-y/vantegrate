@@ -2,8 +2,7 @@
 
 /**
  * ChatInboxSidebar — conversation list with HITL chips + org folders +
- * Salesforce-like FilterPanel (AND-only). On the console, criteria the list
- * route understands are written to the URL and applied to the whole table.
+ * Salesforce-like FilterPanel (AND-only, local criteria).
  *
  * Lives in src/core — shared console chrome (folder rail + DnD).
  * Folder manage matches back `requireAdmin` (no seeded manage_folders grant).
@@ -37,14 +36,17 @@ import type { ChatFolder, Conversation } from '@/core/modules/chat/lib/chatClien
 import { formatMessageClock } from '@/core/modules/chat/lib/chatInterventionWindow';
 import { getInitials, getContactDisplay } from '@/core/lib/format';
 import ChannelAvatar from '@/core/modules/chat/components/ChannelAvatar';
-import ChatBlockedContacts from '@/core/modules/chat/components/ChatBlockedContacts';
 import ChatFilterPanelTrigger from '@/core/modules/chat/components/ChatFilterPanelTrigger';
 import { useChatConsoleChrome } from '@/core/modules/chat/components/ChatConsoleChrome';
 import ChatViewBar from '@/core/modules/chat/components/ChatViewBar';
+import ChatBlockedContacts from '@/core/modules/chat/components/ChatBlockedContacts';
+import { useChatConsoleMode } from '@/core/modules/chat/components/ChatConsoleMode';
+import ConsoleFilters from '@/core/modules/arconte/components/ConsoleFilters';
+import StatusBadge from '@/core/components/ui/StatusBadge';
+import { CONSOLE_STATUS_TONE, chipText } from '@/core/modules/arconte/lib/console';
 import { ChatViewsContext } from '@/core/modules/chat/components/ChatViewsContext';
 import {
   availableViews,
-  chatConsoleBase,
   conversationExtras,
   type ChatViewKey,
 } from '@/core/modules/chat/components/chatConsoleModel';
@@ -54,32 +56,13 @@ import {
   type FolderFilter,
   conversationMatchesCriteria,
   criteriaFromChipChange,
-  criteriaFromListFilter,
   chipsFromCriteria,
-  splitListCriteria,
 } from '@/core/modules/chat/lib/conversationFilterMatch';
 
 import './chatFolderDnD.css';
 
 const FOLDER_DND = 'application/x-vantegrate-folder-id';
 const CONV_DND = 'application/x-vantegrate-conversation-id';
-const ROW_PX = 57;
-const LIST_OVERSCAN = 8;
-
-/** Rows inside the scrollport. A list with no measured height (jsdom) paints every row. */
-function rowWindowFor(count: number, el: HTMLElement | null, dragAt: number) {
-  if (!el || el.clientHeight <= 0 || count === 0) return { start: 0, end: count };
-  let start = Math.max(0, Math.floor(el.scrollTop / ROW_PX) - LIST_OVERSCAN);
-  let end = Math.min(
-    count,
-    Math.ceil((el.scrollTop + el.clientHeight) / ROW_PX) + LIST_OVERSCAN,
-  );
-  if (dragAt >= 0) {
-    start = Math.min(start, dragAt);
-    end = Math.max(end, dragAt + 1);
-  }
-  return { start, end };
-}
 const DROP_RECEIVE_MS = 720;
 const RAIL_ORDER_KEY = 'vantegrate.chat.folderRailOrder';
 const RAIL_ALL = 'all';
@@ -125,7 +108,7 @@ function mergeRailOrder(
 function conversationIdFromPath(pathname: string | null): string | undefined {
   if (!pathname) return undefined;
   const match = pathname.match(
-    /\/(?:sellium\/chat-console|arconte\/chat-console|chat\/inbox)\/([^/?#]+)/,
+    /\/(?:sellium\/chat-console|arconte\/consola|chat\/inbox)\/([^/?#]+)/,
   );
   return match?.[1];
 }
@@ -184,8 +167,9 @@ export default function ChatInboxSidebar({
   initialView = 'all',
 }: ChatInboxSidebarProps) {
   const pathname = usePathname();
-  const consoleBase = chatConsoleBase(pathname);
   const router = useRouter();
+  const { mode, basePath } = useChatConsoleMode();
+  const arconte = mode === 'arconte';
   const activeId =
     activeConversationId ?? conversationIdFromPath(pathname);
   const { permissions, loading: permsLoading } = useEffectivePermissions();
@@ -220,23 +204,11 @@ export default function ChatInboxSidebar({
   const [localSearch, setLocalSearch] = useState('');
   const searchQuery = server ? server.search : localSearch;
   const setSearchQuery = server ? server.setSearch : setLocalSearch;
-  const [localView, setLocalView] = useState<ChatViewKey>(initialView);
-  // Wired to the API, the URL owns the view. Standalone, the bar owns it.
-  const view = server ? server.view : localView;
+  const [view, setView] = useState<ChatViewKey>(initialView);
   const { breakpoint, listWidth } = useChatConsoleChrome();
   const phone = breakpoint === 'phone';
-  const [localFolder, setLocalFolder] = useState<FolderFilter>('all');
-  // With a server list, this holds only the criteria the API cannot apply.
-  // Standalone, it holds every criterion.
-  const [heldCriteria, setHeldCriteria] = useState<FilterCriterion[]>([]);
-  const shownCriteria = server
-    ? [...criteriaFromListFilter(server.listFilter), ...heldCriteria]
-    : heldCriteria;
-  const folderFilter: FolderFilter = server
-    ? server.listFilter.folder === 'none'
-      ? 'none'
-      : (server.listFilter.folder ?? 'all')
-    : localFolder;
+  const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
+  const [appliedCriteria, setAppliedCriteria] = useState<FilterCriterion[]>([]);
   const [moveError, setMoveError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -300,16 +272,15 @@ export default function ChatInboxSidebar({
     setFolderDropIndex(index);
   };
 
-  const views = useMemo(() => availableViews(), []);
+  const views = useMemo(() => availableViews(undefined, mode), [mode]);
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const qDigits = q.replace(/\D/g, '');
     return conversations.filter((c) => {
-      if (!conversationMatchesCriteria(c, heldCriteria)) return false;
-      // The API already applied the view. Filtering here would hide the previous
-      // page while the next view is still in flight.
+      if (!conversationMatchesCriteria(c, appliedCriteria)) return false;
+      // A search looks in every loaded conversation; the view only applies without one.
       const viewDef = views.find((v) => v.key === view);
-      if (!server && !q && viewDef && !viewDef.match(c)) return false;
+      if (!q && viewDef && !viewDef.match(c)) return false;
       if (q && !server) {
         const name = (c.displayName ?? '').toLowerCase();
         const phoneRaw = c.phoneNumber?.toLowerCase() ?? '';
@@ -324,63 +295,22 @@ export default function ChatInboxSidebar({
       }
       return true;
     });
-  }, [conversations, searchQuery, heldCriteria, view, views, server]);
-
-  const listScrollRef = useRef<HTMLDivElement | null>(null);
-  const [rowWindow, setRowWindow] = useState<{ start: number; end: number } | null>(null);
-  useEffect(() => {
-    const el = listScrollRef.current;
-    const measure = () => {
-      const dragAt = draggingConvId
-        ? filtered.findIndex((c) => c.id === draggingConvId)
-        : -1;
-      const next = rowWindowFor(filtered.length, el, dragAt);
-      setRowWindow((prev) =>
-        prev && prev.start === next.start && prev.end === next.end ? prev : next,
-      );
-    };
-    measure();
-    if (!el) return;
-    el.addEventListener('scroll', measure, { passive: true });
-    const observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(el);
-    return () => {
-      el.removeEventListener('scroll', measure);
-      observer?.disconnect();
-    };
-  }, [filtered, draggingConvId]);
-  const rowStart = rowWindow?.start ?? 0;
-  const rowEnd = rowWindow?.end ?? filtered.length;
+  }, [conversations, searchQuery, appliedCriteria, view, views, server]);
 
   function setFolderChip(value: FolderFilter) {
-    if (server) {
-      server.setListFilter({
-        ...server.listFilter,
-        folder: value === 'all' ? undefined : value,
-      });
-      setHeldCriteria((prev) => prev.filter((c) => c.field !== 'folderId'));
-      return;
-    }
-    setLocalFolder(value);
-    setHeldCriteria((prev) =>
+    setFolderFilter(value);
+    setAppliedCriteria((prev) =>
       criteriaFromChipChange(prev, { kind: 'folder', value }),
     );
   }
 
   function applyPanelCriteria(next: FilterCriterion[]) {
-    if (server) {
-      const split = splitListCriteria(next);
-      server.setListFilter(split.filter);
-      setHeldCriteria(split.extra);
-      return;
-    }
-    setHeldCriteria(next);
+    setAppliedCriteria(next);
     const chips = chipsFromCriteria(next, {
       status: 'all',
       folder: folderFilter,
     });
-    setLocalFolder(chips.folder);
+    setFolderFilter(chips.folder);
   }
 
   function openFolderMenu(folderId: string, x: number, y: number) {
@@ -671,7 +601,7 @@ export default function ChatInboxSidebar({
   }
 
   const hasActiveFilters =
-    searching || shownCriteria.length > 0 || folderFilter !== 'all' || view !== 'all';
+    searching || appliedCriteria.length > 0 || folderFilter !== 'all' || view !== 'all';
 
   const showFolderRail = true;
   const isDraggingConv = draggingConvId != null;
@@ -689,9 +619,8 @@ export default function ChatInboxSidebar({
         views={viewItems}
         current={searching ? null : view}
         onSelect={(key) => {
+          setView(key);
           setSearchQuery('');
-          if (server) server.select(key);
-          else setLocalView(key);
         }}
       />
       <section
@@ -717,9 +646,9 @@ export default function ChatInboxSidebar({
             className={`w-full rounded-lg border border-border-subtle bg-surface pl-9 pr-9 text-text-main outline-none placeholder:text-text-placeholder focus:border-primary focus:ring-1 focus:ring-primary ${
               phone ? 'h-11 text-base' : 'h-8 text-sm'
             }`}
-            placeholder="Buscar en todas las conversaciones"
+            placeholder={arconte ? 'Buscar proveedor, comprobante o código' : 'Buscar en todas las conversaciones'}
             type="search"
-            aria-label="Buscar en todas las conversaciones"
+            aria-label={arconte ? 'Buscar proveedor, comprobante o código' : 'Buscar en todas las conversaciones'}
           />
           {searching ? (
             <button
@@ -734,7 +663,12 @@ export default function ChatInboxSidebar({
             </button>
           ) : null}
         </div>
-        <div className="mt-2 flex h-8 items-center gap-2 text-xs text-text-muted">
+        <div className="mt-2 flex items-center gap-2 text-xs text-text-muted">
+          <ChatFilterPanelTrigger
+            folders={folders}
+            criteria={appliedCriteria}
+            onApply={applyPanelCriteria}
+          />
           <span className="min-w-0 flex-1 truncate" role="status">
             {searching
               ? `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'resultado' : 'resultados'} en todas`
@@ -755,13 +689,10 @@ export default function ChatInboxSidebar({
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
         </div>
-        <div className="mt-2 flex h-9 items-center">
-          <ChatFilterPanelTrigger
-            folders={folders}
-            criteria={shownCriteria}
-            onApply={applyPanelCriteria}
-          />
-        </div>
+
+        {arconte && server?.arconte ? (
+          <ConsoleFilters filters={server.arconte.filters} onChange={server.arconte.setFilters} />
+        ) : null}
 
         {showFolderRail && (
           <div
@@ -1245,33 +1176,17 @@ export default function ChatInboxSidebar({
         )}
       </div>
 
-      <div
-        ref={listScrollRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-        data-testid="chat-list-scroll"
-      >
-        {server?.failed && filtered.length > 0 ? (
-          <p role="alert" className="px-3 py-2 text-xs text-status-danger">
-            No se pudo cargar la lista de conversaciones.
-          </p>
-        ) : null}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="chat-list-scroll">
         {filtered.length === 0 ? (
-          <div
-            role={server?.failed ? 'alert' : undefined}
-            className={`p-4 text-center text-sm ${server?.failed ? 'text-status-danger' : 'text-text-muted'}`}
-          >
-            {server?.failed
-              ? 'No se pudo cargar la lista de conversaciones.'
-              : server?.pending
-                ? 'Cargando conversaciones…'
-                : hasActiveFilters
-                  ? 'Sin resultados'
-                  : 'No hay conversaciones.'}
+          <div className="p-4 text-center text-sm text-text-muted">
+            {hasActiveFilters
+              ? 'Sin resultados'
+              : arconte
+                ? 'No hay conversaciones con documentos para este filtro.'
+                : 'No hay conversaciones.'}
           </div>
         ) : (
-          <>
-            {rowStart > 0 ? <div aria-hidden style={{ height: rowStart * ROW_PX }} /> : null}
-            {filtered.slice(rowStart, rowEnd).map((c) => {
+          filtered.map((c) => {
             const isActive = c.id === activeId;
             const { title } = getContactDisplay(c);
             const label = folderLabel(c.folderId);
@@ -1299,17 +1214,17 @@ export default function ChatInboxSidebar({
                   setDraggingConvId(null);
                   setConvDropTarget(null);
                 }}
-                className={`relative border-b border-border-subtle [content-visibility:auto] [contain-intrinsic-size:auto_3.5rem] ${
+                className={`relative border-b border-border-subtle ${
                   isDragging ? 'chat-conv-dragging' : ''
                 } ${isActive ? 'bg-primary-soft shadow-inset-primary' : 'hover:bg-surface-alt'}`}
               >
                 <Link
-                  href={
-                    view === 'all' ? `${consoleBase}/${c.id}` : `${consoleBase}/${c.id}?view=${view}`
-                  }
+                  href={`${basePath}/${c.id}`}
                   scroll={false}
                   aria-current={isActive ? 'true' : undefined}
-                  className="grid h-14 cursor-grab grid-cols-[28px_1fr] items-center gap-2 pl-2.5 pr-2 active:cursor-grabbing"
+                  className={`grid cursor-grab grid-cols-[28px_1fr] items-center gap-2 pl-2.5 pr-2 active:cursor-grabbing ${
+                    arconte ? 'min-h-[4.75rem] py-1.5' : 'h-14'
+                  }`}
                 >
                   <ChannelAvatar channel={c.channel} initials={getInitials(c)} size="sm" active={isActive} />
                   <span className="flex min-w-0 flex-col gap-0.5">
@@ -1325,6 +1240,7 @@ export default function ChatInboxSidebar({
                       <span className="min-w-0 flex-1 truncate text-xs leading-4 text-text-muted">
                         {c.lastMessagePreview ?? 'Sin mensajes'}
                       </span>
+
                       <span className="ml-1 inline-flex shrink-0 items-center gap-2">
                         {label ? (
                           <span role="img" aria-label={`Carpeta ${label}`} title={`Carpeta ${label}`}>
@@ -1356,15 +1272,21 @@ export default function ChatInboxSidebar({
                         ) : null}
                       </span>
                     </span>
+                    {arconte && extras.latestDocument ? (
+                      <span className="flex min-w-0 items-center gap-1">
+                        <StatusBadge status={CONSOLE_STATUS_TONE[extras.latestDocument.status] ?? 'neutral'}>
+                          {chipText(extras.latestDocument)}
+                        </StatusBadge>
+                        {(extras.documentCount ?? 0) > 1 ? (
+                          <span className="text-xs text-text-muted">+{(extras.documentCount ?? 1) - 1}</span>
+                        ) : null}
+                      </span>
+                    ) : null}
                   </span>
                 </Link>
               </div>
             );
-          })}
-            {rowEnd < filtered.length ? (
-              <div aria-hidden style={{ height: (filtered.length - rowEnd) * ROW_PX }} />
-            ) : null}
-          </>
+          })
         )}
         {server?.hasMore ? (
           <div className="flex flex-col items-center gap-1 p-3">

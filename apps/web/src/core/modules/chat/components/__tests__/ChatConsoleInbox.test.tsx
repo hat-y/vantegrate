@@ -7,12 +7,11 @@ import type { ChatConversationDto } from '@vantegrate/api-types';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 import { COUNTS, FOLDER, conversationDto, problem, reply } from './chatApiFixtures';
-import { resetConsoleSearch, setConsoleSearch } from './consoleNavigation';
 
-vi.mock('next/navigation', async () => {
-  const { consoleNavigation } = await import('./consoleNavigation');
-  return consoleNavigation;
-});
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/sellium/chat-console',
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+}));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({ permissions: new Set(), roleKey: 'admin', loading: false, error: null }),
 }));
@@ -45,7 +44,6 @@ const listCalls = () =>
 beforeEach(() => {
   installLayoutStubs();
   clearPrefs();
-  resetConsoleSearch();
   setViewport(1600);
   setFrameWidth(1600);
   listReply = (p) => ({ body: { conversations: p.get('assigned_to') === 'me' ? MINE : ALL } });
@@ -83,7 +81,6 @@ describe('view bar wired to the T61 API', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mías, 2' }));
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(rows()[0]).toContain('Contacto c2');
-    expect(window.location.search).toContain('view=mine');
     const mine = listCalls().find((u) => u.searchParams.get('assigned_to') === 'me');
     expect(mine?.searchParams.get('is_closed')).toBe('false');
     expect(screen.getByRole('button', { name: 'Mías, 2' }).getAttribute('aria-current')).toBe('true');
@@ -301,34 +298,9 @@ describe('search goes to the API', () => {
 });
 
 describe('deep link from the Sellium Panel (?view=)', () => {
-  afterEach(() => {
-    resetConsoleSearch();
-    window.history.replaceState(null, '', '/');
-  });
-
-  it('keeps the previous rows until the next view answers', async () => {
-    inbox();
-    await waitFor(() => expect(rows()).toHaveLength(3));
-    let release: (rows: ChatConversationDto[]) => void = () => {};
-    const gate = new Promise<ChatConversationDto[]>((resolve) => {
-      release = resolve;
-    });
-    fetchMock.mockImplementation(async (url: string) => {
-      const u = new URL(url, 'http://localhost');
-      if (u.pathname === '/api/chat/conversations' && u.searchParams.get('assigned_to') === 'me') {
-        return reply({ body: { conversations: await gate } });
-      }
-      return backend(url);
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Mías, 2' }));
-    expect(rows()).toHaveLength(3);
-    expect(screen.queryByText('Cargando conversaciones…')).toBeNull();
-    release(MINE);
-    await waitFor(() => expect(rows()).toHaveLength(1));
-  });
+  afterEach(() => window.history.replaceState(null, '', '/'));
 
   it('opens the requested view and asks the API for its filter', async () => {
-    setConsoleSearch('view=mine');
     window.history.replaceState(null, '', '/sellium/chat-console?view=mine');
     inbox();
     await waitFor(() => expect(listCalls().some((u) => u.searchParams.get('assigned_to') === 'me')).toBe(true));
@@ -336,16 +308,7 @@ describe('deep link from the Sellium Panel (?view=)', () => {
     expect(mine.getAttribute('aria-current')).toBe('true');
   });
 
-  it('sends a channel filter from the URL to the list', async () => {
-    setConsoleSearch('channel=Whatsapp');
-    inbox();
-    await waitFor(() =>
-      expect(listCalls().some((u) => u.searchParams.get('channel') === 'Whatsapp')).toBe(true),
-    );
-  });
-
   it('ignores an unknown view and stays on Todas', async () => {
-    setConsoleSearch('view=nope');
     window.history.replaceState(null, '', '/sellium/chat-console?view=nope');
     inbox();
     const all = await screen.findByRole('button', { name: 'Todas, 5' });

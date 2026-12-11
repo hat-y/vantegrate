@@ -10,19 +10,12 @@
 
 import { createContext } from 'react';
 import type { ChatViewCountsDto } from '@vantegrate/api-types';
-import type { ChatViewKey, ConsoleListFilter } from './chatConsoleModel';
+import type { ArconteFilters } from '@/core/modules/arconte/lib/console';
+import type { ChatViewKey } from './chatConsoleModel';
 
 export interface ChatViewsState {
-  /** The view in the URL (`?view=`). Todas is the bare path. */
-  view: ChatViewKey;
   counts: ChatViewCountsDto | undefined;
   select: (key: ChatViewKey) => void;
-  /**
-   * Channel, folder, flags, name and phone. They are query params of the list,
-   * so they apply to the whole table and not only the loaded page.
-   */
-  listFilter: ConsoleListFilter;
-  setListFilter: (next: ConsoleListFilter) => void;
   /** Text typed in the search box. The API does the search (`search` param). */
   search: string;
   setSearch: (value: string) => void;
@@ -31,12 +24,10 @@ export interface ChatViewsState {
   loadingMore: boolean;
   loadMoreFailed: boolean;
   loadMore: () => void;
-  /** First load, with no page to show yet. */
-  pending: boolean;
-  /** The list request failed and there is nothing newer to show. */
-  failed: boolean;
   /** Re-queries the console (the "Refrescar" button). */
   refresh: () => void;
+  /** Arconte mode only: the Canal / Estado / Proveedor filters of the server list. */
+  arconte?: { filters: ArconteFilters; setFilters: (next: ArconteFilters) => void };
 }
 
 export const ChatViewsContext = createContext<ChatViewsState | null>(null);

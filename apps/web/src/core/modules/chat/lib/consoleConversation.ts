@@ -47,6 +47,9 @@ export function toConsoleConversation(
     assigneeInitials: initialsOf(dto.assignedUserName),
     // The API only says "me" through the `assigned_to=me` filter.
     assignedToMe: opts.assignedToMe === true ? true : undefined,
+    // Only the Arconte-mode list (`scope=arconte`) sends them.
+    latestDocument: dto.latestDocument ?? null,
+    documentCount: dto.documentCount ?? null,
   };
 }
 

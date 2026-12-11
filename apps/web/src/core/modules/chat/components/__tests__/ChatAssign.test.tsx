@@ -75,21 +75,21 @@ function thread(over: Partial<React.ComponentProps<typeof ChatConversationBody>>
 }
 
 async function openAssign() {
-  fireEvent.click(screen.getByRole('button', { name: /Asignar o transferir/ }));
+  fireEvent.click(screen.getByTestId('assignee-button'));
   return screen.findByRole('dialog', { name: 'Asignar conversación' });
 }
 
 describe('Asignar', () => {
   it('lists the chat operators, calls the assign route and the header shows the assignee', async () => {
     thread();
-    expect(screen.queryByTestId('assignee-tag')).toBeNull();
+    expect(screen.getByTestId('assignee-button').textContent).toBe('Asignar');
     const panel = await openAssign();
     expect(await within(panel).findByRole('button', { name: 'Ana Molina' })).toBeTruthy();
     expect(within(panel).getByRole('button', { name: 'Bruno Paz' })).toBeTruthy();
     expect(within(panel).queryByRole('button', { name: 'Sin asignar' })).toBeNull();
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Ana Molina' }));
-    await waitFor(() => expect(screen.getByTestId('assignee-tag').textContent).toBe('Asignada a Ana Molina'));
+    await waitFor(() => expect(screen.getByTestId('assignee-button').textContent).toBe('Ana Molina'));
     const [, init] = calls('/api/chat/conversations/c1/assign')[0];
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body)).toEqual({ userId: ANA.id });
@@ -101,7 +101,7 @@ describe('Asignar', () => {
     thread();
     const panel = await openAssign();
     fireEvent.click(await within(panel).findByRole('button', { name: 'Asignarme' }));
-    await waitFor(() => expect(screen.getByTestId('assignee-tag').textContent).toBe('Asignada a Bruno Paz'));
+    await waitFor(() => expect(screen.getByTestId('assignee-button').textContent).toBe('Bruno Paz'));
     expect(JSON.parse(calls('/api/chat/conversations/c1/assign')[0][1].body)).toEqual({ userId: BRUNO.id });
 
     const again = await openAssign();
@@ -134,18 +134,19 @@ describe('Asignar', () => {
     thread();
     const panel = await openAssign();
     fireEvent.click(await within(panel).findByRole('button', { name: 'Ana Molina' }));
-    await waitFor(() => screen.getByTestId('assignee-tag'));
-    fireEvent.click(screen.getByRole('button', { name: 'Detalles del contacto' }));
+    await waitFor(() => expect(screen.getByTestId('assignee-button').textContent).toBe('Ana Molina'));
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Detalles' }));
     expect(screen.getByTestId('chat-details-drawer').textContent).toContain('Asignada aAna Molina');
   });
 
   it('"Sin asignar" clears the assignment with userId null', async () => {
     assignReply = { body: conversationDto('c1') };
     thread({ assignedUserId: ANA.id, assignedUserName: ANA.name });
-    expect(screen.getByTestId('assignee-tag').textContent).toBe('Asignada a Ana Molina');
+    expect(screen.getByTestId('assignee-button').textContent).toBe('Ana Molina');
     const panel = await openAssign();
     fireEvent.click(await within(panel).findByRole('button', { name: 'Sin asignar' }));
-    await waitFor(() => expect(screen.queryByTestId('assignee-tag')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('assignee-button').textContent).toBe('Asignar'));
     expect(JSON.parse(calls('/api/chat/conversations/c1/assign')[0][1].body)).toEqual({ userId: null });
   });
 
@@ -157,26 +158,16 @@ describe('Asignar', () => {
     expect((await within(panel).findByRole('alert')).textContent).toBe(
       'Ese usuario está desactivado y no puede recibir conversaciones.',
     );
-    expect(screen.queryByTestId('assignee-tag')).toBeNull();
+    expect(screen.getByTestId('assignee-button').textContent).toBe('Asignar');
   });
 
   it('closes with Escape without calling the assign route', async () => {
     thread();
     const panel = await openAssign();
     await within(panel).findByRole('button', { name: 'Ana Molina' });
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(panel, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Asignar conversación' })).toBeNull();
     expect(calls('/api/chat/conversations/c1/assign')).toHaveLength(0);
-  });
-
-  it('filters the operator list as you type', async () => {
-    thread();
-    const panel = await openAssign();
-    fireEvent.change(await within(panel).findByRole('searchbox', { name: 'Buscar persona' }), {
-      target: { value: 'bru' },
-    });
-    expect(within(panel).queryByRole('button', { name: 'Ana Molina' })).toBeNull();
-    expect(within(panel).getByRole('button', { name: 'Bruno Paz' })).toBeTruthy();
   });
 });
 
@@ -184,7 +175,7 @@ describe('take control reflects the response (S37)', () => {
   it('shows who the backend assigned after Tomar', async () => {
     thread();
     fireEvent.click(screen.getByRole('button', { name: 'Tomar' }));
-    await waitFor(() => expect(screen.getByTestId('assignee-tag').textContent).toBe('Asignada a Bruno Paz'));
+    await waitFor(() => expect(screen.getByTestId('assignee-button').textContent).toBe('Bruno Paz'));
     expect(screen.getByRole('button', { name: 'Devolver' })).toBeTruthy();
   });
 
@@ -193,7 +184,7 @@ describe('take control reflects the response (S37)', () => {
     thread();
     fireEvent.click(screen.getByRole('button', { name: 'Tomar' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Devolver' })).toBeTruthy());
-    expect(screen.queryByTestId('assignee-tag')).toBeNull();
+    expect(screen.getByTestId('assignee-button').textContent).toBe('Asignar');
   });
 });
 

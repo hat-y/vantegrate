@@ -17,6 +17,26 @@ describe('middleware session handling', () => {
     expect(location(go('/dashboard'))).toBe('/login');
   });
 
+  it('redirects stay on the browser host, not the container hostname', () => {
+    const headers = {
+      host: 'bravik.my.vantegrateos.com',
+      'x-forwarded-proto': 'https',
+      cookie: 'vantegrate_refresh=r',
+    };
+    const refresh = middleware(
+      new NextRequest('https://144c40920ded:3000/sellium/chat-console', { headers }),
+    );
+    expect(refresh.headers.get('location')).toBe(
+      `https://bravik.my.vantegrateos.com/api/auth/refresh?next=${encodeURIComponent('/sellium/chat-console')}`,
+    );
+    const login = middleware(
+      new NextRequest('https://144c40920ded:3000/inicio', {
+        headers: { host: 'bravik.my.vantegrateos.com', 'x-forwarded-proto': 'https' },
+      }),
+    );
+    expect(login.headers.get('location')).toBe('https://bravik.my.vantegrateos.com/login');
+  });
+
   it('only the refresh cookie left -> refresh round trip carrying the path', () => {
     const res = go('/setup/users?tab=2', 'vantegrate_refresh=r');
     expect(res.status).toBe(307);

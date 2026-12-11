@@ -8,16 +8,23 @@ import { notFound } from 'next/navigation';
 import type { ChatConversationDto, ChatMessageDto } from '@vantegrate/api-types';
 import { getConversationServer, listMessagesServer } from '@/core/modules/chat/lib/chatServer';
 import { toConsoleConversation } from '@/core/modules/chat/lib/consoleConversation';
-import { extractPhoneFromMessages, getContactDisplay } from '@/core/lib/format';
+import {
+  extractPhoneFromMessages,
+  formatPhone,
+  getContactDisplay,
+  isWhatsAppChannel,
+} from '@/core/lib/format';
 import ChatConversationBody from './ChatConversationBody';
+import { CONSOLE_BASE_PATH, type ChatConsoleMode } from './chatConsoleModel';
 
 export default async function ChatConsoleThreadView({
   conversationId,
-  basePath = '/sellium/chat-console',
+  mode = 'sellium',
 }: {
   conversationId: string;
-  basePath?: string;
+  mode?: ChatConsoleMode;
 }) {
+  const INBOX_HREF = CONSOLE_BASE_PATH[mode];
   let conversation: ChatConversationDto | null = null;
   let messages: ChatMessageDto[] = [];
   let nextCursor: string | null = null;
@@ -45,7 +52,7 @@ export default async function ChatConsoleThreadView({
         </h2>
         <p className="max-w-md text-sm text-text-muted">{error}</p>
         <Link
-          href={basePath}
+          href={INBOX_HREF}
           scroll={false}
           className="mt-6 inline-flex h-11 items-center rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-text-main hover:bg-primary-soft"
         >
@@ -58,8 +65,12 @@ export default async function ChatConsoleThreadView({
   const contact = conversation
     ? getContactDisplay(toConsoleConversation(conversation))
     : { title: 'Sin nombre', subtitle: '' };
-  const subtitle =
-    contact.subtitle || (messages.length > 0 ? extractPhoneFromMessages(messages) : null);
+  // Only a WhatsApp session key is a phone; any other channel shows none.
+  const whatsapp = isWhatsAppChannel(conversation?.channel);
+  const phone = !whatsapp
+    ? null
+    : (conversation?.phoneNumber ? formatPhone(conversation.phoneNumber) : '') ||
+      (messages.length > 0 ? extractPhoneFromMessages(messages) : null);
 
   return (
     <ChatConversationBody
@@ -70,14 +81,22 @@ export default async function ChatConsoleThreadView({
       lastMessageDate={messages.at(-1)?.sentDate ?? conversation?.lastMessageDate ?? null}
       channel={conversation?.channel}
       contactTitle={contact.title}
-      contactSubtitle={subtitle || null}
-      phoneNumber={conversation?.phoneNumber ?? null}
+      contactSubtitle={phone || null}
       rating={typeof conversation?.rating === 'number' ? conversation.rating : null}
       needsHumanIntervention={conversation?.needsHumanIntervention ?? false}
       isClosed={conversation?.isClosed ?? false}
       assignedUserId={conversation?.assignedUserId ?? null}
       assignedUserName={conversation?.assignedUserName ?? null}
       isUnread={conversation?.isUnread ?? false}
+      channelLine={conversation?.channelLine ?? null}
+      segment={conversation?.segment ?? null}
+      replyWindow={conversation?.replyWindow ?? null}
+      callsEnabled={conversation?.callsEnabled ?? false}
+      relatedRecord={conversation?.relatedRecord ?? null}
+      aiState={conversation?.aiState}
+      escalationReason={conversation?.escalationReason ?? null}
+      ratingStats={conversation?.ratingStats ?? null}
+      folderId={conversation?.folderId ?? null}
     />
   );
 }

@@ -61,12 +61,7 @@ const CORE_APPS: &[CoreApp] = &[
         tabs: &[
             tab("panel", "Panel", "SelliumPanelPage", None),
             licensed(
-                tab(
-                    "chat-console",
-                    "Consola de chat",
-                    "SelliumChatConsolePage",
-                    None,
-                ),
+                tab("chat-console", "Consola", "SelliumChatConsolePage", None),
                 modules::SELLIUM_CHAT,
             ),
             tab("customers", "Clientes", "CustomerPage", Some("Customer")),
@@ -84,17 +79,14 @@ const CORE_APPS: &[CoreApp] = &[
         icon: "arconte",
         module: Some(modules::ARCONTE),
         tabs: &[
-            tab("process", "Procesar", "ArconteProcessPage", None),
-            // The same Sellium console. The licence is the chat module, not a second UI.
-            licensed(
-                tab(
-                    "chat-console",
-                    "Consola de chat",
-                    "SelliumChatConsolePage",
-                    None,
-                ),
-                modules::SELLIUM_CHAT,
+            tab("estadisticas", "Estadísticas", "ArconteStatsPage", None),
+            tab(
+                "mesa-de-entrada",
+                "Mesa de entrada",
+                "ArconteInboxPage",
+                None,
             ),
+            tab("consola", "Consola", "ArconteConsolePage", None),
         ],
     },
 ];
@@ -160,11 +152,6 @@ impl TenantTx {
                 if created.is_some() && t.object.is_none() {
                     let key = format!("{}.{}", app.slug, t.slug);
                     self.grant_setup_managers("tab", &key, visible).await?;
-                    // The same console. Whoever can already open it in Sellium can open it here.
-                    // Only on the insert: a grant an admin later removes is not copied back.
-                    if app.slug == "arconte" && t.slug == "chat-console" {
-                        self.copy_tab_grant("sellium.chat-console", &key).await?;
-                    }
                 }
             }
         }
@@ -219,33 +206,6 @@ impl TenantTx {
             .bind(resource_type)
             .bind(resource_key)
             .bind(mask.to_db())
-            .execute(&mut **self)
-            .await?;
-        }
-        Ok(())
-    }
-
-    /// Copies each grant of `from_key` onto `to_key` with the same mask. An existing grant on
-    /// `to_key` is left as it is (`ON CONFLICT DO NOTHING`).
-    async fn copy_tab_grant(&mut self, from_key: &str, to_key: &str) -> Result<(), StoreError> {
-        let rows: Vec<(Uuid, i32)> = sqlx::query_as(
-            "SELECT permission_set_id, actions_mask FROM permission_set_grants \
-             WHERE resource_type = 'tab' AND resource_key = $1",
-        )
-        .bind(from_key)
-        .fetch_all(&mut **self)
-        .await?;
-        for (set_id, mask) in rows {
-            sqlx::query(
-                "INSERT INTO permission_set_grants \
-                   (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
-                 VALUES ($1, $2, $3, 'tab', $4, $5) ON CONFLICT DO NOTHING",
-            )
-            .bind(new_id())
-            .bind(self.tenant_id)
-            .bind(set_id)
-            .bind(to_key)
-            .bind(mask)
             .execute(&mut **self)
             .await?;
         }

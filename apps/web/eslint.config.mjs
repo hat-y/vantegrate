@@ -39,6 +39,27 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // `@vantegrate/api-types` is a tsconfig path to generated TYPES with no runtime module: a value
+  // import (e.g. an enum) passes tsc and vitest but breaks the Next build. Tests may import values.
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    ignores: ["src/**/__tests__/**", "src/**/*.test.ts", "src/**/*.test.tsx"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@vantegrate/api-types",
+              allowTypeImports: true,
+              message:
+                "@vantegrate/api-types has no runtime module: use `import type` (compare enum values as string literals).",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Architecture guard: `src/custom` is gone (T14, docs/architecture/02); no file may bring it back.
   // Covers static imports, re-exports and dynamic import() of `@/custom/**`
   // and relative paths that climb into `src/custom`.

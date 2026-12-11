@@ -163,6 +163,106 @@ impl MetaCloudClient {
     }
 }
 
+/// A media file downloaded from Meta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaFile {
+    pub bytes: Vec<u8>,
+    /// `mime_type` Meta reported for the media (informational: callers decide from the bytes).
+    pub mime_type: Option<String>,
+}
+
+impl MetaCloudClient {
+    /// Downloads an inbound media: `GET {base}/{media_id}` answers `{ url, mime_type, file_size }`
+    /// and the file is `GET url` with the same bearer token. A file over `max_bytes` is refused
+    /// (permanent) without being read to the end. One attempt each, never retried here: 5xx, 408,
+    /// 429, timeouts and unreachable are [`MetaError::Retryable`]; any other refusal (an expired
+    /// or unknown media id, a revoked token) is [`MetaError::Permanent`].
+    pub async fn download_media(
+        &self,
+        media_id: &str,
+        access_token: &Secret,
+        max_bytes: usize,
+    ) -> Result<MediaFile, MetaError> {
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .map_err(|()| MetaError::Retryable("Meta base URL cannot hold a path".into()))?
+            .pop_if_empty()
+            .push(media_id);
+        let (status, raw) = self.get(&url, access_token, 64 * 1024).await?;
+        let info: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+        if !(200..300).contains(&status) {
+            return Err(Self::refusal(status, &info));
+        }
+        let file_url = info
+            .get("url")
+            .and_then(Value::as_str)
+            .and_then(|u| Url::parse(u).ok())
+            .ok_or(MetaError::Permanent {
+                status,
+                code: None,
+                title: "Meta answered without a media URL".into(),
+            })?;
+        if info
+            .get("file_size")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n > max_bytes as u64)
+        {
+            return Err(MetaError::Permanent {
+                status: 413,
+                code: None,
+                title: "the media is larger than the limit".into(),
+            });
+        }
+        let mime_type = info
+            .get("mime_type")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let (status, bytes) = self.get(&file_url, access_token, max_bytes).await?;
+        if !(200..300).contains(&status) {
+            return Err(Self::refusal(status, &Value::Null));
+        }
+        Ok(MediaFile { bytes, mime_type })
+    }
+
+    async fn get(
+        &self,
+        url: &Url,
+        token: &Secret,
+        limit: usize,
+    ) -> Result<(u16, Vec<u8>), MetaError> {
+        self.transport
+            .get_any_status(Target::Meta, url, token, self.timeout, limit)
+            .await
+            .map_err(|e| match e {
+                OutboundError::Timeout(_) => MetaError::Retryable("Meta timed out".into()),
+                OutboundError::ResponseTooLarge { .. } => MetaError::Permanent {
+                    status: 413,
+                    code: None,
+                    title: "the media is larger than the limit".into(),
+                },
+                _ => MetaError::Retryable("Meta is unreachable".into()),
+            })
+    }
+
+    fn refusal(status: u16, body: &Value) -> MetaError {
+        let error = body.get("error");
+        let code = error.and_then(|e| e.get("code")).and_then(Value::as_i64);
+        if status >= 500 || status == 408 || status == 429 {
+            return MetaError::Retryable(format!("Meta answered HTTP {status}"));
+        }
+        MetaError::Permanent {
+            status,
+            code,
+            title: error
+                .and_then(|e| e.get("message"))
+                .and_then(Value::as_str)
+                .map(|m| m.chars().take(MAX_TITLE_CHARS).collect::<String>())
+                .filter(|m| !m.is_empty())
+                .unwrap_or_else(|| format!("HTTP {status}")),
+        }
+    }
+}
+
 /// Splits `text` into bubbles of at most [`MAX_BUBBLE_CHARS`] characters, breaking at the last
 /// blank line, else line break, else space inside the window, else exactly at the limit (on a
 /// character boundary). Separators at a break are dropped, nothing else is changed; blank text

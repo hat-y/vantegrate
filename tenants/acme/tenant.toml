@@ -45,6 +45,11 @@ grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "tool.chat-console-transfer:execute",
+    # Close/reopen and discard (conversation header).
+    "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
+    # Arconte (T9): documents read/edit/delete, approve and export.
+    "arconte_documents:read", "arconte_documents:edit", "arconte_documents:delete",
+    "tool.arconte_approve:execute", "tool.arconte_export:execute",
     "categories:read",
     "categories:create",
     "categories:edit",

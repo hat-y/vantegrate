@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { passwordChangeRedirect } from '@/core/auth/passwordGate';
+import { publicRedirectUrl } from '@/core/auth/publicRedirect';
 import { PASSWORD_CHANGE_COOKIE } from '@/core/auth/session-cookie';
+
+function redirectTo(req: NextRequest, path: string, status: 307 | 308 = 307) {
+  return NextResponse.redirect(publicRedirectUrl(req, path), status);
+}
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -15,16 +20,12 @@ export function middleware(req: NextRequest) {
   // shared layout can keep the sidebar mounted across opens.
   // ---------------------------------------------------------------------------
   if (pathname === '/chat/inbox') {
-    const url = req.nextUrl.clone();
-    url.pathname = '/sellium/chat-console';
-    return NextResponse.redirect(url, 308);
+    return redirectTo(req, `/sellium/chat-console${req.nextUrl.search}`, 308);
   }
 
   const legacyThread = pathname.match(/^\/chat\/inbox\/([^/]+)$/);
   if (legacyThread) {
-    const url = req.nextUrl.clone();
-    url.pathname = `/sellium/chat-console/${legacyThread[1]}`;
-    return NextResponse.redirect(url, 308);
+    return redirectTo(req, `/sellium/chat-console/${legacyThread[1]}${req.nextUrl.search}`, 308);
   }
 
   // Define public paths
@@ -52,17 +53,13 @@ export function middleware(req: NextRequest) {
   // and come back. A refused refresh clears the cookies and lands on /login.
   const refreshToken = req.cookies.get('vantegrate_refresh')?.value;
   if (!sessionToken && refreshToken && !pathname.startsWith('/api/') && pathname !== '/login') {
-    const url = req.nextUrl.clone();
-    url.pathname = '/api/auth/refresh';
-    url.search = `?next=${encodeURIComponent(`${pathname}${req.nextUrl.search}`)}`;
-    return NextResponse.redirect(url);
+    const next = encodeURIComponent(`${pathname}${req.nextUrl.search}`);
+    return redirectTo(req, `/api/auth/refresh?next=${next}`);
   }
 
   // If no session token is present and trying to access private path, redirect to login
   if (!sessionToken && !isPublicPath) {
-    const url = req.nextUrl.clone();
-    url.pathname = '/login';
-    return NextResponse.redirect(url);
+    return redirectTo(req, `/login${req.nextUrl.search}`);
   }
 
   // A temporary password (S29): pages go to the change page here, as a plain redirect, so no
@@ -70,26 +67,17 @@ export function middleware(req: NextRequest) {
   // layout and the backend gate stay the real enforcement.
   if (sessionToken && req.cookies.get(PASSWORD_CHANGE_COOKIE)?.value === '1' && !pathname.startsWith('/api/')) {
     const target = passwordChangeRedirect(true, pathname);
-    if (target) {
-      const url = req.nextUrl.clone();
-      url.pathname = target;
-      url.search = '';
-      return NextResponse.redirect(url);
-    }
+    if (target) return redirectTo(req, target);
   }
 
   // Logged-in users go to the landing route (/inicio), which picks the app: last used, group
   // default, first visible, or "sin aplicaciones". Never a hard-coded app.
   if (sessionToken && pathname === '/login') {
-    const url = req.nextUrl.clone();
-    url.pathname = '/inicio';
-    return NextResponse.redirect(url);
+    return redirectTo(req, `/inicio${req.nextUrl.search}`);
   }
 
   if (pathname === '/') {
-    const url = req.nextUrl.clone();
-    url.pathname = '/inicio';
-    return NextResponse.redirect(url);
+    return redirectTo(req, `/inicio${req.nextUrl.search}`);
   }
 
   // Server components read the requested path to come back after a refresh.

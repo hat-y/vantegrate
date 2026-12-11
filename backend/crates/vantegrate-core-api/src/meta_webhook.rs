@@ -36,6 +36,7 @@ use vantegrate_core_store::chat_ingest::{DeliveryOutcome, DeliveryReport};
 use vantegrate_core_types::chat::{MAX_DISPLAY_NAME_CHARS, MAX_MESSAGE_CHARS};
 
 use crate::app::AppState;
+use crate::arconte_whatsapp::{MediaRef, enqueue_media};
 use crate::chat_bot::route_inbound;
 use crate::error::{ApiError, code};
 use crate::modules::{ModuleRequirement, SelliumChat};
@@ -123,6 +124,8 @@ pub struct Inbound {
     pub text: String,
     /// `timestamp` (seconds since the epoch).
     pub timestamp: Option<i64>,
+    /// The file of an `image` or `document` message (Arconte's WhatsApp intake reads it).
+    pub media: Option<MediaRef>,
 }
 
 /// One delivery receipt of a Meta `statuses` change.
@@ -189,6 +192,20 @@ fn message_text(m: &Value, kind: &str) -> String {
     }
 }
 
+/// The media block of an `image` or `document` message: its id (what Meta downloads by), the
+/// type it declares and the file name of a document.
+fn media_of(m: &Value, kind: &str) -> Option<MediaRef> {
+    if kind != "image" && kind != "document" {
+        return None;
+    }
+    let block = m.get(kind)?;
+    Some(MediaRef {
+        id: text_of(block, "id")?,
+        mime: text_of(block, "mime_type"),
+        file_name: text_of(block, "filename"),
+    })
+}
+
 fn error_text(v: &Value) -> Option<String> {
     match v {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
@@ -232,6 +249,7 @@ fn parse_value(value: &Value) -> Batch {
         }
         batch.messages.push(Inbound {
             name: names.get(from.as_str()).cloned(),
+            media: media_of(m, &kind),
             text: message_text(m, &kind),
             timestamp: m
                 .get("timestamp")
@@ -447,14 +465,15 @@ async fn process(
         return Ok(());
     }
     let mut tx = begin(state, tenant).await?;
-    let licensed = tx
-        .tenant_modules()
-        .await
-        .map_err(|e| internal(&e))?
-        .iter()
-        .any(|m| m == SelliumChat::KEY);
+    let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
     drop(tx);
-    if !licensed {
+    let chat = modules.iter().any(|m| m == SelliumChat::KEY);
+    // A company with only Arconte takes the same conversations (its console shows the ones with
+    // documents); the Sellium bot answers only for a company that has Sellium.
+    let arconte = modules
+        .iter()
+        .any(|m| m == vantegrate_core_types::modules::ARCONTE);
+    if !chat && !arconte {
         tracing::warn!(event = "meta.webhook.unlicensed", tenant = %tenant.slug());
         return Ok(());
     }
@@ -468,13 +487,14 @@ async fn process(
             .resolve_channel_line(PROVIDER_META_CLOUD, line)
             .await
             .map_err(|e| internal(&e))?;
+        let owner_line_id = owner.as_ref().map(|l| l.line_id);
         if owner.is_none_or(|l| l.tenant_id != tenant.id()) {
             // Not this tenant's (or no) active line: never touch the tenant's data for it.
             tracing::warn!(event = "meta.webhook.foreign_line", tenant = %tenant.slug(), line);
             continue;
         }
         for message in &batch.messages {
-            store_inbound(state, tenant, line, message).await?;
+            store_inbound(state, tenant, line, owner_line_id, message, chat).await?;
         }
         if !batch.receipts.is_empty() {
             apply_receipts(state, tenant, &batch.receipts).await?;
@@ -497,7 +517,9 @@ async fn store_inbound(
     state: &AppState,
     tenant: &TenantContext,
     line: &str,
+    line_id: Option<uuid::Uuid>,
     m: &Inbound,
+    chat: bool,
 ) -> Result<(), ApiError> {
     let Some(session_key) = normalize_wa_id(&m.from) else {
         tracing::warn!(event = "meta.webhook.bad_wa_id", tenant = %tenant.slug());
@@ -529,6 +551,12 @@ async fn store_inbound(
         )
         .await
         .map_err(|e| internal(&e))?;
+    // The header shows the line the customer wrote to.
+    if let Some(line_id) = line_id {
+        tx.set_chat_conversation_line(conversation.id, line_id)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
     // The contact's profile name only fills a missing name: an operator's rename is kept.
     if let (None, Some(name)) = (&conversation.display_name, &name) {
         tx.set_chat_display_name(conversation.id, name)
@@ -557,6 +585,12 @@ async fn store_inbound(
     tx.apply_chat_folder_rules(conversation.id)
         .await
         .map_err(|e| internal(&e))?;
+    if let Some(media) = &m.media {
+        enqueue_media(&mut tx, conversation.id, message.id, media).await?;
+    }
+    if !chat {
+        return tx.commit().await.map_err(|e| internal(&e));
+    }
     // The row is locked by the append: the flags `route_inbound` reads are the ones this commit
     // decides on.
     route_inbound(
@@ -711,6 +745,7 @@ mod tests {
                 kind: "text".into(),
                 text: "hola".into(),
                 timestamp: Some(1_700_000_000),
+                media: None,
             }]
         );
         assert!(batches[0].receipts.is_empty());

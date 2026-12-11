@@ -56,7 +56,7 @@ test.describe('app launcher', () => {
       await expect(tabs).toContainText('Clientes');
       await expect(tabs).toContainText('Productos');
       await expect(tabs).toContainText('Pedidos');
-      for (const hidden of ['Categorías', 'Consola de chat']) {
+      for (const hidden of ['Categorías', 'Consola']) {
         await expect(tabs).not.toContainText(hidden);
       }
       await expect(launcher).not.toContainText('Arconte');
@@ -72,27 +72,28 @@ test.describe('app launcher', () => {
       await expect(launcher).toContainText('Arconte');
       const tabs = launcher.getByTestId('app-launcher-tabs');
       // The admin holds every object and tab grant, and acme licenses every module.
-      for (const shown of ['Clientes', 'Productos', 'Categorías', 'Pedidos', 'Consola de chat']) {
+      for (const shown of ['Clientes', 'Productos', 'Categorías', 'Pedidos', 'Consola']) {
         await expect(tabs).toContainText(shown);
       }
     } finally {
       await admin.context.close();
     }
 
-    // bravik licenses orders and chat (not Arconte): the admin sees both tabs.
+    // bravik licenses orders, chat and Arconte: the admin sees Sellium with both tabs and Arconte.
+    // (An unlicensed app staying hidden is pinned by modules_rust navigation_hides_an_unlicensed_app_and_tab.)
     const bravik = await loginAs(browser, USERS.bravikAdmin);
     try {
       const launcher = await openLauncher(bravik.page);
-      await expect(launcher.getByTestId('app-launcher-tile')).toHaveCount(1);
+      await expect(launcher.getByTestId('app-launcher-tile')).toHaveCount(2);
       const tabs = launcher.getByTestId('app-launcher-tabs');
-      for (const shown of ['Consola de chat', 'Clientes', 'Pedidos']) {
+      for (const shown of ['Consola', 'Clientes', 'Pedidos']) {
         await expect(tabs).toContainText(shown);
       }
-      await expect(launcher).not.toContainText('Arconte');
+      await expect(launcher).toContainText('Arconte');
       // The same truth through the BFF (what feeds the launcher).
       const nav = await bff(bravik.page, 'bravik', 'GET', '/api/navigation');
       expect(nav.status()).toBe(200);
-      expect(JSON.stringify(await nav.json())).not.toContain('arconte');
+      expect(JSON.stringify(await nav.json())).toContain('arconte');
     } finally {
       await bravik.context.close();
     }

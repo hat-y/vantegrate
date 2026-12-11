@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 
 /**
- * "Asignar" (the header button) needs `tool.chat-console-transfer:execute` of
- * `/api/auth/me`, fail-closed: send alone is not enough, and nothing shows while /me loads or
- * fails. The real permissions hook runs; only `fetch` is faked.
+ * "Asignar" (the assignee button in the thread header) needs
+ * `tool.chat-console-transfer:execute` from `/api/auth/me`, fail-closed: send alone is
+ * not enough, and the button stays hidden while /me loads or fails. The real
+ * permissions hook runs; only `fetch` is faked.
  */
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 import { NOW, OPERATORS, reply, type Reply } from './chatApiFixtures';
@@ -64,30 +65,36 @@ function thread() {
   );
 }
 
-const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
-const assignButton = () => screen.queryByRole('button', { name: /Asignar o transferir/ });
+const assignButton = () => screen.queryByRole('button', { name: 'Asignar' });
+
+/** Wait until the /me request has settled and React has committed its result. */
+async function settleMe(): Promise<void> {
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything()));
+  await act(async () => {
+    await Promise.all(fetchMock.mock.results.map((result) => Promise.resolve(result.value).catch(() => undefined)));
+  });
+}
 
 describe('Asignar gate', () => {
   it('shows Asignar with tool.chat-console-transfer:execute', async () => {
     me = meWith(['tool.chat-console-transfer:execute']);
     thread();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything()));
-    await waitFor(() => expect(assignButton()).not.toBeNull());
+    expect(await screen.findByRole('button', { name: 'Asignar' })).toBeTruthy();
   });
 
   it('hides Asignar with send alone (and still lists the other menu items)', async () => {
     me = meWith(['tool.chat-console-send:execute', 'tool.chat-console-read:execute']);
     thread();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    openMenu();
-    expect(screen.getByRole('menuitem', { name: 'Resumen' })).toBeTruthy();
+    await settleMe();
     expect(assignButton()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    expect(screen.getByRole('menuitem', { name: 'Resumen' })).toBeTruthy();
   });
 
   it('hides Asignar with no permissions at all', async () => {
     me = meWith([]);
     thread();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await settleMe();
     expect(assignButton()).toBeNull();
   });
 
@@ -100,7 +107,7 @@ describe('Asignar gate', () => {
   it('fails closed when /me cannot be read', async () => {
     me = 'network-error';
     thread();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await settleMe();
     expect(assignButton()).toBeNull();
   });
 });

@@ -18,6 +18,7 @@ import { useRouter } from 'next/navigation';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
+import { REPLY_WINDOW_CLOSED_COPY } from '@/core/modules/chat/lib/chatReplyWindow';
 import {
   interventionWindowErrorMessage,
   isLiveForIntervention,
@@ -27,15 +28,19 @@ import {
 interface MessageComposerProps {
   conversationId: string;
   isHumanInTheLoop: boolean;
-  isClosed?: boolean;
   lastMessageDate: string | null;
+  /** WhatsApp 24 h reply window ran out: only the contact can reopen it. */
+  replyWindowClosed?: boolean;
+  /** Take / return control is still in flight: sending would race it. */
+  controlPending?: boolean;
 }
 
 export default function MessageComposer({
   conversationId,
   isHumanInTheLoop: hitl,
-  isClosed = false,
   lastMessageDate,
+  replyWindowClosed = false,
+  controlPending = false,
 }: MessageComposerProps) {
   const router = useRouter();
   const perms = useEffectivePermissions();
@@ -70,12 +75,13 @@ export default function MessageComposer({
       setError('No tenés permiso para enviar mensajes.');
       return;
     }
-    if (isClosed) {
-      setError('La conversación está cerrada.');
-      return;
-    }
+    if (controlPending) return;
     if (!hitl) {
       setError('Tomá el control (arriba a la derecha) antes de enviar.');
+      return;
+    }
+    if (replyWindowClosed) {
+      setError(REPLY_WINDOW_CLOSED_COPY);
       return;
     }
     if (!isLive) {
@@ -100,11 +106,11 @@ export default function MessageComposer({
         if (res.status === 403) {
           throw new Error('No tenés permiso para enviar mensajes.');
         }
-        if (typeof detail === 'string' && detail.toLowerCase().includes('bloqueado')) {
-          throw new Error('El contacto está bloqueado.');
-        }
         const windowMsg = interventionWindowErrorMessage(detail);
         if (windowMsg) throw new Error(windowMsg);
+        if (detail?.toLowerCase().includes('bloqueado')) {
+          throw new Error('El contacto está bloqueado.');
+        }
         throw new Error(detail || `Error ${res.status}`);
       }
       setText('');
@@ -113,8 +119,8 @@ export default function MessageComposer({
       const message =
         err instanceof Error &&
         (err.message.startsWith('No tenés') ||
-          err.message === 'El contacto está bloqueado.' ||
           err.message === WINDOW_EXPIRED_COPY ||
+          err.message === 'El contacto está bloqueado.' ||
           err.message.startsWith('Tomá el control'))
           ? err.message
           : 'No se pudo enviar el mensaje. Por favor, intenta nuevamente.';
@@ -131,31 +137,24 @@ export default function MessageComposer({
     }
   }
 
-  const composerPlaceholder = isClosed
-    ? 'Conversación cerrada'
-    : !canSend
+  const composerPlaceholder = !canSend
     ? 'Sin permiso para responder'
-    : takeBlockedByWindow
-      ? 'Ventana de 24 h vencida'
-      : hitl
-        ? 'Escribí una respuesta…'
-        : 'Tomá el control arriba a la derecha para responder';
+    : replyWindowClosed
+      ? 'Ventana de respuesta cerrada'
+      : controlPending
+        ? 'Cambiando el control…'
+        : takeBlockedByWindow
+          ? 'Ventana de 24 h vencida'
+          : hitl
+            ? 'Escribí una respuesta…'
+            : 'Tomá el control arriba a la derecha para responder';
 
-  const disabledAll = isClosed || !hitl || sending || !canSend || permsLoading || !isLive;
+  const disabledAll = !hitl || sending || !canSend || permsLoading || !isLive || replyWindowClosed || controlPending;
   const sendDisabled = disabledAll || text.trim().length === 0;
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-border-subtle bg-surface px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-      {isClosed ? (
-        <div
-          className="rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-muted"
-          role="status"
-        >
-          La conversación está cerrada. Reabrila para responder.
-        </div>
-      ) : null}
-
-      {takeBlockedByWindow && (
+      {takeBlockedByWindow && !replyWindowClosed && (
         <div
           className="rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-muted"
           role="status"

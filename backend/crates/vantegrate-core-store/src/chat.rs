@@ -43,6 +43,8 @@ pub enum MessageSource {
     Bot,
     Human,
     System,
+    /// Arconte's automatic reply about a document (migration 0040).
+    Arconte,
 }
 
 impl MessageSource {
@@ -52,6 +54,7 @@ impl MessageSource {
             MessageSource::Bot => "bot",
             MessageSource::Human => "human",
             MessageSource::System => "system",
+            MessageSource::Arconte => "arconte",
         }
     }
 }
@@ -119,6 +122,11 @@ pub struct ChatConversation {
     pub assignment_group_key: Option<String>,
     pub assigned_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// Integration line the conversation came through (`None` for web chat).
+    pub channel_line_id: Option<Uuid>,
+    pub segment: Option<String>,
+    /// Why the bot asked for a person; cleared when the request is dismissed.
+    pub escalation_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -166,7 +174,7 @@ const RULE_COLS: &str = "id, folder_id, name, match_channel, match_needs_human, 
 pub(crate) const CONV_COLS: &str = "id, channel, session_key, subscriber_id, display_name, \
     is_human_in_the_loop, needs_human_intervention, had_human_intervention, had_error, is_closed, \
     closed_at, follow_up_sent, last_message_date, last_message_preview, folder_id, assigned_user_id, \
-    assignment_group_key, assigned_at, created_at";
+    assignment_group_key, assigned_at, created_at, channel_line_id, segment, escalation_reason";
 pub(crate) const MESSAGE_COLS: &str = "id, conversation_id, text, is_inbound, is_agent_message, \
     is_human_message, display_name, sent_date, external_id, source";
 const EVENT_COLS: &str = "id, conversation_id, related_message_id, event_type, event_detail, \
@@ -225,14 +233,6 @@ pub enum MoveOutcome {
     FolderUnavailable,
 }
 
-/// Closing or reopening a conversation. `Unchanged` writes nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CloseOutcome {
-    Updated,
-    Unchanged,
-    Missing,
-}
-
 impl TenantTx {
     /// Folders ordered by (sort_order, id) with their live conversation count. Archived ones only
     /// when asked (TS `listFolders`).
@@ -240,16 +240,29 @@ impl TenantTx {
         &mut self,
         include_archived: bool,
     ) -> Result<Vec<ChatFolder>, StoreError> {
+        self.list_chat_folders_in(include_archived, false).await
+    }
+
+    /// [`Self::list_chat_folders`]; with `arconte_only` each count only has the conversations
+    /// that carry a live Arconte document.
+    pub async fn list_chat_folders_in(
+        &mut self,
+        include_archived: bool,
+        arconte_only: bool,
+    ) -> Result<Vec<ChatFolder>, StoreError> {
         Ok(sqlx::query_as(
             "SELECT f.id, f.key, f.label, f.sort_order, f.archived_at, \
                     count(c.id) AS conversation_count \
              FROM chat_folders f \
              LEFT JOIN console_conversations c \
                     ON c.folder_id = f.id AND c.tenant_id = f.tenant_id AND c.deleted_at IS NULL \
+                   AND (NOT $2 OR EXISTS (SELECT 1 FROM arconte_documents d \
+                        WHERE d.conversation_id = c.id AND d.deleted_at IS NULL)) \
              WHERE ($1 OR f.archived_at IS NULL) \
              GROUP BY f.id ORDER BY f.sort_order, f.id",
         )
         .bind(include_archived)
+        .bind(arconte_only)
         .fetch_all(&mut **self)
         .await?)
     }
@@ -446,7 +459,19 @@ pub struct ConversationFilter {
     pub assigned: bool,
     /// Only conversations unread for this user (see `chat_assign::unread_sql`).
     pub unread_for: Option<Uuid>,
+    /// Arconte scope: only conversations with at least one live Arconte document, narrowed by the
+    /// status/supplier of the LATEST document; `search` then reaches the documents too.
+    pub arconte: Option<ArconteFilter>,
     pub after: Option<ConversationCursor>,
+}
+
+/// The document filters of [`ConversationFilter::arconte`] (all AND, both optional).
+#[derive(Debug, Clone, Default)]
+pub struct ArconteFilter {
+    /// A document status key (`review`, `error`, `approved`, `exported`...).
+    pub status: Option<String>,
+    /// Case-insensitive substring of the supplier name.
+    pub supplier: Option<String>,
 }
 
 /// A page and whether more rows follow it (the query reads `limit + 1`, like TS).
@@ -482,7 +507,8 @@ pub struct NewMessage {
 pub struct NewEvent<'a> {
     pub conversation_id: Uuid,
     pub related_message_id: Option<Uuid>,
-    /// `HumanEscalation`, `HumanReturn`, `Rating`, `InterventionRequest` or `Assignment` (CHECK).
+    /// `HumanEscalation`, `HumanReturn`, `Rating`, `InterventionRequest`, `Assignment`, `Closed`,
+    /// `Reopened` or `InterventionDismissed` (CHECK).
     pub event_type: &'a str,
     pub event_detail: Option<&'a str>,
     pub actor: Option<&'a Actor>,
@@ -684,6 +710,13 @@ impl TenantTx {
         };
         let after = filter.after.as_ref();
         let unread = unread_sql("console_conversations", "$14");
+        let latest = "(SELECT d.{} FROM arconte_documents d \
+             WHERE d.conversation_id = console_conversations.id AND d.deleted_at IS NULL \
+             ORDER BY d.created_at DESC, d.id DESC LIMIT 1)";
+        let (latest_status, latest_supplier) = (
+            latest.replacen("{}", "status", 1),
+            latest.replacen("{}", "supplier_name", 1),
+        );
         let rows: Vec<ChatConversation> = sqlx::query_as(&format!(
             "SELECT {CONV_COLS} FROM console_conversations \
              WHERE deleted_at IS NULL \
@@ -696,9 +729,20 @@ impl TenantTx {
                AND ($7::text IS NULL \
                     OR strpos(lower(COALESCE(display_name, '')), lower($7)) > 0 \
                     OR strpos(lower(session_key), lower($7)) > 0 \
-                    OR strpos(lower(COALESCE(last_message_preview, '')), lower($7)) > 0) \
-               AND ($16::text IS NULL OR strpos(lower(COALESCE(display_name, '')), lower($16)) > 0) \
-               AND ($17::text IS NULL OR strpos(lower(session_key), lower($17)) > 0) \
+                    OR strpos(lower(COALESCE(last_message_preview, '')), lower($7)) > 0 \
+                    OR ($16 AND EXISTS (SELECT 1 FROM arconte_documents d \
+                        WHERE d.conversation_id = console_conversations.id \
+                          AND d.deleted_at IS NULL \
+                          AND (strpos(lower(d.code), lower($7)) > 0 \
+                            OR strpos(lower(COALESCE(d.supplier_name, '')), lower($7)) > 0 \
+                            OR strpos(lower(COALESCE(d.file_name, '')), lower($7)) > 0)))) \
+               AND (NOT $16 OR EXISTS (SELECT 1 FROM arconte_documents d \
+                    WHERE d.conversation_id = console_conversations.id AND d.deleted_at IS NULL)) \
+               AND ($17::text IS NULL OR {latest_status} = $17) \
+               AND ($18::text IS NULL \
+                    OR strpos(lower(COALESCE({latest_supplier}, '')), lower($18)) > 0) \
+               AND ($19::text IS NULL OR strpos(lower(COALESCE(display_name, '')), lower($19)) > 0) \
+               AND ($20::text IS NULL OR strpos(lower(session_key), lower($20)) > 0) \
                AND ($8::int IS NULL \
                     OR (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END, \
                         last_message_date, id) < ($8::int, $9::timestamptz, $10::uuid)) \
@@ -725,6 +769,9 @@ impl TenantTx {
         .bind(filter.unassigned)
         .bind(filter.unread_for)
         .bind(filter.assigned)
+        .bind(filter.arconte.is_some())
+        .bind(filter.arconte.as_ref().and_then(|a| a.status.as_deref()))
+        .bind(filter.arconte.as_ref().and_then(|a| a.supplier.as_deref()))
         .bind(filter.name.as_deref())
         .bind(filter.phone.as_deref())
         .fetch_all(&mut **self)
@@ -890,11 +937,13 @@ impl TenantTx {
     ) -> Result<Option<ChatConversation>, StoreError> {
         let conversation: Option<ChatConversation> = sqlx::query_as(&format!(
             "UPDATE console_conversations SET needs_human_intervention = true, had_error = true, \
+                escalation_reason = COALESCE(left($3, 500), escalation_reason), \
                 last_message_date = $2, updated_at = clock_timestamp() \
              WHERE id = $1 AND deleted_at IS NULL RETURNING {CONV_COLS}"
         ))
         .bind(conversation_id)
         .bind(now)
+        .bind(error_summary.map(str::trim).filter(|r| !r.is_empty()))
         .fetch_optional(&mut **self)
         .await?;
         if conversation.is_some() {
@@ -1004,39 +1053,6 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         Ok(MoveOutcome::Moved)
-    }
-
-    /// Closes or reopens a conversation. A repeat of the current value writes nothing.
-    /// `closed_at` is set when it closes and cleared when it reopens.
-    pub async fn set_chat_closed(
-        &mut self,
-        conversation_id: Uuid,
-        closed: bool,
-    ) -> Result<CloseOutcome, StoreError> {
-        let current: Option<bool> = sqlx::query_scalar(
-            "SELECT is_closed FROM console_conversations WHERE id = $1 AND deleted_at IS NULL",
-        )
-        .bind(conversation_id)
-        .fetch_optional(&mut **self)
-        .await?;
-        let Some(current) = current else {
-            return Ok(CloseOutcome::Missing);
-        };
-        if current == closed {
-            return Ok(CloseOutcome::Unchanged);
-        }
-        sqlx::query(
-            "UPDATE console_conversations \
-             SET is_closed = $2, \
-                 closed_at = CASE WHEN $2 THEN clock_timestamp() ELSE NULL END, \
-                 updated_at = clock_timestamp() \
-             WHERE id = $1",
-        )
-        .bind(conversation_id)
-        .bind(closed)
-        .execute(&mut **self)
-        .await?;
-        Ok(CloseOutcome::Updated)
     }
 
     /// The folder the first matching rule picks for the conversation: enabled rules whose folder

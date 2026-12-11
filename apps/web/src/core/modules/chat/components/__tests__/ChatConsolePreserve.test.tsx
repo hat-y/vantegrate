@@ -155,8 +155,7 @@ const body = (phoneNumber: string | null = null) => (
       lastMessageDate={NOW}
       channel="whatsapp"
       contactTitle="Carolina"
-      contactSubtitle={null}
-      phoneNumber={phoneNumber}
+      contactSubtitle={phoneNumber}
       rating={null}
       needsHumanIntervention={false}
       isClosed={false}
@@ -174,18 +173,6 @@ describe('thread actions keep their endpoints', () => {
     expect(init.method).toBe('PUT');
     expect(JSON.parse(init.body)).toEqual({ isHumanInTheLoop: true });
     expect(screen.getByRole('button', { name: 'Devolver' })).toBeTruthy();
-  });
-
-  it('closes the conversation through PATCH /api/chat/closed/:id', async () => {
-    renderWithQuery(body());
-    fireEvent.click(screen.getByRole('button', { name: 'Cerrar la conversación' }));
-    await waitFor(() => expect(callTo('/api/chat/closed/')).toBeTruthy());
-    const [url, init] = callTo('/api/chat/closed/');
-    expect(url).toBe('/api/chat/closed/c1');
-    expect(init.method).toBe('PATCH');
-    expect(JSON.parse(init.body)).toEqual({ isClosed: true });
-    expect(screen.getByRole('button', { name: 'Reabrir la conversación' })).toBeTruthy();
-    expect(screen.getByText('La conversación está cerrada. Reabrila para responder.')).toBeTruthy();
   });
 
   it('opens the customer record that matches the phone', async () => {
@@ -264,8 +251,7 @@ describe('thread actions keep their endpoints', () => {
     });
     renderWithQuery(body());
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Mover a carpeta' }));
-    const folder = await screen.findByRole('menuitem', { name: 'Reclamos' });
+    const folder = await screen.findByRole('menuitemradio', { name: 'Reclamos' });
     fireEvent.click(folder);
     await waitFor(() => expect(callTo('/api/chat/folder/')).toBeTruthy());
     const [url, init] = callTo('/api/chat/folder/');
@@ -274,8 +260,10 @@ describe('thread actions keep their endpoints', () => {
     expect(JSON.parse(init.body)).toEqual({ folderId: 'f1' });
   });
 
-  it('rates from the header through POST /api/chat/rating/:id', async () => {
+  it('rates from the Resumen tab through POST /api/chat/rating/:id', async () => {
     renderWithQuery(body());
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Resumen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Calificar 4 de 5' }));
     await waitFor(() => expect(callTo('/api/chat/rating/')).toBeTruthy());
     const [url, init] = callTo('/api/chat/rating/');

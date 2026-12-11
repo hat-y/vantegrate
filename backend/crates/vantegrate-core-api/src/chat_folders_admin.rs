@@ -39,7 +39,7 @@ use crate::app::AppState;
 use crate::auth::parse_json;
 use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
-use crate::modules::{RequireModule, SelliumChat};
+use crate::modules::ConsoleLicence;
 use crate::permission_sets::{begin, internal, iso};
 
 const CHANNELS: [&str; 4] = ["Whatsapp", "Instagram", "TikTok", "Web"];
@@ -441,16 +441,16 @@ fn refusal(outcome: RuleWrite) -> ApiError {
 
 async fn list_folders(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
 ) -> Result<Json<ChatFoldersAdminDto>, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let folders = tx
-        .list_chat_folders_admin()
+        .list_chat_folders_admin_in(licence.arconte_only)
         .await
         .map_err(|e| internal(&e))?;
     let unfiled_count = tx
-        .count_unfiled_chat_conversations()
+        .count_unfiled_chat_conversations_in(licence.arconte_only)
         .await
         .map_err(|e| internal(&e))?;
     Ok(Json(ChatFoldersAdminDto {
@@ -464,7 +464,7 @@ async fn list_folders(
 
 async fn create_folder(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<ChatFolderAdminDto>), ApiError> {
@@ -490,7 +490,7 @@ async fn create_folder(
 
 async fn update_folder(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
     Path(raw_id): Path<String>,
     body: Bytes,
@@ -509,7 +509,7 @@ async fn update_folder(
 
 async fn list_rules(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
 ) -> Result<Json<Vec<ChatFolderRuleDto>>, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
@@ -522,7 +522,7 @@ async fn list_rules(
 
 async fn create_rule(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<ChatFolderRuleDto>), ApiError> {
@@ -543,7 +543,7 @@ async fn create_rule(
 
 async fn update_rule(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
     Path(raw_id): Path<String>,
     body: Bytes,
@@ -566,7 +566,7 @@ async fn update_rule(
 
 async fn delete_rule(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
     Path(raw_id): Path<String>,
 ) -> Result<StatusCode, ApiError> {

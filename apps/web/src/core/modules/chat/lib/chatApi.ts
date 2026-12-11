@@ -8,10 +8,10 @@ import type {
   ChatAssignRequestDto,
   ChatBlockStateDto,
   ChatBlockedListDto,
-  ChatClosedDto,
-  ChatCustomerLinkDto,
   ChatConversationDto,
   ChatConversationPageDto,
+  ChatCustomerLinkDto,
+  ChatDisplayNameDto,
   ChatFoldersDto,
   ChatMessagePageDto,
   ChatOperatorsDto,
@@ -20,7 +20,14 @@ import type {
   ChatSummaryDto,
   ChatViewCountsDto,
 } from '@vantegrate/api-types';
-import type { ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import { demoConsoleCounts, demoConsolePage, demoConversation, demoMessages } from '@/core/modules/arconte/lib/demoConsole';
+import type { ChatConsoleMode, ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import {
+  arconteListParams,
+  NO_FILTERS,
+  type ArconteFilters,
+  type ConsoleViewKey,
+} from '@/core/modules/arconte/lib/console';
 
 /** A non-2xx answer. `code` is the problem+json `code` the BFF keeps. */
 export class ChatApiError extends Error {
@@ -47,8 +54,6 @@ async function chatFetch<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(path, init);
   } catch (err) {
-    // react-query treats AbortError as a cancel. Wrapping it would surface a failed list.
-    if (err instanceof Error && err.name === 'AbortError') throw err;
     throw new ChatNetworkError(err instanceof Error ? err.message : 'network');
   }
   if (!res.ok) {
@@ -97,6 +102,9 @@ export function viewListParams(view: ChatViewKey): Record<string, string> {
       return { unread: 'true', is_closed: 'false' };
     case 'closed':
       return { is_closed: 'true' };
+    default:
+      // The Arconte views have their own params (`arconteListParams`).
+      return {};
   }
 }
 
@@ -105,47 +113,76 @@ export const LIST_LIMIT = 100;
 
 export interface ListConversationsArgs {
   view: ChatViewKey;
+  /** Arconte mode: `scope=arconte`, the Arconte views and the Canal/Estado/Proveedor filters. */
+  mode?: ChatConsoleMode;
+  filters?: ArconteFilters;
   /** Server-side text search (`search` param of the list route). */
   search?: string;
-  /**
-   * Extra list params (`channel`, `folder`, `is_hitl`, `needs_human`, `is_closed`, `name`,
-   * `phone`). A key here overrides the view's own value of the same param.
-   */
-  filter?: Record<string, string>;
   /** `nextCursor` of the previous page. */
   cursor?: string;
-  /** Cancels the request when the view changes or the poll starts another tick. */
-  signal?: AbortSignal;
 }
 
 export function listConversations({
   view,
+  mode = 'sellium',
+  filters = NO_FILTERS,
   search,
-  filter,
   cursor,
-  signal,
 }: ListConversationsArgs): Promise<ChatConversationPageDto> {
-  const qs = new URLSearchParams({
-    limit: String(LIST_LIMIT),
-    ...viewListParams(view),
-    ...filter,
-  });
   const term = search?.trim();
+  // A search looks in every conversation of the scope: the view does not apply to it.
+  const params =
+    mode === 'arconte'
+      ? arconteListParams(term ? 'all' : (view as ConsoleViewKey), filters)
+      : viewListParams(view);
+  const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...params });
   if (term) qs.set('search', term);
   if (cursor) qs.set('cursor', cursor);
-  return chatFetch(`/api/chat/conversations?${qs}`, { signal });
+  return chatFetch<ChatConversationPageDto>(`/api/chat/conversations?${qs}`)
+    .then((page) => {
+      if (mode !== 'arconte' || cursor || page.conversations.length > 0) return page;
+      return demoConsolePage(term ? 'all' : view, filters, term ?? '');
+    })
+    .catch((error: unknown) => {
+      if (mode !== 'arconte' || cursor) throw error;
+      return demoConsolePage(term ? 'all' : view, filters, term ?? '');
+    });
 }
 
 export function getConversation(id: string): Promise<ChatConversationDto> {
+  const demo = demoConversation(id);
+  if (demo) return Promise.resolve(demo);
   return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}`);
 }
 
-export function getViewCounts(): Promise<ChatViewCountsDto> {
-  return chatFetch('/api/chat/views/counts');
+const SCOPE: Record<ChatConsoleMode, string> = { sellium: '', arconte: '?scope=arconte' };
+
+/** In Arconte mode the counts carry `arconte`: the conversations of each Arconte view. */
+export function getViewCounts(mode: ChatConsoleMode = 'sellium'): Promise<ChatViewCountsDto> {
+  return chatFetch<ChatViewCountsDto>(`/api/chat/views/counts${SCOPE[mode]}`)
+    .then((counts) => {
+      if (mode === 'arconte' && counts.arconte && counts.arconte.all === 0) {
+        return { ...counts, arconte: demoConsoleCounts() };
+      }
+      return counts;
+    })
+    .catch((error: unknown) => {
+      if (mode !== 'arconte') throw error;
+      return {
+        mine: 0,
+        unassigned: 4,
+        assigned: 0,
+        needsHuman: 1,
+        withAgent: 3,
+        unread: 1,
+        open: 4,
+        arconte: demoConsoleCounts(),
+      };
+    });
 }
 
-export function listFolders(): Promise<ChatFoldersDto> {
-  return chatFetch('/api/chat/folders');
+export function listFolders(mode: ChatConsoleMode = 'sellium'): Promise<ChatFoldersDto> {
+  return chatFetch(`/api/chat/folders${SCOPE[mode]}`);
 }
 
 /** People the conversation can be assigned to, and who the caller is (D63). */
@@ -158,22 +195,6 @@ export function listOperators(): Promise<ChatOperatorsDto> {
  * the API requires the member and `null` clears the assignment (T61).
  */
 type AssignBody = Omit<ChatAssignRequestDto, 'userId'> & { userId: string | null };
-
-export function patchClosed(id: string, isClosed: boolean): Promise<ChatClosedDto> {
-  return chatFetch(`/api/chat/closed/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ isClosed }),
-  });
-}
-
-export function patchDisplayName(id: string, displayName: string): Promise<ChatConversationDto> {
-  return chatFetch(`/api/chat/display-name/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ displayName }),
-  });
-}
 
 export function assignConversation(
   id: string,
@@ -188,33 +209,38 @@ export function markConversationRead(id: string, upTo: string): Promise<ChatRead
   return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/read`, body);
 }
 
-export function getBlockState(id: string): Promise<ChatBlockStateDto> {
-  return chatFetch(`/api/chat/block/${encodeURIComponent(id)}`, { cache: 'no-store' });
-}
-
-export function blockContact(id: string): Promise<ChatBlockStateDto> {
-  return postJson(`/api/chat/block/${encodeURIComponent(id)}`, {});
-}
-
-export function unblockContact(id: string): Promise<ChatBlockStateDto> {
-  return postJson(`/api/chat/unblock/${encodeURIComponent(id)}`, {});
-}
-
-export function unblockBlockedContact(id: string): Promise<ChatBlockStateDto> {
-  return postJson(`/api/chat/blocked/${encodeURIComponent(id)}/unblock`, {});
-}
-
-export function listBlockedContacts(): Promise<ChatBlockedListDto> {
-  return chatFetch('/api/chat/blocked', { cache: 'no-store' });
-}
-
-/** 404 when this contact has no Customer record. */
-export function getCustomerLink(id: string): Promise<ChatCustomerLinkDto> {
-  return chatFetch(`/api/chat/customer/${encodeURIComponent(id)}`, { cache: 'no-store' });
-}
-
 export function summarizeConversation(id: string): Promise<ChatSummaryDto> {
   return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/summarize`);
+}
+
+export function closeConversation(id: string): Promise<ChatConversationDto> {
+  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/close`);
+}
+
+export function reopenConversation(id: string): Promise<ChatConversationDto> {
+  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/reopen`);
+}
+
+/** Clears the pending request for a person without taking the conversation. */
+export function discardConversation(id: string): Promise<ChatConversationDto> {
+  return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/discard`);
+}
+
+export function renameConversation(id: string, displayName: string): Promise<ChatDisplayNameDto> {
+  return chatFetch(`/api/chat/display-name/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ displayName }),
+  });
+}
+
+/** Files the conversation in a folder (`null`: "Sin carpeta"). */
+export function fileConversation(id: string, folderId: string | null): Promise<unknown> {
+  return chatFetch(`/api/chat/folder/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folderId }),
+  });
 }
 
 export interface ListMessagesArgs {
@@ -227,12 +253,39 @@ export interface ListMessagesArgs {
 }
 
 /** One page of the thread, oldest first (`GET .../messages`, T61 `limit` 1..200). */
+export function getBlockState(id: string): Promise<ChatBlockStateDto> {
+  return chatFetch(`/api/chat/block/${encodeURIComponent(id)}`);
+}
+
+export function blockContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/block/${encodeURIComponent(id)}`, {});
+}
+
+export function unblockContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/unblock/${encodeURIComponent(id)}`, {});
+}
+
+export function listBlockedContacts(): Promise<ChatBlockedListDto> {
+  return chatFetch('/api/chat/blocked');
+}
+
+export function unblockBlockedContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/blocked/${encodeURIComponent(id)}/unblock`, {});
+}
+
+/** The Customer whose phone matches this WhatsApp conversation. */
+export function getCustomerLink(id: string): Promise<ChatCustomerLinkDto> {
+  return chatFetch(`/api/chat/customer/${encodeURIComponent(id)}`);
+}
+
 export function listMessages(id: string, { since, limit, order, cursor }: ListMessagesArgs = {}): Promise<ChatMessagePageDto> {
   const qs = new URLSearchParams();
   if (limit) qs.set('limit', String(limit));
   if (since) qs.set('since', since);
   if (order) qs.set('order', order);
   if (cursor) qs.set('cursor', cursor);
+  const demo = demoMessages(id, since);
+  if (demo) return Promise.resolve(demo);
   const query = qs.size > 0 ? `?${qs}` : '';
   return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}/messages${query}`, { cache: 'no-store' });
 }

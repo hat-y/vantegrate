@@ -4,7 +4,7 @@ import { requireManageFolders } from '@/app/api/setup/_chatFoldersAuth';
 
 /**
  * BFF: /api/setup/chat-folder-rules -> Rust GET/POST /api/chat/folder-rules
- * (licence sellium-chat, then setup:manage). Bodies untouched (typeshare
+ * (licence sellium-chat or arconte, then setup:manage). Bodies untouched (typeshare
  * ChatFolderRuleDto).
  */
 export async function GET(): Promise<NextResponse> {

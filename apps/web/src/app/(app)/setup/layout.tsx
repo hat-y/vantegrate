@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { SETUP_REGISTRY } from '@/core/setup/registry';
+import { setupSectionsFor } from '@/core/setup/sections';
 import { SetupShell } from '@/core/setup/components/SetupShell';
 import { canManageSetup, fetchMe, redirectWithoutSession } from '@/core/auth/me';
 
@@ -20,5 +20,6 @@ export default async function SetupLayout({
     await redirectWithoutSession(me);
   }
   if (!canManageSetup(me)) redirect('/inicio');
-  return <SetupShell sections={SETUP_REGISTRY}>{children}</SetupShell>;
+  const modules = me.kind === 'ok' ? me.modules : [];
+  return <SetupShell sections={setupSectionsFor(modules)}>{children}</SetupShell>;
 }

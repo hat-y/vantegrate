@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Setup → Consola de chat → Carpetas
+ * Setup → Consola → Carpetas
  * Org-wide folder CRUD + simple auto-rules (core setup chrome).
  */
 

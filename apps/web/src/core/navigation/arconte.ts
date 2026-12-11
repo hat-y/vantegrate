@@ -1,15 +1,11 @@
 import { createNavApp } from '@/core/navigation/createNavApp';
-import { CHAT_TOOL } from '@/core/modules/chat/lib/chatToolGate';
 
 /**
- * Arconte app tile + Procesar tab.
+ * Arconte app tile and its tabs: Estadísticas, Mesa de entrada, Consola (same order and slugs as
+ * the backend seed, `backend/crates/vantegrate-core-store/src/navigation.rs`).
  *
- * `process:read` / `process:run` are the intended REQUIRED_PERMISSION keys
- * (see featureCatalog + setup-console-features brief), but bravik-back must
- * seed them first — otherwise role PUT returns UNKNOWN_PERMISSION and the
- * launcher would hide the whole app. Gate on seeded keys when the backend
- * catalog includes them; until then leave the tab ungated so Aplicaciones
- * still shows Arconte.
+ * Tabs stay ungated here: the launcher gates the app by its grant and the backend navigation
+ * (default-deny) decides which tabs a person gets.
  */
 export const ARCONTE_NAV = createNavApp({
   id: 'arconte',
@@ -17,17 +13,22 @@ export const ARCONTE_NAV = createNavApp({
   icon: 'arconte',
   tabs: [
     {
-      id: 'process',
-      label: 'Procesar',
-      slug: 'process',
-      componentKey: 'ArconteProcessPage',
+      id: 'estadisticas',
+      label: 'Estadísticas',
+      slug: 'estadisticas',
+      componentKey: 'ArconteStatsPage',
     },
     {
-      id: 'chat-console',
-      label: 'Consola de chat',
-      slug: 'chat-console',
-      componentKey: 'SelliumChatConsolePage',
-      requiredPermission: CHAT_TOOL.read,
+      id: 'mesa-de-entrada',
+      label: 'Mesa de entrada',
+      slug: 'mesa-de-entrada',
+      componentKey: 'ArconteInboxPage',
+    },
+    {
+      id: 'consola',
+      label: 'Consola',
+      slug: 'consola',
+      componentKey: 'ArconteConsolePage',
     },
   ],
 });

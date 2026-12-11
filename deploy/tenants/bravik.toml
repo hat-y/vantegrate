@@ -8,8 +8,8 @@
 slug = "bravik"
 name = "Bravik Tool"
 
-# Module licences (exact keys of vantegrate-core-types::modules): Arconte (Procesar pilot),
-# chat console, orders, product media and assistant runtime.
+# Module licences (exact keys of vantegrate-core-types::modules): Arconte, chat console, orders,
+# product media and assistant runtime.
 modules = ["arconte", "assistant-runtime", "media", "sellium-chat", "sellium-orders"]
 
 # --- RBAC fixtures (T9a, ADR-0002) ----------------------------------------------------------
@@ -42,6 +42,11 @@ grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "tool.chat-console-transfer:execute",
+    # Close/reopen and discard (conversation header).
+    "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
+    # Arconte (T9): documents read/edit/delete, approve and export.
+    "arconte_documents:read", "arconte_documents:edit", "arconte_documents:delete",
+    "tool.arconte_approve:execute", "tool.arconte_export:execute",
     "categories:read",
     "categories:create",
     "categories:edit",
@@ -104,6 +109,7 @@ grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "tool.chat-console-transfer:execute",
+    "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     "customers:read", "customers:edit",
     "customers.phone:read", "customers.phone:edit",
     "orders:read", "orders:create", "orders:edit",

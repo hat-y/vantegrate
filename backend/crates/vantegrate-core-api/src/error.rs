@@ -79,6 +79,12 @@ pub mod code {
     pub const CONTACT_BLOCKED: &str = "CONTACT_BLOCKED";
     /// No Customer record matches this conversation's phone.
     pub const CUSTOMER_NOT_FOUND: &str = "CUSTOMER_NOT_FOUND";
+    /// Closing a conversation that is already closed.
+    pub const CONVERSATION_ALREADY_CLOSED: &str = "CONVERSATION_ALREADY_CLOSED";
+    /// Reopening a conversation that is not closed.
+    pub const CONVERSATION_NOT_CLOSED: &str = "CONVERSATION_NOT_CLOSED";
+    /// Discarding a request for a person when none is pending.
+    pub const NO_INTERVENTION_PENDING: &str = "NO_INTERVENTION_PENDING";
     /// No message with that id in the conversation (or it has nothing to deliver).
     pub const MESSAGE_NOT_FOUND: &str = "MESSAGE_NOT_FOUND";
     /// Only a failed or dead outgoing message can be retried (T66, ADR-0001 D56).

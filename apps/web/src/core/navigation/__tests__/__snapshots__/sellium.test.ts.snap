@@ -20,7 +20,7 @@ exports[`SELLIUM_NAV > matches the expected NavApp shape 1`] = `
       "APP_ID": "app-sellium",
       "COMPONENT_KEY": "SelliumChatConsolePage",
       "ID": "tab-sellium-chat-console",
-      "LABEL": "Consola de chat",
+      "LABEL": "Consola",
       "REQUIRED_PERMISSION": "tool.chat-console-read:execute",
       "SLUG": "chat-console",
       "SORT_ORDER": 2,

@@ -163,7 +163,8 @@ pub(crate) async fn set_licence(host: &str, licensed: bool) {
     let sql = if licensed {
         "INSERT INTO tenant_modules (tenant_id, module_key) VALUES ($1, 'sellium-chat') ON CONFLICT DO NOTHING"
     } else {
-        "DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'sellium-chat'"
+        // The console (folders included) accepts sellium-chat OR arconte: closing it drops both.
+        "DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key IN ('sellium-chat', 'arconte')"
     };
     sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
 }

@@ -32,9 +32,11 @@ pub(crate) fn app_visible(principal: &Principal, slug: &str) -> bool {
 }
 
 /// The extra tool a tab needs on top of its tab grant (the chat console, S3); other tabs need none.
-/// Arconte mounts the same console, so it asks for the same tool.
+/// Arconte's Consola is that same console, so it asks for the same tool.
 fn tab_required_tool(app: &str, slug: &str) -> Option<&'static str> {
-    (slug == "chat-console" && (app == "sellium" || app == "arconte")).then_some(TOOL_READ)
+    let console =
+        (app == "sellium" && slug == "chat-console") || (app == "arconte" && slug == "consola");
+    console.then_some(TOOL_READ)
 }
 
 /// `Some(default_on)` when the caller may see the tab.
@@ -127,10 +129,8 @@ mod tests {
             tab_required_tool("sellium", "chat-console"),
             Some(TOOL_READ)
         );
-        assert_eq!(
-            tab_required_tool("arconte", "chat-console"),
-            Some(TOOL_READ)
-        );
+        assert_eq!(tab_required_tool("arconte", "consola"), Some(TOOL_READ));
+        assert_eq!(tab_required_tool("arconte", "chat-console"), None);
         assert_eq!(tab_required_tool("arconte", "process"), None);
         assert_eq!(tab_required_tool("sellium", "panel"), None);
     }

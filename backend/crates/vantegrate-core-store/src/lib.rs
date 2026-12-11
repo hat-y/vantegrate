@@ -2,6 +2,7 @@
 //! [`Store::begin_tenant`], which opens a transaction and sets `app.tenant_id` (RLS) first.
 
 pub mod arconte;
+pub mod arconte_console;
 pub mod arconte_documents;
 pub mod assistant_runtime;
 pub mod auth;

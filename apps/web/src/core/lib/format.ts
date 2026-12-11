@@ -87,6 +87,8 @@ export function formatPhone(raw: string | null | undefined): string {
 const CHANNEL_LABELS: Record<string, string> = {
   whatsapp: 'WhatsApp',
   wa: 'WhatsApp',
+  email: 'Correo',
+  mail: 'Correo',
   instagram: 'Instagram',
   ig: 'Instagram',
   tiktok: 'TikTok',
@@ -101,6 +103,19 @@ const CHANNEL_LABELS: Record<string, string> = {
   website: 'Web chat',
   widget: 'Web chat',
 };
+
+/** Sólo WhatsApp guarda un teléfono como clave de sesión. */
+export function isWhatsAppChannel(channel: string | null | undefined): boolean {
+  const c = (channel ?? '').trim().toLowerCase();
+  return c === 'whatsapp' || c === 'wa';
+}
+
+function isWebChannel(channel: string | null | undefined): boolean {
+  const c = (channel ?? '').trim().toLowerCase();
+  return c === 'web' || c === 'webchat' || c === 'website' || c === 'widget';
+}
+
+export const WEB_VISITOR_LABEL = 'Visitante web';
 
 export function getChannelLabel(channel: string | null | undefined): string {
   if (!channel) return '';
@@ -135,7 +150,8 @@ export function getChannelGradient(channel: string | null | undefined): string {
 // ============================================================================
 
 export function getInitials(
-  c: Pick<Conversation, 'displayName' | 'phoneNumber'>
+  c: Pick<Conversation, 'displayName' | 'phoneNumber'> &
+    Partial<Pick<Conversation, 'channel'>>
 ): string {
   const name = c.displayName?.trim() ?? '';
   if (name) {
@@ -145,6 +161,8 @@ export function getInitials(
     }
     return name.slice(0, 2).toUpperCase();
   }
+  // Only a WhatsApp session key is a phone: any other channel's is an id.
+  if (c.channel !== undefined && !isWhatsAppChannel(c.channel)) return '?';
   const digits = (c.phoneNumber ?? '').replace(/\D/g, '');
   return digits.slice(-2) || '?';
 }
@@ -178,8 +196,14 @@ export function getContactDisplay(c: Conversation): {
   subtitle: string;
 } {
   const channelLabel = getChannelLabel(c.channel);
-  const phone = c.phoneNumber ? formatPhone(c.phoneNumber) : '';
+  // The session key of the other channels is a web session / subscriber id,
+  // never a phone: it is not formatted as one.
+  const phone =
+    c.phoneNumber && isWhatsAppChannel(c.channel) ? formatPhone(c.phoneNumber) : '';
 
+  if (!phone && !c.displayName && isWebChannel(c.channel)) {
+    return { title: WEB_VISITOR_LABEL, subtitle: channelLabel };
+  }
   if (c.displayName) {
     return {
       title: c.displayName,

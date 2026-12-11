@@ -4,7 +4,6 @@
 
 import { useEffect } from 'react';
 import {
-  keepPreviousData,
   useInfiniteQuery,
   type InfiniteData,
   useMutation,
@@ -13,9 +12,15 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import type { ChatConversationDto, ChatConversationPageDto } from '@vantegrate/api-types';
-import type { ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import type { ChatConsoleMode, ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import type { ArconteFilters } from '@/core/modules/arconte/lib/console';
 import {
   assignConversation,
+  closeConversation,
+  discardConversation,
+  fileConversation,
+  renameConversation,
+  reopenConversation,
   getViewCounts,
   listConversations,
   listFolders,
@@ -26,10 +31,18 @@ import {
 
 export const chatKeys = {
   all: ['chat-console'] as const,
-  conversations: (view: ChatViewKey, search: string, filterKey: string) =>
-    ['chat-console', 'conversations', view, search, filterKey] as const,
-  counts: ['chat-console', 'view-counts'] as const,
-  folders: ['chat-console', 'folders'] as const,
+  conversations: (view: ChatViewKey, search: string, mode: ChatConsoleMode = 'sellium', filters?: ArconteFilters) =>
+    mode === 'arconte'
+      ? (['chat-console', 'conversations', view, search, 'arconte', filters ?? null] as const)
+      : (['chat-console', 'conversations', view, search] as const),
+  counts: (mode: ChatConsoleMode = 'sellium') =>
+    mode === 'arconte'
+      ? (['chat-console', 'view-counts', 'arconte'] as const)
+      : (['chat-console', 'view-counts'] as const),
+  folders: (mode: ChatConsoleMode = 'sellium') =>
+    mode === 'arconte'
+      ? (['chat-console', 'folders', 'arconte'] as const)
+      : (['chat-console', 'folders'] as const),
   operators: ['chat-console', 'operators'] as const,
 };
 
@@ -76,60 +89,55 @@ export function mergeFirstPage(
 export function useConversationsQuery(
   view: ChatViewKey,
   search = '',
-  filter: Record<string, string> = {},
+  options: { mode?: ChatConsoleMode; filters?: ArconteFilters } = {},
 ) {
+  const { mode = 'sellium', filters } = options;
   const term = search.trim();
   const queryClient = useQueryClient();
-  const filterKey = Object.keys(filter)
-    .sort()
-    .map((key) => `${key}=${filter[key]}`)
-    .join('&');
-  const queryKey = chatKeys.conversations(view, term, filterKey);
+  const queryKey = chatKeys.conversations(view, term, mode, filters);
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam, signal }) =>
-      listConversations({ view, search: term, filter, cursor: pageParam, signal }),
+    queryFn: ({ pageParam }) => listConversations({ view, mode, filters, search: term, cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    // The previous view stays on screen until this key has its own page.
-    placeholderData: keepPreviousData,
   });
 
-  const key = queryKey.join('|');
+  const key = JSON.stringify(queryKey);
   useEffect(() => {
-    let tick = new AbortController();
+    let stopped = false;
     const timer = setInterval(() => {
       if (document.hidden) return;
-      tick.abort();
-      tick = new AbortController();
-      const signal = tick.signal;
-      listConversations({ view, search: term, filter, signal })
+      listConversations({ view, mode, filters, search: term })
         .then((fresh) => {
-          if (signal.aborted) return;
+          if (stopped) return;
           queryClient.setQueryData<ConversationPages>(queryKey, (data) => mergeFirstPage(data, fresh));
         })
-        .catch((err: unknown) => {
-          if (err instanceof Error && err.name === 'AbortError') return;
+        .catch(() => {
           // The next tick tries again; the loaded rows stay.
         });
     }, POLL_MS);
     return () => {
-      tick.abort();
+      stopped = true;
       clearInterval(timer);
     };
     // `key` stands for the query key (a new array each render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryClient, view, term, filterKey, key]);
+  }, [queryClient, view, term, key, mode, filters]);
 
   return query;
 }
 
-export function useViewCountsQuery() {
-  return useQuery({ queryKey: chatKeys.counts, queryFn: getViewCounts, ...poll });
+export function useViewCountsQuery(mode: ChatConsoleMode = 'sellium') {
+  return useQuery({ queryKey: chatKeys.counts(mode), queryFn: () => getViewCounts(mode), ...poll });
 }
 
-export function useFoldersQuery(enabled = true) {
-  return useQuery({ queryKey: chatKeys.folders, queryFn: listFolders, enabled, ...poll });
+export function useFoldersQuery(mode: ChatConsoleMode = 'sellium', enabled = true) {
+  return useQuery({
+    queryKey: chatKeys.folders(mode),
+    queryFn: () => listFolders(mode),
+    enabled,
+    ...poll,
+  });
 }
 
 export function useOperatorsQuery(enabled: boolean) {
@@ -137,19 +145,8 @@ export function useOperatorsQuery(enabled: boolean) {
 }
 
 /** Lists and counts change with assignment, take/return control and reads. */
-export function invalidateInbox(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['chat-console', 'conversations'] }),
-    queryClient.invalidateQueries({ queryKey: chatKeys.counts }),
-  ]);
-}
-
-/** Manual refresh: the list, the counts and the folders. Operators stay cached. */
 export function invalidateConsole(queryClient: QueryClient) {
-  return Promise.all([
-    invalidateInbox(queryClient),
-    queryClient.invalidateQueries({ queryKey: chatKeys.folders }),
-  ]);
+  return queryClient.invalidateQueries({ queryKey: chatKeys.all });
 }
 
 export function useAssignMutation(
@@ -161,7 +158,7 @@ export function useAssignMutation(
     mutationFn: (userId: string | null) => assignConversation(conversationId, userId),
     onSuccess: (conversation) => {
       onAssigned(conversation);
-      void invalidateInbox(queryClient);
+      void invalidateConsole(queryClient);
     },
   });
 }
@@ -170,10 +167,52 @@ export function useMarkReadMutation(conversationId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (upTo: string) => markConversationRead(conversationId, upTo),
-    onSuccess: () => void invalidateInbox(queryClient),
+    onSuccess: () => void invalidateConsole(queryClient),
   });
 }
 
 export function useSummarizeMutation(conversationId: string) {
   return useMutation({ mutationFn: () => summarizeConversation(conversationId) });
+}
+
+/** Close / reopen / discard answer the updated conversation; the console refetches after. */
+export function useConversationActionMutation(
+  conversationId: string,
+  onConversation: (conversation: ChatConversationDto) => void,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (action: 'close' | 'reopen' | 'discard') =>
+      action === 'close'
+        ? closeConversation(conversationId)
+        : action === 'reopen'
+          ? reopenConversation(conversationId)
+          : discardConversation(conversationId),
+    onSuccess: (conversation) => {
+      onConversation(conversation);
+      void invalidateConsole(queryClient);
+    },
+  });
+}
+
+export function useRenameMutation(conversationId: string, onRenamed: (displayName: string) => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (displayName: string) => renameConversation(conversationId, displayName),
+    onSuccess: (dto) => {
+      onRenamed(dto.displayName);
+      void invalidateConsole(queryClient);
+    },
+  });
+}
+
+export function useFileMutation(conversationId: string, onFiled: (folderId: string | null) => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (folderId: string | null) => fileConversation(conversationId, folderId),
+    onSuccess: (_data, folderId) => {
+      onFiled(folderId);
+      void invalidateConsole(queryClient);
+    },
+  });
 }

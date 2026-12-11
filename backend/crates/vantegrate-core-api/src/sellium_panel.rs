@@ -98,6 +98,7 @@ async fn panel(
             with_agent: c.with_agent,
             unread: c.unread,
             open: c.open,
+            arconte: None,
         })
     } else {
         None

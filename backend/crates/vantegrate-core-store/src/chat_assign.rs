@@ -194,6 +194,16 @@ impl TenantTx {
 
     /// The view bar counts for `user` in one aggregate query over open conversations.
     pub async fn chat_view_counts(&mut self, user: Uuid) -> Result<ViewCounts, StoreError> {
+        self.chat_view_counts_in(user, false).await
+    }
+
+    /// [`Self::chat_view_counts`]; with `arconte_only` over the conversations that carry a live
+    /// Arconte document only.
+    pub async fn chat_view_counts_in(
+        &mut self,
+        user: Uuid,
+        arconte_only: bool,
+    ) -> Result<ViewCounts, StoreError> {
         let unread = unread_sql("c", "$1");
         Ok(sqlx::query_as(&format!(
             "SELECT count(*) FILTER (WHERE c.assigned_user_id = $1) AS mine, \
@@ -203,9 +213,12 @@ impl TenantTx {
                     count(*) FILTER (WHERE NOT c.is_human_in_the_loop) AS with_agent, \
                     count(*) FILTER (WHERE {unread}) AS unread, \
                     count(*) AS open \
-             FROM console_conversations c WHERE c.deleted_at IS NULL AND NOT c.is_closed"
+             FROM console_conversations c WHERE c.deleted_at IS NULL AND NOT c.is_closed \
+               AND (NOT $2 OR EXISTS (SELECT 1 FROM arconte_documents d \
+                    WHERE d.conversation_id = c.id AND d.deleted_at IS NULL))"
         ))
         .bind(user)
+        .bind(arconte_only)
         .fetch_one(&mut **self)
         .await?)
     }
