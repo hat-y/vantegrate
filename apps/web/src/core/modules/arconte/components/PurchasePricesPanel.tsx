@@ -12,24 +12,20 @@ import { PERIODS } from '../lib/contract';
 import { formatMoney, formatNumber, isoToDmy } from '../lib/format';
 import { downloadPurchaseWorkbook, WORKBOOK_FILENAME } from '../lib/purchaseWorkbook';
 import {
-  AS_OF,
-  BUYER,
   MEAT_CATEGORIES,
   PRICE_CURRENCY,
-  PRICE_LINES,
-  PRICE_NOTE,
   articleRows,
   changePct,
   latestQuotes,
   linesInWindow,
   previousLine,
-  priceCoverage,
   supplierRows,
   widestGap,
   type ArticlePrice,
   type MeatCategory,
   type PriceLine,
 } from '../lib/purchasePrices';
+import { PriceColumns, PriceHistoryChart } from './PriceCharts';
 import { Btn, Card, FOCUS } from './ui';
 
 const PERIOD_PHRASE: Record<number, string> = {
@@ -97,20 +93,13 @@ export default function PurchasePricesPanel({ days }: { days: number }) {
   );
   const gap = widestGap(market);
   const active = suppliers.find((row) => row.supplier === activeSupplier);
-  const full = priceCoverage(PRICE_LINES);
-  const shown = priceCoverage(kpiLines);
   const kg = kpiLines.reduce((sum, line) => sum + line.qtyKg, 0);
   const spend = kpiLines.reduce((sum, line) => sum + line.qtyKg * line.unitPrice, 0);
   const maxKg = Math.max(1, ...suppliers.map((row) => row.kg));
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-3xl text-sm text-text-muted">
-          {BUYER}. {PRICE_NOTE} En {phrase} hay {formatNumber(shown.lines, 0, 0)} líneas de{' '}
-          {formatNumber(shown.invoices, 0, 0)} facturas. El archivo trae las {formatNumber(full.lines, 0, 0)} líneas
-          de las {formatNumber(full.invoices, 0, 0)} facturas, al {isoToDmy(AS_OF)}.
-        </p>
+      <div className="flex justify-end">
         <Btn variant="primary" onClick={() => downloadPurchaseWorkbook()} title={`Descargar ${WORKBOOK_FILENAME}`}>
           <Download className="size-4" aria-hidden="true" />
           Exportar Excel
@@ -300,6 +289,15 @@ export default function PurchasePricesPanel({ days }: { days: number }) {
               factura anterior de ese proveedor, aunque haya quedado fuera del período.
             </p>
           </header>
+          <div className="space-y-8 border-b border-border-subtle p-5">
+            <PriceColumns
+              article={selectedName}
+              quotes={quotes}
+              cheapest={selectedMarket.suppliers >= 2 ? selectedMarket.minSupplier : null}
+              dearest={selectedMarket.suppliers >= 2 ? selectedMarket.maxSupplier : null}
+            />
+            <PriceHistoryChart article={selectedName} lines={selectedLines} />
+          </div>
           <ul aria-label={`Precios de ${selectedName}`} className="m-0 flex list-none flex-col gap-4 p-5">
             {quotes.map((quote) => {
               const previous = previousLine(quote);

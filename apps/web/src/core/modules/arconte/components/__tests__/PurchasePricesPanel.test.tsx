@@ -18,6 +18,11 @@ describe('Precios de compra', () => {
   it('shows who is most expensive this month and which cuts the main supplier sells', () => {
     renderWithProviders(<PurchasePricesPanel days={30} />);
 
+    expect(screen.getByRole('img', { name: /Precios de Asado por proveedor/ }).getAttribute('aria-label')).toContain(
+      '12.180',
+    );
+    expect(screen.getByRole('img', { name: /Evolución de Asado/ })).toBeTruthy();
+
     const gap = screen.getByTestId('price-gap');
     expect(gap.textContent).toContain('Pollo entero');
     expect(gap.textContent).toContain('14,1%');

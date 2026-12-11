@@ -179,33 +179,37 @@ describe('Estadísticas', () => {
     expect(screen.getByText('Todavía no hay documentos aprobados con proveedor y total.')).toBeTruthy();
   });
 
-  it('explains an empty period and offers the last year', async () => {
+  it('fills an empty period with the demo operation and still shows a period that has documents', async () => {
     api({
       30: insights({ received: 0, read: 0, untouched: 0, waiting: 0, failed: 0, withAlerts: 0 }),
-      365: insights({ days: 365, granularity: 'week' }),
+      365: insights({
+        days: 365,
+        granularity: 'week',
+        received: 1000,
+        series: [
+          { key: '2026-06-01', total: 40, amount: undefined, currency: undefined },
+          { key: '2026-06-08', total: 55, amount: undefined, currency: undefined },
+        ],
+      }),
     });
     renderWithProviders(<InsightsPage />);
-    const empty = await screen.findByTestId('insights-empty');
-    expect(empty.textContent).toContain('No se recibieron documentos en este período.');
-    expect(screen.queryByTestId('kpi-received')).toBeNull();
-    fireEvent.click(within(empty).getByRole('button', { name: 'Ver el último año' }));
-    await screen.findByTestId('kpi-received');
+    expect(await screen.findByText('Frigorífico del Litoral S.A.')).toBeTruthy();
+    expect(screen.queryByTestId('insights-empty')).toBeNull();
+    expect(screen.queryByText('No se recibieron documentos en este período.')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '1 año' }));
+    await waitFor(() => expect(kpi('received')).toBe('1.000'));
   });
 
-  it('shows the API error and retries', async () => {
-    let fail = true;
-    const fetch = installFetch((c) => {
+  it('shows the demo operation when the insights API fails', async () => {
+    installFetch((c) => {
       if (c.url.pathname !== '/api/arconte/insights') return undefined;
-      return fail ? problem(500, 'El servidor no respondió.', 'INTERNAL') : json(insights());
+      return problem(500, 'El servidor no respondió.', 'INTERNAL');
     });
     renderWithProviders(<InsightsPage />);
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('No se pudieron cargar las estadísticas.');
-    expect(alert.textContent).toContain('El servidor no respondió.');
-    fail = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    await screen.findByTestId('kpi-received');
-    expect(fetch.count('GET', '/api/arconte/insights')).toBe(2);
+    expect(await screen.findByText('Frigorífico del Litoral S.A.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('No se pudieron cargar las estadísticas.')).toBeNull();
   });
 
   it('opens the purchase-price base without asking the insights API again', async () => {
