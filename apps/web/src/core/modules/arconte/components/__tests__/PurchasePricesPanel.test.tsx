@@ -33,13 +33,19 @@ describe('Precios de compra', () => {
     expect(asado.textContent).toContain(SUPPLIERS.austral.name);
     expect(asado.textContent).toContain('12.180,00');
     expect(asado.textContent).toContain(SUPPLIERS.litoral.name);
+    expect(screen.getByText('Activos en el período')).toBeTruthy();
+    expect(screen.getByText('Facturas procesadas')).toBeTruthy();
+    expect(screen.getByText('Incluye historial completo · Sin consumo de hojas')).toBeTruthy();
+    expect(screen.getByTestId('price-article-Pechito de cerdo').textContent).toContain('Único prov.');
 
     fireEvent.click(screen.getByRole('button', { name: SUPPLIERS.litoral.name }));
     const cuts = screen.getByTestId('supplier-cuts');
     expect(cuts.textContent).toContain('Asado, Carne picada especial, Nalga');
     expect(screen.queryByTestId('price-article-Pollo entero')).toBeNull();
     expect(screen.getByTestId('price-article-Asado')).toBeTruthy();
+    expect(screen.getByTestId('price-article-Bolsas al vacío').textContent).toContain('u');
 
+    fireEvent.click(screen.getByRole('columnheader', { name: 'Brecha %' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cerdo' }));
     expect(screen.queryByTestId('price-article-Asado')).toBeNull();
     expect(screen.getByTestId('price-article-Bondiola')).toBeTruthy();
@@ -72,7 +78,7 @@ describe('Precios de compra', () => {
       renderWithProviders(<PurchasePricesPanel days={30} />);
       fireEvent.click(screen.getByRole('button', { name: 'Exportar Excel' }));
       expect(downloads).toEqual([WORKBOOK_FILENAME]);
-      expect(types[0]).toContain('excel');
+      expect(types[0]).toContain('spreadsheetml.sheet');
       expect(within(screen.getByTestId('price-gap')).getByText('Pollo entero')).toBeTruthy();
     } finally {
       HTMLAnchorElement.prototype.click = click;

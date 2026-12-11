@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { purchaseWorkbookXml } from '../purchaseWorkbook';
+import { purchaseWorkbookBytes } from '../purchaseWorkbook';
 import {
   PRICE_LINES,
   SUPPLIERS,
   articleRows,
   linesInWindow,
+  potentialSavings,
   priceCoverage,
   supplierRows,
   widestGap,
@@ -55,27 +56,38 @@ describe('purchase price base', () => {
     expect(linesInWindow(30).some((line) => line.supplier === SUPPLIERS.oeste.name)).toBe(false);
     expect(linesInWindow(90).some((line) => line.supplier === SUPPLIERS.norte.name)).toBe(true);
     expect(linesInWindow(90).some((line) => line.supplier === SUPPLIERS.oeste.name)).toBe(false);
+    expect(linesInWindow(365).some((line) => line.article === 'Tapa de asado')).toBe(false);
+    expect(linesInWindow(0).some((line) => line.article === 'Tapa de asado')).toBe(true);
+    expect(potentialSavings(linesInWindow(30))).toBeGreaterThan(0);
   });
 
   it('exports the whole history, including invoices outside the month on screen', () => {
-    const xml = purchaseWorkbookXml(PRICE_LINES);
-    expect(priceCoverage(PRICE_LINES).invoices).toBe(18);
-    expect(xml).toContain('ss:Name="Resumen"');
-    expect(xml).toContain('ss:Name="Comparación"');
-    expect(xml).toContain('ss:Name="Historial"');
+    const bytes = purchaseWorkbookBytes(PRICE_LINES);
+    const xml = new TextDecoder().decode(bytes);
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    expect(priceCoverage(PRICE_LINES).invoices).toBe(19);
+    expect(xml).toContain('name="Base_Historial_Precios"');
+    expect(xml).toContain('name="Resumen_Comparativo"');
+    expect(xml).toContain('Variación % vs. Compra Anterior');
+    expect(xml).toContain('Precio Promedio');
+    expect(xml).toContain('>u<');
+    expect(xml).toContain('>l<');
     expect(xml).toContain('CLISA');
     expect(xml).toContain(SUPPLIERS.norte.name);
     expect(xml).toContain(SUPPLIERS.oeste.name);
     expect(xml).toContain('>14800<');
     expect(xml).not.toContain('A & B');
 
-    const hostile = purchaseWorkbookXml([
-      {
-        ...PRICE_LINES[0],
-        supplier: 'A & B',
-        article: 'Asado <test>',
-      },
-    ]);
+    const hostile = new TextDecoder().decode(
+      purchaseWorkbookBytes([
+        {
+          ...PRICE_LINES[0],
+          supplier: 'A & B',
+          article: 'Asado <test>',
+        },
+      ]),
+    );
     expect(hostile).toContain('A &amp; B');
     expect(hostile).toContain('Asado &lt;test&gt;');
     expect(hostile).not.toContain('Asado <test>');

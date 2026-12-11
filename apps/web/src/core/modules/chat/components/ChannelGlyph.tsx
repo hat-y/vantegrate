@@ -32,7 +32,7 @@ export function resolveChannelKind(
 }
 
 export const CHANNEL_ICON_SRC: Record<
-  Exclude<ReturnType<typeof resolveChannelKind>, 'other'>,
+  Exclude<ReturnType<typeof resolveChannelKind>, 'other' | 'email'>,
   string
 > = {
   whatsapp: '/channels/whatsapp.svg',
@@ -46,7 +46,7 @@ export function getChannelIconSrc(
   channel: string | null | undefined,
 ): string | null {
   const kind = resolveChannelKind(channel);
-  if (kind === 'other') return null;
+  if (kind === 'other' || kind === 'email') return null;
   return CHANNEL_ICON_SRC[kind];
 }
 

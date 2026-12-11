@@ -38,6 +38,7 @@ const RANGES = [
   { days: 60, label: '60 días' },
   { days: 90, label: '90 días' },
   { days: 365, label: '1 año' },
+  { days: 0, label: 'Todo' },
 ] as const;
 
 type Tone = 'primary' | 'ok' | 'warn' | 'bad' | 'info';
@@ -169,13 +170,17 @@ function clock(ms: number): string {
 
 export default function InsightsPage() {
   const [days, setDays] = useState<number>(30);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const customRange = from !== '' || to !== '';
+  const insightDays = days > 0 ? days : 365;
   const [view, setView] = useState<'activity' | 'prices'>('activity');
   const query = useQuery({
-    queryKey: ['arconte', 'insights', days],
-    queryFn: () => arconteDocuments.insights(days),
+    queryKey: ['arconte', 'insights', insightDays],
+    queryFn: () => arconteDocuments.insights(insightDays),
   });
   const standIn = query.isError || query.data?.received === 0;
-  const data = standIn ? demoInsights(days) : query.data;
+  const data = standIn ? demoInsights(insightDays) : query.data;
 
   const suppliers: Bar[] =
     data?.topSuppliers.map((s) => ({
@@ -205,7 +210,7 @@ export default function InsightsPage() {
               : 'Qué hizo Arconte con los documentos recibidos.'}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {data ? (
             <span role="status" className="text-xs text-text-muted">
               Actualizado {clock(query.dataUpdatedAt)}
@@ -218,23 +223,53 @@ export default function InsightsPage() {
           <div
             role="group"
             aria-label="Período de recepción"
-            className="flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-alt p-1"
+            className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-alt p-1"
           >
             {RANGES.map((r) => (
               <button
                 key={r.days}
                 type="button"
-                aria-pressed={days === r.days}
-                onClick={() => setDays(r.days)}
+                aria-pressed={!customRange && days === r.days}
+                onClick={() => {
+                  setDays(r.days);
+                  setFrom('');
+                  setTo('');
+                }}
                 className={[
                   'rounded-md px-3 py-1 text-xs font-semibold',
                   FOCUS,
-                  days === r.days ? 'bg-surface text-primary shadow-sm' : 'text-text-muted hover:text-text-main',
+                  !customRange && days === r.days ? 'bg-surface text-primary shadow-sm' : 'text-text-muted hover:text-text-main',
                 ].join(' ')}
               >
                 {r.label}
               </button>
             ))}
+            {view === 'prices' ? (
+              <>
+                <label className="flex items-center gap-1 px-1 text-xs font-semibold text-text-muted">
+                  Desde
+                  <input
+                    type="date"
+                    value={from}
+                    max={to || undefined}
+                    aria-label="Desde"
+                    onChange={(ev) => setFrom(ev.target.value)}
+                    className={`h-7 rounded-md border border-border-subtle bg-surface px-2 text-xs text-text-main ${FOCUS}`}
+                  />
+                </label>
+                <label className="flex items-center gap-1 px-1 text-xs font-semibold text-text-muted">
+                  Hasta
+                  <input
+                    type="date"
+                    value={to}
+                    min={from || undefined}
+                    aria-label="Hasta"
+                    onChange={(ev) => setTo(ev.target.value)}
+                    className={`h-7 rounded-md border border-border-subtle bg-surface px-2 text-xs text-text-main ${FOCUS}`}
+                  />
+                </label>
+              </>
+            ) : null}
           </div>
         </div>
       </div>
@@ -267,7 +302,7 @@ export default function InsightsPage() {
       </div>
 
       {view === 'prices' ? (
-        <PurchasePricesPanel days={days} />
+        <PurchasePricesPanel days={days} from={from} to={to} />
       ) : !data ? (
         <p role="status" className="px-4 py-16 text-center text-sm text-text-muted">
           Cargando estadísticas…
