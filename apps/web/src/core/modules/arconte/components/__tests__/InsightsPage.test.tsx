@@ -207,4 +207,16 @@ describe('Estadísticas', () => {
     await screen.findByTestId('kpi-received');
     expect(fetch.count('GET', '/api/arconte/insights')).toBe(2);
   });
+
+  it('opens the purchase-price base without asking the insights API again', async () => {
+    const fetch = api({ 30: insights() });
+    renderWithProviders(<InsightsPage />);
+    await screen.findByTestId('kpi-received');
+    fireEvent.click(screen.getByRole('button', { name: 'Precios de compra' }));
+    expect(await screen.findByRole('heading', { name: 'Asado' })).toBeTruthy();
+    expect(screen.queryByTestId('kpi-received')).toBeNull();
+    expect(fetch.count('GET', '/api/arconte/insights')).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Actividad' }));
+    expect(await screen.findByTestId('kpi-received')).toBeTruthy();
+  });
 });

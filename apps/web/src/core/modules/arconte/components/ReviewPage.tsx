@@ -10,7 +10,7 @@
  * with its validation recomputed) simply clears the edits.
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -144,6 +144,15 @@ function ReviewBody({
   const [tab, setTab] = useState<'details' | 'lines'>('details');
   const [busy, setBusy] = useState<null | 'save' | 'approve' | 'reread' | 'delete'>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Temporary demo control for CLISA. It does not call Bejerman; remove it when the integration exists.
+  const [bejerman, setBejerman] = useState<'idle' | 'syncing' | 'done'>('idle');
+  const bejermanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (bejermanTimer.current) clearTimeout(bejermanTimer.current);
+    },
+    [],
+  );
 
   const status = doc.status;
   const reading = status === 'processing';
@@ -182,6 +191,20 @@ function ReviewBody({
   const showApprove = status !== 'approved' && status !== 'exported';
   const canApprove = showApprove && !reading && !whyBlocked && busy === null;
   const canSave = dirty && !invalid && !locked && !reading && busy === null;
+
+  function syncBejerman() {
+    if (reading || bejerman !== 'idle' || busy !== null) return;
+    setBejerman('syncing');
+    bejermanTimer.current = setTimeout(() => {
+      setBejerman('done');
+      const who = doc.supplierName ? ` de ${doc.supplierName}` : '';
+      toast({
+        title: 'Factura sincronizada con Bejerman',
+        description: `${doc.code}${who} quedó registrada en Bejerman.`,
+        type: 'success',
+      });
+    }, 700);
+  }
 
   const refreshLists = () => queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] });
   const store = (next: ArconteDocument) => queryClient.setQueryData(['arconte', 'document', doc.id], next);
@@ -319,7 +342,7 @@ function ReviewBody({
               </p>
             </div>
             <div className="flex flex-none flex-col items-end gap-1.5">
-              <div className="flex items-center gap-2">
+              <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
                 <Btn disabled={reading || busy !== null} onClick={() => void reread()}>
                   <RefreshCw className="size-4" aria-hidden="true" />
                   Releer
@@ -344,6 +367,24 @@ function ReviewBody({
                     Aprobar
                   </Btn>
                 ) : null}
+                <Btn
+                  variant={showApprove ? 'default' : 'primary'}
+                  disabled={reading || bejerman !== 'idle' || busy !== null}
+                  aria-busy={bejerman === 'syncing'}
+                  title="Registra la factura guardada en Bejerman"
+                  onClick={syncBejerman}
+                >
+                  {bejerman === 'done' ? (
+                    <Check className="size-4" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className={`size-4 ${bejerman === 'syncing' ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  )}
+                  {bejerman === 'done'
+                    ? 'Sincronizado con Bejerman'
+                    : bejerman === 'syncing'
+                      ? 'Sincronizando…'
+                      : 'Sincronizar con Bejerman'}
+                </Btn>
               </div>
               <p
                 id="arconte-approve-why"
