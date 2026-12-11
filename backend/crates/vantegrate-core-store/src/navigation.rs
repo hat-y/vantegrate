@@ -61,12 +61,7 @@ const CORE_APPS: &[CoreApp] = &[
         tabs: &[
             tab("panel", "Panel", "SelliumPanelPage", None),
             licensed(
-                tab(
-                    "chat-console",
-                    "Consola",
-                    "SelliumChatConsolePage",
-                    None,
-                ),
+                tab("chat-console", "Consola", "SelliumChatConsolePage", None),
                 modules::SELLIUM_CHAT,
             ),
             tab("customers", "Clientes", "CustomerPage", Some("Customer")),
