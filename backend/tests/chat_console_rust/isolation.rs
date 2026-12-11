@@ -102,6 +102,10 @@ async fn another_tenant_gets_404_on_every_route_and_changes_nothing() {
         (Method::POST, path(id, "close"), None),
         (Method::POST, path(id, "reopen"), None),
         (Method::POST, path(id, "discard"), None),
+        (Method::GET, path(id, "customer"), None),
+        (Method::GET, path(id, "block"), None),
+        (Method::POST, path(id, "block"), Some(json!({}))),
+        (Method::POST, path(id, "unblock"), Some(json!({}))),
     ];
     for (method, p, body) in calls {
         let res = call(method.clone(), GLOBEX, &p, Some(&foreign), body.clone()).await;

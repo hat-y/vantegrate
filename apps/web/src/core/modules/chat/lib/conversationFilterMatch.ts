@@ -9,6 +9,17 @@ import {
 } from '@/core/lib/filterOperators';
 import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
 
+/** The list-route slice of a filter panel: one value per field the API can apply. */
+export interface ConsoleListFilter {
+  channel?: string;
+  folder?: string;
+  hitl?: boolean;
+  priority?: boolean;
+  closed?: boolean;
+  name?: string;
+  phone?: string;
+}
+
 function fieldValue(c: Conversation, apiName: string): unknown {
   switch (apiName) {
     case 'channel':
@@ -105,6 +116,129 @@ const KIND_BY_FIELD: Record<string, string> = {
   displayName: 'text',
   phoneNumber: 'text',
 };
+
+const CHANNELS = new Set(['Whatsapp', 'Instagram', 'TikTok', 'Web']);
+
+function oneValue(value: string): string | null {
+  const parts = value.split(',').map((v) => v.trim()).filter(Boolean);
+  return parts.length === 1 ? parts[0] : null;
+}
+
+function phoneNeedle(value: string): string {
+  const trimmed = value.replace(/%/g, '').trim();
+  const digits = trimmed.replace(/\D/g, '');
+  return digits.length >= 3 ? digits : trimmed;
+}
+
+/**
+ * Criteria the list route can apply (`channel`, `folder`, the three flags, name, phone).
+ * Anything else (`__in` of several values, `__null`, a second copy of the same field) stays
+ * client-side, on the loaded page.
+ */
+export function splitListCriteria(criteria: FilterCriterion[]): {
+  filter: ConsoleListFilter;
+  extra: FilterCriterion[];
+} {
+  const filter: ConsoleListFilter = {};
+  const extra: FilterCriterion[] = [];
+  const taken = new Set<string>();
+  for (const criterion of [...criteria].reverse()) {
+    const kind = KIND_BY_FIELD[criterion.field];
+    if (!kind || !isCriterionComplete(kind, criterion.operator, criterion.value)) {
+      extra.push(criterion);
+      continue;
+    }
+    const piece = serverPiece(criterion);
+    if (!piece || taken.has(piece.field)) {
+      extra.push(criterion);
+      continue;
+    }
+    taken.add(piece.field);
+    Object.assign(filter, piece.patch);
+  }
+  extra.reverse();
+  return { filter, extra };
+}
+
+function serverPiece(
+  criterion: FilterCriterion,
+): { field: string; patch: ConsoleListFilter } | null {
+  const op = criterion.operator;
+  if (op !== '__eq' && op !== '__in' && op !== '__like') return null;
+  const single = oneValue(criterion.value.replace(/%/g, ''));
+  if (
+    criterion.field === 'channel' &&
+    (op === '__eq' || op === '__in') &&
+    single &&
+    CHANNELS.has(single)
+  ) {
+    return { field: 'channel', patch: { channel: single } };
+  }
+  if (criterion.field === 'folderId' && (op === '__eq' || op === '__in') && single) {
+    return {
+      field: 'folderId',
+      patch: { folder: single === FOLDER_NONE_VALUE ? 'none' : single },
+    };
+  }
+  if (op !== '__eq' && op !== '__like') return null;
+  if (criterion.field === 'isHumanInTheLoop' && op === '__eq') {
+    const want = asBoolean(criterion.value);
+    return want == null ? null : { field: criterion.field, patch: { hitl: want } };
+  }
+  if (criterion.field === 'needsHumanIntervention' && op === '__eq') {
+    const want = asBoolean(criterion.value);
+    return want == null ? null : { field: criterion.field, patch: { priority: want } };
+  }
+  if (criterion.field === 'isClosed' && op === '__eq') {
+    const want = asBoolean(criterion.value);
+    return want == null ? null : { field: criterion.field, patch: { closed: want } };
+  }
+  if (criterion.field === 'displayName' && single) {
+    return { field: 'displayName', patch: { name: single.slice(0, 200) } };
+  }
+  if (criterion.field === 'phoneNumber') {
+    const needle = phoneNeedle(criterion.value);
+    return needle ? { field: 'phoneNumber', patch: { phone: needle.slice(0, 200) } } : null;
+  }
+  return null;
+}
+
+/** The panel rows that round-trip through the URL. */
+export function criteriaFromListFilter(filter: ConsoleListFilter): FilterCriterion[] {
+  const rows: FilterCriterion[] = [];
+  if (filter.channel) {
+    rows.push({ id: 'srv-channel', field: 'channel', operator: '__eq', value: filter.channel });
+  }
+  if (filter.folder) {
+    rows.push({
+      id: 'srv-folder',
+      field: 'folderId',
+      operator: '__eq',
+      value: filter.folder === 'none' ? FOLDER_NONE_VALUE : filter.folder,
+    });
+  }
+  if (filter.hitl !== undefined) {
+    rows.push({ id: 'srv-hitl', field: 'isHumanInTheLoop', operator: '__eq', value: String(filter.hitl) });
+  }
+  if (filter.priority !== undefined) {
+    rows.push({
+      id: 'srv-priority',
+      field: 'needsHumanIntervention',
+      operator: '__eq',
+      value: String(filter.priority),
+    });
+  }
+  if (filter.closed !== undefined) {
+    rows.push({ id: 'srv-closed', field: 'isClosed', operator: '__eq', value: String(filter.closed) });
+  }
+  if (filter.name) {
+    rows.push({ id: 'srv-name', field: 'displayName', operator: '__like', value: filter.name });
+  }
+  if (filter.phone) {
+    rows.push({ id: 'srv-phone', field: 'phoneNumber', operator: '__like', value: filter.phone });
+  }
+  return rows;
+}
 
 export function conversationMatchesCriteria(
   conversation: Conversation,

@@ -746,6 +746,25 @@ export interface ChatAssignRequestDto {
 	group?: string;
 }
 
+/** Whether the contact of a conversation is blocked. */
+export interface ChatBlockStateDto {
+	blocked: boolean;
+}
+
+/** One active blocked contact. */
+export interface ChatBlockedContactDto {
+	id: string;
+	channel: string;
+	sessionKey: string;
+	displayName?: string;
+	blockedAt: string;
+}
+
+/** Active blocked contacts, newest first. */
+export interface ChatBlockedListDto {
+	contacts: ChatBlockedContactDto[];
+}
+
 /** The integration line a conversation came through. */
 export interface ChatLineDto {
 	id: string;
@@ -841,6 +860,12 @@ export interface ChatConversationPageDto {
 	conversations: ChatConversationDto[];
 	/** Pass it as `cursor` for the next page; `null` on the last page. */
 	nextCursor?: string;
+}
+
+/** The Customer record that matches a WhatsApp conversation. */
+export interface ChatCustomerLinkDto {
+	id: string;
+	name: string;
 }
 
 export interface ChatDisplayNameDto {

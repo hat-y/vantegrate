@@ -108,6 +108,9 @@ export default function MessageComposer({
         }
         const windowMsg = interventionWindowErrorMessage(detail);
         if (windowMsg) throw new Error(windowMsg);
+        if (detail?.toLowerCase().includes('bloqueado')) {
+          throw new Error('El contacto está bloqueado.');
+        }
         throw new Error(detail || `Error ${res.status}`);
       }
       setText('');
@@ -117,6 +120,7 @@ export default function MessageComposer({
         err instanceof Error &&
         (err.message.startsWith('No tenés') ||
           err.message === WINDOW_EXPIRED_COPY ||
+          err.message === 'El contacto está bloqueado.' ||
           err.message.startsWith('Tomá el control'))
           ? err.message
           : 'No se pudo enviar el mensaje. Por favor, intenta nuevamente.';

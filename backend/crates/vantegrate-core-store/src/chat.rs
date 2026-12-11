@@ -447,6 +447,10 @@ pub struct ConversationFilter {
     pub is_closed: Option<bool>,
     /// Case-insensitive substring of the display name, the session key or the preview.
     pub search: Option<String>,
+    /// Case-insensitive substring of the display name only.
+    pub name: Option<String>,
+    /// Case-insensitive substring of the session key (the contact's phone on WhatsApp).
+    pub phone: Option<String>,
     /// Only conversations assigned to this user (`assigned_to = me`).
     pub assigned_to: Option<Uuid>,
     /// Only conversations nobody is assigned to.
@@ -737,6 +741,8 @@ impl TenantTx {
                AND ($17::text IS NULL OR {latest_status} = $17) \
                AND ($18::text IS NULL \
                     OR strpos(lower(COALESCE({latest_supplier}, '')), lower($18)) > 0) \
+               AND ($19::text IS NULL OR strpos(lower(COALESCE(display_name, '')), lower($19)) > 0) \
+               AND ($20::text IS NULL OR strpos(lower(session_key), lower($20)) > 0) \
                AND ($8::int IS NULL \
                     OR (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END, \
                         last_message_date, id) < ($8::int, $9::timestamptz, $10::uuid)) \
@@ -766,6 +772,8 @@ impl TenantTx {
         .bind(filter.arconte.is_some())
         .bind(filter.arconte.as_ref().and_then(|a| a.status.as_deref()))
         .bind(filter.arconte.as_ref().and_then(|a| a.supplier.as_deref()))
+        .bind(filter.name.as_deref())
+        .bind(filter.phone.as_deref())
         .fetch_all(&mut **self)
         .await?;
         Ok(Page::from_rows(rows, limit))

@@ -44,6 +44,13 @@
       "tradeoff": "Es el mismo artboard que 04 (copia idéntica byte a byte) mostrado a 390×844 para ver el comportamiento de celular: un solo panel (lista con chips de vistas y conteos + búsqueda; al tocar una conversación se abre el hilo a pantalla completa con ‹ para volver), encabezado con nombre, canal y una acción principal (Tomar/Devolver) con el resto en ⋮, detalles como hoja a pantalla completa, cuadro de respuesta fijo abajo con safe-area y objetivos táctiles ≥ 44 px. Cuesta ver una sola cosa a la vez y que el estado de la conversación solo se lea dentro del hilo. Si cambia 04, esta copia debe actualizarse idéntica.",
       "width": 390,
       "height": 844
+    },
+    {
+      "file": "07-sellium-paridad-sf.html",
+      "title": "Sellium + lo mejor de la consola de SF",
+      "tradeoff": "Parte de 04, reconstruye el encabezado del hilo con la estructura de dos líneas de la consola de SF (avatar de canal con punto de estado, nombre renombrable, subtítulo con teléfono, línea y segmento; acciones Actualizar, Tomar/Devolver el control, Llamar, Asignar, Cerrar y ⋮; y una franja de estado con insignias, estrellas de calificación, chips Motivo/Resumen y «En vivo») y le suma lo que se siente faltante frente a Salesforce: llamar por WhatsApp con barra de llamada, plantillas aprobadas y respuestas rápidas (escribiendo /), adjuntos, emoji y notas de voz, notas internas con @menciones y vista Menciones, citas y reacciones, confirmaciones de entrega, orden y filtro por fecha, herramientas de bandeja (actualizar, sonido y contactos bloqueados con desbloqueo), nueva conversación con plantilla, filtro por segmento B2B/B2C, asignar o transferir en un modal con todas las personas (bandeja, disponibilidad, carga y nota interna), baja de campañas y acceso a la ficha del cliente. Cada elemento nuevo se puede resaltar con el botón «Resaltar lo nuevo» y las opciones de menú nuevas llevan la marca «Nuevo». Cuesta un encabezado (dos líneas más franja) y un cuadro de respuesta más densos (pestañas, cuatro herramientas, cita y adjuntos) y bastante más backend: no existe endpoint para cerrar, ni llamadas, ni plantillas de Meta, ni notas internas, menciones, reacciones o recibos de entrega.",
+      "width": 1440,
+      "height": 900
     }
   ]
 }

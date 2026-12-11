@@ -6,8 +6,11 @@
 
 import type {
   ChatAssignRequestDto,
+  ChatBlockStateDto,
+  ChatBlockedListDto,
   ChatConversationDto,
   ChatConversationPageDto,
+  ChatCustomerLinkDto,
   ChatDisplayNameDto,
   ChatFoldersDto,
   ChatMessagePageDto,
@@ -250,6 +253,31 @@ export interface ListMessagesArgs {
 }
 
 /** One page of the thread, oldest first (`GET .../messages`, T61 `limit` 1..200). */
+export function getBlockState(id: string): Promise<ChatBlockStateDto> {
+  return chatFetch(`/api/chat/block/${encodeURIComponent(id)}`);
+}
+
+export function blockContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/block/${encodeURIComponent(id)}`, {});
+}
+
+export function unblockContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/unblock/${encodeURIComponent(id)}`, {});
+}
+
+export function listBlockedContacts(): Promise<ChatBlockedListDto> {
+  return chatFetch('/api/chat/blocked');
+}
+
+export function unblockBlockedContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/blocked/${encodeURIComponent(id)}/unblock`, {});
+}
+
+/** The Customer whose phone matches this WhatsApp conversation. */
+export function getCustomerLink(id: string): Promise<ChatCustomerLinkDto> {
+  return chatFetch(`/api/chat/customer/${encodeURIComponent(id)}`);
+}
+
 export function listMessages(id: string, { since, limit, order, cursor }: ListMessagesArgs = {}): Promise<ChatMessagePageDto> {
   const qs = new URLSearchParams();
   if (limit) qs.set('limit', String(limit));

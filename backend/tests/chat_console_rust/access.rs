@@ -91,6 +91,17 @@ fn routes(id: Uuid) -> Vec<(Method, String, Option<Value>, &'static str)> {
         (Method::POST, path(id, "close"), None, CLOSE),
         (Method::POST, path(id, "reopen"), None, CLOSE),
         (Method::POST, path(id, "discard"), None, DISMISS),
+        (Method::GET, path(id, "customer"), None, READ),
+        (Method::GET, path(id, "block"), None, READ),
+        (Method::POST, path(id, "block"), Some(json!({})), SEND),
+        (Method::POST, path(id, "unblock"), Some(json!({})), SEND),
+        (Method::GET, format!("{API}/blocked"), None, READ),
+        (
+            Method::POST,
+            format!("{API}/blocked/{id}/unblock"),
+            Some(json!({})),
+            SEND,
+        ),
     ]
 }
 

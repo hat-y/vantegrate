@@ -4,6 +4,8 @@ import {
   conversationMatchesCriteria,
   chipsFromCriteria,
   criteriaFromChipChange,
+  criteriaFromListFilter,
+  splitListCriteria,
 } from '@/core/modules/chat/lib/conversationFilterMatch';
 import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
 import type { FilterCriterion } from '@/core/lib/filterOperators';
@@ -97,5 +99,23 @@ describe('chip ↔ criteria sync', () => {
       { status: 'all', folder: 'all' },
     );
     expect(chips.status).toBe('priority');
+  });
+});
+
+describe('splitListCriteria', () => {
+  it('sends one channel and one folder to the list and keeps a multi-channel pick local', () => {
+    const split = splitListCriteria([
+      { id: '1', field: 'channel', operator: '__eq', value: 'Whatsapp' },
+      { id: '2', field: 'folderId', operator: '__eq', value: FOLDER_NONE_VALUE },
+      { id: '3', field: 'channel', operator: '__in', value: 'Whatsapp,Web' },
+      { id: '4', field: 'phoneNumber', operator: '__like', value: '+54 9 341' },
+    ]);
+    expect(split.filter).toEqual({ channel: 'Whatsapp', folder: 'none', phone: '549341' });
+    expect(split.extra.map((c) => c.id)).toEqual(['3']);
+    expect(criteriaFromListFilter(split.filter).map((c) => c.field)).toEqual([
+      'channel',
+      'folderId',
+      'phoneNumber',
+    ]);
   });
 });

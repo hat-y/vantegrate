@@ -197,7 +197,16 @@ describe('⋮ menu', () => {
     thread({ needsHumanIntervention: true });
     openMenu();
     await screen.findByRole('menuitemradio', { name: 'Reclamos' });
-    expect(menuItems()).toEqual(['Resumen', 'Descartar', 'Multimedia', 'Detalles', 'Registro', 'Reclamos', 'Cerrar']);
+    expect(menuItems()).toEqual([
+      'Resumen',
+      'Descartar',
+      'Bloquear contacto',
+      'Multimedia',
+      'Detalles',
+      'Registro',
+      'Reclamos',
+      'Cerrar',
+    ]);
     expect(screen.getByText('Archivar en')).toBeTruthy();
   });
 

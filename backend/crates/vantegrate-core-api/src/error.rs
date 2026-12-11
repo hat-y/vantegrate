@@ -75,6 +75,10 @@ pub mod code {
     pub const CONVERSATION_NOT_FOUND: &str = "CONVERSATION_NOT_FOUND";
     /// The conversation is closed: it cannot be taken or answered.
     pub const CONVERSATION_CLOSED: &str = "CONVERSATION_CLOSED";
+    /// The contact is blocked: inbound messages are dropped and replies are refused.
+    pub const CONTACT_BLOCKED: &str = "CONTACT_BLOCKED";
+    /// No Customer record matches this conversation's phone.
+    pub const CUSTOMER_NOT_FOUND: &str = "CUSTOMER_NOT_FOUND";
     /// Closing a conversation that is already closed.
     pub const CONVERSATION_ALREADY_CLOSED: &str = "CONVERSATION_ALREADY_CLOSED";
     /// Reopening a conversation that is not closed.

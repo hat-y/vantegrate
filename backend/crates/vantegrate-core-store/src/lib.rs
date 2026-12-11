@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod channel_integrations;
 pub mod chat;
 pub mod chat_assign;
+pub mod chat_block;
 pub mod chat_console;
 pub mod chat_folders;
 pub mod chat_ingest;

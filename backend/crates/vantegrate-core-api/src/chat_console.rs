@@ -19,6 +19,12 @@
 //! | `PATCH /conversations/{id}/display-name` | send | 200 |
 //! | `POST /conversations/{id}/rating` | send | 201 |
 //! | `PATCH /conversations/{id}/folder` | send | 200 |
+//! | `GET /conversations/{id}/customer` | read | 200 link, or 404 when no Customer matches |
+//! | `GET /conversations/{id}/block` | read | 200 `{blocked}` |
+//! | `POST /conversations/{id}/block` | send | 200 |
+//! | `POST /conversations/{id}/unblock` | send | 200 |
+//! | `GET /blocked` | read | 200 |
+//! | `POST /blocked/{id}/unblock` | send | 200 |
 //! | `POST /conversations/{id}/assign` | transfer | 200 conversation (audited) |
 //! | `POST /conversations/{id}/read` | read | 200 |
 //! | `POST /conversations/{id}/close` | close | 200 conversation (409 `CONVERSATION_ALREADY_CLOSED`) |
@@ -47,6 +53,7 @@ use vantegrate_core_store::chat::{
     ConversationFilter, FolderFilter, MessageSource, MoveOutcome, NewMessage,
 };
 use vantegrate_core_store::chat_assign::{AssignOutcome, ViewCounts};
+use vantegrate_core_store::chat_block::{BlockOutcome, UnblockOutcome};
 use vantegrate_core_store::chat_console::DeliveryInfo;
 use vantegrate_core_store::chat_outbound::RetryOutcome;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
@@ -56,7 +63,8 @@ use vantegrate_core_types::arconte_console::{
 };
 use vantegrate_core_types::arconte_documents::STATUSES as DOCUMENT_STATUSES;
 use vantegrate_core_types::chat::{
-    ChatAiState, ChatConversationDto, ChatConversationPageDto, ChatDisplayNameDto, ChatFolderDto,
+    ChatAiState, ChatBlockStateDto, ChatBlockedContactDto, ChatBlockedListDto, ChatConversationDto,
+    ChatConversationPageDto, ChatCustomerLinkDto, ChatDisplayNameDto, ChatFolderDto,
     ChatFolderMoveDto, ChatFoldersDto, ChatLineDto, ChatMessageDto, ChatMessagePageDto,
     ChatOperatorDto, ChatOperatorsDto, ChatRatingDto, ChatRatingStatsDto, ChatReadDto,
     ChatReplyWindowDto, ChatViewCountsDto, INTERVENTION_WINDOW_HOURS, MAX_COMMENT_CHARS,
@@ -130,6 +138,17 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/chat/conversations/{id}/rating", post(rate))
         .route("/api/chat/conversations/{id}/folder", patch(move_to_folder))
+        .route("/api/chat/conversations/{id}/customer", get(customer_link))
+        .route(
+            "/api/chat/conversations/{id}/block",
+            get(block_state).post(block_contact),
+        )
+        .route(
+            "/api/chat/conversations/{id}/unblock",
+            post(unblock_contact),
+        )
+        .route("/api/chat/blocked", get(list_blocked))
+        .route("/api/chat/blocked/{id}/unblock", post(unblock_blocked))
         .route("/api/chat/conversations/{id}/assign", post(assign))
         .route("/api/chat/conversations/{id}/read", post(mark_read))
         .route(
@@ -153,6 +172,20 @@ fn field(pointer: &str, detail: impl Into<String>) -> FieldError {
         pointer: pointer.to_string(),
         detail: detail.into(),
     }
+}
+
+/// Optional query text: absent is no filter; present is trimmed, at most 200 characters, no NUL.
+fn query_text(params: &Params, keys: &[&str], pointer: &str) -> Result<Option<String>, ApiError> {
+    let Some(raw) = params.get(keys)? else {
+        return Ok(None);
+    };
+    if raw.contains('\0') || raw.chars().count() > 200 {
+        return Err(ApiError::validation(vec![field(
+            pointer,
+            "must be at most 200 characters without NUL",
+        )]));
+    }
+    Ok(Some(raw.trim().to_string()).filter(|s| !s.is_empty()))
 }
 
 fn conversation_not_found() -> ApiError {
@@ -902,6 +935,8 @@ async fn list_conversations(
         }
         filter.search = Some(search.to_string()).filter(|s| !s.trim().is_empty());
     }
+    filter.name = query_text(&params, &["name"], "/name")?;
+    filter.phone = query_text(&params, &["phone"], "/phone")?;
     filter.assigned_to = match params.get(&["assigned_to"])? {
         None => None,
         Some("me") => Some(me),
@@ -1401,6 +1436,16 @@ async fn send_message(
             "Conversation is closed",
         ));
     }
+    if tx
+        .chat_contact_is_blocked(&current.channel, &current.session_key)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(conflict(
+            code::CONTACT_BLOCKED,
+            "El contacto está bloqueado.",
+        ));
+    }
     if !current.is_human_in_the_loop {
         return Err(conflict(
             code::HUMAN_CONTROL_REQUIRED,
@@ -1611,6 +1656,171 @@ async fn move_to_folder(
         id: id.to_string(),
         folder_id: folder.map(|f| f.to_string()),
     }))
+}
+
+fn customer_not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        code::CUSTOMER_NOT_FOUND,
+        "no customer matches this contact",
+    )
+}
+
+/// The Customer whose phone matches the WhatsApp session. Other channels have no phone identity.
+/// A caller without `customers:read` gets the same 404 as a missing customer.
+async fn customer_link(
+    State(state): State<AppState>,
+    licence: ConsoleLicence,
+    guard: RequireCapability<ChatRead>,
+    Path(raw_id): Path<String>,
+) -> Result<Json<ChatCustomerLinkDto>, ApiError> {
+    let id = conversation_id(&raw_id)?;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
+    let Some(conversation) = tx
+        .find_chat_conversation(id)
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Err(conversation_not_found());
+    };
+    if guard
+        .principal
+        .require(ResourceType::Object, "customers", Action::Read)
+        .is_err()
+        || conversation.channel != "Whatsapp"
+    {
+        return Err(customer_not_found());
+    }
+    let Some((customer_id, name)) = tx
+        .find_customer_by_wa_session(&conversation.session_key)
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Err(customer_not_found());
+    };
+    Ok(Json(ChatCustomerLinkDto {
+        id: customer_id.to_string(),
+        name,
+    }))
+}
+
+async fn block_state(
+    State(state): State<AppState>,
+    licence: ConsoleLicence,
+    guard: RequireCapability<ChatRead>,
+    Path(raw_id): Path<String>,
+) -> Result<Json<ChatBlockStateDto>, ApiError> {
+    let id = conversation_id(&raw_id)?;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
+    let Some(conversation) = tx
+        .find_chat_conversation(id)
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Err(conversation_not_found());
+    };
+    let blocked = tx
+        .chat_contact_is_blocked(&conversation.channel, &conversation.session_key)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(Json(ChatBlockStateDto { blocked }))
+}
+
+/// `{}`. A contact that is already blocked answers 200 and writes nothing.
+async fn block_contact(
+    State(state): State<AppState>,
+    licence: ConsoleLicence,
+    guard: RequireCapability<ChatSend>,
+    Path(raw_id): Path<String>,
+    body: Bytes,
+) -> Result<Json<ChatBlockStateDto>, ApiError> {
+    let id = conversation_id(&raw_id)?;
+    object_body(&body, &[])?;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
+    match tx
+        .block_chat_contact(id, guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        BlockOutcome::Missing => return Err(conversation_not_found()),
+        BlockOutcome::Blocked(_) | BlockOutcome::AlreadyBlocked(_) => {}
+    }
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(ChatBlockStateDto { blocked: true }))
+}
+
+/// `{}`. A contact that is not blocked answers 200 and writes nothing.
+async fn unblock_contact(
+    State(state): State<AppState>,
+    licence: ConsoleLicence,
+    guard: RequireCapability<ChatSend>,
+    Path(raw_id): Path<String>,
+    body: Bytes,
+) -> Result<Json<ChatBlockStateDto>, ApiError> {
+    let id = conversation_id(&raw_id)?;
+    object_body(&body, &[])?;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
+    match tx
+        .unblock_chat_contact(id, guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        UnblockOutcome::Missing => return Err(conversation_not_found()),
+        UnblockOutcome::Unblocked | UnblockOutcome::NotBlocked => {}
+    }
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(ChatBlockStateDto { blocked: false }))
+}
+
+async fn unblock_blocked(
+    State(state): State<AppState>,
+    _licence: ConsoleLicence,
+    guard: RequireCapability<ChatSend>,
+    Path(raw_id): Path<String>,
+    body: Bytes,
+) -> Result<Json<ChatBlockStateDto>, ApiError> {
+    let id = conversation_id(&raw_id)?;
+    object_body(&body, &[])?;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let cleared = tx
+        .unblock_blocked_contact(id, guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    if !cleared {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "BLOCK_NOT_FOUND",
+            "blocked contact not found",
+        ));
+    }
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(ChatBlockStateDto { blocked: false }))
+}
+
+async fn list_blocked(
+    State(state): State<AppState>,
+    _licence: ConsoleLicence,
+    guard: RequireCapability<ChatRead>,
+) -> Result<Json<ChatBlockedListDto>, ApiError> {
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let contacts = tx
+        .list_blocked_contacts()
+        .await
+        .map_err(|e| internal(&e))?
+        .into_iter()
+        .map(|c| ChatBlockedContactDto {
+            id: c.id.to_string(),
+            channel: c.channel,
+            session_key: c.session_key,
+            display_name: c.display_name,
+            blocked_at: iso(c.created_at),
+        })
+        .collect();
+    Ok(Json(ChatBlockedListDto { contacts }))
 }
 
 /// Assigns to a user (or nobody) and/or a group; a repeat of the current assignment writes

@@ -39,6 +39,7 @@ import ChannelAvatar from '@/core/modules/chat/components/ChannelAvatar';
 import ChatFilterPanelTrigger from '@/core/modules/chat/components/ChatFilterPanelTrigger';
 import { useChatConsoleChrome } from '@/core/modules/chat/components/ChatConsoleChrome';
 import ChatViewBar from '@/core/modules/chat/components/ChatViewBar';
+import ChatBlockedContacts from '@/core/modules/chat/components/ChatBlockedContacts';
 import { useChatConsoleMode } from '@/core/modules/chat/components/ChatConsoleMode';
 import ConsoleFilters from '@/core/modules/arconte/components/ConsoleFilters';
 import StatusBadge from '@/core/components/ui/StatusBadge';
@@ -674,6 +675,7 @@ export default function ChatInboxSidebar({
               : `${filtered.length}${server?.hasMore ? '+' : ''} ${filtered.length === 1 ? 'conversación' : 'conversaciones'}`}
           </span>
           {headerActions}
+          {server ? <ChatBlockedContacts phone={phone} /> : null}
           <button
             type="button"
             title="Refrescar"

@@ -16,6 +16,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronLeft, Pencil, Phone, RefreshCw, Star, User, X } from 'lucide-react';
 import type {
   ChatAiState,
@@ -27,6 +28,7 @@ import type {
 import { getChannelLabel, getInitials, WEB_VISITOR_LABEL } from '@/core/lib/format';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
+import { getBlockState } from '@/core/modules/chat/lib/chatApi';
 import {
   conversationActionErrorMessage,
   fileErrorMessage,
@@ -89,6 +91,16 @@ const AI_CHIP: Record<AiState, { label: string; tone: string }> = {
   paused: { label: 'Pausado', tone: 'border-status-warning bg-status-warning-soft text-status-warning' },
 };
 
+/** `wa.me` when the conversation is WhatsApp and the subtitle has a phone. */
+function whatsAppCallHref(
+  channel: string | null | undefined,
+  subtitle: string | null | undefined,
+): string | null {
+  if ((channel ?? '').toLowerCase() !== 'whatsapp') return null;
+  const digits = (subtitle ?? '').replace(/\D/g, '');
+  return digits.length >= 8 ? `https://wa.me/${digits}` : null;
+}
+
 /** Route of a linked record; only the objects the web app has a page for. */
 function recordHref(record: ChatRelatedRecordDto | null | undefined): string | null {
   if (!record) return null;
@@ -131,6 +143,14 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const channelLabel = getChannelLabel(props.channel) || 'Canal';
   const [assigning, setAssigning] = useState(false);
   const canTransfer = canUseChatTool(perms, CHAT_TOOL.transfer);
+  const canRead = canUseChatTool(perms, CHAT_TOOL.read);
+  const blockState = useQuery({
+    queryKey: ['chat-console', 'block', props.conversationId],
+    queryFn: () => getBlockState(props.conversationId),
+    enabled: canRead && !perms.loading,
+  });
+  const contactBlocked = blockState.data?.blocked === true;
+  const whatsAppHref = whatsAppCallHref(props.channel, props.contactSubtitle);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -371,7 +391,21 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
               <Phone className="h-4 w-4" aria-hidden />
             </a>
           ) : null}
+          {whatsAppHref ? (
+            <a
+              href={whatsAppHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Llamar por WhatsApp a ${props.contactTitle}`}
+              title="WhatsApp"
+              className={iconButton}
+            >
+              <Phone className="h-4 w-4" aria-hidden />
+            </a>
+          ) : null}
           <ChatThreadMenu
+            conversationId={props.conversationId}
+            blocked={contactBlocked}
             heading={props.contactTitle}
             isClosed={props.isClosed}
             onToggleClosed={canClose ? () => run(props.isClosed ? 'reopen' : 'close') : undefined}
@@ -395,6 +429,9 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
         ) : null}
         {props.isClosed ? (
           <span className={`${CHIP} border-border-subtle bg-surface-alt text-text-muted`}>Cerrada</span>
+        ) : null}
+        {contactBlocked ? (
+          <span className={`${CHIP} border-status-danger text-status-danger`}>Contacto bloqueado</span>
         ) : null}
         <span data-testid="ai-state" className={`${CHIP} ${ai.tone}`}>
           {ai.label}

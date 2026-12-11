@@ -247,6 +247,13 @@ async fn handle(ctx: JobContext, outbound: Outbound) -> Result<(), JobError> {
         tracing::info!(event = "chat.bot.reply_dropped", tenant = %tenant.slug(), conversation = %conversation_id);
         return Ok(());
     }
+    if tx
+        .chat_contact_is_blocked(&fresh.channel, &fresh.session_key)
+        .await?
+    {
+        tracing::info!(event = "chat.bot.blocked", tenant = %tenant.slug(), conversation = %conversation_id);
+        return Ok(());
+    }
     let now = Utc::now();
     for text in reply.texts {
         let message = NewMessage {

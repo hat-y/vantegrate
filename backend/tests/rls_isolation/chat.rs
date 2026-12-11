@@ -7,7 +7,7 @@
 use super::orders::Tx;
 use super::*;
 
-const TABLES: [&str; 7] = [
+const TABLES: [&str; 8] = [
     "chat_folders",
     "chat_folder_rules",
     "console_conversations",
@@ -15,6 +15,7 @@ const TABLES: [&str; 7] = [
     "console_messages",
     "console_events",
     "chat_outbound_messages",
+    "chat_blocked_contacts",
 ];
 
 pub(crate) struct Chat {
@@ -241,6 +242,7 @@ async fn chat_grants_are_minimal_and_events_are_append_only() {
         ("console_messages", true, true, false),
         ("console_events", true, true, false),
         ("chat_outbound_messages", true, true, false),
+        ("chat_blocked_contacts", true, true, false),
     ] {
         for (privilege, expected) in [
             ("SELECT", select),
@@ -307,6 +309,13 @@ async fn chat_grants_are_minimal_and_events_are_append_only() {
         ("chat_outbound_messages", "message_id", false),
         ("chat_outbound_messages", "conversation_id", false),
         ("chat_outbound_messages", "tenant_id", false),
+        ("chat_blocked_contacts", "unblocked_at", true),
+        ("chat_blocked_contacts", "unblocked_by", true),
+        ("chat_blocked_contacts", "channel", false),
+        ("chat_blocked_contacts", "session_key", false),
+        ("chat_blocked_contacts", "display_name", false),
+        ("chat_blocked_contacts", "blocked_by", false),
+        ("chat_blocked_contacts", "tenant_id", false),
     ] {
         let has: bool =
             sqlx::query_scalar("SELECT has_column_privilege(current_user, $1, $2, 'UPDATE')")

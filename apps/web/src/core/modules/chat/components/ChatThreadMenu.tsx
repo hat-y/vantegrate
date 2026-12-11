@@ -11,7 +11,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
 import {
+  Ban,
   Check,
   EllipsisVertical,
   ExternalLink,
@@ -24,6 +26,10 @@ import {
   LockOpen,
   XCircle,
 } from 'lucide-react';
+import Modal from '@/core/components/ui/Modal';
+import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
+import { ChatApiError, blockContact, getCustomerLink, unblockContact } from '@/core/modules/chat/lib/chatApi';
 import { useFoldersQuery } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { useChatConsoleChrome, type DrawerTab } from './ChatConsoleChrome';
 import { useChatConsoleMode } from './ChatConsoleMode';
@@ -36,7 +42,10 @@ const DRAWER_ITEMS: { tab: DrawerTab; label: string; Icon: typeof Info }[] = [
 ];
 
 export interface ChatThreadMenuProps {
+  conversationId: string;
   heading?: string;
+  /** The contact is blocked; the item then offers to unblock. */
+  blocked?: boolean;
   isClosed?: boolean;
   /** Cerrar / Reabrir; no item without it (no permission). */
   onToggleClosed?: () => void;
@@ -51,7 +60,9 @@ export interface ChatThreadMenuProps {
 }
 
 export default function ChatThreadMenu({
+  conversationId,
   heading,
+  blocked = false,
   isClosed = false,
   onToggleClosed,
   onDiscard,
@@ -64,9 +75,49 @@ export default function ChatThreadMenu({
   const { mode } = useChatConsoleMode();
   const phone = breakpoint === 'phone';
   const [open, setOpen] = useState(false);
+  const [fichaError, setFichaError] = useState<string | null>(null);
+  const [confirmBlock, setConfirmBlock] = useState(false);
+  const [blocking, setBlocking] = useState(false);
+  const [blockError, setBlockError] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const queryClient = useQueryClient();
+  const perms = useEffectivePermissions();
+  const canSend = canUseChatTool(perms, CHAT_TOOL.send);
+  const canOpenCustomer = canUseChatTool(perms, 'customers:read');
   const folders = useFoldersQuery(mode, open && !!onFile);
+
+  async function openFicha() {
+    setFichaError(null);
+    try {
+      const link = await getCustomerLink(conversationId);
+      window.open(`/sellium/customers/${link.id}`, '_blank', 'noopener');
+      close(true);
+    } catch (err) {
+      setFichaError(
+        err instanceof ChatApiError && err.status === 404
+          ? 'Este contacto no tiene una ficha de cliente.'
+          : 'No se pudo abrir la ficha.',
+      );
+    }
+  }
+
+  async function confirmToggleBlock() {
+    setBlocking(true);
+    setBlockError(null);
+    try {
+      if (blocked) await unblockContact(conversationId);
+      else await blockContact(conversationId);
+      await queryClient.invalidateQueries({ queryKey: ['chat-console', 'block', conversationId] });
+      await queryClient.invalidateQueries({ queryKey: ['chat-console', 'blocked'] });
+      setConfirmBlock(false);
+      close(true);
+    } catch (err) {
+      setBlockError(err instanceof Error ? err.message : 'No se pudo actualizar el bloqueo.');
+    } finally {
+      setBlocking(false);
+    }
+  }
 
   useEffect(() => {
     if (open) menuRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
@@ -179,6 +230,28 @@ export default function ChatThreadMenu({
                 Ver registro
               </Link>
             ) : null}
+            {canOpenCustomer ? (
+              <button type="button" role="menuitem" onClick={() => void openFicha()} className={ROW}>
+                <ExternalLink className="h-4 w-4" aria-hidden />
+                Ver ficha del cliente
+              </button>
+            ) : null}
+            {fichaError ? (
+              <p role="alert" className="px-2 py-1 text-xs text-status-danger">
+                {fichaError}
+              </p>
+            ) : null}
+            {canSend ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => setConfirmBlock(true)}
+                className={`${ROW} text-status-danger`}
+              >
+                <Ban className="h-4 w-4" aria-hidden />
+                {blocked ? 'Desbloquear contacto' : 'Bloquear contacto'}
+              </button>
+            ) : null}
             {DRAWER_ITEMS.slice(1).map(drawerItem)}
             {onFile ? (
               <>
@@ -213,7 +286,7 @@ export default function ChatThreadMenu({
                         Sin carpeta
                       </button>
                     ) : null}
-                    {folders.data.folders.map((f) => (
+                    {(folders.data?.folders ?? []).map((f) => (
                       <button
                         key={f.id}
                         type="button"
@@ -259,6 +332,43 @@ export default function ChatThreadMenu({
           </div>
         </>
       ) : null}
+      <Modal
+        open={confirmBlock}
+        onClose={() => {
+          if (!blocking) setConfirmBlock(false);
+        }}
+        title={blocked ? '¿Desbloquear a este contacto?' : '¿Bloquear a este contacto?'}
+        description={
+          blocked
+            ? 'Va a poder escribir de nuevo y el bot va a poder responderle.'
+            : 'No van a entrar mensajes nuevos ni respuestas hasta que lo desbloquees.'
+        }
+        size="sm"
+      >
+        {blockError ? (
+          <p role="alert" className="mb-3 text-sm text-status-danger">
+            {blockError}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setConfirmBlock(false)}
+            disabled={blocking}
+            className="h-9 rounded-lg border border-border-strong px-3 text-sm"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => void confirmToggleBlock()}
+            disabled={blocking}
+            className="h-9 rounded-lg border border-primary bg-primary px-3 text-sm text-text-main hover:bg-primary-soft disabled:opacity-60"
+          >
+            {blocked ? 'Desbloquear' : 'Bloquear'}
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

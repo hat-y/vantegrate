@@ -150,6 +150,41 @@ impl TenantTx {
         .await?)
     }
 
+    /// The oldest live Customer whose phone, once reduced to digits and spelled the way WhatsApp
+    /// session keys are (`54` + 10 digits becomes `549` + 10), equals `session_key`.
+    pub async fn find_customer_by_wa_session(
+        &mut self,
+        session_key: &str,
+    ) -> Result<Option<(Uuid, String)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT id, name FROM ( \
+               SELECT r.id, \
+                      COALESCE( \
+                        NULLIF(btrim(r.data ->> 'Name'), ''), \
+                        NULLIF(btrim(r.data ->> 'name'), ''), \
+                        'Cliente') AS name, \
+                      regexp_replace(COALESCE(r.data ->> 'phone', ''), '[^0-9]', '', 'g') AS digits, \
+                      r.created_at \
+               FROM custom_object_records r \
+               JOIN object_definitions o \
+                 ON o.id = r.object_id AND o.tenant_id = r.tenant_id \
+                AND o.api_name = 'Customer' AND o.is_active \
+               WHERE r.tenant_id = $2 AND r.deleted_at IS NULL \
+             ) AS phones \
+             WHERE digits <> '' AND ( \
+               CASE \
+                 WHEN length(digits) = 12 AND left(digits, 2) = '54' AND left(digits, 3) <> '549' \
+                 THEN '549' || substring(digits from 3) \
+                 ELSE digits \
+               END) = $1 \
+             ORDER BY created_at, id LIMIT 1",
+        )
+        .bind(session_key)
+        .bind(self.tenant_id)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
     /// The oldest live record of the object whose `phone` is exactly `phone` (n8n customer match
     /// key, TS `co-customers.ts:196-215`).
     pub async fn find_record_by_phone(
