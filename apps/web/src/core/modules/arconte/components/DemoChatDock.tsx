@@ -10,6 +10,7 @@ import { MessageCircle, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import ChannelGlyph from '@/core/modules/chat/components/ChannelGlyph';
 import { NO_FILTERS } from '../lib/console';
+import { answerDemoChat } from '../lib/demoChatAnswer';
 import { demoConsolePage, demoDocuments, demoMessages } from '../lib/demoConsole';
 import { formatMoney } from '../lib/format';
 import { FOCUS } from './ui';
@@ -47,17 +48,10 @@ export default function DemoChatDock() {
   function send() {
     const text = draft.trim();
     if (!text || !active) return;
-    const code = active.latestDocument?.code;
     setLocal((lines) => [
       ...lines,
       { id: `me-${lines.length}`, text, mine: true },
-      {
-        id: `bot-${lines.length}`,
-        text: code
-          ? `Quedó anotado sobre ${code}. La factura sigue en la base.`
-          : 'Quedó anotado.',
-        mine: false,
-      },
+      { id: `bot-${lines.length}`, text: answerDemoChat(text), mine: false },
     ]);
     setDraft('');
   }
