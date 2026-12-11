@@ -170,7 +170,7 @@ export default function AgentPersonalityControl() {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={onOpen}
-        className="inline-flex h-8 w-8 items-center justify-center border border-border-subtle rounded-lg text-text-muted hover:bg-surface-alt hover:text-text-main transition-colors"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center border border-border-subtle rounded-lg text-text-muted hover:bg-surface-alt hover:text-text-main transition-colors"
       >
         <Settings className="w-4 h-4" aria-hidden />
       </button>

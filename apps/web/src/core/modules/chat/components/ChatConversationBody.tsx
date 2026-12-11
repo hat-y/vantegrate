@@ -15,7 +15,7 @@ import ChatDetailsDrawer from './ChatDetailsDrawer';
 import ChatThread from './ChatThread';
 import ChatThreadHeader from './ChatThreadHeader';
 import MessageComposer from './MessageComposer';
-import { invalidateConsole, useMarkReadMutation } from '@/core/modules/chat/lib/chatConsoleQueries';
+import { invalidateInbox, useMarkReadMutation } from '@/core/modules/chat/lib/chatConsoleQueries';
 
 export interface ChatConversationBodyProps {
   conversationId: string;
@@ -27,6 +27,7 @@ export interface ChatConversationBodyProps {
   channel: string | null | undefined;
   contactTitle: string;
   contactSubtitle: string | null;
+  phoneNumber?: string | null;
   rating: number | null;
   needsHumanIntervention: boolean;
   isClosed: boolean;
@@ -45,6 +46,7 @@ export default function ChatConversationBody({
   channel,
   contactTitle,
   contactSubtitle,
+  phoneNumber = null,
   rating,
   needsHumanIntervention,
   isClosed,
@@ -80,7 +82,7 @@ export default function ChatConversationBody({
       id: conversation.assignedUserId ?? null,
       name: conversation.assignedUserName ?? null,
     });
-    void invalidateConsole(queryClient);
+    void invalidateInbox(queryClient);
   }
 
   const [latestActivity, setLatestActivity] = useState<string | null>(
@@ -91,6 +93,13 @@ export default function ChatConversationBody({
   if (prevLastMessageDate !== lastMessageDate) {
     setPrevLastMessageDate(lastMessageDate);
     if (lastMessageDate) setLatestActivity(lastMessageDate);
+  }
+
+  const [closed, setClosed] = useState(isClosed);
+  const [prevClosed, setPrevClosed] = useState(isClosed);
+  if (prevClosed !== isClosed) {
+    setPrevClosed(isClosed);
+    setClosed(isClosed);
   }
 
   const [hitl, setHitl] = useState(isHumanInTheLoop);
@@ -113,12 +122,16 @@ export default function ChatConversationBody({
           channel={channel}
           isHumanInTheLoop={hitl}
           needsHumanIntervention={needsHumanIntervention}
-          isClosed={isClosed}
+          isClosed={closed}
+          onClosedChange={setClosed}
+          phoneNumber={phoneNumber}
           latestActivity={latestActivity}
           onHitlChange={setHitl}
           assignedUserId={assignee.id}
           assignedUserName={assignee.name}
           onConversation={onConversation}
+          onAssigneePreview={setAssignee}
+          rating={rating}
         />
 
         {/* The bot is muted while a person has control: say it in the thread. */}
@@ -141,6 +154,7 @@ export default function ChatConversationBody({
         <MessageComposer
           conversationId={conversationId}
           isHumanInTheLoop={hitl}
+          isClosed={closed}
           lastMessageDate={latestActivity}
         />
       </section>
@@ -152,7 +166,6 @@ export default function ChatConversationBody({
         isHumanInTheLoop={hitl}
         lastActivity={latestActivity}
         assignedUserName={assignee.name}
-        rating={rating}
       />
     </>
   );

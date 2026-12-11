@@ -13,10 +13,13 @@ describe('ARCONTE_NAV', () => {
     expect(ARCONTE_NAV.ICON).toBe('arconte');
   });
 
-  it('has exactly 1 tab', () => {
-    expect(ARCONTE_NAV.tabs).toHaveLength(1);
+  it('has Procesar and the same Sellium console', () => {
+    expect(ARCONTE_NAV.tabs).toHaveLength(2);
     expect(ARCONTE_NAV.tabs[0].SLUG).toBe('process');
     expect(ARCONTE_NAV.tabs[0].COMPONENT_KEY).toBe('ArconteProcessPage');
+    expect(ARCONTE_NAV.tabs[1].SLUG).toBe('chat-console');
+    expect(ARCONTE_NAV.tabs[1].COMPONENT_KEY).toBe('SelliumChatConsolePage');
+    expect(ARCONTE_NAV.tabs[1].REQUIRED_PERMISSION).toBe('tool.chat-console-read:execute');
   });
 
   it('the tab APP_ID matches the parent NavApp ID', () => {

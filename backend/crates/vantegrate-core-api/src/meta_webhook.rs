@@ -511,6 +511,14 @@ async fn store_inbound(
         .map(|n| n.chars().take(MAX_DISPLAY_NAME_CHARS).collect());
     let text: String = m.text.chars().take(MAX_MESSAGE_CHARS).collect();
     let mut tx = begin(state, tenant).await?;
+    if tx
+        .chat_contact_is_blocked(ChatChannel::Whatsapp.as_str(), &session_key)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        tracing::info!(event = "meta.webhook.blocked", tenant = %tenant.slug());
+        return Ok(());
+    }
     let (conversation, _) = tx
         .find_or_create_chat_conversation(
             ChatChannel::Whatsapp,

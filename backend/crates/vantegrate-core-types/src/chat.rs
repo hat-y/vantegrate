@@ -260,6 +260,50 @@ pub struct ChatFolderMoveDto {
 
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatClosedDto {
+    pub id: String,
+    #[serde(rename = "isClosed")]
+    pub is_closed: bool,
+}
+
+/// Whether the contact of a conversation is blocked.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatBlockStateDto {
+    pub blocked: bool,
+}
+
+/// One active blocked contact.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatBlockedContactDto {
+    pub id: String,
+    pub channel: String,
+    #[serde(rename = "sessionKey")]
+    pub session_key: String,
+    #[serde(rename = "displayName")]
+    pub display_name: Option<String>,
+    #[serde(rename = "blockedAt")]
+    pub blocked_at: String,
+}
+
+/// Active blocked contacts, newest first.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatBlockedListDto {
+    pub contacts: Vec<ChatBlockedContactDto>,
+}
+
+/// The Customer record that matches a WhatsApp conversation.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChatCustomerLinkDto {
+    pub id: String,
+    pub name: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ChatReadDto {
     pub id: String,
     /// Still unread for the caller after the marker moved (newer inbound messages exist).

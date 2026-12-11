@@ -43,7 +43,7 @@ use crate::app::AppState;
 use crate::auth::{ClientIp, parse_json};
 use crate::chat_bot::{human_has_it, route_inbound};
 use crate::chat_console::{Params, decode_message_cursor, encode_message_cursor};
-use crate::error::ApiError;
+use crate::error::{ApiError, code};
 use crate::modules::{ModuleRequirement, SelliumChat, require_module};
 use crate::permission_sets::{begin, internal};
 use crate::web_chat_limit::Limited;
@@ -183,6 +183,16 @@ async fn send(
     let mut tx = begin(&state, &tenant).await?;
     let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
     require_module(&modules, SelliumChat::KEY)?;
+    if tx
+        .chat_contact_is_blocked(ChatChannel::Web.as_str(), &request.session_id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(ApiError::conflict(
+            code::CONTACT_BLOCKED,
+            "El contacto está bloqueado.",
+        ));
+    }
     let now = Utc::now();
     let (conversation, _) = tx
         .find_or_create_chat_conversation(ChatChannel::Web, &request.session_id, None, None, now)

@@ -30,6 +30,7 @@
 //! lets the lease expire and the message be sent again. Neither the token nor message text is
 //! ever logged.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -180,7 +181,7 @@ impl Dispatcher {
 
     /// Claim (committed), deliver, record, for one tenant. Returns the rows claimed.
     async fn drain_tenant(&self, tenant: &TenantContext) -> usize {
-        let (rows, targets, access) = match self.claim(tenant).await {
+        let (rows, targets, access, blocked) = match self.claim(tenant).await {
             Ok(c) => c,
             Err(e) => {
                 tracing::error!(tenant = %tenant.slug(), error = %e, "chat dispatcher: claim failed");
@@ -189,7 +190,13 @@ impl Dispatcher {
         };
         for row in &rows {
             let target = targets.iter().find(|t| t.message_id == row.message_id);
-            let verdict = self.deliver(row, target, &access).await;
+            let verdict = if target
+                .is_some_and(|t| blocked.contains(&(row.channel.clone(), t.session_key.clone())))
+            {
+                Verdict::Dead("contact is blocked".into())
+            } else {
+                self.deliver(row, target, &access).await
+            };
             if let Err(e) = self.record(tenant, row, &verdict).await {
                 // The lease expires and the row is claimed again: nothing is lost.
                 tracing::error!(tenant = %tenant.slug(), outbound = %row.id, error = %e,
@@ -202,7 +209,15 @@ impl Dispatcher {
     async fn claim(
         &self,
         tenant: &TenantContext,
-    ) -> Result<(Vec<ChatOutbound>, Vec<DeliveryTarget>, MetaAccess), StoreError> {
+    ) -> Result<
+        (
+            Vec<ChatOutbound>,
+            Vec<DeliveryTarget>,
+            MetaAccess,
+            HashSet<(String, String)>,
+        ),
+        StoreError,
+    > {
         let mut tx = self.store.begin_tenant(tenant).await?;
         let rows = tx
             .claim_due_chat_outbound(Utc::now(), STALE_AFTER_SECS, MAX_ATTEMPTS, CLAIM_BATCH)
@@ -213,13 +228,19 @@ impl Dispatcher {
         } else {
             tx.chat_delivery_targets(&ids).await?
         };
+        let sessions: Vec<String> = targets.iter().map(|t| t.session_key.clone()).collect();
+        let blocked = tx
+            .active_blocks_for_sessions(&sessions)
+            .await?
+            .into_iter()
+            .collect();
         let access = if rows.iter().any(|r| r.channel == "Whatsapp") {
             self.meta_access(&mut tx).await?
         } else {
             Err(String::new())
         };
         tx.commit().await?;
-        Ok((rows, targets, access))
+        Ok((rows, targets, access, blocked))
     }
 
     async fn meta_access(&self, tx: &mut TenantTx) -> Result<MetaAccess, StoreError> {

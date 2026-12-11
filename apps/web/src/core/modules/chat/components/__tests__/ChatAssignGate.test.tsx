@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * "Asignar" (the ⋮ menu entry and its panel) needs `tool.chat-console-transfer:execute` of
+ * "Asignar" (the header button) needs `tool.chat-console-transfer:execute` of
  * `/api/auth/me`, fail-closed: send alone is not enough, and nothing shows while /me loads or
  * fails. The real permissions hook runs; only `fetch` is faked.
  */
@@ -65,17 +65,14 @@ function thread() {
 }
 
 const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
-const assignItem = () => screen.queryByRole('menuitem', { name: 'Asignar' });
+const assignButton = () => screen.queryByRole('button', { name: /Asignar o transferir/ });
 
 describe('Asignar gate', () => {
   it('shows Asignar with tool.chat-console-transfer:execute', async () => {
     me = meWith(['tool.chat-console-transfer:execute']);
     thread();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything()));
-    await waitFor(() => {
-      openMenu();
-      expect(assignItem()).not.toBeNull();
-    });
+    await waitFor(() => expect(assignButton()).not.toBeNull());
   });
 
   it('hides Asignar with send alone (and still lists the other menu items)', async () => {
@@ -84,29 +81,26 @@ describe('Asignar gate', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     openMenu();
     expect(screen.getByRole('menuitem', { name: 'Resumen' })).toBeTruthy();
-    expect(assignItem()).toBeNull();
+    expect(assignButton()).toBeNull();
   });
 
   it('hides Asignar with no permissions at all', async () => {
     me = meWith([]);
     thread();
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    openMenu();
-    expect(assignItem()).toBeNull();
+    expect(assignButton()).toBeNull();
   });
 
   it('hides Asignar while /me is loading', () => {
     me = meWith(['tool.chat-console-transfer:execute']);
     thread();
-    openMenu();
-    expect(assignItem()).toBeNull();
+    expect(assignButton()).toBeNull();
   });
 
   it('fails closed when /me cannot be read', async () => {
     me = 'network-error';
     thread();
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    openMenu();
-    expect(assignItem()).toBeNull();
+    expect(assignButton()).toBeNull();
   });
 });

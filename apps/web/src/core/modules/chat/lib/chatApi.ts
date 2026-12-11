@@ -6,6 +6,10 @@
 
 import type {
   ChatAssignRequestDto,
+  ChatBlockStateDto,
+  ChatBlockedListDto,
+  ChatClosedDto,
+  ChatCustomerLinkDto,
   ChatConversationDto,
   ChatConversationPageDto,
   ChatFoldersDto,
@@ -43,6 +47,8 @@ async function chatFetch<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(path, init);
   } catch (err) {
+    // react-query treats AbortError as a cancel. Wrapping it would surface a failed list.
+    if (err instanceof Error && err.name === 'AbortError') throw err;
     throw new ChatNetworkError(err instanceof Error ? err.message : 'network');
   }
   if (!res.ok) {
@@ -101,20 +107,33 @@ export interface ListConversationsArgs {
   view: ChatViewKey;
   /** Server-side text search (`search` param of the list route). */
   search?: string;
+  /**
+   * Extra list params (`channel`, `folder`, `is_hitl`, `needs_human`, `is_closed`, `name`,
+   * `phone`). A key here overrides the view's own value of the same param.
+   */
+  filter?: Record<string, string>;
   /** `nextCursor` of the previous page. */
   cursor?: string;
+  /** Cancels the request when the view changes or the poll starts another tick. */
+  signal?: AbortSignal;
 }
 
 export function listConversations({
   view,
   search,
+  filter,
   cursor,
+  signal,
 }: ListConversationsArgs): Promise<ChatConversationPageDto> {
-  const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...viewListParams(view) });
+  const qs = new URLSearchParams({
+    limit: String(LIST_LIMIT),
+    ...viewListParams(view),
+    ...filter,
+  });
   const term = search?.trim();
   if (term) qs.set('search', term);
   if (cursor) qs.set('cursor', cursor);
-  return chatFetch(`/api/chat/conversations?${qs}`);
+  return chatFetch(`/api/chat/conversations?${qs}`, { signal });
 }
 
 export function getConversation(id: string): Promise<ChatConversationDto> {
@@ -140,6 +159,22 @@ export function listOperators(): Promise<ChatOperatorsDto> {
  */
 type AssignBody = Omit<ChatAssignRequestDto, 'userId'> & { userId: string | null };
 
+export function patchClosed(id: string, isClosed: boolean): Promise<ChatClosedDto> {
+  return chatFetch(`/api/chat/closed/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isClosed }),
+  });
+}
+
+export function patchDisplayName(id: string, displayName: string): Promise<ChatConversationDto> {
+  return chatFetch(`/api/chat/display-name/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ displayName }),
+  });
+}
+
 export function assignConversation(
   id: string,
   userId: string | null,
@@ -151,6 +186,31 @@ export function assignConversation(
 export function markConversationRead(id: string, upTo: string): Promise<ChatReadDto> {
   const body: ChatReadRequestDto = { upTo };
   return postJson(`/api/chat/conversations/${encodeURIComponent(id)}/read`, body);
+}
+
+export function getBlockState(id: string): Promise<ChatBlockStateDto> {
+  return chatFetch(`/api/chat/block/${encodeURIComponent(id)}`, { cache: 'no-store' });
+}
+
+export function blockContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/block/${encodeURIComponent(id)}`, {});
+}
+
+export function unblockContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/unblock/${encodeURIComponent(id)}`, {});
+}
+
+export function unblockBlockedContact(id: string): Promise<ChatBlockStateDto> {
+  return postJson(`/api/chat/blocked/${encodeURIComponent(id)}/unblock`, {});
+}
+
+export function listBlockedContacts(): Promise<ChatBlockedListDto> {
+  return chatFetch('/api/chat/blocked', { cache: 'no-store' });
+}
+
+/** 404 when this contact has no Customer record. */
+export function getCustomerLink(id: string): Promise<ChatCustomerLinkDto> {
+  return chatFetch(`/api/chat/customer/${encodeURIComponent(id)}`, { cache: 'no-store' });
 }
 
 export function summarizeConversation(id: string): Promise<ChatSummaryDto> {

@@ -118,10 +118,7 @@ export default function ChatViewBar({
                 aria-current={active ? 'true' : undefined}
                 aria-label={count === null ? v.label : `${v.label}, ${count}`}
                 title={v.label}
-                onClick={() => {
-                  onSelect(v.key);
-                  server?.select(v.key);
-                }}
+                onClick={() => onSelect(v.key)}
                 className={`relative flex w-full items-center text-left text-sm ${
                   phone
                     ? 'h-11 gap-1.5 whitespace-nowrap rounded-full border px-3.5'

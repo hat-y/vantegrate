@@ -4,6 +4,7 @@
 
 import { useEffect } from 'react';
 import {
+  keepPreviousData,
   useInfiniteQuery,
   type InfiniteData,
   useMutation,
@@ -25,8 +26,8 @@ import {
 
 export const chatKeys = {
   all: ['chat-console'] as const,
-  conversations: (view: ChatViewKey, search: string) =>
-    ['chat-console', 'conversations', view, search] as const,
+  conversations: (view: ChatViewKey, search: string, filterKey: string) =>
+    ['chat-console', 'conversations', view, search, filterKey] as const,
   counts: ['chat-console', 'view-counts'] as const,
   folders: ['chat-console', 'folders'] as const,
   operators: ['chat-console', 'operators'] as const,
@@ -72,38 +73,53 @@ export function mergeFirstPage(
  * ones), so its cost does not grow with "Cargar más" (react-query's own
  * `refetchInterval` would refetch every loaded page).
  */
-export function useConversationsQuery(view: ChatViewKey, search = '') {
+export function useConversationsQuery(
+  view: ChatViewKey,
+  search = '',
+  filter: Record<string, string> = {},
+) {
   const term = search.trim();
   const queryClient = useQueryClient();
-  const queryKey = chatKeys.conversations(view, term);
+  const filterKey = Object.keys(filter)
+    .sort()
+    .map((key) => `${key}=${filter[key]}`)
+    .join('&');
+  const queryKey = chatKeys.conversations(view, term, filterKey);
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) => listConversations({ view, search: term, cursor: pageParam }),
+    queryFn: ({ pageParam, signal }) =>
+      listConversations({ view, search: term, filter, cursor: pageParam, signal }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    // The previous view stays on screen until this key has its own page.
+    placeholderData: keepPreviousData,
   });
 
   const key = queryKey.join('|');
   useEffect(() => {
-    let stopped = false;
+    let tick = new AbortController();
     const timer = setInterval(() => {
       if (document.hidden) return;
-      listConversations({ view, search: term })
+      tick.abort();
+      tick = new AbortController();
+      const signal = tick.signal;
+      listConversations({ view, search: term, filter, signal })
         .then((fresh) => {
-          if (stopped) return;
+          if (signal.aborted) return;
           queryClient.setQueryData<ConversationPages>(queryKey, (data) => mergeFirstPage(data, fresh));
         })
-        .catch(() => {
+        .catch((err: unknown) => {
+          if (err instanceof Error && err.name === 'AbortError') return;
           // The next tick tries again; the loaded rows stay.
         });
     }, POLL_MS);
     return () => {
-      stopped = true;
+      tick.abort();
       clearInterval(timer);
     };
     // `key` stands for the query key (a new array each render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryClient, view, term, key]);
+  }, [queryClient, view, term, filterKey, key]);
 
   return query;
 }
@@ -112,8 +128,8 @@ export function useViewCountsQuery() {
   return useQuery({ queryKey: chatKeys.counts, queryFn: getViewCounts, ...poll });
 }
 
-export function useFoldersQuery() {
-  return useQuery({ queryKey: chatKeys.folders, queryFn: listFolders, ...poll });
+export function useFoldersQuery(enabled = true) {
+  return useQuery({ queryKey: chatKeys.folders, queryFn: listFolders, enabled, ...poll });
 }
 
 export function useOperatorsQuery(enabled: boolean) {
@@ -121,8 +137,19 @@ export function useOperatorsQuery(enabled: boolean) {
 }
 
 /** Lists and counts change with assignment, take/return control and reads. */
+export function invalidateInbox(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['chat-console', 'conversations'] }),
+    queryClient.invalidateQueries({ queryKey: chatKeys.counts }),
+  ]);
+}
+
+/** Manual refresh: the list, the counts and the folders. Operators stay cached. */
 export function invalidateConsole(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: chatKeys.all });
+  return Promise.all([
+    invalidateInbox(queryClient),
+    queryClient.invalidateQueries({ queryKey: chatKeys.folders }),
+  ]);
 }
 
 export function useAssignMutation(
@@ -134,7 +161,7 @@ export function useAssignMutation(
     mutationFn: (userId: string | null) => assignConversation(conversationId, userId),
     onSuccess: (conversation) => {
       onAssigned(conversation);
-      void invalidateConsole(queryClient);
+      void invalidateInbox(queryClient);
     },
   });
 }
@@ -143,7 +170,7 @@ export function useMarkReadMutation(conversationId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (upTo: string) => markConversationRead(conversationId, upTo),
-    onSuccess: () => void invalidateConsole(queryClient),
+    onSuccess: () => void invalidateInbox(queryClient),
   });
 }
 

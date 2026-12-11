@@ -27,12 +27,14 @@ import {
 interface MessageComposerProps {
   conversationId: string;
   isHumanInTheLoop: boolean;
+  isClosed?: boolean;
   lastMessageDate: string | null;
 }
 
 export default function MessageComposer({
   conversationId,
   isHumanInTheLoop: hitl,
+  isClosed = false,
   lastMessageDate,
 }: MessageComposerProps) {
   const router = useRouter();
@@ -68,6 +70,10 @@ export default function MessageComposer({
       setError('No tenés permiso para enviar mensajes.');
       return;
     }
+    if (isClosed) {
+      setError('La conversación está cerrada.');
+      return;
+    }
     if (!hitl) {
       setError('Tomá el control (arriba a la derecha) antes de enviar.');
       return;
@@ -94,6 +100,9 @@ export default function MessageComposer({
         if (res.status === 403) {
           throw new Error('No tenés permiso para enviar mensajes.');
         }
+        if (typeof detail === 'string' && detail.toLowerCase().includes('bloqueado')) {
+          throw new Error('El contacto está bloqueado.');
+        }
         const windowMsg = interventionWindowErrorMessage(detail);
         if (windowMsg) throw new Error(windowMsg);
         throw new Error(detail || `Error ${res.status}`);
@@ -104,6 +113,7 @@ export default function MessageComposer({
       const message =
         err instanceof Error &&
         (err.message.startsWith('No tenés') ||
+          err.message === 'El contacto está bloqueado.' ||
           err.message === WINDOW_EXPIRED_COPY ||
           err.message.startsWith('Tomá el control'))
           ? err.message
@@ -121,7 +131,9 @@ export default function MessageComposer({
     }
   }
 
-  const composerPlaceholder = !canSend
+  const composerPlaceholder = isClosed
+    ? 'Conversación cerrada'
+    : !canSend
     ? 'Sin permiso para responder'
     : takeBlockedByWindow
       ? 'Ventana de 24 h vencida'
@@ -129,11 +141,20 @@ export default function MessageComposer({
         ? 'Escribí una respuesta…'
         : 'Tomá el control arriba a la derecha para responder';
 
-  const disabledAll = !hitl || sending || !canSend || permsLoading || !isLive;
+  const disabledAll = isClosed || !hitl || sending || !canSend || permsLoading || !isLive;
   const sendDisabled = disabledAll || text.trim().length === 0;
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-border-subtle bg-surface px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+      {isClosed ? (
+        <div
+          className="rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-muted"
+          role="status"
+        >
+          La conversación está cerrada. Reabrila para responder.
+        </div>
+      ) : null}
+
       {takeBlockedByWindow && (
         <div
           className="rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-muted"

@@ -81,6 +81,8 @@ export interface FilterPanelProps {
   onClearAll: () => void;
   onClose: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
+  /** `end` lines the panel's right edge up with the button. `start` lines up the left edges. */
+  align?: 'start' | 'end';
   /** Empty-state copy when there are no draft criteria. */
   emptyMessage?: string;
 }
@@ -311,14 +313,16 @@ export default function FilterPanel({
   onClearAll,
   onClose,
   triggerRef,
+  align = 'end',
   emptyMessage = 'Sin filtros. Agregá una condición para acotar la lista.',
 }: FilterPanelProps): React.ReactElement {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const [position, setPosition] = useState<PanelBox>({
+  const [position, setPosition] = useState<PanelBox & { placed: boolean }>({
     top: 0,
     left: 0,
     width: PANEL_MAX_WIDTH,
     maxHeight: PANEL_MAX_HEIGHT,
+    placed: false,
   });
   const canOfferLogic = allowFilterLogic && criteria.length >= 2;
   const showLogic = canOfferLogic && logicEditorOpen;
@@ -356,10 +360,11 @@ export default function FilterPanel({
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
     const width = Math.min(PANEL_MAX_WIDTH, window.innerWidth - VIEWPORT_EDGE * 2);
-    const left = Math.max(VIEWPORT_EDGE, Math.min(rect.right - width, window.innerWidth - width - VIEWPORT_EDGE));
+    const preferred = align === 'start' ? rect.left : rect.right - width;
+    const left = Math.max(VIEWPORT_EDGE, Math.min(preferred, window.innerWidth - width - VIEWPORT_EDGE));
     const top = rect.bottom + PANEL_GAP;
     const maxHeight = Math.max(240, window.innerHeight - top - VIEWPORT_EDGE);
-    setPosition({ top, left, width, maxHeight: Math.min(PANEL_MAX_HEIGHT, maxHeight) });
+    setPosition({ top, left, width, maxHeight: Math.min(PANEL_MAX_HEIGHT, maxHeight), placed: true });
   };
 
   useLayoutEffect(() => {
@@ -457,7 +462,8 @@ export default function FilterPanel({
         left: position.left,
         width: position.width,
         maxHeight: position.maxHeight,
-        zIndex: 9999,
+        zIndex: 40,
+        visibility: position.placed ? 'visible' : 'hidden',
       }}
       className="overflow-y-auto rounded-lg border border-border-subtle bg-surface shadow-card"
     >

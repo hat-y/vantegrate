@@ -1,4 +1,5 @@
 import { createNavApp } from '@/core/navigation/createNavApp';
+import { CHAT_TOOL } from '@/core/modules/chat/lib/chatToolGate';
 
 /**
  * Arconte app tile + Procesar tab.
@@ -20,6 +21,13 @@ export const ARCONTE_NAV = createNavApp({
       label: 'Procesar',
       slug: 'process',
       componentKey: 'ArconteProcessPage',
+    },
+    {
+      id: 'chat-console',
+      label: 'Consola de chat',
+      slug: 'chat-console',
+      componentKey: 'SelliumChatConsolePage',
+      requiredPermission: CHAT_TOOL.read,
     },
   ],
 });

@@ -108,6 +108,7 @@ export default function ChatFilterPanelTrigger({
           }}
           onClose={closeAndRefocus}
           triggerRef={triggerRef}
+          align="start"
           emptyMessage="Sin filtros. Probá Prioridad en la barra, o agregá canal, carpeta u otras condiciones."
         />
       ) : null}

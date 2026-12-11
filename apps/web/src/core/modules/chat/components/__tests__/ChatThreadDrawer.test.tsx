@@ -75,11 +75,12 @@ describe('one-line header', () => {
     expect(screen.queryByRole('img', { name: /Otros estados/ })).toBeNull();
   });
 
-  it('offers Asignar in the ⋮ menu and still has no Cerrar (no endpoint closes a conversation)', () => {
+  it('offers Asignar on the header and hides Cerrar without the send tool', () => {
     renderWithQuery(thread());
-    expect(screen.queryByRole('button', { name: /cerrar/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /cerrar la conversación/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Asignar o transferir/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
-    expect(screen.getByRole('menuitem', { name: 'Asignar' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Asignar' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /cerrar/i })).toBeNull();
   });
 });

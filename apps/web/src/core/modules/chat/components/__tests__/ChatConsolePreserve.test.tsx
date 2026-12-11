@@ -13,7 +13,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({
-    permissions: new Set(['tool.chat-console-send:execute', 'tool.chat-console-read:execute', 'tool.chat-console-take-control:execute', 'tool.chat-console-return-control:execute']),
+    permissions: new Set(['tool.chat-console-send:execute', 'tool.chat-console-read:execute', 'tool.chat-console-take-control:execute', 'tool.chat-console-return-control:execute', 'customers:read']),
     roleKey: 'admin',
     loading: false,
     error: null,
@@ -146,7 +146,7 @@ describe('folders and drag and drop keep working', () => {
   });
 });
 
-const body = () => (
+const body = (phoneNumber: string | null = null) => (
   <ChatConsoleLayout userKey="u1" sidebar={<div />}>
     <ChatConversationBody
       conversationId="c1"
@@ -156,6 +156,7 @@ const body = () => (
       channel="whatsapp"
       contactTitle="Carolina"
       contactSubtitle={null}
+      phoneNumber={phoneNumber}
       rating={null}
       needsHumanIntervention={false}
       isClosed={false}
@@ -175,10 +176,106 @@ describe('thread actions keep their endpoints', () => {
     expect(screen.getByRole('button', { name: 'Devolver' })).toBeTruthy();
   });
 
-  it('rates from the Resumen tab through POST /api/chat/rating/:id', async () => {
+  it('closes the conversation through PATCH /api/chat/closed/:id', async () => {
+    renderWithQuery(body());
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar la conversación' }));
+    await waitFor(() => expect(callTo('/api/chat/closed/')).toBeTruthy());
+    const [url, init] = callTo('/api/chat/closed/');
+    expect(url).toBe('/api/chat/closed/c1');
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body)).toEqual({ isClosed: true });
+    expect(screen.getByRole('button', { name: 'Reabrir la conversación' })).toBeTruthy();
+    expect(screen.getByText('La conversación está cerrada. Reabrila para responder.')).toBeTruthy();
+  });
+
+  it('opens the customer record that matches the phone', async () => {
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).startsWith('/api/chat/customer/')) {
+        return Promise.resolve(ok({ id: 'cust-1', name: 'Carolina' }));
+      }
+      return Promise.resolve(ok({}));
+    });
     renderWithQuery(body());
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Resumen' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver ficha del cliente' }));
+    await waitFor(() => expect(open).toHaveBeenCalled());
+    expect(open.mock.calls[0][0]).toBe('/sellium/customers/cust-1');
+    expect(open.mock.calls[0][1]).toBe('_blank');
+  });
+
+  it('says so when the contact has no customer record', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).startsWith('/api/chat/customer/')) {
+        return Promise.resolve({
+          ok: false,
+          status: 404,
+          json: async () => ({ code: 'CUSTOMER_NOT_FOUND', message: 'no customer' }),
+        });
+      }
+      return Promise.resolve(ok({}));
+    });
+    renderWithQuery(body());
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver ficha del cliente' }));
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Este contacto no tiene una ficha de cliente.',
+    );
+  });
+
+  it('blocks the contact through POST /api/chat/block/:id', async () => {
+    renderWithQuery(body());
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Bloquear contacto' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bloquear' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => String(url) === '/api/chat/block/c1' && init?.method === 'POST',
+        ),
+      ).toBe(true),
+    );
+    const [, init] = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/api/chat/block/c1' && init?.method === 'POST',
+    )!;
+    expect(JSON.parse(init.body)).toEqual({});
+  });
+
+  it('links WhatsApp when the contact has a phone', () => {
+    renderWithQuery(body('+54 9 341 555-0100'));
+    const link = screen.getByRole('link', { name: 'Llamar por WhatsApp a Carolina' });
+    expect(link.getAttribute('href')).toBe('https://wa.me/5493415550100');
+    expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('moves the conversation to a folder from the thread menu', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).startsWith('/api/chat/folders')) {
+        return Promise.resolve(
+          ok({
+            folders: [{ id: 'f1', label: 'Reclamos', archivedAt: null }],
+            unfiledCount: 0,
+          }),
+        );
+      }
+      return Promise.resolve(ok());
+    });
+    renderWithQuery(body());
+    fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mover a carpeta' }));
+    const folder = await screen.findByRole('menuitem', { name: 'Reclamos' });
+    fireEvent.click(folder);
+    await waitFor(() => expect(callTo('/api/chat/folder/')).toBeTruthy());
+    const [url, init] = callTo('/api/chat/folder/');
+    expect(url).toBe('/api/chat/folder/c1');
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body)).toEqual({ folderId: 'f1' });
+  });
+
+  it('rates from the header through POST /api/chat/rating/:id', async () => {
+    renderWithQuery(body());
     fireEvent.click(screen.getByRole('button', { name: 'Calificar 4 de 5' }));
     await waitFor(() => expect(callTo('/api/chat/rating/')).toBeTruthy());
     const [url, init] = callTo('/api/chat/rating/');

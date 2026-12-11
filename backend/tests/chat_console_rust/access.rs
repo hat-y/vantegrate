@@ -78,6 +78,23 @@ fn routes(id: Uuid) -> Vec<(Method, String, Option<Value>, &'static str)> {
         // Appended last: the tests above index into this list.
         (Method::GET, format!("{API}/conversations/{id}"), None, READ),
         (Method::GET, format!("{API}/operators"), None, READ),
+        (
+            Method::PATCH,
+            path(id, "closed"),
+            Some(json!({ "isClosed": true })),
+            SEND,
+        ),
+        (Method::GET, path(id, "customer"), None, READ),
+        (Method::GET, path(id, "block"), None, READ),
+        (Method::POST, path(id, "block"), Some(json!({})), SEND),
+        (Method::POST, path(id, "unblock"), Some(json!({})), SEND),
+        (Method::GET, format!("{API}/blocked"), None, READ),
+        (
+            Method::POST,
+            format!("{API}/blocked/{id}/unblock"),
+            Some(json!({})),
+            SEND,
+        ),
     ]
 }
 

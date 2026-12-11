@@ -225,6 +225,14 @@ pub enum MoveOutcome {
     FolderUnavailable,
 }
 
+/// Closing or reopening a conversation. `Unchanged` writes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseOutcome {
+    Updated,
+    Unchanged,
+    Missing,
+}
+
 impl TenantTx {
     /// Folders ordered by (sort_order, id) with their live conversation count. Archived ones only
     /// when asked (TS `listFolders`).
@@ -426,6 +434,10 @@ pub struct ConversationFilter {
     pub is_closed: Option<bool>,
     /// Case-insensitive substring of the display name, the session key or the preview.
     pub search: Option<String>,
+    /// Case-insensitive substring of the display name only.
+    pub name: Option<String>,
+    /// Case-insensitive substring of the session key (the contact's phone on WhatsApp).
+    pub phone: Option<String>,
     /// Only conversations assigned to this user (`assigned_to = me`).
     pub assigned_to: Option<Uuid>,
     /// Only conversations nobody is assigned to.
@@ -685,6 +697,8 @@ impl TenantTx {
                     OR strpos(lower(COALESCE(display_name, '')), lower($7)) > 0 \
                     OR strpos(lower(session_key), lower($7)) > 0 \
                     OR strpos(lower(COALESCE(last_message_preview, '')), lower($7)) > 0) \
+               AND ($16::text IS NULL OR strpos(lower(COALESCE(display_name, '')), lower($16)) > 0) \
+               AND ($17::text IS NULL OR strpos(lower(session_key), lower($17)) > 0) \
                AND ($8::int IS NULL \
                     OR (CASE WHEN needs_human_intervention THEN 1 ELSE 0 END, \
                         last_message_date, id) < ($8::int, $9::timestamptz, $10::uuid)) \
@@ -711,6 +725,8 @@ impl TenantTx {
         .bind(filter.unassigned)
         .bind(filter.unread_for)
         .bind(filter.assigned)
+        .bind(filter.name.as_deref())
+        .bind(filter.phone.as_deref())
         .fetch_all(&mut **self)
         .await?;
         Ok(Page::from_rows(rows, limit))
@@ -988,6 +1004,39 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         Ok(MoveOutcome::Moved)
+    }
+
+    /// Closes or reopens a conversation. A repeat of the current value writes nothing.
+    /// `closed_at` is set when it closes and cleared when it reopens.
+    pub async fn set_chat_closed(
+        &mut self,
+        conversation_id: Uuid,
+        closed: bool,
+    ) -> Result<CloseOutcome, StoreError> {
+        let current: Option<bool> = sqlx::query_scalar(
+            "SELECT is_closed FROM console_conversations WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        let Some(current) = current else {
+            return Ok(CloseOutcome::Missing);
+        };
+        if current == closed {
+            return Ok(CloseOutcome::Unchanged);
+        }
+        sqlx::query(
+            "UPDATE console_conversations \
+             SET is_closed = $2, \
+                 closed_at = CASE WHEN $2 THEN clock_timestamp() ELSE NULL END, \
+                 updated_at = clock_timestamp() \
+             WHERE id = $1",
+        )
+        .bind(conversation_id)
+        .bind(closed)
+        .execute(&mut **self)
+        .await?;
+        Ok(CloseOutcome::Updated)
     }
 
     /// The folder the first matching rule picks for the conversation: enabled rules whose folder

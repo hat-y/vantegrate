@@ -157,6 +157,7 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
         ("app", "arconte"),
         ("tab", "sellium.chat-console"),
         ("tab", "arconte.process"),
+        ("tab", "arconte.chat-console"),
     ] {
         let n: i64 = sqlx::query_scalar(grants)
             .bind(kind)
@@ -184,6 +185,6 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(counts, (2, 7));
+    assert_eq!(counts, (2, 8));
     // Rolled back on drop.
 }

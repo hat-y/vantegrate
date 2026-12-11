@@ -7,9 +7,13 @@
  * exposes them). It hands the result to the core inbox sidebar, which keeps the
  * folder rail, drag and drop and rendering. Search (debounced) and "Cargar más"
  * paging go to the API.
+ *
+ * The selected view is the URL (`?view=`). Todas omits the param. The previous
+ * page stays mounted until the new view's first page arrives.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import ChatInboxSidebar from '@/core/modules/chat/components/ChatInboxSidebar';
 import {
@@ -23,38 +27,45 @@ import {
   toConsoleFolder,
 } from '@/core/modules/chat/lib/consoleConversation';
 import { ChatViewsContext } from './ChatViewsContext';
-import { type ChatViewKey } from './chatConsoleModel';
-
-const VIEW_KEYS: readonly string[] = [
-  'all',
-  'open',
-  'needs',
-  'agent',
-  'mine',
-  'unassigned',
-  'team',
-  'unread',
-  'closed',
-];
+import {
+  listFilterFromSearch,
+  listFilterParams,
+  viewFromSearch,
+  writeListFilter,
+  type ChatViewKey,
+  type ConsoleListFilter,
+} from './chatConsoleModel';
 
 /** Pause after the last keystroke before the API is asked. */
 export const SEARCH_DEBOUNCE_MS = 300;
 
 export default function ChatConsoleInbox({ headerActions }: { headerActions?: ReactNode }) {
   const queryClient = useQueryClient();
-  const [view, setView] = useState<ChatViewKey>('all');
-  // Deep link from the Sellium Panel: `/sellium/chat-console?view=<key>` opens that view.
-  // Read after mount (not during render) so the server render and hydration agree.
-  const [deepLinked, setDeepLinked] = useState<ChatViewKey | null>(null);
-  useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get('view');
-    if (wanted && wanted !== 'all' && VIEW_KEYS.includes(wanted)) {
-      /* eslint-disable react-hooks/set-state-in-effect -- one-shot read of the URL on mount */
-      setView(wanted as ChatViewKey);
-      setDeepLinked(wanted as ChatViewKey);
-      /* eslint-enable react-hooks/set-state-in-effect */
-    }
-  }, []);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const searchText = searchParams.toString();
+  const view = viewFromSearch(searchText);
+  const listFilter = useMemo(() => listFilterFromSearch(searchText), [searchText]);
+  const select = useCallback(
+    (key: ChatViewKey) => {
+      const next = new URLSearchParams(searchParams.toString());
+      if (key === 'all') next.delete('view');
+      else next.set('view', key);
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+  const setListFilter = useCallback(
+    (filter: ConsoleListFilter) => {
+      const next = new URLSearchParams(searchParams.toString());
+      writeListFilter(next, filter);
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
   useEffect(() => {
@@ -62,7 +73,7 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
     return () => window.clearTimeout(t);
   }, [search]);
   // A search looks in every conversation: the view filters do not apply to it.
-  const list = useConversationsQuery(term ? 'all' : view, term);
+  const list = useConversationsQuery(term ? 'all' : view, term, listFilterParams(listFilter));
   const counts = useViewCountsQuery();
   const folders = useFoldersQuery();
 
@@ -70,8 +81,12 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
     () =>
       (list.data?.pages ?? [])
         .flatMap((page) => page.conversations)
-        .map((c) => toConsoleConversation(c, { assignedToMe: view === 'mine' && !term })),
-    [list.data, view, term],
+        .map((c) =>
+          toConsoleConversation(c, {
+            assignedToMe: view === 'mine' && !term && !list.isPlaceholderData,
+          }),
+        ),
+    [list.data, list.isPlaceholderData, view, term],
   );
   const folderList = useMemo(
     () => (folders.data?.folders ?? []).map((f) => toConsoleFolder(f, '')),
@@ -79,40 +94,29 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
   );
   const state = useMemo(
     () => ({
+      view,
+      listFilter,
+      setListFilter,
       counts: counts.data,
-      select: setView,
+      select,
       search,
       setSearch,
       hasMore: list.hasNextPage,
       loadingMore: list.isFetchingNextPage,
       loadMoreFailed: list.isFetchNextPageError,
       loadMore: () => void list.fetchNextPage(),
+      pending: list.isPending,
+      failed: list.isError && !list.isFetchNextPageError && !list.isPlaceholderData,
       refresh: () => void invalidateConsole(queryClient),
     }),
-    [counts.data, search, list, queryClient],
+    [view, listFilter, setListFilter, counts.data, select, search, list, queryClient],
   );
-
-  const problem = list.isError && !list.isFetchNextPageError
-    ? 'No se pudo cargar la lista de conversaciones.'
-    : list.isPending
-      ? 'Cargando conversaciones…'
-      : null;
 
   return (
     <ChatViewsContext.Provider value={state}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {problem ? (
-          <p
-            role={list.isError ? 'alert' : 'status'}
-            className={`px-3 py-1 text-xs ${list.isError ? 'text-status-danger' : 'text-text-muted'}`}
-          >
-            {problem}
-          </p>
-        ) : null}
         <div className="min-h-0 min-w-0 flex-1">
           <ChatInboxSidebar
-            key={deepLinked ?? 'default'}
-            initialView={deepLinked ?? 'all'}
             conversations={conversations}
             folders={folderList}
             unfiledCount={folders.data?.unfiledCount ?? 0}

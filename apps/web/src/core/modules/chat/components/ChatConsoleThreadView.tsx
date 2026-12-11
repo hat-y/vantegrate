@@ -11,12 +11,12 @@ import { toConsoleConversation } from '@/core/modules/chat/lib/consoleConversati
 import { extractPhoneFromMessages, getContactDisplay } from '@/core/lib/format';
 import ChatConversationBody from './ChatConversationBody';
 
-const INBOX_HREF = '/sellium/chat-console';
-
 export default async function ChatConsoleThreadView({
   conversationId,
+  basePath = '/sellium/chat-console',
 }: {
   conversationId: string;
+  basePath?: string;
 }) {
   let conversation: ChatConversationDto | null = null;
   let messages: ChatMessageDto[] = [];
@@ -45,7 +45,7 @@ export default async function ChatConsoleThreadView({
         </h2>
         <p className="max-w-md text-sm text-text-muted">{error}</p>
         <Link
-          href={INBOX_HREF}
+          href={basePath}
           scroll={false}
           className="mt-6 inline-flex h-11 items-center rounded-lg border border-primary bg-primary px-4 text-sm font-semibold text-text-main hover:bg-primary-soft"
         >
@@ -71,6 +71,7 @@ export default async function ChatConsoleThreadView({
       channel={conversation?.channel}
       contactTitle={contact.title}
       contactSubtitle={subtitle || null}
+      phoneNumber={conversation?.phoneNumber ?? null}
       rating={typeof conversation?.rating === 'number' ? conversation.rating : null}
       needsHumanIntervention={conversation?.needsHumanIntervention ?? false}
       isClosed={conversation?.isClosed ?? false}

@@ -5,7 +5,7 @@
  * survive navigation.
  */
 
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import AgentPersonalityControl from './AgentPersonalityControl';
 import ChatConsoleInbox from './ChatConsoleInbox';
 import ChatConsoleLayout from './ChatConsoleLayout';
@@ -20,7 +20,11 @@ export default function ChatConsoleShellView({
   return (
     <ChatConsoleLayout
       userKey={userKey}
-      sidebar={<ChatConsoleInbox headerActions={<AgentPersonalityControl />} />}
+      sidebar={
+        <Suspense fallback={<div className="min-h-0 min-w-0 flex-1" aria-hidden />}>
+          <ChatConsoleInbox headerActions={<AgentPersonalityControl />} />
+        </Suspense>
+      }
     >
       {children}
     </ChatConsoleLayout>

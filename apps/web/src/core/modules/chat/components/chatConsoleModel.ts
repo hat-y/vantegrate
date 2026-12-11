@@ -24,6 +24,25 @@ export type ChatViewKey =
   // Closed conversations (list filter `is_closed=true`).
   | 'closed';
 
+const VIEW_KEYS: ReadonlySet<string> = new Set<ChatViewKey>([
+  'all',
+  'open',
+  'needs',
+  'agent',
+  'mine',
+  'unassigned',
+  'team',
+  'unread',
+  'closed',
+]);
+
+/** `?view=` from the console URL. Unknown values stay on Todas. `all` is the bare URL. */
+export function viewFromSearch(search: string): ChatViewKey {
+  const wanted = new URLSearchParams(search).get('view');
+  if (wanted && wanted !== 'all' && VIEW_KEYS.has(wanted)) return wanted as ChatViewKey;
+  return 'all';
+}
+
 /**
  * Fields the console list adds to a conversation from the T61 DTO (assignment +
  * per-user read marker). Every reader goes through `conversationExtras`.
@@ -172,8 +191,14 @@ export const DRAWER_W = 480;
 export const DRAWER_GAP = 8;
 export const KEY_STEP = 16;
 
+/** List root of whichever app is showing the console. Sellium is the fallback. */
+export function chatConsoleBase(pathname: string | null): string {
+  const match = pathname?.match(/^(\/(?:sellium|arconte)\/chat-console)(?:\/|$)/);
+  return match?.[1] ?? '/sellium/chat-console';
+}
+
 export function hasOpenThread(pathname: string | null): boolean {
-  return !!pathname && /\/sellium\/chat-console\/[^/]+/.test(pathname);
+  return !!pathname && /\/(?:sellium|arconte)\/chat-console\/[^/]+/.test(pathname);
 }
 
 /** Largest list width that still leaves `THREAD_MIN` for the thread. */
@@ -219,4 +244,81 @@ export function messageRole(m: {
   if (m.source === 'system') return 'system';
   if (m.isInbound) return 'client';
   return m.isHumanMessage || m.source === 'human' ? 'human' : 'bot';
+}
+
+// ---------------------------------------------------------------------------
+// List filters (the T61 query params the panel can express exactly)
+// ---------------------------------------------------------------------------
+
+const LIST_CHANNELS = new Set(['Whatsapp', 'Instagram', 'TikTok', 'Web']);
+const LIST_FILTER_KEYS = ['channel', 'folder', 'hitl', 'priority', 'closed', 'name', 'phone'] as const;
+
+/** What the list route can apply to the whole table, not just the loaded page. */
+export interface ConsoleListFilter {
+  channel?: string;
+  /** Folder id, or `none` for conversations in no folder. */
+  folder?: string;
+  hitl?: boolean;
+  priority?: boolean;
+  closed?: boolean;
+  name?: string;
+  phone?: string;
+}
+
+function flag(raw: string | null): boolean | undefined {
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return undefined;
+}
+
+function clip(raw: string | null): string | undefined {
+  const text = raw?.replaceAll('\0', '').trim();
+  if (!text) return undefined;
+  return text.slice(0, 200);
+}
+
+/** `?channel=&folder=&hitl=&priority=&closed=&name=&phone=` from the console URL. */
+export function listFilterFromSearch(search: string): ConsoleListFilter {
+  const params = new URLSearchParams(search);
+  const channel = params.get('channel');
+  const folder = clip(params.get('folder'));
+  const filter: ConsoleListFilter = {};
+  if (channel && LIST_CHANNELS.has(channel)) filter.channel = channel;
+  if (folder === 'none' || (folder && /^[0-9a-f-]{36}$/i.test(folder))) filter.folder = folder;
+  const hitl = flag(params.get('hitl'));
+  const priority = flag(params.get('priority'));
+  const closed = flag(params.get('closed'));
+  if (hitl !== undefined) filter.hitl = hitl;
+  if (priority !== undefined) filter.priority = priority;
+  if (closed !== undefined) filter.closed = closed;
+  const name = clip(params.get('name'));
+  const phone = clip(params.get('phone'));
+  if (name) filter.name = name;
+  if (phone) filter.phone = phone;
+  return filter;
+}
+
+/** Writes the filter onto `params`, replacing any previous filter keys. Leaves `view` alone. */
+export function writeListFilter(params: URLSearchParams, filter: ConsoleListFilter): void {
+  for (const key of LIST_FILTER_KEYS) params.delete(key);
+  if (filter.channel) params.set('channel', filter.channel);
+  if (filter.folder) params.set('folder', filter.folder);
+  if (filter.hitl !== undefined) params.set('hitl', String(filter.hitl));
+  if (filter.priority !== undefined) params.set('priority', String(filter.priority));
+  if (filter.closed !== undefined) params.set('closed', String(filter.closed));
+  if (filter.name) params.set('name', filter.name);
+  if (filter.phone) params.set('phone', filter.phone);
+}
+
+/** Query params of `GET /api/chat/conversations` for this filter. Empty values are omitted. */
+export function listFilterParams(filter: ConsoleListFilter): Record<string, string> {
+  const params: Record<string, string> = {};
+  if (filter.channel) params.channel = filter.channel;
+  if (filter.folder) params.folder = filter.folder;
+  if (filter.hitl !== undefined) params.is_hitl = String(filter.hitl);
+  if (filter.priority !== undefined) params.needs_human = String(filter.priority);
+  if (filter.closed !== undefined) params.is_closed = String(filter.closed);
+  if (filter.name) params.name = filter.name;
+  if (filter.phone) params.phone = filter.phone;
+  return params;
 }

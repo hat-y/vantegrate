@@ -13,11 +13,12 @@ import type { ChatMessageDto } from '@vantegrate/api-types';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 import { COUNTS, conversationDto, reply } from './chatApiFixtures';
+import { resetConsoleSearch } from './consoleNavigation';
 
-vi.mock('next/navigation', () => ({
-  usePathname: () => '/sellium/chat-console',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
-}));
+vi.mock('next/navigation', async () => {
+  const { consoleNavigation } = await import('./consoleNavigation');
+  return consoleNavigation;
+});
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({ permissions: new Set(), roleKey: 'admin', loading: false, error: null }),
 }));
@@ -47,6 +48,7 @@ function msg(over: Partial<ChatMessageDto>): ChatMessageDto {
 beforeEach(() => {
   installLayoutStubs();
   clearPrefs();
+  resetConsoleSearch();
   setViewport(1600);
   setFrameWidth(1600);
   fetchMock.mockReset().mockImplementation(async (url: string) => {

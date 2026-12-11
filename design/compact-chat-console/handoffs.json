@@ -9,7 +9,7 @@
       "startedAt": "2026-12-09T15:46:38.412Z",
       "implementedAt": null,
       "feature": "odd/tasks/rust-backend-migration.md",
-      "note": "T68: building the compact console in apps/web on current chat endpoints"
+      "note": "Slice 1 committed (4097d11): layout, drawer, responsive on current endpoints. Pending: views/counts/assign (T61), summarize route (T65), visual check against the running app."
     }
   }
 }

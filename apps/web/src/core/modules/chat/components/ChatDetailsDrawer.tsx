@@ -5,8 +5,9 @@
  * Detalles / Resumen / Registro / Multimedia. Rendered by the thread body so it
  * has the conversation data; ChatConsoleLayout owns open/tab/focus-return.
  *
- * Detalles shows today's contact data. Resumen hosts the summarize flow and the
- * rating. Registro and Multimedia have no endpoint yet: honest empty states.
+ * Detalles shows today's contact data. Resumen hosts the summarize flow.
+ * The rating lives on the thread header. Registro and Multimedia have no
+ * endpoint yet: honest empty states.
  */
 
 import { useEffect, useRef } from 'react';
@@ -17,7 +18,6 @@ import {
   useChatConsoleChrome,
   type DrawerTab,
 } from './ChatConsoleChrome';
-import ConversationRating from './ConversationRating';
 import SummarizeButton from './SummarizeButton';
 
 const TABS: { key: DrawerTab; label: string }[] = [
@@ -35,7 +35,6 @@ export interface ChatDetailsDrawerProps {
   isHumanInTheLoop: boolean;
   lastActivity: string | null;
   assignedUserName?: string | null;
-  rating: number | null;
 }
 
 function Empty({ title, children }: { title: string; children: string }) {
@@ -178,14 +177,6 @@ export default function ChatDetailsDrawer(props: ChatDetailsDrawerProps) {
         {drawerTab === 'resumen' ? (
           <div className="flex flex-col gap-4">
             <SummarizeButton conversationId={props.conversationId} />
-            <div className="flex flex-col gap-1">
-              <h3 className="text-sm font-semibold">Calificación</h3>
-              <ConversationRating
-                conversationId={props.conversationId}
-                initialRating={props.rating}
-                align="start"
-              />
-            </div>
           </div>
         ) : null}
         {drawerTab === 'registro' ? (

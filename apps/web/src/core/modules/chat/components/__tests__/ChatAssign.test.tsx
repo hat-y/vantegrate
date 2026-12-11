@@ -75,8 +75,7 @@ function thread(over: Partial<React.ComponentProps<typeof ChatConversationBody>>
 }
 
 async function openAssign() {
-  fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Asignar' }));
+  fireEvent.click(screen.getByRole('button', { name: /Asignar o transferir/ }));
   return screen.findByRole('dialog', { name: 'Asignar conversación' });
 }
 
@@ -165,9 +164,19 @@ describe('Asignar', () => {
     thread();
     const panel = await openAssign();
     await within(panel).findByRole('button', { name: 'Ana Molina' });
-    fireEvent.keyDown(panel, { key: 'Escape' });
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Asignar conversación' })).toBeNull();
     expect(calls('/api/chat/conversations/c1/assign')).toHaveLength(0);
+  });
+
+  it('filters the operator list as you type', async () => {
+    thread();
+    const panel = await openAssign();
+    fireEvent.change(await within(panel).findByRole('searchbox', { name: 'Buscar persona' }), {
+      target: { value: 'bru' },
+    });
+    expect(within(panel).queryByRole('button', { name: 'Ana Molina' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Bruno Paz' })).toBeTruthy();
   });
 });
 
