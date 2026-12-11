@@ -3,14 +3,14 @@
  * Each one sent an invoice on a different channel. Real conversations replace this list.
  */
 
-import {
+import type {
+  ArconteConsoleCounts,
+  ArconteConversationDocuments,
+  ArconteDocument,
   ChatAiState,
-  type ArconteConsoleCounts,
-  type ArconteConversationDocuments,
-  type ArconteDocument,
-  type ChatConversationDto,
-  type ChatMessageDto,
-  type ChatMessagePageDto,
+  ChatConversationDto,
+  ChatMessageDto,
+  ChatMessagePageDto,
 } from '@vantegrate/api-types';
 import type { ArconteFilters, ConsoleViewKey } from './console';
 import { SUPPLIERS } from './purchasePrices';
@@ -118,7 +118,8 @@ function conversationOf(example: Example): ChatConversationDto {
     isUnread: example.needsHuman === true,
     createdAt: example.at,
     callsEnabled: false,
-    aiState: example.needsHuman ? ChatAiState.Paused : ChatAiState.Bot,
+    // api-types ships types only, so the enum values are written as their strings.
+    aiState: (example.needsHuman ? 'paused' : 'bot') as ChatAiState,
     latestDocument: {
       id: `${example.id}-doc`,
       code: example.code,
