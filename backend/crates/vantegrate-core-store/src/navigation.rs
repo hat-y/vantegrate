@@ -86,7 +86,6 @@ const CORE_APPS: &[CoreApp] = &[
                 "ArconteInboxPage",
                 None,
             ),
-            tab("consola", "Consola", "ArconteConsolePage", None),
         ],
     },
 ];

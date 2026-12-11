@@ -129,7 +129,6 @@ async fn every_tenant_has_the_core_apps_and_sees_only_its_own() {
                     o("ArconteInboxPage"),
                     None
                 ),
-                (s("arconte"), s("consola"), o("ArconteConsolePage"), None),
             ]
         );
         let foreign: i64 =

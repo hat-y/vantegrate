@@ -3,9 +3,9 @@
 //! needs the object active and `read` (or `view_all` / `modify_all`) on it; any other tab needs
 //! `tab.<app>.<slug>:visible` ("Default On") or `:available` ("Default Off", `defaultOn: false`).
 //! Without grants nothing is listed. An app or tab whose `module_key` the tenant is not licensed
-//! for is invisible (T35); an app without the licence hides all its tabs. The chat console tab,
-//! in Sellium and in Arconte, also needs the read tool (`tool.chat-console-read:execute`), on top
-//! of its tab grant.
+//! for is invisible (T35); an app without the licence hides all its tabs. The chat console tab
+//! lives in Sellium and also needs the read tool (`tool.chat-console-read:execute`), on top of
+//! its tab grant. Arconte does not have a console tab.
 
 use axum::Json;
 use axum::Router;
@@ -32,11 +32,8 @@ pub(crate) fn app_visible(principal: &Principal, slug: &str) -> bool {
 }
 
 /// The extra tool a tab needs on top of its tab grant (the chat console, S3); other tabs need none.
-/// Arconte's Consola is that same console, so it asks for the same tool.
 fn tab_required_tool(app: &str, slug: &str) -> Option<&'static str> {
-    let console =
-        (app == "sellium" && slug == "chat-console") || (app == "arconte" && slug == "consola");
-    console.then_some(TOOL_READ)
+    (app == "sellium" && slug == "chat-console").then_some(TOOL_READ)
 }
 
 /// `Some(default_on)` when the caller may see the tab.
@@ -124,12 +121,12 @@ mod tests {
     use vantegrate_core_types::chat::TOOL_READ;
 
     #[test]
-    fn the_chat_console_needs_the_read_tool_in_sellium_and_arconte() {
+    fn the_chat_console_needs_the_read_tool_only_in_sellium() {
         assert_eq!(
             tab_required_tool("sellium", "chat-console"),
             Some(TOOL_READ)
         );
-        assert_eq!(tab_required_tool("arconte", "consola"), Some(TOOL_READ));
+        assert_eq!(tab_required_tool("arconte", "consola"), None);
         assert_eq!(tab_required_tool("arconte", "chat-console"), None);
         assert_eq!(tab_required_tool("arconte", "process"), None);
         assert_eq!(tab_required_tool("sellium", "panel"), None);

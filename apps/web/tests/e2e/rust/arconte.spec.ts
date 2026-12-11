@@ -8,7 +8,7 @@ import { USERS, bff, loginAs, tenantUrl, unique } from './support';
  * reason; both are asserted, never the reading itself.
  */
 test.describe('Arconte, Mesa de entrada', () => {
-  test('the app opens on its three tabs and the pilot tab is gone', async ({ browser }) => {
+  test('the app opens on Estadísticas and Mesa de entrada, without a console tab', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.acmeAdmin);
     try {
       await page.goto(tenantUrl('acme', '/arconte/mesa-de-entrada'));
@@ -22,7 +22,8 @@ test.describe('Arconte, Mesa de entrada', () => {
       const nav = await bff(page, 'acme', 'GET', '/api/navigation');
       expect(nav.status()).toBe(200);
       const text = JSON.stringify(await nav.json());
-      for (const tab of ['estadisticas', 'mesa-de-entrada', 'consola']) expect(text).toContain(tab);
+      for (const tab of ['estadisticas', 'mesa-de-entrada']) expect(text).toContain(tab);
+      expect(text).not.toContain('"consola"');
       expect(text).not.toContain('"process"');
     } finally {
       await context.close();
