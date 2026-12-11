@@ -1,6 +1,6 @@
 /**
- * Arconte "Consola" thread — `/arconte/consola/[conversationId]`: the same thread component as the
- * Sellium console (reply, Tomar / Devolver, assign, folders), in Arconte mode (document cards).
+ * Arconte "Consola" thread — `/arconte/consola/[conversationId]`: the same thread as the Sellium
+ * console (reply, Tomar / Devolver, assign, folders).
  */
 
 import ChatConsoleThreadView from '@/core/modules/chat/components/ChatConsoleThreadView';
@@ -11,5 +11,5 @@ export default async function ArconteConsoleThreadRoute({
   params: Promise<{ conversationId: string }>;
 }) {
   const { conversationId } = await params;
-  return <ChatConsoleThreadView conversationId={conversationId} mode="arconte" />;
+  return <ChatConsoleThreadView conversationId={conversationId} basePath="/arconte/consola" />;
 }

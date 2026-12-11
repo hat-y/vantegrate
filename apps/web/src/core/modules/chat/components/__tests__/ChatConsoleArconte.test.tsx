@@ -260,6 +260,25 @@ describe("the list in Arconte mode", () => {
 });
 
 describe("the list in Sellium mode", () => {
+  it("is the console Arconte mounts: same views and list, links under /arconte/consola", async () => {
+    pathname = "/arconte/consola";
+    listBody = () => ({ conversations: [conversationDto("c1")] });
+    renderWithQuery(
+      <ChatConsoleLayout
+        userKey="u1"
+        sidebar={<ChatConsoleInbox basePath="/arconte/consola" />}
+      >
+        <div />
+      </ChatConsoleLayout>,
+    );
+    const row = await screen.findByRole("link", { name: /Contacto c1/ });
+    expect(row.getAttribute("href")).toBe("/arconte/consola/c1");
+    expect(calls("/api/chat/conversations")[0].searchParams.get("scope")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Necesitan persona, 1" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Para revisar/ })).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Vistas de la bandeja" })).toBeTruthy();
+  });
+
   it("is unchanged: no scope, Sellium views, links under /sellium/chat-console, no chip, no note", async () => {
     pathname = "/sellium/chat-console";
     listBody = () => ({ conversations: [conversationDto("c1")] });

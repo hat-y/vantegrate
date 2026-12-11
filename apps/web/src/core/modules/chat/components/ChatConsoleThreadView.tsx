@@ -20,11 +20,14 @@ import { CONSOLE_BASE_PATH, type ChatConsoleMode } from './chatConsoleModel';
 export default async function ChatConsoleThreadView({
   conversationId,
   mode = 'sellium',
+  basePath,
 }: {
   conversationId: string;
   mode?: ChatConsoleMode;
+  /** List URL when the thread is open under Arconte. */
+  basePath?: string;
 }) {
-  const INBOX_HREF = CONSOLE_BASE_PATH[mode];
+  const INBOX_HREF = basePath ?? CONSOLE_BASE_PATH[mode];
   let conversation: ChatConversationDto | null = null;
   let messages: ChatMessageDto[] = [];
   let nextCursor: string | null = null;

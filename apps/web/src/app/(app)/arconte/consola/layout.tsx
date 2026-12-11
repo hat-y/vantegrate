@@ -1,7 +1,7 @@
 /**
- * Arconte "Consola" layout (L19): the Sellium chat console in Arconte mode. Keeps the view bar and
- * the list mounted across conversation opens so scroll / filters do not reset; the app gate is the
- * Arconte layout's.
+ * Arconte "Consola" layout: the Sellium chat console, mounted under Arconte. Same views, same
+ * list, same thread. Keeps the view bar and the list mounted across conversation opens so scroll
+ * and filters do not reset. The app gate is the Arconte layout's.
  */
 
 import type { ReactNode } from 'react';
@@ -20,7 +20,7 @@ async function currentUserKey(): Promise<string | undefined> {
 
 export default async function ArconteConsoleLayout({ children }: { children: ReactNode }) {
   return (
-    <ChatConsoleShellView mode="arconte" userKey={await currentUserKey()}>
+    <ChatConsoleShellView basePath="/arconte/consola" userKey={await currentUserKey()}>
       {children}
     </ChatConsoleShellView>
   );
