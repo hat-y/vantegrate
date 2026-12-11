@@ -20,7 +20,12 @@ async fn set_module(tenant: &str, module: &str, licensed: bool) {
     } else {
         "DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = $2"
     };
-    sqlx::query(sql).bind(id).bind(module).execute(&pool).await.unwrap();
+    sqlx::query(sql)
+        .bind(id)
+        .bind(module)
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 /// Every route with the tool it needs; bodies are valid enough to pass validation, so a refusal
