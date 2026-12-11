@@ -20,10 +20,10 @@ describe('chat dock', () => {
     expect(screen.getByText(/ARC-000228/)).toBeTruthy();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Escribir mensaje' }), {
-      target: { value: '¿Quién está más caro?' },
+      target: { value: '¿Quién está más caro en el asado?' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
-    expect(screen.getByText('¿Quién está más caro?')).toBeTruthy();
-    expect(screen.getByText(/Quedó anotado sobre ARC-000228/)).toBeTruthy();
+    expect(screen.getByText('¿Quién está más caro en el asado?')).toBeTruthy();
+    expect(screen.getByText(/12\.180/)).toBeTruthy();
   });
 });
