@@ -87,6 +87,8 @@ export function formatPhone(raw: string | null | undefined): string {
 const CHANNEL_LABELS: Record<string, string> = {
   whatsapp: 'WhatsApp',
   wa: 'WhatsApp',
+  email: 'Correo',
+  mail: 'Correo',
   instagram: 'Instagram',
   ig: 'Instagram',
   tiktok: 'TikTok',

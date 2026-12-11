@@ -9,12 +9,15 @@ import 'server-only';
 
 import { cookies } from 'next/headers';
 import type { ChatConversationDto, ChatMessageDto, ChatMessagePageDto } from '@vantegrate/api-types';
+import { demoConversation, demoMessages } from '@/core/modules/arconte/lib/demoConsole';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
 
 const TIMEOUT_MS = 10_000;
 
 /** `null` when the conversation does not exist (404); throws on any other failure. */
 export async function getConversationServer(id: string): Promise<ChatConversationDto | null> {
+  const demo = demoConversation(id);
+  if (demo) return demo;
   const token = (await cookies()).get('vantegrate_session')?.value;
   if (!token) throw new Error('chat: no hay sesión de usuario (vantegrate_session)');
 
@@ -42,6 +45,8 @@ export async function listMessagesServer(
   id: string,
   limit = 100,
 ): Promise<{ messages: ChatMessageDto[]; nextCursor: string | null }> {
+  const demo = demoMessages(id);
+  if (demo) return { messages: demo.messages.slice(-limit), nextCursor: null };
   const token = (await cookies()).get('vantegrate_session')?.value;
   if (!token) throw new Error('chat: no hay sesión de usuario (vantegrate_session)');
 
