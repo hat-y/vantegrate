@@ -7,19 +7,21 @@
  * period selector stays populated after the demo day. Replace it with the approved invoice lines.
  */
 
-export type MeatCategory = 'Vacuno' | 'Cerdo' | 'Aviar';
+export type PriceCategory = 'Vacuno' | 'Cerdo' | 'Aviar' | 'Insumos' | 'Limpieza';
+export type PriceUnit = 'kg' | 'u' | 'l';
 
 export interface PriceLine {
   article: string;
-  category: MeatCategory;
-  unit: 'kg';
+  category: PriceCategory;
+  unit: PriceUnit;
   supplier: string;
   supplierTaxId: string;
   invoice: string;
   /** Invoice date, `YYYY-MM-DD`. */
   issuedOn: string;
-  qtyKg: number;
-  /** ARS per kg, whole pesos. */
+  /** Quantity in `unit` (kg, units or liters). */
+  qty: number;
+  /** ARS per `unit`, whole pesos. */
   unitPrice: number;
 }
 
@@ -41,18 +43,18 @@ export const SUPPLIERS = {
   oeste: { name: 'Carnicería del Oeste S.R.L.', taxId: '30-67221890-6' },
 } as const satisfies Record<string, SupplierRef>;
 
-type Item = [article: string, category: MeatCategory, qtyKg: number, unitPrice: number];
+type Item = [article: string, category: PriceCategory, qty: number, unitPrice: number, unit?: PriceUnit];
 
 function invoice(supplier: SupplierRef, issuedOn: string, number: string, items: Item[]): PriceLine[] {
-  return items.map(([article, category, qtyKg, unitPrice]) => ({
+  return items.map(([article, category, qty, unitPrice, unit = 'kg']) => ({
     article,
     category,
-    unit: 'kg',
+    unit,
     supplier: supplier.name,
     supplierTaxId: supplier.taxId,
     invoice: number,
     issuedOn,
-    qtyKg,
+    qty,
     unitPrice,
   }));
 }
@@ -74,6 +76,7 @@ export const PRICE_LINES: PriceLine[] = [
     ['Matambre', 'Vacuno', 40, 12450],
     ['Bondiola', 'Cerdo', 55, 7890],
     ['Costillar de cerdo', 'Cerdo', 80, 6840],
+    ['Bolsas al vacío', 'Insumos', 120, 890, 'u'],
   ]),
   ...invoice(P, '2026-12-08', 'FC A 0007-00015402', [
     ['Asado', 'Vacuno', 95, 11450],
@@ -84,6 +87,7 @@ export const PRICE_LINES: PriceLine[] = [
     ['Pechuga de pollo', 'Aviar', 90, 6120],
     ['Pata muslo', 'Aviar', 70, 4290],
     ['Bondiola', 'Cerdo', 30, 8320],
+    ['Bolsas al vacío', 'Insumos', 80, 940, 'u'],
   ]),
   ...invoice(A, '2026-12-07', 'FC A 0003-00009118', [
     ['Asado', 'Vacuno', 60, 12180],
@@ -96,11 +100,13 @@ export const PRICE_LINES: PriceLine[] = [
     ['Pechito de cerdo', 'Cerdo', 36, 6540],
     ['Pollo entero', 'Aviar', 80, 3890],
     ['Pechuga de pollo', 'Aviar', 40, 6480],
+    ['Detergente industrial', 'Limpieza', 20, 2680, 'l'],
   ]),
   ...invoice(V, '2026-12-09', 'FC A 0008-00006641', [
     ['Pollo entero', 'Aviar', 260, 3410],
     ['Pechuga de pollo', 'Aviar', 120, 5740],
     ['Pata muslo', 'Aviar', 150, 3980],
+    ['Detergente industrial', 'Limpieza', 50, 2460, 'l'],
   ]),
   ...invoice(L, '2026-11-20', 'FC A 0004-00022604', [
     ['Asado', 'Vacuno', 160, 10480],
@@ -178,9 +184,10 @@ export const PRICE_LINES: PriceLine[] = [
     ['Vacío', 'Vacuno', 15, 14900],
   ]),
   ...invoice(O, '2026-06-18', 'FC A 0006-00001277', [['Asado', 'Vacuno', 30, 14800]]),
+  ...invoice(O, '2025-11-04', 'FC A 0006-00000902', [['Tapa de asado', 'Vacuno', 22, 13640]]),
 ];
 
-export const MEAT_CATEGORIES: MeatCategory[] = ['Vacuno', 'Cerdo', 'Aviar'];
+export const PRICE_CATEGORIES: PriceCategory[] = ['Vacuno', 'Cerdo', 'Aviar', 'Insumos', 'Limpieza'];
 
 /** Inclusive start of a period of `days` ending on `AS_OF` (UTC, so the CI clock cannot move it). */
 export function windowStart(days: number, asOf = AS_OF): string {
@@ -191,13 +198,30 @@ export function windowStart(days: number, asOf = AS_OF): string {
   return dt.toISOString().slice(0, 10);
 }
 
-export function linesInWindow(days: number, lines: readonly PriceLine[] = PRICE_LINES): PriceLine[] {
+export function linesInWindow(
+  days: number,
+  lines: readonly PriceLine[] = PRICE_LINES,
+  range?: { from?: string; to?: string },
+): PriceLine[] {
+  const from = range?.from?.trim() ?? '';
+  const to = range?.to?.trim() ?? '';
+  if (from || to) {
+    return lines.filter((line) => (!from || line.issuedOn >= from) && (!to || line.issuedOn <= to) && line.issuedOn <= AS_OF);
+  }
+  if (days <= 0) return lines.filter((line) => line.issuedOn <= AS_OF);
   const start = windowStart(days);
   return lines.filter((line) => line.issuedOn >= start && line.issuedOn <= AS_OF);
 }
 
 export function lineTotal(line: PriceLine): number {
-  return line.qtyKg * line.unitPrice;
+  return line.qty * line.unitPrice;
+}
+
+/** Quantity-weighted average unit price. */
+export function weightedAverage(lines: readonly PriceLine[]): number {
+  const qty = lines.reduce((sum, line) => sum + line.qty, 0);
+  if (qty === 0) return 0;
+  return lines.reduce((sum, line) => sum + line.qty * line.unitPrice, 0) / qty;
 }
 
 /** Latest invoice of each supplier, most expensive first. */
@@ -214,10 +238,15 @@ export function latestQuotes(lines: readonly PriceLine[]): PriceLine[] {
 
 export interface ArticlePrice {
   article: string;
-  category: MeatCategory;
+  category: PriceCategory;
+  unit: PriceUnit;
   suppliers: number;
+  /** Sum of `qty` in the article's unit. `kg` is the same number, kept for the meat totals. */
+  qty: number;
   kg: number;
   spend: number;
+  /** Quantity-weighted average unit price in the lines that built this row. */
+  avgPrice: number;
   minPrice: number;
   minSupplier: string;
   minDate: string;
@@ -226,9 +255,33 @@ export interface ArticlePrice {
   maxDate: string;
   /** `(max - min) / min * 100` of the latest price of each supplier. 0 with a single supplier. */
   spreadPct: number;
+  /**
+   * Mean of each supplier's change from their first to their last invoice in these lines.
+   * `null` when no supplier was bought twice.
+   */
+  changePct: number | null;
   lastPrice: number;
   lastSupplier: string;
   lastDate: string;
+}
+
+/** Average of each supplier's first-to-last price change inside `lines`. */
+export function periodChangePct(lines: readonly PriceLine[]): number | null {
+  const bySupplier = new Map<string, PriceLine[]>();
+  for (const line of lines) {
+    const group = bySupplier.get(line.supplier) ?? [];
+    group.push(line);
+    bySupplier.set(line.supplier, group);
+  }
+  const deltas: number[] = [];
+  for (const group of bySupplier.values()) {
+    const ordered = [...group].sort((a, b) => a.issuedOn.localeCompare(b.issuedOn));
+    if (ordered.length < 2) continue;
+    const delta = changePct(ordered[ordered.length - 1].unitPrice, ordered[0].unitPrice);
+    if (delta !== null) deltas.push(delta);
+  }
+  if (deltas.length === 0) return null;
+  return deltas.reduce((sum, delta) => sum + delta, 0) / deltas.length;
 }
 
 export function articleRows(lines: readonly PriceLine[]): ArticlePrice[] {
@@ -244,12 +297,16 @@ export function articleRows(lines: readonly PriceLine[]): ArticlePrice[] {
     const cheapest = quotes.reduce((a, b) => (a.unitPrice <= b.unitPrice ? a : b));
     const dearest = quotes.reduce((a, b) => (a.unitPrice >= b.unitPrice ? a : b));
     const last = [...group].sort((a, b) => b.issuedOn.localeCompare(a.issuedOn))[0];
+    const qty = group.reduce((sum, line) => sum + line.qty, 0);
     rows.push({
       article,
       category: group[0].category,
+      unit: group[0].unit,
       suppliers: quotes.length,
-      kg: group.reduce((sum, line) => sum + line.qtyKg, 0),
+      qty,
+      kg: qty,
       spend: group.reduce((sum, line) => sum + lineTotal(line), 0),
+      avgPrice: weightedAverage(group),
       minPrice: cheapest.unitPrice,
       minSupplier: cheapest.supplier,
       minDate: cheapest.issuedOn,
@@ -258,6 +315,7 @@ export function articleRows(lines: readonly PriceLine[]): ArticlePrice[] {
       maxDate: dearest.issuedOn,
       spreadPct:
         cheapest.unitPrice === 0 ? 0 : ((dearest.unitPrice - cheapest.unitPrice) / cheapest.unitPrice) * 100,
+      changePct: periodChangePct(group),
       lastPrice: last.unitPrice,
       lastSupplier: last.supplier,
       lastDate: last.issuedOn,
@@ -286,14 +344,14 @@ export function supplierRows(lines: readonly PriceLine[]): SupplierPrice[] {
   const rows: SupplierPrice[] = [];
   for (const [supplier, group] of bySupplier) {
     const kgByArticle = new Map<string, number>();
-    for (const line of group) kgByArticle.set(line.article, (kgByArticle.get(line.article) ?? 0) + line.qtyKg);
+    for (const line of group) kgByArticle.set(line.article, (kgByArticle.get(line.article) ?? 0) + line.qty);
     const cuts = [...kgByArticle.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'))
       .map(([name]) => name);
     rows.push({
       supplier,
       taxId: group[0].supplierTaxId,
-      kg: group.reduce((sum, line) => sum + line.qtyKg, 0),
+      kg: group.reduce((sum, line) => sum + (line.unit === 'kg' ? line.qty : 0), 0),
       spend: group.reduce((sum, line) => sum + lineTotal(line), 0),
       cuts,
     });
@@ -322,6 +380,120 @@ export function previousLine(line: PriceLine, all: readonly PriceLine[] = PRICE_
 export function changePct(current: number, previous: number): number | null {
   if (previous === 0) return null;
   return ((current - previous) / previous) * 100;
+}
+
+/** Articles that rose, the steepest first. */
+export function topIncreases(rows: readonly ArticlePrice[], limit = 5): ArticlePrice[] {
+  return [...rows]
+    .filter((row) => row.changePct !== null && row.changePct > 0.05)
+    .sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0) || a.article.localeCompare(b.article, 'es'))
+    .slice(0, limit);
+}
+
+/**
+ * Pesos that would not have been spent if every line had used the cheapest supplier's
+ * latest price in this set. A line already at or under that price adds nothing.
+ */
+export function potentialSavings(lines: readonly PriceLine[]): number {
+  const cheapest = new Map(articleRows(lines).map((row) => [row.article, row.minPrice]));
+  return lines.reduce((sum, line) => {
+    const floor = cheapest.get(line.article) ?? line.unitPrice;
+    return sum + Math.max(0, line.unitPrice - floor) * line.qty;
+  }, 0);
+}
+
+export interface SupplierPosition {
+  cheapest: number;
+  mid: number;
+  dearest: number;
+}
+
+/** How many of this supplier's articles are the cheapest, the dearest, or in between. */
+export function supplierPosition(
+  supplier: string,
+  market: readonly ArticlePrice[],
+  articles: readonly string[],
+): SupplierPosition {
+  const position: SupplierPosition = { cheapest: 0, mid: 0, dearest: 0 };
+  for (const article of articles) {
+    const row = market.find((item) => item.article === article);
+    if (!row || row.suppliers < 2 || row.minSupplier === row.maxSupplier) {
+      position.mid += 1;
+      continue;
+    }
+    if (row.minSupplier === supplier) position.cheapest += 1;
+    else if (row.maxSupplier === supplier) position.dearest += 1;
+    else position.mid += 1;
+  }
+  return position;
+}
+
+export type SpendGrain = 'week' | 'month';
+
+export function seriesGrain(days: number): SpendGrain {
+  return days > 0 && days <= 60 ? 'week' : 'month';
+}
+
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+function bucketStart(iso: string, grain: SpendGrain): string {
+  if (grain === 'month') return `${iso.slice(0, 7)}-01`;
+  const dt = new Date(`${iso}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
+  return dt.toISOString().slice(0, 10);
+}
+
+function bucketLabel(key: string, grain: SpendGrain): string {
+  if (grain === 'week') return `${key.slice(8, 10)}/${key.slice(5, 7)}`;
+  const month = MONTHS[Number(key.slice(5, 7)) - 1] ?? key.slice(5, 7);
+  return `${month} ${key.slice(0, 4)}`;
+}
+
+export interface SpendPoint {
+  key: string;
+  label: string;
+  spend: number;
+  changePct: number | null;
+}
+
+/**
+ * Spend per week or month, and the average of each article's price change against the
+ * previous bucket. The first bucket has no change.
+ */
+export function spendSeries(lines: readonly PriceLine[], grain: SpendGrain): SpendPoint[] {
+  const groups = new Map<string, PriceLine[]>();
+  for (const line of lines) {
+    const key = bucketStart(line.issuedOn, grain);
+    const group = groups.get(key) ?? [];
+    group.push(line);
+    groups.set(key, group);
+  }
+  let previous = new Map<string, number>();
+  return [...groups.keys()].sort().map((key) => {
+    const group = groups.get(key) ?? [];
+    const byArticle = new Map<string, PriceLine[]>();
+    for (const line of group) {
+      const list = byArticle.get(line.article) ?? [];
+      list.push(line);
+      byArticle.set(line.article, list);
+    }
+    const averages = new Map<string, number>();
+    for (const [article, list] of byArticle) averages.set(article, weightedAverage(list));
+    const deltas: number[] = [];
+    for (const [article, avg] of averages) {
+      const before = previous.get(article);
+      if (before === undefined) continue;
+      const delta = changePct(avg, before);
+      if (delta !== null) deltas.push(delta);
+    }
+    previous = averages;
+    return {
+      key,
+      label: bucketLabel(key, grain),
+      spend: group.reduce((sum, line) => sum + lineTotal(line), 0),
+      changePct: deltas.length === 0 ? null : deltas.reduce((sum, delta) => sum + delta, 0) / deltas.length,
+    };
+  });
 }
 
 export function priceCoverage(lines: readonly PriceLine[]): {

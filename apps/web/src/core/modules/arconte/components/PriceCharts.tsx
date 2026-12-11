@@ -8,7 +8,13 @@
  */
 
 import { formatNumber } from '../lib/format';
-import type { PriceLine } from '../lib/purchasePrices';
+import type { PriceLine, PriceUnit, SpendPoint } from '../lib/purchasePrices';
+
+const UNIT_CAPTION: Record<PriceUnit, string> = {
+  kg: 'Pesos por kg',
+  u: 'Pesos por unidad',
+  l: 'Pesos por litro',
+};
 
 const SERIES = [
   { stroke: 'stroke-primary', dot: 'bg-primary' },
@@ -72,7 +78,7 @@ export function PriceColumns({
     <figure className="min-w-0">
       <figcaption className="text-sm font-semibold">Último precio por proveedor</figcaption>
       <p className="mt-0.5 text-xs text-text-muted">
-        Pesos por kilo. La escala va de {pesos(bounds.floor)} a {pesos(bounds.ceil)}.
+        {UNIT_CAPTION[ordered[0].unit]}. La escala va de {pesos(bounds.floor)} a {pesos(bounds.ceil)}.
       </p>
       <div role="img" aria-label={label} className="mt-4 flex flex-col gap-3">
         {ordered.map((quote) => {
@@ -111,7 +117,17 @@ export function PriceHistoryChart({ article, lines }: { article: string; lines: 
   const suppliers = [...new Set(lines.map((line) => line.supplier))].sort((a, b) => a.localeCompare(b, 'es'));
   const dated = [...lines].sort((a, b) => a.issuedOn.localeCompare(b.issuedOn) || a.supplier.localeCompare(b.supplier, 'es'));
   const dates = [...new Set(dated.map((line) => line.issuedOn))];
-  const bounds = niceBounds(lines.map((line) => line.unitPrice));
+  let qtySum = 0;
+  let spendSum = 0;
+  const average = dates.map((iso) => {
+    for (const line of dated) {
+      if (line.issuedOn !== iso) continue;
+      qtySum += line.qty;
+      spendSum += line.qty * line.unitPrice;
+    }
+    return { iso, price: qtySum === 0 ? 0 : spendSum / qtySum };
+  });
+  const bounds = niceBounds([...lines.map((line) => line.unitPrice), ...average.map((point) => point.price)]);
   const ticks = ticksOf(bounds);
   const span = Math.max(1, bounds.ceil - bounds.floor);
   const minDate = Date.parse(`${dates[0]}T00:00:00Z`);
@@ -143,7 +159,9 @@ export function PriceHistoryChart({ article, lines }: { article: string; lines: 
   return (
     <figure className="min-w-0">
       <figcaption className="text-sm font-semibold">Evolución del precio</figcaption>
-      <p className="mt-0.5 text-xs text-text-muted">Pesos por kilo en cada factura del período.</p>
+      <p className="mt-0.5 text-xs text-text-muted">
+        {UNIT_CAPTION[lines[0].unit]} en cada factura del período. La línea punteada es el promedio ponderado acumulado.
+      </p>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="mt-2 h-56 w-full">
         {ticks.map((tick) => (
           <g key={tick}>
@@ -153,6 +171,16 @@ export function PriceHistoryChart({ article, lines }: { article: string; lines: 
             </text>
           </g>
         ))}
+        {average.length > 1 ? (
+          <path
+            d={average.map((point, i) => `${i === 0 ? 'M' : 'L'} ${xOf(point.iso)},${yOf(point.price)}`).join(' ')}
+            fill="none"
+            className="stroke-text-muted"
+            strokeWidth={2}
+            strokeDasharray="6 4"
+            strokeLinecap="round"
+          />
+        ) : null}
         {suppliers.map((name, index) => {
           const points = dated.filter((line) => line.supplier === name);
           const d = points.map((point, i) => `${i === 0 ? 'M' : 'L'} ${xOf(point.issuedOn)},${yOf(point.unitPrice)}`).join(' ');
@@ -192,6 +220,10 @@ export function PriceHistoryChart({ article, lines }: { article: string; lines: 
         ))}
       </svg>
       <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
+        <li className="flex min-w-0 items-center gap-2 text-xs font-semibold text-text-muted">
+          <span aria-hidden="true" className="w-4 border-t-2 border-dashed border-current" />
+          Promedio ponderado
+        </li>
         {suppliers.map((name, index) => (
           <li key={name} className="flex min-w-0 items-center gap-2 text-xs font-semibold text-text-muted">
             <span aria-hidden="true" className={`size-2.5 flex-none rounded-full ${SERIES[index % SERIES.length].dot}`} />
@@ -199,6 +231,155 @@ export function PriceHistoryChart({ article, lines }: { article: string; lines: 
           </li>
         ))}
       </ul>
+    </figure>
+  );
+}
+
+function pctText(value: number): string {
+  const text = formatNumber(Math.abs(value), 1, 1);
+  if (value > 0.05) return `+${text}%`;
+  if (value < -0.05) return `-${text}%`;
+  return '0,0%';
+}
+
+export function TopRisers({ rows }: { rows: { article: string; changePct: number }[] }) {
+  if (rows.length === 0) {
+    return <p className="text-sm text-text-muted">Ningún artículo subió de precio en este período.</p>;
+  }
+  const max = Math.max(...rows.map((row) => row.changePct), 0.1);
+  const label = `Artículos que más subieron: ${rows.map((row) => `${row.article} ${pctText(row.changePct)}`).join(', ')}`;
+  return (
+    <div role="img" aria-label={label} className="flex flex-col gap-3">
+      {rows.map((row) => (
+        <div key={row.article}>
+          <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+            <span className="min-w-0 truncate font-semibold">{row.article}</span>
+            <span className="font-mono text-sm font-bold text-status-danger tabular-nums">{pctText(row.changePct)}</span>
+          </div>
+          <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-surface-alt">
+            <div className="h-full rounded-full bg-status-danger" style={{ width: `${Math.max(8, (row.changePct / max) * 100)}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SupplierMix({
+  supplier,
+  cheapest,
+  mid,
+  dearest,
+}: {
+  supplier: string;
+  cheapest: number;
+  mid: number;
+  dearest: number;
+}) {
+  const rows = [
+    { label: 'El más barato', value: cheapest, tone: 'bg-status-success' },
+    { label: 'En el precio medio', value: mid, tone: 'bg-primary' },
+    { label: 'El más caro', value: dearest, tone: 'bg-status-danger' },
+  ];
+  const max = Math.max(1, ...rows.map((row) => row.value));
+  const label = `${supplier}: más barato en ${cheapest} artículos, en el medio en ${mid}, el más caro en ${dearest}`;
+  return (
+    <div role="img" aria-label={label} className="flex flex-col gap-3">
+      {rows.map((row) => (
+        <div key={row.label}>
+          <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+            <span className="font-semibold">{row.label}</span>
+            <span className="font-mono text-sm font-bold tabular-nums">{row.value}</span>
+          </div>
+          <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-surface-alt">
+            <div className={`h-full rounded-full ${row.tone}`} style={{ width: `${Math.max(row.value === 0 ? 0 : 8, (row.value / max) * 100)}%` }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function SpendCombo({ points }: { points: SpendPoint[] }) {
+  if (points.length === 0) return <p className="text-sm text-text-muted">No hay facturas en este período.</p>;
+  const W = 700;
+  const H = 240;
+  const padL = 72;
+  const padR = 48;
+  const padT = 16;
+  const padB = 32;
+  const maxSpend = Math.max(...points.map((point) => point.spend), 1);
+  const step = niceStep(maxSpend);
+  const ceil = Math.max(step, Math.ceil(maxSpend / step) * step);
+  const spendTicks = ticksOf({ floor: 0, ceil, step });
+  const changes = points.flatMap((point) => (point.changePct === null ? [] : [point.changePct]));
+  const changeBounds = changes.length > 0 ? niceBounds(changes) : { floor: 0, ceil: 10, step: 2 };
+  const changeTicks = ticksOf(changeBounds);
+  const slot = (W - padL - padR) / points.length;
+  const barW = Math.min(28, slot * 0.55);
+  const ySpend = (value: number) => padT + (1 - value / ceil) * (H - padT - padB);
+  const yChange = (value: number) => {
+    const span = Math.max(1, changeBounds.ceil - changeBounds.floor);
+    return padT + (1 - (value - changeBounds.floor) / span) * (H - padT - padB);
+  };
+  const line = points.flatMap((point, index) =>
+    point.changePct === null ? [] : [{ index, value: point.changePct }],
+  );
+  const label = `Gasto y variación de precios: ${points.map((point) => `${point.label} gasto ${pesos(point.spend)}${point.changePct === null ? '' : `, variación ${pctText(point.changePct)}`}`).join('; ')}`;
+
+  return (
+    <figure className="min-w-0">
+      <figcaption className="text-sm font-semibold">Gasto y variación de precios</figcaption>
+      <p className="mt-0.5 text-xs text-text-muted">
+        Barras: gasto del período en pesos. Línea: variación promedio de los precios contra el tramo anterior.
+      </p>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} className="mt-2 h-56 w-full">
+        {spendTicks.map((tick) => (
+          <g key={`s-${tick}`}>
+            <line x1={padL} x2={W - padR} y1={ySpend(tick)} y2={ySpend(tick)} className="stroke-border-subtle" strokeDasharray="4 4" />
+            <text x={padL - 8} y={ySpend(tick) + 4} textAnchor="end" className="fill-text-muted text-xs font-semibold">
+              {pesos(tick)}
+            </text>
+          </g>
+        ))}
+        {changeTicks.map((tick) => (
+          <text key={`c-${tick}`} x={W - padR + 8} y={yChange(tick) + 4} className="fill-status-danger text-xs font-semibold">
+            {pctText(tick)}
+          </text>
+        ))}
+        {points.map((point, index) => {
+          const x = padL + slot * index + (slot - barW) / 2;
+          const y = ySpend(point.spend);
+          return (
+            <g key={point.key}>
+              <rect x={x} y={y} width={barW} height={Math.max(0, ySpend(0) - y)} rx={3} className="fill-primary" />
+              <text x={padL + slot * index + slot / 2} y={H - 8} textAnchor="middle" className="fill-text-muted text-xs font-semibold">
+                {point.label}
+              </text>
+            </g>
+          );
+        })}
+        {line.length > 1 ? (
+          <path
+            d={line.map((point, i) => `${i === 0 ? 'M' : 'L'} ${padL + slot * point.index + slot / 2},${yChange(point.value)}`).join(' ')}
+            fill="none"
+            className="stroke-status-danger"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+        {line.map((point) => (
+          <circle
+            key={`d-${point.index}`}
+            cx={padL + slot * point.index + slot / 2}
+            cy={yChange(point.value)}
+            r={4}
+            className="stroke-status-danger fill-surface"
+            strokeWidth={2}
+          />
+        ))}
+      </svg>
     </figure>
   );
 }
