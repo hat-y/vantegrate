@@ -1,4 +1,4 @@
-//! Arconte documents (T6 of arconte-os, migration 0034): `/api/v1/arconte/documents` and
+//! Arconte documents (T6 of arconte-os, migration 0037): `/api/v1/arconte/documents` and
 //! `/settings` over HTTP against the running server (`TENANCY_BASE_URL`, tenants `acme` and
 //! `globex`) and superuser SQL (`TENANCY_ADMIN_DATABASE_URL`, bypasses RLS: every query filters
 //! the tenant) to create documents, as the intake (T7) does not exist yet. Needs

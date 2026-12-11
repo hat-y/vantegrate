@@ -1,4 +1,4 @@
-//! Arconte documents, lines and settings (T6 of arconte-os, migration 0034). Everything runs in a
+//! Arconte documents, lines and settings (T6 of arconte-os, migration 0037). Everything runs in a
 //! [`TenantTx`] (RLS binds the tenant). NUMERIC and JSONB travel as text, like the rest of the
 //! store; a document code (`ARC-000147`) is assigned by a database trigger, never by the caller.
 //! Column names that reach SQL text are `&'static str` chosen by the API from a fixed table.
