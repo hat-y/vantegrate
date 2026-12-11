@@ -18,6 +18,7 @@ import { UserProfileDropdown } from '@/core/components/ui/UserProfileDropdown';
 import { buildTabHref } from '@/core/tabs/VantegrateCatalogAdapter';
 import { installJwt401Interceptor } from '@/core/tabs/hooks/useLogoutCleanup';
 import { useLogout } from '@/core/auth/useLogout';
+import DemoChatDock from '@/core/modules/arconte/components/DemoChatDock';
 import '@/core/components/icons';
 
 export interface AppShellProps {
@@ -226,6 +227,7 @@ export default function AppShell({
           {children}
         </section>
       </main>
+      <DemoChatDock />
     </div>
   );
 }
