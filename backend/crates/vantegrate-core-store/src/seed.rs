@@ -768,11 +768,7 @@ mod tests {
         let loaded = load_fixtures(&dir).unwrap();
         let slugs: Vec<_> = loaded.fixtures.iter().map(|f| f.slug.as_str()).collect();
         assert_eq!(slugs, ["acme", "bravik", "globex"]);
-        let demo = loaded
-            .fixtures
-            .iter()
-            .find(|f| f.slug == "bravik")
-            .unwrap();
+        let demo = loaded.fixtures.iter().find(|f| f.slug == "bravik").unwrap();
         assert_eq!(
             demo.licensed_modules(),
             [
@@ -791,10 +787,7 @@ mod tests {
         let emails: Vec<_> = demo.users.iter().map(|u| u.email.as_str()).collect();
         assert_eq!(
             emails,
-            [
-                "admin@bravik.example.test",
-                "operator@bravik.example.test"
-            ]
+            ["admin@bravik.example.test", "operator@bravik.example.test"]
         );
         let operator = &demo.users[1];
         assert_eq!(operator.permission_sets, ["operator"]);
@@ -809,6 +802,12 @@ mod tests {
                 .grants
                 .iter()
                 .any(|g| g == "tool.chat-console-send:execute")
+        );
+        assert!(
+            op_set
+                .grants
+                .iter()
+                .any(|g| g == "tool.chat-console-transfer:execute")
         );
     }
 

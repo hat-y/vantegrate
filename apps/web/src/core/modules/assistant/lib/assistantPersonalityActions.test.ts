@@ -102,9 +102,9 @@ describe('getPublishedAssistantPersonalityAction', () => {
     expect(fetchEffectiveGrantsMock).not.toHaveBeenCalled();
   });
 
-  it('allows operator with chat:configure_agent', async () => {
+  it('allows operator with setup:manage', async () => {
     mockSession('operator');
-    fetchEffectiveGrantsMock.mockResolvedValueOnce(['chat:read', 'chat:configure_agent']);
+    fetchEffectiveGrantsMock.mockResolvedValueOnce(['tool.chat-console-read:execute', 'setup:manage']);
     listAssistantRuntimeConfigs.mockResolvedValueOnce({ items: [], count: 0 });
     const result = await getPublishedAssistantPersonalityAction();
     expect(result.ok).toBe(true);
@@ -113,7 +113,7 @@ describe('getPublishedAssistantPersonalityAction', () => {
 
   it('forbids operator without the grant when /me has keys', async () => {
     mockSession('operator');
-    fetchEffectiveGrantsMock.mockResolvedValueOnce(['chat:read', 'chat:send']);
+    fetchEffectiveGrantsMock.mockResolvedValueOnce(['tool.chat-console-read:execute', 'tool.chat-console-send:execute']);
     const result = await getPublishedAssistantPersonalityAction();
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe('FORBIDDEN');
@@ -148,7 +148,7 @@ describe('applyAssistantPersonalityAction', () => {
 
   it('rejects operator without grant', async () => {
     mockSession('operator');
-    fetchEffectiveGrantsMock.mockResolvedValueOnce(['chat:read']);
+    fetchEffectiveGrantsMock.mockResolvedValueOnce(['tool.chat-console-read:execute']);
     const result = await applyAssistantPersonalityAction(personality);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe('FORBIDDEN');

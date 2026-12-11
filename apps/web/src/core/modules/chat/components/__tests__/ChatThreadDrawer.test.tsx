@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh, push: vi.fn() }),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
-  useEffectivePermissions: () => ({ permissions: new Set(['tool.chat-console-read:execute', 'tool.chat-console-take-control:execute', 'tool.chat-console-return-control:execute']), loading: false, error: null }),
+  useEffectivePermissions: () => ({ permissions: new Set(['tool.chat-console-read:execute', 'tool.chat-console-take-control:execute', 'tool.chat-console-transfer:execute', 'tool.chat-console-return-control:execute']), loading: false, error: null }),
 }));
 
 const { default: ChatConsoleLayout } = await import('../ChatConsoleLayout');

@@ -9,6 +9,7 @@ export const CHAT_TOOL = {
   takeControl: 'tool.chat-console-take-control:execute',
   returnControl: 'tool.chat-console-return-control:execute',
   send: 'tool.chat-console-send:execute',
+  transfer: 'tool.chat-console-transfer:execute',
 } as const;
 
 export interface PermissionState {

@@ -23,4 +23,14 @@ Antes de modificar código, abre **únicamente** el documento de la capa que vas
 ## Verificación Antes de Cerrar Cualquier PR
 Ejecuta siempre las compuertas deterministas correspondientes a las carpetas tocadas:
 - Frontend: `pnpm typecheck`, `pnpm lint` (incluye reglas de `DESIGN.md`), y tests afectados.
-- Backend: `cargo clippy -- -D warnings`, `cargo test` (incluye suite RLS contra Postgres real) y `typeshare --check`.
+- Backend: `cargo fmt --all --check`, `cargo clippy -- -D warnings`, `cargo test` (incluye suite RLS contra Postgres real) y `typeshare --check`.
+
+## Lecciones Aprendidas (errores que ya rompieron CI/CD; no repetirlos)
+Cada error nuevo que rompa CI/CD o una entrega se agrega acá como regla, con la fecha y el síntoma.
+1. **Formato Rust antes de commitear** (2026-12-10, CI backend rojo en `main`): correr `cargo fmt --all` y verificar `cargo fmt --all --check` antes de cada commit que toque `backend/`.
+2. **Tests independientes de la zona horaria** (2026-12-10, CI web rojo: `expected '06:05' to be '09:05'`): el CI corre en UTC. Nunca construir fechas locales (`new Date(y, m, d, h)`) para esperar una hora de Buenos Aires; usar instantes `Date.UTC(...)`. Correr los tests web también con `TZ=UTC` antes de pushear.
+3. **Suite de contratos completa, no por partes** (2026-12-10): `scripts/contracts/run-rust.sh` corta en la primera suite que falla y oculta las siguientes. Antes de dar por verde, correrla completa hasta `exit=0`.
+4. **Cambiar un permiso o gate obliga a buscar todos los tests que lo otorgan** (2026-12-10, `records_rust` quedó desactualizado): grep del recurso (`tab.<app>.<slug>`, `tool.<name>`) en `backend/tests/` y `apps/web/src/` y actualizar fixtures en el mismo commit.
+5. **Varias sesiones en paralelo comparten el mismo `.git`** (2026-12-10, se pusheó una rama ajena a `main`): cada sesión trabaja solo en su worktree y su rama; nunca `push`, `reset`, `checkout` ni `stash` sobre ramas o worktrees ajenos, y nunca pushear directo a `main` (siempre PR). Para la suite de contratos usar un `CONTRACT_PORT` propio (el 3918 por defecto choca entre sesiones).
+6. **Tests que comparten una cuenta fixture no corren en paralelo** (2026-12-10, CI backend: `auth_limits` 429 `RATE_LIMITED` en la cuenta de contrato): el límite de login por email+tenant es estado en memoria del servidor; una suite que gasta o usa ese cupo corre con `--test-threads=1` o cada test registra su propia cuenta. Que pase local no prueba nada: el runner de CI tiene otra cantidad de hilos.
+7. **El límite de tiempo de cada suite deja margen para el runner de CI** (2026-12-10, `records_rust` cortada por `alarm 300` tras ~295 s, exit 142): si una suite pasa del 60 % de su `alarm` en CI, subir el límite o partirla en el mismo PR.

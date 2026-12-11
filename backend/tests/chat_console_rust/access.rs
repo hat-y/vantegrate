@@ -61,7 +61,7 @@ fn routes(id: Uuid) -> Vec<(Method, String, Option<Value>, &'static str)> {
             Method::POST,
             path(id, "assign"),
             Some(json!({ "userId": null })),
-            SEND,
+            TRANSFER,
         ),
         (
             Method::PUT,
@@ -157,6 +157,7 @@ async fn each_route_needs_its_own_tool_and_a_refusal_writes_nothing() {
         (SEND, user_with(ACME, &[SEND]).await),
         (TAKE, user_with(ACME, &[TAKE]).await),
         (RETURN, user_with(ACME, &[RETURN]).await),
+        (TRANSFER, user_with(ACME, &[TRANSFER]).await),
     ];
     let none = user_with(ACME, &[]).await;
 
@@ -233,12 +234,12 @@ async fn the_hitl_route_with_neither_control_tool_reports_the_take_tool_before_r
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
-async fn the_seed_gives_the_four_tools_to_the_fixture_administrator_only() {
+async fn the_seed_gives_the_five_tools_to_the_fixture_administrator_only() {
     for host in [ACME, GLOBEX] {
         let t = admin(host).await;
         let me = call(Method::GET, host, "/api/v1/auth/me", Some(&t), None).await;
         let perms = me.body["user"]["permissions"].as_array().unwrap().clone();
-        for tool in [READ, SEND, TAKE, RETURN] {
+        for tool in [READ, SEND, TAKE, RETURN, TRANSFER] {
             assert!(perms.contains(&json!(tool)), "{host} {tool}: {perms:?}");
         }
     }

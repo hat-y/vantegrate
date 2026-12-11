@@ -101,6 +101,8 @@ async fn apps_object_tabs_and_component_tabs_follow_their_own_grants() {
             "app.sellium:visible",
             "customers:read",
             "tab.sellium.chat-console:available",
+            // The chat console tab also needs the console read tool (chat-console-permissions S3).
+            "tool.chat-console-read:execute",
         ],
     )
     .await;

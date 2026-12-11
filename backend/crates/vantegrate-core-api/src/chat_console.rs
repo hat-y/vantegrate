@@ -18,7 +18,7 @@
 //! | `PATCH /conversations/{id}/display-name` | send | 200 |
 //! | `POST /conversations/{id}/rating` | send | 201 |
 //! | `PATCH /conversations/{id}/folder` | send | 200 |
-//! | `POST /conversations/{id}/assign` | send | 200 conversation |
+//! | `POST /conversations/{id}/assign` | transfer | 200 conversation (audited) |
 //! | `POST /conversations/{id}/read` | read | 200 |
 //!
 //! Errors: 404 `CONVERSATION_NOT_FOUND` (unknown, foreign tenant or malformed id), 409 for an
@@ -42,13 +42,14 @@ use vantegrate_core_store::chat::{
 use vantegrate_core_store::chat_assign::{AssignOutcome, ViewCounts};
 use vantegrate_core_store::chat_console::DeliveryInfo;
 use vantegrate_core_store::chat_outbound::RetryOutcome;
+use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::chat::{
     ChatConversationDto, ChatConversationPageDto, ChatDisplayNameDto, ChatFolderDto,
     ChatFolderMoveDto, ChatFoldersDto, ChatMessageDto, ChatMessagePageDto, ChatOperatorDto,
     ChatOperatorsDto, ChatRatingDto, ChatReadDto, ChatViewCountsDto, INTERVENTION_WINDOW_HOURS,
     MAX_COMMENT_CHARS, MAX_DISPLAY_NAME_CHARS, MAX_GROUP_CHARS, MAX_MESSAGE_CHARS, TOOL_READ,
-    TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL,
+    TOOL_RETURN_CONTROL, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
 };
 use vantegrate_core_types::grants::{Action, ResourceType};
 
@@ -76,8 +77,12 @@ console_tool!(
     ChatRead = TOOL_READ
 );
 console_tool!(
-    /// `tool.chat-console-send:execute` (TS `chat:send`).
+    /// `tool.chat-console-send:execute`.
     ChatSend = TOOL_SEND
+);
+console_tool!(
+    /// `tool.chat-console-transfer:execute`: assign or reassign a conversation (split from send).
+    ChatTransfer = TOOL_TRANSFER
 );
 
 pub fn routes() -> Router<AppState> {
@@ -931,6 +936,53 @@ async fn list_messages(
     }))
 }
 
+// ---- Audit (S4) ----------------------------------------------------------------------------
+
+const AUDIT_SECTION: &str = "chat_console";
+const AUDIT_TARGET: &str = "conversation";
+
+/// Assignment state of a conversation for an audit snapshot.
+fn assignment_snapshot(user: Option<Uuid>, group: Option<&str>) -> serde_json::Value {
+    serde_json::json!({
+        "assignedUserId": user.map(|u| u.to_string()),
+        "assignmentGroupKey": group,
+    })
+}
+
+/// Control and assignment state: one snapshot per user action, so take control (which also
+/// auto-assigns) is a single row.
+fn control_snapshot(
+    human_in_the_loop: bool,
+    user: Option<Uuid>,
+    group: Option<&str>,
+) -> serde_json::Value {
+    let mut v = assignment_snapshot(user, group);
+    v["isHumanInTheLoop"] = serde_json::json!(human_in_the_loop);
+    v
+}
+
+/// One immutable `setup_audit_trail` row, in the caller's transaction (before its commit).
+async fn audit(
+    tx: &mut TenantTx,
+    actor: Uuid,
+    action: &str,
+    id: Uuid,
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+) -> Result<(), ApiError> {
+    tx.insert_setup_audit(&SetupAuditEntry {
+        actor,
+        action,
+        section: AUDIT_SECTION,
+        target_type: AUDIT_TARGET,
+        target_key: &id.to_string(),
+        before: Some(before),
+        after: Some(after),
+    })
+    .await
+    .map_err(|e| internal(&e))
+}
+
 // ---- Mutations ----------------------------------------------------------------------------
 
 /// Take (`true`, needs take-control) or return (`false`, needs return-control) the conversation.
@@ -999,16 +1051,32 @@ async fn set_human_in_the_loop(
         .map_err(|e| internal(&e))?
         .ok_or_else(conversation_not_found)?;
     let group = current.assignment_group_key.as_deref();
+    let mut assignee = current.assigned_user_id;
     if on {
         // Sellium: taking control assigns the conversation to the one who takes it.
         tx.assign_chat_conversation(id, Some(principal.user.id), group, &actor, now)
             .await
             .map_err(|e| internal(&e))?;
+        assignee = Some(principal.user.id);
     } else if unassign {
         tx.assign_chat_conversation(id, None, group, &actor, now)
             .await
             .map_err(|e| internal(&e))?;
+        assignee = None;
     }
+    audit(
+        &mut tx,
+        principal.user.id,
+        if on { "take_control" } else { "return_control" },
+        id,
+        &control_snapshot(
+            current.is_human_in_the_loop,
+            current.assigned_user_id,
+            group,
+        ),
+        &control_snapshot(on, assignee, group),
+    )
+    .await?;
     // Non-fatal (as in TS): a rule failure is logged and the take/return still commits.
     if let Err(rule_error) = tx
         .apply_chat_folder_rules_isolated(id)
@@ -1272,11 +1340,11 @@ async fn move_to_folder(
 }
 
 /// Assigns to a user (or nobody) and/or a group; a repeat of the current assignment writes
-/// nothing. Any operator with the send tool may assign (supervision by inbox comes later, S37).
+/// nothing. Any operator with the transfer tool may assign (supervision by inbox comes later, S37).
 async fn assign(
     State(state): State<AppState>,
     _licence: RequireModule<SelliumChat>,
-    guard: RequireCapability<ChatSend>,
+    guard: RequireCapability<ChatTransfer>,
     Path(raw_id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChatConversationDto>, ApiError> {
@@ -1308,7 +1376,25 @@ async fn assign(
         .await
         .map_err(|e| internal(&e))?
     {
-        AssignOutcome::Assigned(_) | AssignOutcome::Unchanged(_) => {}
+        AssignOutcome::Assigned(updated) => {
+            audit(
+                &mut tx,
+                principal.user.id,
+                "assign",
+                id,
+                &assignment_snapshot(
+                    current.assigned_user_id,
+                    current.assignment_group_key.as_deref(),
+                ),
+                &assignment_snapshot(
+                    updated.assigned_user_id,
+                    updated.assignment_group_key.as_deref(),
+                ),
+            )
+            .await?;
+        }
+        // A repeat of the current assignment changes nothing: no audit row.
+        AssignOutcome::Unchanged(_) => {}
         AssignOutcome::ConversationNotFound => return Err(conversation_not_found()),
         AssignOutcome::UserUnavailable => {
             return Err(conflict(code::USER_INACTIVE, "the user is not active"));

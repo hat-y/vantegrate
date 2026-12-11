@@ -3,13 +3,15 @@
 //! needs the object active and `read` (or `view_all` / `modify_all`) on it; any other tab needs
 //! `tab.<app>.<slug>:visible` ("Default On") or `:available` ("Default Off", `defaultOn: false`).
 //! Without grants nothing is listed. An app or tab whose `module_key` the tenant is not licensed
-//! for is invisible (T35); an app without the licence hides all its tabs.
+//! for is invisible (T35); an app without the licence hides all its tabs. The Sellium chat console
+//! tab also needs the read tool (`tool.chat-console-read:execute`), on top of its tab grant.
 
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
 use vantegrate_core_store::navigation::NavRow;
+use vantegrate_core_types::chat::TOOL_READ;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::navigation::{NavAppDto, NavTabDto, NavigationDto};
 
@@ -28,6 +30,11 @@ pub(crate) fn app_visible(principal: &Principal, slug: &str) -> bool {
         && !caps.allows(ResourceType::App, slug, Action::Hidden)
 }
 
+/// The extra tool a tab needs on top of its tab grant (the chat console, S3); other tabs need none.
+fn tab_required_tool(app: &str, slug: &str) -> Option<&'static str> {
+    (app == "sellium" && slug == "chat-console").then_some(TOOL_READ)
+}
+
 /// `Some(default_on)` when the caller may see the tab.
 fn tab_access(principal: &Principal, row: &NavRow, app: &str, slug: &str) -> Option<bool> {
     let caps = &principal.capabilities;
@@ -37,6 +44,11 @@ fn tab_access(principal: &Principal, row: &NavRow, app: &str, slug: &str) -> Opt
                 .into_iter()
                 .any(|a| caps.allows(ResourceType::Object, resource, a));
         return readable.then_some(true);
+    }
+    if let Some(tool) = tab_required_tool(app, slug)
+        && !caps.allows(ResourceType::Tool, tool, Action::Execute)
+    {
+        return None;
     }
     let key = format!("{app}.{slug}");
     if caps.allows(ResourceType::Tab, &key, Action::Visible) {

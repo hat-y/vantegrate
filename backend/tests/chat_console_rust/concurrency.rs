@@ -114,7 +114,7 @@ async fn two_simultaneous_replies_on_an_unassigned_conversation_assign_it_once()
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn two_simultaneous_assignments_chain_their_events_in_commit_order() {
-    let t = user_with(ACME, &[READ, SEND]).await;
+    let t = user_with(ACME, &[READ, TRANSFER]).await;
     let x = sub(&user_with(ACME, &[]).await).to_string();
     let y = sub(&user_with(ACME, &[]).await).to_string();
     for round in 0..ROUNDS {

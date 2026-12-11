@@ -141,7 +141,10 @@ async fn create(
     let (target, level) = share_body(&body)?;
     let (mut tx, _, record) = open_shareable(&state, &principal, &api_name, &raw_id).await?;
     if !tx.user_exists(target).await.map_err(|e| internal(&e))? {
-        let mut err = ApiError::bad_request("UNKNOWN_TARGET", format!("No se encontró el usuario {target}"));
+        let mut err = ApiError::bad_request(
+            "UNKNOWN_TARGET",
+            format!("No se encontró el usuario {target}"),
+        );
         err.errors = vec![vantegrate_core_types::FieldError {
             pointer: "/userId".into(),
             detail: "no such user".into(),

@@ -5,13 +5,20 @@ use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
 /// Tool keys of the console. The TS permissions `chat:{read,send,take_control,return_control}`
-/// became four tools granted with `:execute` (a tool has one action; adding actions needs a
-/// migration of the grants CHECK). Granted to every set holding `setup:manage` by the seed.
+/// became tools granted with `:execute` (a tool has one action; adding actions needs a
+/// migration of the grants CHECK); `transfer` (assign) is split from `send`. Granted to every set holding `setup:manage` by the seed.
 pub const TOOL_READ: &str = "chat-console-read";
 pub const TOOL_SEND: &str = "chat-console-send";
 pub const TOOL_TAKE_CONTROL: &str = "chat-console-take-control";
 pub const TOOL_RETURN_CONTROL: &str = "chat-console-return-control";
-pub const CONSOLE_TOOLS: [&str; 4] = [TOOL_READ, TOOL_SEND, TOOL_TAKE_CONTROL, TOOL_RETURN_CONTROL];
+pub const TOOL_TRANSFER: &str = "chat-console-transfer";
+pub const CONSOLE_TOOLS: [&str; 5] = [
+    TOOL_READ,
+    TOOL_SEND,
+    TOOL_TAKE_CONTROL,
+    TOOL_RETURN_CONTROL,
+    TOOL_TRANSFER,
+];
 
 /// Hours since the last activity during which a conversation can be taken or answered (TS
 /// `INTERVENTION_WINDOW_MS`).

@@ -11,6 +11,7 @@ mod audit_order;
 mod channel_integrations;
 mod chat;
 mod chat_assign;
+mod chat_console_grants;
 mod chat_store;
 mod definitions;
 mod field_index;

@@ -1,4 +1,5 @@
 import { createNavApp } from '@/core/navigation/createNavApp';
+import { CHAT_TOOL } from '@/core/modules/chat/lib/chatToolGate';
 
 /**
  * Sellium navigation data.
@@ -23,7 +24,7 @@ export const SELLIUM_NAV = createNavApp({
       label: 'Consola de chat',
       slug: 'chat-console',
       componentKey: 'SelliumChatConsolePage',
-      requiredPermission: 'chat:read',
+      requiredPermission: CHAT_TOOL.read,
     },
     {
       id: 'customers',

@@ -17,7 +17,7 @@ describe('filterNavByRequiredPermission', () => {
           label: 'Chat',
           slug: 'chat-console',
           componentKey: 'X',
-          requiredPermission: 'chat:read',
+          requiredPermission: 'tool.chat-console-read:execute',
         },
         {
           id: 'customers',
@@ -40,7 +40,7 @@ describe('filterNavByRequiredPermission', () => {
     const filtered = filterNavByRequiredPermission(apps, new Set());
     expect(filtered[0]?.tabs.map((t) => t.SLUG)).toEqual(['free']);
     expect(
-      tabAllowedByRequiredPermission({ REQUIRED_PERMISSION: 'chat:read' }, new Set()),
+      tabAllowedByRequiredPermission({ REQUIRED_PERMISSION: 'tool.chat-console-read:execute' }, new Set()),
     ).toBe(false);
     expect(tabAllowedByRequiredPermission({}, new Set())).toBe(true);
   });
@@ -68,14 +68,14 @@ describe('filterNavByRequiredPermission', () => {
   it('tabAllowedByRequiredPermission respects exact key', () => {
     expect(
       tabAllowedByRequiredPermission(
-        { REQUIRED_PERMISSION: 'chat:read' },
-        new Set(['chat:read']),
+        { REQUIRED_PERMISSION: 'tool.chat-console-read:execute' },
+        new Set(['tool.chat-console-read:execute']),
       ),
     ).toBe(true);
     expect(
       tabAllowedByRequiredPermission(
-        { REQUIRED_PERMISSION: 'chat:read' },
-        new Set(['chat:send']),
+        { REQUIRED_PERMISSION: 'tool.chat-console-read:execute' },
+        new Set(['tool.chat-console-send:execute']),
       ),
     ).toBe(false);
   });

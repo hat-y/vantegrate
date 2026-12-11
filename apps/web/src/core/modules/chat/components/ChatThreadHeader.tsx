@@ -5,8 +5,9 @@
  * tag + "+N", Tomar/Devolver, info button, ⋮ menu. Labels collapse by the
  * thread's width (container queries). On phone: back | name + channel | take | ⋮.
  *
- * Asignar lives in the ⋮ menu (T61 assign route) and the assignee shows as a
- * tag; Cerrar is omitted because no endpoint closes a conversation today.
+ * Asignar lives in the ⋮ menu (T61 assign route) and needs
+ * `tool.chat-console-transfer:execute` (hidden without it, fail-closed while the
+ * permissions load); the assignee shows as a tag; Cerrar is omitted because no endpoint closes a conversation today.
  */
 
 import { useState } from 'react';
@@ -14,6 +15,8 @@ import Link from 'next/link';
 import { ChevronLeft, Info } from 'lucide-react';
 import type { ChatConversationDto } from '@vantegrate/api-types';
 import { getChannelLabel } from '@/core/lib/format';
+import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { getChannelIconSrc } from './ChannelGlyph';
 import ChatAssignPanel from './ChatAssignPanel';
@@ -59,6 +62,7 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
   const channelIcon = getChannelIconSrc(props.channel);
   const channelLabel = getChannelLabel(props.channel) || 'Canal';
   const [assigning, setAssigning] = useState(false);
+  const canTransfer = canUseChatTool(useEffectivePermissions(), CHAT_TOOL.transfer);
 
   return (
     <header
@@ -158,9 +162,12 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
             <Info className="h-4 w-4" aria-hidden />
           </button>
         )}
-        <ChatThreadMenu heading={props.contactTitle} onAssign={() => setAssigning(true)} />
+        <ChatThreadMenu
+          heading={props.contactTitle}
+          onAssign={canTransfer ? () => setAssigning(true) : undefined}
+        />
       </div>
-      {assigning ? (
+      {assigning && canTransfer ? (
         <ChatAssignPanel
           conversationId={props.conversationId}
           assignedUserId={props.assignedUserId}
