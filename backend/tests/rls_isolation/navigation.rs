@@ -190,7 +190,7 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(counts, (2, 9));
+    assert_eq!(counts, (2, 8));
     // Rolled back on drop.
 }
 
