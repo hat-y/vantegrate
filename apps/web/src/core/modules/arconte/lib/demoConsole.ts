@@ -3,13 +3,14 @@
  * Each one sent an invoice on a different channel. Real conversations replace this list.
  */
 
-import type {
-  ArconteConsoleCounts,
-  ArconteConversationDocuments,
-  ArconteDocument,
-  ChatConversationDto,
-  ChatMessageDto,
-  ChatMessagePageDto,
+import {
+  ChatAiState,
+  type ArconteConsoleCounts,
+  type ArconteConversationDocuments,
+  type ArconteDocument,
+  type ChatConversationDto,
+  type ChatMessageDto,
+  type ChatMessagePageDto,
 } from '@vantegrate/api-types';
 import type { ArconteFilters, ConsoleViewKey } from './console';
 import { SUPPLIERS } from './purchasePrices';
@@ -116,6 +117,8 @@ function conversationOf(example: Example): ChatConversationDto {
     lastMessagePreview: example.preview,
     isUnread: example.needsHuman === true,
     createdAt: example.at,
+    callsEnabled: false,
+    aiState: example.needsHuman ? ChatAiState.Paused : ChatAiState.Bot,
     latestDocument: {
       id: `${example.id}-doc`,
       code: example.code,
