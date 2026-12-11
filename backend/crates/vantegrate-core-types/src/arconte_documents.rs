@@ -31,6 +31,57 @@ pub const DOCUMENT_TYPES: [&str; 7] = [
 /// Export formats.
 pub const EXPORT_FORMATS: [&str; 4] = ["xlsx", "csv", "csv-semicolon", "tsv"];
 
+/// Severity of a validation check (T8): `OK`, `WARN` or `ERROR`. An `ERROR` blocks the approval.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum ArconteSeverity {
+    Ok,
+    Warn,
+    Error,
+}
+
+/// One validation check of a document (port of `ArconteValidator.Check`): `code` is the stable
+/// technical name (`REQUIRED`, `SUPPLIER_TAX_ID`, `BUYER_TAX_ID`, `TOTALS`, `LINES`, `CAE`,
+/// `DUPLICATE`, `CONFIDENCE`, `QR`, `REREAD`), `message` is shown to the person (Spanish) and
+/// `field` is the API name of the field to fix (`totalAmount`, `supplierTaxId`...), when there is one.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteValidationCheck {
+    pub code: String,
+    pub severity: ArconteSeverity,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
+/// Level of an alert (T8): `warn` counts in `alertCount`, `info` only informs.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArconteAlertLevel {
+    Warn,
+    Info,
+}
+
+/// One alert of a document (port of `ArconteAlerts.Alert`): what draws attention compared with
+/// what is known of the same supplier. They inform; they never block the approval.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteAlert {
+    /// `FUTURE_DATE`, `OLD_DATE`, `NEW_SUPPLIER`, `TWIN`, `AMOUNT`, `PRICE`, `DUE_SOON`, `OVERDUE`.
+    pub code: String,
+    pub level: ArconteAlertLevel,
+    /// Short title (Spanish).
+    pub label: String,
+    /// What was compared and found (Spanish).
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
 /// One line of a document.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -90,10 +141,10 @@ pub struct ArconteDocument {
     pub qr_status: Option<String>,
     pub notes: Option<String>,
     pub alert_count: i32,
-    /// Validation checks (filled by the validation engine, T8).
-    pub validation: Value,
-    /// Alerts (filled by the alert engine, T8).
-    pub alerts: Value,
+    /// Validation checks, recomputed after every reading and every edit (T8).
+    pub validation: Vec<ArconteValidationCheck>,
+    /// Alerts, recomputed with the validation (T8); `alertCount` counts the `warn` ones.
+    pub alerts: Vec<ArconteAlert>,
     pub error_message: Option<String>,
     pub processing_ms: Option<i32>,
     pub model: Option<String>,
@@ -157,6 +208,38 @@ pub struct ArconteExportRequest {
     pub ids: Option<Vec<String>>,
 }
 
+/// Largest file of the upload intake (4 MB: the base64 and the n8n request must fit in memory).
+pub const UPLOAD_MAX_BYTES: usize = 4 * 1024 * 1024;
+/// Most files of one upload request.
+pub const UPLOAD_MAX_FILES: usize = 8;
+/// Body limit of `POST /documents/upload`: the files plus the multipart framing.
+pub const UPLOAD_BODY_LIMIT: usize = UPLOAD_MAX_FILES * UPLOAD_MAX_BYTES + 256 * 1024;
+/// Content types the intake stores (decided from the file's bytes, never from its name).
+pub const UPLOAD_CONTENT_TYPES: [&str; 4] =
+    ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+
+/// Outcome of one file of `POST /api/v1/arconte/documents/upload`: accepted with the new document
+/// (status `processing`), or rejected with a `code` (`ARCONTE_FILE_TYPE_NOT_SUPPORTED`,
+/// `ARCONTE_FILE_TOO_LARGE`, `ARCONTE_FILE_EMPTY`, `ARCONTE_UPLOAD_FAILED`) and a Spanish `reason`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteUploadFile {
+    pub file_name: String,
+    pub accepted: bool,
+    pub document_id: Option<String>,
+    pub code: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// Answer of the upload: one entry per file, in the order received.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteUploadResponse {
+    pub files: Vec<ArconteUploadFile>,
+}
+
 /// Settings of the tenant (`GET` / `PUT /api/v1/arconte/settings`). `features` keys: AutoApprove,
 /// Reread, Agreement, ConfirmReading, Duplicates, Alerts, FiscalCode, Ask, EmailIntake,
 /// WhatsAppIntake, WhatsAppReply.
@@ -179,4 +262,64 @@ pub struct ArconteSettings {
     pub reading_models: Vec<String>,
     pub control_model: String,
     pub timeout_sec: i32,
+}
+
+/// One slice of the Estadísticas charts: a status, a channel, a day/week, a supplier or a currency.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteInsightsSlice {
+    /// Status / channel key, `YYYY-MM-DD` (series), supplier name or currency code (totals).
+    pub key: String,
+    #[typeshare(serialized_as = "i32")]
+    pub total: i64,
+    /// Approved/exported amount, NUMERIC as a decimal string (suppliers and totals only).
+    pub amount: Option<String>,
+    /// Currency of `amount` (suppliers only).
+    pub currency: Option<String>,
+}
+
+/// `GET /api/v1/arconte/insights?days=30|60|90|365`: the figures of the period for the tenant
+/// (port of the Salesforce `ArconteInsights.getImpact`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArconteInsights {
+    pub days: i32,
+    /// `day` (up to 90 days) or `week` (365 days); the series has one entry per bucket, zeros included.
+    pub granularity: String,
+    /// Everything that came in during the period.
+    #[typeshare(serialized_as = "i32")]
+    pub received: i64,
+    /// Read: in review, validated, approved or exported.
+    #[typeshare(serialized_as = "i32")]
+    pub read: i64,
+    /// Approved or exported with no human touch.
+    #[typeshare(serialized_as = "i32")]
+    pub untouched: i64,
+    /// In `review` or `validated`.
+    #[typeshare(serialized_as = "i32")]
+    pub waiting: i64,
+    /// In `error`.
+    #[typeshare(serialized_as = "i32")]
+    pub failed: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub with_alerts: i64,
+    /// Mean reading time in seconds (one decimal), absent without readings.
+    pub average_seconds: Option<String>,
+    pub manual_minutes: i32,
+    /// `untouched × manualMinutes / 60`, one decimal, as text.
+    pub hours_saved: String,
+    /// Sum of the approved/exported totals in `amountCurrency` (the currency with most documents).
+    pub amount_processed: String,
+    pub amount_currency: Option<String>,
+    /// Approved/exported amount per currency.
+    pub totals: Vec<ArconteInsightsSlice>,
+    pub series: Vec<ArconteInsightsSlice>,
+    /// Top 6 suppliers by amount in `amountCurrency`.
+    pub top_suppliers: Vec<ArconteInsightsSlice>,
+    /// One entry per status, zeros included.
+    pub by_status: Vec<ArconteInsightsSlice>,
+    /// One entry per channel, zeros included.
+    pub by_source: Vec<ArconteInsightsSlice>,
 }

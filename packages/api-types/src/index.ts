@@ -124,6 +124,57 @@ export interface ApplyPersonalityRequest {
 	assistantConfig: AssistantConfig;
 }
 
+/** Level of an alert (T8): `warn` counts in `alertCount`, `info` only informs. */
+export enum ArconteAlertLevel {
+	Warn = "warn",
+	Info = "info",
+}
+
+/**
+ * One alert of a document (port of `ArconteAlerts.Alert`): what draws attention compared with
+ * what is known of the same supplier. They inform; they never block the approval.
+ */
+export interface ArconteAlert {
+	/** `FUTURE_DATE`, `OLD_DATE`, `NEW_SUPPLIER`, `TWIN`, `AMOUNT`, `PRICE`, `DUE_SOON`, `OVERDUE`. */
+	code: string;
+	level: ArconteAlertLevel;
+	/** Short title (Spanish). */
+	label: string;
+	/** What was compared and found (Spanish). */
+	message: string;
+	field?: string;
+}
+
+/** Conversations per view of the bar (independent of the list's filters). */
+export interface ArconteConsoleCounts {
+	all: number;
+	review: number;
+	error: number;
+	approved: number;
+	mine: number;
+	exported: number;
+}
+
+/** Severity of a validation check (T8): `OK`, `WARN` or `ERROR`. An `ERROR` blocks the approval. */
+export enum ArconteSeverity {
+	Ok = "OK",
+	Warn = "WARN",
+	Error = "ERROR",
+}
+
+/**
+ * One validation check of a document (port of `ArconteValidator.Check`): `code` is the stable
+ * technical name (`REQUIRED`, `SUPPLIER_TAX_ID`, `BUYER_TAX_ID`, `TOTALS`, `LINES`, `CAE`,
+ * `DUPLICATE`, `CONFIDENCE`, `QR`, `REREAD`), `message` is shown to the person (Spanish) and
+ * `field` is the API name of the field to fix (`totalAmount`, `supplierTaxId`...), when there is one.
+ */
+export interface ArconteValidationCheck {
+	code: string;
+	severity: ArconteSeverity;
+	message: string;
+	field?: string;
+}
+
 /** One line of a document. */
 export interface ArconteDocumentLine {
 	lineNumber: number;
@@ -176,10 +227,10 @@ export interface ArconteDocument {
 	qrStatus?: string;
 	notes?: string;
 	alertCount: number;
-	/** Validation checks (filled by the validation engine, T8). */
-	validation: unknown;
-	/** Alerts (filled by the alert engine, T8). */
-	alerts: unknown;
+	/** Validation checks, recomputed after every reading and every edit (T8). */
+	validation: ArconteValidationCheck[];
+	/** Alerts, recomputed with the validation (T8); `alertCount` counts the `warn` ones. */
+	alerts: ArconteAlert[];
 	errorMessage?: string;
 	processingMs?: number;
 	model?: string;
@@ -190,6 +241,11 @@ export interface ArconteDocument {
 	createdAt: string;
 	updatedAt: string;
 	lines?: ArconteDocumentLine[];
+}
+
+/** `GET /api/v1/arconte/conversations/{id}/documents`: the documents of the conversation, oldest first. */
+export interface ArconteConversationDocuments {
+	documents: ArconteDocument[];
 }
 
 /** Counts for the filter bar: per status and per source (each ignores its own filter). */
@@ -223,6 +279,64 @@ export interface ArconteExportRequest {
 	format?: string;
 	/** Chosen documents (approved or already exported); empty = every approved one. */
 	ids?: string[];
+}
+
+/** One slice of the Estadísticas charts: a status, a channel, a day/week, a supplier or a currency. */
+export interface ArconteInsightsSlice {
+	/** Status / channel key, `YYYY-MM-DD` (series), supplier name or currency code (totals). */
+	key: string;
+	total: number;
+	/** Approved/exported amount, NUMERIC as a decimal string (suppliers and totals only). */
+	amount?: string;
+	/** Currency of `amount` (suppliers only). */
+	currency?: string;
+}
+
+/**
+ * `GET /api/v1/arconte/insights?days=30|60|90|365`: the figures of the period for the tenant
+ * (port of the Salesforce `ArconteInsights.getImpact`).
+ */
+export interface ArconteInsights {
+	days: number;
+	/** `day` (up to 90 days) or `week` (365 days); the series has one entry per bucket, zeros included. */
+	granularity: string;
+	/** Everything that came in during the period. */
+	received: number;
+	/** Read: in review, validated, approved or exported. */
+	read: number;
+	/** Approved or exported with no human touch. */
+	untouched: number;
+	/** In `review` or `validated`. */
+	waiting: number;
+	/** In `error`. */
+	failed: number;
+	withAlerts: number;
+	/** Mean reading time in seconds (one decimal), absent without readings. */
+	averageSeconds?: string;
+	manualMinutes: number;
+	/** `untouched × manualMinutes / 60`, one decimal, as text. */
+	hoursSaved: string;
+	/** Sum of the approved/exported totals in `amountCurrency` (the currency with most documents). */
+	amountProcessed: string;
+	amountCurrency?: string;
+	/** Approved/exported amount per currency. */
+	totals: ArconteInsightsSlice[];
+	series: ArconteInsightsSlice[];
+	/** Top 6 suppliers by amount in `amountCurrency`. */
+	topSuppliers: ArconteInsightsSlice[];
+	/** One entry per status, zeros included. */
+	byStatus: ArconteInsightsSlice[];
+	/** One entry per channel, zeros included. */
+	bySource: ArconteInsightsSlice[];
+}
+
+/** The newest live document of a conversation: what the row's chip shows ("ARC-000147 · En revisión"). */
+export interface ArconteLatestDocument {
+	id: string;
+	code: string;
+	/** Status key: `processing`, `review`, `validated`, `approved`, `exported`, `error`. */
+	status: string;
+	supplierName?: string;
 }
 
 /**
@@ -348,6 +462,24 @@ export interface ArconteSettings {
 	readingModels: string[];
 	controlModel: string;
 	timeoutSec: number;
+}
+
+/**
+ * Outcome of one file of `POST /api/v1/arconte/documents/upload`: accepted with the new document
+ * (status `processing`), or rejected with a `code` (`ARCONTE_FILE_TYPE_NOT_SUPPORTED`,
+ * `ARCONTE_FILE_TOO_LARGE`, `ARCONTE_FILE_EMPTY`, `ARCONTE_UPLOAD_FAILED`) and a Spanish `reason`.
+ */
+export interface ArconteUploadFile {
+	fileName: string;
+	accepted: boolean;
+	documentId?: string;
+	code?: string;
+	reason?: string;
+}
+
+/** Answer of the upload: one entry per file, in the order received. */
+export interface ArconteUploadResponse {
+	files: ArconteUploadFile[];
 }
 
 /** `POST /api/v1/users/:id/permission-sets/:key` body (optional; no body = no expiration). */
@@ -642,6 +774,10 @@ export interface ChatConversationDto {
 	/** Has an inbound message newer than the caller's read marker. */
 	isUnread: boolean;
 	createdAt: string;
+	/** Arconte mode (`scope=arconte`) only: the newest live document of the conversation. */
+	latestDocument?: ArconteLatestDocument;
+	/** Arconte mode only: how many live documents the conversation carries. */
+	documentCount?: number;
 }
 
 export interface ChatConversationPageDto {
@@ -819,6 +955,8 @@ export interface ChatViewCountsDto {
 	withAgent: number;
 	unread: number;
 	open: number;
+	/** Conversations per Arconte view: only with `scope=arconte` (or a tenant without Sellium chat). */
+	arconte?: ArconteConsoleCounts;
 }
 
 /** A set that is a component of a group. */

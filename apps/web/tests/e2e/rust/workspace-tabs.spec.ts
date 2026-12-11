@@ -23,6 +23,23 @@ const STORAGE_KEY = 'vantegrate:tabs:v2';
 
 const storedTabs = (page: Page) => page.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEY);
 
+/**
+ * Waits until the app has opened its landing tab and persisted it. Right after the login
+ * redirect the landing tab is opened (and written to the store) asynchronously, once the
+ * navigation has loaded; a store seeded before that write is overwritten by it, and the reload
+ * then reads the app's own store instead of the seeded one. The tests that seed the store call
+ * this first so the seed is the last write before the reload.
+ */
+async function waitForTabStoreToSettle(page: Page): Promise<void> {
+  await expect(page.getByRole('tab').first()).toBeVisible();
+  await expect
+    .poll(async () => {
+      const raw = await storedTabs(page);
+      return raw !== null && (JSON.parse(raw) as { tabs: unknown[] }).tabs.length > 0;
+    })
+    .toBe(true);
+}
+
 test.describe('routes around the shell', () => {
   test('a visitor without a session is sent to /login', async ({ page }) => {
     await page.goto(tenantUrl('bravik', '/sellium/customers'));
@@ -177,6 +194,7 @@ test.describe('workspace tab bar', () => {
   test('a stale store schema is discarded and no Inicio tab is seeded', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikAdmin);
     try {
+      await waitForTabStoreToSettle(page);
       await page.evaluate((key) => {
         window.localStorage.setItem(
           key,
@@ -226,6 +244,7 @@ test.describe('workspace tab bar', () => {
         lastSeenByActor: {},
         localLamport: 2,
       };
+      await waitForTabStoreToSettle(page);
       await page.evaluate(
         ({ key, value }) => window.localStorage.setItem(key, JSON.stringify(value)),
         { key: STORAGE_KEY, value: shape },

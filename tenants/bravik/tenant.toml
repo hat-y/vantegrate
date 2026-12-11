@@ -7,9 +7,9 @@ dev_fixture = true
 slug = "bravik"
 name = "Bravik Tool"
 
-# Module licences (exact keys of vantegrate-core-types::modules): chat console, orders, product
-# media and assistant runtime. Arconte is not used by this demo, so it is not licensed.
-modules = ["assistant-runtime", "media", "sellium-chat", "sellium-orders"]
+# Module licences (exact keys of vantegrate-core-types::modules): Arconte, chat console, orders,
+# product media and assistant runtime.
+modules = ["arconte", "assistant-runtime", "media", "sellium-chat", "sellium-orders"]
 
 # --- RBAC fixtures (T9a, ADR-0002) ----------------------------------------------------------
 # Capabilities come ONLY from permission sets / groups minus muting sets; roles are a visibility
@@ -41,6 +41,9 @@ grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "tool.chat-console-transfer:execute",
+    # Arconte (T9): documents read/edit/delete, approve and export.
+    "arconte_documents:read", "arconte_documents:edit", "arconte_documents:delete",
+    "tool.arconte_approve:execute", "tool.arconte_export:execute",
     "categories:read",
     "categories:create",
     "categories:edit",

@@ -23,7 +23,7 @@ export type HostSource = Request | Headers | null | undefined;
 export interface BackendFetchInit {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
   signal?: AbortSignal;
 }
 
@@ -114,7 +114,7 @@ export async function backendFetch(
   return fetch(url.toString(), {
     method: init.method,
     headers: init.headers,
-    body: init.body,
+    body: init.body as BodyInit | undefined,
     signal: init.signal,
     cache: 'no-store',
   });

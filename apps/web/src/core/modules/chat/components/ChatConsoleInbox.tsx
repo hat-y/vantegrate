@@ -11,6 +11,8 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Info } from 'lucide-react';
+import { CONSOLE_VIEW_NAMES, NO_FILTERS, type ArconteFilters } from '@/core/modules/arconte/lib/console';
 import ChatInboxSidebar from '@/core/modules/chat/components/ChatInboxSidebar';
 import {
   invalidateConsole,
@@ -22,8 +24,9 @@ import {
   toConsoleConversation,
   toConsoleFolder,
 } from '@/core/modules/chat/lib/consoleConversation';
+import { ChatConsoleModeProvider } from './ChatConsoleMode';
 import { ChatViewsContext } from './ChatViewsContext';
-import { type ChatViewKey } from './chatConsoleModel';
+import { type ChatConsoleMode, type ChatViewKey } from './chatConsoleModel';
 
 const VIEW_KEYS: readonly string[] = [
   'all',
@@ -40,7 +43,19 @@ const VIEW_KEYS: readonly string[] = [
 /** Pause after the last keystroke before the API is asked. */
 export const SEARCH_DEBOUNCE_MS = 300;
 
-export default function ChatConsoleInbox({ headerActions }: { headerActions?: ReactNode }) {
+/**
+ * `mode="arconte"` is the Arconte face of the console (L19): the list calls use `scope=arconte`,
+ * the bar shows the Arconte views with their counts, the Canal / Estado / Proveedor filters go to
+ * the server, rows carry the document chip, and the "Queda en las dos" note closes the column.
+ */
+export default function ChatConsoleInbox({
+  headerActions,
+  mode = 'sellium',
+}: {
+  headerActions?: ReactNode;
+  mode?: ChatConsoleMode;
+}) {
+  const arconte = mode === 'arconte';
   const queryClient = useQueryClient();
   const [view, setView] = useState<ChatViewKey>('all');
   // Deep link from the Sellium Panel: `/sellium/chat-console?view=<key>` opens that view.
@@ -48,23 +63,31 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
   const [deepLinked, setDeepLinked] = useState<ChatViewKey | null>(null);
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get('view');
-    if (wanted && wanted !== 'all' && VIEW_KEYS.includes(wanted)) {
+    const known = arconte ? CONSOLE_VIEW_NAMES : VIEW_KEYS;
+    if (wanted && wanted !== 'all' && known.includes(wanted)) {
       /* eslint-disable react-hooks/set-state-in-effect -- one-shot read of the URL on mount */
       setView(wanted as ChatViewKey);
       setDeepLinked(wanted as ChatViewKey);
       /* eslint-enable react-hooks/set-state-in-effect */
     }
-  }, []);
+  }, [arconte]);
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
   useEffect(() => {
     const t = window.setTimeout(() => setTerm(search.trim()), SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(t);
   }, [search]);
+  // Arconte filters: typed values go out after the person stops typing.
+  const [typedFilters, setTypedFilters] = useState<ArconteFilters>(NO_FILTERS);
+  const [filters, setFilters] = useState<ArconteFilters>(NO_FILTERS);
+  useEffect(() => {
+    const t = window.setTimeout(() => setFilters(typedFilters), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [typedFilters]);
   // A search looks in every conversation: the view filters do not apply to it.
-  const list = useConversationsQuery(term ? 'all' : view, term);
-  const counts = useViewCountsQuery();
-  const folders = useFoldersQuery();
+  const list = useConversationsQuery(term ? 'all' : view, term, { mode, filters: arconte ? filters : undefined });
+  const counts = useViewCountsQuery(mode);
+  const folders = useFoldersQuery(mode);
 
   const conversations = useMemo(
     () =>
@@ -88,8 +111,9 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
       loadMoreFailed: list.isFetchNextPageError,
       loadMore: () => void list.fetchNextPage(),
       refresh: () => void invalidateConsole(queryClient),
+      arconte: arconte ? { filters: typedFilters, setFilters: setTypedFilters } : undefined,
     }),
-    [counts.data, search, list, queryClient],
+    [counts.data, search, list, queryClient, arconte, typedFilters],
   );
 
   const problem = list.isError && !list.isFetchNextPageError
@@ -99,6 +123,7 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
       : null;
 
   return (
+    <ChatConsoleModeProvider mode={mode}>
     <ChatViewsContext.Provider value={state}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {problem ? (
@@ -119,7 +144,17 @@ export default function ChatConsoleInbox({ headerActions }: { headerActions?: Re
             headerActions={headerActions}
           />
         </div>
+        {arconte ? (
+          <p role="note" className="flex items-start gap-2 border-t border-border-subtle px-3 py-2 text-xs text-text-muted">
+            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <span>
+              <b className="text-text-main">Queda en las dos.</b> Si la empresa también tiene Sellium, esta misma
+              conversación se ve en su consola. Si solo tiene Arconte, se ve acá.
+            </span>
+          </p>
+        ) : null}
       </div>
     </ChatViewsContext.Provider>
+    </ChatConsoleModeProvider>
   );
 }

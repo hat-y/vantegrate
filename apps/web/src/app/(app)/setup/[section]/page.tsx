@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
-import { requireSetupManage } from '@/core/auth/me';
-import { SETUP_REGISTRY } from '@/core/setup/registry';
+import { fetchMe, requireSetupManage } from '@/core/auth/me';
+import { setupSectionsFor } from '@/core/setup/sections';
 import { SetupHome } from '@/core/setup/components/SetupHome';
 
 /**
@@ -24,7 +24,9 @@ export default async function SetupSectionPage({
 
 
   const { section } = await params;
-  const knownSection = SETUP_REGISTRY.find(
+  const me = await fetchMe();
+  const sections = setupSectionsFor(me.kind === 'ok' ? me.modules : []);
+  const knownSection = sections.find(
     (s) => s.ID === section.toLowerCase(),
   );
 
@@ -32,5 +34,5 @@ export default async function SetupSectionPage({
     notFound();
   }
 
-  return <SetupHome sections={SETUP_REGISTRY} />;
+  return <SetupHome sections={sections} />;
 }

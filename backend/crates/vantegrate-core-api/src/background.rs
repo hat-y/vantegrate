@@ -4,16 +4,26 @@
 use std::sync::Arc;
 use vantegrate_core_jobs::{JobRunner, RunnerConfig};
 use vantegrate_core_outbound::Outbound;
+use vantegrate_core_storage::Storage;
 
 use vantegrate_core_store::Store;
 use vantegrate_core_store::secrets::SecretKeys;
 
 use crate::chat_dispatch::{DispatchConfig, Dispatcher};
 
-pub fn runner(store: Store, outbound: Outbound) -> JobRunner {
+pub fn runner(
+    store: Store,
+    outbound: Outbound,
+    storage: Storage,
+    keys: Option<Arc<SecretKeys>>,
+) -> JobRunner {
     let runner = JobRunner::new(store, RunnerConfig::default());
     // Chat bot (T63): one n8n call per debounced burst of inbound messages.
-    crate::chat_bot::register(runner, outbound)
+    let runner = crate::chat_bot::register(runner, outbound.clone());
+    // Arconte reading (T7 of arconte-os): one n8n call per uploaded or reprocessed document.
+    let runner = crate::arconte_reading::register(runner, outbound.clone(), storage.clone());
+    // Arconte WhatsApp intake (T11): downloads the media of an inbound message into a document.
+    crate::arconte_whatsapp::register(runner, outbound, storage, keys)
 }
 
 /// The outbound chat dispatcher (T66): the only sender of bot and operator replies. Not a job

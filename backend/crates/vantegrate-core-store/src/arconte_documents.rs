@@ -1,4 +1,4 @@
-//! Arconte documents, lines and settings (T6 of arconte-os, migration 0034). Everything runs in a
+//! Arconte documents, lines and settings (T6 of arconte-os, migration 0037). Everything runs in a
 //! [`TenantTx`] (RLS binds the tenant). NUMERIC and JSONB travel as text, like the rest of the
 //! store; a document code (`ARC-000147`) is assigned by a database trigger, never by the caller.
 //! Column names that reach SQL text are `&'static str` chosen by the API from a fixed table.
@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{StoreError, TenantTx, new_id};
 
-const DOC_COLS: &str = "id, code, status, source, source_reference, file_name, content_type, \
+pub(crate) const DOC_COLS: &str = "id, code, status, source, source_reference, file_name, content_type, \
     file_size, document_type, letter, point_of_sale, document_number, issue_date, due_date, \
     supplier_name, supplier_tax_id, supplier_foreign, buyer_name, buyer_tax_id, payment_terms, \
     currency, net_amount::text AS net_amount, non_taxed_amount::text AS non_taxed_amount, \
@@ -17,7 +17,8 @@ const DOC_COLS: &str = "id, code, status, source, source_reference, file_name, c
     total_amount::text AS total_amount, cae, cae_due_date, confidence::text AS confidence, \
     field_confidence::text AS field_confidence, corrected_fields, human_touched, qr_status, notes, \
     alert_count, validation::text AS validation, alerts::text AS alerts, error_message, \
-    processing_ms, model, approved_at, approved_by, exported_at, created_by, created_at, updated_at";
+    processing_ms, model, approved_at, approved_by, exported_at, created_by, created_at, updated_at, \
+    conversation_id";
 
 const LINE_COLS: &str = "line_number, code, description, quantity::text AS quantity, unit, \
     unit_price::text AS unit_price, vat_rate::text AS vat_rate, amount::text AS amount";
@@ -73,6 +74,8 @@ pub struct ArconteDocumentRow {
     pub created_by: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Conversation of the console the document arrived in (WhatsApp); `None` for uploads.
+    pub conversation_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -97,6 +100,60 @@ pub enum PatchValue {
     Numeric(Option<String>),
 }
 
+/// A file received by an intake (manual upload, WhatsApp): the document starts in `processing`.
+#[derive(Debug, Clone)]
+pub struct NewArconteUpload<'a> {
+    pub id: Uuid,
+    /// `upload`, `whatsapp` or `email`.
+    pub source: &'a str,
+    /// `<conversation id>:<message id>` for WhatsApp; `None` for uploads.
+    pub source_reference: Option<&'a str>,
+    pub conversation_id: Option<Uuid>,
+    pub storage_key: &'a str,
+    pub file_name: &'a str,
+    pub content_type: &'a str,
+    pub file_size: i64,
+    /// The person who uploaded it; `None` when it arrived by itself (WhatsApp).
+    pub created_by: Option<Uuid>,
+}
+
+/// What the reading worker needs of a document: its status and the stored file.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteFileRow {
+    pub status: String,
+    pub storage_key: Option<String>,
+    pub file_name: Option<String>,
+    pub content_type: Option<String>,
+}
+
+/// A document in `processing` for longer than this is stuck (its reading job died): it may be
+/// reprocessed like one in `review`, `validated` or `error`.
+pub const STUCK_PROCESSING_MINUTES: i32 = 10;
+
+/// A previous document of the same supplier, for the alerts (T8).
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteHistoryRow {
+    pub id: Uuid,
+    pub code: String,
+    pub document_type: Option<String>,
+    pub point_of_sale: Option<String>,
+    pub document_number: Option<String>,
+    pub issue_date: Option<NaiveDate>,
+    pub total_amount: Option<String>,
+    pub currency: Option<String>,
+    /// Its lines with a unit price, in order (filled by [`TenantTx::arconte_supplier_history`]).
+    #[sqlx(skip)]
+    pub lines: Vec<ArconteHistoryLine>,
+}
+
+/// A line with a unit price of a previous document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArconteHistoryLine {
+    pub code: Option<String>,
+    pub description: Option<String>,
+    pub unit_price: String,
+}
+
 /// Filters of the list; `status` / `source` are single keys.
 #[derive(Debug, Clone, Default)]
 pub struct ArconteDocumentFilter {
@@ -116,6 +173,38 @@ pub struct ArconteSummaryRow {
     pub finished: i64,
     /// Of those, the ones no person touched.
     pub finished_untouched: i64,
+}
+
+/// `(key, documents, amount)` of one slice of the Estadísticas aggregates.
+pub type ArconteSliceRow = (String, i64, Option<String>);
+
+/// The business timezone of the Estadísticas page: period boundaries and day/week buckets use
+/// its calendar days (a document created at 02:30 UTC counts on the previous Buenos Aires day).
+/// There is no tenant timezone setting yet; a per-tenant value replaces this constant later.
+pub const ARCONTE_BUSINESS_TIMEZONE: &str = "America/Argentina/Buenos_Aires";
+
+/// The `date_trunc` unit of the insights series.
+fn series_bucket(weekly: bool) -> &'static str {
+    if weekly { "week" } else { "day" }
+}
+
+/// Raw aggregates of the Estadísticas page (see `arconte_insights`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArconteInsightsRow {
+    pub received: i64,
+    pub read: i64,
+    pub untouched: i64,
+    pub waiting: i64,
+    pub failed: i64,
+    pub with_alerts: i64,
+    /// Mean reading time in seconds, one decimal, as text.
+    pub average_seconds: Option<String>,
+    pub by_status: Vec<ArconteSliceRow>,
+    pub by_source: Vec<ArconteSliceRow>,
+    /// Approved/exported amount per currency, most documents first.
+    pub totals: Vec<ArconteSliceRow>,
+    /// Documents per bucket (`YYYY-MM-DD` of the day or of the Monday of the week), only buckets with some.
+    pub series: Vec<ArconteSliceRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
@@ -248,6 +337,315 @@ impl TenantTx {
         })
     }
 
+    /// The period of the Estadísticas page: `days` business days back from today, in
+    /// [`ARCONTE_BUSINESS_TIMEZONE`]. Returns the instant the first business day starts, that
+    /// day and today (both business-local dates), so the window and the day/week buckets agree.
+    pub async fn arconte_insight_period(
+        &mut self,
+        days: i64,
+    ) -> Result<(DateTime<Utc>, NaiveDate, NaiveDate), StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT (d.since::timestamp AT TIME ZONE $1), d.since, d.today FROM ( \
+               SELECT (now() AT TIME ZONE $1)::date AS today, \
+                      (now() AT TIME ZONE $1)::date - ($2::int) AS since) d",
+        )
+        .bind(ARCONTE_BUSINESS_TIMEZONE)
+        .bind(days as i32)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// The raw aggregates of the Estadísticas page for the documents created since `since`
+    /// (T10; port of the Salesforce `ArconteInsights.getImpact`). Days and weeks are those of
+    /// [`ARCONTE_BUSINESS_TIMEZONE`], not UTC.
+    pub async fn arconte_insights(
+        &mut self,
+        since: DateTime<Utc>,
+        weekly: bool,
+    ) -> Result<ArconteInsightsRow, StoreError> {
+        let (received, read, untouched, waiting, failed, with_alerts, average_seconds): (
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+        ) = sqlx::query_as(
+            "SELECT count(*), \
+                    count(*) FILTER (WHERE status IN ('review', 'validated', 'approved', 'exported')), \
+                    count(*) FILTER (WHERE status IN ('approved', 'exported') AND NOT human_touched), \
+                    count(*) FILTER (WHERE status IN ('review', 'validated')), \
+                    count(*) FILTER (WHERE status = 'error'), \
+                    count(*) FILTER (WHERE alert_count > 0), \
+                    round(avg(processing_ms) FILTER (WHERE processing_ms IS NOT NULL \
+                      AND status IN ('review', 'validated', 'approved', 'exported')) / 1000.0, 1)::text \
+             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1",
+        )
+        .bind(since)
+        .fetch_one(&mut **self)
+        .await?;
+        let by_status = sqlx::query_as(
+            "SELECT status, count(*), NULL::text FROM arconte_documents \
+             WHERE deleted_at IS NULL AND created_at >= $1 GROUP BY status",
+        )
+        .bind(since)
+        .fetch_all(&mut **self)
+        .await?;
+        let by_source = sqlx::query_as(
+            "SELECT source, count(*), NULL::text FROM arconte_documents \
+             WHERE deleted_at IS NULL AND created_at >= $1 GROUP BY source",
+        )
+        .bind(since)
+        .fetch_all(&mut **self)
+        .await?;
+        let totals = sqlx::query_as(
+            "SELECT coalesce(currency, 'ARS'), count(*), sum(total_amount)::text \
+             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
+               AND status IN ('approved', 'exported') AND total_amount IS NOT NULL \
+             GROUP BY 1 ORDER BY count(*) DESC, 1",
+        )
+        .bind(since)
+        .fetch_all(&mut **self)
+        .await?;
+        let series = sqlx::query_as(&format!(
+            "SELECT to_char(date_trunc('{}', created_at AT TIME ZONE $2), 'YYYY-MM-DD'), \
+                    count(*), NULL::text \
+             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
+             GROUP BY 1 ORDER BY 1",
+            series_bucket(weekly)
+        ))
+        .bind(since)
+        .bind(ARCONTE_BUSINESS_TIMEZONE)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(ArconteInsightsRow {
+            received,
+            read,
+            untouched,
+            waiting,
+            failed,
+            with_alerts,
+            average_seconds,
+            by_status,
+            by_source,
+            totals,
+            series,
+        })
+    }
+
+    /// Top suppliers by approved/exported amount in one currency (`limit` rows).
+    pub async fn arconte_top_suppliers(
+        &mut self,
+        since: DateTime<Utc>,
+        currency: &str,
+        limit: i64,
+    ) -> Result<Vec<(String, i64, Option<String>)>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT supplier_name, count(*), sum(total_amount)::text FROM arconte_documents \
+             WHERE deleted_at IS NULL AND created_at >= $1 AND status IN ('approved', 'exported') \
+               AND supplier_name IS NOT NULL AND total_amount IS NOT NULL \
+               AND coalesce(currency, 'ARS') = $2 \
+             GROUP BY supplier_name ORDER BY sum(total_amount) DESC, supplier_name LIMIT $3",
+        )
+        .bind(since)
+        .bind(currency)
+        .bind(limit)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Inserts an uploaded document in `processing` (the code is assigned by the trigger).
+    pub async fn insert_arconte_upload(
+        &mut self,
+        u: &NewArconteUpload<'_>,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO arconte_documents (id, tenant_id, status, source, source_reference, \
+               conversation_id, storage_key, file_name, content_type, file_size, created_by) \
+             VALUES ($1, $2, 'processing', $3, $4, $5, $6, $7, $8, $9, $10)",
+        )
+        .bind(u.id)
+        .bind(self.tenant_id)
+        .bind(u.source)
+        .bind(u.source_reference)
+        .bind(u.conversation_id)
+        .bind(u.storage_key)
+        .bind(u.file_name)
+        .bind(u.content_type)
+        .bind(u.file_size)
+        .bind(u.created_by)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Status and stored file of a live document, for the reading worker.
+    pub async fn arconte_document_file(
+        &mut self,
+        id: Uuid,
+    ) -> Result<Option<ArconteFileRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT status, storage_key, file_name, content_type FROM arconte_documents \
+             WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// Stores a reading: every assigned column (a column the reading did not find is assigned
+    /// NULL, so a re-reading leaves no stale value), the per-field confidence (jsonb text), the
+    /// validation notes (jsonb text) and the lines. The document leaves `processing` for `status`
+    /// (`review` or `validated`), the error is cleared and the edit trail starts again. Only a live
+    /// document still in `processing` changes; `false` = no row matched (nothing is written).
+    pub async fn complete_arconte_reading(
+        &mut self,
+        id: Uuid,
+        status: &str,
+        assignments: &[(&'static str, PatchValue)],
+        field_confidence: &str,
+        validation: &str,
+        lines: &[ArconteLineRow],
+    ) -> Result<bool, StoreError> {
+        let mut q = QueryBuilder::new("UPDATE arconte_documents SET status = ");
+        q.push_bind(status.to_string())
+            .push(", error_message = NULL, human_touched = false, corrected_fields = '{}', ")
+            .push("approved_at = NULL, approved_by = NULL, updated_at = clock_timestamp(), ")
+            .push("field_confidence = ")
+            .push_bind(field_confidence.to_string())
+            .push("::text::jsonb, validation = ")
+            .push_bind(validation.to_string())
+            .push("::text::jsonb");
+        for (column, value) in assignments {
+            q.push(", ").push(*column).push(" = ");
+            match value {
+                PatchValue::Text(v) => q.push_bind(v.clone()),
+                PatchValue::Bool(v) => q.push_bind(*v),
+                PatchValue::Date(v) => q.push_bind(*v),
+                PatchValue::Numeric(v) => q.push_bind(v.clone()).push("::text::numeric"),
+            };
+        }
+        q.push(" WHERE deleted_at IS NULL AND status = 'processing' AND id = ")
+            .push_bind(id);
+        if q.build().execute(&mut **self).await?.rows_affected() == 0 {
+            return Ok(false);
+        }
+        self.write_arconte_lines(id, lines).await?;
+        Ok(true)
+    }
+
+    /// The oldest other live document (not `error`, not `processing`) with this duplicate key.
+    pub async fn find_arconte_twin(
+        &mut self,
+        unique_key: &str,
+        except: Uuid,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT code FROM arconte_documents WHERE deleted_at IS NULL AND unique_key = $1 \
+               AND id <> $2 AND status NOT IN ('error', 'processing') \
+             ORDER BY created_at, id LIMIT 1",
+        )
+        .bind(unique_key)
+        .bind(except)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
+    /// The most recent other documents (at most 25, not `error`, not `processing`; latest issue
+    /// date first) of the supplier whose tax id has these digits, with their lines that carry a
+    /// unit price.
+    pub async fn arconte_supplier_history(
+        &mut self,
+        tax_id_digits: &str,
+        except: Uuid,
+    ) -> Result<Vec<ArconteHistoryRow>, StoreError> {
+        if tax_id_digits.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut docs: Vec<ArconteHistoryRow> = sqlx::query_as(
+            "SELECT id, code, document_type, point_of_sale, document_number, issue_date, \
+                    total_amount::text AS total_amount, currency \
+             FROM arconte_documents \
+             WHERE deleted_at IS NULL AND id <> $1 AND status NOT IN ('error', 'processing') \
+               AND regexp_replace(supplier_tax_id, '[^0-9]', '', 'g') = $2 \
+             ORDER BY issue_date DESC NULLS LAST, created_at DESC, id DESC LIMIT 25",
+        )
+        .bind(except)
+        .bind(tax_id_digits)
+        .fetch_all(&mut **self)
+        .await?;
+        let ids: Vec<Uuid> = docs.iter().map(|d| d.id).collect();
+        let lines: Vec<(Uuid, Option<String>, Option<String>, String)> = sqlx::query_as(
+            "SELECT document_id, code, description, unit_price::text \
+             FROM arconte_document_lines \
+             WHERE document_id = ANY($1) AND unit_price IS NOT NULL \
+             ORDER BY document_id, line_number",
+        )
+        .bind(ids)
+        .fetch_all(&mut **self)
+        .await?;
+        for (doc_id, code, description, unit_price) in lines {
+            if let Some(doc) = docs.iter_mut().find(|d| d.id == doc_id) {
+                doc.lines.push(ArconteHistoryLine {
+                    code,
+                    description,
+                    unit_price,
+                });
+            }
+        }
+        Ok(docs)
+    }
+
+    /// Stores the validation and the alerts of a document (jsonb text) and its `alert_count`; for a
+    /// document in `review` or `validated` also its status (`review` / `validated`). A document in
+    /// `error` keeps its status. Only a live document in `review`, `validated` or `error` changes;
+    /// `false` = no row matched.
+    pub async fn save_arconte_assessment(
+        &mut self,
+        id: Uuid,
+        status: &str,
+        validation: &str,
+        alerts: &str,
+        alert_count: i32,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
+            "UPDATE arconte_documents SET \
+               status = CASE WHEN status IN ('review', 'validated') THEN $2 ELSE status END, \
+               validation = $3::text::jsonb, alerts = $4::text::jsonb, alert_count = $5, \
+               updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND status IN ('review', 'validated', 'error')",
+        )
+        .bind(id)
+        .bind(status)
+        .bind(validation)
+        .bind(alerts)
+        .bind(alert_count)
+        .execute(&mut **self)
+        .await?
+        .rows_affected()
+            > 0)
+    }
+
+    /// `processing` -> `error` with the message shown to the person; `false` = no row matched.
+    pub async fn fail_arconte_reading(
+        &mut self,
+        id: Uuid,
+        message: &str,
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query(
+            "UPDATE arconte_documents SET status = 'error', error_message = $2, \
+               updated_at = clock_timestamp() \
+             WHERE id = $1 AND deleted_at IS NULL AND status = 'processing'",
+        )
+        .bind(id)
+        .bind(message)
+        .execute(&mut **self)
+        .await?
+        .rows_affected()
+            > 0)
+    }
+
     /// One live document; `lock` takes the row lock (`FOR UPDATE`) for a state change.
     pub async fn find_arconte_document(
         &mut self,
@@ -331,6 +729,16 @@ impl TenantTx {
         if touched == 0 {
             return Ok(false);
         }
+        self.write_arconte_lines(id, lines).await?;
+        Ok(true)
+    }
+
+    /// Replaces the lines of a document (numbered 1..n in order); the caller checked the document.
+    async fn write_arconte_lines(
+        &mut self,
+        id: Uuid,
+        lines: &[ArconteLineRow],
+    ) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM arconte_document_lines WHERE document_id = $1")
             .bind(id)
             .execute(&mut **self)
@@ -356,7 +764,7 @@ impl TenantTx {
             .execute(&mut **self)
             .await?;
         }
-        Ok(true)
+        Ok(())
     }
 
     /// `approved`, stamped with who and when; a person approved it, so it counts as touched. Only a
@@ -379,15 +787,19 @@ impl TenantTx {
             > 0)
     }
 
-    /// Back to `processing` (T7 enqueues the reading); clears the error and the approval stamp.
-    /// Only a live document in `review`, `validated` or `error` changes; `false` = no row matched.
+    /// Back to `processing` (the API then enqueues the reading); clears the error and the approval stamp.
+    /// Only a live document in `review`, `validated` or `error`, or one stuck in `processing` for
+    /// more than [`STUCK_PROCESSING_MINUTES`], changes; `false` = no row matched.
     pub async fn reprocess_arconte_document(&mut self, id: Uuid) -> Result<bool, StoreError> {
         Ok(sqlx::query(
             "UPDATE arconte_documents SET status = 'processing', error_message = NULL, \
                approved_at = NULL, approved_by = NULL, updated_at = clock_timestamp() \
-             WHERE id = $1 AND deleted_at IS NULL AND status IN ('review', 'validated', 'error')",
+             WHERE id = $1 AND deleted_at IS NULL AND (status IN ('review', 'validated', 'error') \
+               OR (status = 'processing' \
+                   AND updated_at < clock_timestamp() - make_interval(mins => $2)))",
         )
         .bind(id)
+        .bind(STUCK_PROCESSING_MINUTES)
         .execute(&mut **self)
         .await?
         .rows_affected()
@@ -509,5 +921,21 @@ mod tests {
     fn a_search_is_taken_literally_inside_a_like() {
         assert_eq!(like_pattern("acme"), "%acme%");
         assert_eq!(like_pattern("100%_x\\"), "%100\\%\\_x\\\\%");
+    }
+}
+
+#[cfg(test)]
+mod insights_tests {
+    use super::*;
+
+    #[test]
+    fn the_series_bucket_follows_the_granularity() {
+        assert_eq!(series_bucket(false), "day");
+        assert_eq!(series_bucket(true), "week");
+    }
+
+    #[test]
+    fn the_business_timezone_is_a_named_iana_zone() {
+        assert_eq!(ARCONTE_BUSINESS_TIMEZONE, "America/Argentina/Buenos_Aires");
     }
 }

@@ -12,7 +12,8 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import type { ChatConversationDto, ChatConversationPageDto } from '@vantegrate/api-types';
-import type { ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import type { ChatConsoleMode, ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import type { ArconteFilters } from '@/core/modules/arconte/lib/console';
 import {
   assignConversation,
   getViewCounts,
@@ -25,10 +26,18 @@ import {
 
 export const chatKeys = {
   all: ['chat-console'] as const,
-  conversations: (view: ChatViewKey, search: string) =>
-    ['chat-console', 'conversations', view, search] as const,
-  counts: ['chat-console', 'view-counts'] as const,
-  folders: ['chat-console', 'folders'] as const,
+  conversations: (view: ChatViewKey, search: string, mode: ChatConsoleMode = 'sellium', filters?: ArconteFilters) =>
+    mode === 'arconte'
+      ? (['chat-console', 'conversations', view, search, 'arconte', filters ?? null] as const)
+      : (['chat-console', 'conversations', view, search] as const),
+  counts: (mode: ChatConsoleMode = 'sellium') =>
+    mode === 'arconte'
+      ? (['chat-console', 'view-counts', 'arconte'] as const)
+      : (['chat-console', 'view-counts'] as const),
+  folders: (mode: ChatConsoleMode = 'sellium') =>
+    mode === 'arconte'
+      ? (['chat-console', 'folders', 'arconte'] as const)
+      : (['chat-console', 'folders'] as const),
   operators: ['chat-console', 'operators'] as const,
 };
 
@@ -72,23 +81,28 @@ export function mergeFirstPage(
  * ones), so its cost does not grow with "Cargar más" (react-query's own
  * `refetchInterval` would refetch every loaded page).
  */
-export function useConversationsQuery(view: ChatViewKey, search = '') {
+export function useConversationsQuery(
+  view: ChatViewKey,
+  search = '',
+  options: { mode?: ChatConsoleMode; filters?: ArconteFilters } = {},
+) {
+  const { mode = 'sellium', filters } = options;
   const term = search.trim();
   const queryClient = useQueryClient();
-  const queryKey = chatKeys.conversations(view, term);
+  const queryKey = chatKeys.conversations(view, term, mode, filters);
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) => listConversations({ view, search: term, cursor: pageParam }),
+    queryFn: ({ pageParam }) => listConversations({ view, mode, filters, search: term, cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
-  const key = queryKey.join('|');
+  const key = JSON.stringify(queryKey);
   useEffect(() => {
     let stopped = false;
     const timer = setInterval(() => {
       if (document.hidden) return;
-      listConversations({ view, search: term })
+      listConversations({ view, mode, filters, search: term })
         .then((fresh) => {
           if (stopped) return;
           queryClient.setQueryData<ConversationPages>(queryKey, (data) => mergeFirstPage(data, fresh));
@@ -103,17 +117,17 @@ export function useConversationsQuery(view: ChatViewKey, search = '') {
     };
     // `key` stands for the query key (a new array each render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryClient, view, term, key]);
+  }, [queryClient, view, term, key, mode, filters]);
 
   return query;
 }
 
-export function useViewCountsQuery() {
-  return useQuery({ queryKey: chatKeys.counts, queryFn: getViewCounts, ...poll });
+export function useViewCountsQuery(mode: ChatConsoleMode = 'sellium') {
+  return useQuery({ queryKey: chatKeys.counts(mode), queryFn: () => getViewCounts(mode), ...poll });
 }
 
-export function useFoldersQuery() {
-  return useQuery({ queryKey: chatKeys.folders, queryFn: listFolders, ...poll });
+export function useFoldersQuery(mode: ChatConsoleMode = 'sellium') {
+  return useQuery({ queryKey: chatKeys.folders(mode), queryFn: () => listFolders(mode), ...poll });
 }
 
 export function useOperatorsQuery(enabled: boolean) {

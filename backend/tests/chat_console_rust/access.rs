@@ -4,6 +4,11 @@
 use super::*;
 
 async fn set_licence(tenant: &str, licensed: bool) {
+    set_module(tenant, "sellium-chat", licensed).await;
+}
+
+/// The console accepts sellium-chat OR arconte (D-console licence): both must go for a 403.
+async fn set_module(tenant: &str, module: &str, licensed: bool) {
     let pool = sql().await;
     let id: Uuid = sqlx::query_scalar("SELECT id FROM tenants WHERE slug = $1")
         .bind(tenant)
@@ -11,11 +16,16 @@ async fn set_licence(tenant: &str, licensed: bool) {
         .await
         .unwrap();
     let sql = if licensed {
-        "INSERT INTO tenant_modules (tenant_id, module_key) VALUES ($1, 'sellium-chat') ON CONFLICT DO NOTHING"
+        "INSERT INTO tenant_modules (tenant_id, module_key) VALUES ($1, $2) ON CONFLICT DO NOTHING"
     } else {
-        "DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'sellium-chat'"
+        "DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = $2"
     };
-    sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
+    sqlx::query(sql)
+        .bind(id)
+        .bind(module)
+        .execute(&pool)
+        .await
+        .unwrap();
 }
 
 /// Every route with the tool it needs; bodies are valid enough to pass validation, so a refusal
@@ -99,6 +109,7 @@ async fn every_route_needs_a_session() {
 async fn an_unlicensed_tenant_gets_403_module_not_licensed_before_any_capability_error() {
     // Restores the licence(s) even if an assertion below fails or panics.
     let _licence_0 = licence_guard::LicenceGuard::new("globex", "sellium-chat");
+    let _licence_1 = licence_guard::LicenceGuard::new("globex", "arconte");
     set_licence("globex", true).await;
     let admin_token = admin(GLOBEX).await; // holds every console tool from the seed
     let no_tools = user_with(GLOBEX, &[]).await;
@@ -110,7 +121,9 @@ async fn an_unlicensed_tenant_gets_403_module_not_licensed_before_any_capability
         assert_ne!(res.status, 403, "{p}: {}", res.body);
     }
 
+    // Without sellium-chat AND without arconte the console is closed.
     set_licence("globex", false).await;
+    set_module("globex", "arconte", false).await;
     for token in [&admin_token, &no_tools] {
         for (method, p, body, _) in routes(id) {
             let res = call(method, GLOBEX, &p, Some(token), body).await;

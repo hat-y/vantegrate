@@ -10,14 +10,16 @@ import { getConversationServer, listMessagesServer } from '@/core/modules/chat/l
 import { toConsoleConversation } from '@/core/modules/chat/lib/consoleConversation';
 import { extractPhoneFromMessages, getContactDisplay } from '@/core/lib/format';
 import ChatConversationBody from './ChatConversationBody';
-
-const INBOX_HREF = '/sellium/chat-console';
+import { CONSOLE_BASE_PATH, type ChatConsoleMode } from './chatConsoleModel';
 
 export default async function ChatConsoleThreadView({
   conversationId,
+  mode = 'sellium',
 }: {
   conversationId: string;
+  mode?: ChatConsoleMode;
 }) {
+  const INBOX_HREF = CONSOLE_BASE_PATH[mode];
   let conversation: ChatConversationDto | null = null;
   let messages: ChatMessageDto[] = [];
   let nextCursor: string | null = null;

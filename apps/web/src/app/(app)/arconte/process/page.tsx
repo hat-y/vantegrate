@@ -1,5 +1,6 @@
-import ArconteProcessPage from '@/core/pages/arconte/process/page';
+import { redirect } from 'next/navigation';
 
+/** The pilot page was replaced by the Mesa de entrada; old links land there. */
 export default function ArconteProcessRoute() {
-  return <ArconteProcessPage />;
+  redirect('/arconte/mesa-de-entrada');
 }

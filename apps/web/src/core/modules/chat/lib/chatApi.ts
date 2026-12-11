@@ -16,7 +16,13 @@ import type {
   ChatSummaryDto,
   ChatViewCountsDto,
 } from '@vantegrate/api-types';
-import type { ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import type { ChatConsoleMode, ChatViewKey } from '@/core/modules/chat/components/chatConsoleModel';
+import {
+  arconteListParams,
+  NO_FILTERS,
+  type ArconteFilters,
+  type ConsoleViewKey,
+} from '@/core/modules/arconte/lib/console';
 
 /** A non-2xx answer. `code` is the problem+json `code` the BFF keeps. */
 export class ChatApiError extends Error {
@@ -91,6 +97,9 @@ export function viewListParams(view: ChatViewKey): Record<string, string> {
       return { unread: 'true', is_closed: 'false' };
     case 'closed':
       return { is_closed: 'true' };
+    default:
+      // The Arconte views have their own params (`arconteListParams`).
+      return {};
   }
 }
 
@@ -99,6 +108,9 @@ export const LIST_LIMIT = 100;
 
 export interface ListConversationsArgs {
   view: ChatViewKey;
+  /** Arconte mode: `scope=arconte`, the Arconte views and the Canal/Estado/Proveedor filters. */
+  mode?: ChatConsoleMode;
+  filters?: ArconteFilters;
   /** Server-side text search (`search` param of the list route). */
   search?: string;
   /** `nextCursor` of the previous page. */
@@ -107,11 +119,18 @@ export interface ListConversationsArgs {
 
 export function listConversations({
   view,
+  mode = 'sellium',
+  filters = NO_FILTERS,
   search,
   cursor,
 }: ListConversationsArgs): Promise<ChatConversationPageDto> {
-  const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...viewListParams(view) });
   const term = search?.trim();
+  // A search looks in every conversation of the scope: the view does not apply to it.
+  const params =
+    mode === 'arconte'
+      ? arconteListParams(term ? 'all' : (view as ConsoleViewKey), filters)
+      : viewListParams(view);
+  const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...params });
   if (term) qs.set('search', term);
   if (cursor) qs.set('cursor', cursor);
   return chatFetch(`/api/chat/conversations?${qs}`);
@@ -121,12 +140,15 @@ export function getConversation(id: string): Promise<ChatConversationDto> {
   return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}`);
 }
 
-export function getViewCounts(): Promise<ChatViewCountsDto> {
-  return chatFetch('/api/chat/views/counts');
+const SCOPE: Record<ChatConsoleMode, string> = { sellium: '', arconte: '?scope=arconte' };
+
+/** In Arconte mode the counts carry `arconte`: the conversations of each Arconte view. */
+export function getViewCounts(mode: ChatConsoleMode = 'sellium'): Promise<ChatViewCountsDto> {
+  return chatFetch(`/api/chat/views/counts${SCOPE[mode]}`);
 }
 
-export function listFolders(): Promise<ChatFoldersDto> {
-  return chatFetch('/api/chat/folders');
+export function listFolders(mode: ChatConsoleMode = 'sellium'): Promise<ChatFoldersDto> {
+  return chatFetch(`/api/chat/folders${SCOPE[mode]}`);
 }
 
 /** People the conversation can be assigned to, and who the caller is (D63). */
