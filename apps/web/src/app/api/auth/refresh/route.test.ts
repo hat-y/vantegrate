@@ -95,8 +95,22 @@ describe('GET /api/auth/refresh?next= (page redirect after a refused session)', 
     ]) {
       const res = await GET(req(`/api/auth/refresh?next=${encodeURIComponent(next)}`, { cookie: cookie(`t-open-${next.length}`) }));
       expect(new URL(res.headers.get('location')!).pathname).toBe('/inicio');
-      expect(new URL(res.headers.get('location')!).host).toBe('localhost:3000');
+      expect(new URL(res.headers.get('location')!).host).toBe(HOST);
     }
+  });
+
+  it('redirects to the browser host, not the container hostname', async () => {
+    await start(json(200, refreshBody('acc-h', 'ref-h')));
+    const res = await GET(
+      new Request('https://144c40920ded:3000/api/auth/refresh?next=%2Finicio', {
+        headers: {
+          host: 'bravik.my.vantegrateos.com',
+          'x-forwarded-proto': 'https',
+          cookie: cookie('t-host'),
+        },
+      }),
+    );
+    expect(res.headers.get('location')).toBe('https://bravik.my.vantegrateos.com/inicio');
   });
 
   it('refused refresh: lands on /login with both cookies cleared', async () => {

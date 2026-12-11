@@ -1697,6 +1697,7 @@ async fn refile(tx: &mut TenantTx, id: Uuid, after: &str) -> Result<(), ApiError
 /// way in and cleared on the way out. Needs no body. A repeat is 409 (Salesforce answers "no change").
 async fn set_closed(
     state: &AppState,
+    licence: ConsoleLicence,
     principal: Principal,
     raw_id: &str,
     close: bool,
@@ -1704,6 +1705,7 @@ async fn set_closed(
     let id = conversation_id(raw_id)?;
     let actor = actor_of(&principal);
     let mut tx = begin(state, &principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     let current = tx
         .lock_chat_conversation(id)
         .await
@@ -1734,27 +1736,27 @@ async fn set_closed(
 
 async fn close_conversation(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatClose>,
     Path(raw_id): Path<String>,
 ) -> Result<Json<ChatConversationDto>, ApiError> {
-    set_closed(&state, guard.principal, &raw_id, true).await
+    set_closed(&state, licence, guard.principal, &raw_id, true).await
 }
 
 async fn reopen_conversation(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatClose>,
     Path(raw_id): Path<String>,
 ) -> Result<Json<ChatConversationDto>, ApiError> {
-    set_closed(&state, guard.principal, &raw_id, false).await
+    set_closed(&state, licence, guard.principal, &raw_id, false).await
 }
 
 /// "Descartar" (Salesforce `dismissIntervention`): clears the pending request for a person without
 /// taking control. 409 `NO_INTERVENTION_PENDING` when none is pending.
 async fn discard_request(
     State(state): State<AppState>,
-    _licence: RequireModule<SelliumChat>,
+    licence: ConsoleLicence,
     guard: RequireCapability<ChatDismiss>,
     Path(raw_id): Path<String>,
 ) -> Result<Json<ChatConversationDto>, ApiError> {
@@ -1762,6 +1764,7 @@ async fn discard_request(
     let principal = guard.principal;
     let actor = actor_of(&principal);
     let mut tx = begin(&state, &principal.tenant).await?;
+    ensure_in_scope(&mut tx, &licence, id).await?;
     let current = tx
         .lock_chat_conversation(id)
         .await
