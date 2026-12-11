@@ -13,14 +13,15 @@ describe('ARCONTE_NAV', () => {
     expect(ARCONTE_NAV.ICON).toBe('arconte');
   });
 
-  it('has Estadísticas, Mesa de entrada and Consola, in that order (no pilot tab)', () => {
+  it('has Estadísticas and Mesa de entrada, in that order (no console, no pilot tab)', () => {
     expect(ARCONTE_NAV.tabs.map((t) => [t.LABEL, t.SLUG, t.COMPONENT_KEY])).toEqual([
       ['Estadísticas', 'estadisticas', 'ArconteStatsPage'],
       ['Mesa de entrada', 'mesa-de-entrada', 'ArconteInboxPage'],
-      ['Consola', 'consola', 'ArconteConsolePage'],
     ]);
-    expect(ARCONTE_NAV.tabs.map((t) => t.SORT_ORDER)).toEqual([1, 2, 3]);
-    expect(ARCONTE_NAV.tabs.some((t) => t.SLUG === 'process')).toBe(false);
+    expect(ARCONTE_NAV.tabs.map((t) => t.SORT_ORDER)).toEqual([1, 2]);
+    expect(ARCONTE_NAV.tabs.some((t) => t.SLUG === 'consola' || t.SLUG === 'process')).toBe(
+      false,
+    );
   });
 
   it('every tab APP_ID matches the parent NavApp ID', () => {

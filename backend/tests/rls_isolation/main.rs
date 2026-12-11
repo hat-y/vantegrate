@@ -668,6 +668,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "assistant_runtime_configs",
             "channel_credentials",
             "channel_lines",
+            "chat_blocked_contacts",
             "chat_folder_rules",
             "chat_folders",
             "chat_outbound_messages",

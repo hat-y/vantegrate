@@ -1,8 +1,9 @@
 import { createNavApp } from '@/core/navigation/createNavApp';
 
 /**
- * Arconte app tile and its tabs: Estadísticas, Mesa de entrada, Consola (same order and slugs as
- * the backend seed, `backend/crates/vantegrate-core-store/src/navigation.rs`).
+ * Arconte app tile and its tabs: Estadísticas, Mesa de entrada (same order and slugs as the
+ * backend seed, `backend/crates/vantegrate-core-store/src/navigation.rs`). The console is
+ * Sellium's Consola; Arconte does not grow a second one.
  *
  * Tabs stay ungated here: the launcher gates the app by its grant and the backend navigation
  * (default-deny) decides which tabs a person gets.
@@ -23,12 +24,6 @@ export const ARCONTE_NAV = createNavApp({
       label: 'Mesa de entrada',
       slug: 'mesa-de-entrada',
       componentKey: 'ArconteInboxPage',
-    },
-    {
-      id: 'consola',
-      label: 'Consola',
-      slug: 'consola',
-      componentKey: 'ArconteConsolePage',
     },
   ],
 });

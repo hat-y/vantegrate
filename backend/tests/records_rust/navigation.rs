@@ -77,11 +77,7 @@ async fn the_administrator_sees_the_core_apps_and_a_new_user_sees_nothing() {
             ),
             app(
                 "arconte",
-                &[
-                    ("estadisticas", true),
-                    ("mesa-de-entrada", true),
-                    ("consola", true)
-                ]
+                &[("estadisticas", true), ("mesa-de-entrada", true)]
             ),
         ]
     );

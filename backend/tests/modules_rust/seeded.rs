@@ -54,10 +54,6 @@ async fn the_seed_maps_the_core_apps_and_tabs_to_their_modules() {
             tabs,
             [
                 (
-                    "arconte.chat-console".to_string(),
-                    "sellium-chat".to_string()
-                ),
-                (
                     "sellium.chat-console".to_string(),
                     "sellium-chat".to_string()
                 ),

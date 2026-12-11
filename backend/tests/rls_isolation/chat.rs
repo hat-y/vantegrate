@@ -408,6 +408,14 @@ async fn a_tenant_cannot_see_or_write_another_tenants_chat() {
     .execute(&mut *tx)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO chat_blocked_contacts (id, tenant_id, channel, session_key) VALUES ($1, $2, 'Web', 'blocked')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(a)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     outbox(
         &mut tx,
         a,

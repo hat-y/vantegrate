@@ -129,7 +129,6 @@ async fn every_tenant_has_the_core_apps_and_sees_only_its_own() {
                     o("ArconteInboxPage"),
                     None
                 ),
-                (s("arconte"), s("consola"), o("ArconteConsolePage"), None),
             ]
         );
         let foreign: i64 =
@@ -191,7 +190,7 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(counts, (2, 9));
+    assert_eq!(counts, (2, 8));
     // Rolled back on drop.
 }
 
