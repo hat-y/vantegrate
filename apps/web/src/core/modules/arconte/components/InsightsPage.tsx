@@ -5,6 +5,8 @@
  * design/arconte-os/03-insights.html with the real figures of `GET /api/v1/arconte/insights`:
  * range selector, Actualizar, KPI cards and the charts (volume, status, top suppliers, channels).
  * "Preguntale a Arconte" arrives later (S10) and is not shown.
+ * "Precios de compra" is the CLISA base: articles, suppliers and a full Excel file, from a fixture
+ * of processed invoices. It does not call this API.
  */
 
 import { useState } from 'react';
@@ -25,6 +27,7 @@ import { arconteDocuments } from '../lib/client';
 import { PERIODS, type ArconteInsights } from '../lib/contract';
 import { formatMoney, formatNumber } from '../lib/format';
 import { BarList, StatusDonut, VolumeChart, sourceLabel, type Bar } from './InsightsCharts';
+import PurchasePricesPanel from './PurchasePricesPanel';
 import { Btn, Card, FOCUS } from './ui';
 
 const RANGES = [
@@ -163,6 +166,7 @@ function clock(ms: number): string {
 
 export default function InsightsPage() {
   const [days, setDays] = useState<number>(30);
+  const [view, setView] = useState<'activity' | 'prices'>('activity');
   const query = useQuery({
     queryKey: ['arconte', 'insights', days],
     queryFn: () => arconteDocuments.insights(days),
@@ -192,7 +196,11 @@ export default function InsightsPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-text-main">Estadísticas</h1>
-          <p className="mt-1 text-sm text-text-muted">Qué hizo Arconte con los documentos recibidos.</p>
+          <p className="mt-1 text-sm text-text-muted">
+            {view === 'prices'
+              ? 'Precios de compra de todos los artículos y proveedores, a partir de las facturas procesadas.'
+              : 'Qué hizo Arconte con los documentos recibidos.'}
+          </p>
         </div>
         <div className="flex items-center gap-3">
           {data ? (
@@ -228,7 +236,36 @@ export default function InsightsPage() {
         </div>
       </div>
 
-      {query.isError ? (
+      <div
+        role="group"
+        aria-label="Vista de estadísticas"
+        className="flex w-fit items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-alt p-1"
+      >
+        {(
+          [
+            ['activity', 'Actividad'],
+            ['prices', 'Precios de compra'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === key}
+            onClick={() => setView(key)}
+            className={[
+              'min-h-9 rounded-md px-4 text-sm font-semibold',
+              FOCUS,
+              view === key ? 'bg-surface text-primary shadow-sm' : 'text-text-muted hover:text-text-main',
+            ].join(' ')}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {view === 'prices' ? (
+        <PurchasePricesPanel days={days} />
+      ) : query.isError ? (
         <div role="alert" className="rounded-xl border border-border-subtle bg-surface px-4 py-16 text-center shadow-card">
           <h2 className="text-lg text-text-muted">No se pudieron cargar las estadísticas.</h2>
           <p className="mb-4 mt-1 text-sm">{query.error instanceof Error ? query.error.message : ''}</p>

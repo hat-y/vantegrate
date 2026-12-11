@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReviewPage from '../ReviewPage';
 import type { ArconteDocument } from '../../lib/contract';
 import { SETTINGS, installFetch, json, makeDoc, problem, renderWithProviders } from './kit';
@@ -381,5 +381,20 @@ describe('the rest of the page', () => {
     expect(alerts.textContent).toContain('Subió el precio unitario');
     expect(alerts.hasAttribute('open')).toBe(false);
     expect(screen.getByTestId('ok-group').textContent).toContain('2 controles correctos');
+  });
+
+  it('registers the invoice in Bejerman without calling the API', async () => {
+    const f = await open({ doc: brokenDoc() });
+    const calls = f.calls.length;
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar con Bejerman' }));
+    expect(screen.getByRole('button', { name: 'Sincronizando…' })).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+    expect(screen.getByText('Factura sincronizada con Bejerman')).toBeTruthy();
+    expect(screen.getByText(/quedó registrada en Bejerman/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Sincronizado con Bejerman' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(f.calls.length).toBe(calls);
   });
 });
