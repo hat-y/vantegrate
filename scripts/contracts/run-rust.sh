@@ -241,6 +241,7 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test custom_objects_rust -- --ignored
 
 echo "[rust] records_rust (records: capability per action, visibility (OWD, hierarchy, shares, rules), tenant isolation, value rules, unique/lookup races, audit, Order)"
+# 600 s: CI runners took ~295 s and hit a 300 s alarm (AGENTS.md lesson 7).
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test records_rust -- --ignored
@@ -371,6 +372,7 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 900; exec @ARGV' cargo test -p vantegrate-integration-tests --test product_media_rust -- --ignored --test-threads=1
 
 echo "[rust] auth_limits (login rate limits, trusted proxy, register without setup:manage)"
+# Serial: the tests share the contract account's in-memory login budget and get 429 when they overlap (AGENTS.md lesson 6).
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_limits -- --ignored --test-threads=1
