@@ -249,12 +249,13 @@ describe("the list in Arconte mode", () => {
     expect(within(second).queryByText(/^\+\d/)).toBeNull();
   });
 
-  it("keeps the folder rail and says the conversation stays in both apps", async () => {
+  it("keeps the folder rail and does not explain the shared line to the operator", async () => {
     arconteInbox();
     expect(
       await screen.findByRole("button", { name: /Reclamos/ }),
     ).toBeTruthy();
-    expect(screen.getByRole("note").textContent).toContain("Queda en las dos.");
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByText(/Queda en las dos/)).toBeNull();
   });
 });
 

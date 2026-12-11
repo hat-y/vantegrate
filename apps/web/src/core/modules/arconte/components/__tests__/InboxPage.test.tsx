@@ -362,7 +362,9 @@ describe('upload', () => {
     });
     expect(await within(panel).findByText('Aceptado · Leyendo con IA…')).toBeTruthy();
     expect(within(panel).getByText('Rechazado: Formato no soportado: .heic. Arconte lee PDF, PNG, JPG y WEBP.')).toBeTruthy();
-    expect(screen.getByText('Se aceptó 1 archivo y se rechazaron 2')).toBeTruthy();
+    const accepted = screen.getByText('Se aceptó 1 archivo y se rechazaron 2');
+    expect(accepted.closest('[role="status"], [role="region"], [role="alert"]')?.className).toContain('top-32');
+    expect(panel.contains(accepted)).toBe(false);
     expect(within(panel).getByRole('status').textContent).toBe('1 en curso');
 
     // The new document shows up in the table as Procesando (the list was refreshed).
@@ -387,7 +389,9 @@ describe('upload', () => {
     docs = [makeDoc({ id: 'new', code: 'ARC-000006', status: 'review' })];
     await vi.advanceTimersByTimeAsync(4100);
     expect(await within(panel).findByText('Listo · pasó a Revisión')).toBeTruthy();
-    expect(screen.getByText('Arconte terminó de leer el documento')).toBeTruthy();
+    const finished = screen.getByText('Arconte terminó de leer el documento');
+    expect(finished.closest('[role="status"], [role="region"], [role="alert"]')?.className).toContain('top-32');
+    expect(panel.contains(finished)).toBe(false);
     expect(within(panel).getByRole('status').textContent).toBe('1 listos');
   });
 
