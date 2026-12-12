@@ -49,6 +49,7 @@ export default async function AppLayout({
         username={me.user.displayName || me.user.email}
         profile={profile}
         canManageSetup={manageSetup}
+        vantios={me.modules.includes('vantios')}
       >
         {children}
       </AppShell>

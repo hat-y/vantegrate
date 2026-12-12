@@ -1769,6 +1769,143 @@ export interface UsersResponse {
 	users: AssignableUser[];
 }
 
+/** `user`, `assistant` or `tool`. */
+export enum VantiosRole {
+	User = "user",
+	Assistant = "assistant",
+	Tool = "tool",
+}
+
+/** Outcome of a tool call. */
+export enum VantiosToolStatus {
+	Ok = "ok",
+	Error = "error",
+}
+
+/** One tool call of an assistant message ("Usó N herramientas · X s"). */
+export interface VantiosToolTraceDto {
+	callId: string;
+	tool: string;
+	label: string;
+	status: VantiosToolStatus;
+	durationMs: number;
+	summary: string;
+}
+
+/** One message of a thread. */
+export interface VantiosMessageDto {
+	id: string;
+	role: VantiosRole;
+	content: string;
+	/** The tools the assistant used to answer, in call order. Empty for user messages. */
+	toolTrace: VantiosToolTraceDto[];
+	createdAt: string;
+}
+
+/** Lifecycle of a pending action. */
+export enum VantiosPendingStatus {
+	Pending = "pending",
+	Confirmed = "confirmed",
+	Rejected = "rejected",
+	Expired = "expired",
+}
+
+/** A write the assistant proposed and a person has to confirm. */
+export interface VantiosPendingActionDto {
+	id: string;
+	tool: string;
+	title: string;
+	summary: string;
+	status: VantiosPendingStatus;
+	expiresAt: string;
+}
+
+/** `draft` is editable; `published` is what the prompt uses; `superseded` is history. */
+export enum VantiosProfileStatus {
+	Draft = "draft",
+	Published = "published",
+	Superseded = "superseded",
+}
+
+/** One version of the client profile (layer 2 of the prompt). */
+export interface VantiosProfileVersionDto {
+	id: string;
+	version: number;
+	status: VantiosProfileStatus;
+	content: string;
+	createdAt: string;
+	createdBy?: string;
+	publishedAt?: string;
+}
+
+/** Where the person is when asking (the chip over the composer). */
+export interface VantiosRunContext {
+	app: string;
+	tab: string;
+	componentKey?: string;
+	recordId?: string;
+}
+
+/** Body of `POST /api/v1/ai/threads/:id/runs`. */
+export interface VantiosRunRequest {
+	text: string;
+	context?: VantiosRunContext;
+}
+
+/** A suggested question shown in an empty chat of an app (up to 4 per app). */
+export interface VantiosSuggestedQuestion {
+	appSlug: string;
+	text: string;
+}
+
+/** What the tenant does when the monthly budget is spent. */
+export enum VantiosLimitAction {
+	/** Keep answering with the light model. */
+	Downgrade = "downgrade",
+	/** Pause VantiOS until next month. */
+	Pause = "pause",
+}
+
+/** `GET`/`PUT /api/v1/admin/vantios/settings` (Setup > VantiOS, `setup:manage`). */
+export interface VantiosSettingsDto {
+	enabled: boolean;
+	displayName: string;
+	suggestedQuestions: VantiosSuggestedQuestion[];
+	lightModel: string;
+	standardModel: string;
+	deepModel: string;
+	/** Monthly budget in USD cents. */
+	monthlyBudgetCents: number;
+	/** Percent of the budget at which people with the usage permission are warned (1..=100). */
+	warnAtPercent: number;
+	onLimit: VantiosLimitAction;
+	retentionDays: number;
+	allowAttachments: boolean;
+	allowVoice: boolean;
+	allowUserHistoryDelete: boolean;
+	redactPii: boolean;
+}
+
+/** A thread with its messages, oldest first. */
+export interface VantiosThreadDetailDto {
+	id: string;
+	title?: string;
+	appSlug?: string;
+	createdAt: string;
+	updatedAt: string;
+	messages: VantiosMessageDto[];
+}
+
+/** One conversation of the caller (`GET /api/v1/ai/threads/:id`, `POST .../threads`). */
+export interface VantiosThreadDto {
+	id: string;
+	title?: string;
+	/** The app the thread was opened from, when known. */
+	appSlug?: string;
+	createdAt: string;
+	updatedAt: string;
+}
+
 export interface ViewDto {
 	id: string;
 	userId: string;
@@ -1848,4 +1985,41 @@ export interface WebChatSendDto {
 	/** A person has the conversation: no bot reply is coming, an operator will answer. */
 	humanInTheLoop: boolean;
 }
+
+/**
+ * The events of a run. On the wire each is `event: <NAME>` and `data: <payload JSON>`; the
+ * adjacently tagged form `{ "event": NAME, "data": payload }` is the same pair in one value.
+ */
+export type VantiosEvent = 
+	| { event: "TOOL_CALL_START", data: {
+	call_id: string;
+	tool: string;
+	label: string;
+}}
+	| { event: "TOOL_CALL_RESULT", data: {
+	call_id: string;
+	status: VantiosToolStatus;
+	duration_ms: number;
+	summary: string;
+}}
+	| { event: "TEXT_MESSAGE_DELTA", data: {
+	message_id: string;
+	delta: string;
+}}
+	| { event: "ACTION_CONFIRM_REQUIRED", data: {
+	pending_action_id: string;
+	tool: string;
+	title: string;
+	summary: string;
+}}
+	| { event: "RUN_FINISHED", data: {
+	message_id: string;
+	model: string;
+	latency_ms: number;
+}}
+	| { event: "RUN_ERROR", data: {
+	code: string;
+	message: string;
+	retryable: boolean;
+}};
 

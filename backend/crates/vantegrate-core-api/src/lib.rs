@@ -60,5 +60,6 @@ pub mod telemetry;
 pub mod tenancy;
 pub mod users;
 pub mod validation;
+pub mod vantios;
 pub mod views;
 pub mod web_chat_limit;

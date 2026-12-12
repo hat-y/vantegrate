@@ -73,13 +73,18 @@ async fn navigation(
 ) -> Result<Json<NavigationDto>, ApiError> {
     let mut tx = begin(&state, &principal.tenant).await?;
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
+    Ok(Json(assemble_navigation(&rows, &principal)))
+}
+
+/// The apps and tabs this principal may see. VantiOS uses the same list to accept or drop a chip.
+pub(crate) fn assemble_navigation(rows: &[NavRow], principal: &Principal) -> NavigationDto {
     let licensed = |key: &Option<String>| {
         key.as_deref()
             .is_none_or(|k| principal.modules.iter().any(|m| m == k))
     };
     let mut apps: Vec<NavAppDto> = Vec::new();
-    for row in &rows {
-        if !licensed(&row.app_module_key) || !app_visible(&principal, &row.app_slug) {
+    for row in rows {
+        if !licensed(&row.app_module_key) || !app_visible(principal, &row.app_slug) {
             continue;
         }
         if apps.last().is_none_or(|a| a.slug != row.app_slug) {
@@ -97,7 +102,7 @@ async fn navigation(
         if !licensed(&row.tab_module_key) {
             continue;
         }
-        let Some(default_on) = tab_access(&principal, row, &row.app_slug, slug) else {
+        let Some(default_on) = tab_access(principal, row, &row.app_slug, slug) else {
             continue;
         };
         let config = row
@@ -118,7 +123,7 @@ async fn navigation(
             });
         }
     }
-    Ok(Json(NavigationDto { apps }))
+    NavigationDto { apps }
 }
 
 #[cfg(test)]

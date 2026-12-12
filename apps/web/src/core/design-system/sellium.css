@@ -37,6 +37,11 @@
   --color-primary-soft: var(--palette-primary-soft);
   --color-secondary: #f59e0b;        /* amber — rating, priority marker (status accent, not brand primary) */
   --color-deep-navy: #060A2A;        /* brand-deep, dark-mode-ready highlight */
+  /* VantiOS FAB. The mark comes from the brand kit: ink #0B105D, arc #FCA811. */
+  --color-vantios-ink: #0B105D;
+  --color-vantios-arc: #FCA811;
+  --color-vantios-fab: #FFFFFF;
+  --color-vantios-fab-border: #E7E2D9;
 
   /* Sellium Chat Console product accent — original emerald delivery */
   --color-sellium: #12B886;

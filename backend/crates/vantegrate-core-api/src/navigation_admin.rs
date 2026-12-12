@@ -196,7 +196,7 @@ fn check_module_key(f: &mut Fields, key: Option<&str>) {
         f.check(
             is_module_key(key),
             "/moduleKey",
-            "moduleKey must be one of: arconte, assistant-runtime, media, sellium-chat, sellium-orders",
+            "moduleKey must be one of: arconte, assistant-runtime, media, sellium-chat, sellium-orders, vantios",
         );
     }
 }

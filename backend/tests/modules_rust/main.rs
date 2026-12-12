@@ -20,12 +20,13 @@ pub(crate) const ADMIN: &str = "/api/v1/admin/navigation";
 pub(crate) const NAV: &str = "/api/v1/navigation";
 pub(crate) const ME: &str = "/api/v1/auth/me";
 pub(crate) const HOST: &str = "acme.localhost";
-pub(crate) const MODULES: [&str; 5] = [
+pub(crate) const MODULES: [&str; 6] = [
     "arconte",
     "assistant-runtime",
     "media",
     "sellium-chat",
     "sellium-orders",
+    "vantios",
 ];
 
 fn env(name: &str) -> String {

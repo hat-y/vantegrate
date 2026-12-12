@@ -776,7 +776,8 @@ mod tests {
                 "assistant-runtime",
                 "media",
                 "sellium-chat",
-                "sellium-orders"
+                "sellium-orders",
+                "vantios"
             ]
         );
         let admin_set = demo

@@ -496,3 +496,28 @@ describe('AppShell Setup entry (setup:manage from /me, never the profile label)'
     expect(screen.queryByTestId('suite-bar-setup')).toBeNull();
   });
 });
+
+describe('AppShell VantiOS', () => {
+  it('keeps the chat off the shell unless the tenant holds the vantios licence', () => {
+    render(
+      React.createElement(AppShell, {
+        username: 'test',
+        profile: 'user',
+        canManageSetup: false,
+        children: React.createElement('div', null, 'content'),
+      }),
+    );
+    expect(screen.queryByRole('button', { name: 'Abrir VantiOS' })).toBeNull();
+    cleanup();
+    render(
+      React.createElement(AppShell, {
+        username: 'test',
+        profile: 'user',
+        canManageSetup: false,
+        vantios: true,
+        children: React.createElement('div', null, 'content'),
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Abrir VantiOS' })).toBeTruthy();
+  });
+});
