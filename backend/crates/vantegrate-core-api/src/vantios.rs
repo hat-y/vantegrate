@@ -107,6 +107,7 @@ pub fn routes() -> Router<AppState> {
         .route("/suggestions", get(user::suggestions))
         .route("/threads/{id}/runs", post(run))
         .route("/threads/{id}/runs/{run_id}", get(replay))
+        .route("/actions/pending", get(actions::list_pending))
         .route("/actions/{id}/confirm", post(actions::confirm))
         .route("/actions/{id}/reject", post(actions::reject))
 }

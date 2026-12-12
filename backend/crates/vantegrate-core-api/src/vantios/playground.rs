@@ -120,6 +120,25 @@ impl RunStore for PlaygroundStore {
     }
 
     async fn finalize(&mut self, done: Finalized) -> Result<(), StoreFailed> {
+        // The write is one transaction: a failed attempt left nothing, so trying once more cannot
+        // double-count. A second failure is the run's `RUN_ERROR internal`.
+        with_one_retry(
+            || self.write_usage(&done),
+            |attempt| {
+                tracing::warn!(
+                    run_id = %self.run_id,
+                    user_id = %self.user_id,
+                    attempt,
+                    "vantios: playground usage not written"
+                );
+            },
+        )
+        .await
+    }
+}
+
+impl PlaygroundStore {
+    async fn write_usage(&self, done: &Finalized) -> Result<(), StoreFailed> {
         let mut tx = self
             .state
             .store
@@ -142,6 +161,21 @@ impl RunStore for PlaygroundStore {
         }
         tx.commit().await.map_err(|_| StoreFailed)
     }
+}
+
+/// Runs `op`; when it fails, reports the failure (`on_failure(attempt)`) and runs it once more.
+async fn with_one_retry<F, Fut>(mut op: F, on_failure: impl Fn(u32)) -> Result<(), StoreFailed>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), StoreFailed>>,
+{
+    for attempt in 1..=2 {
+        if op().await.is_ok() {
+            return Ok(());
+        }
+        on_failure(attempt);
+    }
+    Err(StoreFailed)
 }
 
 fn bad_request(pointer: &str, detail: &str) -> ApiError {
@@ -324,6 +358,52 @@ mod tests {
 
     fn caps(keys: &[&str]) -> CapabilitySet {
         CapabilitySet::from_grants(grants(keys))
+    }
+
+    #[tokio::test]
+    async fn a_failed_usage_write_is_reported_and_retried_once() {
+        use std::cell::Cell;
+        let reported = Cell::new(0);
+        let calls = Cell::new(0);
+        let flaky = with_one_retry(
+            || {
+                calls.set(calls.get() + 1);
+                let ok = calls.get() > 1;
+                async move { if ok { Ok(()) } else { Err(StoreFailed) } }
+            },
+            |_| reported.set(reported.get() + 1),
+        )
+        .await;
+        assert!(flaky.is_ok());
+        assert_eq!((calls.get(), reported.get()), (2, 1));
+
+        let (calls, reported) = (Cell::new(0), Cell::new(0));
+        let broken = with_one_retry(
+            || {
+                calls.set(calls.get() + 1);
+                async { Err(StoreFailed) }
+            },
+            |_| reported.set(reported.get() + 1),
+        )
+        .await;
+        assert!(broken.is_err());
+        assert_eq!(
+            (calls.get(), reported.get()),
+            (2, 2),
+            "one retry, never more"
+        );
+
+        let calls = Cell::new(0);
+        with_one_retry(
+            || {
+                calls.set(calls.get() + 1);
+                async { Ok(()) }
+            },
+            |_| unreachable!("nothing failed"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(calls.get(), 1);
     }
 
     #[test]

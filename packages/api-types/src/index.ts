@@ -1921,6 +1921,8 @@ export interface VantiosProfileDto {
 	draft?: VantiosProfileVersionDto;
 	/** Version of the locked core (layer 1), which only a release changes. */
 	nucleoVersion: string;
+	/** Display name of the tenant the profile belongs to (for "para los usuarios de <tenant>"). */
+	tenantName: string;
 }
 
 /** One row of the version history (`GET .../versions`). */

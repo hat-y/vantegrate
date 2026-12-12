@@ -376,3 +376,56 @@ async fn an_edit_recomputes_the_validation_but_keeps_the_reread_note() {
         json!([{"code": "CAE", "severity": "WARN", "message": ""}])
     );
 }
+
+/// `setup_audit_trail` rows (action, before, after) about one document.
+async fn approval_audit(id: Uuid) -> Vec<(String, String, Option<Value>, Option<Value>)> {
+    sqlx::query_as(
+        "SELECT action, section, before, after FROM setup_audit_trail \
+         WHERE target_type = 'arconte_document' AND target_key = $1 ORDER BY created_at",
+    )
+    .bind(id.to_string())
+    .fetch_all(&sql().await)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn an_approval_is_audited_once_and_a_refused_one_leaves_no_trace() {
+    let t = admin(ACME).await;
+    let (id, _) = insert_doc(ACME, &Seed::new("review")).await;
+    post(ACME, &format!("{}/approve", doc_path(id)), &t, None)
+        .await
+        .ok(200);
+    let rows = approval_audit(id).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].0, "approve_document");
+    assert_eq!(rows[0].1, "arconte");
+    assert_eq!(rows[0].2, Some(json!({"status": "review"})));
+    assert_eq!(rows[0].3, Some(json!({"status": "approved"})));
+
+    // The same document again, an unknown one and one with a validation error: refused, no audit.
+    post(ACME, &format!("{}/approve", doc_path(id)), &t, None)
+        .await
+        .problem(409, "ARCONTE_INVALID_STATE", None);
+    assert_eq!(approval_audit(id).await.len(), 1);
+    let mut seed = Seed::new("review");
+    seed.validation = json!([{"code": "TOTALS", "severity": "ERROR"}]);
+    let (blocked, _) = insert_doc(ACME, &seed).await;
+    post(ACME, &format!("{}/approve", doc_path(blocked)), &t, None)
+        .await
+        .problem(409, "ARCONTE_VALIDATION_ERRORS", None);
+    assert!(approval_audit(blocked).await.is_empty());
+    post(
+        ACME,
+        &format!("{}/approve", doc_path(Uuid::now_v7())),
+        &t,
+        None,
+    )
+    .await
+    .problem(
+        404,
+        "ARCONTE_DOCUMENT_NOT_FOUND",
+        Some("El documento no existe."),
+    );
+}

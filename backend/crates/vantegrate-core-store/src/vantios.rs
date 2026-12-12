@@ -183,6 +183,13 @@ fn profile_from_row(row: AiProfileRow) -> AiProfile {
     }
 }
 
+/// What publishing the draft did: the row that went live and the one it replaced.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiPublished {
+    pub replaced: Option<AiProfile>,
+    pub published: AiProfile,
+}
+
 /// A write tool waiting for the same user to confirm it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AiPendingAction {
@@ -213,6 +220,36 @@ type AiPendingRow = (
     DateTime<Utc>,
     Option<DateTime<Utc>>,
 );
+
+fn pending_from_row(
+    (
+        id,
+        thread_id,
+        user_id,
+        tool_name,
+        payload,
+        title,
+        summary,
+        status,
+        expires_at,
+        created_at,
+        decided_at,
+    ): AiPendingRow,
+) -> AiPendingAction {
+    AiPendingAction {
+        id,
+        thread_id,
+        user_id,
+        tool_name,
+        payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
+        title,
+        summary,
+        status,
+        expires_at,
+        created_at,
+        decided_at,
+    }
+}
 
 /// One LLM call. `cost_micro_usd` is an integer (1 USD = 1_000_000).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -633,9 +670,11 @@ impl TenantTx {
     }
 
     /// Archives the published version and publishes the draft, inside the caller's transaction
-    /// (commit both or neither). Returns the published version, or `None` when there is no
-    /// draft, in which case nothing changed.
-    pub async fn publish_ai_profile_draft(&mut self) -> Result<Option<i32>, StoreError> {
+    /// (commit both or neither). The draft row is locked first, so a concurrent edit of it waits
+    /// and then finds nothing to edit; what is returned is the row as it was actually published
+    /// (and the one it replaced, read under the same lock). `None` when there is no draft, in
+    /// which case nothing changed.
+    pub async fn publish_ai_profile_draft(&mut self) -> Result<Option<AiPublished>, StoreError> {
         let draft: Option<(Uuid,)> =
             sqlx::query_as("SELECT id FROM ai_tenant_profiles WHERE status = 'draft' FOR UPDATE")
                 .fetch_optional(&mut **self)
@@ -643,17 +682,25 @@ impl TenantTx {
         let Some((draft_id,)) = draft else {
             return Ok(None);
         };
+        let replaced: Option<AiProfileRow> = sqlx::query_as(&format!(
+            "SELECT {PROFILE_COLUMNS} FROM ai_tenant_profiles WHERE status = 'published'"
+        ))
+        .fetch_optional(&mut **self)
+        .await?;
         sqlx::query("UPDATE ai_tenant_profiles SET status = 'archived' WHERE status = 'published'")
             .execute(&mut **self)
             .await?;
-        let (version,): (i32,) = sqlx::query_as(
+        let published: AiProfileRow = sqlx::query_as(&format!(
             "UPDATE ai_tenant_profiles SET status = 'published', published_at = clock_timestamp() \
-             WHERE id = $1 RETURNING version",
-        )
+             WHERE id = $1 RETURNING {PROFILE_COLUMNS}"
+        ))
         .bind(draft_id)
         .fetch_one(&mut **self)
         .await?;
-        Ok(Some(version))
+        Ok(Some(AiPublished {
+            replaced: replaced.map(profile_from_row),
+            published: profile_from_row(published),
+        }))
     }
 
     /// Seed only: stores `content` as published v1 when the tenant has no profile at all.
@@ -681,6 +728,15 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         Ok(done.rows_affected() == 1)
+    }
+
+    /// Display name of this transaction's tenant (`tenants.name`, read-only for the app role).
+    pub async fn tenant_name(&mut self) -> Result<String, StoreError> {
+        let (name,): (String,) = sqlx::query_as("SELECT name FROM tenants WHERE id = $1")
+            .bind(self.tenant_id)
+            .fetch_one(&mut **self)
+            .await?;
+        Ok(name)
     }
 
     /// Stores a write waiting for its owner's confirmation. `None` (nothing stored) when the
@@ -733,33 +789,28 @@ impl TenantTx {
         .bind(user_id)
         .fetch_optional(&mut **self)
         .await?;
-        Ok(row.map(
-            |(
-                id,
-                thread_id,
-                user_id,
-                tool_name,
-                payload,
-                title,
-                summary,
-                status,
-                expires_at,
-                created_at,
-                decided_at,
-            )| AiPendingAction {
-                id,
-                thread_id,
-                user_id,
-                tool_name,
-                payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
-                title,
-                summary,
-                status,
-                expires_at,
-                created_at,
-                decided_at,
-            },
-        ))
+        Ok(row.map(pending_from_row))
+    }
+
+    /// The user's own actions that can still be decided: `pending`, not past `expires_at`, on a
+    /// live thread. Newest first.
+    pub async fn list_open_ai_pending_actions(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<Vec<AiPendingAction>, StoreError> {
+        let rows: Vec<AiPendingRow> = sqlx::query_as(
+            "SELECT a.id, a.thread_id, a.user_id, a.tool_name, a.payload::text, a.title, \
+                    a.summary, a.status, a.expires_at, a.created_at, a.decided_at \
+             FROM ai_pending_actions a \
+             JOIN ai_threads t ON t.id = a.thread_id AND t.tenant_id = a.tenant_id \
+             WHERE a.user_id = $1 AND a.status = 'pending' \
+               AND a.expires_at > clock_timestamp() AND t.deleted_at IS NULL \
+             ORDER BY a.created_at DESC, a.id DESC",
+        )
+        .bind(user_id)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows.into_iter().map(pending_from_row).collect())
     }
 
     /// `pending` to `confirmed` or `rejected`, only for the owner and only before it expires.

@@ -17,10 +17,10 @@ use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::VantiosToolStatus;
 
-use super::actions::{approvable, format_money};
+use super::actions::format_money;
 use super::turn::{ConfirmRequest, ToolExecutor, ToolOutput};
 use crate::app::AppState;
-use crate::arconte_documents::{Cap, require};
+use crate::arconte_documents::{Cap, approvable, require};
 use crate::capability::Principal;
 use crate::chat_console::ensure_in_scope;
 use crate::chat_summary::build_prompt;
