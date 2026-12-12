@@ -1,0 +1,122 @@
+// @vitest-environment node
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/headers', () => ({ cookies: vi.fn() }));
+vi.mock('@/app/api/core/_shared', () => ({
+  authorizeCoreRequest: vi.fn().mockResolvedValue({
+    ok: true,
+    cookieHeader: 'vantegrate_session=tok',
+  }),
+}));
+
+import * as route from './route';
+
+const ctx = (...path: string[]) => ({ params: Promise.resolve({ path }) });
+
+let server: http.Server;
+let base: string;
+let seen: { url?: string; headers: http.IncomingHttpHeaders } | null;
+let release: () => void;
+let upstreamClosed: Promise<void>;
+
+beforeEach(async () => {
+  seen = null;
+  let gate!: () => void;
+  const held = new Promise<void>((r) => (gate = r));
+  release = gate;
+  let closed!: () => void;
+  upstreamClosed = new Promise<void>((r) => (closed = r));
+  server = http.createServer((req, res) => {
+    seen = { url: req.url, headers: req.headers };
+    if (req.url?.includes('/runs')) {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'x-run-id': 'run-1' });
+      res.write('id: 1\nevent: TEXT_MESSAGE_DELTA\ndata: {"message_id":"m","delta":"a"}\n\n');
+      res.on('close', closed);
+      void held.then(() => res.end('id: 2\nevent: RUN_FINISHED\ndata: {}\n\n'));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"id":"t1"}');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.BACK_URL = base;
+});
+
+afterEach(async () => {
+  delete process.env.BACK_URL;
+  release();
+  server.closeAllConnections();
+  await new Promise<void>((r) => server.close(() => r()));
+});
+
+// "same host" uses fetch; a tenant host that differs from the backend URL uses node:http.
+describe.each([
+  ['backend host', '127.0.0.1'],
+  ['tenant host override', 'sapsa.localhost:3000'],
+])('/api/ai proxy (%s)', (_name, host) => {
+  const incoming = (method: string, path: string, init: RequestInit = {}) =>
+    new Request(`http://localhost:3000/api/ai/${path}`, {
+      method,
+      ...init,
+      headers: { host: host === '127.0.0.1' ? new URL(base).host : host, ...(init.headers as object) },
+    }) as never;
+
+  it('delivers the first SSE event before the upstream run has finished', async () => {
+    const res = await route.POST(
+      incoming('POST', 'threads/t1/runs', { body: '{"text":"hola","context":null}' }),
+      ctx('threads', 't1', 'runs'),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('x-accel-buffering')).toBe('no');
+    expect(res.headers.get('x-run-id')).toBe('run-1');
+    const reader = res.body!.getReader();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value)).toContain('TEXT_MESSAGE_DELTA');
+    release();
+    let rest = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      rest += new TextDecoder().decode(value);
+    }
+    expect(rest).toContain('RUN_FINISHED');
+  });
+
+  it('forwards Last-Event-ID and the session cookie upstream', async () => {
+    release();
+    const res = await route.GET(
+      incoming('GET', 'threads/t1/runs/run-1', { headers: { 'last-event-id': '5' } }),
+      ctx('threads', 't1', 'runs', 'run-1'),
+    );
+    await res.text();
+    expect(seen?.url).toBe('/api/v1/ai/threads/t1/runs/run-1');
+    expect(seen?.headers['last-event-id']).toBe('5');
+    expect(seen?.headers.cookie).toBe('vantegrate_session=tok');
+  });
+
+  it('aborts the upstream request when the client goes away', async () => {
+    const controller = new AbortController();
+    const res = await route.POST(
+      incoming('POST', 'threads/t1/runs', { body: '{"text":"x"}', signal: controller.signal }),
+      ctx('threads', 't1', 'runs'),
+    );
+    const reader = res.body!.getReader();
+    await reader.read();
+    controller.abort();
+    await reader.cancel().catch(() => undefined);
+    await expect(upstreamClosed).resolves.toBeUndefined();
+  });
+
+  it('keeps JSON routes working', async () => {
+    const res = await route.POST(incoming('POST', 'threads'), ctx('threads'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/json');
+    expect(res.headers.get('x-accel-buffering')).toBeNull();
+    expect(await res.json()).toEqual({ id: 't1' });
+  });
+});

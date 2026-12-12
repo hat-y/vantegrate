@@ -90,6 +90,7 @@
   --duration-base: 200ms;
   --duration-slow: 300ms;
   --ease-standard: cubic-bezier(.4,0,.2,1);
+  --ease-out: cubic-bezier(.2,.8,.2,1);
 
   /* --- Modal keyframe contract -------------------------------------------
      One authored moment for elevated surfaces that interrupt the page.
