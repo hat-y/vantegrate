@@ -290,6 +290,12 @@ LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROU
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test chat_summary_rust -- --ignored --test-threads=1
 
+echo "[rust] vantios_rust (VantiOS chat turn: tool then text streamed in order and incrementally, trace + usage ledger with integer cost, replay by Last-Event-ID, tools filtered by the caller's permissions, FLS before the model, refused invented tools, budget pause 429 / degrade to the light model / disabled 403, cancellation keeps the partial answer, provider 429 as a retryable RUN_ERROR, not_configured on the limits server)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1
+
 echo "[rust] assistant_runtime_rust (assistant runtime: licence then setup:manage, draft lifecycle + generated template + validation, preview, publish replaces the previous published row, archive, duplicate, personality, chat-test against a stand-in OpenRouter with the draft prompt, chat-test-real against a stand-in n8n with the published prompt, n8n published read behind the provider gate, audit rows, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" CHAT_STUB_ADDR="$HOST:$CHAT_STUB_PORT" \

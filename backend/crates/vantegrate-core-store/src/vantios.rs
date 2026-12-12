@@ -310,6 +310,21 @@ impl TenantTx {
         tool_trace: &Value,
     ) -> Result<Uuid, StoreError> {
         let id = new_id();
+        self.insert_ai_message_with_id(id, thread_id, role, content, tool_trace)
+            .await?;
+        Ok(id)
+    }
+
+    /// Like [`Self::insert_ai_message`] with an id chosen by the caller (the assistant message id
+    /// is announced in the SSE events before the row exists).
+    pub async fn insert_ai_message_with_id(
+        &mut self,
+        id: Uuid,
+        thread_id: Uuid,
+        role: &str,
+        content: &str,
+        tool_trace: &Value,
+    ) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO ai_messages (id, tenant_id, thread_id, role, content, tool_trace) \
              VALUES ($1, $2, $3, $4, $5, $6::text::jsonb)",
@@ -322,7 +337,18 @@ impl TenantTx {
         .bind(tool_trace.to_string())
         .execute(&mut **self)
         .await?;
-        Ok(id)
+        Ok(())
+    }
+
+    /// The label of the user's role (prompt layer 4), `None` without a role.
+    pub async fn ai_role_label(&mut self, user_id: Uuid) -> Result<Option<String>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT r.label FROM users u \
+             JOIN roles r ON r.id = u.role_id AND r.tenant_id = u.tenant_id WHERE u.id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut **self)
+        .await?)
     }
 
     pub async fn list_ai_messages(

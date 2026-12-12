@@ -1,45 +1,55 @@
-//! VantiOS, phase 1: a read-only turn over the caller's navigation.
+//! VantiOS: the chat turn over the caller's data.
 //!
-//! `POST /api/v1/ai/threads/:id/runs` persists the user message and the assistant message in
-//! `ai_messages`, writes one row per SSE event, then streams
-//! `TOOL_CALL_START → TOOL_CALL_RESULT → TEXT_MESSAGE_DELTA → RUN_FINISHED`.
-//! `GET .../runs/:run_id` with `Last-Event-ID` replays later events and inserts nothing.
-//! Write tools are not in the catalog and are refused if named.
+//! `POST /api/v1/ai/threads/:id/runs` checks the tenant's settings and quota, stores the user
+//! message and answers at once with an SSE stream (`x-run-id` header). A task owned by the run
+//! drives the model turn ([`turn`]): `TOOL_CALL_START → TOOL_CALL_RESULT → TEXT_MESSAGE_DELTA… →
+//! RUN_FINISHED` (or `RUN_ERROR`), each event written to the client and to `ai_run_events` with a
+//! monotonic id. `GET .../runs/:run_id` with `Last-Event-ID` replays the later stored events and
+//! inserts nothing. The client going away cancels the model stream; the run is still finalized.
+//! Tools are the read-only catalog filtered by the caller's licences and capabilities.
 
-use std::time::Instant;
+mod pricing;
+mod run;
+mod tools;
+mod turn;
+
+use std::convert::Infallible;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use serde_json::{Value, json};
+use serde_json::Value;
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
-use vantegrate_core_store::arconte_documents::ArconteDocumentFilter;
 use vantegrate_core_store::new_id;
-use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_types::chat::TOOL_READ;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::modules::{ARCONTE, SELLIUM_CHAT, SELLIUM_ORDERS, VANTIOS};
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::{
     VantiosEvent, VantiosMessageDto, VantiosRole, VantiosRunContext, VantiosRunRequest,
-    VantiosThreadDetailDto, VantiosThreadDto, VantiosToolStatus, VantiosToolTraceDto,
+    VantiosThreadDetailDto, VantiosThreadDto, VantiosToolTraceDto,
 };
 
 use crate::app::AppState;
 use crate::auth::parse_json;
-use crate::capability::Principal;
-use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
 use crate::modules::{RequireModule, Vantios};
 use crate::navigation::assemble_navigation;
 use crate::permission_sets::{begin, internal};
-use crate::records::{readable_fields, shape};
+use crate::vantios_prompt::{RuntimeContext, VantiosApp, new_data_delimiter};
 
 const MAX_TEXT: usize = 8_000;
+/// Longest a run may take, tools and model rounds included.
+const RUN_DEADLINE: Duration = Duration::from_secs(150);
+/// Events buffered between the run and a slow client.
+const CLIENT_BUFFER: usize = 64;
 
 /// Tools that change data. Phase 1 never catalogs them and never runs them.
 const WRITE_TOOLS: &[&str] = &[
@@ -135,28 +145,6 @@ pub fn resolve_chip(
     })
 }
 
-pub fn pick_tool(catalog: &[&str], chip: Option<&ResolvedChip>) -> &'static str {
-    let has = |name: &str| catalog.contains(&name);
-    if let Some(chip) = chip {
-        if chip.app == "arconte" && chip.record_id.is_some() && has("arconte.get_doc") {
-            return "arconte.get_doc";
-        }
-        if chip.object_api_name.is_some() && chip.record_id.is_some() && has("records.get") {
-            return "records.get";
-        }
-        if chip.app == "arconte" && has("arconte.list_docs") {
-            return "arconte.list_docs";
-        }
-        if chip.object_api_name.is_some() && has("meta.describe_object") {
-            return "meta.describe_object";
-        }
-    }
-    if has("arconte.list_docs") {
-        return "arconte.list_docs";
-    }
-    "nav.get_menu"
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct SseEvent {
     pub seq: i32,
@@ -182,59 +170,6 @@ impl SseEvent {
             event: name,
             data,
         }
-    }
-}
-
-/// The four events of a phase-1 turn, in order. `tool_ms` is how long the tool took.
-pub fn phase1_events(
-    tool: &str,
-    summary: &str,
-    message_id: Uuid,
-    tool_ms: u128,
-    latency_ms: u128,
-) -> Vec<SseEvent> {
-    let call_id = "tc_01".to_string();
-    let message_id = message_id.to_string();
-    let typed = [
-        VantiosEvent::ToolCallStart {
-            call_id: call_id.clone(),
-            tool: tool.to_string(),
-            label: tool_label(tool).to_string(),
-        },
-        VantiosEvent::ToolCallResult {
-            call_id,
-            status: VantiosToolStatus::Ok,
-            duration_ms: millis(tool_ms),
-            summary: summary.to_string(),
-        },
-        VantiosEvent::TextMessageDelta {
-            message_id: message_id.clone(),
-            delta: summary.to_string(),
-        },
-        VantiosEvent::RunFinished {
-            message_id,
-            model: "phase1-reader".to_string(),
-            latency_ms: millis(latency_ms),
-        },
-    ];
-    typed
-        .iter()
-        .zip(1..)
-        .map(|(event, seq)| SseEvent::from_typed(seq, event))
-        .collect()
-}
-
-fn millis(ms: u128) -> u32 {
-    u32::try_from(ms).unwrap_or(u32::MAX)
-}
-
-fn tool_label(tool: &str) -> &'static str {
-    match tool {
-        "arconte.list_docs" => "Revisando documentos de Arconte...",
-        "arconte.get_doc" => "Abriendo el documento...",
-        "records.get" => "Abriendo el registro...",
-        "meta.describe_object" => "Leyendo los campos...",
-        _ => "Mirando tus aplicaciones...",
     }
 }
 
@@ -298,7 +233,7 @@ async fn read_thread(
                 id: m.id.to_string(),
                 role,
                 content: m.content,
-                tool_trace: serde_json::from_value(m.tool_trace).unwrap_or_default(),
+                tool_trace: stored_trace(m.id, m.tool_trace),
                 created_at: m.created_at.to_rfc3339(),
             })
         })
@@ -313,15 +248,27 @@ async fn read_thread(
     }))
 }
 
+/// The tool trace of a stored message. A value that does not parse is logged (ids only, never
+/// content) and shown as empty: the message itself is still readable.
+fn stored_trace(message_id: Uuid, stored: Value) -> Vec<VantiosToolTraceDto> {
+    match serde_json::from_value(stored) {
+        Ok(trace) => trace,
+        Err(_) => {
+            tracing::warn!(%message_id, "vantios: stored tool_trace is invalid, returned empty");
+            Vec::new()
+        }
+    }
+}
+
 async fn run(
     State(state): State<AppState>,
     guard: RequireModule<Vantios>,
     Path(id): Path<Uuid>,
-    body: axum::body::Bytes,
+    body: Bytes,
 ) -> Result<Response, ApiError> {
     let started = Instant::now();
     let req: VantiosRunRequest = parse_json(&body)?;
-    let text = req.text.trim();
+    let text = req.text.trim().to_string();
     if text.is_empty() || text.chars().count() > MAX_TEXT {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
@@ -329,58 +276,112 @@ async fn run(
             "El mensaje está vacío o es demasiado largo",
         ));
     }
-    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let principal = guard.principal;
+    let mut tx = begin(&state, &principal.tenant).await?;
     let thread = tx
-        .find_ai_thread(id, guard.principal.user.id)
+        .find_ai_thread(id, principal.user.id)
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(ApiError::not_found)?;
+    let settings = tx.ai_settings().await.map_err(|e| internal(&e))?;
+    let spent = tx
+        .ai_usage_month_to_date_micro_usd()
+        .await
+        .map_err(|e| internal(&e))?;
+    let choice = run::choose_model(&settings, spent)
+        .map_err(|gate| run::gate_error(gate, chrono::Utc::now()))?;
+    let run_id = new_id();
+    let mut store = run::DbRunStore {
+        state: state.clone(),
+        tenant: principal.tenant.clone(),
+        thread_id: thread.id,
+        run_id,
+        user_id: principal.user.id,
+    };
+    let Ok(provider) = state.outbound.llm_provider().cloned() else {
+        // Nothing to ask: the person gets the reason as the run's only event, replayable.
+        drop(tx);
+        let event = SseEvent::from_typed(1, &turn::not_configured_event());
+        turn::RunStore::persist_events(&mut store, std::slice::from_ref(&event))
+            .await
+            .map_err(|_| ApiError::internal(&std::io::Error::other("run event not stored")))?;
+        return Ok(sse_response(&[event], run_id));
+    };
+
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
-    let nav = assemble_navigation(&rows, &guard.principal);
+    let nav = assemble_navigation(&rows, &principal);
     let chip = req.context.as_ref().and_then(|c: &VantiosRunContext| {
         let record_id = c.record_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
         resolve_chip(&nav, &c.app, &c.tab, c.component_key.as_deref(), record_id)
     });
-    let catalog = phase1_catalog(&guard.principal.modules, &guard.principal.capabilities);
-    let tool = pick_tool(&catalog, chip.as_ref());
-    if is_write_tool(tool) {
-        return Err(ApiError::forbidden(
-            "Esta fase solo lee. La herramienta de escritura no se ejecuta",
-        ));
-    }
-    let tool_started = Instant::now();
-    let summary = run_tool(&mut tx, &guard.principal, tool, chip.as_ref(), &nav).await?;
-    let tool_ms = tool_started.elapsed().as_millis();
-    let message_id = new_id();
-    let latency_ms = started.elapsed().as_millis();
-    let events = phase1_events(tool, &summary, message_id, tool_ms, latency_ms);
-    let trace = serde_json::to_value([VantiosToolTraceDto {
-        call_id: "tc_01".into(),
-        tool: tool.into(),
-        label: tool_label(tool).into(),
-        status: VantiosToolStatus::Ok,
-        duration_ms: millis(tool_ms),
-        summary: summary.clone(),
-    }])
-    .unwrap_or_else(|_| json!([]));
-    tx.insert_ai_message(thread.id, "user", text, &json!([]))
+    let profile = tx.published_ai_profile().await.map_err(|e| internal(&e))?;
+    let role_label = tx
+        .ai_role_label(principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
-    tx.insert_ai_message(thread.id, "assistant", &summary, &trace)
+    let past = tx
+        .list_ai_messages(thread.id)
         .await
         .map_err(|e| internal(&e))?;
-    let run_id = new_id();
-    for event in &events {
-        tx.insert_ai_run_event(thread.id, run_id, event.seq, &event.event, &event.data)
-            .await
-            .map_err(|e| internal(&e))?;
-    }
+    tx.insert_ai_message(thread.id, "user", &text, &serde_json::json!([]))
+        .await
+        .map_err(|e| internal(&e))?;
     let title: String = text.chars().take(80).collect();
     tx.touch_ai_thread(thread.id, &title, chip.as_ref().map(|c| c.app.as_str()))
         .await
         .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(sse_response(&events, run_id))
+
+    let app = chip
+        .as_ref()
+        .and_then(|c| VantiosApp::from_slug(&c.app))
+        .unwrap_or(if principal.modules.iter().any(|m| m == ARCONTE) {
+            VantiosApp::Arconte
+        } else {
+            VantiosApp::Sellium
+        });
+    let runtime = RuntimeContext {
+        user_display_name: principal.user.display_name.clone(),
+        role_label: role_label.unwrap_or_else(|| "Sin rol".into()),
+        app_label: chip
+            .as_ref()
+            .map_or_else(|| "VantegrateOS".into(), |c| c.app_label.clone()),
+        tab_label: chip.as_ref().map(|c| c.tab_label.clone()),
+        record_id: chip
+            .as_ref()
+            .and_then(|c| c.record_id)
+            .map(|r| r.to_string()),
+        now: chrono::Utc::now(),
+    };
+    let mut messages = run::system_messages(profile.as_ref(), app, &runtime);
+    messages.extend(run::history_window(&past));
+    messages.push(vantegrate_core_outbound::LlmMessage::User { content: text });
+
+    let catalog = phase1_catalog(&principal.modules, &principal.capabilities);
+    let input = turn::RunInput {
+        message_id: new_id(),
+        model: choice.model,
+        messages,
+        tools: tools::tool_defs(&catalog),
+        catalog: catalog.iter().map(|n| (*n).to_string()).collect(),
+        started,
+        deadline: started + RUN_DEADLINE,
+    };
+    let mut executor = tools::DbTools {
+        state,
+        principal,
+        nav,
+        chip,
+        delimiter: new_data_delimiter(),
+    };
+    let (client_tx, client_rx) = mpsc::channel::<Result<Bytes, Infallible>>(CLIENT_BUFFER);
+    // The run owns its task: it ends when the turn does (answer, error, deadline or the client
+    // dropping the stream). It is never awaited by the request, so a disconnect cannot skip the
+    // finalization.
+    tokio::spawn(async move {
+        turn::drive(&provider, &mut executor, store, client_tx, input).await;
+    });
+    Ok(live_response(client_rx, run_id))
 }
 
 async fn replay(
@@ -415,199 +416,42 @@ async fn replay(
     Ok(sse_response(&events, run_id))
 }
 
-fn sse_response(events: &[SseEvent], run_id: Uuid) -> Response {
-    let mut response = Response::new(Body::from(encode_sse(events)));
-    response.headers_mut().insert(
+fn stream_headers(response: &mut Response, run_id: Uuid) {
+    let headers = response.headers_mut();
+    headers.insert(
         header::CONTENT_TYPE,
         header::HeaderValue::from_static("text/event-stream"),
     );
-    response.headers_mut().insert(
+    headers.insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
     );
+    // Proxies in front of the API must not hold the stream back.
+    headers.insert("x-accel-buffering", header::HeaderValue::from_static("no"));
     if let Ok(value) = header::HeaderValue::from_str(&run_id.to_string()) {
-        response.headers_mut().insert("x-run-id", value);
+        headers.insert("x-run-id", value);
     }
+}
+
+/// A finished list of events (replay).
+fn sse_response(events: &[SseEvent], run_id: Uuid) -> Response {
+    let mut response = Response::new(Body::from(encode_sse(events)));
+    stream_headers(&mut response, run_id);
     response
 }
 
-async fn run_tool(
-    tx: &mut vantegrate_core_store::TenantTx,
-    principal: &Principal,
-    tool: &str,
-    chip: Option<&ResolvedChip>,
-    nav: &NavigationDto,
-) -> Result<String, ApiError> {
-    if is_write_tool(tool) {
-        return Err(ApiError::forbidden(
-            "Esta fase solo lee. La herramienta de escritura no se ejecuta",
-        ));
-    }
-    let summary = match tool {
-        "arconte.list_docs" => list_docs(tx).await?,
-        "arconte.get_doc" => get_doc(tx, chip).await?,
-        "records.get" => get_record(tx, principal, chip).await?,
-        "meta.describe_object" => describe_object(tx, principal, chip).await?,
-        _ => menu_summary(nav),
-    };
-    Ok(summary)
-}
-
-async fn list_docs(tx: &mut vantegrate_core_store::TenantTx) -> Result<String, ApiError> {
-    let filter = ArconteDocumentFilter {
-        status: None,
-        source: None,
-        since: None,
-        search: None,
-        alerts_only: false,
-    };
-    let rows = tx
-        .list_arconte_documents(&filter, 8)
-        .await
-        .map_err(|e| internal(&e))?;
-    let alerts: i32 = rows.iter().map(|r| r.alert_count).sum();
-    let names: Vec<&str> = rows
-        .iter()
-        .filter_map(|r| r.supplier_name.as_deref().or(Some(r.code.as_str())))
-        .take(4)
-        .collect();
-    let listed = if names.is_empty() {
-        String::new()
-    } else {
-        format!(" Vi: {}.", names.join(", "))
-    };
-    Ok(format!(
-        "En Arconte hay {} documentos en la primera página, {alerts} alertas entre ellos.{listed}",
-        rows.len()
-    ))
-}
-
-async fn get_doc(
-    tx: &mut vantegrate_core_store::TenantTx,
-    chip: Option<&ResolvedChip>,
-) -> Result<String, ApiError> {
-    let Some(id) = chip.and_then(|c| c.record_id) else {
-        return Ok("No hay un documento elegido.".into());
-    };
-    let doc = tx
-        .find_arconte_document(id, false)
-        .await
-        .map_err(|e| internal(&e))?;
-    Ok(match doc {
-        Some(doc) => format!(
-            "{} está en estado {}, con {} alertas.",
-            doc.code, doc.status, doc.alert_count
-        ),
-        None => "No encontré ese documento.".into(),
-    })
-}
-
-async fn describe_object(
-    tx: &mut vantegrate_core_store::TenantTx,
-    principal: &Principal,
-    chip: Option<&ResolvedChip>,
-) -> Result<String, ApiError> {
-    let Some(api_name) = chip.and_then(|c| c.object_api_name.as_deref()) else {
-        return Ok("Esta vista no es un objeto.".into());
-    };
-    let object = match load_by_api_name(tx, api_name).await {
-        Ok(object) => object,
-        Err(_) => return Ok("No encontré ese objeto.".into()),
-    };
-    if principal
-        .require(
-            ResourceType::Object,
-            &object.permission_resource,
-            Action::Read,
-        )
-        .is_err()
-    {
-        return Ok("No tenés acceso a ese objeto.".into());
-    }
-    let fields = tx
-        .record_fields(object.id)
-        .await
-        .map_err(|e| internal(&e))?;
-    let readable = readable_fields(principal, &object, fields);
-    let names: Vec<&str> = readable.iter().map(|f| f.key()).collect();
-    Ok(format!(
-        "{} tiene estos campos: {}.",
-        object.label,
-        if names.is_empty() {
-            "ninguno visible".into()
-        } else {
-            names.join(", ")
-        }
-    ))
-}
-
-async fn get_record(
-    tx: &mut vantegrate_core_store::TenantTx,
-    principal: &Principal,
-    chip: Option<&ResolvedChip>,
-) -> Result<String, ApiError> {
-    let Some(chip) = chip else {
-        return Ok("No hay un registro elegido.".into());
-    };
-    let (Some(api_name), Some(id)) = (chip.object_api_name.as_deref(), chip.record_id) else {
-        return Ok("No hay un registro elegido.".into());
-    };
-    let object = match load_by_api_name(tx, api_name).await {
-        Ok(object) => object,
-        Err(_) => return Ok("No encontré ese objeto.".into()),
-    };
-    if principal
-        .require(
-            ResourceType::Object,
-            &object.permission_resource,
-            Action::Read,
-        )
-        .is_err()
-    {
-        return Ok("No tenés acceso a ese objeto.".into());
-    }
-    let visibility = record_visibility_predicate(
-        principal.user.id,
-        &principal.capabilities,
-        &object,
-        AccessMode::Read,
-    );
-    let row = tx
-        .find_record(object.id, id, visibility, false, false)
-        .await
-        .map_err(|e| internal(&e))?;
-    let Some(row) = row else {
-        return Ok("No encontré ese registro.".into());
-    };
-    let dto = shape(principal, &object, &row, None);
-    let shown = serde_json::to_value(&dto).unwrap_or(Value::Null);
-    let data = shown.get("data").cloned().unwrap_or(Value::Null);
-    Ok(format!("Registro visible, sin campos restringidos: {data}"))
-}
-
-fn menu_summary(nav: &NavigationDto) -> String {
-    if nav.apps.is_empty() {
-        return "No tenés aplicaciones visibles.".into();
-    }
-    let apps: Vec<String> = nav
-        .apps
-        .iter()
-        .map(|a| {
-            let tabs: Vec<&str> = a.tabs.iter().map(|t| t.label.as_str()).collect();
-            if tabs.is_empty() {
-                a.label.clone()
-            } else {
-                format!("{} ({})", a.label, tabs.join(", "))
-            }
-        })
-        .collect();
-    format!("Tus aplicaciones: {}.", apps.join("; "))
+/// The live stream of a run: the body ends when the run drops its sender.
+fn live_response(rx: mpsc::Receiver<Result<Bytes, Infallible>>, run_id: Uuid) -> Response {
+    let mut response = Response::new(Body::from_stream(ReceiverStream::new(rx)));
+    stream_headers(&mut response, run_id);
+    response
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::records::field_allowed;
+    use serde_json::json;
     use vantegrate_core_types::grants::parse_permission;
     use vantegrate_core_types::navigation::{NavAppDto, NavTabDto};
 
@@ -671,30 +515,42 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_emits_the_four_events_in_order_with_durations() {
-        let id = Uuid::now_v7();
-        let events = phase1_events(
-            "arconte.list_docs",
-            "En Arconte hay 2 documentos.",
-            id,
-            12,
-            20,
-        );
-        let names: Vec<_> = events.iter().map(|e| e.event.as_str()).collect();
+    fn stored_events_encode_as_the_sse_the_client_parses() {
+        let events = [
+            SseEvent::from_typed(
+                1,
+                &VantiosEvent::TextMessageDelta {
+                    message_id: "m".into(),
+                    delta: "Hola".into(),
+                },
+            ),
+            SseEvent::from_typed(
+                2,
+                &VantiosEvent::RunError {
+                    code: "cancelled".into(),
+                    message: "x".into(),
+                    retryable: false,
+                },
+            ),
+        ];
         assert_eq!(
-            names,
-            [
-                "TOOL_CALL_START",
-                "TOOL_CALL_RESULT",
-                "TEXT_MESSAGE_DELTA",
-                "RUN_FINISHED"
-            ]
+            encode_sse(&events),
+            "id: 1\nevent: TEXT_MESSAGE_DELTA\ndata: {\"delta\":\"Hola\",\"message_id\":\"m\"}\n\n\
+             id: 2\nevent: RUN_ERROR\ndata: {\"code\":\"cancelled\",\"message\":\"x\",\"retryable\":false}\n\n"
         );
-        assert_eq!(events[2].data["message_id"], id.to_string());
-        assert_eq!(events[1].data["duration_ms"], 12);
-        assert_eq!(events[3].data["latency_ms"], 20);
-        assert_eq!(events[0].data["call_id"], events[1].data["call_id"]);
-        assert!(encode_sse(&events).contains("event: TEXT_MESSAGE_DELTA"));
+    }
+
+    #[test]
+    fn an_invalid_stored_trace_reads_as_empty_without_failing_the_message() {
+        let id = Uuid::now_v7();
+        assert!(stored_trace(id, json!({"not": "a list"})).is_empty());
+        assert!(stored_trace(id, json!([{"tool": 3}])).is_empty());
+        let ok = json!([{"callId":"tc_01","tool":"nav.get_menu","label":"x","status":"ok","durationMs":3,"summary":"s"}]);
+        assert_eq!(
+            stored_trace(id, ok).len(),
+            1,
+            "a trace saved before `sources` still reads"
+        );
     }
 
     #[test]
