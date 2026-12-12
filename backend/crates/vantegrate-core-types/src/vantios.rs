@@ -69,6 +69,9 @@ pub struct VantiosToolTraceDto {
     pub status: VantiosToolStatus,
     pub duration_ms: u32,
     pub summary: String,
+    /// Short Spanish labels of where the data came from (citations of the answer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources: Option<Vec<String>>,
 }
 
 /// Outcome of a tool call.
@@ -134,6 +137,9 @@ pub enum VantiosEvent {
         message_id: String,
         model: String,
         latency_ms: u32,
+        /// Milliseconds from the start of the run to the first text delta (S4 first-token p50).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttft_ms: Option<u32>,
     },
     RunError {
         code: String,
@@ -284,10 +290,20 @@ mod tests {
         assert_eq!(
             wire(&VantiosEvent::RunFinished {
                 message_id: "m1".into(),
-                model: "phase1-reader".into(),
-                latency_ms: 20
+                model: "google/gemini-2.5-flash".into(),
+                latency_ms: 20,
+                ttft_ms: Some(7)
             }),
-            json!({"event":"RUN_FINISHED","data":{"message_id":"m1","model":"phase1-reader","latency_ms":20}})
+            json!({"event":"RUN_FINISHED","data":{"message_id":"m1","model":"google/gemini-2.5-flash","latency_ms":20,"ttft_ms":7}})
+        );
+        assert_eq!(
+            wire(&VantiosEvent::RunFinished {
+                message_id: "m1".into(),
+                model: "x".into(),
+                latency_ms: 20,
+                ttft_ms: None
+            }),
+            json!({"event":"RUN_FINISHED","data":{"message_id":"m1","model":"x","latency_ms":20}})
         );
         assert_eq!(
             wire(&VantiosEvent::RunError {

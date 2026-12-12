@@ -1,0 +1,256 @@
+//! A local stand-in for OpenRouter's streaming chat completions. `run-rust.sh` points the main
+//! server at it (`CHAT_OPENROUTER_URL=http://$OPENROUTER_STUB_ADDR`) and this test process serves
+//! it. It records every `POST /api/v1/chat/completions` body and answers with an SSE stream picked
+//! by a marker `[[S:name]]` (or `[[S:name|arg|arg]]`) in the LAST user message, and by whether the
+//! conversation already holds a tool result after that message (second round of a tool turn):
+//!
+//! - `plain`: text `Hola` + `!`;
+//! - `nav`: asks for `nav.get_menu`, then answers `Tenés ` + `Arconte.`;
+//! - `slow`: `A`, 700 ms of silence, `B`;
+//! - `invent`: asks for `records.delete` (a tool nobody offered), then answers `No puedo.`;
+//! - `rget|<object>|<id>`: asks for `records.get` of that record, then answers `Listo.`;
+//! - `hang`: `Parcial`, then silence for 30 s (the client cancels meanwhile);
+//! - `rl`: HTTP 429.
+//!
+//! Every answered call reports usage 1000 prompt tokens (400 cached) and 20 completion tokens.
+
+use std::net::TcpListener as StdListener;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+const PATH: &str = "/api/v1/chat/completions";
+
+#[derive(Clone, Debug)]
+pub(crate) struct Call {
+    pub body: Value,
+}
+
+impl Call {
+    pub fn model(&self) -> &str {
+        self.body["model"].as_str().unwrap_or_default()
+    }
+
+    /// Names of the tools the request offered.
+    pub fn tools(&self) -> Vec<String> {
+        self.body["tools"]
+            .as_array()
+            .map(|t| {
+                t.iter()
+                    .filter_map(|t| t["function"]["name"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The content of the tool messages of the request.
+    pub fn tool_results(&self) -> Vec<String> {
+        self.body["messages"]
+            .as_array()
+            .map(|m| {
+                m.iter()
+                    .filter(|m| m["role"] == "tool")
+                    .filter_map(|m| m["content"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+fn calls() -> &'static Mutex<Vec<Call>> {
+    static CALLS: OnceLock<Mutex<Vec<Call>>> = OnceLock::new();
+    CALLS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+pub(crate) fn count() -> usize {
+    calls().lock().unwrap().len()
+}
+
+/// The calls received after the first `n` (the suite is serial).
+pub(crate) fn since(n: usize) -> Vec<Call> {
+    calls().lock().unwrap()[n..].to_vec()
+}
+
+pub(crate) fn ensure() {
+    static STARTED: OnceLock<()> = OnceLock::new();
+    STARTED.get_or_init(|| {
+        let addr = std::env::var("OPENROUTER_STUB_ADDR").expect("OPENROUTER_STUB_ADDR is required");
+        let listener = StdListener::bind(&addr).unwrap_or_else(|e| panic!("bind {addr}: {e}"));
+        listener.set_nonblocking(true).unwrap();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let listener = TcpListener::from_std(listener).unwrap();
+                loop {
+                    let Ok((stream, _)) = listener.accept().await else {
+                        continue;
+                    };
+                    tokio::spawn(async move {
+                        let _ = serve(stream).await;
+                    });
+                }
+            });
+        });
+    });
+}
+
+enum Step {
+    Data(Value),
+    Sleep(u64),
+}
+
+fn text(t: &str) -> Step {
+    Step::Data(json!({"choices": [{"delta": {"content": t}}]}))
+}
+
+fn tool_call(name: &str, arguments: &Value) -> Vec<Step> {
+    vec![
+        Step::Data(json!({"choices": [{"delta": {"tool_calls": [{
+            "index": 0, "id": "call_1", "type": "function",
+            "function": {"name": name, "arguments": arguments.to_string()},
+        }]}}]})),
+        Step::Data(json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]})),
+        usage(),
+    ]
+}
+
+fn usage() -> Step {
+    Step::Data(json!({"choices": [], "usage": {
+        "prompt_tokens": 1000, "completion_tokens": 20,
+        "prompt_tokens_details": {"cached_tokens": 400},
+    }}))
+}
+
+fn finish(mut steps: Vec<Step>) -> Vec<Step> {
+    steps.push(Step::Data(
+        json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+    ));
+    steps.push(usage());
+    steps
+}
+
+/// The marker of the last user message and whether a tool result came after it.
+fn scenario(body: &Value) -> (String, Vec<String>, bool) {
+    let messages = body["messages"].as_array().cloned().unwrap_or_default();
+    let last_user = messages.iter().rposition(|m| m["role"] == "user");
+    let (text, after) = match last_user {
+        Some(i) => (
+            messages[i]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            &messages[i + 1..],
+        ),
+        None => (String::new(), &messages[..0]),
+    };
+    let marker = text
+        .split("[[S:")
+        .nth(1)
+        .and_then(|r| r.split("]]").next())
+        .unwrap_or("plain");
+    let mut parts = marker.split('|').map(str::to_string);
+    let name = parts.next().unwrap_or_default();
+    (
+        name,
+        parts.collect(),
+        after.iter().any(|m| m["role"] == "tool"),
+    )
+}
+
+fn script(body: &Value) -> Option<Vec<Step>> {
+    let (name, args, after_tool) = scenario(body);
+    Some(match (name.as_str(), after_tool) {
+        ("rl", _) => return None,
+        ("plain", _) => finish(vec![text("Hola"), text("!")]),
+        ("nav", false) => tool_call("nav.get_menu", &json!({})),
+        ("nav", true) => finish(vec![text("Tenés "), text("Arconte.")]),
+        ("slow", _) => finish(vec![text("A"), Step::Sleep(700), text("B")]),
+        ("invent", false) => tool_call("records.delete", &json!({"id": "x"})),
+        ("invent", true) => finish(vec![text("No puedo.")]),
+        ("rget", false) => tool_call(
+            "records.get",
+            &json!({"object": args.first(), "id": args.get(1)}),
+        ),
+        ("rget", true) => finish(vec![text("Listo.")]),
+        ("hang", _) => vec![text("Parcial"), Step::Sleep(30_000)],
+        _ => finish(vec![text("?")]),
+    })
+}
+
+async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    let head_end = loop {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(&buf[..head_end]).to_string();
+    let path = head
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or_default()
+        .to_string();
+    let length = head
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.eq_ignore_ascii_case("content-length")
+                .then(|| v.trim().parse::<usize>().ok())?
+        })
+        .unwrap_or(0);
+    while buf.len() < head_end + length {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let body: Value = serde_json::from_slice(&buf[head_end..]).unwrap_or(Value::Null);
+    if path != PATH {
+        return write_all(
+            &mut stream,
+            "HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+    }
+    calls().lock().unwrap().push(Call { body: body.clone() });
+    let Some(steps) = script(&body) else {
+        let reply = json!({"error": {"code": 429, "message": "slow down"}}).to_string();
+        let head = format!(
+            "HTTP/1.1 429 X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+            reply.len()
+        );
+        return write_all(&mut stream, &head).await;
+    };
+    write_all(
+        &mut stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+    )
+    .await?;
+    for step in steps {
+        match step {
+            Step::Sleep(ms) => tokio::time::sleep(Duration::from_millis(ms)).await,
+            Step::Data(v) => write_all(&mut stream, &format!("data: {v}\n\n")).await?,
+        }
+    }
+    write_all(&mut stream, "data: [DONE]\n\n").await?;
+    stream.shutdown().await
+}
+
+async fn write_all(stream: &mut TcpStream, text: &str) -> std::io::Result<()> {
+    stream.write_all(text.as_bytes()).await?;
+    stream.flush().await
+}
