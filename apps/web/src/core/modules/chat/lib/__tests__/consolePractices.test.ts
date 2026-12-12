@@ -34,14 +34,13 @@ describe('console practices', () => {
 
   it('forwards the abort signal so a view change cancels the previous list', async () => {
     const controller = new AbortController();
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
       ok: true,
       status: 200,
       json: async () => ({ conversations: [], nextCursor: null }),
     }));
     vi.stubGlobal('fetch', fetchMock);
     await listConversations({ view: 'mine', signal: controller.signal });
-    const init = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(init.signal).toBe(controller.signal);
+    expect(fetchMock.mock.calls[0][1]?.signal).toBe(controller.signal);
   });
 });

@@ -201,7 +201,7 @@ export function useAssignMutation(
           pages: data.pages.map((page) => ({
             ...page,
             conversations: page.conversations.map((row) =>
-              row.id === conversationId ? { ...row, assignedUserId: userId } : row,
+              row.id === conversationId ? { ...row, assignedUserId: userId ?? undefined } : row,
             ),
           })),
         };
@@ -311,7 +311,7 @@ export function useFileMutation(conversationId: string, onFiled: (folderId: stri
           pages: data.pages.map((page) => ({
             ...page,
             conversations: page.conversations.map((row) =>
-              row.id === conversationId ? { ...row, folderId } : row,
+              row.id === conversationId ? { ...row, folderId: folderId ?? undefined } : row,
             ),
           })),
         };
