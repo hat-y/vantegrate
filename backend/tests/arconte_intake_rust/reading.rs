@@ -313,10 +313,7 @@ async fn a_low_confidence_reading_is_read_again_with_the_control_model() {
     assert_eq!(check["code"], "REREAD");
     assert_eq!(check["severity"], "WARN");
     let message = check["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("Relectura con ctrl/agree."),
-        "{message}"
-    );
+    assert!(message.starts_with("Relectura."), "{message}");
     assert!(
         message.contains("Coinciden:") && message.contains("número"),
         "{message}"
@@ -354,7 +351,7 @@ async fn a_failed_control_reading_keeps_the_first_one() {
     assert_eq!(check["severity"], "WARN");
     assert_eq!(
         check["message"],
-        "La relectura con fail/http500 no se pudo completar: se conserva la primera lectura."
+        "La relectura no se pudo completar: se conserva la primera lectura."
     );
     reset_settings().await;
 }

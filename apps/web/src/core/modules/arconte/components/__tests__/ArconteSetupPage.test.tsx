@@ -54,9 +54,9 @@ describe('Setup de Arconte', () => {
   it('loads the stored values and the defaults into the reading page', async () => {
     api();
     open('lectura');
-    expect(await screen.findByDisplayValue('google/gemini-3.1-flash-lite, openai/gpt-4.1-mini')).toBeTruthy();
-    expect((screen.getByLabelText('Modelo de control (relectura)') as HTMLInputElement).value).toBe('openai/gpt-4.1-mini');
-    expect((screen.getByLabelText('Umbral de confianza (%)') as HTMLInputElement).value).toBe('85');
+    expect(screen.queryByLabelText('Modelos de lectura')).toBeNull();
+    expect(screen.queryByLabelText('Modelo de control (relectura)')).toBeNull();
+    expect((await screen.findByLabelText('Umbral de confianza (%)') as HTMLInputElement).value).toBe('85');
     expect((screen.getByLabelText('Tiempo máximo de espera (s)') as HTMLInputElement).value).toBe('120');
     expect(screen.getByRole('switch', { name: 'Releer lo que no cierra' }).getAttribute('aria-checked')).toBe('true');
     // Not stored: the API's default for the feature is what shows (here, off).
@@ -88,19 +88,16 @@ describe('Setup de Arconte', () => {
     api(() =>
       validation([
         { pointer: '/timeoutSec', detail: 'Tiempo máximo de espera (s) debe ser un número entero entre 10 y 600.' },
-        { pointer: '/readingModels', detail: 'Los modelos de lectura deben ser entre 1 y 4 nombres de hasta 200 caracteres.' },
       ]),
     );
     open('lectura');
     const timeout = (await screen.findByLabelText('Tiempo máximo de espera (s)')) as HTMLInputElement;
     fireEvent.change(timeout, { target: { value: '5000' } });
-    fireEvent.change(screen.getByLabelText('Modelos de lectura'), { target: { value: ' , ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
     const message = await screen.findByText('Tiempo máximo de espera (s) debe ser un número entero entre 10 y 600.');
     expect(timeout.getAttribute('aria-invalid')).toBe('true');
     expect(message.getAttribute('role')).toBe('alert');
-    expect(screen.getByText('Los modelos de lectura deben ser entre 1 y 4 nombres de hasta 200 caracteres.')).toBeTruthy();
     expect(screen.queryByText('Configuración guardada')).toBeNull();
     // The typed value stays so it can be fixed.
     expect(timeout.value).toBe('5000');
@@ -149,7 +146,7 @@ describe('Setup de Arconte', () => {
     open('lectura', false);
     const banner = await screen.findByRole('note');
     expect(banner.textContent).toContain('Solo lectura');
-    expect(banner.textContent).toContain('setup:manage');
+    expect(banner.textContent).not.toContain('setup:manage');
     expect(((await screen.findByLabelText('Umbral de confianza (%)')) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('switch', { name: 'Releer lo que no cierra' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull();

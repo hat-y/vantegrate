@@ -23,13 +23,14 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
 use vantegrate_core_store::arconte_documents::{
-    ArconteDocumentFilter, ArconteDocumentRow, ArconteLineRow, ArconteSettingsRow, PatchValue,
-    STUCK_PROCESSING_MINUTES,
+    ArconteDocumentFilter, ArconteDocumentRow, ArconteLineRow, ArcontePurchasePriceRow,
+    ArconteSettingsRow, PatchValue, STUCK_PROCESSING_MINUTES,
 };
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
     ArconteDocumentSummary, ArconteExportRequest, ArconteInsights, ArconteInsightsSlice,
-    ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS, SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
+    ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS,
+    SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
 };
 use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
 use vantegrate_core_types::modules;
@@ -63,6 +64,7 @@ pub fn routes() -> Router<AppState> {
         .route("/documents/{id}/reprocess", post(reprocess_document))
         .route("/settings", get(get_settings).put(put_settings))
         .route("/insights", get(get_insights))
+        .route("/purchase-prices", get(get_purchase_prices))
         .route(
             "/conversations/{id}/documents",
             get(crate::arconte_console::conversation_documents),
@@ -834,6 +836,59 @@ async fn get_insights(
         by_status: fixed_slices(&STATUSES, row.by_status),
         by_source: fixed_slices(&SOURCES, row.by_source),
     }))
+}
+
+async fn get_purchase_prices(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<ArcontePurchasePrices>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let mut f = Fields::new();
+    let mut requested = None;
+    if let Some(v) = query.get("days").filter(|v| !v.is_empty()) {
+        match v.parse::<i64>() {
+            Ok(n) if INSIGHT_PERIODS.contains(&n) => requested = Some(n),
+            _ => {
+                f.reject(
+                    "/query/days",
+                    "El período debe ser de 30, 60, 90 o 365 días.",
+                );
+            }
+        }
+    }
+    f.finish()?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let settings = load_settings(&mut tx).await?;
+    let days = requested.unwrap_or_else(|| i64::from(settings.default_days));
+    let (_, since_day, _) = tx
+        .arconte_insight_period(days)
+        .await
+        .map_err(|e| internal(&e))?;
+    let rows = tx
+        .arconte_purchase_prices(since_day)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(Json(ArcontePurchasePrices {
+        days: days as i32,
+        lines: rows.into_iter().map(purchase_price).collect(),
+    }))
+}
+
+fn purchase_price(row: ArcontePurchasePriceRow) -> ArcontePurchasePrice {
+    ArcontePurchasePrice {
+        document_id: row.document_id.to_string(),
+        code: row.code,
+        supplier_name: row.supplier_name,
+        supplier_tax_id: row.supplier_tax_id,
+        issue_date: day(row.issue_date),
+        currency: row.currency,
+        description: row.description,
+        quantity: row.quantity,
+        unit: row.unit,
+        unit_price: row.unit_price,
+        amount: row.amount,
+    }
 }
 
 async fn detail(

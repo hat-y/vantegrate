@@ -27,7 +27,7 @@ export const ARCONTE_SETUP_SECTION: SetupSection = {
           ID: 'fiscal',
           LABEL: 'Código fiscal del documento',
           DESCRIPTION:
-            'Formatos fiscales que se cruzan con lo que leyó la IA (QR de ARCA en Argentina).',
+            'Formatos fiscales que se cruzan con lo leído del comprobante (QR de ARCA en Argentina).',
         },
       ],
     },
@@ -37,9 +37,9 @@ export const ARCONTE_SETUP_SECTION: SetupSection = {
       items: [
         {
           ID: 'lectura',
-          LABEL: 'Lectura con IA y aprobación',
+          LABEL: 'Lectura y aprobación',
           DESCRIPTION:
-            'Modelos, umbral de confianza, relectura, aprobación automática y duplicados.',
+            'Umbral de confianza, relectura, aprobación automática y duplicados.',
         },
         {
           ID: 'alertas',
@@ -57,7 +57,7 @@ export const ARCONTE_SETUP_SECTION: SetupSection = {
           ID: 'preguntas',
           LABEL: 'Preguntas',
           DESCRIPTION:
-            'Activa o apaga el cuadro «Preguntale a Arconte» de Estadísticas.',
+            'Interruptor reservado. Arconte no muestra un cuadro de preguntas.',
         },
         {
           ID: 'pantallas',

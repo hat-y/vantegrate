@@ -4,13 +4,14 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReviewPage from '../ReviewPage';
 import type { ArconteDocument } from '../../lib/contract';
 import { SETTINGS, installFetch, json, makeDoc, problem, renderWithProviders } from './kit';
 
-const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+import { push, resetNav } from './navMock';
+
+vi.mock('next/navigation', () => import('./navMock'));
 
 const DOC_PATH = '/api/arconte/documents/doc-1';
 
@@ -71,7 +72,10 @@ async function open(server: Server, extra: Parameters<typeof installFetch>[0][] 
   return f;
 }
 
-beforeEach(() => push.mockClear());
+beforeEach(() => {
+  resetNav();
+  push.mockClear();
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -285,7 +289,7 @@ describe('the rest of the page', () => {
     expect(screen.getByText('factura.pdf')).toBeTruthy();
     expect(screen.getByText('89%')).toBeTruthy();
     expect(screen.getByText('4,2 s')).toBeTruthy();
-    expect(screen.getByText('gpt-4.1-mini')).toBeTruthy();
+    expect(screen.queryByText('gpt-4.1-mini')).toBeNull();
     expect(screen.getByTestId('status-path-step-review').getAttribute('data-state')).toBe('current');
     expect(screen.getByText('WhatsApp · +54 9 11 5550-0142')).toBeTruthy();
     expect(screen.getByText('12/06/2026', { exact: false })).toBeTruthy();
@@ -383,18 +387,8 @@ describe('the rest of the page', () => {
     expect(screen.getByTestId('ok-group').textContent).toContain('2 controles correctos');
   });
 
-  it('registers the invoice in Bejerman without calling the API', async () => {
-    const f = await open({ doc: brokenDoc() });
-    const calls = f.calls.length;
-    vi.useFakeTimers();
-    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar con Bejerman' }));
-    expect(screen.getByRole('button', { name: 'Sincronizando…' })).toBeTruthy();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(700);
-    });
-    expect(screen.getByText('Factura sincronizada con Bejerman')).toBeTruthy();
-    expect(screen.getByText(/quedó registrada en Bejerman/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Sincronizado con Bejerman' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(f.calls.length).toBe(calls);
+  it('does not offer a Bejerman sync', async () => {
+    await open({ doc: brokenDoc() });
+    expect(screen.queryByRole('button', { name: /Bejerman/ })).toBeNull();
   });
 });

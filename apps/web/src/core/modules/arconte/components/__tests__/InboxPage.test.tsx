@@ -16,8 +16,9 @@ import {
   renderWithProviders,
 } from './kit';
 
-const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+import { push, resetNav, seedNav } from './navMock';
+
+vi.mock('next/navigation', () => import('./navMock'));
 
 const DOCS = [
   makeDoc({ id: 'a', code: 'ARC-000005', status: 'processing', source: 'whatsapp', supplierName: undefined, totalAmount: undefined, confidence: undefined, fileName: 'wa.jpg' }),
@@ -39,6 +40,7 @@ const row = (code: string) => screen.getByTestId(`arconte-row-${code}`);
 const filterButton = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label}\\s*\\d+$`) });
 
 beforeEach(() => {
+  resetNav();
   push.mockClear();
 });
 afterEach(() => {
@@ -117,6 +119,42 @@ describe('filters and counts', () => {
       expect(url?.searchParams.get('source')).toBeNull();
       expect(url?.searchParams.get('q')).toBeNull();
     });
+  });
+
+  it('reloads the period, the origin, the search and the status from the address', async () => {
+    seedNav('days=365&source=email&q=pampa&status=error');
+    const f = api();
+    renderWithProviders(<InboxPage />);
+    await waitFor(() => {
+      const url = f.last('GET', '/api/arconte/documents')?.url;
+      expect(url?.searchParams.get('days')).toBe('365');
+      expect(url?.searchParams.get('source')).toBe('email');
+      expect(url?.searchParams.get('q')).toBe('pampa');
+    });
+    expect(screen.getByRole('button', { name: /^Error/ }).getAttribute('aria-pressed')).toBe('true');
+    expect((screen.getByRole('searchbox', { name: 'Buscar en registros' }) as HTMLInputElement).value).toBe('pampa');
+  });
+
+  it('paints only the rows in view, and Tab stays inside Columnas', async () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      makeDoc({ id: `doc-${i}`, code: `ARC-${String(i).padStart(6, '0')}`, status: 'review' }),
+    );
+    api(many);
+    renderWithProviders(<InboxPage />);
+    await screen.findByTestId('arconte-row-ARC-000000');
+    expect(screen.queryByTestId('arconte-row-ARC-000039')).toBeNull();
+
+    const scroller = screen.getByTestId('arconte-table-scroll');
+    scroller.scrollTop = 24 * 72;
+    fireEvent.scroll(scroller);
+    expect(screen.getByTestId('arconte-row-ARC-000039')).toBeTruthy();
+    expect(screen.queryByTestId('arconte-row-ARC-000000')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Columnas' }));
+    const last = screen.getByRole('checkbox', { name: 'Confianza' });
+    last.focus();
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Número y tipo' }));
   });
 
   it('explains an empty status and offers the way out', async () => {

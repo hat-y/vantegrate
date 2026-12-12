@@ -639,16 +639,14 @@ pub(crate) fn reread_note(first: &Reading, threshold: i32) -> String {
     )
 }
 
-fn reread_validation(control_model: &str, outcome: Option<&Reconciled>) -> Value {
+fn reread_validation(outcome: Option<&Reconciled>) -> Value {
     let (severity, message) = match outcome {
         None => (
             "WARN",
-            format!(
-                "La relectura con {control_model} no se pudo completar: se conserva la primera lectura."
-            ),
+            "La relectura no se pudo completar: se conserva la primera lectura.".to_string(),
         ),
         Some(r) => {
-            let mut message = format!("Relectura con {control_model}.");
+            let mut message = "Relectura.".to_string();
             if !r.agreed.is_empty() {
                 message.push_str(&format!(" Coinciden: {}.", r.agreed.join(", ")));
             }
@@ -762,10 +760,10 @@ async fn read_document(
                     threshold,
                     feature_on(&settings.features, "Agreement"),
                 );
-                validation = reread_validation(control, Some(&r));
+                validation = reread_validation(Some(&r));
                 confidence = r.confidence;
             }
-            Err(_) => validation = reread_validation(control, None),
+            Err(_) => validation = reread_validation(None),
         }
     }
     let elapsed = started.elapsed().as_millis() as i64;
@@ -1155,15 +1153,19 @@ mod tests {
             differ: vec!["total"],
             ..Default::default()
         };
-        let v = reread_validation("c/m", Some(&r));
+        let v = reread_validation(Some(&r));
         assert_eq!(v[0]["code"], "REREAD");
         assert_eq!(v[0]["severity"], "WARN");
         assert_eq!(
             v[0]["message"],
-            "Relectura con c/m. Coinciden: número. Difieren: total."
+            "Relectura. Coinciden: número. Difieren: total."
         );
-        assert_eq!(reread_validation("c/m", None)[0]["severity"], "WARN");
+        assert!(
+            !v[0]["message"].as_str().unwrap_or("").contains("c/m"),
+            "the message does not name a model"
+        );
+        assert_eq!(reread_validation(None)[0]["severity"], "WARN");
         let ok = Reconciled::default();
-        assert_eq!(reread_validation("c/m", Some(&ok))[0]["severity"], "OK");
+        assert_eq!(reread_validation(Some(&ok))[0]["severity"], "OK");
     }
 }
