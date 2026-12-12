@@ -1769,6 +1769,22 @@ export interface UsersResponse {
 	users: AssignableUser[];
 }
 
+/** Lifecycle of a pending action. */
+export enum VantiosPendingStatus {
+	Pending = "pending",
+	Confirmed = "confirmed",
+	Rejected = "rejected",
+	Expired = "expired",
+}
+
+/** What confirming or rejecting a pending action answers. */
+export interface VantiosActionDecisionDto {
+	/** `confirmed` or `rejected`. */
+	status: VantiosPendingStatus;
+	/** One Spanish line about what happened ("Documento DOC-2026-104 aprobado."). */
+	resultSummary: string;
+}
+
 /** `user`, `assistant` or `tool`. */
 export enum VantiosRole {
 	User = "user",
@@ -1802,14 +1818,6 @@ export interface VantiosMessageDto {
 	/** The tools the assistant used to answer, in call order. Empty for user messages. */
 	toolTrace: VantiosToolTraceDto[];
 	createdAt: string;
-}
-
-/** Lifecycle of a pending action. */
-export enum VantiosPendingStatus {
-	Pending = "pending",
-	Confirmed = "confirmed",
-	Rejected = "rejected",
-	Expired = "expired",
 }
 
 /** A write the assistant proposed and a person has to confirm. */

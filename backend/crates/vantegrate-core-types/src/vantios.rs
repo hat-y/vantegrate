@@ -161,6 +161,17 @@ pub struct VantiosPendingActionDto {
     pub expires_at: String,
 }
 
+/// What confirming or rejecting a pending action answers.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosActionDecisionDto {
+    /// `confirmed` or `rejected`.
+    pub status: VantiosPendingStatus,
+    /// One Spanish line about what happened ("Documento DOC-2026-104 aprobado.").
+    pub result_summary: String,
+}
+
 /// Lifecycle of a pending action.
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

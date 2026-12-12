@@ -532,3 +532,69 @@ async fn another_users_thread_and_a_malformed_body_are_refused_before_any_model_
     assert_eq!(blank.status(), 400);
     assert_eq!(stub::count(), before);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_listed_record_never_hands_the_model_a_field_the_caller_cannot_read() {
+    stub::ensure();
+    reset_settings().await;
+    let admin_token = admin().await;
+    let object = object_with_margen(&admin_token).await;
+    let api_name = object["apiName"].as_str().unwrap().to_string();
+    let resource = object["permissionResource"].as_str().unwrap().to_string();
+    let full = user_with(&[
+        format!("{resource}:read"),
+        format!("{resource}:create"),
+        format!("{resource}.Name:edit"),
+        format!("{resource}.A:edit"),
+        format!("{resource}.margen:edit"),
+    ])
+    .await;
+    call(
+        Method::POST,
+        ACME,
+        &format!("/api/v1/objects/{api_name}/records"),
+        Some(&full),
+        Some(json!({"data": {"Name": "Rec", "A": "alpha", "margen": "SECRETO-88"}})),
+    )
+    .await
+    .assert_status(201);
+    let grants = |margen: bool| {
+        let mut g = vec![
+            format!("{resource}:read"),
+            format!("{resource}:view_all"),
+            format!("{resource}.Name:read"),
+            format!("{resource}.A:read"),
+        ];
+        if margen {
+            g.push(format!("{resource}.margen:read"));
+        }
+        g
+    };
+    let base_url = env("TENANCY_BASE_URL");
+    let text = format!("[[S:rlist|{api_name}]] listá los registros");
+    let bodies_for = |token: String| {
+        let (base_url, text) = (base_url.clone(), text.clone());
+        async move {
+            let thread = new_thread(&base_url, ACME, &token, None).await;
+            let before = stub::count();
+            let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+            let events = read_events(&mut res, |_| false).await;
+            assert_eq!(events[1].data["status"], "ok", "{}", events[1].data);
+            stub::since(before)
+                .iter()
+                .map(|c| c.body.to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+    };
+    let seen = bodies_for(user_with(&grants(false)).await).await;
+    assert!(seen.contains("alpha"), "the readable field is shown");
+    assert!(
+        !seen.contains("SECRETO-88"),
+        "the request body the provider received leaks the field"
+    );
+    // Control: the same list for a user who may read it does carry the value.
+    let seen = bodies_for(user_with(&grants(true)).await).await;
+    assert!(seen.contains("SECRETO-88"));
+}

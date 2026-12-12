@@ -3,7 +3,8 @@
 //! Every tool runs as the caller: the same capability checks, record visibility and field-level
 //! security as the REST routes (the records tools call the same list/shape code). What a tool
 //! returns to the model passes through [`wrap_untrusted`] so stored text cannot pose as
-//! instructions. Write tools do not exist here (T6 adds them behind a human confirmation).
+//! instructions. A write tool never runs here: it stores an `ai_pending_action` and asks the person
+//! to confirm it ([`super::actions`] executes it after the owner says yes).
 
 use axum::extract::{Path, RawQuery, State};
 use serde_json::{Value, json};
@@ -16,8 +17,10 @@ use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::VantiosToolStatus;
 
-use super::turn::{ToolExecutor, ToolOutput};
+use super::actions::{approvable, format_money};
+use super::turn::{ConfirmRequest, ToolExecutor, ToolOutput};
 use crate::app::AppState;
+use crate::arconte_documents::{Cap, require};
 use crate::capability::Principal;
 use crate::chat_console::ensure_in_scope;
 use crate::chat_summary::build_prompt;
@@ -33,6 +36,10 @@ const MAX_TOOL_CONTENT_CHARS: usize = 12_000;
 const MAX_LIST_ITEMS: u32 = 20;
 const MAX_ARG_CHARS: usize = 200;
 const MAX_CONVERSATION_MESSAGES: i64 = 40;
+/// How long a proposed write waits for its owner.
+pub const PENDING_TTL_MINUTES: i64 = 15;
+/// The write tool of Arconte: approve one document.
+pub const APPROVE_DOC: &str = "arconte.approve_doc";
 
 pub fn tool_label(tool: &str) -> &'static str {
     match tool {
@@ -44,6 +51,7 @@ pub fn tool_label(tool: &str) -> &'static str {
         "arconte.get_doc" => "Abriendo el documento...",
         "console.read_panel" => "Mirando la consola de chat...",
         "console.summarize_thread" => "Leyendo la conversación...",
+        APPROVE_DOC => "Preparando la aprobación...",
         _ => "Usando una herramienta...",
     }
 }
@@ -103,6 +111,12 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
                 "conversation_id": {"type": "string", "description": "UUID de la conversación."},
             }, "required": ["conversation_id"]}),
         ),
+        APPROVE_DOC => (
+            "Propone aprobar un documento de Arconte. No lo aprueba: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "UUID del documento."},
+            }, "required": ["id"]}),
+        ),
         _ => return None,
     };
     Some(LlmToolDef {
@@ -120,10 +134,23 @@ pub struct DbTools {
     pub chip: Option<ResolvedChip>,
     /// The per-run delimiter of [`wrap_untrusted`].
     pub delimiter: String,
+    /// The thread the run belongs to (pending actions hang from it).
+    pub thread_id: Uuid,
 }
 
 impl ToolExecutor for DbTools {
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
+        // Defense in depth: the catalog already filtered what the model was offered, and the
+        // executor asks the same question again with the caller's current capabilities.
+        if !crate::vantios::catalog(&self.principal).contains(&tool) {
+            return Failed::new("No tenés acceso a esa herramienta.").output();
+        }
+        if tool == APPROVE_DOC {
+            return match self.propose_approval(args).await {
+                Ok(output) => output,
+                Err(failed) => failed.output(),
+            };
+        }
         let result = match tool {
             "nav.get_menu" => Ok(self.menu()),
             "meta.describe_object" => self.describe_object(args).await,
@@ -166,6 +193,7 @@ impl Failed {
             content: format!("Error de la herramienta: {}", self.summary),
             summary: self.summary,
             sources: Vec::new(),
+            confirm: None,
         }
     }
 }
@@ -187,6 +215,22 @@ impl From<ApiError> for Failed {
         };
         Failed::new(summary)
     }
+}
+
+/// The Arconte licence, the app and the capability of `cap`: what the REST routes ask.
+pub(super) fn require_arconte(principal: &Principal, cap: Cap) -> Result<(), ApiError> {
+    if !principal
+        .modules
+        .iter()
+        .any(|m| m == vantegrate_core_types::modules::ARCONTE)
+    {
+        return Err(ApiError::forbidden("module 'arconte' is not licensed"));
+    }
+    principal.require(ResourceType::App, "arconte", Action::Visible)?;
+    if !crate::navigation::app_visible(principal, "arconte") {
+        return Err(ApiError::forbidden("app 'arconte' is hidden for this user"));
+    }
+    require(principal, cap)
 }
 
 fn text_arg(args: &Value, key: &str) -> Option<String> {
@@ -228,6 +272,7 @@ impl DbTools {
             summary: found.summary,
             content,
             sources: vec![found.source],
+            confirm: None,
         }
     }
 
@@ -337,6 +382,7 @@ impl DbTools {
     }
 
     async fn list_docs(&self, args: &Value) -> Result<Found, Failed> {
+        require_arconte(&self.principal, Cap::Read)?;
         let limit = i64::from(limit_arg(args, 10));
         let filter = ArconteDocumentFilter {
             status: text_arg(args, "status"),
@@ -377,6 +423,7 @@ impl DbTools {
     }
 
     async fn get_doc(&self, args: &Value) -> Result<Found, Failed> {
+        require_arconte(&self.principal, Cap::Read)?;
         let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let d = tx
@@ -406,6 +453,61 @@ impl DbTools {
                 "error": d.error_message,
             })
             .to_string(),
+        })
+    }
+
+    /// Stores the approval of one document as a pending action. Nothing is approved here.
+    async fn propose_approval(&self, args: &Value) -> Result<ToolOutput, Failed> {
+        require_arconte(&self.principal, Cap::Approve)?;
+        require_arconte(&self.principal, Cap::Read)?;
+        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let doc = tx
+            .find_arconte_document(id, false)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| Failed::new("No encontré ese documento."))?;
+        approvable(&doc).map_err(|_| Failed::new("Ese documento no se puede aprobar ahora."))?;
+        let title = format!("Aprobar {}", doc.code);
+        let summary = [
+            doc.supplier_name.clone(),
+            doc.total_amount
+                .as_deref()
+                .map(|t| format_money(doc.currency.as_deref(), t)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        let payload = json!({"id": doc.id.to_string()});
+        let expires_at = chrono::Utc::now() + chrono::Duration::minutes(PENDING_TTL_MINUTES);
+        let pending_action_id = tx
+            .insert_ai_pending_action(
+                self.thread_id,
+                self.principal.user.id,
+                APPROVE_DOC,
+                &payload,
+                &title,
+                &summary,
+                expires_at,
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| Failed::new("No pude preparar la acción."))?;
+        tx.commit().await.map_err(|e| ApiError::internal(&e))?;
+        Ok(ToolOutput {
+            status: VantiosToolStatus::Ok,
+            summary: "Esperando tu confirmación".into(),
+            content: format!(
+                "La acción «{title}» NO se ejecutó: quedó pendiente hasta que el usuario la confirme en pantalla. Avisale que tiene que confirmarla y no la repitas."
+            ),
+            sources: Vec::new(),
+            confirm: Some(Box::new(ConfirmRequest {
+                pending_action_id: pending_action_id.to_string(),
+                tool: APPROVE_DOC.into(),
+                title,
+                summary,
+            })),
         })
     }
 
@@ -479,7 +581,9 @@ mod tests {
             assert_eq!(def.parameters["type"], "object", "{}", def.name);
             assert_ne!(tool_label(&def.name), "Usando una herramienta...");
         }
-        assert!(tool_defs(&["records.delete", "arconte.approve_doc"]).is_empty());
+        assert!(tool_defs(&["records.delete"]).is_empty());
+        assert_eq!(tool_defs(&[APPROVE_DOC]).len(), 1);
+        assert_ne!(tool_label(APPROVE_DOC), "Usando una herramienta...");
     }
 
     #[test]
