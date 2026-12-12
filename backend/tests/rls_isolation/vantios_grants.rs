@@ -1,6 +1,6 @@
 //! The VantiOS tool grants (T7, S4): the seed gives the four tools to sets that manage setup, and
-//! migration 0047 gives existing tenants the same plus `vantios` to sets that already read the
-//! chat console — only INSERTs, idempotent, never to a set with neither. Real Postgres as the app
+//! migration 0047 gives existing licensed tenants the same, to setup managers only (L18) — only
+//! INSERTs, idempotent, never to a console reader or an unlicensed tenant. Real Postgres as the app
 //! role; everything rolls back on drop.
 
 use super::*;
@@ -111,46 +111,97 @@ fn backfill_sql() -> &'static str {
         .expect("marker in migration 0047")
 }
 
+async fn run_backfill(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, tenant: Uuid) {
+    sqlx::raw_sql(backfill_sql())
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+    // The migration clears the tenant context at the end; restore it to read back.
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+}
+
+async fn enter_tenant(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, tenant: Uuid) {
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0047_grants_admins_all_four_and_console_readers_vantios_once() {
+async fn migration_0047_grants_only_setup_sets_in_a_licensed_tenant_all_four_once() {
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-        .bind(acme.to_string())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    enter_tenant(&mut tx, acme).await;
     let admin = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
     let reader = insert_set(&mut tx, acme, &[("tool", "chat-console-read", 1024)]).await;
     let tab_only = insert_set(&mut tx, acme, &[("tab", "sellium.orders", 128)]).await;
     let holder = insert_set(&mut tx, acme, &[("tool", "vantios", 1024)]).await;
+    let licensed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'vantios'",
+    )
+    .bind(acme)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(licensed, 1, "acme must hold the vantios licence");
+    let mut snapshots = Vec::new();
     for round in 0..2 {
-        sqlx::raw_sql(backfill_sql())
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
-            .bind(acme.to_string())
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+        run_backfill(&mut tx, acme).await;
         assert_eq!(
             vantios_tools_of(&mut tx, admin).await,
             all_four(),
             "round {round}"
         );
-        assert_eq!(
-            vantios_tools_of(&mut tx, reader).await,
-            ["vantios"],
-            "round {round}: the console reader keeps the chat"
+        assert!(
+            vantios_tools_of(&mut tx, reader).await.is_empty(),
+            "round {round}: reading the console never brings the assistant"
         );
         assert!(
             vantios_tools_of(&mut tx, tab_only).await.is_empty(),
             "round {round}: a tab grant alone never brings it"
         );
         assert_eq!(vantios_tools_of(&mut tx, holder).await, ["vantios"]);
+        let total: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM permission_set_grants WHERE tenant_id = $1")
+                .bind(acme)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        snapshots.push(total);
     }
+    assert_eq!(snapshots[0], snapshots[1], "the second run changes nothing");
     // Rolled back on drop.
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
+async fn migration_0047_gives_nothing_to_an_admin_set_in_a_tenant_without_the_licence() {
+    let acme = tenant_id(&pool(1).await, "acme").await;
+    let pool = migrator_pool(1).await;
+    let mut tx = pool.begin().await.unwrap();
+    enter_tenant(&mut tx, acme).await;
+    // The app role cannot delete licences; the migrator (table owner) can, inside this transaction.
+    sqlx::query("DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'vantios'")
+        .bind(acme)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let admin = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
+    let reader = insert_set(&mut tx, acme, &[("tool", "chat-console-read", 1024)]).await;
+    for round in 0..2 {
+        run_backfill(&mut tx, acme).await;
+        assert!(
+            vantios_tools_of(&mut tx, admin).await.is_empty(),
+            "round {round}: no licence, no grants"
+        );
+        assert!(vantios_tools_of(&mut tx, reader).await.is_empty());
+    }
+    // Rolled back on drop (including the licence removal).
 }
