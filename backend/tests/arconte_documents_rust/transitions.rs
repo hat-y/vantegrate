@@ -43,6 +43,42 @@ async fn approve_only_from_review_or_validated() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn approving_needs_the_approve_tool_and_a_malformed_id_is_a_404() {
+    let (id, _) = insert_doc(ACME, &Seed::new("review")).await;
+    // Reads the document but lacks `tool.arconte_approve:execute`.
+    let reader = user_with(ACME, &["app.arconte:visible", "arconte_documents:read"]).await;
+    post(ACME, &format!("{}/approve", doc_path(id)), &reader, None)
+        .await
+        .problem(403, "FORBIDDEN", None);
+    assert_eq!(
+        status_of(id).await,
+        "review",
+        "a refused approval changes nothing"
+    );
+
+    // With the tool, a malformed id is not a document.
+    let approver = user_with(
+        ACME,
+        &[
+            "app.arconte:visible",
+            "arconte_documents:read",
+            "tool.arconte_approve:execute",
+        ],
+    )
+    .await;
+    let res = post(
+        ACME,
+        &format!("{API}/documents/not-a-uuid/approve"),
+        &approver,
+        None,
+    )
+    .await;
+    assert_eq!(res.status, 404, "{}", res.text());
+    assert_eq!(status_of(id).await, "review");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn a_validation_error_blocks_the_approval_but_a_warning_does_not() {
     let t = admin(ACME).await;
     let mut seed = Seed::new("review");

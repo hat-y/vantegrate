@@ -1384,6 +1384,28 @@ async fn audit_after(action: &str, key: &str) -> Vec<Value> {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_profile_shows_the_callers_own_tenant_name() {
+    let globex_token = login_at(
+        &env("TENANCY_BASE_URL"),
+        "globex.localhost",
+        &env("CONTRACT_USERNAME"),
+        None,
+    )
+    .await;
+    let res = call(
+        Method::GET,
+        "globex.localhost",
+        &format!("{ADMIN}/profile"),
+        Some(&globex_token),
+        None,
+    )
+    .await;
+    res.assert_status(200);
+    assert_eq!(res.body["tenantName"], "Globex Corp");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn the_playground_with_another_tenants_permission_set_is_a_404_and_writes_nothing() {
     stub::ensure();
     reset_settings().await;

@@ -522,6 +522,33 @@ async fn pending_actions_list_the_own_live_ones_newest_first() {
     assert_eq!(decide_list(&none).await.status, 403);
 }
 
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_pending_action_of_a_deleted_thread_is_not_listed() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Hilo borrado").await;
+    let p = propose(&token, doc).await;
+    let listed = |res: Res| -> Vec<String> {
+        res.assert_status(200);
+        res.body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        listed(decide_list(&token).await),
+        std::slice::from_ref(&p.action)
+    );
+    sqlx::query("UPDATE ai_threads SET deleted_at = now() WHERE id = $1")
+        .bind(Uuid::parse_str(&p.thread).unwrap())
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    assert!(listed(decide_list(&token).await).is_empty());
+}
+
 async fn decide_list(token: &str) -> Res {
     call(
         Method::GET,
