@@ -37,6 +37,10 @@ Synced read-only from `apps/web/src/app/globals.css`, `apps/web/src/core/design-
 | `--palette-primary-soft` | `#E8EAF5` | Runtime palette default, soft | `apps/web/src/core/design-system/sellium.css` |
 | `--background` | `#F7F5F1` | Legacy alias of canvas | `apps/web/src/app/globals.css` |
 | `--foreground` | `#0B1058` | Legacy alias of main text | `apps/web/src/app/globals.css` |
+| `--color-vantios-ink` | `#0B105D` | VantiOS mark: the V of the logo | `apps/web/src/core/design-system/sellium.css` |
+| `--color-vantios-arc` | `#FCA811` | VantiOS rotating arc and gold accent | `apps/web/src/core/design-system/sellium.css` |
+| `--color-vantios-fab` | `#FFFFFF` | VantiOS floating button fill | `apps/web/src/core/design-system/sellium.css` |
+| `--color-vantios-fab-border` | `#E7E2D9` | VantiOS floating button warm border | `apps/web/src/core/design-system/sellium.css` |
 
 ## Typography
 

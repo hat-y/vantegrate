@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VantiOS · Estados del panel en Desktop</title>
+<style>
+:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--color-vantios-ink:#0B105D;--color-vantios-arc:#FCA811;--color-vantios-fab:#FFFFFF;--color-vantios-fab-border:#E7E2D9;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-default:.25rem;--radius-lg:.5rem;--radius-xl:.75rem;--radius-2xl:12px;--shadow-sm:0 1px 2px 0 rgba(0,0,0,.05);--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);--duration-fast:150ms;--duration-base:200ms;--duration-slow:300ms;--ease-standard:cubic-bezier(.4,0,.2,1);--ease-out:cubic-bezier(.2,.8,.2,1);--panel-w:416px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:400 14px/20px var(--font-body),'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i.s20{width:20px;height:20px}.i.s12{width:12px;height:12px}.i.s14{width:14px;height:14px}
+
+/* ---- shell ---- */
+.top{position:relative;z-index:30;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:var(--shadow-sm)}
+.top-in{height:56px;padding:0 32px;display:flex;align-items:center;gap:12px}
+.logo{display:block;width:142px;height:36px}
+.logo text{font-family:var(--font-display),'Outfit','Avenir Next',system-ui,sans-serif;font-weight:600;font-size:25px;fill:var(--color-text-main);letter-spacing:-.4px}
+.launch{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);box-shadow:var(--shadow-sm);font-weight:600}
+.launch .i{color:var(--color-primary)}
+.sech{flex:1;display:flex;justify-content:center}
+.search{display:flex;align-items:center;gap:8px;width:256px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);color:var(--color-text-muted);text-align:left}
+.search span{flex:1}
+kbd{display:inline-flex;align-items:center;gap:2px;font:600 12px/16px var(--font-body),system-ui,sans-serif;padding:0 6px;border:1px solid var(--color-border-subtle);border-radius:4px;background:var(--color-background);color:var(--color-text-muted)}
+.right{display:flex;align-items:center;gap:12px}
+.gear{width:36px;height:36px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-lg)}
+.vr{width:1px;height:16px;background:var(--color-border-subtle)}
+.user{display:flex;align-items:center;gap:12px;padding:6px;border:0;background:transparent;border-radius:var(--radius-lg);text-align:right}
+.user b{display:block;font-size:14px;line-height:14px;font-weight:700;margin-bottom:4px}
+.user span.r{display:block;font-size:11px;line-height:11px;color:var(--color-text-muted)}
+.av{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;background:var(--color-primary);color:var(--color-surface);font-weight:700;flex:none;overflow:hidden}
+.av svg{width:100%;height:100%}
+.rail{position:relative;z-index:20;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle)}
+.rail-in{height:44px;padding:0 32px;display:flex;align-items:center;gap:12px}
+.appb{display:flex;align-items:center;gap:8px;font-weight:700}
+.appb svg{width:22px;height:22px}
+.tabs{display:flex;gap:4px}
+.tabs a{padding:10px 12px;color:var(--color-text-muted);font-weight:500;border-bottom:2px solid transparent}
+.tabs a[aria-current=page]{color:var(--color-text-main);border-color:var(--color-primary);font-weight:600}
+
+/* ---- workspace + docked panel ---- */
+.ws{position:absolute;top:101px;left:0;right:0;bottom:0;display:flex}
+.page{flex:1;min-width:0;overflow:auto;padding:24px 32px;transition:none}
+body.docked .page{margin-right:var(--panel-w)}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:16px}
+h1{margin:0;font:600 24px/32px var(--font-display),'Outfit',system-ui,sans-serif}
+.head p{margin:4px 0 0;color:var(--color-text-muted)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);font-weight:600}
+.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.card{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);overflow:hidden}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;font-weight:600;color:var(--color-text-muted);text-align:left;padding:10px 16px;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface)}
+td{padding:12px 16px;border-bottom:1px solid var(--color-border-subtle);white-space:nowrap}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.pill.warn{background:var(--color-status-warning-soft);color:var(--color-status-warning)}
+.pill.ok{background:var(--color-status-success-soft);color:var(--color-status-success)}
+.pill.info{background:var(--color-status-info-soft);color:var(--color-status-info)}
+tr.hl td{background:var(--color-status-warning-soft);transition:background-color 1.2s var(--ease-standard)}
+
+/* ---- VantiOS mark: VdeLogo.gif cropped to its white disc ---- */
+.vmark{--s:56px;display:block;position:relative;width:var(--s);height:var(--s);border-radius:999px;overflow:hidden;flex:none;background:var(--color-vantios-fab)}
+.vmark img{position:absolute;width:calc(var(--s) * 1.957);height:auto;left:calc(var(--s) * -.478);top:calc(var(--s) * -.467);max-width:none;pointer-events:none}
+
+/* ---- Panel ---- */
+.panel{position:absolute;top:0;right:0;bottom:0;width:var(--panel-w);display:flex;flex-direction:column;background:var(--color-surface);border-left:1px solid var(--color-border-subtle);box-shadow:-12px 0 24px -16px rgba(15,23,42,.18);transform:translateX(100%);visibility:hidden;transition:transform 320ms var(--ease-out),visibility 0s linear 320ms;z-index:25}
+body.docked .panel{transform:translateX(0);visibility:visible;transition:transform 320ms var(--ease-out),visibility 0s}
+.ph{display:flex;align-items:center;gap:10px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--color-border-subtle)}
+.ph .vmark{--s:34px;box-shadow:0 0 0 1px var(--color-vantios-fab-border)}
+.ph .who{flex:1;min-width:0}
+.ph .who b{display:block;font-size:14px;line-height:18px}
+.ctx{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctx svg{width:14px;height:14px;flex:none}
+.ib{width:36px;height:36px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-lg);color:var(--color-text-muted);position:relative}
+.ib:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
+.ib[aria-pressed=true]{background:var(--color-primary-soft);color:var(--color-text-main)}
+.banner{display:flex;gap:8px;align-items:flex-start;margin:12px 16px 0;padding:10px 12px;border-radius:var(--radius-lg);background:var(--color-status-warning-soft);color:var(--color-status-warning);font-size:12px;line-height:16px}
+.banner[hidden]{display:none}
+.views{flex:1;min-height:0;position:relative}
+.view{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;padding:16px}
+.view[hidden]{display:none}
+.log{display:flex;flex-direction:column;gap:16px;padding-bottom:8px}
+
+/* welcome */
+.welcome{padding:24px 4px 8px}
+.welcome .vmark{--s:56px;box-shadow:0 0 0 1px var(--color-vantios-fab-border),0 8px 20px -10px rgba(11,16,93,.35);margin-bottom:16px}
+.welcome h2{margin:0 0 4px;font:600 18px/24px var(--font-display),'Outfit',system-ui,sans-serif}
+.welcome p{margin:0 0 16px;color:var(--color-text-muted)}
+.sugs{display:flex;flex-direction:column;gap:8px}
+.sug{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);background:var(--color-surface);transition:border-color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard)}
+.sug:hover{border-color:var(--color-border-strong);background:var(--color-background);transform:translateX(2px)}
+.sug .i{color:var(--color-vantios-arc)}
+.stagger>*{opacity:0;transform:translateY(8px);animation:rise 360ms var(--ease-out) forwards}
+.stagger>*:nth-child(1){animation-delay:60ms}.stagger>*:nth-child(2){animation-delay:120ms}.stagger>*:nth-child(3){animation-delay:180ms}.stagger>*:nth-child(4){animation-delay:240ms}.stagger>*:nth-child(5){animation-delay:300ms}
+@keyframes rise{to{opacity:1;transform:none}}
+
+/* messages */
+.msg{animation:rise 260ms var(--ease-out) both}
+.mu{display:flex;justify-content:flex-end;gap:8px;align-items:flex-end}
+.mu .bub{max-width:78%;padding:10px 12px;border-radius:16px 16px 4px 16px;background:var(--color-primary);color:var(--color-surface)}
+.mu .av{width:28px;height:28px;font-size:12px}
+.files{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-bottom:6px}
+.fchip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:var(--radius-lg);background:var(--color-surface);border:1px solid var(--color-border-subtle);font-size:12px;color:var(--color-text-main)}
+.ma{display:flex;gap:10px;align-items:flex-start}
+.ma>.vmark{--s:26px;box-shadow:0 0 0 1px var(--color-vantios-fab-border);margin-top:2px}
+.ma .body{flex:1;min-width:0}
+.steps{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px}
+.step{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--color-text-muted);animation:rise 220ms var(--ease-out) both}
+.step .st{width:16px;height:16px;display:grid;place-items:center;flex:none}
+.spin{width:14px;height:14px;border:2px solid var(--color-border-subtle);border-top-color:var(--color-vantios-arc);border-radius:999px;animation:spin .8s linear infinite}
+.ok{width:16px;height:16px;border-radius:999px;background:var(--color-status-success);color:var(--color-surface);display:grid;place-items:center;animation:pop 320ms cubic-bezier(.34,1.56,.64,1) both}
+.ok svg{width:10px;height:10px;stroke-width:3}
+.step .dur{margin-left:auto;font-variant-numeric:tabular-nums}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pop{0%{transform:scale(.4);opacity:0}100%{transform:scale(1);opacity:1}}
+.md p{margin:0 0 8px}
+.md ul{margin:0 0 8px;padding-left:18px}
+.md li{margin:2px 0}
+.md a.rec{font-weight:600;text-decoration:underline;text-decoration-color:var(--color-vantios-arc);text-underline-offset:3px}
+.caret{display:inline-block;width:7px;height:14px;margin-left:1px;vertical-align:-2px;background:var(--color-vantios-arc);border-radius:1px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.srcs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.src{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:999px;border:1px solid var(--color-border-subtle);font-size:12px;color:var(--color-text-muted);background:var(--color-surface)}
+.acts{display:flex;gap:2px;opacity:0;transition:opacity var(--duration-fast) var(--ease-standard)}
+.ma:hover .acts,.acts:focus-within,.acts.on{opacity:1}
+.acts .ib{width:28px;height:28px}
+.err{padding:10px 12px;border-radius:var(--radius-lg);background:var(--color-status-danger-soft);color:var(--color-status-danger);font-size:13px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+.err button{border:1px solid currentColor;background:transparent;border-radius:var(--radius-lg);padding:4px 10px;font-weight:600;font-size:12px}
+.deny{padding:10px 12px;border-radius:var(--radius-lg);background:var(--color-surface-alt);font-size:13px;display:flex;gap:8px}
+
+/* confirmation card */
+.confirm{margin:4px 0 8px;border:1px solid var(--color-vantios-fab-border);border-radius:var(--radius-xl);background:var(--color-surface);box-shadow:var(--shadow-modal);overflow:hidden;animation:rise 300ms var(--ease-out) both}
+.confirm header{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--color-surface-workspace);font-size:12px;font-weight:600;color:var(--color-text-muted)}
+.confirm .cb{padding:12px}
+.confirm h3{margin:0 0 2px;font-size:15px;line-height:20px}
+.confirm dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0;font-size:13px}
+.confirm dt{color:var(--color-text-muted)}
+.confirm dd{margin:0;font-variant-numeric:tabular-nums}
+.confirm .note{font-size:12px;color:var(--color-text-muted);margin:0 0 12px}
+.confirm .row{display:flex;gap:8px}
+.confirm .row .btn{flex:1;justify-content:center}
+.confirm .done{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:13px;font-weight:600}
+.confirm .done.y{color:var(--color-status-success)}
+.confirm .done.n{color:var(--color-text-muted)}
+
+/* composer */
+.comp{padding:8px 12px 12px;border-top:1px solid var(--color-border-subtle);background:var(--color-surface);position:relative}
+.box{border:1px solid var(--color-border-strong);border-radius:var(--radius-xl);background:var(--color-surface);transition:border-color var(--duration-fast) var(--ease-standard),box-shadow var(--duration-fast) var(--ease-standard)}
+.box:focus-within{border-color:var(--color-primary);box-shadow:0 0 0 3px var(--color-primary-soft)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 8px 0}
+.cchip{display:inline-flex;align-items:center;gap:6px;padding:2px 4px 2px 8px;border-radius:999px;background:var(--color-primary-soft);font-size:12px;font-weight:600;animation:pop 240ms var(--ease-out) both}
+.cchip.glob{background:var(--color-surface-alt);color:var(--color-text-muted);padding-right:8px;font-weight:500}
+.cchip svg.app{width:14px;height:14px}
+.cchip button{width:20px;height:20px;border:0;border-radius:999px;background:transparent;display:grid;place-items:center;color:var(--color-text-muted)}
+.cchip button:hover{background:var(--color-surface);color:var(--color-text-main)}
+textarea{display:block;width:100%;resize:none;border:0;outline:0;background:transparent;padding:8px 12px;line-height:20px;max-height:140px;min-height:40px}
+textarea::placeholder{color:var(--color-text-placeholder)}
+.tools{display:flex;align-items:center;gap:2px;padding:0 6px 6px}
+.tools .sp{flex:1}
+.send{width:36px;height:36px;border-radius:999px;border:0;display:grid;place-items:center;background:var(--color-primary);color:var(--color-surface);transition:transform var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard)}
+.send:disabled{background:var(--color-border-subtle);color:var(--color-text-muted);cursor:not-allowed}
+.send:not(:disabled):hover{transform:scale(1.06)}
+.send.stop{background:var(--color-text-main)}
+.foot{margin:6px 4px 0;font-size:11px;line-height:14px;color:var(--color-text-muted);display:flex;justify-content:space-between}
+.drop{position:absolute;inset:0;margin:0;display:grid;place-items:center;background:rgba(232,234,245,.94);border:2px dashed var(--color-primary);border-radius:var(--radius-xl);z-index:5;font-weight:600;opacity:0;pointer-events:none;transition:opacity var(--duration-fast) var(--ease-standard)}
+.panel.dragging .drop{opacity:1}
+
+/* history + prefs */
+.hgroup{font-size:12px;font-weight:600;color:var(--color-text-muted);margin:12px 4px 6px}
+.hitem{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;border:0;background:transparent;padding:8px;border-radius:var(--radius-lg)}
+.hitem:hover{background:var(--color-surface-alt)}
+.hitem svg.app{width:18px;height:18px;margin-top:1px}
+.hitem b{display:block;font-weight:600;font-size:13px}
+.hitem span{display:block;font-size:12px;color:var(--color-text-muted)}
+.hsearch{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);color:var(--color-text-muted)}
+.hsearch input{border:0;outline:0;background:transparent;flex:1}
+.pref{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:12px 4px;border-bottom:1px solid var(--color-border-subtle)}
+.pref b{display:block;font-weight:600}
+.pref span{display:block;font-size:12px;color:var(--color-text-muted)}
+.pref select{padding:6px 8px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface)}
+.sw{position:relative;width:36px;height:20px;flex:none;border-radius:999px;border:0;background:var(--color-border-strong);transition:background-color var(--duration-fast) var(--ease-standard)}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:999px;background:var(--color-surface);transition:transform var(--duration-fast) var(--ease-out);box-shadow:var(--shadow-sm)}
+.sw[aria-checked=true]{background:var(--color-primary)}
+.sw[aria-checked=true]::after{transform:translateX(16px)}
+.danger{color:var(--color-status-danger);border-color:var(--color-status-danger-soft)}
+
+/* demo controls (maqueta) */
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .fab-wrap,.fab::before{animation:none!important}
+  .caret{animation:none}
+}
+/* ---- hoja de estados (maqueta) ---- */
+html{height:auto}
+body{overflow:visible;height:auto;width:1440px;min-height:1900px}
+.h1{margin:0;font:600 24px/32px var(--font-display),'Outfit',system-ui,sans-serif}
+.hero{position:relative;width:1440px;height:900px;overflow:hidden;background:var(--color-background);border-bottom:1px solid var(--color-border-strong)}
+.hero .page{margin-right:var(--panel-w)}
+.hero .panel{transform:none;visibility:visible;transition:none}
+tr.hl td{transition:none}
+tr.hl td:first-child{box-shadow:inset 3px 0 0 var(--color-status-warning)}
+.callout{margin-top:24px;max-width:620px;padding:16px;border:1px solid var(--color-vantios-fab-border);border-radius:var(--radius-xl);background:var(--color-surface);box-shadow:var(--shadow-card)}
+.callout h2{margin:0 0 4px;font:600 16px/22px var(--font-display),'Outfit',system-ui,sans-serif}
+.callout p{margin:0;color:var(--color-text-muted)}
+.sheet{display:grid;grid-template-columns:repeat(3,416px);column-gap:48px;row-gap:48px;padding:40px 48px 72px}
+.sheet-head{grid-column:1/-1}
+.sheet-head h1{margin:0 0 4px;font:600 28px/36px var(--font-display),'Outfit',system-ui,sans-serif}
+.sheet-head p{margin:0;color:var(--color-text-muted)}
+.cell{display:flex;flex-direction:column;width:416px}
+.cell h2{margin:0 0 4px;display:flex;align-items:center;gap:8px;font:600 16px/22px var(--font-display),'Outfit',system-ui,sans-serif}
+.cell .n{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:var(--color-primary);color:var(--color-surface);font:700 12px/1 var(--font-body),system-ui,sans-serif}
+.cell .cap{margin:0 0 12px;height:60px;color:var(--color-text-muted);font-size:13px;line-height:20px}
+.pf{width:416px;height:720px;display:flex;flex-direction:column;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-2xl);box-shadow:var(--shadow-modal);overflow:hidden}
+.pb{flex:1;min-height:0;overflow:hidden;padding:16px;display:flex;flex-direction:column}
+.pb .log{flex:1}
+.pb .banner{margin:-4px 0 12px}
+.pf .comp textarea{min-height:32px}
+.hero .comp textarea{min-height:32px}
+.tool{font:600 11px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:0 6px;border-radius:4px;background:var(--color-surface-alt);color:var(--color-text-main)}
+.step{align-items:flex-start}
+.step .sl{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center}
+.step .dur{white-space:nowrap;padding-top:0}
+.step .lb2{color:var(--color-text-main)}
+.steps.sum{margin:0 0 8px}
+details.used{margin:0 0 8px}
+details.used summary{list-style:none;display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);color:var(--color-text-muted);font-size:12px;line-height:16px;cursor:pointer}
+details.used summary::-webkit-details-marker{display:none}
+details.used summary .ok{animation:none}
+details.used summary .chev{margin-left:auto;transform:rotate(-90deg);transition:transform var(--duration-fast) var(--ease-standard)}
+details.used[open] summary .chev{transform:rotate(90deg)}
+.tl{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.tl li{padding:6px 10px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);font-size:12px;line-height:16px}
+.tl .what{display:block;margin-top:2px;color:var(--color-text-main)}
+.tl .meta{display:inline-flex;gap:12px;float:right;color:var(--color-text-muted);font-variant-numeric:tabular-nums}
+.deny{flex-direction:column;gap:8px}
+.deny .row1{display:flex;gap:8px}
+.deny ul{margin:0;padding-left:18px;color:var(--color-text-muted)}
+.cmp{margin:4px 0 8px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);overflow:hidden}
+.cmp table{font-size:12px;line-height:16px;font-variant-numeric:tabular-nums}
+.cmp th{padding:6px 8px;background:var(--color-surface-alt)}
+.cmp td{padding:6px 8px;white-space:normal}
+.cmp td.num,.cmp th.num{text-align:right}
+.cmp .dif{color:var(--color-status-danger);font-weight:600}
+.welcome .vmark{display:block}
+.ph{gap:6px;padding-right:8px}
+.hitem.cur{background:var(--color-primary-soft)}
+.pb .hnote{margin-top:auto}
+.part{display:inline-flex;gap:6px;align-items:center}
+.legend{padding:16px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);background:var(--color-surface);box-shadow:var(--shadow-card)}
+.legend dl{margin:12px 0 0;display:grid;grid-template-columns:auto 1fr;gap:10px 8px;align-items:center}
+.legend dt{display:grid;place-items:center}
+.legend dd{margin:0}
+.legend h3{margin:0;font-size:14px}
+.err-note{margin:6px 0 8px;font-size:12px;color:var(--color-text-muted)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 14.06 8 20l-1.94-5.94L0 12l6.06-1.94L8 4l1.94 6.06L16 12z" transform="translate(4 0)"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+<symbol id="i-up2" viewBox="0 0 24 24"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></symbol>
+<symbol id="i-down2" viewBox="0 0 24 24"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="a-arconte" viewBox="0 0 200 200"><circle cx="100" cy="100" r="82" fill="#E5752A"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="92" y1="58" x2="108" y2="58"/><line x1="82" y1="76" x2="118" y2="76"/><line x1="72" y1="94" x2="128" y2="94"/></g><line x1="70" y1="112" x2="130" y2="112" stroke="#FFD89E" stroke-width="9" stroke-linecap="round"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="62" y1="130" x2="138" y2="130"/><line x1="56" y1="148" x2="144" y2="148"/></g></symbol>
+<symbol id="a-sellium" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#12B886"/><path d="M8 15.5c.8.9 2.2 1.5 4 1.5 2 0 3.3-.9 3.3-2.3 0-3.3-7-1.6-7-5 0-1.3 1.3-2.2 3.4-2.2 1.5 0 2.8.5 3.6 1.3M12 5.5v13" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/></symbol>
+<symbol id="u-photo" viewBox="0 0 36 36"><rect width="36" height="36" fill="#E8EAF5"/><circle cx="18" cy="14" r="6.5" fill="#B87D14"/><path d="M5 36c1.5-7.5 6.5-11 13-11s11.5 3.5 13 11z" fill="#0B1058"/><path d="M11.5 12.5c.5-4.5 3.4-7 6.7-7 3.7 0 6.6 2.5 6.4 7.3-1.6-2-4.6-3.1-7.8-2.6-2 .3-3.6 1.1-5.3 2.3z" fill="#2A1E12"/></symbol>
+</defs></svg>
+<div class="hero">
+<header class="top"><div class="top-in">
+<svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/></svg>
+<button type="button" class="launch"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones</button>
+<div class="sech"><button type="button" class="search" aria-label="Buscar (⌘K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd>⌘K</kbd></button></div>
+<div class="right"><button class="gear" type="button" aria-label="Configuración"><svg class="i s20" aria-hidden="true"><use href="#i-gear"/></svg></button><span class="vr" aria-hidden="true"></span>
+<button type="button" class="user" aria-label="Cuenta de Lucía Fernández, Analista de cuentas a pagar"><span><b>Lucía Fernández</b><span class="r">Cuentas a pagar</span></span><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></button></div>
+</div></header>
+<nav class="rail" aria-label="Pestañas del workspace"><div class="rail-in">
+<div class="appb"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte</div><span aria-hidden="true" style="color:var(--color-border-strong)">|</span>
+<div class="tabs"><a href="#">Estadísticas</a><a href="#" aria-current="page">Mesa de entrada</a><a href="#">Consola</a></div>
+</div></nav>
+
+<div class="ws">
+<main class="page" aria-labelledby="t">
+<div class="head"><div><h2 class="h1" id="t">Mesa de entrada</h2><p>Documentos recibidos hoy, jueves 11 de diciembre</p></div><div style="display:flex;gap:8px"><button class="btn" type="button">Filtrar</button><button class="btn pri" type="button">Cargar documento</button></div></div>
+<section class="card" aria-label="Documentos"><table>
+<thead><tr><th>Documento</th><th>Proveedor</th><th>Recibido</th><th>Estado</th><th style="text-align:right">Total</th></tr></thead>
+<tbody>
+<tr class="hl"><td><b>DOC-2026-104</b></td><td>Norte Logística S.A.</td><td>09:12</td><td><span class="pill warn">Desvío de precio</span></td><td class="num">$ 412.500,00</td></tr>
+<tr class="hl"><td><b>DOC-2026-107</b></td><td>Papelera del Litoral S.R.L.</td><td>09:31</td><td><span class="pill warn">CUIT sin validar</span></td><td class="num">$ 86.240,50</td></tr>
+<tr class="hl"><td><b>DOC-2026-109</b></td><td>Transportes Andinos S.A.</td><td>10:02</td><td><span class="pill warn">Duplicado posible</span></td><td class="num">$ 1.204.000,00</td></tr>
+<tr class="hl"><td><b>DOC-2026-111</b></td><td>Ferretería Mitre</td><td>10:18</td><td><span class="pill warn">Falta orden de compra</span></td><td class="num">$ 39.870,00</td></tr>
+<tr><td><b>DOC-2026-112</b></td><td>Comercial Sur Austral S.R.L.</td><td>10:25</td><td><span class="pill info">En lectura</span></td><td class="num">$ 151.300,00</td></tr>
+<tr><td><b>DOC-2026-103</b></td><td>Lácteos Pampa S.A.</td><td>08:47</td><td><span class="pill ok">Aprobado</span></td><td class="num">$ 298.112,40</td></tr>
+<tr><td><b>DOC-2026-101</b></td><td>Energía Cuyo S.A.</td><td>08:05</td><td><span class="pill ok">Aprobado</span></td><td class="num">$ 74.950,00</td></tr>
+<tr><td><b>DOC-2026-099</b></td><td>Gráfica Rivadavia</td><td>Ayer</td><td><span class="pill ok">Aprobado</span></td><td class="num">$ 18.600,00</td></tr>
+</tbody></table></section>
+<aside class="callout" aria-label="Qué muestra este cuadro"><h2>Estado 0 · Panel abierto, a mitad de respuesta</h2><p>La pregunta nace en la pantalla actual: VantiOS ya consultó las alertas (paso 1 terminado), está leyendo el manual (paso 2 en curso) y redacta el primer párrafo. Las 4 filas citadas se resaltan en la tabla mientras responde.</p></aside>
+</main>
+
+<aside class="panel" aria-label="VantiOS">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><div class="log">
+<div class="msg mu"><div class="bub">¿Por qué hay 4 documentos con alertas hoy?</div><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></div>
+<div class="msg ma"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div class="body"><ul class="steps">
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>4 documentos con alertas</span> <span class="tool">arconte.list_alerts</span></span><span class="dur">142 ms</span></li>
+<li class="step"><span class="st"><span class="spin" aria-hidden="true"></span></span><span class="sl"><span>Leyendo el manual de Arconte…</span> <span class="tool">kb.search</span></span><span class="dur">en curso</span></li>
+</ul><div class="md"><p>Hoy hay 4 documentos frenados, cada uno por un motivo distinto: el primero tiene un desvío de 6,8 % contra la orden de compra y la tolerancia es del 5 %<span class="caret" aria-hidden="true"></span></p></div></div></div>
+</div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada<button type="button" aria-label="Quitar el contexto de Arconte · Mesa de entrada"><svg class="i s12" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre la Mesa de entrada…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send stop" type="button" aria-label="Detener respuesta"><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</aside>
+</div>
+</div>
+<main class="sheet">
+<div class="sheet-head"><h1>VantiOS · Estados del panel en Desktop</h1><p>Panel acoplado de 416 px. Cada cuadro muestra un estado fijo; las animaciones (spinner, cursor, chips) son las del prototipo interactivo.</p></div>
+
+<section class="cell" aria-labelledby="c1"><h2 id="c1"><span class="n">1</span>Bienvenida</h2><p class="cap">Al abrir sin conversación: saludo, contexto de la pantalla y tres sugerencias que aparecen escalonadas.</p>
+<div class="pf" role="region" aria-label="VantiOS · Bienvenida">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><div class="welcome stagger"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><h2>Hola, Lucía</h2><p>Te ayudo con lo que estás viendo en la Mesa de entrada o con cualquier app de VantegrateOS.</p>
+<div class="sugs stagger" style="animation:none;opacity:1;transform:none">
+<button type="button" class="sug"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>¿Por qué hay 4 documentos con alertas hoy?</button>
+<button type="button" class="sug"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Resumí lo que queda pendiente de aprobar</button>
+<button type="button" class="sug"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>¿Cuál es la tolerancia de desvío de precios?</button>
+</div></div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada<button type="button" aria-label="Quitar el contexto de Arconte · Mesa de entrada"><svg class="i s12" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre la Mesa de entrada…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send" type="button" aria-label="Enviar" disabled><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</div></section>
+
+<section class="cell" aria-labelledby="c2"><h2 id="c2"><span class="n">2</span>Respuesta completa</h2><p class="cap">Los pasos se pliegan en una fila resumen; al abrirla se ve qué herramienta corrió, qué buscó, cuántas filas devolvió y cuánto tardó.</p>
+<div class="pf" role="region" aria-label="VantiOS · Respuesta completa">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><div class="log">
+<div class="msg mu"><div class="bub">¿Por qué hay 4 documentos con alertas hoy?</div><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></div>
+<div class="msg ma"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div class="body">
+<details class="used" open><summary><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span><span>Usó 2 herramientas · 0,6 s</span><svg class="i s14 chev" aria-hidden="true"><use href="#i-back"/></svg></summary>
+<ul class="tl">
+<li><span class="meta"><span>4 filas</span><span>142 ms</span></span><span class="tool">arconte.list_alerts</span><span class="what">Buscó alertas abiertas de hoy en la Mesa de entrada</span></li>
+<li><span class="meta"><span>3 fragmentos</span><span>458 ms</span></span><span class="tool">kb.search</span><span class="what">Buscó «tolerancia de desvío» en el manual</span></li>
+</ul></details>
+<div class="md"><p>Hoy hay 4 documentos frenados:</p><ul>
+<li><a class="rec" href="#">DOC-2026-104</a>: desvío de 6,8 % (tolerancia 5 %).</li>
+<li><a class="rec" href="#">DOC-2026-107</a>: CUIT sin validar.</li>
+<li><a class="rec" href="#">DOC-2026-109</a>: posible duplicado de noviembre.</li>
+<li><a class="rec" href="#">DOC-2026-111</a>: sin orden de compra.</li></ul>
+</div>
+<div class="srcs"><span class="src"><svg class="i s12" aria-hidden="true"><use href="#i-book"/></svg>Manual de Arconte · §3.2 Tolerancias</span><span class="src"><svg class="i s12" aria-hidden="true"><use href="#i-db"/></svg>Mesa de entrada · hoy</span></div>
+<div class="acts on" role="group" aria-label="Acciones sobre la respuesta"><button class="ib" type="button" aria-label="Copiar respuesta"><svg class="i s14" aria-hidden="true"><use href="#i-copy"/></svg></button><button class="ib" type="button" aria-label="Respuesta útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-up2"/></svg></button><button class="ib" type="button" aria-label="Respuesta no útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-down2"/></svg></button></div>
+</div></div></div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada<button type="button" aria-label="Quitar el contexto de Arconte · Mesa de entrada"><svg class="i s12" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre la Mesa de entrada…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send" type="button" aria-label="Enviar" disabled><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</div></section>
+
+<section class="cell" aria-labelledby="c3"><h2 id="c3"><span class="n">3</span>Confirmación pendiente</h2><p class="cap">Antes de escribir nada, VantiOS muestra una tarjeta con lo que va a hacer. Sin tu clic en «Aprobar» no ocurre nada.</p>
+<div class="pf" role="region" aria-label="VantiOS · Confirmación pendiente">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><div class="log">
+<div class="msg mu"><div class="bub">Aprobá el DOC-2026-104</div><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></div>
+<div class="msg ma"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div class="body"><ul class="steps">
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>Documento leído</span> <span class="tool">arconte.get_document</span></span><span class="dur">96 ms</span></li>
+</ul><div class="md"><p>Revisé el documento. Lo único que lo frena es el desvío del flete. Para aprobarlo necesito tu confirmación:</p></div>
+<section class="confirm" aria-label="Confirmar acción"><header><svg class="i s14" aria-hidden="true"><use href="#i-shield"/></svg>Necesita tu confirmación</header><div class="cb"><h3>Aprobar DOC-2026-104</h3>
+<dl><dt>Proveedor</dt><dd>Norte Logística S.A.</dd><dt>Total</dt><dd>$ 412.500,00</dd><dt>Desvío</dt><dd>6,8 % (tolerancia 5 %)</dd></dl>
+<p class="note">Se aprueba a tu nombre y queda en la auditoría. VantiOS no hace nada hasta que confirmes.</p>
+<div class="row"><button class="btn" type="button">Cancelar</button><button class="btn pri" type="button">Aprobar</button></div></div></section>
+</div></div></div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada<button type="button" aria-label="Quitar el contexto de Arconte · Mesa de entrada"><svg class="i s12" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre la Mesa de entrada…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send" type="button" aria-label="Enviar" disabled><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</div></section>
+
+<section class="cell" aria-labelledby="c3b"><h2 id="c3b"><span class="n">3b</span>Después de aprobar</h2><p class="cap">La tarjeta se cierra con una línea de constancia: quién aprobó y a qué hora. Es lo mismo que queda en la auditoría.</p>
+<div class="pf" role="region" aria-label="VantiOS · Aprobación registrada">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><div class="log">
+<div class="msg mu"><div class="bub">Aprobá el DOC-2026-104</div><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></div>
+<div class="msg ma"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div class="body"><ul class="steps">
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>Documento leído</span> <span class="tool">arconte.get_document</span></span><span class="dur">96 ms</span></li>
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>Documento aprobado</span> <span class="tool">arconte.approve_document</span></span><span class="dur">310 ms</span></li>
+</ul><div class="md"><p>Listo, DOC-2026-104 quedó aprobado y salió de la lista de alertas.</p></div>
+<section class="confirm" aria-label="Acción confirmada"><header><svg class="i s14" aria-hidden="true"><use href="#i-shield"/></svg>Necesita tu confirmación</header><p class="done y" role="status"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span> Aprobado por Lucía Fernández · 10:44</p></section>
+<div class="acts on" role="group" aria-label="Acciones sobre la respuesta"><button class="ib" type="button" aria-label="Copiar respuesta"><svg class="i s14" aria-hidden="true"><use href="#i-copy"/></svg></button><button class="ib" type="button" aria-label="Respuesta útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-up2"/></svg></button><button class="ib" type="button" aria-label="Respuesta no útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-down2"/></svg></button></div>
+</div></div></div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada<button type="button" aria-label="Quitar el contexto de Arconte · Mesa de entrada"><svg class="i s12" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre la Mesa de entrada…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send" type="button" aria-label="Enviar" disabled><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</div></section>
+
+<section class="cell" aria-labelledby="c4"><h2 id="c4"><span class="n">4</span>Sin permiso</h2><p class="cap">Si un dato está restringido para tu perfil, VantiOS responde con lo que sí puede ver y dice con claridad qué omitió y por qué.</p>
+<div class="pf" role="region" aria-label="VantiOS · Sin permiso">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><div class="log">
+<div class="msg mu"><div class="bub">¿Qué margen le dejamos a Norte Logística este año?</div><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></div>
+<div class="msg ma"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div class="body"><ul class="steps">
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>23 facturas encontradas</span> <span class="tool">arconte.list_invoices</span></span><span class="dur">188 ms</span></li>
+<li class="step"><span class="st"><svg class="i s14" aria-hidden="true" style="color:var(--color-status-warning)"><use href="#i-lock"/></svg></span><span class="sl"><span>Campo «margen» omitido</span> <span class="tool">sin permiso</span></span><span class="dur">—</span></li>
+</ul><div class="md"><p>Encontré 23 facturas de Norte Logística S.A. este año, por $ 8.412.300,00 en total: $ 365.752,17 por factura en promedio.</p></div>
+<div class="deny"><div class="row1"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span>No te puedo decir el margen. Es un campo restringido y el perfil Analista de cuentas a pagar no lo puede ver, así que no lo usé en ningún cálculo.</span></div>
+<ul><li>Usé: fecha, estado, monto</li><li>Omití: margen</li></ul>
+<button class="btn" type="button">Pedir acceso a un administrador</button></div>
+<div class="acts on" role="group" aria-label="Acciones sobre la respuesta"><button class="ib" type="button" aria-label="Copiar respuesta"><svg class="i s14" aria-hidden="true"><use href="#i-copy"/></svg></button><button class="ib" type="button" aria-label="Respuesta útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-up2"/></svg></button><button class="ib" type="button" aria-label="Respuesta no útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-down2"/></svg></button></div>
+</div></div></div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada<button type="button" aria-label="Quitar el contexto de Arconte · Mesa de entrada"><svg class="i s12" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre la Mesa de entrada…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send" type="button" aria-label="Enviar" disabled><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</div></section>
+
+<section class="cell" aria-labelledby="c5"><h2 id="c5"><span class="n">5</span>Error de red</h2><p class="cap">Si se corta la conexión, el texto parcial se conserva y aparece «Retomar», que continúa desde donde quedó.</p>
+<div class="pf" role="region" aria-label="VantiOS · Error de red">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><div class="log">
+<div class="msg mu"><div class="bub">Resumí lo que queda pendiente de aprobar</div><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></div>
+<div class="msg ma"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div class="body"><ul class="steps">
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>4 pendientes</span> <span class="tool">arconte.list_pending</span></span><span class="dur">121 ms</span></li>
+</ul><div class="md"><p>Quedan 4 documentos pendientes por $ 1.742.610,50. El más</p></div>
+<div class="err" role="alert"><span>Se cortó la conexión. Lo que ya llegó quedó guardado.</span><button type="button">Retomar</button></div>
+<p class="err-note">Al retomar, VantiOS sigue desde «El más» sin repetir los pasos.</p>
+</div></div></div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada<button type="button" aria-label="Quitar el contexto de Arconte · Mesa de entrada"><svg class="i s12" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre la Mesa de entrada…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send" type="button" aria-label="Enviar" disabled><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</div></section>
+
+<section class="cell" aria-labelledby="c6"><h2 id="c6"><span class="n">6</span>Historial de conversaciones</h2><p class="cap">Agrupado en Hoy y Esta semana, con buscador. Cada fila muestra la app de origen y la hora o el día.</p>
+<div class="pf" role="region" aria-label="VantiOS · Historial">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="true" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb">
+<label class="hsearch"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Buscar en el historial</span><input type="search" placeholder="Buscar conversaciones"></label>
+<p class="hgroup">Hoy</p>
+<button class="hitem cur" type="button" aria-current="true"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg><span><b>Alertas de la mesa de entrada</b><span>Arconte · 10:41</span></span></button>
+<button class="hitem" type="button"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg><span><b>Pendientes de aprobación</b><span>Arconte · 09:58</span></span></button>
+<button class="hitem" type="button"><svg class="app" aria-hidden="true"><use href="#a-sellium"/></svg><span><b>Pedidos sin despachar de Rosario</b><span>Sellium · 08:15</span></span></button>
+<p class="hgroup">Esta semana</p>
+<button class="hitem" type="button"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg><span><b>Tolerancia de desvío de precios</b><span>Arconte · martes</span></span></button>
+<button class="hitem" type="button"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg><span><b>Conciliación de Papelera del Litoral</b><span>Arconte · lunes</span></span></button>
+<button class="hitem" type="button"><svg class="i s20" aria-hidden="true" style="color:var(--color-text-muted)"><use href="#i-globe"/></svg><span><b>Cómo cargo un proveedor nuevo</b><span>VantegrateOS · lunes</span></span></button>
+<p class="hgroup hnote">Las conversaciones se guardan 90 días. Lo define tu administrador.</p>
+</div></div></section>
+
+<section class="cell" aria-labelledby="c7"><h2 id="c7"><span class="n">7</span>Preferencias del usuario</h2><p class="cap">Seis ajustes personales. El borrado de historial no toca la auditoría de acciones aprobadas.</p>
+<div class="pf" role="region" aria-label="VantiOS · Preferencias">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="true" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb">
+<div class="pref"><div><b>Mostrar los pasos de las herramientas</b><span>Ves qué consulta VantiOS mientras responde.</span></div><button class="sw" type="button" role="switch" aria-checked="true" aria-label="Mostrar los pasos de las herramientas"></button></div>
+<div class="pref"><div><b>Abrir con el contexto de la pantalla</b><span>La pregunta arranca sobre la app y la vista que estás mirando.</span></div><button class="sw" type="button" role="switch" aria-checked="true" aria-label="Abrir con el contexto de la pantalla"></button></div>
+<div class="pref"><div><b>Enviar con Enter</b><span>Con Shift + Enter agregás un renglón.</span></div><button class="sw" type="button" role="switch" aria-checked="true" aria-label="Enviar con Enter"></button></div>
+<div class="pref"><div><b>Idioma de las notas de voz</b><span>Se transcriben una sola vez.</span></div><select aria-label="Idioma de las notas de voz"><option>Español (Argentina)</option><option>Español (neutro)</option><option>Inglés</option><option>Portugués (Brasil)</option></select></div>
+<div class="pref"><div><b>Atajo para abrir</b><span>No choca con el buscador (⌘K).</span></div><kbd>⌘J</kbd></div>
+<div class="pref" style="border:0"><div><b>Borrar mi historial</b><span>Borra tus conversaciones. Las acciones aprobadas quedan en la auditoría.</span></div><button class="btn danger" type="button">Borrar</button></div>
+</div></div></section>
+
+<section class="cell" aria-labelledby="c8"><h2 id="c8"><span class="n">8</span>Adjunto PDF analizado</h2><p class="cap">El PDF viaja como chip en el mensaje. Tres pasos (subir, OCR, comparar) y una tabla corta con las diferencias contra la orden de compra.</p>
+<div class="pf" role="region" aria-label="VantiOS · Adjunto PDF">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><div class="log">
+<div class="msg mu"><div><div class="files"><span class="fchip"><svg class="i s14" aria-hidden="true"><use href="#i-file"/></svg>Factura-A-0003-00012877.pdf</span></div><div class="bub">¿Esta factura coincide con la orden de compra 4471?</div></div><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></div>
+<div class="msg ma"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div class="body"><ul class="steps">
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>Subiendo archivo</span> <span class="tool">upload</span></span><span class="dur">0,4 s</span></li>
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>Leyendo el PDF (OCR)</span> <span class="tool">doc.ocr</span></span><span class="dur">1,8 s</span></li>
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>Comparando con la orden de compra 4471</span> <span class="tool">arconte.get_po</span></span><span class="dur">210 ms</span></li>
+</ul><div class="md"><p>No coincide: la factura supera a la orden de compra por $ 21.780,00, casi todo por el flete.</p></div>
+<div class="cmp"><table><thead><tr><th scope="col">Concepto</th><th scope="col" class="num">Factura</th><th scope="col" class="num">OC 4471</th><th scope="col" class="num">Diferencia</th></tr></thead><tbody>
+<tr><th scope="row" style="font-weight:500;color:inherit;background:none;border-bottom:1px solid var(--color-border-subtle)">Cajas</th><td class="num">$ 150.000,00</td><td class="num">$ 150.000,00</td><td class="num">Sin diferencia</td></tr>
+<tr><th scope="row" style="font-weight:500;color:inherit;background:none;border-bottom:1px solid var(--color-border-subtle)">Flete</th><td class="num">$ 118.000,00</td><td class="num">$ 100.000,00</td><td class="num dif">+ $ 18.000,00</td></tr>
+<tr><th scope="row" style="font-weight:500;color:inherit;background:none;border-bottom:1px solid var(--color-border-subtle)">IVA 21 %</th><td class="num">$ 56.280,00</td><td class="num">$ 52.500,00</td><td class="num dif">+ $ 3.780,00</td></tr>
+<tr><th scope="row" style="font-weight:700;color:inherit;background:none;border:0">Total</th><td class="num"><b>$ 324.280,00</b></td><td class="num"><b>$ 302.500,00</b></td><td class="num dif">+ $ 21.780,00</td></tr>
+</tbody></table></div>
+<div class="acts on" role="group" aria-label="Acciones sobre la respuesta"><button class="ib" type="button" aria-label="Copiar respuesta"><svg class="i s14" aria-hidden="true"><use href="#i-copy"/></svg></button><button class="ib" type="button" aria-label="Respuesta útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-up2"/></svg></button><button class="ib" type="button" aria-label="Respuesta no útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-down2"/></svg></button></div>
+</div></div></div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip"><svg class="app" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada<button type="button" aria-label="Quitar el contexto de Arconte · Mesa de entrada"><svg class="i s12" aria-hidden="true"><use href="#i-x"/></svg></button></span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre la Mesa de entrada…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send" type="button" aria-label="Enviar" disabled><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</div></section>
+
+<section class="cell" aria-labelledby="c9"><h2 id="c9"><span class="n">9</span>Cupo al 80 % y contexto global</h2><p class="cap">Aviso de cupo arriba, chip «Todo VantegrateOS» en el compositor y una respuesta que junta pasos de dos apps.</p>
+<div class="pf" role="region" aria-label="VantiOS · Cupo y contexto global">
+<header class="ph">
+<span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span>
+<div class="who"><b>VantiOS</b><span class="ctx"><svg aria-hidden="true"><use href="#i-globe"/></svg>Todo VantegrateOS</span></div>
+<button class="ib" type="button" aria-label="Conversación nueva" title="Conversación nueva"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+<button class="ib" type="button" aria-label="Historial" aria-pressed="false" title="Historial"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg></button>
+<button class="ib" type="button" aria-label="Preferencias de VantiOS" aria-pressed="false" title="Preferencias"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+<button class="ib" type="button" aria-label="Cerrar VantiOS (Esc)" title="Cerrar (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+</header>
+<div class="pb"><p class="banner" role="status"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>Tu equipo usó el 80 % del cupo de IA de diciembre. Al llegar al 100 %, VantiOS va a responder con el modelo ligero.</span></p>
+<div class="log">
+<div class="msg mu"><div class="bub">¿Cuántos pedidos sin despachar hay en Rosario y cuántas facturas están frenadas?</div><span class="av" aria-hidden="true"><svg><use href="#u-photo"/></svg></span></div>
+<div class="msg ma"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div class="body"><ul class="steps">
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>12 pedidos sin despachar</span> <span class="tool">sellium.list_orders</span></span><span class="dur">210 ms</span></li>
+<li class="step"><span class="st"><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></span><span class="sl"><span>4 documentos con alertas</span> <span class="tool">arconte.list_alerts</span></span><span class="dur">131 ms</span></li>
+</ul><div class="md"><p>Cruzando las dos apps:</p><ul>
+<li><b>Sellium:</b> 12 pedidos sin despachar en Rosario, por $ 2.318.400,00.</li>
+<li><b>Arconte:</b> 4 facturas frenadas en la Mesa de entrada, por $ 1.742.610,50.</li></ul></div>
+<div class="srcs"><span class="src"><svg class="app" style="width:14px;height:14px" aria-hidden="true"><use href="#a-sellium"/></svg>Sellium · Pedidos de Rosario</span><span class="src"><svg class="app" style="width:14px;height:14px" aria-hidden="true"><use href="#a-arconte"/></svg>Arconte · Mesa de entrada</span></div>
+<div class="acts on" role="group" aria-label="Acciones sobre la respuesta"><button class="ib" type="button" aria-label="Copiar respuesta"><svg class="i s14" aria-hidden="true"><use href="#i-copy"/></svg></button><button class="ib" type="button" aria-label="Respuesta útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-up2"/></svg></button><button class="ib" type="button" aria-label="Respuesta no útil" aria-pressed="false"><svg class="i s14" aria-hidden="true"><use href="#i-down2"/></svg></button></div>
+</div></div></div></div>
+<div class="comp"><div class="box">
+<div class="chips"><span class="cchip glob"><svg class="i s12" aria-hidden="true"><use href="#i-globe"/></svg>Todo VantegrateOS</span></div>
+<textarea rows="1" aria-label="Mensaje para VantiOS" placeholder="Preguntá sobre cualquier app de VantegrateOS…"></textarea>
+<div class="tools">
+<button class="ib" type="button" aria-label="Adjuntar PDF o imagen" title="Adjuntar PDF o imagen"><svg class="i" aria-hidden="true"><use href="#i-clip"/></svg></button>
+<button class="ib" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz"><svg class="i" aria-hidden="true"><use href="#i-mic"/></svg></button>
+<span class="sp"></span>
+<button class="send" type="button" aria-label="Enviar" disabled><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+</div></div>
+<p class="foot"><span>VantiOS puede equivocarse. Revisá antes de aprobar.</span><span>Enter envía</span></p></div>
+</div></section>
+
+<section class="cell" aria-labelledby="c10"><h2 id="c10"><span class="n">i</span>Convenciones de los pasos</h2><p class="cap">Lo que significa cada marca en las filas de herramientas de los cuadros anteriores.</p>
+<div class="legend"><h3>Cómo leer un paso</h3><dl>
+<dt><span class="spin" aria-hidden="true"></span></dt><dd>Herramienta en curso. Se reemplaza por un tilde al terminar.</dd>
+<dt><span class="ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></dt><dd>Terminó bien. Muestra qué encontró y cuánto tardó.</dd>
+<dt><svg class="i s14" aria-hidden="true" style="color:var(--color-status-warning)"><use href="#i-lock"/></svg></dt><dd>Se omitió un dato por permisos; la respuesta lo dice.</dd>
+<dt><span class="tool">kb.search</span></dt><dd>Nombre técnico de la herramienta: app y acción.</dd>
+<dt><svg class="i s14" aria-hidden="true"><use href="#i-book"/></svg></dt><dd>Fuente citada: manual o vista con datos de hoy.</dd>
+</dl></div></section>
+</main>
+</body>
+</html>
