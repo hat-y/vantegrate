@@ -285,10 +285,6 @@ async fn read_thread(
         .list_ai_messages(thread.id)
         .await
         .map_err(|e| internal(&e))?;
-    // The thread row carries no `updated_at` yet: the last message is its last activity.
-    let updated_at = messages
-        .last()
-        .map_or(thread.created_at, |m| m.created_at.max(thread.created_at));
     let messages: Vec<VantiosMessageDto> = messages
         .into_iter()
         .filter_map(|m| {
@@ -302,7 +298,7 @@ async fn read_thread(
                 id: m.id.to_string(),
                 role,
                 content: m.content,
-                tool_trace: Vec::new(),
+                tool_trace: serde_json::from_value(m.tool_trace).unwrap_or_default(),
                 created_at: m.created_at.to_rfc3339(),
             })
         })
@@ -310,9 +306,9 @@ async fn read_thread(
     Ok(Json(VantiosThreadDetailDto {
         id: thread.id.to_string(),
         title: thread.title,
-        app_slug: None,
+        app_slug: thread.app_slug,
         created_at: thread.created_at.to_rfc3339(),
-        updated_at: updated_at.to_rfc3339(),
+        updated_at: thread.updated_at.to_rfc3339(),
         messages,
     }))
 }
@@ -380,7 +376,7 @@ async fn run(
             .map_err(|e| internal(&e))?;
     }
     let title: String = text.chars().take(80).collect();
-    tx.touch_ai_thread(thread.id, &title)
+    tx.touch_ai_thread(thread.id, &title, chip.as_ref().map(|c| c.app.as_str()))
         .await
         .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;

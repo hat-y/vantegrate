@@ -661,8 +661,12 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
             "ai_messages",
+            "ai_pending_actions",
             "ai_run_events",
+            "ai_tenant_profiles",
+            "ai_tenant_settings",
             "ai_threads",
+            "ai_usage_ledger",
             "arconte_document_counters",
             "arconte_document_lines",
             "arconte_documents",

@@ -172,7 +172,7 @@ pub enum VantiosPendingStatus {
 #[serde(rename_all = "lowercase")]
 pub enum VantiosLimitAction {
     /// Keep answering with the light model.
-    Downgrade,
+    Degrade,
     /// Pause VantiOS until next month.
     Pause,
 }
@@ -210,14 +210,14 @@ pub struct VantiosSettingsDto {
     pub redact_pii: bool,
 }
 
-/// `draft` is editable; `published` is what the prompt uses; `superseded` is history.
+/// `draft` is editable; `published` is what the prompt uses; `archived` is history.
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VantiosProfileStatus {
     Draft,
     Published,
-    Superseded,
+    Archived,
 }
 
 /// One version of the client profile (layer 2 of the prompt).
@@ -331,7 +331,7 @@ mod tests {
         let settings: VantiosSettingsDto = serde_json::from_value(json!({
             "enabled":true,"displayName":"VantiOS","suggestedQuestions":[],
             "lightModel":"a","standardModel":"b","deepModel":"c",
-            "monthlyBudgetCents":15000,"warnAtPercent":80,"onLimit":"downgrade",
+            "monthlyBudgetCents":15000,"warnAtPercent":80,"onLimit":"degrade",
             "retentionDays":90,"allowAttachments":false,"allowVoice":false,
             "allowUserHistoryDelete":true,"redactPii":true
         }))
