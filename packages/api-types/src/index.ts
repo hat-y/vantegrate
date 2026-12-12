@@ -393,6 +393,28 @@ export interface ArconteProcessResponse {
 	results: ArconteResult[];
 }
 
+/** One priced line of an approved or exported document (`GET /purchase-prices`). */
+export interface ArcontePurchasePrice {
+	documentId: string;
+	code: string;
+	supplierName?: string;
+	supplierTaxId?: string;
+	/** `YYYY-MM-DD` of the invoice, or of the day it arrived when the invoice has no date. */
+	issueDate?: string;
+	currency?: string;
+	description: string;
+	quantity?: string;
+	unit?: string;
+	unitPrice: string;
+	amount?: string;
+}
+
+/** `GET /api/v1/arconte/purchase-prices?days=30|60|90|365`. */
+export interface ArcontePurchasePrices {
+	days: number;
+	lines: ArcontePurchasePrice[];
+}
+
 /** A stored per-model result (`RunResultRowSchema`, plus `error`). */
 export interface ArconteRunResultRow {
 	resultId: string;

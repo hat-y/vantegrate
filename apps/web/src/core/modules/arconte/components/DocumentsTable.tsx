@@ -1,7 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { arconteDocuments } from '../lib/client';
 import { CircleCheck, TriangleAlert, MessageCircle, Mail, Upload } from 'lucide-react';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import {
@@ -108,6 +111,18 @@ function AlertCell({ doc }: { doc: ArconteDocument }) {
 const TH = 'px-3 py-3 text-xs font-semibold uppercase leading-4 tracking-wider whitespace-nowrap';
 const TD = 'px-3 py-3 align-middle overflow-hidden text-ellipsis whitespace-nowrap border-t border-border-subtle';
 
+/** Fixed row window. The list is capped at 500, and only the rows in view are painted. */
+const ROW_PX = 72;
+const VIEW_PX = 512;
+const OVERSCAN = 8;
+
+function windowOf(count: number, scrollTop: number) {
+  const start = Math.max(0, Math.floor(scrollTop / ROW_PX) - OVERSCAN);
+  const span = Math.ceil(VIEW_PX / ROW_PX) + OVERSCAN * 2;
+  const end = Math.min(count, start + span);
+  return { start, end };
+}
+
 export default function DocumentsTable({
   docs,
   hidden,
@@ -126,12 +141,22 @@ export default function DocumentsTable({
   onToggleAll: (on: boolean) => void;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const [scrollTop, setScrollTop] = useState(0);
   const exportable = docs.filter(isExportable);
   const allOn = exportable.length > 0 && exportable.every((d) => selected.has(d.id));
   const someOn = !allOn && exportable.some((d) => selected.has(d.id));
+  const { start, end } = windowOf(docs.length, scrollTop);
+  const rows = docs.slice(start, end);
+  const colSpan =
+    6 + (hidden.has('num') ? 0 : 1) + (hidden.has('fecha') ? 0 : 1) + (hidden.has('conf') ? 0 : 1);
 
   return (
-    <div className="overflow-x-auto">
+    <div
+      data-testid="arconte-table-scroll"
+      className="max-h-[32rem] overflow-auto"
+      onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}
+    >
       <table className="w-full min-w-[1000px] table-fixed border-collapse text-left text-sm">
         <caption className="sr-only">Documentos recibidos por Arconte</caption>
         <colgroup>
@@ -145,7 +170,7 @@ export default function DocumentsTable({
           <col style={{ width: 132 }} />
           <col style={{ width: 80 }} />
         </colgroup>
-        <thead className="bg-surface-alt/60">
+        <thead className="sticky top-0 z-10 bg-surface-alt">
           <tr>
             <th className={`${TH} pl-4 pr-0`}>
               <input
@@ -174,7 +199,12 @@ export default function DocumentsTable({
           </tr>
         </thead>
         <tbody>
-          {docs.map((doc) => {
+          {start > 0 ? (
+            <tr aria-hidden="true" style={{ height: start * ROW_PX }}>
+              <td colSpan={colSpan} />
+            </tr>
+          ) : null}
+          {rows.map((doc) => {
             const status = statusOf(doc);
             const source = doc.source as DocumentSource;
             const SourceIcon = SOURCE_ICON[source] ?? Upload;
@@ -188,6 +218,12 @@ export default function DocumentsTable({
                   'cursor-pointer hover:bg-surface-alt/60',
                   isSelected ? 'bg-primary-soft/50' : fresh.has(doc.id) ? 'bg-primary-soft/55' : '',
                 ].join(' ')}
+                onMouseEnter={() => {
+                  void queryClient.prefetchQuery({
+                    queryKey: ['arconte', 'document', doc.id],
+                    queryFn: ({ signal }) => arconteDocuments.get(doc.id, signal),
+                  });
+                }}
                 onClick={(ev) => {
                   const target = ev.target as HTMLElement;
                   if (target.closest('input,a,button')) return;
@@ -278,6 +314,11 @@ export default function DocumentsTable({
               </tr>
             );
           })}
+          {end < docs.length ? (
+            <tr aria-hidden="true" style={{ height: (docs.length - end) * ROW_PX }}>
+              <td colSpan={colSpan} />
+            </tr>
+          ) : null}
         </tbody>
       </table>
     </div>

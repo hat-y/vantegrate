@@ -146,6 +146,22 @@ pub struct ArconteHistoryRow {
     pub lines: Vec<ArconteHistoryLine>,
 }
 
+/// A priced line joined to its approved or exported document.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArcontePurchasePriceRow {
+    pub document_id: Uuid,
+    pub code: String,
+    pub supplier_name: Option<String>,
+    pub supplier_tax_id: Option<String>,
+    pub issue_date: Option<NaiveDate>,
+    pub currency: Option<String>,
+    pub description: String,
+    pub quantity: Option<String>,
+    pub unit: Option<String>,
+    pub unit_price: String,
+    pub amount: Option<String>,
+}
+
 /// A line with a unit price of a previous document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArconteHistoryLine {
@@ -910,6 +926,34 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         Ok(())
+    }
+
+    /// Priced lines of approved and exported documents whose invoice date (or arrival day) is on
+    /// or after `since`. At most 2000, newest invoice first.
+    pub async fn arconte_purchase_prices(
+        &mut self,
+        since: NaiveDate,
+    ) -> Result<Vec<ArcontePurchasePriceRow>, StoreError> {
+        Ok(sqlx::query_as(
+            "SELECT d.id AS document_id, d.code, d.supplier_name, d.supplier_tax_id, \
+                    COALESCE(d.issue_date, (d.created_at AT TIME ZONE $2)::date) AS issue_date, \
+                    d.currency, btrim(l.description) AS description, \
+                    l.quantity::text AS quantity, l.unit, l.unit_price::text AS unit_price, \
+                    l.amount::text AS amount \
+             FROM arconte_document_lines l \
+             JOIN arconte_documents d ON d.id = l.document_id AND d.tenant_id = l.tenant_id \
+             WHERE d.deleted_at IS NULL \
+               AND d.status IN ('approved', 'exported') \
+               AND l.description IS NOT NULL AND btrim(l.description) <> '' \
+               AND l.unit_price IS NOT NULL \
+               AND COALESCE(d.issue_date, (d.created_at AT TIME ZONE $2)::date) >= $1 \
+             ORDER BY 5 DESC, d.code, l.line_number \
+             LIMIT 2000",
+        )
+        .bind(since)
+        .bind(ARCONTE_BUSINESS_TIMEZONE)
+        .fetch_all(&mut **self)
+        .await?)
     }
 }
 

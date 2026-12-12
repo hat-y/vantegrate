@@ -323,3 +323,31 @@ pub struct ArconteInsights {
     /// One entry per channel, zeros included.
     pub by_source: Vec<ArconteInsightsSlice>,
 }
+
+/// One priced line of an approved or exported document (`GET /purchase-prices`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArcontePurchasePrice {
+    pub document_id: String,
+    pub code: String,
+    pub supplier_name: Option<String>,
+    pub supplier_tax_id: Option<String>,
+    /// `YYYY-MM-DD` of the invoice, or of the day it arrived when the invoice has no date.
+    pub issue_date: Option<String>,
+    pub currency: Option<String>,
+    pub description: String,
+    pub quantity: Option<String>,
+    pub unit: Option<String>,
+    pub unit_price: String,
+    pub amount: Option<String>,
+}
+
+/// `GET /api/v1/arconte/purchase-prices?days=30|60|90|365`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArcontePurchasePrices {
+    pub days: i32,
+    pub lines: Vec<ArcontePurchasePrice>,
+}
