@@ -143,11 +143,13 @@ pub trait LlmProvider: Send + Sync {
 
 /// Scripted provider for tests of other crates (`test-util` feature): each `stream_chat` call
 /// plays the next script. A behavioral fake: it produces streams, it asserts nothing.
+/// One scripted `stream_chat` outcome: the chunks of the stream, or the error before it opens.
+#[cfg(any(test, feature = "test-util"))]
+pub type FakeScript = Result<Vec<Result<LlmChunk, LlmError>>, LlmError>;
+
 #[cfg(any(test, feature = "test-util"))]
 pub struct FakeProvider {
-    scripts: std::sync::Mutex<
-        std::collections::VecDeque<Result<Vec<Result<LlmChunk, LlmError>>, LlmError>>,
-    >,
+    scripts: std::sync::Mutex<std::collections::VecDeque<FakeScript>>,
     requests: std::sync::Mutex<Vec<LlmRequest>>,
 }
 
