@@ -7,12 +7,18 @@
 //! monotonic id. `GET .../runs/:run_id` with `Last-Event-ID` replays the later stored events and
 //! inserts nothing. The client going away cancels the model stream; the run is still finalized.
 //! Tools are the read-only catalog filtered by the caller's licences and capabilities.
+//! The Setup side (settings, client profile, playground, usage) lives in [`admin`] and
+//! [`playground`]; the caller's own history, preferences and suggestions in [`user`].
 
 mod actions;
+mod admin;
+mod playground;
 mod pricing;
+mod review;
 mod run;
 mod tools;
 mod turn;
+mod user;
 
 use std::convert::Infallible;
 use std::time::{Duration, Instant};
@@ -95,12 +101,19 @@ impl FromRequestParts<AppState> for VantiosUser {
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/threads", post(create_thread))
+        .route("/threads", post(create_thread).get(user::list_threads))
         .route("/threads/{id}", get(read_thread))
+        .route("/prefs", get(user::read_prefs).put(user::write_prefs))
+        .route("/suggestions", get(user::suggestions))
         .route("/threads/{id}/runs", post(run))
         .route("/threads/{id}/runs/{run_id}", get(replay))
         .route("/actions/{id}/confirm", post(actions::confirm))
         .route("/actions/{id}/reject", post(actions::reject))
+}
+
+/// Setup > VantiOS, mounted at `/api/v1/admin/vantios` (`setup:manage`, see [`admin`]).
+pub fn admin_routes() -> Router<AppState> {
+    admin::routes()
 }
 
 pub fn is_write_tool(name: &str) -> bool {

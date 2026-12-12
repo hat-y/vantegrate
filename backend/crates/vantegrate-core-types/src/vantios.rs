@@ -6,6 +6,8 @@
 //! stored `ai_run_events.payload` rows and the chat client already use them. Timestamps are
 //! RFC 3339 strings, ids are UUID strings, money is integer cents (never a float).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
@@ -234,7 +236,11 @@ pub struct VantiosSettingsDto {
     pub on_limit: VantiosLimitAction,
     pub retention_days: u32,
     pub allow_attachments: bool,
+    /// Largest attachment in MB (1..=100).
+    pub max_attachment_mb: u32,
     pub allow_voice: bool,
+    /// Longest voice note in seconds (1..=600).
+    pub max_voice_seconds: u32,
     pub allow_user_history_delete: bool,
     pub redact_pii: bool,
 }
@@ -249,6 +255,35 @@ pub enum VantiosProfileStatus {
     Archived,
 }
 
+/// Tone of the answers (layer 2 of the prompt).
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VantiosTone {
+    Cercano,
+    Formal,
+    Directo,
+}
+
+/// The editable text of one profile version (layer 2 of the prompt). Every text is up to 2000
+/// characters and every app addendum up to 600; the sum of all of them up to 8000 is only a
+/// warning at publication.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosProfileContentDto {
+    pub about: String,
+    pub glossary: String,
+    pub business_rules: String,
+    pub tone: VantiosTone,
+    pub tone_note: String,
+    /// Per app slug (`arconte`, `sellium`), up to 600 characters each.
+    #[typeshare(serialized_as = "HashMap<String, String>")]
+    pub app_addenda: BTreeMap<String, String>,
+    /// What changed, up to 500 characters (shown in the history).
+    pub note: String,
+}
+
 /// One version of the client profile (layer 2 of the prompt).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -257,10 +292,261 @@ pub struct VantiosProfileVersionDto {
     pub id: String,
     pub version: u32,
     pub status: VantiosProfileStatus,
-    pub content: String,
+    pub content: VantiosProfileContentDto,
     pub created_at: String,
     pub created_by: Option<String>,
+    /// Name of the author (the email when the name is blank); `None` once the user is gone.
+    pub created_by_name: Option<String>,
     pub published_at: Option<String>,
+}
+
+/// `GET /api/v1/admin/vantios/profile`: what is live, the draft in progress and the core version.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosProfileDto {
+    pub published: Option<VantiosProfileVersionDto>,
+    pub draft: Option<VantiosProfileVersionDto>,
+    /// Version of the locked core (layer 1), which only a release changes.
+    pub nucleo_version: String,
+}
+
+/// One row of the version history (`GET .../versions`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosProfileVersionSummaryDto {
+    pub version: u32,
+    pub status: VantiosProfileStatus,
+    pub note: String,
+    pub created_by: Option<String>,
+    pub created_by_name: Option<String>,
+    pub created_at: String,
+    pub published_at: Option<String>,
+}
+
+/// What publishing answers.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosPublishResultDto {
+    pub version: u32,
+}
+
+/// How a line changed between the published version and the draft.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VantiosDiffKind {
+    Same,
+    Added,
+    Removed,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosDiffLineDto {
+    pub kind: VantiosDiffKind,
+    pub text: String,
+}
+
+/// The line diff of one field (`about`, `glossary`, `businessRules`, `tone`, `toneNote` or
+/// `addendum.<app slug>`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosFieldDiffDto {
+    pub field: String,
+    pub label: String,
+    pub changed: bool,
+    pub lines: Vec<VantiosDiffLineDto>,
+}
+
+/// `GET /api/v1/admin/vantios/draft/diff`: published (or nothing) against the draft.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosProfileDiffDto {
+    /// Version being compared against, `None` when nothing was published yet.
+    pub published_version: Option<u32>,
+    pub draft_version: u32,
+    pub changed: bool,
+    pub fields: Vec<VantiosFieldDiffDto>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VantiosReviewKind {
+    /// A CUIT, email or phone number in the text.
+    PersonalData,
+    /// A phrase that tries to grant permissions or skip the confirmation.
+    PermissionPhrase,
+    /// Total length against the 8000 characters of the profile.
+    Length,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VantiosReviewSeverity {
+    /// Nothing found for this check.
+    Ok,
+    Info,
+    /// Shown before publishing; publishing is still allowed.
+    Warning,
+}
+
+/// One line of "Revisión antes de publicar".
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosReviewCheckDto {
+    pub kind: VantiosReviewKind,
+    pub severity: VantiosReviewSeverity,
+    /// The field the finding is in (same names as the diff), `None` for whole-profile checks.
+    pub field: Option<String>,
+    /// A short excerpt around the finding.
+    pub excerpt: Option<String>,
+    /// Spanish text for the person.
+    pub message: String,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosReviewDto {
+    pub checks: Vec<VantiosReviewCheckDto>,
+    pub total_chars: u32,
+    pub max_chars: u32,
+    /// `true` when any check is a warning. Publishing is allowed either way.
+    pub has_warnings: bool,
+}
+
+/// Body of `POST /api/v1/admin/vantios/playground` ("Probar borrador").
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosPlaygroundRequest {
+    pub text: String,
+    /// Key of the permission set to answer as. The test never gets more than the caller has.
+    pub as_permission_set: String,
+    /// App whose base prompt to use (`arconte` or `sellium`); the tenant's default when absent.
+    #[serde(default)]
+    pub app: Option<String>,
+}
+
+/// Tokens of one layer of the prompt.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosPromptLayerDto {
+    /// `nucleo`, `perfil`, `base_app` or `contexto`.
+    pub layer: String,
+    pub label: String,
+    pub tokens_estimate: u32,
+    pub cacheable: bool,
+}
+
+/// Payload of the `PROMPT_REPORT` event, the first one of a playground run ("Ver cómo se armó").
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosPromptReportDto {
+    /// Which profile was used: `draft`, `published` (there is no draft) or `none`.
+    pub profile_source: String,
+    pub nucleo_version: String,
+    pub layers: Vec<VantiosPromptLayerDto>,
+    pub total_tokens: u32,
+    pub stable_tokens: u32,
+    /// Permission set the run answers as.
+    pub as_permission_set: String,
+    /// The read tools offered: the caller's capabilities narrowed to that set's, never a write.
+    pub tools: Vec<String>,
+}
+
+/// What one user spent this month.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUsageUserDto {
+    pub user_id: String,
+    pub name: String,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_cents: i64,
+}
+
+/// What one ledger source spent this month (`chat_web`, `playground`, ...).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUsageSourceDto {
+    pub source: String,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_cents: i64,
+}
+
+/// `GET /api/v1/admin/vantios/usage`: the month so far (UTC month), integer money only.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUsageDto {
+    #[typeshare(serialized_as = "i32")]
+    pub month_to_date_micro_usd: i64,
+    /// `month_to_date_micro_usd` in cents, rounded to the nearest cent.
+    #[typeshare(serialized_as = "i32")]
+    pub month_to_date_cents: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub budget_cents: i64,
+    /// Percent of the budget spent (whole number, may pass 100; 100 when the budget is 0 and
+    /// something was spent).
+    pub percent: u32,
+    pub warn_at_percent: u8,
+    pub over_warning: bool,
+    pub top_users: Vec<VantiosUsageUserDto>,
+    pub by_source: Vec<VantiosUsageSourceDto>,
+}
+
+/// `GET /api/v1/ai/threads`: the caller's history, newest first.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosThreadListDto {
+    pub items: Vec<VantiosThreadDto>,
+    /// Pass it as `?cursor=` for the next page; `None` on the last one.
+    pub next_cursor: Option<String>,
+}
+
+/// `GET`/`PUT /api/v1/ai/prefs`: the caller's own panel preferences.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUserPrefsDto {
+    pub show_steps: bool,
+    pub open_with_context: bool,
+    pub enter_sends: bool,
+    /// BCP 47 tag of the dictation language, e.g. `es-AR`.
+    pub voice_language: String,
+}
+
+/// `GET /api/v1/ai/suggestions?app=<slug>`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosSuggestionsDto {
+    pub app: String,
+    pub questions: Vec<String>,
+    /// `true` when the tenant has none for this app and these are the built-in ones.
+    pub is_default: bool,
 }
 
 #[cfg(test)]
@@ -371,7 +657,8 @@ mod tests {
             "enabled":true,"displayName":"VantiOS","suggestedQuestions":[],
             "lightModel":"a","standardModel":"b","deepModel":"c",
             "monthlyBudgetCents":15000,"warnAtPercent":80,"onLimit":"degrade",
-            "retentionDays":90,"allowAttachments":false,"allowVoice":false,
+            "retentionDays":90,"allowAttachments":false,"maxAttachmentMb":10,
+            "allowVoice":false,"maxVoiceSeconds":90,
             "allowUserHistoryDelete":true,"redactPii":true
         }))
         .unwrap();

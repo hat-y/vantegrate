@@ -1785,6 +1785,29 @@ export interface VantiosActionDecisionDto {
 	resultSummary: string;
 }
 
+/** How a line changed between the published version and the draft. */
+export enum VantiosDiffKind {
+	Same = "same",
+	Added = "added",
+	Removed = "removed",
+}
+
+export interface VantiosDiffLineDto {
+	kind: VantiosDiffKind;
+	text: string;
+}
+
+/**
+ * The line diff of one field (`about`, `glossary`, `businessRules`, `tone`, `toneNote` or
+ * `addendum.<app slug>`).
+ */
+export interface VantiosFieldDiffDto {
+	field: string;
+	label: string;
+	changed: boolean;
+	lines: VantiosDiffLineDto[];
+}
+
 /** `user`, `assistant` or `tool`. */
 export enum VantiosRole {
 	User = "user",
@@ -1830,6 +1853,48 @@ export interface VantiosPendingActionDto {
 	expiresAt: string;
 }
 
+/** Body of `POST /api/v1/admin/vantios/playground` ("Probar borrador"). */
+export interface VantiosPlaygroundRequest {
+	text: string;
+	/** Key of the permission set to answer as. The test never gets more than the caller has. */
+	asPermissionSet: string;
+	/** App whose base prompt to use (`arconte` or `sellium`); the tenant's default when absent. */
+	app?: string;
+}
+
+/** Tone of the answers (layer 2 of the prompt). */
+export enum VantiosTone {
+	Cercano = "cercano",
+	Formal = "formal",
+	Directo = "directo",
+}
+
+/**
+ * The editable text of one profile version (layer 2 of the prompt). Every text is up to 2000
+ * characters and every app addendum up to 600; the sum of all of them up to 8000 is only a
+ * warning at publication.
+ */
+export interface VantiosProfileContentDto {
+	about: string;
+	glossary: string;
+	businessRules: string;
+	tone: VantiosTone;
+	toneNote: string;
+	/** Per app slug (`arconte`, `sellium`), up to 600 characters each. */
+	appAddenda: Record<string, string>;
+	/** What changed, up to 500 characters (shown in the history). */
+	note: string;
+}
+
+/** `GET /api/v1/admin/vantios/draft/diff`: published (or nothing) against the draft. */
+export interface VantiosProfileDiffDto {
+	/** Version being compared against, `None` when nothing was published yet. */
+	publishedVersion?: number;
+	draftVersion: number;
+	changed: boolean;
+	fields: VantiosFieldDiffDto[];
+}
+
 /** `draft` is editable; `published` is what the prompt uses; `archived` is history. */
 export enum VantiosProfileStatus {
 	Draft = "draft",
@@ -1842,10 +1907,96 @@ export interface VantiosProfileVersionDto {
 	id: string;
 	version: number;
 	status: VantiosProfileStatus;
-	content: string;
+	content: VantiosProfileContentDto;
 	createdAt: string;
 	createdBy?: string;
+	/** Name of the author (the email when the name is blank); `None` once the user is gone. */
+	createdByName?: string;
 	publishedAt?: string;
+}
+
+/** `GET /api/v1/admin/vantios/profile`: what is live, the draft in progress and the core version. */
+export interface VantiosProfileDto {
+	published?: VantiosProfileVersionDto;
+	draft?: VantiosProfileVersionDto;
+	/** Version of the locked core (layer 1), which only a release changes. */
+	nucleoVersion: string;
+}
+
+/** One row of the version history (`GET .../versions`). */
+export interface VantiosProfileVersionSummaryDto {
+	version: number;
+	status: VantiosProfileStatus;
+	note: string;
+	createdBy?: string;
+	createdByName?: string;
+	createdAt: string;
+	publishedAt?: string;
+}
+
+/** Tokens of one layer of the prompt. */
+export interface VantiosPromptLayerDto {
+	/** `nucleo`, `perfil`, `base_app` or `contexto`. */
+	layer: string;
+	label: string;
+	tokensEstimate: number;
+	cacheable: boolean;
+}
+
+/** Payload of the `PROMPT_REPORT` event, the first one of a playground run ("Ver cómo se armó"). */
+export interface VantiosPromptReportDto {
+	/** Which profile was used: `draft`, `published` (there is no draft) or `none`. */
+	profileSource: string;
+	nucleoVersion: string;
+	layers: VantiosPromptLayerDto[];
+	totalTokens: number;
+	stableTokens: number;
+	/** Permission set the run answers as. */
+	asPermissionSet: string;
+	/** The read tools offered: the caller's capabilities narrowed to that set's, never a write. */
+	tools: string[];
+}
+
+/** What publishing answers. */
+export interface VantiosPublishResultDto {
+	version: number;
+}
+
+export enum VantiosReviewKind {
+	/** A CUIT, email or phone number in the text. */
+	PersonalData = "personalData",
+	/** A phrase that tries to grant permissions or skip the confirmation. */
+	PermissionPhrase = "permissionPhrase",
+	/** Total length against the 8000 characters of the profile. */
+	Length = "length",
+}
+
+export enum VantiosReviewSeverity {
+	/** Nothing found for this check. */
+	Ok = "ok",
+	Info = "info",
+	/** Shown before publishing; publishing is still allowed. */
+	Warning = "warning",
+}
+
+/** One line of "Revisión antes de publicar". */
+export interface VantiosReviewCheckDto {
+	kind: VantiosReviewKind;
+	severity: VantiosReviewSeverity;
+	/** The field the finding is in (same names as the diff), `None` for whole-profile checks. */
+	field?: string;
+	/** A short excerpt around the finding. */
+	excerpt?: string;
+	/** Spanish text for the person. */
+	message: string;
+}
+
+export interface VantiosReviewDto {
+	checks: VantiosReviewCheckDto[];
+	totalChars: number;
+	maxChars: number;
+	/** `true` when any check is a warning. Publishing is allowed either way. */
+	hasWarnings: boolean;
 }
 
 /** Where the person is when asking (the chip over the composer). */
@@ -1891,9 +2042,21 @@ export interface VantiosSettingsDto {
 	onLimit: VantiosLimitAction;
 	retentionDays: number;
 	allowAttachments: boolean;
+	/** Largest attachment in MB (1..=100). */
+	maxAttachmentMb: number;
 	allowVoice: boolean;
+	/** Longest voice note in seconds (1..=600). */
+	maxVoiceSeconds: number;
 	allowUserHistoryDelete: boolean;
 	redactPii: boolean;
+}
+
+/** `GET /api/v1/ai/suggestions?app=<slug>`. */
+export interface VantiosSuggestionsDto {
+	app: string;
+	questions: string[];
+	/** `true` when the tenant has none for this app and these are the built-in ones. */
+	isDefault: boolean;
 }
 
 /** A thread with its messages, oldest first. */
@@ -1914,6 +2077,56 @@ export interface VantiosThreadDto {
 	appSlug?: string;
 	createdAt: string;
 	updatedAt: string;
+}
+
+/** `GET /api/v1/ai/threads`: the caller's history, newest first. */
+export interface VantiosThreadListDto {
+	items: VantiosThreadDto[];
+	/** Pass it as `?cursor=` for the next page; `None` on the last one. */
+	nextCursor?: string;
+}
+
+/** What one user spent this month. */
+export interface VantiosUsageUserDto {
+	userId: string;
+	name: string;
+	tokens: number;
+	costMicroUsd: number;
+	costCents: number;
+}
+
+/** What one ledger source spent this month (`chat_web`, `playground`, ...). */
+export interface VantiosUsageSourceDto {
+	source: string;
+	tokens: number;
+	costMicroUsd: number;
+	costCents: number;
+}
+
+/** `GET /api/v1/admin/vantios/usage`: the month so far (UTC month), integer money only. */
+export interface VantiosUsageDto {
+	monthToDateMicroUsd: number;
+	/** `month_to_date_micro_usd` in cents, rounded to the nearest cent. */
+	monthToDateCents: number;
+	budgetCents: number;
+	/**
+	 * Percent of the budget spent (whole number, may pass 100; 100 when the budget is 0 and
+	 * something was spent).
+	 */
+	percent: number;
+	warnAtPercent: number;
+	overWarning: boolean;
+	topUsers: VantiosUsageUserDto[];
+	bySource: VantiosUsageSourceDto[];
+}
+
+/** `GET`/`PUT /api/v1/ai/prefs`: the caller's own panel preferences. */
+export interface VantiosUserPrefsDto {
+	showSteps: boolean;
+	openWithContext: boolean;
+	enterSends: boolean;
+	/** BCP 47 tag of the dictation language, e.g. `es-AR`. */
+	voiceLanguage: string;
 }
 
 export interface ViewDto {

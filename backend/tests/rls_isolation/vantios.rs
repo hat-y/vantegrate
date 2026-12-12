@@ -7,7 +7,9 @@ use super::*;
 use chrono::{Duration, Utc};
 use serde_json::json;
 use vantegrate_core_store::StoreError;
-use vantegrate_core_store::vantios::{AiProfileContent, AiSettings, AiUsageEntry};
+use vantegrate_core_store::vantios::{
+    AiProfileContent, AiSettings, AiThreadCursor, AiUsageEntry, AiUserPrefs,
+};
 
 async fn user_id(tx: &mut vantegrate_core_store::TenantTx) -> Uuid {
     sqlx::query_scalar("SELECT id FROM users WHERE email = 'admin@example.test'")
@@ -129,6 +131,7 @@ async fn every_vantios_table_forces_rls_with_a_tenant_policy() {
         "ai_tenant_profiles",
         "ai_pending_actions",
         "ai_usage_ledger",
+        "ai_user_prefs",
     ] {
         let (on, forced): (bool, bool) = sqlx::query_as(
             "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = $1",
@@ -903,5 +906,207 @@ async fn a_pending_action_needs_the_users_own_thread_and_only_moves_out_of_pendi
             .unwrap()
             .status,
         "confirmed"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn user_prefs_default_without_a_row_and_belong_to_one_user_in_one_tenant() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let admin = user_by_email(&mut tx, "admin@example.test").await;
+    let agent = user_by_email(&mut tx, "agent@example.test").await;
+    assert_eq!(
+        tx.ai_user_prefs(admin).await.unwrap(),
+        AiUserPrefs::default()
+    );
+    let mine = AiUserPrefs {
+        show_steps: false,
+        open_with_context: false,
+        enter_sends: false,
+        voice_language: "en-US".into(),
+    };
+    tx.upsert_ai_user_prefs(admin, &mine).await.unwrap();
+    assert_eq!(tx.ai_user_prefs(admin).await.unwrap(), mine);
+    assert_eq!(
+        tx.ai_user_prefs(agent).await.unwrap(),
+        AiUserPrefs::default(),
+        "another user of the same tenant keeps the defaults"
+    );
+    let again = AiUserPrefs {
+        show_steps: true,
+        ..mine.clone()
+    };
+    tx.upsert_ai_user_prefs(admin, &again).await.unwrap();
+    assert_eq!(tx.ai_user_prefs(admin).await.unwrap(), again);
+    assert_eq!(count(&mut tx, "ai_user_prefs").await, 1, "one row per user");
+    // The tenant's rows are invisible from another tenant, and the other tenant cannot write a
+    // row for a user that is not its own (foreign key + RLS).
+    tx.commit().await.unwrap();
+    let mut other = store.begin_tenant(&globex).await.unwrap();
+    assert_eq!(count(&mut other, "ai_user_prefs").await, 0);
+    assert_eq!(
+        other.ai_user_prefs(admin).await.unwrap(),
+        AiUserPrefs::default()
+    );
+    assert!(other.upsert_ai_user_prefs(admin, &mine).await.is_err());
+    drop(other);
+
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    for bad in ["", "ES", "es_AR", "español", "es-A"] {
+        let attempt = AiUserPrefs {
+            voice_language: bad.into(),
+            ..AiUserPrefs::default()
+        };
+        assert_eq!(
+            code(tx.upsert_ai_user_prefs(agent, &attempt).await),
+            "23514",
+            "{bad}"
+        );
+        // A failed statement aborts the transaction: start over for the next value.
+        tx = store.begin_tenant(&acme).await.unwrap();
+    }
+    sqlx::query("DELETE FROM ai_user_prefs WHERE user_id = $1")
+        .bind(admin)
+        .execute(&mut *tx)
+        .await
+        .expect_err("the app role cannot delete a preference row");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn suggested_questions_are_checked_per_app_and_the_ledger_knows_the_playground() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
+
+    let four: Vec<String> = (0..4).map(|i| format!("{i}{}", "a".repeat(119))).collect();
+    let mut ok = AiSettings::default();
+    ok.suggested_questions.insert("arconte".into(), four);
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    tx.upsert_ai_settings(&ok, None).await.unwrap();
+    assert_eq!(
+        tx.ai_settings().await.unwrap(),
+        ok,
+        "4 x 120 chars round-trips"
+    );
+    drop(tx);
+
+    let too_many: Vec<String> = (0..5).map(|i| format!("p{i}")).collect();
+    let too_long = vec!["a".repeat(121)];
+    for list in [too_many, too_long, vec![String::new()]] {
+        let mut s = AiSettings::default();
+        s.suggested_questions.insert("arconte".into(), list.clone());
+        let mut tx = store.begin_tenant(&globex).await.unwrap();
+        assert_eq!(
+            code(tx.upsert_ai_settings(&s, None).await),
+            "23514",
+            "{list:?}"
+        );
+    }
+    let mut s = AiSettings::default();
+    s.suggested_questions
+        .insert(String::new(), vec!["hola".into()]);
+    let mut tx = store.begin_tenant(&globex).await.unwrap();
+    assert_eq!(
+        code(tx.upsert_ai_settings(&s, None).await),
+        "23514",
+        "empty app slug"
+    );
+    for shape in [
+        r#"{"arconte": "no es una lista"}"#,
+        r#"{"arconte": [1]}"#,
+        r#"[]"#,
+    ] {
+        let mut tx = store.begin_tenant(&globex).await.unwrap();
+        tx.upsert_ai_settings(&AiSettings::default(), None)
+            .await
+            .unwrap();
+        let err = sqlx::query("UPDATE ai_tenant_settings SET suggested_questions = $1::jsonb")
+            .bind(shape)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(sqlstate(&err).as_deref(), Some("23514"), "{shape}");
+    }
+
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let mut playground = usage(None, 5);
+    playground.source = "playground".into();
+    tx.insert_ai_usage(&playground).await.unwrap();
+    let mut unknown = usage(None, 5);
+    unknown.source = "other".into();
+    assert_eq!(code(tx.insert_ai_usage(&unknown).await), "23514");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_thread_list_is_the_callers_own_newest_first_titled_and_keyset_paged() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let admin = user_by_email(&mut tx, "admin@example.test").await;
+    let agent = user_by_email(&mut tx, "agent@example.test").await;
+    let mut mine = Vec::new();
+    for i in 0..4 {
+        let id = tx.insert_ai_thread(admin).await.unwrap();
+        sqlx::query(
+            "UPDATE ai_threads SET title = $2, updated_at = now() + make_interval(secs => $3) \
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(format!("hilo {i}"))
+        .bind(f64::from(i) * 1000.0)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        mine.push(id);
+    }
+    let untitled = tx.insert_ai_thread(admin).await.unwrap();
+    let deleted = tx.insert_ai_thread(admin).await.unwrap();
+    tx.touch_ai_thread(deleted, "borrado", None).await.unwrap();
+    sqlx::query("UPDATE ai_threads SET deleted_at = clock_timestamp() WHERE id = $1")
+        .bind(deleted)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let theirs = tx.insert_ai_thread(agent).await.unwrap();
+    tx.touch_ai_thread(theirs, "ajeno", None).await.unwrap();
+
+    let all = tx.list_ai_threads(admin, None, 10).await.unwrap();
+    let ids: Vec<Uuid> = all.iter().map(|t| t.id).collect();
+    let expected: Vec<Uuid> = mine.iter().rev().copied().collect();
+    assert_eq!(ids, expected, "own, titled, live, newest first");
+    assert!(!ids.contains(&untitled) && !ids.contains(&deleted) && !ids.contains(&theirs));
+    let page = tx.list_ai_threads(admin, None, 2).await.unwrap();
+    let last = page.last().unwrap();
+    let next = tx
+        .list_ai_threads(
+            admin,
+            Some(AiThreadCursor {
+                updated_at: last.updated_at,
+                id: last.id,
+            }),
+            10,
+        )
+        .await
+        .unwrap();
+    assert_eq!(next.iter().map(|t| t.id).collect::<Vec<_>>(), expected[2..]);
+    assert_eq!(
+        tx.list_ai_threads(agent, None, 10).await.unwrap().len(),
+        1,
+        "the agent sees only the agent's"
+    );
+    tx.commit().await.unwrap();
+    let mut other = store.begin_tenant(&globex).await.unwrap();
+    assert!(
+        other
+            .list_ai_threads(admin, None, 10)
+            .await
+            .unwrap()
+            .is_empty()
     );
 }
