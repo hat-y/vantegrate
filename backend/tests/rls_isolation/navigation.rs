@@ -288,7 +288,7 @@ async fn migration_0045_restores_the_arconte_console_and_leaves_sellium() {
     .unwrap();
     assert!(active, "Arconte's Consola is visible again");
     let sellium: bool = sqlx::query_scalar(
-        "SELECT is_active FROM meta_tabs tb \
+        "SELECT tb.is_active FROM meta_tabs tb \
          JOIN meta_apps a ON a.id = tb.app_id \
          WHERE a.slug = 'sellium' AND tb.slug = 'chat-console'",
     )
