@@ -85,7 +85,8 @@ describe('Asignar', () => {
     expect(screen.getByTestId('assignee-button').textContent).toBe('Asignar');
     const panel = await openAssign();
     expect(await within(panel).findByRole('button', { name: 'Ana Molina' })).toBeTruthy();
-    expect(within(panel).getByRole('button', { name: 'Bruno Paz' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Asignarme' })).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: 'Bruno Paz' })).toBeNull();
     expect(within(panel).queryByRole('button', { name: 'Sin asignar' })).toBeNull();
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Ana Molina' }));
@@ -167,7 +168,7 @@ describe('Asignar', () => {
     assignReply = problem(409, 'USER_INACTIVE', 'user is inactive');
     thread();
     const panel = await openAssign();
-    fireEvent.click(await within(panel).findByRole('button', { name: 'Bruno Paz' }));
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Asignarme' }));
     expect((await within(panel).findByRole('alert')).textContent).toBe(
       'Ese usuario está desactivado y no puede recibir conversaciones.',
     );

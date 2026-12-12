@@ -344,17 +344,29 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
 
         <div className="flex shrink-0 items-center gap-1.5">
           {canTransfer ? (
-            <button
-              type="button"
-              data-testid="assignee-button"
-              aria-label={assignTitle}
-              title={assignTitle}
-              onClick={() => setAssigning(true)}
-              className={`inline-flex ${touch} max-w-40 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2 text-xs font-semibold hover:bg-surface-alt`}
-            >
-              <User className="h-4 w-4 shrink-0" aria-hidden />
-              <span className="truncate @max-[560px]:hidden">{assignLabel}</span>
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="assignee-button"
+                aria-label={assignTitle}
+                aria-expanded={assigning}
+                aria-haspopup="dialog"
+                title={assignTitle}
+                onClick={() => setAssigning((open) => !open)}
+                className={`inline-flex ${touch} max-w-40 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2 text-xs font-semibold hover:bg-surface-alt`}
+              >
+                <User className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="truncate @max-[560px]:hidden">{assignLabel}</span>
+              </button>
+              {assigning ? (
+                <ChatAssignPanel
+                  conversationId={props.conversationId}
+                  assignedUserId={props.assignedUserId}
+                  onAssigned={props.onConversation}
+                  onClose={() => setAssigning(false)}
+                />
+              ) : null}
+            </div>
           ) : props.assignedUserName ? (
             <span
               data-testid="assignee-label"
@@ -456,14 +468,6 @@ export default function ChatThreadHeader(props: ChatThreadHeaderProps) {
         </p>
       ) : null}
 
-      {assigning && canTransfer ? (
-        <ChatAssignPanel
-          conversationId={props.conversationId}
-          assignedUserId={props.assignedUserId}
-          onAssigned={props.onConversation}
-          onClose={() => setAssigning(false)}
-        />
-      ) : null}
     </header>
   );
 }
