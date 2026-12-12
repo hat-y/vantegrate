@@ -16,6 +16,7 @@ use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
 
 use crate::custom_objects::SeedOutcome;
 use crate::tenant::TenantContext;
+use crate::vantios::AiProfileContent;
 use crate::{Store, StoreError, new_id};
 
 pub const FIXTURE_FILE: &str = "tenant.toml";
@@ -61,6 +62,82 @@ pub struct TenantFixture {
     /// Absent = every module (dev fixtures exercise everything); `[]` = none.
     #[serde(default)]
     pub modules: Option<Vec<String>>,
+    /// Initial VantiOS profile from `tenants/<slug>/vantios/perfil.md` (not part of the TOML).
+    /// Only `seed-dev` loads it; it is inserted when the tenant has no profile yet.
+    #[serde(skip)]
+    pub vantios_profile: Option<AiProfileContent>,
+}
+
+/// Section limits of the profile table (`ai_tenant_profiles`).
+const PROFILE_TEXT_MAX: usize = 2000;
+const PROFILE_ADDENDUM_MAX: usize = 600;
+
+/// Parses `perfil.md`: `## Quiénes somos`, `## Glosario`, `## Reglas del negocio`, `## Tono`
+/// (first line = `cercano|formal|directo`, the rest is the note) and one `## App: <slug>` per
+/// addendum. Text before the first `##` is a free comment. Unknown sections and limits that the
+/// table would refuse are errors, so a bad file fails the seed instead of the migration.
+pub fn parse_vantios_profile(text: &str) -> Result<AiProfileContent, String> {
+    let mut content = AiProfileContent::default();
+    let mut sections: Vec<(String, Vec<&str>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(title) = line.strip_prefix("## ") {
+            sections.push((title.trim().to_string(), Vec::new()));
+        } else if let Some((_, body)) = sections.last_mut() {
+            body.push(line);
+        }
+    }
+    let mut addenda = serde_json::Map::new();
+    for (title, body) in sections {
+        let body = body.join("\n").trim().to_string();
+        let limit = |name: &str, max: usize| {
+            if body.chars().count() > max {
+                Err(format!("section '{name}' is over {max} characters"))
+            } else {
+                Ok(())
+            }
+        };
+        match title.as_str() {
+            "Quiénes somos" => {
+                limit(&title, PROFILE_TEXT_MAX)?;
+                content.about = body;
+            }
+            "Glosario" => {
+                limit(&title, PROFILE_TEXT_MAX)?;
+                content.glossary = body;
+            }
+            "Reglas del negocio" => {
+                limit(&title, PROFILE_TEXT_MAX)?;
+                content.business_rules = body;
+            }
+            "Tono" => {
+                let (tone, note) = body.split_once('\n').unwrap_or((body.as_str(), ""));
+                let tone = tone.trim();
+                if !["cercano", "formal", "directo"].contains(&tone) {
+                    return Err(format!("tone '{tone}' is not cercano, formal or directo"));
+                }
+                let note = note.trim();
+                if note.chars().count() > PROFILE_TEXT_MAX {
+                    return Err(format!(
+                        "section 'Tono' is over {PROFILE_TEXT_MAX} characters"
+                    ));
+                }
+                content.tone = tone.to_string();
+                content.tone_note = note.to_string();
+            }
+            other => {
+                let Some(slug) = other.strip_prefix("App:").map(str::trim) else {
+                    return Err(format!("unknown section '{other}'"));
+                };
+                if !is_valid_slug(slug) {
+                    return Err(format!("'{slug}' is not a valid app slug"));
+                }
+                limit(other, PROFILE_ADDENDUM_MAX)?;
+                addenda.insert(slug.to_string(), serde_json::Value::String(body));
+            }
+        }
+    }
+    content.app_addenda = serde_json::Value::Object(addenda);
+    Ok(content)
 }
 
 impl TenantFixture {
@@ -181,8 +258,20 @@ pub fn load_fixtures(dir: &Path) -> Result<LoadedFixtures, FixtureError> {
             skipped.push(file);
             continue;
         }
-        let fixture: TenantFixture = toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+        let mut fixture: TenantFixture =
+            toml::from_str(&text).map_err(|e| invalid(e.to_string()))?;
         validate_fixture(&fixture, &entry.file_name().to_string_lossy()).map_err(invalid)?;
+        let profile_file = entry.path().join("vantios").join("perfil.md");
+        if profile_file.is_file() {
+            let md = std::fs::read_to_string(&profile_file).map_err(|e| io(&profile_file, e))?;
+            fixture.vantios_profile =
+                Some(
+                    parse_vantios_profile(&md).map_err(|reason| FixtureError::Invalid {
+                        path: profile_file.clone(),
+                        reason,
+                    })?,
+                );
+        }
         fixtures.push(fixture);
     }
     if fixtures.is_empty() {
@@ -498,6 +587,10 @@ async fn apply_tenant(
         // navigation entry belongs to (also for tenants seeded before 0019).
         tx.license_modules(&fixture.licensed_modules()).await?;
         tx.link_core_navigation_modules().await?;
+        // VantiOS: the initial client profile, only for a tenant that has none (never overwrites).
+        if let Some(profile) = &fixture.vantios_profile {
+            tx.seed_ai_profile_if_absent(profile).await?;
+        }
         tx.commit().await?;
     }
     Ok(created)
@@ -760,6 +853,52 @@ mod tests {
             load_fixtures(&d.path().join("missing")),
             Err(FixtureError::Io { .. })
         ));
+    }
+
+    #[test]
+    fn the_bravik_profile_seed_parses_within_the_table_limits() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tenants");
+        let loaded = load_fixtures(&dir).unwrap();
+        let bravik = loaded.fixtures.iter().find(|f| f.slug == "bravik").unwrap();
+        let profile = bravik
+            .vantios_profile
+            .as_ref()
+            .expect("perfil.md is loaded");
+        assert!(
+            profile
+                .about
+                .starts_with("Comercial Sur Austral S.R.L. (Bravik)")
+        );
+        assert!(profile.glossary.contains("OC = orden de compra"));
+        assert_eq!(profile.tone, "cercano");
+        assert!(profile.tone_note.starts_with("Tratá de vos"));
+        assert!(
+            profile.app_addenda["arconte"]
+                .as_str()
+                .unwrap()
+                .contains("Nunca redondees")
+        );
+        for text in [&profile.about, &profile.glossary, &profile.business_rules] {
+            assert!(!text.is_empty() && text.chars().count() <= 2000);
+        }
+        assert!(
+            loaded
+                .fixtures
+                .iter()
+                .filter(|f| f.slug != "bravik")
+                .all(|f| f.vantios_profile.is_none())
+        );
+    }
+
+    #[test]
+    fn a_profile_seed_with_a_bad_tone_unknown_section_or_long_text_is_refused() {
+        assert!(parse_vantios_profile("## Tono\ngracioso").is_err());
+        assert!(parse_vantios_profile("## Otra cosa\nx").is_err());
+        assert!(parse_vantios_profile(&format!("## Glosario\n{}", "a".repeat(2001))).is_err());
+        assert!(parse_vantios_profile(&format!("## App: arconte\n{}", "a".repeat(601))).is_err());
+        let ok = parse_vantios_profile("comentario\n## Glosario\nOC = orden").unwrap();
+        assert_eq!(ok.glossary, "OC = orden");
+        assert_eq!(ok.tone, "cercano");
     }
 
     #[test]

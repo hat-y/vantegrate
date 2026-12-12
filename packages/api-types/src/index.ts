@@ -1820,11 +1820,11 @@ export interface VantiosPendingActionDto {
 	expiresAt: string;
 }
 
-/** `draft` is editable; `published` is what the prompt uses; `superseded` is history. */
+/** `draft` is editable; `published` is what the prompt uses; `archived` is history. */
 export enum VantiosProfileStatus {
 	Draft = "draft",
 	Published = "published",
-	Superseded = "superseded",
+	Archived = "archived",
 }
 
 /** One version of the client profile (layer 2 of the prompt). */
@@ -1861,7 +1861,7 @@ export interface VantiosSuggestedQuestion {
 /** What the tenant does when the monthly budget is spent. */
 export enum VantiosLimitAction {
 	/** Keep answering with the light model. */
-	Downgrade = "downgrade",
+	Degrade = "degrade",
 	/** Pause VantiOS until next month. */
 	Pause = "pause",
 }

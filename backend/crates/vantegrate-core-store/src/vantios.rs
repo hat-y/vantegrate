@@ -1,5 +1,6 @@
-//! VantiOS threads, messages and run events (migration 0046). Every query runs on a [`TenantTx`].
-//! Rows are never hard-deleted: a thread disappears by `deleted_at`, and reads skip it.
+//! VantiOS threads, messages, run events, settings, client profile, pending actions and usage
+//! ledger (migration 0046). Every query runs on a [`TenantTx`]. Rows are never hard-deleted: a
+//! thread disappears by `deleted_at`, and reads skip it.
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -7,26 +8,232 @@ use uuid::Uuid;
 
 use crate::{StoreError, TenantTx, new_id};
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Oficio {
-    pub rubro: String,
-    pub glosario: String,
-    pub reglas: String,
+type AiThreadRow = (
+    Uuid,
+    Uuid,
+    Option<String>,
+    Option<String>,
+    DateTime<Utc>,
+    DateTime<Utc>,
+);
+
+/// Per-tenant limits and switches (`ai_tenant_settings`). The defaults equal the column
+/// defaults, so a tenant without a row behaves like one with a fresh row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiSettings {
+    pub enabled: bool,
+    pub assistant_name: String,
+    pub light_model: String,
+    pub standard_model: String,
+    pub deep_model: String,
+    pub monthly_budget_cents: i64,
+    pub alert_threshold_pct: i32,
+    /// `degrade` or `pause`.
+    pub cap_policy: String,
+    pub retention_days: i32,
+    pub attachments_enabled: bool,
+    pub max_attachment_mb: i32,
+    pub voice_enabled: bool,
+    pub max_voice_seconds: i32,
+    pub users_can_delete_history: bool,
+    pub mask_pii: bool,
 }
 
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            assistant_name: "VantiOS".into(),
+            light_model: "google/gemini-2.5-flash-lite".into(),
+            standard_model: "google/gemini-2.5-flash".into(),
+            deep_model: "google/gemini-2.5-pro".into(),
+            monthly_budget_cents: 5000,
+            alert_threshold_pct: 80,
+            cap_policy: "degrade".into(),
+            retention_days: 90,
+            attachments_enabled: false,
+            max_attachment_mb: 10,
+            voice_enabled: false,
+            max_voice_seconds: 90,
+            users_can_delete_history: true,
+            mask_pii: true,
+        }
+    }
+}
+
+type AiSettingsRow = (
+    bool,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    i32,
+    String,
+    i32,
+    bool,
+    i32,
+    bool,
+    i32,
+    bool,
+    bool,
+);
+
+/// The editable text of a profile version (layer 2 of the prompt).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiProfileContent {
+    pub about: String,
+    pub glossary: String,
+    pub business_rules: String,
+    /// `cercano`, `formal` or `directo`.
+    pub tone: String,
+    pub tone_note: String,
+    /// `{ "<app slug>": "<addendum up to 600 chars>" }`.
+    pub app_addenda: Value,
+    pub note: String,
+}
+
+impl Default for AiProfileContent {
+    fn default() -> Self {
+        Self {
+            about: String::new(),
+            glossary: String::new(),
+            business_rules: String::new(),
+            tone: "cercano".into(),
+            tone_note: String::new(),
+            app_addenda: Value::Object(serde_json::Map::new()),
+            note: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiProfile {
+    pub id: Uuid,
+    pub version: i32,
+    /// `draft`, `published` or `archived`.
+    pub status: String,
+    pub content: AiProfileContent,
+    pub created_by: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub published_at: Option<DateTime<Utc>>,
+}
+
+type AiProfileRow = (
+    Uuid,
+    i32,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<Uuid>,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+);
+
+const PROFILE_COLUMNS: &str = "id, version, status, about, glossary, business_rules, tone, \
+     tone_note, app_addenda::text, note, created_by, created_at, published_at";
+
+fn profile_from_row(row: AiProfileRow) -> AiProfile {
+    let (
+        id,
+        version,
+        status,
+        about,
+        glossary,
+        business_rules,
+        tone,
+        tone_note,
+        app_addenda,
+        note,
+        created_by,
+        created_at,
+        published_at,
+    ) = row;
+    AiProfile {
+        id,
+        version,
+        status,
+        content: AiProfileContent {
+            about,
+            glossary,
+            business_rules,
+            tone,
+            tone_note,
+            app_addenda: serde_json::from_str(&app_addenda)
+                .unwrap_or_else(|_| Value::Object(serde_json::Map::new())),
+            note,
+        },
+        created_by,
+        created_at,
+        published_at,
+    }
+}
+
+/// A write tool waiting for the same user to confirm it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiPendingAction {
+    pub id: Uuid,
+    pub thread_id: Uuid,
+    pub user_id: Uuid,
+    pub tool_name: String,
+    pub payload: Value,
+    pub title: String,
+    pub summary: String,
+    /// `pending`, `confirmed`, `rejected` or `expired`.
+    pub status: String,
+    pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+    pub decided_at: Option<DateTime<Utc>>,
+}
+
+type AiPendingRow = (
+    Uuid,
+    Uuid,
+    Uuid,
+    String,
+    String,
+    String,
+    String,
+    String,
+    DateTime<Utc>,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+);
+
+/// One LLM call. `cost_micro_usd` is an integer (1 USD = 1_000_000).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiUsageEntry {
+    pub user_id: Option<Uuid>,
+    pub run_id: Option<Uuid>,
+    /// `chat_web`, `chat_desktop`, `chat_mobile`, `event_batch`, `ocr` or `voice`.
+    pub source: String,
+    pub model: String,
+    pub tokens_in: i32,
+    pub tokens_cached: i32,
+    pub tokens_out: i32,
+    pub cost_micro_usd: i64,
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiThread {
     pub id: Uuid,
     pub user_id: Uuid,
     pub title: Option<String>,
+    pub app_slug: Option<String>,
     pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AiMessage {
     pub id: Uuid,
     pub role: String,
     pub content: String,
+    pub tool_trace: Value,
     pub created_at: DateTime<Utc>,
 }
 
@@ -38,21 +245,6 @@ pub struct AiRunEvent {
 }
 
 impl TenantTx {
-    pub async fn oficio(&mut self) -> Result<Oficio, StoreError> {
-        let row: Option<(String, String, String)> = sqlx::query_as(
-            "SELECT oficio_rubro, oficio_glosario, oficio_reglas FROM tenant_settings",
-        )
-        .fetch_optional(&mut **self)
-        .await?;
-        Ok(row
-            .map(|(rubro, glosario, reglas)| Oficio {
-                rubro,
-                glosario,
-                reglas,
-            })
-            .unwrap_or_default())
-    }
-
     pub async fn insert_ai_thread(&mut self, user_id: Uuid) -> Result<Uuid, StoreError> {
         let id = new_id();
         sqlx::query("INSERT INTO ai_threads (id, tenant_id, user_id) VALUES ($1, $2, $3)")
@@ -70,29 +262,41 @@ impl TenantTx {
         id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<AiThread>, StoreError> {
-        let row: Option<(Uuid, Uuid, Option<String>, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT id, user_id, title, created_at FROM ai_threads \
+        let row: Option<AiThreadRow> = sqlx::query_as(
+            "SELECT id, user_id, title, app_slug, created_at, updated_at FROM ai_threads \
              WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
         )
         .bind(id)
         .bind(user_id)
         .fetch_optional(&mut **self)
         .await?;
-        Ok(row.map(|(id, user_id, title, created_at)| AiThread {
-            id,
-            user_id,
-            title,
-            created_at,
-        }))
+        Ok(row.map(
+            |(id, user_id, title, app_slug, created_at, updated_at)| AiThread {
+                id,
+                user_id,
+                title,
+                app_slug,
+                created_at,
+                updated_at,
+            },
+        ))
     }
 
-    pub async fn touch_ai_thread(&mut self, id: Uuid, title: &str) -> Result<(), StoreError> {
+    /// Bumps `updated_at`; the title and the app the thread started in are set once and kept.
+    pub async fn touch_ai_thread(
+        &mut self,
+        id: Uuid,
+        title: &str,
+        app_slug: Option<&str>,
+    ) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE ai_threads SET title = COALESCE(title, $2), updated_at = clock_timestamp() \
+            "UPDATE ai_threads SET title = COALESCE(title, $2), \
+                    app_slug = COALESCE(app_slug, $3), updated_at = clock_timestamp() \
              WHERE id = $1 AND deleted_at IS NULL",
         )
         .bind(id)
         .bind(title)
+        .bind(app_slug)
         .execute(&mut **self)
         .await?;
         Ok(())
@@ -125,8 +329,8 @@ impl TenantTx {
         &mut self,
         thread_id: Uuid,
     ) -> Result<Vec<AiMessage>, StoreError> {
-        let rows: Vec<(Uuid, String, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT m.id, m.role, m.content, m.created_at \
+        let rows: Vec<(Uuid, String, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT m.id, m.role, m.content, m.tool_trace::text, m.created_at \
              FROM ai_messages m \
              JOIN ai_threads t ON t.id = m.thread_id AND t.tenant_id = m.tenant_id \
              WHERE m.thread_id = $1 AND t.deleted_at IS NULL \
@@ -137,10 +341,12 @@ impl TenantTx {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, role, content, created_at)| AiMessage {
+            .map(|(id, role, content, tool_trace, created_at)| AiMessage {
                 id,
                 role,
                 content,
+                tool_trace: serde_json::from_str(&tool_trace)
+                    .unwrap_or_else(|_| Value::Array(Vec::new())),
                 created_at,
             })
             .collect())
@@ -200,39 +406,371 @@ impl TenantTx {
     }
 }
 
-/// The block that goes in the cached system prompt. Empty parts are omitted.
-pub fn oficio_prompt(oficio: &Oficio) -> String {
-    let mut parts = Vec::new();
-    let rubro = oficio.rubro.trim();
-    let glosario = oficio.glosario.trim();
-    let reglas = oficio.reglas.trim();
-    if !rubro.is_empty() {
-        parts.push(format!("Rubro: {rubro}"));
+impl TenantTx {
+    /// The tenant's settings, or the defaults when it never saved any.
+    pub async fn ai_settings(&mut self) -> Result<AiSettings, StoreError> {
+        let row: Option<AiSettingsRow> = sqlx::query_as(
+            "SELECT enabled, assistant_name, light_model, standard_model, deep_model, \
+                    monthly_budget_cents, alert_threshold_pct, cap_policy, retention_days, \
+                    attachments_enabled, max_attachment_mb, voice_enabled, max_voice_seconds, \
+                    users_can_delete_history, mask_pii \
+             FROM ai_tenant_settings",
+        )
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(row.map_or_else(AiSettings::default, |r| AiSettings {
+            enabled: r.0,
+            assistant_name: r.1,
+            light_model: r.2,
+            standard_model: r.3,
+            deep_model: r.4,
+            monthly_budget_cents: r.5,
+            alert_threshold_pct: r.6,
+            cap_policy: r.7,
+            retention_days: r.8,
+            attachments_enabled: r.9,
+            max_attachment_mb: r.10,
+            voice_enabled: r.11,
+            max_voice_seconds: r.12,
+            users_can_delete_history: r.13,
+            mask_pii: r.14,
+        }))
     }
-    if !glosario.is_empty() {
-        parts.push(format!("Glosario: {glosario}"));
-    }
-    if !reglas.is_empty() {
-        parts.push(format!("Reglas: {reglas}"));
-    }
-    parts.join("\n")
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    /// Creates or replaces the tenant's settings. The table's CHECKs refuse bad values.
+    pub async fn upsert_ai_settings(
+        &mut self,
+        s: &AiSettings,
+        updated_by: Option<Uuid>,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO ai_tenant_settings (tenant_id, enabled, assistant_name, light_model, \
+                 standard_model, deep_model, monthly_budget_cents, alert_threshold_pct, \
+                 cap_policy, retention_days, attachments_enabled, max_attachment_mb, \
+                 voice_enabled, max_voice_seconds, users_can_delete_history, mask_pii, updated_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
+             ON CONFLICT (tenant_id) DO UPDATE SET \
+                 enabled = EXCLUDED.enabled, assistant_name = EXCLUDED.assistant_name, \
+                 light_model = EXCLUDED.light_model, standard_model = EXCLUDED.standard_model, \
+                 deep_model = EXCLUDED.deep_model, \
+                 monthly_budget_cents = EXCLUDED.monthly_budget_cents, \
+                 alert_threshold_pct = EXCLUDED.alert_threshold_pct, \
+                 cap_policy = EXCLUDED.cap_policy, retention_days = EXCLUDED.retention_days, \
+                 attachments_enabled = EXCLUDED.attachments_enabled, \
+                 max_attachment_mb = EXCLUDED.max_attachment_mb, \
+                 voice_enabled = EXCLUDED.voice_enabled, \
+                 max_voice_seconds = EXCLUDED.max_voice_seconds, \
+                 users_can_delete_history = EXCLUDED.users_can_delete_history, \
+                 mask_pii = EXCLUDED.mask_pii, updated_by = EXCLUDED.updated_by, \
+                 updated_at = clock_timestamp()",
+        )
+        .bind(self.tenant_id)
+        .bind(s.enabled)
+        .bind(&s.assistant_name)
+        .bind(&s.light_model)
+        .bind(&s.standard_model)
+        .bind(&s.deep_model)
+        .bind(s.monthly_budget_cents)
+        .bind(s.alert_threshold_pct)
+        .bind(&s.cap_policy)
+        .bind(s.retention_days)
+        .bind(s.attachments_enabled)
+        .bind(s.max_attachment_mb)
+        .bind(s.voice_enabled)
+        .bind(s.max_voice_seconds)
+        .bind(s.users_can_delete_history)
+        .bind(s.mask_pii)
+        .bind(updated_by)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
 
-    #[test]
-    fn oficio_prompt_keeps_only_the_filled_parts() {
-        let text = oficio_prompt(&Oficio {
-            rubro: " frigorífico ".into(),
-            glosario: String::new(),
-            reglas: "corte es un corte de carne".into(),
-        });
-        assert_eq!(
-            text,
-            "Rubro: frigorífico\nReglas: corte es un corte de carne"
-        );
-        assert!(oficio_prompt(&Oficio::default()).is_empty());
+    /// The version the prompt uses.
+    pub async fn published_ai_profile(&mut self) -> Result<Option<AiProfile>, StoreError> {
+        self.profile_by_status("published").await
+    }
+
+    pub async fn draft_ai_profile(&mut self) -> Result<Option<AiProfile>, StoreError> {
+        self.profile_by_status("draft").await
+    }
+
+    async fn profile_by_status(&mut self, status: &str) -> Result<Option<AiProfile>, StoreError> {
+        let row: Option<AiProfileRow> = sqlx::query_as(&format!(
+            "SELECT {PROFILE_COLUMNS} FROM ai_tenant_profiles WHERE status = $1"
+        ))
+        .bind(status)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(row.map(profile_from_row))
+    }
+
+    pub async fn ai_profile_version(
+        &mut self,
+        version: i32,
+    ) -> Result<Option<AiProfile>, StoreError> {
+        let row: Option<AiProfileRow> = sqlx::query_as(&format!(
+            "SELECT {PROFILE_COLUMNS} FROM ai_tenant_profiles WHERE version = $1"
+        ))
+        .bind(version)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(row.map(profile_from_row))
+    }
+
+    /// Every version, newest first.
+    pub async fn list_ai_profile_versions(&mut self) -> Result<Vec<AiProfile>, StoreError> {
+        let rows: Vec<AiProfileRow> = sqlx::query_as(&format!(
+            "SELECT {PROFILE_COLUMNS} FROM ai_tenant_profiles ORDER BY version DESC"
+        ))
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows.into_iter().map(profile_from_row).collect())
+    }
+
+    /// A new draft with the next version number. A second draft violates the one-draft index.
+    pub async fn insert_ai_profile_draft(
+        &mut self,
+        content: &AiProfileContent,
+        created_by: Option<Uuid>,
+    ) -> Result<AiProfile, StoreError> {
+        let row: AiProfileRow = sqlx::query_as(&format!(
+            "INSERT INTO ai_tenant_profiles (id, tenant_id, version, status, about, glossary, \
+                 business_rules, tone, tone_note, app_addenda, note, created_by) \
+             VALUES ($1, $2, \
+                 (SELECT COALESCE(MAX(version), 0) + 1 FROM ai_tenant_profiles WHERE tenant_id = $2), \
+                 'draft', $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10) \
+             RETURNING {PROFILE_COLUMNS}"
+        ))
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(&content.about)
+        .bind(&content.glossary)
+        .bind(&content.business_rules)
+        .bind(&content.tone)
+        .bind(&content.tone_note)
+        .bind(content.app_addenda.to_string())
+        .bind(&content.note)
+        .bind(created_by)
+        .fetch_one(&mut **self)
+        .await?;
+        Ok(profile_from_row(row))
+    }
+
+    /// Rewrites the draft. Returns the rows changed: 0 when there is no draft (a published or
+    /// archived version is never touched).
+    pub async fn update_ai_profile_draft(
+        &mut self,
+        content: &AiProfileContent,
+    ) -> Result<u64, StoreError> {
+        let done = sqlx::query(
+            "UPDATE ai_tenant_profiles SET about = $1, glossary = $2, business_rules = $3, \
+                 tone = $4, tone_note = $5, app_addenda = $6::text::jsonb, note = $7 \
+             WHERE status = 'draft'",
+        )
+        .bind(&content.about)
+        .bind(&content.glossary)
+        .bind(&content.business_rules)
+        .bind(&content.tone)
+        .bind(&content.tone_note)
+        .bind(content.app_addenda.to_string())
+        .bind(&content.note)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected())
+    }
+
+    /// Archives the published version and publishes the draft, inside the caller's transaction
+    /// (commit both or neither). Returns the published version, or `None` when there is no
+    /// draft, in which case nothing changed.
+    pub async fn publish_ai_profile_draft(&mut self) -> Result<Option<i32>, StoreError> {
+        let draft: Option<(Uuid,)> =
+            sqlx::query_as("SELECT id FROM ai_tenant_profiles WHERE status = 'draft' FOR UPDATE")
+                .fetch_optional(&mut **self)
+                .await?;
+        let Some((draft_id,)) = draft else {
+            return Ok(None);
+        };
+        sqlx::query("UPDATE ai_tenant_profiles SET status = 'archived' WHERE status = 'published'")
+            .execute(&mut **self)
+            .await?;
+        let (version,): (i32,) = sqlx::query_as(
+            "UPDATE ai_tenant_profiles SET status = 'published', published_at = clock_timestamp() \
+             WHERE id = $1 RETURNING version",
+        )
+        .bind(draft_id)
+        .fetch_one(&mut **self)
+        .await?;
+        Ok(Some(version))
+    }
+
+    /// Seed only: stores `content` as published v1 when the tenant has no profile at all.
+    /// Returns whether it inserted; an existing profile (any status) is never touched.
+    pub async fn seed_ai_profile_if_absent(
+        &mut self,
+        content: &AiProfileContent,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "INSERT INTO ai_tenant_profiles (id, tenant_id, version, status, about, glossary, \
+                 business_rules, tone, tone_note, app_addenda, note, published_at) \
+             SELECT $1, $2, 1, 'published', $3, $4, $5, $6, $7, $8::text::jsonb, $9, clock_timestamp() \
+             WHERE NOT EXISTS (SELECT 1 FROM ai_tenant_profiles) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(&content.about)
+        .bind(&content.glossary)
+        .bind(&content.business_rules)
+        .bind(&content.tone)
+        .bind(&content.tone_note)
+        .bind(content.app_addenda.to_string())
+        .bind(&content.note)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn insert_ai_pending_action(
+        &mut self,
+        thread_id: Uuid,
+        user_id: Uuid,
+        tool_name: &str,
+        payload: &Value,
+        title: &str,
+        summary: &str,
+        expires_at: DateTime<Utc>,
+    ) -> Result<Uuid, StoreError> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO ai_pending_actions (id, tenant_id, thread_id, user_id, tool_name, \
+                 payload, title, summary, expires_at) \
+             VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, $8, $9)",
+        )
+        .bind(id)
+        .bind(self.tenant_id)
+        .bind(thread_id)
+        .bind(user_id)
+        .bind(tool_name)
+        .bind(payload.to_string())
+        .bind(title)
+        .bind(summary)
+        .bind(expires_at)
+        .execute(&mut **self)
+        .await?;
+        Ok(id)
+    }
+
+    /// The caller's own action. Another user's id (same tenant) and another tenant's id are
+    /// both `None`.
+    pub async fn find_ai_pending_action(
+        &mut self,
+        id: Uuid,
+        user_id: Uuid,
+    ) -> Result<Option<AiPendingAction>, StoreError> {
+        let row: Option<AiPendingRow> = sqlx::query_as(
+            "SELECT id, thread_id, user_id, tool_name, payload::text, title, summary, status, \
+                    expires_at, created_at, decided_at \
+             FROM ai_pending_actions WHERE id = $1 AND user_id = $2",
+        )
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(row.map(
+            |(
+                id,
+                thread_id,
+                user_id,
+                tool_name,
+                payload,
+                title,
+                summary,
+                status,
+                expires_at,
+                created_at,
+                decided_at,
+            )| AiPendingAction {
+                id,
+                thread_id,
+                user_id,
+                tool_name,
+                payload: serde_json::from_str(&payload).unwrap_or(Value::Null),
+                title,
+                summary,
+                status,
+                expires_at,
+                created_at,
+                decided_at,
+            },
+        ))
+    }
+
+    /// `pending` to `confirmed` or `rejected`, only for the owner and only before it expires.
+    /// Returns the rows changed: 1 the first time, 0 for a second decision, an expired action,
+    /// another user's action or an unknown id.
+    pub async fn decide_ai_pending_action(
+        &mut self,
+        id: Uuid,
+        user_id: Uuid,
+        confirm: bool,
+    ) -> Result<u64, StoreError> {
+        let done = sqlx::query(
+            "UPDATE ai_pending_actions SET status = $3, decided_at = clock_timestamp() \
+             WHERE id = $1 AND user_id = $2 AND status = 'pending' \
+               AND expires_at > clock_timestamp()",
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(if confirm { "confirmed" } else { "rejected" })
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected())
+    }
+
+    /// Marks every overdue `pending` action as `expired`. Returns how many.
+    pub async fn expire_ai_pending_actions(&mut self) -> Result<u64, StoreError> {
+        let done = sqlx::query(
+            "UPDATE ai_pending_actions SET status = 'expired', decided_at = clock_timestamp() \
+             WHERE status = 'pending' AND expires_at <= clock_timestamp()",
+        )
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected())
+    }
+
+    pub async fn insert_ai_usage(&mut self, e: &AiUsageEntry) -> Result<Uuid, StoreError> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, run_id, source, model, \
+                 tokens_in, tokens_cached, tokens_out, cost_micro_usd) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        )
+        .bind(id)
+        .bind(self.tenant_id)
+        .bind(e.user_id)
+        .bind(e.run_id)
+        .bind(&e.source)
+        .bind(&e.model)
+        .bind(e.tokens_in)
+        .bind(e.tokens_cached)
+        .bind(e.tokens_out)
+        .bind(e.cost_micro_usd)
+        .execute(&mut **self)
+        .await?;
+        Ok(id)
+    }
+
+    /// Micro-USD spent by this tenant since the first instant of the current UTC month.
+    pub async fn ai_usage_month_to_date_micro_usd(&mut self) -> Result<i64, StoreError> {
+        let (total,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(cost_micro_usd), 0)::bigint FROM ai_usage_ledger \
+             WHERE created_at >= date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') \
+                                 AT TIME ZONE 'UTC'",
+        )
+        .fetch_one(&mut **self)
+        .await?;
+        Ok(total)
     }
 }
