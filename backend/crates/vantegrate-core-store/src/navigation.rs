@@ -86,6 +86,12 @@ const CORE_APPS: &[CoreApp] = &[
                 "ArconteInboxPage",
                 None,
             ),
+            // The same console as Sellium (invoices can arrive in that chat). Not a second console:
+            // ArconteConsolePage mounts Sellium's shell, with no Arconte filters of its own.
+            licensed(
+                tab("consola", "Consola", "ArconteConsolePage", None),
+                modules::SELLIUM_CHAT,
+            ),
         ],
     },
 ];

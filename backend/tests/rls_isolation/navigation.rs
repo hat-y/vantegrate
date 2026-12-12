@@ -129,6 +129,7 @@ async fn every_tenant_has_the_core_apps_and_sees_only_its_own() {
                     o("ArconteInboxPage"),
                     None
                 ),
+                (s("arconte"), s("consola"), o("ArconteConsolePage"), None),
             ]
         );
         let foreign: i64 =
@@ -190,7 +191,7 @@ async fn the_seed_grants_administrators_once_and_never_duplicates() {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-    assert_eq!(counts, (2, 8));
+    assert_eq!(counts, (2, 9));
     // Rolled back on drop.
 }
 
@@ -244,4 +245,55 @@ async fn migration_0041_hides_the_procesar_tab_and_leaves_mesa_de_entrada() {
     .await
     .unwrap();
     assert!(inbox, "Mesa de entrada stays");
+}
+
+/// Migration 0045 turns Arconte's Consola back on. 0044 had hidden it. The SQL runs twice: the
+/// second time the tab is already active. Sellium's console tab is left alone.
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0045_restores_the_arconte_console_and_leaves_sellium() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = tx_as(&pool, acme).await;
+    let app_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM meta_apps WHERE slug = 'arconte'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE meta_tabs SET is_active = false \
+         WHERE app_id = $1 AND slug = 'consola' AND component_key = 'ArconteConsolePage'",
+    )
+    .bind(app_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let file = include_str!("../../migrations/0045_restore_arconte_console_tab.sql");
+    let sql = file
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0045");
+    sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(acme.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let active: bool = sqlx::query_scalar(
+        "SELECT is_active FROM meta_tabs WHERE slug = 'consola' AND app_id = $1",
+    )
+    .bind(app_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(active, "Arconte's Consola is visible again");
+    let sellium: bool = sqlx::query_scalar(
+        "SELECT tb.is_active FROM meta_tabs tb \
+         JOIN meta_apps a ON a.id = tb.app_id \
+         WHERE a.slug = 'sellium' AND tb.slug = 'chat-console'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(sellium, "Sellium's console stays");
 }
