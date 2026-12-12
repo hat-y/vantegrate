@@ -24,6 +24,14 @@ exports[`ARCONTE_NAV > matches the expected NavApp shape 1`] = `
       "SLUG": "mesa-de-entrada",
       "SORT_ORDER": 2,
     },
+    {
+      "APP_ID": "app-arconte",
+      "COMPONENT_KEY": "ArconteConsolePage",
+      "ID": "tab-arconte-consola",
+      "LABEL": "Consola",
+      "SLUG": "consola",
+      "SORT_ORDER": 3,
+    },
   ],
 }
 `;
