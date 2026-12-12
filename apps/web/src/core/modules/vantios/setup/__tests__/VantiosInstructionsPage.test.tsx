@@ -97,7 +97,12 @@ function install() {
       const base = '/api/setup/vantios/';
       if (url === '/api/setup/permission-sets') return json(SETS);
       if (url === `${base}profile`) {
-        const profile: VantiosProfileDto = { published: fake.published, draft: fake.draft, nucleoVersion: '1.4' };
+        const profile: VantiosProfileDto = {
+          published: fake.published,
+          draft: fake.draft,
+          nucleoVersion: '1.4',
+          tenantName: 'Comercial Sur Austral',
+        };
         return json(profile);
       }
       if (url === `${base}versions`) return json(versionsList());
@@ -150,7 +155,7 @@ async function renderPage(debounceMs = 10) {
   render(
     <QueryTestWrapper>
       <ToastProvider>
-        <VantiosInstructionsPage tenantName="Comercial Sur Austral" debounceMs={debounceMs} />
+        <VantiosInstructionsPage debounceMs={debounceMs} />
       </ToastProvider>
     </QueryTestWrapper>,
   );
