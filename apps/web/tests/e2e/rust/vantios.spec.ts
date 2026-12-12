@@ -16,10 +16,16 @@ import { ANSWER_DELTAS, startLlmStub, type LlmStub } from './vantios-llm-stub';
 const SHOTS = path.join(process.env.TMPDIR ?? os.tmpdir(), 'vantios-e2e');
 const ANSWER = ANSWER_DELTAS.join('');
 
-let stub: LlmStub;
+/**
+ * The streamed-answer test needs the API wired to the stub, which run-e2e.sh only does when both
+ * variables are set. A default run (CI, no variables) skips that test and keeps the others.
+ */
+const STUB_WIRED = Boolean(process.env.E2E_LLM_STUB_URL && process.env.E2E_LLM_STUB_KEY);
+
+let stub: LlmStub | undefined;
 test.beforeAll(async () => {
   fs.mkdirSync(SHOTS, { recursive: true });
-  stub = await startLlmStub();
+  if (STUB_WIRED) stub = await startLlmStub();
 });
 test.afterAll(async () => {
   await stub?.close();
@@ -44,6 +50,7 @@ async function loginIn(browser: Browser, user: SeedUser, mobile = false) {
 
 test.describe('VantiOS chat', () => {
   test('desktop: FAB, docked panel, streamed answer with a tool step, Esc returns focus', async ({ browser }, info) => {
+    test.skip(!STUB_WIRED, 'needs E2E_LLM_STUB_URL and E2E_LLM_STUB_KEY (see run-e2e.sh)');
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     try {
       const fab = page.getByRole('button', { name: 'Abrir VantiOS' });
@@ -104,7 +111,7 @@ test.describe('VantiOS chat', () => {
       await expect(body).toContainText(ANSWER.trim());
       await expect(assistant.getByText(/Usó 1 herramienta/)).toBeVisible();
       await shot(page, info, 'desktop-4-finished');
-      expect(stub.calls()).toBeGreaterThanOrEqual(2);
+      expect(stub?.calls() ?? 0).toBeGreaterThanOrEqual(2);
 
       // Esc closes, focus returns to the FAB.
       await page.keyboard.press('Escape');
