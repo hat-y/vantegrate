@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 import {
   clearPrefs,
   installLayoutStubs,
@@ -12,7 +13,8 @@ import {
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sellium/chat-console',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({
@@ -46,7 +48,7 @@ afterEach(() => {
 
 async function createFolderWith(reply: Response) {
   vi.stubGlobal('fetch', vi.fn(async () => reply));
-  render(<ChatInboxSidebar conversations={[]} folders={NO_FOLDERS} />);
+  renderWithQuery(<ChatInboxSidebar conversations={[]} folders={NO_FOLDERS} />);
   fireEvent.click(screen.getByRole('button', { name: 'Nueva carpeta' }));
   fireEvent.change(screen.getByPlaceholderText('Nombre de la carpeta'), {
     target: { value: 'Ventas' },
@@ -55,23 +57,28 @@ async function createFolderWith(reply: Response) {
 }
 
 describe('ChatInboxSidebar folder errors (Rust problem body)', () => {
-  it('shows the problem `message` (detail), not the `error` title', async () => {
+  it('shows a fixed sentence, not the problem detail or the error title', async () => {
     await createFolderWith(
-      problem(409, { error: 'DUPLICATE_FOLDER_KEY', message: 'Ya existe una carpeta con esa clave' }),
+      problem(409, {
+        error: 'DUPLICATE_FOLDER_KEY',
+        message: 'duplicate key value violates unique constraint users_email',
+      }),
     );
-    await waitFor(() =>
-      expect(screen.getByText('Ya existe una carpeta con esa clave')).toBeTruthy(),
-    );
+    await waitFor(() => expect(screen.getByText('No se pudo crear la carpeta.')).toBeTruthy());
     expect(screen.queryByText('DUPLICATE_FOLDER_KEY')).toBeNull();
+    expect(screen.queryByText(/users_email/)).toBeNull();
   });
 
-  it('falls back to `error` when there is no `message`', async () => {
-    await createFolderWith(problem(400, { error: 'Nombre inválido' }));
-    await waitFor(() => expect(screen.getByText('Nombre inválido')).toBeTruthy());
+  it('does not show the error title when the body has no message', async () => {
+    await createFolderWith(problem(400, { error: 'SELECT email FROM users' }));
+    await waitFor(() => expect(screen.getByText('No se pudo crear la carpeta.')).toBeTruthy());
+    expect(screen.queryByText(/SELECT/)).toBeNull();
   });
 
-  it('falls back to the status when the body is not JSON', async () => {
-    await createFolderWith(new Response('boom', { status: 502 }));
-    await waitFor(() => expect(screen.getByText('Error 502')).toBeTruthy());
+  it('does not show the status body when the answer is not JSON', async () => {
+    await createFolderWith(new Response('boom secret', { status: 502 }));
+    await waitFor(() => expect(screen.getByText('No se pudo crear la carpeta.')).toBeTruthy());
+    expect(screen.queryByText(/boom secret/)).toBeNull();
+    expect(screen.queryByText('Error 502')).toBeNull();
   });
 });

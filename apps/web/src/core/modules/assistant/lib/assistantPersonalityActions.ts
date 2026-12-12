@@ -77,7 +77,11 @@ async function requireConfigureAgent(): Promise<
 
 function errorFromCaught(err: unknown): ActionResult<never> {
   if (err instanceof AssistantRuntimeConfigError) {
-    return { ok: false, error: err.message, code: err.code };
+    return {
+      ok: false,
+      error: "La personalidad del agente no está configurada.",
+      code: err.code,
+    };
   }
   if (err instanceof AssistantRuntimeError) {
     return {
@@ -90,7 +94,11 @@ function errorFromCaught(err: unknown): ActionResult<never> {
     };
   }
   if (err instanceof Error) {
-    return { ok: false, error: err.message, code: "INTERNAL_ERROR" };
+    return {
+      ok: false,
+      error: "No se pudo cambiar la personalidad del agente.",
+      code: "INTERNAL_ERROR",
+    };
   }
   return { ok: false, error: "Acción no completada.", code: "INTERNAL_ERROR" };
 }

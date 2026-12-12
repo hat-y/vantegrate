@@ -14,7 +14,8 @@
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
@@ -42,7 +43,7 @@ export default function MessageComposer({
   replyWindowClosed = false,
   controlPending = false,
 }: MessageComposerProps) {
-  const router = useRouter();
+  const queryClient = useQueryClient();
   const perms = useEffectivePermissions();
   const permsLoading = perms.loading;
   const [text, setText] = useState('');
@@ -114,7 +115,7 @@ export default function MessageComposer({
         throw new Error(detail || `Error ${res.status}`);
       }
       setText('');
-      router.refresh();
+      void queryClient.invalidateQueries({ queryKey: chatKeys.thread(conversationId) });
     } catch (err: unknown) {
       const message =
         err instanceof Error &&

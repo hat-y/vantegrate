@@ -14,7 +14,8 @@ import {
 let pathname = '/sellium/chat-console';
 vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({ permissions: new Set(), loading: false, error: null }),

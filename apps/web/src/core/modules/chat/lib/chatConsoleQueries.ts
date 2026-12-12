@@ -4,6 +4,7 @@
 
 import { useEffect } from 'react';
 import {
+  keepPreviousData,
   useInfiniteQuery,
   type InfiniteData,
   useMutation,
@@ -44,7 +45,14 @@ export const chatKeys = {
       ? (['chat-console', 'folders', 'arconte'] as const)
       : (['chat-console', 'folders'] as const),
   operators: ['chat-console', 'operators'] as const,
+  conversation: (id: string) => ['chat-console', 'conversation', id] as const,
+  thread: (id: string) => ['chat-console', 'thread-poll', id] as const,
 };
+
+/** The 5 s poll must not start a second copy of a list request already in flight. */
+export function shouldPoll(fetchStatus: string | undefined, hidden: boolean): boolean {
+  return !hidden && fetchStatus !== 'fetching';
+}
 
 /** Inbox refresh cadence (replaces the old `router.refresh()` poll). */
 export const POLL_MS = 5_000;
@@ -97,16 +105,19 @@ export function useConversationsQuery(
   const queryKey = chatKeys.conversations(view, term, mode, filters);
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) => listConversations({ view, mode, filters, search: term, cursor: pageParam }),
+    queryFn: ({ pageParam, signal }) =>
+      listConversations({ view, mode, filters, search: term, cursor: pageParam, signal }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    // A new view keeps the rows already on screen until its own page arrives.
+    placeholderData: keepPreviousData,
   });
 
   const key = JSON.stringify(queryKey);
   useEffect(() => {
     let stopped = false;
     const timer = setInterval(() => {
-      if (document.hidden) return;
+      if (!shouldPoll(queryClient.getQueryState(queryKey)?.fetchStatus, document.hidden)) return;
       listConversations({ view, mode, filters, search: term })
         .then((fresh) => {
           if (stopped) return;
@@ -149,6 +160,28 @@ export function invalidateConsole(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: chatKeys.all });
 }
 
+/** Writes one conversation into every loaded page. Does not refetch the list. */
+export function patchConversation(queryClient: QueryClient, conversation: ChatConversationDto) {
+  queryClient.setQueryData(chatKeys.conversation(conversation.id), conversation);
+  queryClient.setQueriesData<ConversationPages>({ queryKey: ['chat-console', 'conversations'] }, (data) => {
+    if (!data?.pages) return data;
+    let touched = false;
+    const pages = data.pages.map((page) => ({
+      ...page,
+      conversations: page.conversations.map((row) => {
+        if (row.id !== conversation.id) return row;
+        touched = true;
+        return conversation;
+      }),
+    }));
+    return touched ? { ...data, pages } : data;
+  });
+}
+
+function refreshCounts(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ queryKey: ['chat-console', 'view-counts'] });
+}
+
 export function useAssignMutation(
   conversationId: string,
   onAssigned: (conversation: ChatConversationDto) => void,
@@ -156,9 +189,34 @@ export function useAssignMutation(
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (userId: string | null) => assignConversation(conversationId, userId),
+    onMutate: async (userId) => {
+      await queryClient.cancelQueries({ queryKey: ['chat-console', 'conversations'] });
+      const snapshots = queryClient.getQueriesData<ConversationPages>({
+        queryKey: ['chat-console', 'conversations'],
+      });
+      queryClient.setQueriesData<ConversationPages>({ queryKey: ['chat-console', 'conversations'] }, (data) => {
+        if (!data?.pages) return data;
+        return {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            conversations: page.conversations.map((row) =>
+              row.id === conversationId ? { ...row, assignedUserId: userId } : row,
+            ),
+          })),
+        };
+      });
+      return { snapshots };
+    },
+    onError: (_err, _userId, context) => {
+      context?.snapshots.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
+    },
     onSuccess: (conversation) => {
+      patchConversation(queryClient, conversation);
       onAssigned(conversation);
-      void invalidateConsole(queryClient);
+      void refreshCounts(queryClient);
     },
   });
 }
@@ -167,7 +225,7 @@ export function useMarkReadMutation(conversationId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (upTo: string) => markConversationRead(conversationId, upTo),
-    onSuccess: () => void invalidateConsole(queryClient),
+    onSuccess: () => void refreshCounts(queryClient),
   });
 }
 
@@ -188,9 +246,40 @@ export function useConversationActionMutation(
         : action === 'reopen'
           ? reopenConversation(conversationId)
           : discardConversation(conversationId),
+    onMutate: async (action) => {
+      await queryClient.cancelQueries({ queryKey: ['chat-console', 'conversations'] });
+      const snapshots = queryClient.getQueriesData<ConversationPages>({
+        queryKey: ['chat-console', 'conversations'],
+      });
+      const fields: Partial<ChatConversationDto> =
+        action === 'close'
+          ? { isClosed: true }
+          : action === 'reopen'
+            ? { isClosed: false }
+            : { needsHumanIntervention: false };
+      queryClient.setQueriesData<ConversationPages>({ queryKey: ['chat-console', 'conversations'] }, (data) => {
+        if (!data?.pages) return data;
+        return {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            conversations: page.conversations.map((row) =>
+              row.id === conversationId ? { ...row, ...fields } : row,
+            ),
+          })),
+        };
+      });
+      return { snapshots };
+    },
+    onError: (_err, _action, context) => {
+      context?.snapshots.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
+    },
     onSuccess: (conversation) => {
+      patchConversation(queryClient, conversation);
       onConversation(conversation);
-      void invalidateConsole(queryClient);
+      void refreshCounts(queryClient);
     },
   });
 }
@@ -201,7 +290,7 @@ export function useRenameMutation(conversationId: string, onRenamed: (displayNam
     mutationFn: (displayName: string) => renameConversation(conversationId, displayName),
     onSuccess: (dto) => {
       onRenamed(dto.displayName);
-      void invalidateConsole(queryClient);
+      void refreshCounts(queryClient);
     },
   });
 }
@@ -210,9 +299,33 @@ export function useFileMutation(conversationId: string, onFiled: (folderId: stri
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (folderId: string | null) => fileConversation(conversationId, folderId),
+    onMutate: async (folderId) => {
+      await queryClient.cancelQueries({ queryKey: ['chat-console', 'conversations'] });
+      const snapshots = queryClient.getQueriesData<ConversationPages>({
+        queryKey: ['chat-console', 'conversations'],
+      });
+      queryClient.setQueriesData<ConversationPages>({ queryKey: ['chat-console', 'conversations'] }, (data) => {
+        if (!data?.pages) return data;
+        return {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            conversations: page.conversations.map((row) =>
+              row.id === conversationId ? { ...row, folderId } : row,
+            ),
+          })),
+        };
+      });
+      return { snapshots };
+    },
+    onError: (_err, _folderId, context) => {
+      context?.snapshots.forEach(([key, data]) => {
+        queryClient.setQueryData(key, data);
+      });
+    },
     onSuccess: (_data, folderId) => {
       onFiled(folderId);
-      void invalidateConsole(queryClient);
+      void queryClient.invalidateQueries({ queryKey: ['chat-console', 'folders'] });
     },
   });
 }

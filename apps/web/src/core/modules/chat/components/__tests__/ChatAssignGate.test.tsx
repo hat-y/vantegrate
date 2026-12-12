@@ -16,7 +16,8 @@ import { NOW, OPERATORS, reply, type Reply } from './chatApiFixtures';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sellium/chat-console/c1',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 
 const { default: ChatConsoleLayout } = await import('../ChatConsoleLayout');

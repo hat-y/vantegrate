@@ -15,6 +15,8 @@ import type { ChatViewKey } from './chatConsoleModel';
 
 export interface ChatViewsState {
   counts: ChatViewCountsDto | undefined;
+  /** The view in the URL. The sidebar reads this instead of keeping a second copy. */
+  view: ChatViewKey;
   select: (key: ChatViewKey) => void;
   /** Text typed in the search box. The API does the search (`search` param). */
   search: string;
@@ -26,6 +28,11 @@ export interface ChatViewsState {
   loadMore: () => void;
   /** Re-queries the console (the "Refrescar" button). */
   refresh: () => void;
+  /**
+   * The rows on screen still belong to the previous view. The bar must not
+   * hide them while the new page is in flight, or the list flashes empty.
+   */
+  holdingPrevious: boolean;
   /** Arconte mode only: the Canal / Estado / Proveedor filters of the server list. */
   arconte?: { filters: ArconteFilters; setFilters: (next: ArconteFilters) => void };
 }

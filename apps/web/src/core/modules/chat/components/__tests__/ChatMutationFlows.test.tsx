@@ -16,7 +16,8 @@ import { NOW, problem, reply } from './chatApiFixtures';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sellium/chat-console/c1',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({
@@ -64,11 +65,12 @@ describe('problems of the Rust API reach the operator', () => {
     expect(screen.getByRole('button', { name: 'Tomar' })).toBeTruthy();
   });
 
-  it('rating: the problem message is shown and the stars roll back', async () => {
+  it('rating: a fixed sentence is shown and the stars roll back', async () => {
     fetchMock.mockResolvedValue(reply(problem(409, 'CONVERSATION_CLOSED', 'Conversation is closed')));
     renderWithQuery(<ConversationRating conversationId="c1" initialRating={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Calificar 4 de 5' }));
-    expect(await screen.findByText('Conversation is closed')).toBeTruthy();
+    expect(await screen.findByText('No se pudo guardar la calificación.')).toBeTruthy();
+    expect(screen.queryByText('Conversation is closed')).toBeNull();
     expect(fetchMock.mock.calls[0][0]).toBe('/api/chat/rating/c1');
   });
 });

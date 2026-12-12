@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { CONSOLE_VIEW_NAMES, NO_FILTERS, type ArconteFilters } from '@/core/modules/arconte/lib/console';
 import ChatInboxSidebar from '@/core/modules/chat/components/ChatInboxSidebar';
@@ -39,6 +40,12 @@ const VIEW_KEYS: readonly string[] = [
   'closed',
 ];
 
+function viewFromParam(value: string | null, arconte: boolean): ChatViewKey {
+  const known = arconte ? CONSOLE_VIEW_NAMES : VIEW_KEYS;
+  if (value && known.includes(value)) return value as ChatViewKey;
+  return 'all';
+}
+
 /** Pause after the last keystroke before the API is asked. */
 export const SEARCH_DEBOUNCE_MS = 300;
 
@@ -59,25 +66,53 @@ export default function ChatConsoleInbox({
 }) {
   const arconte = mode === 'arconte';
   const queryClient = useQueryClient();
-  const [view, setView] = useState<ChatViewKey>('all');
-  // Deep link from the Sellium Panel: `/sellium/chat-console?view=<key>` opens that view.
-  // Read after mount (not during render) so the server render and hydration agree.
-  const [deepLinked, setDeepLinked] = useState<ChatViewKey | null>(null);
-  useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get('view');
-    const known = arconte ? CONSOLE_VIEW_NAMES : VIEW_KEYS;
-    if (wanted && wanted !== 'all' && known.includes(wanted)) {
-      /* eslint-disable react-hooks/set-state-in-effect -- one-shot read of the URL on mount */
-      setView(wanted as ChatViewKey);
-      setDeepLinked(wanted as ChatViewKey);
-      /* eslint-enable react-hooks/set-state-in-effect */
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const urlView = viewFromParam(params.get('view'), arconte);
+  const urlQuery = params.get('q') ?? '';
+  const urlKey = `${urlView}|${urlQuery}`;
+  const [seenUrl, setSeenUrl] = useState(urlKey);
+  const [view, setView] = useState<ChatViewKey>(urlView);
+  const [search, setSearch] = useState(urlQuery);
+  const [term, setTerm] = useState(urlQuery.trim());
+  // The URL is the source. A new `?view=` or `?q=` (panel link, back button) replaces the draft.
+  if (seenUrl !== urlKey) {
+    setSeenUrl(urlKey);
+    setView(urlView);
+    setSearch(urlQuery);
+    setTerm(urlQuery.trim());
+  }
+
+  function writeQuery(patch: { view?: string | null; q?: string | null }) {
+    const next = new URLSearchParams(params.toString());
+    if ('view' in patch) {
+      if (!patch.view || patch.view === 'all') next.delete('view');
+      else next.set('view', patch.view);
     }
-  }, [arconte]);
-  const [search, setSearch] = useState('');
-  const [term, setTerm] = useState('');
+    if ('q' in patch) {
+      if (!patch.q) next.delete('q');
+      else next.set('q', patch.q);
+    }
+    const qs = next.toString();
+    if (qs === params.toString()) return;
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }
+
+  function selectView(key: ChatViewKey) {
+    setView(key);
+    writeQuery({ view: key });
+  }
+
   useEffect(() => {
-    const t = window.setTimeout(() => setTerm(search.trim()), SEARCH_DEBOUNCE_MS);
+    const t = window.setTimeout(() => {
+      const trimmed = search.trim();
+      setTerm(trimmed);
+      writeQuery({ q: trimmed || null });
+    }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(t);
+    // writeQuery closes over the latest params; the timer only re-arms when the box changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
   // Arconte filters: typed values go out after the person stops typing.
   const [typedFilters, setTypedFilters] = useState<ArconteFilters>(NO_FILTERS);
@@ -105,7 +140,8 @@ export default function ChatConsoleInbox({
   const state = useMemo(
     () => ({
       counts: counts.data,
-      select: setView,
+      view,
+      select: selectView,
       search,
       setSearch,
       hasMore: list.hasNextPage,
@@ -113,16 +149,18 @@ export default function ChatConsoleInbox({
       loadMoreFailed: list.isFetchNextPageError,
       loadMore: () => void list.fetchNextPage(),
       refresh: () => void invalidateConsole(queryClient),
+      holdingPrevious: list.isPlaceholderData,
       arconte: arconte ? { filters: typedFilters, setFilters: setTypedFilters } : undefined,
     }),
-    [counts.data, search, list, queryClient, arconte, typedFilters],
+    [counts.data, view, search, list, queryClient, arconte, typedFilters],
   );
 
   const problem = list.isError && !list.isFetchNextPageError
     ? 'No se pudo cargar la lista de conversaciones.'
-    : list.isPending
+    : list.isPending && !list.isPlaceholderData
       ? 'Cargando conversaciones…'
       : null;
+  // The pending line is for the screen reader. It does not take a row, so the list does not jump.
 
   return (
     <ChatConsoleModeProvider mode={mode} basePath={basePath}>
@@ -131,15 +169,18 @@ export default function ChatConsoleInbox({
         {problem ? (
           <p
             role={list.isError ? 'alert' : 'status'}
-            className={`px-3 py-1 text-xs ${list.isError ? 'text-status-danger' : 'text-text-muted'}`}
+            className={
+              list.isError
+                ? 'px-3 py-1 text-xs text-status-danger'
+                : 'sr-only'
+            }
           >
             {problem}
           </p>
         ) : null}
         <div className="min-h-0 min-w-0 flex-1">
           <ChatInboxSidebar
-            key={deepLinked ?? 'default'}
-            initialView={deepLinked ?? 'all'}
+            initialView={view}
             conversations={conversations}
             folders={folderList}
             unfiledCount={folders.data?.unfiledCount ?? 0}

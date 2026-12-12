@@ -7,7 +7,6 @@
  */
 
 import React, { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 
@@ -36,7 +35,6 @@ export default function ConversationRating({
   initialRating,
   align = 'end',
 }: ConversationRatingProps) {
-  const router = useRouter();
   const perms = useEffectivePermissions();
   const permsLoading = perms.loading;
   const [rating, setRating] = useState<number | null>(initialRating);
@@ -70,13 +68,12 @@ export default function ConversationRating({
         body: JSON.stringify({ rating: value }),
       });
       if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
-        if (res.status === 403) {
-          throw new Error('No tenés permiso para calificar.');
-        }
-        throw new Error((data.message ?? data.error) || `Error ${res.status}`);
+        throw new Error(
+          res.status === 403
+            ? 'No tenés permiso para calificar.'
+            : 'No se pudo guardar la calificación.',
+        );
       }
-      router.refresh();
     } catch (err) {
       setRating(previous);
       setError(

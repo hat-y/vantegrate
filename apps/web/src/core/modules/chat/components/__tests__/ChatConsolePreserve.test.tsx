@@ -2,14 +2,15 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ChatFolder, Conversation } from '@/core/modules/chat/lib/chatClient';
 import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sellium/chat-console/c1',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({
@@ -76,7 +77,7 @@ afterEach(() => {
 });
 
 const sidebar = () =>
-  render(
+  renderWithQuery(
     <ChatConsoleLayout userKey="u1" sidebar={<ChatInboxSidebar conversations={CONVS} folders={[FOLDER]} unfiledCount={3} />}>
       <div />
     </ChatConsoleLayout>,
@@ -287,7 +288,7 @@ describe('growing reply box', () => {
   function stubScrollHeight(px: number) {
     Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', { configurable: true, get: () => px });
   }
-  const composer = () => render(<MessageComposer conversationId="c1" isHumanInTheLoop lastMessageDate={NOW} />);
+  const composer = () => renderWithQuery(<MessageComposer conversationId="c1" isHumanInTheLoop lastMessageDate={NOW} />);
 
   it('follows its content up to a cap and then scrolls', () => {
     composer();

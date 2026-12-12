@@ -12,6 +12,7 @@ import Modal from '@/core/components/ui/Modal';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import { listBlockedContacts, unblockBlockedContact } from '@/core/modules/chat/lib/chatApi';
+import { blockErrorMessage } from '@/core/modules/chat/lib/chatMessages';
 
 export default function ChatBlockedContacts({ phone }: { phone: boolean }) {
   const [open, setOpen] = useState(false);
@@ -33,7 +34,7 @@ export default function ChatBlockedContacts({ phone }: { phone: boolean }) {
       await queryClient.invalidateQueries({ queryKey: ['chat-console', 'blocked'] });
       await queryClient.invalidateQueries({ queryKey: ['chat-console', 'block'] });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo desbloquear.');
+      setError(blockErrorMessage(err));
     } finally {
       setPendingId(null);
     }

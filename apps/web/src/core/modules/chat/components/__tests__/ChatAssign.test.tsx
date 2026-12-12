@@ -115,12 +115,25 @@ describe('Asignar', () => {
     await within(panel).findByRole('button', { name: 'Ana Molina' });
     expect(calls('/api/chat/operators')).toHaveLength(1);
     expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/core/v1/users'))).toBe(false);
+    expect(panel.textContent).not.toContain('ana@acme.test');
+    expect(panel.textContent).not.toContain('bruno@acme.test');
+  });
+
+  it('does not crash or show the payload when the operators body has no list', async () => {
+    operatorsReply = { body: { currentUserId: BRUNO.id, note: 'ana@acme.test SELECT email' } };
+    thread();
+    const panel = await openAssign();
+    expect((await within(panel).findByRole('alert')).textContent).toBe(
+      'No se pudo cargar la lista de operadores.',
+    );
+    expect(panel.textContent).not.toContain('ana@acme.test');
+    expect(panel.textContent).not.toContain('SELECT');
   });
 
   it.each([
     [403, 'FORBIDDEN', 'forbidden', 'No tenés permiso para ver la lista de operadores.'],
     [403, 'MODULE_NOT_LICENSED', 'module not licensed', 'El módulo de chat no está habilitado para tu organización.'],
-    [500, 'INTERNAL', 'boom', 'No se pudo cargar la lista de operadores (HTTP 500).'],
+    [500, 'INTERNAL', 'SELECT email FROM users WHERE id = ana@acme.test', 'No se pudo cargar la lista de operadores (HTTP 500).'],
   ])('says in Spanish why the operators cannot load (%i %s)', async (status, code, detail, spanish) => {
     operatorsReply = problem(status, code, detail);
     thread();

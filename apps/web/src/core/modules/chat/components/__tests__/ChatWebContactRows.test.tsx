@@ -2,14 +2,16 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 import { conversationDto } from './chatApiFixtures';
 import { toConsoleConversation } from '@/core/modules/chat/lib/consoleConversation';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sellium/chat-console',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({ permissions: new Set(['tool.chat-console-read:execute']), roleKey: 'admin', loading: false, error: null }),
@@ -38,7 +40,7 @@ describe('list rows', () => {
       toConsoleConversation(conversationDto('web1', { channel: 'Web', displayName: undefined, sessionKey: SESSION, phoneNumber: SESSION })),
       toConsoleConversation(conversationDto('wa1', { channel: 'Whatsapp', displayName: undefined, sessionKey: SESSION, phoneNumber: SESSION })),
     ];
-    render(
+    renderWithQuery(
       <ChatConsoleLayout userKey="u1" sidebar={<ChatInboxSidebar conversations={rows} folders={[]} unfiledCount={2} />}>
         <div />
       </ChatConsoleLayout>,
