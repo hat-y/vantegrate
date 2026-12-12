@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Globe, Search } from 'lucide-react';
 import type { ThreadSummary } from './chatTypes';
+import type { VantiosThreadListDto } from '@vantegrate/api-types';
 import type { VantiosPrefs } from './prefs';
 import { AppIcon } from '@/core/components/AppIcon';
 
@@ -12,12 +13,21 @@ interface HistoryProps {
   onOpen: (threadId: string) => void;
 }
 
+function pageOf(body: unknown): { items: ThreadSummary[]; nextCursor: string | null } {
+  const list = body as Partial<VantiosThreadListDto> | ThreadSummary[];
+  if (Array.isArray(list)) return { items: list, nextCursor: null };
+  return { items: list.items ?? [], nextCursor: list.nextCursor ?? null };
+}
+
 /**
- * Conversation history. Lists `GET /api/ai/threads` when the backend serves it; until then
- * (the endpoint does not exist yet) it shows the thread of this session only.
+ * Conversation history: `GET /api/ai/threads`, newest first, a page at a time ("Ver más" asks for
+ * the next one with the cursor). If the list cannot be read it shows the thread of this session.
  */
 export function HistoryView({ currentThreadId, appIcons, onOpen }: HistoryProps) {
   const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [query, setQuery] = useState('');
 
   useEffect(() => {
@@ -26,9 +36,10 @@ export function HistoryView({ currentThreadId, appIcons, onOpen }: HistoryProps)
       try {
         const res = await fetch('/api/ai/threads');
         if (!res.ok) throw new Error('unavailable');
-        const body = (await res.json()) as ThreadSummary[] | { threads?: ThreadSummary[] };
-        const list = Array.isArray(body) ? body : (body.threads ?? []);
-        if (!cancelled) setThreads(list);
+        const page = pageOf(await res.json());
+        if (cancelled) return;
+        setThreads(page.items);
+        setCursor(page.nextCursor);
       } catch {
         if (!cancelled) setThreads(null);
       }
@@ -37,6 +48,26 @@ export function HistoryView({ currentThreadId, appIcons, onOpen }: HistoryProps)
       cancelled = true;
     };
   }, []);
+
+  const loadMore = async () => {
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const res = await fetch(`/api/ai/threads?cursor=${encodeURIComponent(cursor)}`);
+      if (!res.ok) throw new Error('unavailable');
+      const page = pageOf(await res.json());
+      setThreads((prev) => {
+        const seen = new Set((prev ?? []).map((t) => t.id));
+        return [...(prev ?? []), ...page.items.filter((t) => !seen.has(t.id))];
+      });
+      setCursor(page.nextCursor);
+    } catch {
+      setMoreFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const items = useMemo<ThreadSummary[]>(() => {
     const list =
@@ -95,6 +126,18 @@ export function HistoryView({ currentThreadId, appIcons, onOpen }: HistoryProps)
           ))}
         </ul>
       )}
+      {cursor ? (
+        <div className="vantios-hmore">
+          {moreFailed ? (
+            <p className="vantios-hnote" role="alert">
+              No se pudieron cargar más conversaciones.
+            </p>
+          ) : null}
+          <button type="button" className="vantios-btn" disabled={loadingMore} onClick={() => void loadMore()}>
+            {loadingMore ? 'Cargando…' : 'Ver más'}
+          </button>
+        </div>
+      ) : null}
       <p className="vantios-hnote">
         {threads
           ? 'Las conversaciones se guardan el tiempo que define tu administrador.'
@@ -105,7 +148,7 @@ export function HistoryView({ currentThreadId, appIcons, onOpen }: HistoryProps)
 }
 
 const PREF_ROWS: {
-  key: keyof VantiosPrefs;
+  key: 'showSteps' | 'openWithContext' | 'enterSends';
   title: string;
   hint: string;
 }[] = [

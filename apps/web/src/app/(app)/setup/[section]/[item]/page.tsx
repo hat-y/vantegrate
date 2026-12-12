@@ -21,6 +21,8 @@ import {
 import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGroupsPage';
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
+import { VantiosSettingsPage } from '@/core/modules/vantios/setup/VantiosSettingsPage';
+import { VantiosInstructionsPage } from '@/core/modules/vantios/setup/VantiosInstructionsPage';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { chatClient } from '@/core/modules/chat/lib/chatClient';
@@ -118,6 +120,17 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'moneda') {
     return <CurrencySettingsPage />;
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios') {
+    return <VantiosSettingsPage />;
+  }
+
+  if (
+    knownSection.ID === 'administracion' &&
+    knownItem.ID === 'vantios-instrucciones'
+  ) {
+    return <VantiosInstructionsPage />;
   }
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'navegacion') {
