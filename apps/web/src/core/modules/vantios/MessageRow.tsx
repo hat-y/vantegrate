@@ -1,0 +1,288 @@
+'use client';
+
+import React, { memo, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import rehypeSanitize from 'rehype-sanitize';
+import {
+  BookOpen,
+  Check,
+  ChevronRight,
+  Copy,
+  ShieldCheck,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+} from 'lucide-react';
+import type { ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
+import { UserAvatar, VantiosMark } from './parts';
+
+export function formatSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
+}
+
+function StepIcon({ status }: { status: ToolStep['status'] }) {
+  if (status === 'running') return <span className="vantios-spin" aria-hidden="true" />;
+  if (status === 'ok') {
+    return (
+      <span className="vantios-ok" aria-hidden="true">
+        <Check size={10} strokeWidth={3} />
+      </span>
+    );
+  }
+  return (
+    <span className="vantios-step-off" aria-hidden="true">
+      <X size={12} />
+    </span>
+  );
+}
+
+function StepsLive({ steps }: { steps: ToolStep[] }) {
+  return (
+    <ul className="vantios-steps" aria-label="Pasos">
+      {steps.map((step) => (
+        <li key={step.callId} className="vantios-step" data-status={step.status}>
+          <span className="vantios-step-icon">
+            <StepIcon status={step.status} />
+          </span>
+          <span className="vantios-step-label">{step.label}</span>
+          {step.durationMs !== undefined ? (
+            <span className="vantios-step-dur">{step.durationMs} ms</span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function StepsSummary({ steps }: { steps: ToolStep[] }) {
+  const total = steps.reduce((sum, s) => sum + (s.durationMs ?? 0), 0);
+  const noun = steps.length === 1 ? 'herramienta' : 'herramientas';
+  return (
+    <details className="vantios-used">
+      <summary>
+        <span className="vantios-ok" aria-hidden="true">
+          <Check size={10} strokeWidth={3} />
+        </span>
+        <span>
+          Usó {steps.length} {noun} · {formatSeconds(total)}
+        </span>
+        <ChevronRight size={14} className="vantios-chev" aria-hidden="true" />
+      </summary>
+      <ul className="vantios-tl">
+        {steps.map((step) => (
+          <li key={step.callId}>
+            <span className="vantios-meta">
+              {step.durationMs !== undefined ? <span>{step.durationMs} ms</span> : null}
+            </span>
+            <code className="vantios-tool">{step.tool}</code>
+            <span className="vantios-what">{step.summary || step.label}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function Sources({ steps }: { steps: ToolStep[] }) {
+  const sources = steps.filter((s) => s.status === 'ok' && s.tool.startsWith('kb.'));
+  if (sources.length === 0) return null;
+  return (
+    <div className="vantios-srcs" aria-label="Fuentes">
+      {sources.map((s) => (
+        <span key={s.callId} className="vantios-src">
+          <BookOpen size={12} aria-hidden="true" />
+          {s.summary || s.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ConfirmCard({
+  confirm,
+  username,
+  onDecide,
+}: {
+  confirm: PendingConfirm;
+  username: string;
+  onDecide: (actionId: string, decision: 'confirm' | 'reject') => void;
+}) {
+  const { state } = confirm;
+  return (
+    <section className="vantios-confirm" aria-label="Confirmar acción">
+      <header>
+        <ShieldCheck size={14} aria-hidden="true" />
+        Necesita tu confirmación
+      </header>
+      <div className="vantios-confirm-body">
+        <h3>{confirm.title}</h3>
+        <p className="vantios-confirm-summary">{confirm.summary}</p>
+        {state.kind === 'confirmed' ? (
+          <p className="vantios-done vantios-done-y" role="status">
+            <span className="vantios-ok" aria-hidden="true">
+              <Check size={10} strokeWidth={3} />
+            </span>
+            Aprobado por {username} ·{' '}
+            {new Date(state.at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
+          </p>
+        ) : state.kind === 'rejected' ? (
+          <p className="vantios-done vantios-done-n" role="status">
+            Cancelado. No se aprobó nada.
+          </p>
+        ) : state.kind === 'gone' ? (
+          <p className="vantios-deny" role="status">
+            {state.message}
+          </p>
+        ) : (
+          <>
+            <p className="vantios-confirm-note">
+              Se aprueba a tu nombre y queda en la auditoría. VantiOS no hace nada hasta que
+              confirmes.
+            </p>
+            {state.kind === 'failed' ? (
+              <p className="vantios-inline-error" role="alert">
+                {state.message}
+              </p>
+            ) : null}
+            <div className="vantios-confirm-row">
+              <button
+                type="button"
+                className="vantios-btn"
+                disabled={state.kind === 'working'}
+                onClick={() => onDecide(confirm.actionId, 'reject')}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="vantios-btn vantios-btn-primary"
+                disabled={state.kind === 'working'}
+                aria-busy={state.kind === 'working'}
+                onClick={() => onDecide(confirm.actionId, 'confirm')}
+              >
+                Aprobar
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Actions({ content }: { content: string }) {
+  const [copied, setCopied] = useState(false);
+  const [vote, setVote] = useState<'up' | 'down' | null>(null);
+  return (
+    <div className="vantios-acts" role="group" aria-label="Acciones sobre la respuesta">
+      <button
+        type="button"
+        className="vantios-ib vantios-ib-sm"
+        aria-label={copied ? 'Respuesta copiada' : 'Copiar respuesta'}
+        onClick={() => {
+          void navigator.clipboard?.writeText(content).then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1500);
+          });
+        }}
+      >
+        {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+      </button>
+      <button
+        type="button"
+        className="vantios-ib vantios-ib-sm"
+        aria-label="Respuesta útil"
+        aria-pressed={vote === 'up'}
+        onClick={() => setVote(vote === 'up' ? null : 'up')}
+      >
+        <ThumbsUp size={14} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="vantios-ib vantios-ib-sm"
+        aria-label="Respuesta no útil"
+        aria-pressed={vote === 'down'}
+        onClick={() => setVote(vote === 'down' ? null : 'down')}
+      >
+        <ThumbsDown size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+export interface MessageRowProps {
+  message: ChatMessage;
+  username: string;
+  avatarUrl?: string;
+  showSteps: boolean;
+  onResume: (messageId: string) => void;
+  onDecide: (messageId: string, actionId: string, decision: 'confirm' | 'reject') => void;
+}
+
+/**
+ * One message. Memoized on its props: while a run streams only the active message object is
+ * replaced, so every other row keeps its DOM and never re-animates.
+ */
+export const MessageRow = memo(function MessageRow({
+  message,
+  username,
+  avatarUrl,
+  showSteps,
+  onResume,
+  onDecide,
+}: MessageRowProps) {
+  if (message.role === 'user') {
+    return (
+      <div className="vantios-msg vantios-mu" data-testid="vantios-message-user">
+        <div className="vantios-bub">{message.content}</div>
+        <UserAvatar username={username} avatarUrl={avatarUrl} />
+      </div>
+    );
+  }
+  const { steps, streaming, error } = message;
+  const liveSteps = streaming || steps.some((s) => s.status === 'running');
+  return (
+    <div
+      className="vantios-msg vantios-ma"
+      data-testid="vantios-message-assistant"
+      aria-busy={streaming}
+    >
+      <VantiosMark size={26} className="vantios-mark-ring" />
+      <div className="vantios-body">
+        {showSteps && steps.length > 0 ? (
+          liveSteps ? <StepsLive steps={steps} /> : <StepsSummary steps={steps} />
+        ) : null}
+        {message.content ? (
+          <div className="vantios-md" data-streaming={streaming ? 'true' : undefined}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+              {message.content}
+            </ReactMarkdown>
+          </div>
+        ) : streaming && steps.length === 0 ? (
+          <span className="vantios-caret" aria-hidden="true" />
+        ) : null}
+        {message.stopped ? <p className="vantios-stopped">Respuesta detenida.</p> : null}
+        {!streaming ? <Sources steps={steps} /> : null}
+        {message.confirm ? (
+          <ConfirmCard
+            confirm={message.confirm}
+            username={username}
+            onDecide={(actionId, decision) => onDecide(message.id, actionId, decision)}
+          />
+        ) : null}
+        {error ? (
+          <div className="vantios-err" role="alert">
+            <span>{error.message}</span>
+            {error.retryable ? (
+              <button type="button" onClick={() => onResume(message.id)}>
+                Retomar
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {!streaming && message.content ? <Actions content={message.content} /> : null}
+      </div>
+    </div>
+  );
+});

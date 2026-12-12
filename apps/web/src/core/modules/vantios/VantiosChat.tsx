@@ -1,37 +1,47 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { isVantiosShortcut, parseSse } from './sse';
+import { Clock, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import type { VantiosRunContext } from '@vantegrate/api-types';
+import { useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
+import type { ViewContext } from './chatTypes';
+import { Composer } from './Composer';
+import { MessageRow } from './MessageRow';
+import { VantiosMark, ViewIcon, viewLabel } from './parts';
+import { useVantiosPrefs } from './prefs';
+import { isVantiosShortcut } from './sse';
+import { useVantiosChat } from './useVantiosChat';
+import { HistoryView, PrefsView } from './Views';
 import './vantios.css';
 
-interface ViewChip {
-  app: string;
-  tab: string;
-  appLabel: string;
-  tabLabel: string;
-  componentKey: string | null;
-}
+/** `data-vantios-docked` on <html> while the panel is open; vantios.css makes <main> leave room. */
+export const DOCKED_ATTRIBUTE = 'data-vantios-docked';
 
-interface Step {
-  label: string;
-  done: boolean;
-}
+type PanelView = 'chat' | 'history' | 'prefs';
 
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  steps: Step[];
-}
-
-const ASSISTANT = 'VantiOS';
-
-function initialsOf(name: string): string {
-  const c = name.trim().charAt(0);
-  return c ? c.toUpperCase() : 'U';
-}
+const SUGGESTIONS: Record<string, string[]> = {
+  arconte: [
+    '¿Por qué hay documentos con alertas hoy?',
+    'Resumí lo que queda pendiente de aprobar',
+    '¿Cuál es la tolerancia de desvío de precios?',
+  ],
+  sellium: [
+    '¿Qué conversaciones están esperando respuesta?',
+    'Resumí la actividad de hoy',
+    '¿Qué pedidos siguen sin despachar?',
+  ],
+};
+const VIEW_SUGGESTIONS = [
+  '¿Qué estoy viendo en esta pantalla?',
+  'Resumí lo más importante de esta vista',
+  '¿Qué puedo hacer acá?',
+];
+const GLOBAL_SUGGESTIONS = [
+  '¿Qué apps tengo disponibles?',
+  '¿Cómo empiezo con VantegrateOS?',
+  '¿Qué puedo preguntarte?',
+];
 
 function routeOf(pathname: string | null): { app: string; tab: string } | null {
   const parts = (pathname ?? '').split('/').filter(Boolean);
@@ -41,320 +51,303 @@ function routeOf(pathname: string | null): { app: string; tab: string } | null {
   return { app, tab };
 }
 
-export function VantiosChat({ username }: { username: string }) {
-  const pathname = usePathname();
-  const [open, setOpen] = useState(false);
-  const threadRef = useRef<string | null>(null);
-  const localIds = useRef(0);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [chipOn, setChipOn] = useState(true);
-  const [fetched, setFetched] = useState<ViewChip | null>(null);
-  const route = routeOf(pathname);
-  const view =
-    fetched && route && fetched.app === route.app && fetched.tab === route.tab ? fetched : null;
+/** Bottom edge of the shell chrome (top bar + tab rail), so the panel starts below it. */
+function chromeBottom(): number {
+  const rail = document.querySelector<HTMLElement>('nav[aria-label="Pestañas de trabajo"]');
+  const header = document.querySelector<HTMLElement>('header');
+  const railBottom =
+    rail && getComputedStyle(rail).display !== 'none' ? rail.getBoundingClientRect().bottom : 0;
+  return Math.max(railBottom, header ? header.getBoundingClientRect().bottom : 0);
+}
 
+export interface VantiosChatProps {
+  username: string;
+  /** Photo of the user, same as the top bar. Falls back to the initial. */
+  avatarUrl?: string;
+}
+
+export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
+  const pathname = usePathname();
+  const { apps } = useLauncherNavigation();
+  const [prefs, updatePrefs] = useVantiosPrefs();
+  const [open, setOpen] = useState(false);
+  const [panelView, setPanelView] = useState<PanelView>('chat');
+  const [chipOverride, setChipOverride] = useState<{ key: string; on: boolean } | null>(null);
+
+  const route = routeOf(pathname);
+  const routeKey = route ? `${route.app}/${route.tab}` : '';
+  const view = useMemo<ViewContext | null>(() => {
+    if (!route) return null;
+    const app = apps.find((a) => a.NAME === route.app);
+    const tab = app?.tabs.find((t) => t.SLUG === route.tab);
+    if (!app || !tab) return null;
+    return {
+      app: route.app,
+      tab: route.tab,
+      appLabel: app.LABEL,
+      tabLabel: tab.LABEL,
+      icon: app.ICON,
+      componentKey: tab.COMPONENT_KEY || null,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- route is derived from routeKey
+  }, [apps, routeKey]);
+  const chipOn = chipOverride && chipOverride.key === routeKey ? chipOverride.on : prefs.openWithContext;
+  const chip = chipOn ? view : null;
+
+  const chat = useVantiosChat(
+    (): VantiosRunContext | null =>
+      chip
+        ? { app: chip.app, tab: chip.tab, ...(chip.componentKey ? { componentKey: chip.componentKey } : {}) }
+        : null,
+  );
+
+  const fabRef = useRef<HTMLButtonElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const pinnedRef = useRef(true);
+  const lastFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+
+  // ⌘J / Ctrl+J toggles, Esc closes (or leaves history / preferences first).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!isVantiosShortcut(event)) return;
-      event.preventDefault();
-      setOpen((value) => !value);
+      if (isVantiosShortcut(event)) {
+        event.preventDefault();
+        setOpen((value) => !value);
+        return;
+      }
+      if (event.key === 'Escape' && open && !event.defaultPrevented && !event.isComposing) {
+        if (panelView !== 'chat') setPanelView('chat');
+        else setOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [open, panelView]);
 
+  // Focus: composer on open, back to whoever had it on close.
   useEffect(() => {
-    const current = routeOf(pathname);
-    if (!current) return;
-    const { app, tab } = current;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch('/api/navigation');
-        if (!res.ok) return;
-        const body = (await res.json()) as {
-          apps?: {
-            slug: string;
-            label: string;
-            tabs: { slug: string; label: string; componentKey?: string | null }[];
-          }[];
-        };
-        const found = body.apps?.find((a) => a.slug === app);
-        const tabRow = found?.tabs.find((t) => t.slug === tab);
-        if (cancelled) return;
-        if (!found || !tabRow) {
-          setFetched(null);
-          return;
-        }
-        setFetched({
-          app,
-          tab,
-          appLabel: found.label,
-          tabLabel: tabRow.label,
-          componentKey: tabRow.componentKey ?? null,
-        });
-        setChipOn(true);
-      } catch {
-        if (!cancelled) setFetched(null);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [pathname]);
+    if (open && !wasOpenRef.current) {
+      const active = document.activeElement;
+      lastFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      textareaRef.current?.focus();
+    } else if (!open && wasOpenRef.current) {
+      const target = lastFocusRef.current?.isConnected ? lastFocusRef.current : fabRef.current;
+      target?.focus();
+    }
+    wasOpenRef.current = open;
+  }, [open]);
 
+  // Docking: <html data-vantios-docked> + the height of the shell chrome. See vantios.css.
   useEffect(() => {
-    const saved = sessionStorage.getItem('vantios-thread');
-    if (!saved) return;
-    threadRef.current = saved;
-    let cancelled = false;
-    void (async () => {
-      const res = await fetch(`/api/ai/threads/${saved}`);
-      if (cancelled || !res.ok) return;
-      const body = (await res.json()) as {
-        messages?: { id: string; role: string; content: string }[];
-      };
-      const restored: ChatMessage[] = (body.messages ?? [])
-        .filter((m) => m.role === 'user' || m.role === 'assistant')
-        .map((m) => ({
-          id: m.id,
-          role: m.role as 'user' | 'assistant',
-          content: m.content,
-          steps: [],
-        }));
-      setMessages(restored);
-    })();
-    return () => {
-      cancelled = true;
+    if (!open) return;
+    const root = document.documentElement;
+    const place = () => {
+      const bottom = chromeBottom();
+      if (bottom > 0) root.style.setProperty('--vantios-panel-top', `${Math.round(bottom)}px`);
     };
+    root.setAttribute(DOCKED_ATTRIBUTE, 'true');
+    place();
+    window.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      root.removeAttribute(DOCKED_ATTRIBUTE);
+      root.style.removeProperty('--vantios-panel-top');
+    };
+  }, [open]);
+
+  // Keep the newest text in view unless the person scrolled up to read.
+  useEffect(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const last = chat.messages[chat.messages.length - 1];
+    if (pinnedRef.current || last?.role === 'user') {
+      el.scrollTop = el.scrollHeight;
+      pinnedRef.current = true;
+    }
+  }, [chat.messages, panelView]);
+
+  const onScroll = useCallback(() => {
+    const el = logRef.current;
+    if (el) pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   }, []);
 
-  const ensureThread = useCallback(async () => {
-    if (threadRef.current) return threadRef.current;
-    const res = await fetch('/api/ai/threads', { method: 'POST' });
-    if (!res.ok) throw new Error('No se pudo abrir el chat');
-    const body = (await res.json()) as { id: string };
-    sessionStorage.setItem('vantios-thread', body.id);
-    threadRef.current = body.id;
-    return body.id;
-  }, []);
+  const removeChip = useCallback(() => {
+    setChipOverride({ key: routeKey, on: false });
+    textareaRef.current?.focus();
+  }, [routeKey]);
 
-  async function send() {
-    const text = draft.trim();
-    if (!text || busy) return;
-    setDraft('');
-    setBusy(true);
-    localIds.current += 1;
-    const userId = `local-${localIds.current}`;
-    setMessages((prev) => [...prev, { id: userId, role: 'user', content: text, steps: [] }]);
-    try {
-      const id = await ensureThread();
-      const context =
-        chipOn && view
-          ? {
-              app: view.app,
-              tab: view.tab,
-              componentKey: view.componentKey,
-            }
-          : null;
-      const res = await fetch(`/api/ai/threads/${id}/runs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, context }),
-      });
-      const raw = await res.text();
-      if (!res.ok) throw new Error('El turno no se pudo completar');
-      const runId = res.headers.get('x-run-id');
-      const events = parseSse(raw);
-      await play(events);
-      if (runId) {
-        const last = events[events.length - 1]?.id ?? '0';
-        const again = await fetch(`/api/ai/threads/${id}/runs/${runId}`, {
-          headers: { 'Last-Event-ID': last },
-        });
-        const replayed = parseSse(await again.text());
-        if (replayed.length > 0) await play(replayed);
-      }
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${localIds.current}`,
-          role: 'assistant',
-          content: 'No pude completar el turno.',
-          steps: [],
-        },
-      ]);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const decide = useCallback(
+    (messageId: string, actionId: string, decision: 'confirm' | 'reject') =>
+      void chat.decide(messageId, actionId, decision),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chat.decide is stable
+    [chat.decide],
+  );
 
-  async function play(events: ReturnType<typeof parseSse>) {
-    for (const event of events) {
-      const data = (event.data ?? {}) as {
-        label?: string;
-        call_id?: string;
-        message_id?: string;
-        delta?: string;
-      };
-      if (event.event === 'TOOL_CALL_START' && data.label) {
-        setMessages((prev) => {
-          const next = [...prev];
-          const last = next[next.length - 1];
-          if (!last || last.role !== 'assistant') {
-            next.push({
-              id: data.message_id ?? `run-${event.id}`,
-              role: 'assistant',
-              content: '',
-              steps: [{ label: data.label!, done: false }],
-            });
-          } else {
-            last.steps = [...last.steps, { label: data.label!, done: false }];
-          }
-          return next;
-        });
-      } else if (event.event === 'TOOL_CALL_RESULT') {
-        setMessages((prev) =>
-          prev.map((message, index) => {
-            if (index !== prev.length - 1 || message.role !== 'assistant') return message;
-            const steps = message.steps.map((step, stepIndex) =>
-              stepIndex === message.steps.length - 1 ? { ...step, done: true } : step,
-            );
-            return { ...message, steps };
-          }),
-        );
-      } else if (event.event === 'TEXT_MESSAGE_DELTA' && data.delta) {
-        const delta = data.delta;
-        const messageId = data.message_id ?? `delta-${event.id}`;
-        setMessages((prev) => {
-          const existing = prev.find((m) => m.id === messageId);
-          if (existing) {
-            return prev.map((m) =>
-              m.id === messageId ? { ...m, content: m.content + delta } : m,
-            );
-          }
-          const last = prev[prev.length - 1];
-          if (last?.role === 'assistant' && last.content === '') {
-            return prev.map((m, i) =>
-              i === prev.length - 1 ? { ...m, id: messageId, content: delta } : m,
-            );
-          }
-          return [...prev, { id: messageId, role: 'assistant', content: delta, steps: [] }];
-        });
-      }
-      await new Promise((resolve) => {
-        requestAnimationFrame(() => resolve(null));
-      });
-    }
-  }
-
-  const headerView = view ? `${view.appLabel} · ${view.tabLabel}` : 'VantegrateOS';
+  const appIcons = useMemo(() => Object.fromEntries(apps.map((a) => [a.NAME, a.ICON])), [apps]);
+  const firstName = username.trim().split(/\s+/)[0] || username;
+  const suggestions = chip ? (SUGGESTIONS[chip.app] ?? VIEW_SUGGESTIONS) : GLOBAL_SUGGESTIONS;
+  const showWelcome = chat.messages.length === 0;
 
   return (
     <>
-      {open ? (
-        <section
-          className="vantios-panel border border-border-subtle bg-surface shadow-card"
-          aria-label={ASSISTANT}
+      <div className="vantios-fab-wrap" inert={open}>
+        <button
+          ref={fabRef}
+          type="button"
+          className="vantios-fab"
+          aria-label="Abrir VantiOS"
+          aria-keyshortcuts="Meta+J Control+J"
+          aria-controls="vantios-panel"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
         >
-          <header className="flex items-center gap-3 border-b border-border-subtle px-4 py-3">
-            <Image src="/vantios/icon-light.svg" alt="" width={28} height={28} unoptimized />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-vantios-ink">{ASSISTANT}</p>
-              <p className="truncate text-xs text-text-muted">{headerView}</p>
-            </div>
-            <button
-              type="button"
-              aria-label="Cerrar panel"
-              className="px-2 text-lg text-text-muted"
-              onClick={() => setOpen(false)}
-            >
-              ×
-            </button>
-          </header>
-          <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-            {messages.length === 0 ? (
-              <p className="text-sm text-text-muted">Preguntame sobre lo que estás viendo.</p>
-            ) : null}
-            {messages.map((message) =>
-              message.role === 'user' ? (
-                <div key={message.id} className="flex items-start justify-end gap-2">
-                  <p className="max-w-[75%] rounded-2xl bg-surface-alt px-3 py-2 text-sm text-text-main">
-                    {message.content}
-                  </p>
-                  <span
-                    data-testid="vantios-user-avatar"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary"
-                  >
-                    {initialsOf(username)}
-                  </span>
-                </div>
-              ) : (
-                <div key={message.id} className="space-y-1">
-                  {message.steps.map((step, index) => (
-                    <p
-                      key={`${message.id}-${index}`}
-                      className="flex items-center gap-2 text-xs text-text-muted"
-                    >
-                      {step.done ? (
-                        <span aria-hidden="true">✓</span>
-                      ) : (
-                        <span className="vantios-spin" aria-hidden="true" />
-                      )}
-                      {step.label}
-                    </p>
-                  ))}
-                  {message.content ? (
-                    <p className="text-sm text-text-main">{message.content}</p>
-                  ) : null}
-                </div>
-              ),
-            )}
+          <VantiosMark size={52} />
+        </button>
+        <span className="vantios-fab-tip" aria-hidden="true">
+          Preguntale a VantiOS<kbd className="vantios-kbd">⌘J</kbd>
+        </span>
+      </div>
+
+      <aside
+        id="vantios-panel"
+        className="vantios-panel"
+        aria-label="VantiOS"
+        data-open={open ? 'true' : 'false'}
+        inert={!open}
+        aria-hidden={!open}
+      >
+        <header className="vantios-ph">
+          <VantiosMark size={34} className="vantios-mark-ring" />
+          <div className="vantios-who">
+            <b>VantiOS</b>
+            <span className="vantios-ctx">
+              <ViewIcon view={view} />
+              {viewLabel(view)}
+            </span>
           </div>
-          <form
-            className="border-t border-border-subtle p-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send();
+          <button
+            type="button"
+            className="vantios-ib"
+            aria-label="Conversación nueva"
+            title="Conversación nueva"
+            disabled={chat.busy}
+            onClick={() => {
+              chat.newConversation();
+              setPanelView('chat');
+              textareaRef.current?.focus();
             }}
           >
-            {chipOn && view ? (
-              <p className="mb-2 inline-flex items-center gap-1 rounded-full border border-border-subtle px-2 py-1 text-xs text-text-muted">
-                {view.appLabel} · {view.tabLabel}
-                <button
-                  type="button"
-                  aria-label="Quitar contexto"
-                  className="px-1"
-                  onClick={() => setChipOn(false)}
-                >
-                  ×
-                </button>
-              </p>
+            <Plus size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="vantios-ib"
+            aria-label="Historial"
+            title="Historial"
+            aria-pressed={panelView === 'history'}
+            onClick={() => setPanelView((v) => (v === 'history' ? 'chat' : 'history'))}
+          >
+            <Clock size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="vantios-ib"
+            aria-label="Preferencias de VantiOS"
+            title="Preferencias"
+            aria-pressed={panelView === 'prefs'}
+            onClick={() => setPanelView((v) => (v === 'prefs' ? 'chat' : 'prefs'))}
+          >
+            <SlidersHorizontal size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="vantios-ib"
+            aria-label="Cerrar VantiOS (Esc)"
+            title="Cerrar (Esc)"
+            onClick={() => setOpen(false)}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className="vantios-views">
+          <section
+            className="vantios-view"
+            aria-label="Conversación"
+            hidden={panelView !== 'chat'}
+            ref={logRef}
+            onScroll={onScroll}
+          >
+            <div className="vantios-log" role="log" aria-live="polite" aria-relevant="additions">
+              {showWelcome ? (
+                <div className="vantios-welcome vantios-stagger">
+                  <VantiosMark size={56} className="vantios-mark-ring vantios-mark-lg" />
+                  <h2>Hola, {firstName}</h2>
+                  <p>
+                    {chip
+                      ? `Te ayudo con lo que estás viendo en ${chip.tabLabel} o con cualquier app de VantegrateOS.`
+                      : 'Te ayudo con cualquier app de VantegrateOS.'}
+                  </p>
+                  <div className="vantios-sugs">
+                    {suggestions.map((text) => (
+                      <button
+                        key={text}
+                        type="button"
+                        className="vantios-sug"
+                        disabled={chat.busy}
+                        onClick={() => chat.send(text)}
+                      >
+                        <Sparkles size={16} aria-hidden="true" />
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {chat.messages.map((message) => (
+                <MessageRow
+                  key={message.id}
+                  message={message}
+                  username={username}
+                  avatarUrl={avatarUrl}
+                  showSteps={prefs.showSteps}
+                  onResume={chat.resume}
+                  onDecide={decide}
+                />
+              ))}
+            </div>
+          </section>
+          <section className="vantios-view" aria-label="Historial de conversaciones" hidden={panelView !== 'history'}>
+            {panelView === 'history' ? (
+              <HistoryView
+                currentThreadId={chat.threadId}
+                appIcons={appIcons}
+                onOpen={(id) => {
+                  void chat.loadThread(id).then((ok) => {
+                    if (ok) setPanelView('chat');
+                  });
+                }}
+              />
             ) : null}
-            <textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              rows={2}
-              placeholder="Escribí tu pregunta"
-              aria-label="Mensaje para VantiOS"
-              className="w-full resize-none rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
-            />
-          </form>
-        </section>
-      ) : null}
-      <button
-        type="button"
-        aria-label={open ? 'Cerrar VantiOS' : 'Abrir VantiOS'}
-        aria-keyshortcuts="Meta+J Control+J"
-        onClick={() => setOpen((value) => !value)}
-        className={`vantios-fab fixed bottom-6 right-6 z-50 flex items-center justify-center rounded-full border border-vantios-fab-border bg-vantios-fab shadow-card${open ? ' vantios-fab-open' : ''}`}
-      >
-        <span className="vantios-arc pointer-events-none absolute inset-0 rounded-full border-2" />
-        <Image src="/vantios/icon-light.svg" alt="" width={32} height={32} unoptimized />
-      </button>
+          </section>
+          <section className="vantios-view" aria-label="Preferencias de VantiOS" hidden={panelView !== 'prefs'}>
+            <PrefsView prefs={prefs} onChange={updatePrefs} />
+          </section>
+        </div>
+
+        <div hidden={panelView !== 'chat'}>
+          <Composer
+            chip={chip}
+            busy={chat.busy}
+            enterSends={prefs.enterSends}
+            textareaRef={textareaRef}
+            onRemoveChip={removeChip}
+            onSend={chat.send}
+            onStop={chat.stop}
+          />
+        </div>
+      </aside>
     </>
   );
 }

@@ -1,7 +1,10 @@
+import type { VantiosEvent } from '@vantegrate/api-types';
+
+/** One dispatched SSE record: the `id:` in force, the `event:` name and the joined `data:` lines. */
 export interface SseRecord {
   id: string;
   event: string;
-  data: unknown;
+  data: string;
 }
 
 export function isVantiosShortcut(event: {
@@ -19,30 +22,77 @@ export function isVantiosShortcut(event: {
   );
 }
 
-/** Splits an SSE body into records. A reconnect sends only the events after Last-Event-ID. */
-export function parseSse(body: string): SseRecord[] {
-  const out: SseRecord[] = [];
-  for (const block of body.split('\n\n')) {
-    if (!block.trim()) continue;
-    let id = '';
-    let event = '';
-    const dataLines: string[] = [];
-    for (const line of block.split('\n')) {
-      if (line.startsWith('id: ')) id = line.slice(4);
-      else if (line.startsWith('event: ')) event = line.slice(7);
-      else if (line.startsWith('data: ')) dataLines.push(line.slice(6));
+/**
+ * Incremental SSE parser (WHATWG "event stream" rules). Feed it decoded text as it arrives; a
+ * record is returned only once its blank line has been seen, so an event split across chunks —
+ * even in the middle of a line or of a CRLF — comes out whole.
+ */
+export class SseParser {
+  private buffer = '';
+  private lastId = '';
+  private event = '';
+  private data: string[] = [];
+
+  feed(chunk: string): SseRecord[] {
+    this.buffer += chunk;
+    const out: SseRecord[] = [];
+    let start = 0;
+    for (let i = 0; i < this.buffer.length; i++) {
+      const ch = this.buffer[i];
+      if (ch !== '\n' && ch !== '\r') continue;
+      // A trailing CR may be the first half of a CRLF: wait for the next chunk.
+      if (ch === '\r' && i === this.buffer.length - 1) break;
+      const line = this.buffer.slice(start, i);
+      if (ch === '\r' && this.buffer[i + 1] === '\n') i++;
+      start = i + 1;
+      const record = this.line(line);
+      if (record) out.push(record);
     }
-    if (!event) continue;
-    let data: unknown = null;
-    const raw = dataLines.join('\n');
-    if (raw) {
-      try {
-        data = JSON.parse(raw) as unknown;
-      } catch {
-        data = raw;
-      }
-    }
-    out.push({ id, event, data });
+    this.buffer = this.buffer.slice(start);
+    return out;
   }
-  return out;
+
+  private line(line: string): SseRecord | null {
+    if (line === '') {
+      const record =
+        this.data.length > 0 || this.event
+          ? { id: this.lastId, event: this.event, data: this.data.join('\n') }
+          : null;
+      this.event = '';
+      this.data = [];
+      return record;
+    }
+    if (line.startsWith(':')) return null;
+    const colon = line.indexOf(':');
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? '' : line.slice(colon + 1);
+    if (value.startsWith(' ')) value = value.slice(1);
+    if (field === 'id') this.lastId = value;
+    else if (field === 'event') this.event = value;
+    else if (field === 'data') this.data.push(value);
+    return null;
+  }
+}
+
+const NAMES: ReadonlySet<string> = new Set<VantiosEvent['event']>([
+  'TOOL_CALL_START',
+  'TOOL_CALL_RESULT',
+  'TEXT_MESSAGE_DELTA',
+  'ACTION_CONFIRM_REQUIRED',
+  'RUN_FINISHED',
+  'RUN_ERROR',
+]);
+
+/** The typed event of a record, or `null` for an unknown name or a payload that is not JSON. */
+export function toVantiosEvent(record: SseRecord): VantiosEvent | null {
+  if (!NAMES.has(record.event)) return null;
+  try {
+    return { event: record.event, data: JSON.parse(record.data) } as VantiosEvent;
+  } catch {
+    return null;
+  }
+}
+
+export function isTerminal(event: VantiosEvent): boolean {
+  return event.event === 'RUN_FINISHED' || event.event === 'RUN_ERROR';
 }
