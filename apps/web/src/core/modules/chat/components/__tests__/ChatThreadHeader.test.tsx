@@ -188,7 +188,12 @@ describe('Refrescar', () => {
   it('refetches the thread', async () => {
     thread();
     fireEvent.click(screen.getByRole('button', { name: 'Refrescar la conversación' }));
-    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/chat/conversations/c1/messages'))).toBe(
+        true,
+      ),
+    );
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 
@@ -240,7 +245,7 @@ describe('⋮ menu', () => {
     await waitFor(() => expect(screen.getByTestId('status-dot').getAttribute('data-state')).toBe('closed'));
     expect(calls('/api/chat/conversations/c1/close')[0][1].method).toBe('POST');
     expect(screen.getByText('Cerrada')).toBeTruthy();
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(refresh).not.toHaveBeenCalled();
     openMenu();
     expect(screen.getByRole('menuitem', { name: 'Reabrir' })).toBeTruthy();
   });

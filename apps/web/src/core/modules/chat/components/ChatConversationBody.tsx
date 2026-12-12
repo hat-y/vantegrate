@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ChatAiState } from '@vantegrate/api-types';
 
@@ -24,11 +24,12 @@ import type {
 import { Clock } from 'lucide-react';
 import { replyWindowView, useMinuteClock } from '@/core/modules/chat/lib/chatReplyWindow';
 import type { Message } from '@/core/modules/chat/lib/chatClient';
-import ChatDetailsDrawer from './ChatDetailsDrawer';
 import ChatThread from './ChatThread';
 import ChatThreadHeader from './ChatThreadHeader';
 import MessageComposer from './MessageComposer';
-import { invalidateConsole, useMarkReadMutation } from '@/core/modules/chat/lib/chatConsoleQueries';
+import { chatKeys, patchConversation, useMarkReadMutation } from '@/core/modules/chat/lib/chatConsoleQueries';
+
+const ChatDetailsDrawer = dynamic(() => import('./ChatDetailsDrawer'));
 
 export interface ChatConversationBodyProps {
   conversationId: string;
@@ -84,7 +85,6 @@ export default function ChatConversationBody({
   ratingStats = null,
   folderId: folderIdProp = null,
 }: ChatConversationBodyProps) {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const markRead = useMarkReadMutation(conversationId);
   const [assignee, setAssignee] = useState({ id: assignedUserId, name: assignedUserName });
@@ -137,7 +137,8 @@ export default function ChatConversationBody({
       id: conversation.assignedUserId ?? null,
       name: conversation.assignedUserName ?? null,
     });
-    void invalidateConsole(queryClient);
+    patchConversation(queryClient, conversation);
+    void queryClient.invalidateQueries({ queryKey: ['chat-console', 'view-counts'] });
   }
 
   const [latestActivity, setLatestActivity] = useState<string | null>(
@@ -178,8 +179,11 @@ export default function ChatConversationBody({
   const windowView = replyWindowView(replyWindow, clock);
 
   async function refreshThread() {
-    router.refresh();
-    await invalidateConsole(queryClient);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: chatKeys.thread(conversationId) }),
+      queryClient.invalidateQueries({ queryKey: ['chat-console', 'conversations'] }),
+      queryClient.invalidateQueries({ queryKey: ['chat-console', 'view-counts'] }),
+    ]);
   }
 
   return (
@@ -212,7 +216,9 @@ export default function ChatConversationBody({
           ratingStats={stats}
           folderId={folderId}
           onRenamed={setRenamed}
-          onChanged={() => router.refresh()}
+          onChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ['chat-console', 'view-counts'] });
+          }}
           onRefresh={refreshThread}
         />
 

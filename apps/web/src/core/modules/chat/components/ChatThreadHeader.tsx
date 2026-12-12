@@ -15,6 +15,7 @@
  */
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronLeft, Pencil, Phone, RefreshCw, Star, User, X } from 'lucide-react';
@@ -45,10 +46,11 @@ import {
 type AiState = `${ChatAiState}`;
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { getChannelIconSrc } from './ChannelGlyph';
-import ChatAssignPanel from './ChatAssignPanel';
 import { useChatConsoleMode } from './ChatConsoleMode';
 import ChatThreadMenu from './ChatThreadMenu';
 import HitlControlButton from './HitlControlButton';
+
+const ChatAssignPanel = dynamic(() => import('./ChatAssignPanel'));
 
 export interface ChatThreadHeaderProps {
   conversationId: string;

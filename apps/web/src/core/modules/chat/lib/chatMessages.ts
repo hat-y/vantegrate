@@ -47,6 +47,29 @@ export function assignErrorMessage(err: unknown): string {
   return common(err) ?? `No se pudo asignar la conversación (HTTP ${err.status}).`;
 }
 
+/** Block or unblock a contact. The backend `detail` is never shown. */
+export function blockErrorMessage(err: unknown): string {
+  if (err instanceof ChatNetworkError) return NETWORK;
+  if (!(err instanceof ChatApiError)) return 'No se pudo actualizar el bloqueo.';
+  return common(err) ?? 'No se pudo actualizar el bloqueo.';
+}
+
+/** Folder rename, archive, create and reorder in the console. Status only: the body stays hidden. */
+export function folderErrorMessage(
+  status: number,
+  action: 'rename' | 'archive' | 'create' | 'reorder',
+): string {
+  if (status === 401) return 'Tu sesión expiró. Iniciá sesión de nuevo.';
+  if (status === 403) return 'No tenés permiso para cambiar las carpetas.';
+  if (status === 404) return 'Esa carpeta ya no existe.';
+  return {
+    rename: 'No se pudo renombrar la carpeta.',
+    archive: 'No se pudo eliminar la carpeta.',
+    create: 'No se pudo crear la carpeta.',
+    reorder: 'No se pudo reordenar las carpetas.',
+  }[action];
+}
+
 /** `GET /api/chat/operators` (D63): who the conversation can be assigned to. */
 export function operatorsErrorMessage(err: unknown): string {
   if (err instanceof ChatNetworkError) return NETWORK;

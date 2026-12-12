@@ -125,10 +125,7 @@ export default function ChatViewBar({
                 aria-current={active ? 'true' : undefined}
                 aria-label={count === null ? v.label : `${v.label}, ${count}`}
                 title={v.label}
-                onClick={() => {
-                  onSelect(v.key);
-                  server?.select(v.key);
-                }}
+                onClick={() => onSelect(v.key)}
                 className={`relative flex w-full items-center text-left text-sm ${
                   phone
                     ? 'h-11 gap-1.5 whitespace-nowrap rounded-full border px-3.5'
@@ -145,16 +142,14 @@ export default function ChatViewBar({
               >
                 {!phone && Icon ? <Icon className="h-4 w-4 shrink-0" aria-hidden /> : null}
                 {rail ? null : <span className="min-w-0 flex-1 truncate">{v.label}</span>}
-                {count === null ? null : (
-                  <span
-                    aria-hidden
-                    className={`text-xs font-semibold tabular-nums ${
-                      active ? 'text-text-main' : 'text-text-muted'
-                    } ${rail ? 'min-w-4 text-center' : ''}`}
-                  >
-                    {count}
-                  </span>
-                )}
+                <span
+                  aria-hidden
+                  className={`inline-block min-w-6 text-right text-xs font-semibold tabular-nums ${
+                    active ? 'text-text-main' : 'text-text-muted'
+                  } ${rail ? 'text-center' : ''}`}
+                >
+                  {count === null ? '\u00a0' : count}
+                </span>
               </button>
             </li>
           );

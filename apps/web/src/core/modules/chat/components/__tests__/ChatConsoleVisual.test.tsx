@@ -16,7 +16,8 @@ import { COUNTS, conversationDto, reply } from './chatApiFixtures';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sellium/chat-console',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({ permissions: new Set(), roleKey: 'admin', loading: false, error: null }),

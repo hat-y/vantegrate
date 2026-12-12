@@ -57,10 +57,11 @@ afterEach(() => {
 });
 
 /** Detalles lives in the ⋮ menu: the (i) button is gone (Salesforce has none). */
-function openDetails(): HTMLElement {
+async function openDetails(): Promise<HTMLElement> {
   const more = screen.getByRole('button', { name: 'Más acciones' });
   fireEvent.click(more);
   fireEvent.click(screen.getByRole('menuitem', { name: 'Detalles' }));
+  await screen.findByRole('tab', { name: 'Detalles' });
   return more;
 }
 
@@ -68,11 +69,11 @@ const selectedTab = () =>
   screen.getAllByRole('tab').find((t) => t.getAttribute('aria-selected') === 'true')?.textContent;
 
 describe('details drawer', () => {
-  it('opens from ⋮ on Detalles, closes with Escape and returns focus; the (i) button is gone', () => {
+  it('opens from ⋮ on Detalles, closes with Escape and returns focus; the (i) button is gone', async () => {
     renderWithQuery(thread());
     expect(screen.queryByTestId('chat-details-drawer')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Detalles del contacto' })).toBeNull();
-    const info = openDetails();
+    const info = await openDetails();
     expect(selectedTab()).toBe('Detalles');
     expect(screen.getByTestId('chat-details-drawer').textContent).toContain('+54 9 341 555-0142');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Detalles' }));
@@ -81,11 +82,12 @@ describe('details drawer', () => {
     expect(document.activeElement).toBe(info);
   });
 
-  it('opens from the ⋮ menu on the chosen tab and the X returns focus to ⋮', () => {
+  it('opens from the ⋮ menu on the chosen tab and the X returns focus to ⋮', async () => {
     renderWithQuery(thread());
     const more = screen.getByRole('button', { name: 'Más acciones' });
     fireEvent.click(more);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Registro' }));
+    await screen.findByRole('tab', { name: 'Registro' });
     expect(selectedTab()).toBe('Registro');
     expect(screen.getByTestId('chat-details-drawer').textContent).toContain('Sin registro de eventos');
     fireEvent.click(screen.getByRole('tab', { name: 'Multimedia' }));
@@ -95,25 +97,25 @@ describe('details drawer', () => {
     expect(document.activeElement).toBe(more);
   });
 
-  it('moves between tabs with the arrow keys', () => {
+  it('moves between tabs with the arrow keys', async () => {
     renderWithQuery(thread());
-    openDetails();
+    await openDetails();
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Detalles' }), { key: 'ArrowRight' });
     expect(selectedTab()).toBe('Resumen');
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Resumen' }), { key: 'ArrowLeft' });
     expect(selectedTab()).toBe('Detalles');
   });
 
-  it('overlays the thread with a scrim on a laptop and a click on the scrim closes it', () => {
+  it('overlays the thread with a scrim on a laptop and a click on the scrim closes it', async () => {
     setViewport(1366);
     setFrameWidth(1366);
     renderWithQuery(thread());
-    openDetails();
+    await openDetails();
     fireEvent.click(screen.getByTestId('chat-drawer-scrim'));
     expect(screen.queryByTestId('chat-details-drawer')).toBeNull();
   });
 
-  it('on phone ⋮ offers Detalles and the back link is there', () => {
+  it('on phone ⋮ offers Detalles and the back link is there', async () => {
     setViewport(390);
     setFrameWidth(390);
     renderWithQuery(thread());
@@ -121,6 +123,7 @@ describe('details drawer', () => {
     expect(screen.getByRole('link', { name: 'Volver a las conversaciones' }).getAttribute('href')).toBe('/sellium/chat-console');
     fireEvent.click(screen.getByRole('button', { name: 'Más acciones' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Detalles' }));
+    await screen.findByRole('tab', { name: 'Detalles' });
     expect(selectedTab()).toBe('Detalles');
   });
 });

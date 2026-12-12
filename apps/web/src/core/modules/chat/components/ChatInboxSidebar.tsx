@@ -12,6 +12,7 @@ import Link from 'next/link';
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,6 +21,9 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import dynamic from 'next/dynamic';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalStorage } from '@/core/hooks/useLocalStorage';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -39,12 +43,17 @@ import ChannelAvatar from '@/core/modules/chat/components/ChannelAvatar';
 import ChatFilterPanelTrigger from '@/core/modules/chat/components/ChatFilterPanelTrigger';
 import { useChatConsoleChrome } from '@/core/modules/chat/components/ChatConsoleChrome';
 import ChatViewBar from '@/core/modules/chat/components/ChatViewBar';
-import ChatBlockedContacts from '@/core/modules/chat/components/ChatBlockedContacts';
+import { chatKeys } from '@/core/modules/chat/lib/chatConsoleQueries';
+import { getConversation } from '@/core/modules/chat/lib/chatApi';
+
+const ChatBlockedContacts = dynamic(() => import('@/core/modules/chat/components/ChatBlockedContacts'));
 import { useChatConsoleMode } from '@/core/modules/chat/components/ChatConsoleMode';
 import ConsoleFilters from '@/core/modules/arconte/components/ConsoleFilters';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { CONSOLE_STATUS_TONE, chipText } from '@/core/modules/arconte/lib/console';
 import { ChatViewsContext } from '@/core/modules/chat/components/ChatViewsContext';
+import { fileErrorMessage, folderErrorMessage } from '@/core/modules/chat/lib/chatMessages';
+import { ChatApiError } from '@/core/modules/chat/lib/chatApi';
 import {
   availableViews,
   conversationExtras,
@@ -204,7 +213,8 @@ export default function ChatInboxSidebar({
   const [localSearch, setLocalSearch] = useState('');
   const searchQuery = server ? server.search : localSearch;
   const setSearchQuery = server ? server.setSearch : setLocalSearch;
-  const [view, setView] = useState<ChatViewKey>(initialView);
+  const [localView, setLocalView] = useState<ChatViewKey>(initialView);
+  const view = server?.view ?? localView;
   const { breakpoint, listWidth } = useChatConsoleChrome();
   const phone = breakpoint === 'phone';
   const [folderFilter, setFolderFilter] = useState<FolderFilter>('all');
@@ -280,7 +290,9 @@ export default function ChatInboxSidebar({
       if (!conversationMatchesCriteria(c, appliedCriteria)) return false;
       // A search looks in every loaded conversation; the view only applies without one.
       const viewDef = views.find((v) => v.key === view);
-      if (!q && viewDef && !viewDef.match(c)) return false;
+      // While the new page is in flight the rows are the previous view. Dropping
+      // them here empties the list for a moment.
+      if (!q && viewDef && !server?.holdingPrevious && !viewDef.match(c)) return false;
       if (q && !server) {
         const name = (c.displayName ?? '').toLowerCase();
         const phoneRaw = c.phoneNumber?.toLowerCase() ?? '';
@@ -296,6 +308,32 @@ export default function ChatInboxSidebar({
       return true;
     });
   }, [conversations, searchQuery, appliedCriteria, view, views, server]);
+
+  const queryClient = useQueryClient();
+  const listRef = useRef<HTMLDivElement>(null);
+  const [listHeight, setListHeight] = useState(0);
+  const rowHeight = arconte ? 76 : 56;
+  useLayoutEffect(() => {
+    setListHeight(listRef.current?.clientHeight ?? 0);
+  }, [filtered.length, rowHeight]);
+  const virtualizer = useVirtualizer({
+    count: filtered.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => rowHeight,
+    overscan: 8,
+  });
+  const windowed = listHeight > 0;
+  const painted = windowed
+    ? virtualizer.getVirtualItems()
+    : filtered.map((_, index) => ({ index, start: 0, key: index }));
+
+  function warmConversation(id: string) {
+    void queryClient.prefetchQuery({
+      queryKey: chatKeys.conversation(id),
+      queryFn: ({ signal }) => getConversation(id, signal),
+    });
+    if (typeof router.prefetch === 'function') router.prefetch(`${basePath}/${id}`);
+  }
 
   function setFolderChip(value: FolderFilter) {
     setFolderFilter(value);
@@ -345,12 +383,8 @@ export default function ChatInboxSidebar({
           body: JSON.stringify({ label }),
         });
         if (!res.ok) {
-          // Rust problem: detail in `message`, title in `error`.
-          const body = (await res.json().catch(() => ({}))) as {
-            message?: string;
-            error?: string;
-          };
-          throw new Error(body.message ?? body.error ?? `Error ${res.status}`);
+          setManageError(folderErrorMessage(res.status, 'rename'));
+          return;
         }
         const updated = (await res.json()) as ChatFolder;
         setFolders((prev) =>
@@ -364,10 +398,8 @@ export default function ChatInboxSidebar({
         );
         setRenamingFolderId(null);
         setRenameLabel('');
-      } catch (err) {
-        setManageError(
-          err instanceof Error ? err.message : 'No se pudo renombrar',
-        );
+      } catch {
+        setManageError(folderErrorMessage(0, 'rename'));
       }
     });
   }
@@ -383,12 +415,8 @@ export default function ChatInboxSidebar({
           body: JSON.stringify({ archived: true }),
         });
         if (!res.ok) {
-          // Rust problem: detail in `message`, title in `error`.
-          const body = (await res.json().catch(() => ({}))) as {
-            message?: string;
-            error?: string;
-          };
-          throw new Error(body.message ?? body.error ?? `Error ${res.status}`);
+          setManageError(folderErrorMessage(res.status, 'archive'));
+          return;
         }
         const cleared = conversations.filter((c) =>
           sameFolderId(c.folderId, folderId),
@@ -406,10 +434,8 @@ export default function ChatInboxSidebar({
           setRenamingFolderId(null);
           setRenameLabel('');
         }
-      } catch (err) {
-        setManageError(
-          err instanceof Error ? err.message : 'No se pudo eliminar',
-        );
+      } catch {
+        setManageError(folderErrorMessage(0, 'archive'));
       }
     });
   }
@@ -477,12 +503,11 @@ export default function ChatInboxSidebar({
           body: JSON.stringify({ folderId: nextFolderId }),
         });
         if (!res.ok) {
-          // Rust problem: detail in `message`, title in `error`.
-          const body = (await res.json().catch(() => ({}))) as {
-            message?: string;
-            error?: string;
-          };
-          throw new Error(body.message ?? body.error ?? `Error ${res.status}`);
+          const body = (await res.json().catch(() => ({}))) as { code?: string };
+          setMoveError(
+            fileErrorMessage(new ChatApiError(res.status, body.code ?? null, '')),
+          );
+          return;
         }
         setConversations((prev) =>
           prev.map((c) =>
@@ -507,9 +532,9 @@ export default function ChatInboxSidebar({
           if (nextFolderId == null) next += 1;
           return next;
         });
-      } catch (err) {
+      } catch {
         setDropFlash(null);
-        setMoveError(err instanceof Error ? err.message : String(err));
+        setMoveError(fileErrorMessage(new ChatApiError(0, null, '')));
       }
     });
   }
@@ -530,12 +555,8 @@ export default function ChatInboxSidebar({
           body: JSON.stringify({ key, label }),
         });
         if (!res.ok) {
-          // Rust problem: detail in `message`, title in `error`.
-          const body = (await res.json().catch(() => ({}))) as {
-            message?: string;
-            error?: string;
-          };
-          throw new Error(body.message ?? body.error ?? `Error ${res.status}`);
+          setCreateFolderError(folderErrorMessage(res.status, 'create'));
+          return;
         }
         const folder = (await res.json()) as ChatFolder;
         const folderId = String(folder.id);
@@ -546,10 +567,8 @@ export default function ChatInboxSidebar({
         setNewFolderLabel('');
         setCreatingFolder(false);
         setFolderChip(folderId);
-      } catch (err) {
-        setCreateFolderError(
-          err instanceof Error ? err.message : 'No se pudo crear la carpeta',
-        );
+      } catch {
+        setCreateFolderError(folderErrorMessage(0, 'create'));
       }
     });
   }
@@ -619,7 +638,8 @@ export default function ChatInboxSidebar({
         views={viewItems}
         current={searching ? null : view}
         onSelect={(key) => {
-          setView(key);
+          if (server) server.select(key);
+          else setLocalView(key);
           setSearchQuery('');
         }}
       />
@@ -1176,7 +1196,7 @@ export default function ChatInboxSidebar({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="chat-list-scroll">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="chat-list-scroll">
         {filtered.length === 0 ? (
           <div className="p-4 text-center text-sm text-text-muted">
             {hasActiveFilters
@@ -1186,7 +1206,9 @@ export default function ChatInboxSidebar({
                 : 'No hay conversaciones.'}
           </div>
         ) : (
-          filtered.map((c) => {
+          <div style={windowed ? { height: virtualizer.getTotalSize(), position: 'relative' } : undefined}>
+          {painted.map((virtualRow) => {
+            const c = filtered[virtualRow.index];
             const isActive = c.id === activeId;
             const { title } = getContactDisplay(c);
             const label = folderLabel(c.folderId);
@@ -1195,6 +1217,17 @@ export default function ChatInboxSidebar({
             return (
               <div
                 key={c.id}
+                style={
+                  windowed
+                    ? {
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }
+                    : undefined
+                }
                 draggable
                 onDragStart={(e) => {
                   e.dataTransfer.setData(CONV_DND, c.id);
@@ -1221,6 +1254,8 @@ export default function ChatInboxSidebar({
                 <Link
                   href={`${basePath}/${c.id}`}
                   scroll={false}
+                  onMouseEnter={() => warmConversation(c.id)}
+                  onFocus={() => warmConversation(c.id)}
                   aria-current={isActive ? 'true' : undefined}
                   className={`grid cursor-grab grid-cols-[28px_1fr] items-center gap-2 pl-2.5 pr-2 active:cursor-grabbing ${
                     arconte ? 'min-h-[4.75rem] py-1.5' : 'h-14'
@@ -1286,7 +1321,8 @@ export default function ChatInboxSidebar({
                 </Link>
               </div>
             );
-          })
+          })}
+          </div>
         )}
         {server?.hasMore ? (
           <div className="flex flex-col items-center gap-1 p-3">

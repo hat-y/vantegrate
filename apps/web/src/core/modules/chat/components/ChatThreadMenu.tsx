@@ -30,6 +30,7 @@ import Modal from '@/core/components/ui/Modal';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import { ChatApiError, blockContact, getCustomerLink, unblockContact } from '@/core/modules/chat/lib/chatApi';
+import { blockErrorMessage } from '@/core/modules/chat/lib/chatMessages';
 import { useFoldersQuery } from '@/core/modules/chat/lib/chatConsoleQueries';
 import { useChatConsoleChrome, type DrawerTab } from './ChatConsoleChrome';
 import { useChatConsoleMode } from './ChatConsoleMode';
@@ -113,7 +114,7 @@ export default function ChatThreadMenu({
       setConfirmBlock(false);
       close(true);
     } catch (err) {
-      setBlockError(err instanceof Error ? err.message : 'No se pudo actualizar el bloqueo.');
+      setBlockError(blockErrorMessage(err));
     } finally {
       setBlocking(false);
     }

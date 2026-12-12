@@ -5,7 +5,6 @@
  */
 
 import { useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import type { ChatConversationDto } from '@vantegrate/api-types';
 import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
@@ -38,7 +37,6 @@ export default function HitlControlButton({
   onPendingChange,
   onConversation,
 }: HitlControlButtonProps) {
-  const router = useRouter();
   const { breakpoint } = useChatConsoleChrome();
   const touch = breakpoint === 'phone';
   const perms = useEffectivePermissions();
@@ -119,7 +117,6 @@ export default function HitlControlButton({
       }
       const answered = (await res.json().catch(() => null)) as ChatConversationDto | null;
       if (answered && typeof answered.id === 'string') onConversation?.(answered);
-      router.refresh();
     } catch (err: unknown) {
       setHitl(!next);
       onHitlChange?.(!next);

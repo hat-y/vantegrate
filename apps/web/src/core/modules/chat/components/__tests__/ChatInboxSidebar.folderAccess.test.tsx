@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
+import { renderWithQuery } from '@/core/lib/query/testUtils';
 import {
   clearPrefs,
   installLayoutStubs,
@@ -12,7 +13,8 @@ import {
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sellium/chat-console',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 const perms = vi.hoisted(() => ({
   state: { permissions: new Set<string>(), roleKey: null as string | null, loading: false, error: null as string | null },
@@ -33,7 +35,7 @@ afterEach(() => cleanup());
 
 const mount = (state: Partial<typeof perms.state>) => {
   perms.state = { permissions: new Set(), roleKey: null, loading: false, error: null, ...state };
-  render(<ChatInboxSidebar conversations={[]} folders={[]} />);
+  renderWithQuery(<ChatInboxSidebar conversations={[]} folders={[]} />);
 };
 const newFolder = () => screen.queryByRole('button', { name: 'Nueva carpeta' });
 

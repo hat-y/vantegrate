@@ -48,11 +48,16 @@ export class ChatNetworkError extends Error {
   }
 }
 
+function isAbort(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
 async function chatFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, init);
   } catch (err) {
+    if (isAbort(err)) throw err;
     throw new ChatNetworkError(err instanceof Error ? err.message : 'network');
   }
   if (!res.ok) {
@@ -119,6 +124,8 @@ export interface ListConversationsArgs {
   search?: string;
   /** `nextCursor` of the previous page. */
   cursor?: string;
+  /** Aborted when the view or the search changes, so the old page cannot land late. */
+  signal?: AbortSignal;
 }
 
 export function listConversations({
@@ -127,6 +134,7 @@ export function listConversations({
   filters = NO_FILTERS,
   search,
   cursor,
+  signal,
 }: ListConversationsArgs): Promise<ChatConversationPageDto> {
   const term = search?.trim();
   // A search looks in every conversation of the scope: the view does not apply to it.
@@ -137,11 +145,11 @@ export function listConversations({
   const qs = new URLSearchParams({ limit: String(LIST_LIMIT), ...params });
   if (term) qs.set('search', term);
   if (cursor) qs.set('cursor', cursor);
-  return chatFetch<ChatConversationPageDto>(`/api/chat/conversations?${qs}`);
+  return chatFetch<ChatConversationPageDto>(`/api/chat/conversations?${qs}`, { signal });
 }
 
-export function getConversation(id: string): Promise<ChatConversationDto> {
-  return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}`);
+export function getConversation(id: string, signal?: AbortSignal): Promise<ChatConversationDto> {
+  return chatFetch(`/api/chat/conversations/${encodeURIComponent(id)}`, { signal });
 }
 
 const SCOPE: Record<ChatConsoleMode, string> = { sellium: '', arconte: '?scope=arconte' };

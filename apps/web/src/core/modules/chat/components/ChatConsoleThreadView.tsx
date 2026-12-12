@@ -41,8 +41,9 @@ export default async function ChatConsoleThreadView({
     messages = thread.messages;
     nextCursor = thread.nextCursor;
     conversation = found;
-  } catch (err) {
-    error = err instanceof Error ? err.message : String(err);
+  } catch {
+    // The message stays generic: the thrown text can name the session cookie or the status body.
+    error = 'No se pudo cargar la conversación. Reintentá en un momento.';
   }
 
   if (!conversation && !error) notFound();

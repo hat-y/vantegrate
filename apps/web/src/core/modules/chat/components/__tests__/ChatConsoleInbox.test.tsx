@@ -8,9 +8,11 @@ import { renderWithQuery } from '@/core/lib/query/testUtils';
 import { clearPrefs, installLayoutStubs, setFrameWidth, setViewport } from './consoleTestHarness';
 import { COUNTS, FOLDER, conversationDto, problem, reply } from './chatApiFixtures';
 
+const nav = vi.hoisted(() => ({ replace: vi.fn(), prefetch: vi.fn() }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sellium/chat-console',
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: nav.replace, prefetch: nav.prefetch }),
+  useSearchParams: () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search),
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({ permissions: new Set(), roleKey: 'admin', loading: false, error: null }),
@@ -47,6 +49,8 @@ beforeEach(() => {
   setViewport(1600);
   setFrameWidth(1600);
   listReply = (p) => ({ body: { conversations: p.get('assigned_to') === 'me' ? MINE : ALL } });
+  nav.replace.mockClear();
+  nav.prefetch.mockClear();
   fetchMock.mockReset().mockImplementation(async (url: string) => backend(url));
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -84,6 +88,41 @@ describe('view bar wired to the T61 API', () => {
     const mine = listCalls().find((u) => u.searchParams.get('assigned_to') === 'me');
     expect(mine?.searchParams.get('is_closed')).toBe('false');
     expect(screen.getByRole('button', { name: 'Mías, 2' }).getAttribute('aria-current')).toBe('true');
+    expect(nav.replace.mock.calls.some(([url]) => String(url).includes('view=mine'))).toBe(true);
+  });
+
+  it('keeps the rows on screen while the next view is still loading', async () => {
+    inbox();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    fetchMock.mockImplementation(async (url: string) => {
+      const u = new URL(url, 'http://localhost');
+      if (u.pathname === '/api/chat/conversations' && u.searchParams.get('assigned_to') === 'me') {
+        await gate;
+        return reply({ body: { conversations: MINE } });
+      }
+      return backend(url);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Mías, 2' }));
+    expect(screen.queryByText('Cargando conversaciones…')).toBeNull();
+    expect(rows().length).toBeGreaterThan(0);
+    expect(rows().some((text) => text.includes('Contacto c1'))).toBe(true);
+    release();
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(rows()[0]).toContain('Contacto c2');
+  });
+
+  it('prefetches a conversation when the pointer reaches its row', async () => {
+    inbox();
+    const row = await screen.findByRole('link', { name: /Contacto c1/ });
+    fireEvent.mouseEnter(row);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/chat/conversations/c1')).toBe(true),
+    );
+    expect(nav.prefetch).toHaveBeenCalledWith('/sellium/chat-console/c1');
   });
 
   it.each([
