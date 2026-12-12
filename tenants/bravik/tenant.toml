@@ -41,6 +41,9 @@ grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "tool.chat-console-transfer:execute",
+    # VantiOS: use the chat, attach files, voice, see consumption.
+    "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
+    "tool.vantios-usage:execute",
     # Close/reopen and discard (conversation header).
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     # Arconte (T9): documents read/edit/delete, approve and export.
@@ -110,6 +113,7 @@ grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "tool.chat-console-transfer:execute",
+    "tool.vantios:execute",
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     "customers:read", "customers:edit",
     "customers.phone:read", "customers.phone:edit",
@@ -129,6 +133,7 @@ grants = [
     "tab.arconte.mesa-de-entrada:visible",
     "tab.arconte.consola:visible",
     "tool.chat-console-read:execute",
+    "tool.vantios:execute",
     "arconte_documents:read",
     "arconte_documents:edit",
     "arconte_documents:delete",

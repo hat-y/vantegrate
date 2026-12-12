@@ -1,7 +1,7 @@
 import React from 'react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { canManageSetup, fetchMe, redirectWithoutSession } from '@/core/auth/me';
+import { canManageSetup, canUseVantios, fetchMe, redirectWithoutSession } from '@/core/auth/me';
 import { passwordChangeRedirect } from '@/core/auth/passwordGate';
 import AppShell from './AppShell';
 import { TabsIntegration } from '@/core/components/ui/TabsIntegration';
@@ -49,7 +49,7 @@ export default async function AppLayout({
         username={me.user.displayName || me.user.email}
         profile={profile}
         canManageSetup={manageSetup}
-        vantios={me.modules.includes('vantios')}
+        vantios={canUseVantios(me)}
       >
         {children}
       </AppShell>

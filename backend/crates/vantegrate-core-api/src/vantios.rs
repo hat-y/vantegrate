@@ -46,6 +46,9 @@ use crate::modules::{RequireModule, Vantios};
 use crate::navigation::assemble_navigation;
 use crate::permission_sets::{begin, internal};
 use crate::vantios_prompt::{RuntimeContext, VantiosApp, new_data_delimiter};
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use vantegrate_core_types::vantios::TOOL_VANTIOS;
 
 const MAX_TEXT: usize = 8_000;
 /// Longest a run may take, tools and model rounds included.
@@ -65,6 +68,30 @@ const WRITE_TOOLS: &[&str] = &[
     "console.reply_thread",
     "console.assign_thread",
 ];
+
+/// Route guard of every `/api/v1/ai/*` endpoint: the tenant holds the `vantios` licence (403
+/// `MODULE_NOT_LICENSED`) AND the user holds `tool.vantios:execute` (403 `FORBIDDEN`). It runs as
+/// an extractor, so neither the body nor any data is touched before it passes.
+pub struct VantiosUser {
+    pub principal: Principal,
+}
+
+impl FromRequestParts<AppState> for VantiosUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let licensed = RequireModule::<Vantios>::from_request_parts(parts, state).await?;
+        licensed
+            .principal
+            .require(ResourceType::Tool, TOOL_VANTIOS, Action::Execute)?;
+        Ok(Self {
+            principal: licensed.principal,
+        })
+    }
+}
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -203,7 +230,7 @@ pub fn encode_sse(events: &[SseEvent]) -> String {
 
 async fn create_thread(
     State(state): State<AppState>,
-    guard: RequireModule<Vantios>,
+    guard: VantiosUser,
 ) -> Result<impl IntoResponse, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let id = tx
@@ -224,7 +251,7 @@ async fn create_thread(
 
 async fn read_thread(
     State(state): State<AppState>,
-    guard: RequireModule<Vantios>,
+    guard: VantiosUser,
     Path(id): Path<Uuid>,
 ) -> Result<Json<VantiosThreadDetailDto>, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
@@ -279,7 +306,7 @@ fn stored_trace(message_id: Uuid, stored: Value) -> Vec<VantiosToolTraceDto> {
 
 async fn run(
     State(state): State<AppState>,
-    guard: RequireModule<Vantios>,
+    guard: VantiosUser,
     Path(id): Path<Uuid>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
@@ -404,7 +431,7 @@ async fn run(
 
 async fn replay(
     State(state): State<AppState>,
-    guard: RequireModule<Vantios>,
+    guard: VantiosUser,
     Path((id, run_id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
