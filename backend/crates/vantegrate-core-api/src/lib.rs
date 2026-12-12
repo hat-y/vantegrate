@@ -61,5 +61,6 @@ pub mod tenancy;
 pub mod users;
 pub mod validation;
 pub mod vantios;
+pub mod vantios_prompt;
 pub mod views;
 pub mod web_chat_limit;

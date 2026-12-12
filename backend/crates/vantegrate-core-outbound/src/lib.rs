@@ -13,6 +13,8 @@
 mod config;
 mod error;
 mod http;
+mod llm;
+mod llm_openrouter;
 mod meta;
 mod n8n;
 mod openrouter;
@@ -26,6 +28,13 @@ pub use error::{
     OutboundError, Target, UPSTREAM_ERROR, UPSTREAM_MALFORMED, UPSTREAM_NOT_CONFIGURED,
     UPSTREAM_TIMEOUT,
 };
+#[cfg(any(test, feature = "test-util"))]
+pub use llm::FakeProvider;
+pub use llm::{
+    LlmChunk, LlmError, LlmFuture, LlmMessage, LlmProvider, LlmRequest, LlmStream, LlmToolCall,
+    LlmToolDef,
+};
+pub use llm_openrouter::OpenRouterProvider;
 pub use meta::{
     DEFAULT_META_BASE_URL, DEFAULT_META_TIMEOUT, MAX_BUBBLE_CHARS, MediaFile, MetaCloudClient,
     MetaError, WINDOW_CLOSED_CODE, split_bubbles,
@@ -40,6 +49,7 @@ pub use openrouter::{
 #[derive(Clone)]
 pub struct Outbound {
     openrouter: Option<OpenRouterClient>,
+    llm: Option<OpenRouterProvider>,
     n8n: Option<N8nClient>,
     arconte: Option<N8nClient>,
     meta: MetaCloudClient,
@@ -54,6 +64,10 @@ impl Outbound {
                 .openrouter
                 .clone()
                 .map(|c| OpenRouterClient::new(transport.clone(), c)),
+            llm: config
+                .openrouter
+                .clone()
+                .map(|c| OpenRouterProvider::new(transport.clone(), c)),
             n8n: config
                 .n8n
                 .clone()
@@ -72,6 +86,13 @@ impl Outbound {
 
     pub fn openrouter(&self) -> Result<&OpenRouterClient, OutboundError> {
         self.openrouter
+            .as_ref()
+            .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
+    }
+
+    /// The streaming LLM provider behind the [`LlmProvider`] trait (OpenRouter today).
+    pub fn llm_provider(&self) -> Result<&OpenRouterProvider, OutboundError> {
+        self.llm
             .as_ref()
             .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
     }
