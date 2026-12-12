@@ -657,6 +657,8 @@ impl TenantTx {
         Ok(done.rows_affected() == 1)
     }
 
+    /// Stores a write waiting for its owner's confirmation. `None` (nothing stored) when the
+    /// thread is not a live thread of `user_id` in this tenant.
     #[allow(clippy::too_many_arguments)]
     pub async fn insert_ai_pending_action(
         &mut self,
@@ -667,12 +669,13 @@ impl TenantTx {
         title: &str,
         summary: &str,
         expires_at: DateTime<Utc>,
-    ) -> Result<Uuid, StoreError> {
+    ) -> Result<Option<Uuid>, StoreError> {
         let id = new_id();
-        sqlx::query(
+        let done = sqlx::query(
             "INSERT INTO ai_pending_actions (id, tenant_id, thread_id, user_id, tool_name, \
                  payload, title, summary, expires_at) \
-             VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, $8, $9)",
+             SELECT $1, $2, t.id, t.user_id, $5, $6::text::jsonb, $7, $8, $9 \
+             FROM ai_threads t WHERE t.id = $3 AND t.user_id = $4 AND t.deleted_at IS NULL",
         )
         .bind(id)
         .bind(self.tenant_id)
@@ -685,7 +688,7 @@ impl TenantTx {
         .bind(expires_at)
         .execute(&mut **self)
         .await?;
-        Ok(id)
+        Ok((done.rows_affected() == 1).then_some(id))
     }
 
     /// The caller's own action. Another user's id (same tenant) and another tenant's id are

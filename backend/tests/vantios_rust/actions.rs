@@ -1,0 +1,373 @@
+//! Human confirmation (T6, S4, S7): a write tool only proposes; the owner's confirm runs it once,
+//! as the owner, with the stored payload, and leaves an audit row.
+
+use super::*;
+
+const AI: &str = "/api/v1/ai";
+const APPROVER: [&str; 3] = [
+    "app.arconte:visible",
+    "arconte_documents:read",
+    "tool.arconte_approve:execute",
+];
+
+fn grants(g: &[&str]) -> Vec<String> {
+    g.iter().map(|s| (*s).to_string()).collect()
+}
+
+/// A document in `review`, returned as `(id, code)`.
+async fn review_doc(supplier: &str) -> (Uuid, String) {
+    let id = Uuid::now_v7();
+    let code: String = sqlx::query_scalar(
+        "INSERT INTO arconte_documents (id, tenant_id, status, source, supplier_name, \
+           document_number, validation, alert_count, human_touched, created_at, document_type, \
+           letter, point_of_sale, supplier_tax_id, issue_date, due_date, currency, payment_terms, \
+           net_amount, non_taxed_amount, vat_amount, perceptions_amount, total_amount, cae, \
+           cae_due_date) \
+         SELECT $1, t.id, 'review', 'upload', $2, $3, '[]'::jsonb, 0, false, now(), \
+           'Factura', 'A', '0004', '30-71234567-8', DATE '2026-06-18', DATE '2026-07-18', 'ARS', \
+           'Contado', 340000, 0, 71400, 1100, 412500.00, '70123456789012', DATE '2026-06-28' \
+         FROM tenants t WHERE t.slug = 'acme' RETURNING code",
+    )
+    .bind(id)
+    .bind(supplier)
+    .bind(Uuid::now_v7().simple().to_string()[20..].to_string())
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    (id, code)
+}
+
+async fn doc_status(id: Uuid) -> (String, Option<Uuid>) {
+    sqlx::query_as("SELECT status, approved_by FROM arconte_documents WHERE id = $1")
+        .bind(id)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+}
+
+/// `setup_audit_trail` rows about this document.
+async fn audit_rows(id: Uuid) -> Vec<(String, Value)> {
+    sqlx::query_as(
+        "SELECT action, after FROM setup_audit_trail WHERE target_type = 'arconte_document' \
+         AND target_key = $1",
+    )
+    .bind(id.to_string())
+    .fetch_all(&sql().await)
+    .await
+    .unwrap()
+}
+
+async fn pending_row(id: &str) -> (String, String, Value, String, String, i64) {
+    sqlx::query_as(
+        "SELECT status, tool_name, payload, title, summary, \
+                EXTRACT(EPOCH FROM expires_at - created_at)::bigint \
+         FROM ai_pending_actions WHERE id = $1",
+    )
+    .bind(Uuid::parse_str(id).unwrap())
+    .fetch_one(&sql().await)
+    .await
+    .unwrap()
+}
+
+async fn messages(thread: &str, token: &str) -> Vec<(String, String)> {
+    let res = call(
+        Method::GET,
+        ACME,
+        &format!("{AI}/threads/{thread}"),
+        Some(token),
+        None,
+    )
+    .await;
+    res.assert_status(200);
+    res.body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["role"].as_str().unwrap().to_string(),
+                m["content"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+struct Proposal {
+    thread: String,
+    action: String,
+    events: Vec<Ev>,
+}
+
+/// Runs a turn in which the model asks to approve `doc`.
+async fn propose(token: &str, doc: Uuid) -> Proposal {
+    stub::ensure();
+    reset_settings().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, token, None).await;
+    let text = format!("[[S:approve|{doc}]] aprobá ese documento");
+    let mut res = post_run(&base_url, ACME, token, &thread, &text, None).await;
+    assert_eq!(res.status(), 200);
+    let events = read_events(&mut res, |_| false).await;
+    let action = events
+        .iter()
+        .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+        .map(|e| e.data["pending_action_id"].as_str().unwrap().to_string())
+        .unwrap_or_default();
+    Proposal {
+        thread,
+        action,
+        events,
+    }
+}
+
+async fn decide(token: &str, action: &str, verb: &str, body: Option<Value>) -> Res {
+    call(
+        Method::POST,
+        ACME,
+        &format!("{AI}/actions/{action}/{verb}"),
+        Some(token),
+        body,
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_write_tool_is_offered_only_with_the_write_capability() {
+    stub::ensure();
+    reset_settings().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let offered = |token: String| {
+        let base_url = base_url.clone();
+        async move {
+            let thread = new_thread(&base_url, ACME, &token, None).await;
+            let before = stub::count();
+            let mut res =
+                post_run(&base_url, ACME, &token, &thread, "[[S:plain]] hola", None).await;
+            read_events(&mut res, |_| false).await;
+            stub::since(before)[0].tools()
+        }
+    };
+    let reader = offered(user_with(&grants(&["arconte_documents:read"])).await).await;
+    assert!(reader.contains(&"arconte.list_docs".to_string()));
+    assert!(
+        !reader.contains(&"arconte.approve_doc".to_string()),
+        "{reader:?}"
+    );
+    let only_approve = offered(user_with(&grants(&["tool.arconte_approve:execute"])).await).await;
+    assert!(!only_approve.contains(&"arconte.approve_doc".to_string()));
+    let approver = offered(user_with(&grants(&APPROVER)).await).await;
+    assert!(
+        approver.contains(&"arconte.approve_doc".to_string()),
+        "{approver:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_model_calling_a_write_tool_stores_a_pending_action_and_changes_nothing() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, code) = review_doc("Norte Logística S.A.").await;
+    let before = stub::count();
+    let p = propose(&token, doc).await;
+    let names: Vec<&str> = p.events.iter().map(|e| e.event.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "TOOL_CALL_START",
+            "TOOL_CALL_RESULT",
+            "ACTION_CONFIRM_REQUIRED",
+            "TEXT_MESSAGE_DELTA",
+            "RUN_FINISHED"
+        ],
+        "{names:?}"
+    );
+    let ask = &p.events[2].data;
+    assert_eq!(ask["tool"], "arconte.approve_doc");
+    assert_eq!(ask["title"], format!("Aprobar {code}"));
+    assert_eq!(ask["summary"], "Norte Logística S.A. · $ 412.500,00");
+    assert_eq!(p.events[1].data["status"], "ok");
+
+    let (status, tool, payload, title, summary, ttl) = pending_row(&p.action).await;
+    assert_eq!(
+        (status.as_str(), tool.as_str()),
+        ("pending", "arconte.approve_doc")
+    );
+    assert_eq!(payload, json!({"id": doc.to_string()}));
+    assert_eq!(title, format!("Aprobar {code}"));
+    assert_eq!(summary, "Norte Logística S.A. · $ 412.500,00");
+    assert_eq!(ttl, 15 * 60);
+
+    assert_eq!(doc_status(doc).await, ("review".to_string(), None));
+    assert!(audit_rows(doc).await.is_empty());
+    let calls = stub::since(before);
+    assert_eq!(calls.len(), 2);
+    assert!(
+        calls[1].tools().is_empty(),
+        "the model only gets to tell the person"
+    );
+    assert!(calls[1].tool_results()[0].contains("NO se ejecutó"));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_owner_confirms_once_and_the_approval_is_audited_as_coming_from_vantios() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, code) = review_doc("Norte Logística S.A.").await;
+    let p = propose(&token, doc).await;
+
+    let done = decide(&token, &p.action, "confirm", None).await;
+    done.assert_status(200);
+    assert_eq!(done.body["status"], "confirmed");
+    assert_eq!(
+        done.body["resultSummary"],
+        format!("Documento {code} aprobado.")
+    );
+    let (status, approver) = doc_status(doc).await;
+    assert_eq!(status, "approved");
+    assert_eq!(approver, Some(sub(&token)));
+    let audit = audit_rows(doc).await;
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert_eq!(audit[0].0, "approve_document");
+    assert_eq!(audit[0].1["initiatedFrom"], "vantios");
+    assert_eq!(audit[0].1["pendingActionId"], p.action);
+    assert_eq!(pending_row(&p.action).await.0, "confirmed");
+    let history = messages(&p.thread, &token).await;
+    let last = history.last().unwrap();
+    assert_eq!(last.0, "assistant");
+    assert!(last.1.starts_with("Aprobado por Ana Vos · "), "{last:?}");
+    assert_eq!(last.1.len(), "Aprobado por Ana Vos · 00:00".len());
+
+    // Once: the second confirm (and a reject after it) are conflicts and change nothing.
+    for verb in ["confirm", "reject"] {
+        let again = decide(&token, &p.action, verb, None).await;
+        assert_eq!(again.status, 409, "{verb}: {}", again.body);
+        assert_eq!(again.body["code"], "AI_ACTION_NOT_PENDING");
+    }
+    assert_eq!(audit_rows(doc).await.len(), 1);
+    assert_eq!(messages(&p.thread, &token).await.len(), history.len());
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn another_user_and_an_unknown_id_get_404_and_nothing_runs() {
+    let owner = user_with(&grants(&APPROVER)).await;
+    let other = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Proveedor ajeno").await;
+    let p = propose(&owner, doc).await;
+    for verb in ["confirm", "reject"] {
+        let res = decide(&other, &p.action, verb, None).await;
+        assert_eq!(res.status, 404, "{verb}: {}", res.body);
+    }
+    let unknown = decide(&owner, &Uuid::now_v7().to_string(), "confirm", None).await;
+    assert_eq!(unknown.status, 404);
+    assert_eq!(pending_row(&p.action).await.0, "pending");
+    assert_eq!(doc_status(doc).await.0, "review");
+    assert!(audit_rows(doc).await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn an_expired_action_is_a_conflict_and_does_not_run() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Proveedor vencido").await;
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, &token, None).await;
+    let id = Uuid::now_v7();
+    let pool = sql().await;
+    sqlx::query(
+        "INSERT INTO ai_pending_actions (id, tenant_id, thread_id, user_id, tool_name, payload, \
+           title, summary, expires_at) \
+         SELECT $1, t.tenant_id, t.id, t.user_id, 'arconte.approve_doc', $3::text::jsonb, \
+           'Aprobar', '', now() - interval '1 minute' FROM ai_threads t WHERE t.id = $2",
+    )
+    .bind(id)
+    .bind(Uuid::parse_str(&thread).unwrap())
+    .bind(json!({"id": doc.to_string()}).to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let res = decide(&token, &id.to_string(), "confirm", None).await;
+    assert_eq!(res.status, 409, "{}", res.body);
+    assert_eq!(doc_status(doc).await.0, "review");
+    assert!(audit_rows(doc).await.is_empty());
+    assert_eq!(pending_row(&id.to_string()).await.0, "expired");
+    assert_eq!(
+        decide(&token, &id.to_string(), "reject", None).await.status,
+        409
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_capability_revoked_after_the_proposal_blocks_the_confirmation() {
+    let admin_token = admin().await;
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Proveedor revocado").await;
+    let p = propose(&token, doc).await;
+    // Take every permission set away from the user.
+    let user = sub(&token);
+    let sets = sqlx::query_scalar::<_, String>(
+        "SELECT ps.key FROM user_permission_sets ups \
+         JOIN permission_sets ps ON ps.id = ups.permission_set_id WHERE ups.user_id = $1",
+    )
+    .bind(user)
+    .fetch_all(&sql().await)
+    .await
+    .unwrap();
+    assert!(!sets.is_empty());
+    for key in sets {
+        let res = call(
+            Method::DELETE,
+            ACME,
+            &format!("/api/v1/users/{user}/permission-sets/{key}"),
+            Some(&admin_token),
+            None,
+        )
+        .await;
+        assert_eq!(res.status, 204, "{}", res.body);
+    }
+    let res = decide(&token, &p.action, "confirm", None).await;
+    assert_eq!(res.status, 403, "{}", res.body);
+    assert_eq!(doc_status(doc).await.0, "review");
+    assert!(audit_rows(doc).await.is_empty());
+    assert_eq!(
+        pending_row(&p.action).await.0,
+        "pending",
+        "the refused confirmation decided nothing"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn rejecting_leaves_the_record_unchanged_and_a_client_body_cannot_redirect_the_action() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Proveedor rechazado").await;
+    let p = propose(&token, doc).await;
+    let res = decide(&token, &p.action, "reject", None).await;
+    res.assert_status(200);
+    assert_eq!(res.body["status"], "rejected");
+    assert_eq!(doc_status(doc).await.0, "review");
+    assert!(audit_rows(doc).await.is_empty());
+    assert_eq!(pending_row(&p.action).await.0, "rejected");
+    let last = messages(&p.thread, &token).await.pop().unwrap();
+    assert_eq!(last, ("assistant".to_string(), "Cancelado".to_string()));
+    assert_eq!(decide(&token, &p.action, "confirm", None).await.status, 409);
+    assert_eq!(doc_status(doc).await.0, "review");
+
+    // A confirm that carries a different document (or tool) in its body is not obeyed.
+    let (stored, _) = review_doc("Proveedor guardado").await;
+    let (other, _) = review_doc("Proveedor ajeno al pedido").await;
+    let p = propose(&token, stored).await;
+    let res = decide(
+        &token,
+        &p.action,
+        "confirm",
+        Some(json!({"id": other.to_string(), "payload": {"id": other.to_string()}, "tool": "x"})),
+    )
+    .await;
+    res.assert_status(200);
+    assert_eq!(doc_status(stored).await.0, "approved");
+    assert_eq!(doc_status(other).await.0, "review");
+    assert!(audit_rows(other).await.is_empty());
+}

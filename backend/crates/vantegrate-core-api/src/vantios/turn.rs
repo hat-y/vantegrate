@@ -44,6 +44,8 @@ const MAX_CONTENT_CHARS: usize = 19_000;
 const MAX_TOOL_NAME_CHARS: usize = 64;
 const FLUSH_EVERY: usize = 16;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(300);
+/// How long the client has to take the terminal event once the run is over.
+const TERMINAL_SEND_TIMEOUT: Duration = Duration::from_secs(2);
 /// Events kept in memory when the database refuses them (the run itself continues).
 const MAX_PENDING_EVENTS: usize = 2_000;
 
@@ -59,6 +61,17 @@ pub struct ToolOutput {
     /// What the model reads: already field-filtered and wrapped as untrusted data.
     pub content: String,
     pub sources: Vec<String>,
+    /// A write the person has to confirm before it runs (the tool only stored it).
+    pub confirm: Option<Box<ConfirmRequest>>,
+}
+
+/// What `ACTION_CONFIRM_REQUIRED` carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfirmRequest {
+    pub pending_action_id: String,
+    pub tool: String,
+    pub title: String,
+    pub summary: String,
 }
 
 pub trait ToolExecutor: Send {
@@ -209,6 +222,17 @@ impl<S: RunStore> Emitter<S> {
     /// Anything but a text delta is stored BEFORE it is sent, so a client that reconnects after
     /// seeing it can always replay it. Deltas are sent first and stored with the next batch.
     async fn emit(&mut self, event: VantiosEvent) -> bool {
+        self.emit_event(event, false).await
+    }
+
+    /// The last event of the run. It is not raced against the run deadline (which has usually
+    /// passed by now): the client gets a short, fixed time to take it, and a client that already
+    /// left is still seen through `closed()`.
+    async fn emit_terminal(&mut self, event: VantiosEvent) -> bool {
+        self.emit_event(event, true).await
+    }
+
+    async fn emit_event(&mut self, event: VantiosEvent, terminal: bool) -> bool {
         self.seq += 1;
         let is_delta = matches!(event, VantiosEvent::TextMessageDelta { .. });
         let sse = SseEvent::from_typed(self.seq, &event);
@@ -221,8 +245,19 @@ impl<S: RunStore> Emitter<S> {
             self.flush().await;
         }
         if !self.client_gone {
-            let sent = guarded(&self.tx, self.deadline, self.tx.send(Ok(bytes))).await;
-            if !matches!(sent, Guarded::Done(Ok(()))) {
+            let delivered = if terminal {
+                tokio::select! {
+                    biased;
+                    () = self.tx.closed() => false,
+                    sent = tokio::time::timeout(TERMINAL_SEND_TIMEOUT, self.tx.send(Ok(bytes))) => {
+                        matches!(sent, Ok(Ok(())))
+                    }
+                }
+            } else {
+                let sent = guarded(&self.tx, self.deadline, self.tx.send(Ok(bytes))).await;
+                matches!(sent, Guarded::Done(Ok(())))
+            };
+            if !delivered {
                 self.client_gone = true;
             }
         }
@@ -256,6 +291,8 @@ struct RunState {
     ledger: Vec<LedgerCall>,
     ttft_ms: Option<u32>,
     tool_seq: u32,
+    /// A write is waiting for the person: the model gets one more round to say so, with no tools.
+    awaiting_confirmation: bool,
 }
 
 fn message_chars(m: &LlmMessage) -> usize {
@@ -371,7 +408,7 @@ async fn finish<S: RunStore>(
         }),
         (End::Failed(f), Ok(())) => run_error(&f),
     };
-    emitter.emit(terminal).await;
+    emitter.emit_terminal(terminal).await;
     emitter.flush().await;
 }
 
@@ -414,7 +451,7 @@ where
     let mut messages = input.messages.clone();
     for round in 0..=MAX_TOOL_ROUNDS {
         // The last round offers no tools: the model has to answer with what it has.
-        let offered = if round < MAX_TOOL_ROUNDS {
+        let offered = if round < MAX_TOOL_ROUNDS && !state.awaiting_confirmation {
             input.tools.clone()
         } else {
             Vec::new()
@@ -515,7 +552,7 @@ where
                 reason: "stream ended before completion",
             }));
         }
-        if calls.is_empty() || round == MAX_TOOL_ROUNDS {
+        if calls.is_empty() || round == MAX_TOOL_ROUNDS || state.awaiting_confirmation {
             return End::Finished;
         }
 
@@ -596,6 +633,7 @@ where
             summary: "Esa herramienta no está disponible para tu usuario.".to_string(),
             content: "La herramienta pedida no existe o el usuario no tiene permiso para usarla. No se ejecutó.".to_string(),
             sources: Vec::new(),
+            confirm: None,
         }
     } else {
         match parse_arguments(&call.arguments) {
@@ -638,6 +676,20 @@ where
     {
         return Err(End::Cancelled);
     }
+    if let Some(confirm) = output.confirm {
+        state.awaiting_confirmation = true;
+        if !emitter
+            .emit(VantiosEvent::ActionConfirmRequired {
+                pending_action_id: confirm.pending_action_id,
+                tool: confirm.tool,
+                title: confirm.title,
+                summary: confirm.summary,
+            })
+            .await
+        {
+            return Err(End::Cancelled);
+        }
+    }
     Ok(output.content)
 }
 
@@ -653,6 +705,7 @@ fn parse_arguments(raw: &str) -> Result<Value, ToolOutput> {
             summary: "La herramienta recibió argumentos inválidos.".to_string(),
             content: "Los argumentos no son un objeto JSON válido. Volvé a intentar con argumentos válidos.".to_string(),
             sources: Vec::new(),
+            confirm: None,
         }),
     }
 }
@@ -699,6 +752,7 @@ mod tests {
                 summary: "3 documentos".into(),
                 content: "<<<DATO>>> ...".into(),
                 sources: vec!["Documentos de Arconte".into()],
+                confirm: None,
             }
         }
     }
@@ -987,11 +1041,85 @@ mod tests {
         let mut short = input(&[]);
         short.deadline = Instant::now() + Duration::from_millis(150);
         drive(&provider, &mut tools, store.clone(), tx, short).await;
-        while rx.try_recv().is_ok() {}
+        let mut frames = Vec::new();
+        while let Ok(frame) = rx.try_recv() {
+            frames.push(String::from_utf8(frame.unwrap().to_vec()).unwrap());
+        }
         let shared = std::mem::take(&mut *store.0.lock().unwrap());
         let last = shared.events.last().unwrap();
         assert_eq!(last.data["code"], "timeout");
         assert_eq!(last.data["retryable"], true);
+        // The live client is told too, not only the replay.
+        let wire = frames.last().expect("the client received frames");
+        assert!(wire.contains("event: RUN_ERROR"), "{wire}");
+        assert!(wire.contains("\"code\":\"timeout\""), "{wire}");
+    }
+
+    struct Proposing;
+
+    impl ToolExecutor for Proposing {
+        async fn execute(&mut self, _tool: &str, _args: &Value) -> ToolOutput {
+            ToolOutput {
+                status: VantiosToolStatus::Ok,
+                summary: "Esperando tu confirmación".into(),
+                content: "NO se ejecutó".into(),
+                sources: Vec::new(),
+                confirm: Some(Box::new(ConfirmRequest {
+                    pending_action_id: "p-1".into(),
+                    tool: "arconte.approve_doc".into(),
+                    title: "Aprobar DOC-1".into(),
+                    summary: "Norte · $ 1,00".into(),
+                })),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_proposed_write_asks_for_confirmation_and_the_model_only_gets_to_say_so() {
+        let provider = FakeProvider::new(vec![
+            Ok(vec![
+                Ok(call("c1", "arconte.approve_doc", "{}")),
+                Ok(usage(1, 0, 1)),
+                Ok(done()),
+            ]),
+            Ok(vec![
+                Ok(text("Confirmalo en pantalla.")),
+                Ok(usage(1, 0, 1)),
+                Ok(done()),
+            ]),
+            Ok(vec![
+                Ok(call("c2", "arconte.approve_doc", "{}")),
+                Ok(done()),
+            ]),
+        ]);
+        let store = MemStore::default();
+        let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(64);
+        drive(
+            &provider,
+            &mut Proposing,
+            store.clone(),
+            tx,
+            input(&["arconte.approve_doc"]),
+        )
+        .await;
+        while rx.try_recv().is_ok() {}
+        let shared = std::mem::take(&mut *store.0.lock().unwrap());
+        assert_eq!(
+            names(&shared),
+            [
+                "TOOL_CALL_START",
+                "TOOL_CALL_RESULT",
+                "ACTION_CONFIRM_REQUIRED",
+                "TEXT_MESSAGE_DELTA",
+                "RUN_FINISHED"
+            ]
+        );
+        let ask = &shared.events[2].data;
+        assert_eq!(ask["pending_action_id"], "p-1");
+        assert_eq!(ask["title"], "Aprobar DOC-1");
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 2, "no round after the answer");
+        assert!(requests[1].tools.is_empty());
     }
 
     #[tokio::test]

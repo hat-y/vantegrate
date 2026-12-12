@@ -533,6 +533,7 @@ async fn a_pending_action_is_private_decided_once_and_never_after_it_expires() {
             soon,
         )
         .await
+        .unwrap()
         .unwrap();
     assert_eq!(action.get_version_num(), 7);
     let mine = tx
@@ -631,6 +632,7 @@ async fn a_pending_action_is_private_decided_once_and_never_after_it_expires() {
             soon,
         )
         .await
+        .unwrap()
         .unwrap();
     assert_eq!(
         tx.decide_ai_pending_action(a, admin, false).await.unwrap(),
@@ -656,6 +658,7 @@ async fn a_pending_action_is_private_decided_once_and_never_after_it_expires() {
             late,
         )
         .await
+        .unwrap()
         .unwrap();
     assert_eq!(
         tx.decide_ai_pending_action(b, admin, true).await.unwrap(),
@@ -775,4 +778,130 @@ async fn a_message_keeps_the_id_the_run_announced_and_the_role_label_is_the_role
         .insert_ai_message_with_id(announced, thread, "assistant", "otra", &json!([]))
         .await;
     assert_eq!(code(again), "23505", "an id is used once");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_draft_cannot_jump_to_archived_and_an_addendum_stops_at_600_characters() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
+    let long = |n: usize| "a".repeat(n);
+
+    let mut tx = store.begin_tenant(&globex).await.unwrap();
+    tx.insert_ai_profile_draft(&profile("Borrador"), None)
+        .await
+        .unwrap();
+    let err =
+        sqlx::query("UPDATE ai_tenant_profiles SET status = 'archived' WHERE status = 'draft'")
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+    assert_eq!(sqlstate(&err).as_deref(), Some("23514"), "{err}");
+    drop(tx);
+
+    for (chars, accepted) in [(600, true), (601, false)] {
+        let mut tx = store.begin_tenant(&globex).await.unwrap();
+        let content = AiProfileContent {
+            app_addenda: json!({"arconte": long(chars)}),
+            ..AiProfileContent::default()
+        };
+        let stored = tx.insert_ai_profile_draft(&content, None).await;
+        if accepted {
+            stored.unwrap_or_else(|e| panic!("{chars} chars must be accepted: {e}"));
+        } else {
+            assert_eq!(code(stored), "23514", "{chars} chars must be refused");
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_pending_action_needs_the_users_own_thread_and_only_moves_out_of_pending() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
+    let soon = Utc::now() + Duration::hours(1);
+
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let admin = user_by_email(&mut tx, "admin@example.test").await;
+    let agent = user_by_email(&mut tx, "agent@example.test").await;
+    let thread = tx.insert_ai_thread(admin).await.unwrap();
+    tx.commit().await.unwrap();
+
+    // Somebody else's thread (same tenant, another tenant) or an unknown one stores nothing.
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    for (thread, user) in [(thread, agent), (Uuid::now_v7(), admin)] {
+        let stored = tx
+            .insert_ai_pending_action(
+                thread,
+                user,
+                "arconte.approve_doc",
+                &json!({}),
+                "T",
+                "",
+                soon,
+            )
+            .await
+            .unwrap();
+        assert!(stored.is_none());
+    }
+    let mut other = store.begin_tenant(&globex).await.unwrap();
+    assert!(
+        other
+            .insert_ai_pending_action(
+                thread,
+                admin,
+                "arconte.approve_doc",
+                &json!({}),
+                "T",
+                "",
+                soon
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
+    drop(other);
+
+    // pending -> confirmed is final: no way back to pending, no other decision.
+    let id = tx
+        .insert_ai_pending_action(
+            thread,
+            admin,
+            "arconte.approve_doc",
+            &json!({}),
+            "T",
+            "",
+            soon,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        tx.decide_ai_pending_action(id, admin, true).await.unwrap(),
+        1
+    );
+    tx.commit().await.unwrap();
+    for sql in [
+        "UPDATE ai_pending_actions SET status = 'pending', decided_at = NULL WHERE id = $1",
+        "UPDATE ai_pending_actions SET status = 'rejected' WHERE id = $1",
+        "UPDATE ai_pending_actions SET status = 'expired' WHERE id = $1",
+    ] {
+        let mut tx = store.begin_tenant(&acme).await.unwrap();
+        let err = sqlx::query(sql)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(sqlstate(&err).as_deref(), Some("23514"), "{sql}: {err}");
+    }
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    assert_eq!(
+        tx.find_ai_pending_action(id, admin)
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        "confirmed"
+    );
 }

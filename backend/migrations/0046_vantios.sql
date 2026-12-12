@@ -208,11 +208,36 @@ CREATE TABLE ai_pending_actions (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     decided_at  TIMESTAMPTZ,
     UNIQUE (id, tenant_id),
+    CHECK ((status = 'pending') = (decided_at IS NULL)),
     FOREIGN KEY (thread_id, tenant_id) REFERENCES ai_threads (id, tenant_id),
     FOREIGN KEY (user_id, tenant_id) REFERENCES users (id, tenant_id)
 );
 
 CREATE INDEX ai_pending_actions_user_idx ON ai_pending_actions (tenant_id, user_id, status);
+
+-- What the person confirms is what runs: identity, tool, payload, text and expiry are frozen, and
+-- status moves only pending -> confirmed | rejected | expired (a decided action is final).
+CREATE FUNCTION ai_pending_actions_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (NEW.id, NEW.tenant_id, NEW.thread_id, NEW.user_id, NEW.tool_name, NEW.payload,
+        NEW.title, NEW.summary, NEW.expires_at, NEW.created_at)
+       IS DISTINCT FROM
+       (OLD.id, OLD.tenant_id, OLD.thread_id, OLD.user_id, OLD.tool_name, OLD.payload,
+        OLD.title, OLD.summary, OLD.expires_at, OLD.created_at) THEN
+        RAISE EXCEPTION 'a pending action cannot change what it will do' USING ERRCODE = '23514';
+    END IF;
+    IF OLD.status <> 'pending' THEN
+        IF (NEW.status, NEW.decided_at) IS DISTINCT FROM (OLD.status, OLD.decided_at) THEN
+            RAISE EXCEPTION 'action % was already decided', OLD.id USING ERRCODE = '23514';
+        END IF;
+    ELSIF NEW.status NOT IN ('pending', 'confirmed', 'rejected', 'expired') THEN
+        RAISE EXCEPTION 'invalid action status' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER ai_pending_actions_guard BEFORE UPDATE ON ai_pending_actions
+    FOR EACH ROW EXECUTE FUNCTION ai_pending_actions_guard();
 
 -- One row per LLM call. Cost is micro-USD (1 USD = 1_000_000), an integer.
 CREATE TABLE ai_usage_ledger (
