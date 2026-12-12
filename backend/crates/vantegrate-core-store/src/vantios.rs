@@ -2,6 +2,8 @@
 //! ledger (migration 0046). Every query runs on a [`TenantTx`]. Rows are never hard-deleted: a
 //! thread disappears by `deleted_at`, and reads skip it.
 
+use std::collections::{BTreeMap, HashMap};
+
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
@@ -40,6 +42,8 @@ pub struct AiSettings {
     pub max_voice_seconds: i32,
     pub users_can_delete_history: bool,
     pub mask_pii: bool,
+    /// `{ "<app slug>": [up to 4 questions of up to 120 chars] }`.
+    pub suggested_questions: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for AiSettings {
@@ -60,6 +64,7 @@ impl Default for AiSettings {
             max_voice_seconds: 90,
             users_can_delete_history: true,
             mask_pii: true,
+            suggested_questions: BTreeMap::new(),
         }
     }
 }
@@ -80,6 +85,7 @@ type AiSettingsRow = (
     i32,
     bool,
     bool,
+    String,
 );
 
 /// The editable text of a profile version (layer 2 of the prompt).
@@ -453,7 +459,7 @@ impl TenantTx {
             "SELECT enabled, assistant_name, light_model, standard_model, deep_model, \
                     monthly_budget_cents, alert_threshold_pct, cap_policy, retention_days, \
                     attachments_enabled, max_attachment_mb, voice_enabled, max_voice_seconds, \
-                    users_can_delete_history, mask_pii \
+                    users_can_delete_history, mask_pii, suggested_questions::text \
              FROM ai_tenant_settings",
         )
         .fetch_optional(&mut **self)
@@ -474,6 +480,7 @@ impl TenantTx {
             max_voice_seconds: r.12,
             users_can_delete_history: r.13,
             mask_pii: r.14,
+            suggested_questions: serde_json::from_str(&r.15).unwrap_or_default(),
         }))
     }
 
@@ -487,8 +494,10 @@ impl TenantTx {
             "INSERT INTO ai_tenant_settings (tenant_id, enabled, assistant_name, light_model, \
                  standard_model, deep_model, monthly_budget_cents, alert_threshold_pct, \
                  cap_policy, retention_days, attachments_enabled, max_attachment_mb, \
-                 voice_enabled, max_voice_seconds, users_can_delete_history, mask_pii, updated_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
+                 voice_enabled, max_voice_seconds, users_can_delete_history, mask_pii, \
+                 suggested_questions, updated_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, \
+                 $17::text::jsonb, $18) \
              ON CONFLICT (tenant_id) DO UPDATE SET \
                  enabled = EXCLUDED.enabled, assistant_name = EXCLUDED.assistant_name, \
                  light_model = EXCLUDED.light_model, standard_model = EXCLUDED.standard_model, \
@@ -501,7 +510,9 @@ impl TenantTx {
                  voice_enabled = EXCLUDED.voice_enabled, \
                  max_voice_seconds = EXCLUDED.max_voice_seconds, \
                  users_can_delete_history = EXCLUDED.users_can_delete_history, \
-                 mask_pii = EXCLUDED.mask_pii, updated_by = EXCLUDED.updated_by, \
+                 mask_pii = EXCLUDED.mask_pii, \
+                 suggested_questions = EXCLUDED.suggested_questions, \
+                 updated_by = EXCLUDED.updated_by, \
                  updated_at = clock_timestamp()",
         )
         .bind(self.tenant_id)
@@ -520,6 +531,7 @@ impl TenantTx {
         .bind(s.max_voice_seconds)
         .bind(s.users_can_delete_history)
         .bind(s.mask_pii)
+        .bind(serde_json::to_string(&s.suggested_questions).unwrap_or_else(|_| "{}".into()))
         .bind(updated_by)
         .execute(&mut **self)
         .await?;
@@ -815,5 +827,198 @@ impl TenantTx {
         .fetch_one(&mut **self)
         .await?;
         Ok(total)
+    }
+}
+
+/// The panel preferences of one user (`ai_user_prefs`). A user without a row has the defaults.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiUserPrefs {
+    pub show_steps: bool,
+    pub open_with_context: bool,
+    pub enter_sends: bool,
+    pub voice_language: String,
+}
+
+impl Default for AiUserPrefs {
+    fn default() -> Self {
+        Self {
+            show_steps: true,
+            open_with_context: true,
+            enter_sends: true,
+            voice_language: "es-AR".into(),
+        }
+    }
+}
+
+/// What one user spent this month (`user_id` is the ledger's; the name is `display_name`, or the
+/// email when the name is blank).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiUsageByUser {
+    pub user_id: Uuid,
+    pub name: String,
+    pub tokens: i64,
+    pub cost_micro_usd: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiUsageBySource {
+    pub source: String,
+    pub tokens: i64,
+    pub cost_micro_usd: i64,
+}
+
+/// Where the thread list stops: the next page starts strictly after this `(updated_at, id)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AiThreadCursor {
+    pub updated_at: DateTime<Utc>,
+    pub id: Uuid,
+}
+
+const MONTH_START: &str =
+    "date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'";
+
+impl TenantTx {
+    /// The caller's own preferences, or the defaults when never saved.
+    pub async fn ai_user_prefs(&mut self, user_id: Uuid) -> Result<AiUserPrefs, StoreError> {
+        let row: Option<(bool, bool, bool, String)> = sqlx::query_as(
+            "SELECT show_steps, open_with_context, enter_sends, voice_language \
+             FROM ai_user_prefs WHERE tenant_id = $1 AND user_id = $2",
+        )
+        .bind(self.tenant_id)
+        .bind(user_id)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(row.map_or_else(
+            AiUserPrefs::default,
+            |(show_steps, open_with_context, enter_sends, voice_language)| AiUserPrefs {
+                show_steps,
+                open_with_context,
+                enter_sends,
+                voice_language,
+            },
+        ))
+    }
+
+    /// Creates or replaces the caller's own row; no other user's row can be named.
+    pub async fn upsert_ai_user_prefs(
+        &mut self,
+        user_id: Uuid,
+        p: &AiUserPrefs,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO ai_user_prefs (tenant_id, user_id, show_steps, open_with_context, \
+                 enter_sends, voice_language) \
+             VALUES ($1, $2, $3, $4, $5, $6) \
+             ON CONFLICT (tenant_id, user_id) DO UPDATE SET \
+                 show_steps = EXCLUDED.show_steps, \
+                 open_with_context = EXCLUDED.open_with_context, \
+                 enter_sends = EXCLUDED.enter_sends, \
+                 voice_language = EXCLUDED.voice_language, updated_at = clock_timestamp()",
+        )
+        .bind(self.tenant_id)
+        .bind(user_id)
+        .bind(p.show_steps)
+        .bind(p.open_with_context)
+        .bind(p.enter_sends)
+        .bind(&p.voice_language)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// The caller's own live threads that already had a question (a title), newest first. Fetches
+    /// `limit` rows after `after`; the caller asks for one more than it shows to know if there is
+    /// a next page.
+    pub async fn list_ai_threads(
+        &mut self,
+        user_id: Uuid,
+        after: Option<AiThreadCursor>,
+        limit: i64,
+    ) -> Result<Vec<AiThread>, StoreError> {
+        let rows: Vec<AiThreadRow> = sqlx::query_as(
+            "SELECT id, user_id, title, app_slug, created_at, updated_at FROM ai_threads \
+             WHERE user_id = $1 AND deleted_at IS NULL AND title IS NOT NULL \
+               AND ($2::timestamptz IS NULL OR (updated_at, id) < ($2, $3)) \
+             ORDER BY updated_at DESC, id DESC LIMIT $4",
+        )
+        .bind(user_id)
+        .bind(after.map(|c| c.updated_at))
+        .bind(after.map_or_else(Uuid::nil, |c| c.id))
+        .bind(limit)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, user_id, title, app_slug, created_at, updated_at)| AiThread {
+                    id,
+                    user_id,
+                    title,
+                    app_slug,
+                    created_at,
+                    updated_at,
+                },
+            )
+            .collect())
+    }
+
+    /// Display names (the email when the name is blank) of the given users.
+    pub async fn ai_user_names(
+        &mut self,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, StoreError> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, COALESCE(NULLIF(btrim(display_name), ''), email) FROM users \
+             WHERE id = ANY($1)",
+        )
+        .bind(ids)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// The five users who spent the most this month (UTC), by cost then tokens.
+    pub async fn ai_usage_top_users(&mut self, n: i64) -> Result<Vec<AiUsageByUser>, StoreError> {
+        let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(&format!(
+            "SELECT l.user_id, COALESCE(NULLIF(btrim(u.display_name), ''), u.email), \
+                    SUM(l.tokens_in + l.tokens_out)::bigint, SUM(l.cost_micro_usd)::bigint \
+             FROM ai_usage_ledger l \
+             JOIN users u ON u.id = l.user_id AND u.tenant_id = l.tenant_id \
+             WHERE l.created_at >= {MONTH_START} \
+             GROUP BY l.user_id, u.display_name, u.email \
+             ORDER BY SUM(l.cost_micro_usd) DESC, SUM(l.tokens_in + l.tokens_out) DESC, l.user_id \
+             LIMIT $1"
+        ))
+        .bind(n)
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(user_id, name, tokens, cost_micro_usd)| AiUsageByUser {
+                user_id,
+                name,
+                tokens,
+                cost_micro_usd,
+            })
+            .collect())
+    }
+
+    /// This month's (UTC) tokens and cost per ledger source, biggest cost first.
+    pub async fn ai_usage_by_source(&mut self) -> Result<Vec<AiUsageBySource>, StoreError> {
+        let rows: Vec<(String, i64, i64)> = sqlx::query_as(&format!(
+            "SELECT source, SUM(tokens_in + tokens_out)::bigint, SUM(cost_micro_usd)::bigint \
+             FROM ai_usage_ledger WHERE created_at >= {MONTH_START} \
+             GROUP BY source ORDER BY SUM(cost_micro_usd) DESC, source"
+        ))
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(source, tokens, cost_micro_usd)| AiUsageBySource {
+                source,
+                tokens,
+                cost_micro_usd,
+            })
+            .collect())
     }
 }

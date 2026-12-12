@@ -15,7 +15,7 @@ use crate::app::AppState;
 use crate::error::ApiError;
 use crate::vantios::SseEvent;
 use crate::vantios_prompt::{
-    AppAddenda, PromptInput, RuntimeContext, TenantProfile, VantiosApp, compose,
+    AppAddenda, ComposedPrompt, PromptInput, RuntimeContext, TenantProfile, VantiosApp, compose,
 };
 
 /// Past turns (a user message and the answer) the model sees.
@@ -129,6 +129,15 @@ pub fn system_messages(
     app: VantiosApp,
     runtime: &RuntimeContext,
 ) -> Vec<LlmMessage> {
+    compose_prompt(profile, app, runtime).system_messages()
+}
+
+/// The layered prompt of a run (the playground also reports the tokens of each layer).
+pub fn compose_prompt(
+    profile: Option<&AiProfile>,
+    app: VantiosApp,
+    runtime: &RuntimeContext,
+) -> ComposedPrompt {
     let tenant_profile = profile.map(|p| TenantProfile {
         about: non_blank(&p.content.about),
         glossary: non_blank(&p.content.glossary),
@@ -152,7 +161,6 @@ pub fn system_messages(
         addenda: &addenda,
         runtime,
     })
-    .system_messages()
 }
 
 /// Writes events and the final rows of one run to Postgres, each in its own short transaction (no

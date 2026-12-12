@@ -8,6 +8,7 @@
 
 mod actions;
 mod permissions;
+mod setup;
 mod stub;
 mod turns;
 

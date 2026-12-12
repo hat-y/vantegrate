@@ -668,6 +668,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "ai_tenant_settings",
             "ai_threads",
             "ai_usage_ledger",
+            "ai_user_prefs",
             "arconte_document_counters",
             "arconte_document_lines",
             "arconte_documents",
