@@ -5,12 +5,13 @@
  * search, the documents table and the export menu. Mirrors design/arconte-os/01-mesa-de-entrada.
  *
  * One list request per (period, origin, search); the status and "Con alertas" filters narrow that
- * list in the browser, so every chip shows its count and a status change costs no request. The
- * list is polled while any document is `processing`.
+ * list in the browser, so every chip shows its count and a status change costs no request. Period,
+ * origin, search and status live in the URL, so a reload keeps them. The list is polled while any
+ * document is `processing`, and a new filter keeps the previous rows until the next answer arrives.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
   Download,
@@ -34,9 +35,10 @@ import {
   type DocumentStatus,
 } from '../lib/contract';
 import { useUploads, type UploadNotice } from '../lib/useUploads';
+import { inboxDays, oneOf, useUrlPatch } from '../lib/urlState';
 import DocumentsTable, { COLUMN_LABEL, SOURCE_ICON, isExportable, type ColumnKey } from './DocumentsTable';
 import UploadPanel from './UploadPanel';
-import { Btn, Card, FOCUS, useDismiss } from './ui';
+import { Btn, Card, FOCUS, useDismiss, useFocusTrap } from './ui';
 
 const POLL_MS = 4000;
 const FRESH_MS = 9000;
@@ -72,13 +74,8 @@ const ORIGIN_HINT: Record<DocumentSource, string> = {
   email: 'Documentos que llegan por correo',
 };
 
-function useDebounced<T>(value: T, ms: number): T {
-  const [state, setState] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setState(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return state;
+function readStatus(raw: string | null): StatusFilter {
+  return FILTERS.some((f) => f.key === raw) ? (raw as StatusFilter) : 'all';
 }
 
 function triggerDownload(blob: Blob, fileName: string) {
@@ -97,15 +94,46 @@ export default function InboxPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const settings = useQuery({ queryKey: ['arconte', 'settings'], queryFn: arconteDocuments.settings });
-  const [periodChoice, setPeriodChoice] = useState<number | null>(null);
+  const { sp, replace } = useUrlPatch();
+  const settings = useQuery({
+    queryKey: ['arconte', 'settings'],
+    queryFn: ({ signal }) => arconteDocuments.settings(signal),
+  });
+  const periodChoice = inboxDays(sp.get('days'));
   const days = periodChoice ?? settings.data?.defaultDays ?? (settings.isError ? DEFAULT_DAYS : null);
   const threshold = settings.data?.confidenceThreshold ?? DEFAULT_THRESHOLD;
 
-  const [origin, setOrigin] = useState<DocumentSource | null>(null);
-  const [search, setSearch] = useState('');
-  const query = useDebounced(search.trim(), 300);
-  const [filter, setFilter] = useState<StatusFilter>('all');
+  const origin = oneOf(sp.get('source'), SOURCES);
+  const filter = readStatus(sp.get('status'));
+  const [search, setSearch] = useState(() => sp.get('q') ?? '');
+  const query = useDeferredValue(search.trim());
+
+  function setOrigin(next: DocumentSource | null) {
+    replace((p) => {
+      if (next) p.set('source', next);
+      else p.delete('source');
+    });
+  }
+  function setFilter(next: StatusFilter) {
+    replace((p) => {
+      if (next === 'all') p.delete('status');
+      else p.set('status', next);
+    });
+  }
+  function setPeriodChoice(next: number) {
+    replace((p) => {
+      p.set('days', String(next));
+    });
+  }
+
+  useEffect(() => {
+    const current = sp.get('q') ?? '';
+    if (current === query) return;
+    replace((p) => {
+      if (query) p.set('q', query);
+      else p.delete('q');
+    });
+  }, [query, replace, sp]);
   const [hiddenCols, setHiddenCols] = useState<ReadonlySet<ColumnKey>>(new Set());
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
@@ -143,12 +171,16 @@ export default function InboxPage() {
   const list = useQuery({
     queryKey: ['arconte', 'documents', { days, origin, q: query }],
     enabled: days !== null,
-    queryFn: async () => {
-      const out = await arconteDocuments.list({
-        days: days as number,
-        source: origin ?? undefined,
-        q: query || undefined,
-      });
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const out = await arconteDocuments.list(
+        {
+          days: days as number,
+          source: origin ?? undefined,
+          q: query || undefined,
+        },
+        signal,
+      );
       onDocuments(out.documents);
       return out;
     },
@@ -180,6 +212,7 @@ export default function InboxPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const menuRef = useDismiss(menuOpen, closeMenu);
+  const menuTrap = useFocusTrap<HTMLUListElement>(menuOpen);
   const [exporting, setExporting] = useState(false);
 
   async function runExport(format: (typeof EXPORT_FORMATS)[number]) {
@@ -212,6 +245,8 @@ export default function InboxPage() {
   const [popover, setPopover] = useState<'filters' | 'columns' | null>(null);
   const closePopover = useCallback(() => setPopover(null), []);
   const popoverRef = useDismiss(popover !== null, closePopover);
+  const filtersTrap = useFocusTrap<HTMLDivElement>(popover === 'filters');
+  const columnsTrap = useFocusTrap<HTMLDivElement>(popover === 'columns');
 
   const base = list.data;
   const baseCount = base?.total ?? 0;
@@ -264,6 +299,7 @@ export default function InboxPage() {
             </Btn>
             {menuOpen ? (
               <ul
+                ref={menuTrap}
                 role="menu"
                 aria-label="Formato de exportación"
                 className="absolute right-0 top-11 z-40 m-0 min-w-[340px] list-none rounded-xl border border-border-subtle bg-surface p-1 shadow-modal"
@@ -416,6 +452,7 @@ export default function InboxPage() {
               </Btn>
               {popover === 'filters' ? (
                 <div
+                  ref={filtersTrap}
                   id="arconte-popover-filters"
                   className="absolute right-0 top-11 z-40 min-w-[260px] rounded-xl border border-border-subtle bg-surface p-3 shadow-modal"
                 >
@@ -449,6 +486,7 @@ export default function InboxPage() {
               </Btn>
               {popover === 'columns' ? (
                 <div
+                  ref={columnsTrap}
                   id="arconte-popover-columns"
                   className="absolute right-0 top-11 z-40 min-w-[260px] rounded-xl border border-border-subtle bg-surface p-3 shadow-modal"
                 >
@@ -555,7 +593,7 @@ export default function InboxPage() {
             <Btn onClick={() => void list.refetch()}>Reintentar</Btn>
           </div>
         ) : list.isPending ? (
-          <p role="status" className="px-4 py-16 text-center text-sm text-text-muted">
+          <p role="status" className="min-h-64 px-4 py-16 text-center text-sm text-text-muted">
             Cargando documentos…
           </p>
         ) : visible.length > 0 ? (
@@ -585,7 +623,7 @@ export default function InboxPage() {
             }
           />
         ) : (
-          <div className="px-4 py-16 text-center" data-testid="arconte-empty">
+          <div className="min-h-64 px-4 py-16 text-center" data-testid="arconte-empty">
             <h3 className="text-lg leading-7 text-text-muted">
               {baseCount === 0 && noFilters && days === 365
                 ? 'Todavía no hay documentos.'

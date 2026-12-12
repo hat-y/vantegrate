@@ -68,6 +68,42 @@ export function Card({
   );
 }
 
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+/** Keeps Tab inside the open panel and returns focus to whatever opened it. */
+export function useFocusTrap<T extends HTMLElement>(open: boolean) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    if (!open) return;
+    const root = ref.current;
+    if (!root) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const items = () =>
+      [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hasAttribute('disabled'));
+    items()[0]?.focus();
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Tab') return;
+      const list = items();
+      if (list.length === 0) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault();
+        first.focus();
+      }
+    };
+    root.addEventListener('keydown', onKeyDown);
+    return () => {
+      root.removeEventListener('keydown', onKeyDown);
+      if (previous && previous.isConnected) previous.focus();
+    };
+  }, [open]);
+  return ref;
+}
+
 /** Closes a popover on Escape and on a press outside of the returned ref's element. */
 export function useDismiss(open: boolean, onClose: () => void) {
   const rootRef = useRef<HTMLDivElement>(null);

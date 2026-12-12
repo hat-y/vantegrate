@@ -48,6 +48,8 @@ grants = [
     # Close/reopen and discard (conversation header).
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     # Arconte (T9): documents read/edit/delete, approve and export.
+    "app.arconte:visible",
+    "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
     "arconte_documents:read", "arconte_documents:edit", "arconte_documents:delete",
     "tool.arconte_approve:execute", "tool.arconte_export:execute",
     "categories:read",
@@ -115,6 +117,23 @@ grants = [
     "products:read",
     "app.sellium:visible",
     "tab.sellium.orders:visible",
+]
+
+[[permission_sets]]
+key = "arconte_operator"
+label = "Operador de Arconte"
+description = "Mesa de entrada, estadísticas y la consola: lee, corrige, aprueba y exporta comprobantes, sin administrar la configuración"
+grants = [
+    "app.arconte:visible",
+    "tab.arconte.estadisticas:visible",
+    "tab.arconte.mesa-de-entrada:visible",
+    "tab.arconte.consola:visible",
+    "tool.chat-console-read:execute",
+    "arconte_documents:read",
+    "arconte_documents:edit",
+    "arconte_documents:delete",
+    "tool.arconte_approve:execute",
+    "tool.arconte_export:execute",
 ]
 
 # A group whose muting set takes `orders:delete` back from every member of the group (S22, S25):

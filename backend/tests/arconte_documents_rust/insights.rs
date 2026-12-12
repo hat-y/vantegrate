@@ -267,3 +267,58 @@ async fn insights_need_the_app_and_the_read_capability() {
     let reader = user_with(ACME, &["app.arconte:visible", "arconte_documents:read"]).await;
     get(ACME, &path, &reader).await.ok(200);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn purchase_prices_are_the_priced_lines_of_approved_documents() {
+    let t = admin(ACME).await;
+    let article = token("Corte ");
+    let (approved, code) = insert_doc(ACME, &Seed::new("approved")).await;
+    insert_line(
+        approved,
+        1,
+        None,
+        &article,
+        "10",
+        Some("kg"),
+        "1500.50",
+        "15005.00",
+    )
+    .await;
+    let (review, _) = insert_doc(ACME, &Seed::new("review")).await;
+    let hidden = token("Oculto ");
+    insert_line(review, 1, None, &hidden, "1", None, "10", "10").await;
+
+    let year = get(ACME, &format!("{API}/purchase-prices?days=365"), &t)
+        .await
+        .ok(200);
+    assert_eq!(year["days"], 365);
+    let lines = year["lines"].as_array().unwrap();
+    let row = lines
+        .iter()
+        .find(|line| line["description"] == article)
+        .unwrap_or_else(|| panic!("{article} missing in {lines:?}"));
+    assert_eq!(row["code"], code);
+    assert!(
+        row["unitPrice"].as_str().unwrap().starts_with("1500.5"),
+        "{}",
+        row["unitPrice"]
+    );
+    assert_eq!(row["issueDate"], "2026-06-18");
+    assert!(
+        !lines.iter().any(|line| line["description"] == hidden),
+        "a document in review is not a purchase price"
+    );
+
+    let month = get(ACME, &format!("{API}/purchase-prices?days=30"), &t)
+        .await
+        .ok(200);
+    assert!(
+        !month["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line["description"] == article),
+        "the June invoice is outside the last 30 days"
+    );
+}

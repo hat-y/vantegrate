@@ -52,7 +52,7 @@ const NUMBER: Record<NumberKey, { label: string; hint: string }> = {
   },
   timeoutSec: {
     label: 'Tiempo máximo de espera (s)',
-    hint: 'Espera máxima de la respuesta de cada modelo. Entre 10 y 600.',
+    hint: 'Espera máxima de cada lectura. Entre 10 y 600.',
   },
   amountPercent: {
     label: 'Total por encima del promedio del proveedor (%)',
@@ -137,14 +137,14 @@ const ALERTS_SWITCH = sw(
 const ASK_SWITCH = sw(
   'Ask',
   'Preguntas en lenguaje natural',
-  'El cuadro «Preguntale a Arconte» de Estadísticas.',
+  'Reservado. No hay un cuadro de preguntas en la pantalla.',
 );
 
 /** What a save of each view sends. */
 const VIEW_MEMBERS: Record<ArconteSetupView, string[]> = {
   canales: ['features'],
   fiscal: ['features', 'fiscalFormats'],
-  lectura: ['features', 'readingModels', 'controlModel', 'confidenceThreshold', 'timeoutSec'],
+  lectura: ['features', 'confidenceThreshold', 'timeoutSec'],
   alertas: ['features', 'amountPercent', 'pricePercent', 'oldDays', 'dueSoonDays'],
   preguntas: ['features'],
   pantallas: ['defaultDays', 'defaultExportFormat', 'manualMinutes'],
@@ -156,8 +156,6 @@ const FISCAL_FORMAT_LABEL: Record<string, string> = { AR: 'Argentina · QR de AR
 interface Edits {
   features: Record<string, boolean>;
   numbers: Partial<Record<NumberKey, string>>;
-  readingModels?: string;
-  controlModel?: string;
   fiscalFormats?: string[];
   defaultDays?: number;
   defaultExportFormat?: string;
@@ -169,8 +167,6 @@ function isDirty(e: Edits): boolean {
   return (
     Object.keys(e.features).length > 0 ||
     Object.keys(e.numbers).length > 0 ||
-    e.readingModels !== undefined ||
-    e.controlModel !== undefined ||
     e.fiscalFormats !== undefined ||
     e.defaultDays !== undefined ||
     e.defaultExportFormat !== undefined
@@ -190,13 +186,6 @@ function bodyOf(view: ArconteSetupView, e: Edits): Record<string, unknown> {
   for (const [name, value] of Object.entries(e.numbers)) {
     if (allowed.has(name) && value !== undefined) body[name] = integerOrText(value);
   }
-  if (allowed.has('readingModels') && e.readingModels !== undefined) {
-    body.readingModels = e.readingModels
-      .split(',')
-      .map((m) => m.trim())
-      .filter(Boolean);
-  }
-  if (allowed.has('controlModel') && e.controlModel !== undefined) body.controlModel = e.controlModel;
   if (allowed.has('fiscalFormats') && e.fiscalFormats !== undefined) body.fiscalFormats = e.fiscalFormats;
   if (allowed.has('defaultDays') && e.defaultDays !== undefined) body.defaultDays = e.defaultDays;
   if (allowed.has('defaultExportFormat') && e.defaultExportFormat !== undefined) {
@@ -226,7 +215,11 @@ export interface ArconteSetupPageProps {
 export default function ArconteSetupPage({ view, section, item, canManage }: ArconteSetupPageProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: arconteDocuments.settings, retry: false });
+  const settings = useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: ({ signal }) => arconteDocuments.settings(signal),
+    retry: false,
+  });
   const [edits, setEdits] = useState<Edits>(NO_EDITS);
   const [problems, setProblems] = useState<FieldProblem[]>([]);
   const [denied, setDenied] = useState(false);
@@ -344,28 +337,6 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
     );
   }
 
-  function renderText(id: string, label: string, hint: string, value: string, pointer: string, onChange: (v: string) => void) {
-    const err = errorAt(pointer);
-    return (
-      <div className="flex min-w-0 flex-col gap-1">
-        <label htmlFor={id} className="text-sm font-semibold text-text-main">
-          {label}
-        </label>
-        <input
-          id={id}
-          type="text"
-          value={value}
-          disabled={readOnly}
-          aria-invalid={err ? true : undefined}
-          onChange={(ev) => onChange(ev.target.value)}
-          className={`${INPUT} ${err ? 'border-status-danger' : 'border-border-strong'} ${FOCUS}`}
-        />
-        <p className="text-xs leading-4 text-text-muted">{hint}</p>
-        <ErrorText text={err} />
-      </div>
-    );
-  }
-
   function renderSelect(
     id: string,
     label: string,
@@ -450,22 +421,6 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
         return (
           <>
             <div className="grid gap-5 p-5 sm:grid-cols-2">
-              {renderText(
-                'arconte-readingModels',
-                'Modelos de lectura',
-                'Entre 1 y 4 modelos separados por coma. Leen cada documento la primera vez.',
-                edits.readingModels ?? s.readingModels.join(', '),
-                '/readingModels',
-                (v) => setEdits((e) => ({ ...e, readingModels: v })),
-              )}
-              {renderText(
-                'arconte-controlModel',
-                'Modelo de control (relectura)',
-                'Hace la segunda lectura. Conviene que sea otro modelo.',
-                edits.controlModel ?? s.controlModel,
-                '/controlModel',
-                (v) => setEdits((e) => ({ ...e, controlModel: v })),
-              )}
               {renderNumber('confidenceThreshold')}
               {renderNumber('timeoutSec')}
             </div>
@@ -548,8 +503,7 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
         >
           <Info className="mt-0.5 size-4 flex-none" aria-hidden="true" />
           <span>
-            Solo lectura: cambiar esta configuración requiere el permiso de administración de Setup (setup:manage).
-            Podés ver los valores pero no editarlos.
+            Solo lectura. Podés ver los valores, y cambiarlos lo hace quien administra la configuración.
           </span>
         </div>
       ) : null}

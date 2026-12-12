@@ -9,6 +9,7 @@ import type {
   ArconteDocument,
   ArconteDocumentList,
   ArconteInsights,
+  ArcontePurchasePrices,
   ArconteSettings,
   ArconteUploadFile,
   ArconteUploadResponse,
@@ -76,12 +77,19 @@ function url(path: string, query?: Record<string, string | number | boolean | un
   return `${BASE}/${path}${qs ? `?${qs}` : ''}`;
 }
 
-async function json<T>(method: string, path: string, body?: unknown, query?: Record<string, string | number | boolean | undefined>): Promise<T> {
+async function json<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  query?: Record<string, string | number | boolean | undefined>,
+  signal?: AbortSignal,
+): Promise<T> {
   const res = await fetch(url(path, query), {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
+    signal,
   });
   const text = await res.text();
   if (!res.ok) throw problemOf(res.status, text);
@@ -95,22 +103,32 @@ export interface ListQuery {
 }
 
 export const arconteDocuments = {
-  list: (query: ListQuery) =>
-    json<ArconteDocumentList>('GET', 'documents', undefined, {
-      days: query.days,
-      source: query.source,
-      q: query.q,
-    }),
-  get: (id: string) => json<ArconteDocument>('GET', `documents/${encodeURIComponent(id)}`),
+  list: (query: ListQuery, signal?: AbortSignal) =>
+    json<ArconteDocumentList>(
+      'GET',
+      'documents',
+      undefined,
+      {
+        days: query.days,
+        source: query.source,
+        q: query.q,
+      },
+      signal,
+    ),
+  get: (id: string, signal?: AbortSignal) =>
+    json<ArconteDocument>('GET', `documents/${encodeURIComponent(id)}`, undefined, undefined, signal),
   patch: (id: string, body: Record<string, unknown>) =>
     json<ArconteDocument>('PATCH', `documents/${encodeURIComponent(id)}`, body),
   approve: (id: string) => json<ArconteDocument>('POST', `documents/${encodeURIComponent(id)}/approve`, {}),
   reprocess: (id: string) =>
     json<ArconteDocument>('POST', `documents/${encodeURIComponent(id)}/reprocess`, {}),
   remove: (id: string) => json<void>('DELETE', `documents/${encodeURIComponent(id)}`),
-  settings: () => json<ArconteSettings>('GET', 'settings'),
+  settings: (signal?: AbortSignal) => json<ArconteSettings>('GET', 'settings', undefined, undefined, signal),
   saveSettings: (body: Record<string, unknown>) => json<ArconteSettings>('PUT', 'settings', body),
-  insights: (days: number) => json<ArconteInsights>('GET', 'insights', undefined, { days }),
+  insights: (days: number, signal?: AbortSignal) =>
+    json<ArconteInsights>('GET', 'insights', undefined, { days }, signal),
+  purchasePrices: (days: number, signal?: AbortSignal) =>
+    json<ArcontePurchasePrices>('GET', 'purchase-prices', undefined, { days }, signal),
   /** URL of the stored original (served through the BFF, same origin, for the preview). */
   fileUrl: (id: string) => url(`documents/${encodeURIComponent(id)}/file`),
 };
@@ -120,8 +138,14 @@ export const arconteDocuments = {
  * thread: the Arconte documents a conversation carries, oldest first.
  */
 export const arconteConsole = {
-  documents: (conversationId: string) =>
-    json<ArconteConversationDocuments>('GET', `conversations/${encodeURIComponent(conversationId)}/documents`),
+  documents: (conversationId: string, signal?: AbortSignal) =>
+    json<ArconteConversationDocuments>(
+      'GET',
+      `conversations/${encodeURIComponent(conversationId)}/documents`,
+      undefined,
+      undefined,
+      signal,
+    ),
 };
 
 export interface ExportedFile {

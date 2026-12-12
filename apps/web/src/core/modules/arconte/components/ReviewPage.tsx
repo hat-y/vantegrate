@@ -10,10 +10,11 @@
  * with its validation recomputed) simply clears the edits.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useUrlPatch } from '../lib/urlState';
 import { Check, RefreshCw, Save, Trash2 } from 'lucide-react';
 import StatusPath from '@/core/components/ui/StatusPath';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
@@ -70,8 +71,8 @@ export default function ReviewPage({ id }: { id: string }) {
 
   const doc = useQuery({
     queryKey: ['arconte', 'document', id],
-    queryFn: async () => {
-      const out = await arconteDocuments.get(id);
+    queryFn: async ({ signal }) => {
+      const out = await arconteDocuments.get(id, signal);
       if (rereading.current && out.status !== 'processing') {
         rereading.current = false;
         toast({
@@ -84,7 +85,10 @@ export default function ReviewPage({ id }: { id: string }) {
     },
     refetchInterval: (q) => (q.state.data?.status === 'processing' ? POLL_MS : false),
   });
-  const settings = useQuery({ queryKey: ['arconte', 'settings'], queryFn: arconteDocuments.settings });
+  const settings = useQuery({
+    queryKey: ['arconte', 'settings'],
+    queryFn: ({ signal }) => arconteDocuments.settings(signal),
+  });
   const threshold = settings.data?.confidenceThreshold ?? DEFAULT_THRESHOLD;
 
   if (doc.isPending) {
@@ -139,20 +143,19 @@ function ReviewBody({
   const router = useRouter();
   const { toast } = useToast();
 
+  const { sp, replace } = useUrlPatch();
+  const tab = sp.get('tab') === 'lines' ? 'lines' : 'details';
+  function setTab(next: 'details' | 'lines') {
+    replace((p) => {
+      if (next === 'lines') p.set('tab', 'lines');
+      else p.delete('tab');
+    });
+  }
+
   const [draft, setDraft] = useState<Draft>({});
   const [linesDraft, setLinesDraft] = useState<LineDraft[] | null>(null);
-  const [tab, setTab] = useState<'details' | 'lines'>('details');
   const [busy, setBusy] = useState<null | 'save' | 'approve' | 'reread' | 'delete'>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // Temporary demo control for CLISA. It does not call Bejerman; remove it when the integration exists.
-  const [bejerman, setBejerman] = useState<'idle' | 'syncing' | 'done'>('idle');
-  const bejermanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (bejermanTimer.current) clearTimeout(bejermanTimer.current);
-    },
-    [],
-  );
 
   const status = doc.status;
   const reading = status === 'processing';
@@ -191,20 +194,6 @@ function ReviewBody({
   const showApprove = status !== 'approved' && status !== 'exported';
   const canApprove = showApprove && !reading && !whyBlocked && busy === null;
   const canSave = dirty && !invalid && !locked && !reading && busy === null;
-
-  function syncBejerman() {
-    if (reading || bejerman !== 'idle' || busy !== null) return;
-    setBejerman('syncing');
-    bejermanTimer.current = setTimeout(() => {
-      setBejerman('done');
-      const who = doc.supplierName ? ` de ${doc.supplierName}` : '';
-      toast({
-        title: 'Factura sincronizada con Bejerman',
-        description: `${doc.code}${who} quedó registrada en Bejerman.`,
-        type: 'success',
-      });
-    }, 700);
-  }
 
   const refreshLists = () => queryClient.invalidateQueries({ queryKey: ['arconte', 'documents'] });
   const store = (next: ArconteDocument) => queryClient.setQueryData(['arconte', 'document', doc.id], next);
@@ -329,11 +318,6 @@ function ReviewBody({
                     leído en <b className="font-semibold text-text-main">{formatSeconds(doc.processingMs)}</b>
                   </span>
                 ) : null}
-                {doc.model ? (
-                  <span>
-                    Modelo <b className="font-semibold text-text-main">{doc.model}</b>
-                  </span>
-                ) : null}
                 {doc.approvedAt ? (
                   <span>
                     <b className="font-semibold text-text-main">Aprobado el {isoToDmy(doc.approvedAt)}</b>
@@ -367,24 +351,6 @@ function ReviewBody({
                     Aprobar
                   </Btn>
                 ) : null}
-                <Btn
-                  variant={showApprove ? 'default' : 'primary'}
-                  disabled={reading || bejerman !== 'idle' || busy !== null}
-                  aria-busy={bejerman === 'syncing'}
-                  title="Registra la factura guardada en Bejerman"
-                  onClick={syncBejerman}
-                >
-                  {bejerman === 'done' ? (
-                    <Check className="size-4" aria-hidden="true" />
-                  ) : (
-                    <RefreshCw className={`size-4 ${bejerman === 'syncing' ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  )}
-                  {bejerman === 'done'
-                    ? 'Sincronizado con Bejerman'
-                    : bejerman === 'syncing'
-                      ? 'Sincronizando…'
-                      : 'Sincronizar con Bejerman'}
-                </Btn>
               </div>
               <p
                 id="arconte-approve-why"

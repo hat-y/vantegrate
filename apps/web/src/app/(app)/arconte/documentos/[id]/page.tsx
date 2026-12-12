@@ -1,4 +1,12 @@
-import ReviewPage from '@/core/modules/arconte/components/ReviewPage';
+import dynamic from 'next/dynamic';
+
+const ReviewPage = dynamic(() => import('@/core/modules/arconte/components/ReviewPage'), {
+  loading: () => (
+    <p role="status" className="min-h-64 py-16 text-center text-sm text-text-muted">
+      Cargando documento…
+    </p>
+  ),
+});
 
 interface RouteProps {
   params: Promise<{ id: string }>;

@@ -788,7 +788,35 @@ mod tests {
         let emails: Vec<_> = demo.users.iter().map(|u| u.email.as_str()).collect();
         assert_eq!(
             emails,
-            ["admin@bravik.example.test", "operator@bravik.example.test"]
+            [
+                "admin@bravik.example.test",
+                "operator@bravik.example.test",
+                "arconte@bravik.example.test",
+            ]
+        );
+        let arconte_user = demo
+            .users
+            .iter()
+            .find(|u| u.email == "arconte@bravik.example.test")
+            .unwrap();
+        assert_eq!(arconte_user.permission_sets, ["arconte_operator"]);
+        let arconte_set = demo
+            .permission_sets
+            .iter()
+            .find(|s| s.key == "arconte_operator")
+            .unwrap();
+        assert!(!arconte_set.grants.iter().any(|g| g == "setup:manage"));
+        assert!(
+            arconte_set
+                .grants
+                .iter()
+                .any(|g| g == "app.arconte:visible")
+        );
+        assert!(
+            arconte_set
+                .grants
+                .iter()
+                .any(|g| g == "tab.arconte.mesa-de-entrada:visible")
         );
         let operator = &demo.users[1];
         assert_eq!(operator.permission_sets, ["operator"]);

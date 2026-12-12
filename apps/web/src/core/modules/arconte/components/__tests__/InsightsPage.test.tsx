@@ -4,11 +4,14 @@
 // error states.
 
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import InsightsPage from '../InsightsPage';
 import type { ArconteInsights } from '../../lib/contract';
 import { installFetch, json, problem, renderWithProviders } from './kit';
+import { resetNav } from './navMock';
+
+vi.mock('next/navigation', () => import('./navMock'));
 
 function insights(over: Partial<ArconteInsights> = {}): ArconteInsights {
   return {
@@ -57,6 +60,7 @@ function insights(over: Partial<ArconteInsights> = {}): ArconteInsights {
 
 function api(byDays: Record<number, ArconteInsights | Response>) {
   return installFetch((c) => {
+    if (c.url.pathname === '/api/arconte/purchase-prices') return json({ days: 30, lines: [] });
     if (c.url.pathname !== '/api/arconte/insights') return undefined;
     const out = byDays[Number(c.url.searchParams.get('days'))];
     return out instanceof Response ? out : out ? json(out) : undefined;
@@ -64,6 +68,10 @@ function api(byDays: Record<number, ArconteInsights | Response>) {
 }
 
 const kpi = (id: string) => screen.getByTestId(`kpi-${id}`).textContent;
+
+beforeEach(() => {
+  resetNav();
+});
 
 afterEach(() => {
   cleanup();
@@ -179,7 +187,7 @@ describe('Estadísticas', () => {
     expect(screen.getByText('Todavía no hay documentos aprobados con proveedor y total.')).toBeTruthy();
   });
 
-  it('fills an empty period with the demo operation and still shows a period that has documents', async () => {
+  it('says the period is empty and still shows a period that has documents', async () => {
     api({
       30: insights({ received: 0, read: 0, untouched: 0, waiting: 0, failed: 0, withAlerts: 0 }),
       365: insights({
@@ -193,33 +201,36 @@ describe('Estadísticas', () => {
       }),
     });
     renderWithProviders(<InsightsPage />);
-    expect(await screen.findByText('Frigorífico del Litoral S.A.')).toBeTruthy();
-    expect(screen.queryByTestId('insights-empty')).toBeNull();
-    expect(screen.queryByText('No se recibieron documentos en este período.')).toBeNull();
+    expect(await screen.findByTestId('insights-empty')).toBeTruthy();
+    expect(screen.getByText('No se recibieron documentos en este período.')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '1 año' }));
     await waitFor(() => expect(kpi('received')).toBe('1.000'));
   });
 
-  it('shows the demo operation when the insights API fails', async () => {
+  it('shows the error and retries instead of sample figures', async () => {
+    let fail = true;
     installFetch((c) => {
       if (c.url.pathname !== '/api/arconte/insights') return undefined;
-      return problem(500, 'El servidor no respondió.', 'INTERNAL');
+      return fail ? problem(500, 'El servidor no respondió.', 'INTERNAL') : json(insights());
     });
     renderWithProviders(<InsightsPage />);
-    expect(await screen.findByText('Frigorífico del Litoral S.A.')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByText('No se pudieron cargar las estadísticas.')).toBeNull();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('El servidor no respondió.');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(kpi('received')).toBe('214'));
   });
 
-  it('opens the purchase-price base without asking the insights API again', async () => {
+  it('opens purchase prices from their own request', async () => {
     const fetch = api({ 30: insights() });
     renderWithProviders(<InsightsPage />);
     await screen.findByTestId('kpi-received');
     fireEvent.click(screen.getByRole('button', { name: 'Precios de compra' }));
-    expect(await screen.findByRole('heading', { name: 'Asado' })).toBeTruthy();
+    expect(await screen.findByText('Todavía no hay precios de compra en este período.')).toBeTruthy();
     expect(screen.queryByTestId('kpi-received')).toBeNull();
     expect(fetch.count('GET', '/api/arconte/insights')).toBe(1);
+    expect(fetch.count('GET', '/api/arconte/purchase-prices')).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Actividad' }));
     expect(await screen.findByTestId('kpi-received')).toBeTruthy();
   });

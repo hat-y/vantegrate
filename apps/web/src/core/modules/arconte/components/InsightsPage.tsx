@@ -4,15 +4,11 @@
  * Estadísticas (Arconte): what Arconte did with the documents of a period. Mirrors
  * design/arconte-os/03-insights.html with the real figures of `GET /api/v1/arconte/insights`:
  * range selector, Actualizar, KPI cards and the charts (volume, status, top suppliers, channels).
- * "Preguntale a Arconte" arrives later (S10) and is not shown.
- * "Precios de compra" is the CLISA base: articles, suppliers and a full Excel file, from a fixture
- * of processed invoices. It does not call this API.
- * When this period has no documents, or the API fails, the cards show `demoInsights` (the same
- * suppliers) so the panel is not blank before the tenant has history.
+ * "Precios de compra" lists the priced lines of approved and exported documents in the same period.
+ * An empty period says so. A failed request offers a retry. Neither one is filled with sample data.
  */
 
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Banknote,
@@ -27,10 +23,10 @@ import {
 } from 'lucide-react';
 import { arconteDocuments } from '../lib/client';
 import type { ArconteInsights } from '../lib/contract';
-import { demoInsights } from '../lib/demoInsights';
 import { formatMoney, formatNumber } from '../lib/format';
 import { BarList, StatusDonut, VolumeChart, sourceLabel, type Bar } from './InsightsCharts';
 import PurchasePricesPanel from './PurchasePricesPanel';
+import { dateParam, readInsightDays, useUrlPatch } from '../lib/urlState';
 import { Btn, Card, FOCUS } from './ui';
 
 const RANGES = [
@@ -169,18 +165,47 @@ function clock(ms: number): string {
 }
 
 export default function InsightsPage() {
-  const [days, setDays] = useState<number>(30);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const { sp, replace } = useUrlPatch();
+  const days = readInsightDays(sp.get('days'));
+  const from = dateParam(sp.get('from'));
+  const to = dateParam(sp.get('to'));
   const customRange = from !== '' || to !== '';
   const insightDays = days > 0 ? days : 365;
-  const [view, setView] = useState<'activity' | 'prices'>('activity');
+  const view = sp.get('view') === 'prices' ? 'prices' : 'activity';
+
+  function setDays(next: number) {
+    replace((p) => {
+      if (next === 30) p.delete('days');
+      else p.set('days', String(next));
+      p.delete('from');
+      p.delete('to');
+    });
+  }
+  function setFrom(next: string) {
+    replace((p) => {
+      if (next) p.set('from', next);
+      else p.delete('from');
+    });
+  }
+  function setTo(next: string) {
+    replace((p) => {
+      if (next) p.set('to', next);
+      else p.delete('to');
+    });
+  }
+  function setView(next: 'activity' | 'prices') {
+    replace((p) => {
+      if (next === 'prices') p.set('view', 'prices');
+      else p.delete('view');
+    });
+  }
+
   const query = useQuery({
     queryKey: ['arconte', 'insights', insightDays],
-    queryFn: () => arconteDocuments.insights(insightDays),
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }) => arconteDocuments.insights(insightDays, signal),
   });
-  const standIn = query.isError || query.data?.received === 0;
-  const data = standIn ? demoInsights(insightDays) : query.data;
+  const data = query.data;
 
   const suppliers: Bar[] =
     data?.topSuppliers.map((s) => ({
@@ -302,10 +327,30 @@ export default function InsightsPage() {
       </div>
 
       {view === 'prices' ? (
-        <PurchasePricesPanel days={days} from={from} to={to} />
+        <PurchasePricesPanel days={insightDays} from={from} to={to} />
+      ) : query.isError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-status-danger/40 bg-status-danger-soft p-5 text-sm text-status-danger"
+        >
+          <p>{query.error instanceof Error ? query.error.message : 'No se pudieron cargar las estadísticas.'}</p>
+          <Btn className="mt-3" onClick={() => void query.refetch()}>
+            Reintentar
+          </Btn>
+        </div>
       ) : !data ? (
-        <p role="status" className="px-4 py-16 text-center text-sm text-text-muted">
-          Cargando estadísticas…
+        <div role="status" aria-label="Cargando estadísticas" className="space-y-6">
+          <p className="sr-only">Cargando estadísticas…</p>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            {['recibidos', 'sin-tocar', 'espera', 'monto'].map((id) => (
+              <div key={id} className="min-h-32 rounded-xl border border-border-subtle bg-surface shadow-card" />
+            ))}
+          </div>
+          <div className="min-h-64 rounded-xl border border-border-subtle bg-surface shadow-card" />
+        </div>
+      ) : data.received === 0 ? (
+        <p data-testid="insights-empty" role="status" className="min-h-64 px-4 py-16 text-center text-sm text-text-muted">
+          No se recibieron documentos en este período.
         </p>
       ) : (
         <>

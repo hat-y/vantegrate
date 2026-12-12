@@ -3,7 +3,7 @@
 /**
  * AI summary — lives in the "Resumen" tab of the details drawer (it used to be
  * a header button + modal). The operator triggers it; the plain-text result is
- * shown inline with a model/usage attribution line. Not persisted.
+ * shown inline. The model name stays off the screen. Not persisted.
  *
  * Click → POST /api/chat/conversations/:id/summarize.
  */
@@ -66,14 +66,6 @@ export default function SummarizeButton({ conversationId }: SummarizeButtonProps
       {error ? (
         <p className="text-xs text-status-danger" role="alert">
           {error}
-        </p>
-      ) : null}
-      {result && (result.model || result.usage.promptTokens != null) ? (
-        <p className="text-xs text-text-muted">
-          {result.model ? <span className="font-mono">{result.model}</span> : null}
-          {result.usage.promptTokens != null || result.usage.completionTokens != null
-            ? ` · ${result.usage.promptTokens ?? '?'} in · ${result.usage.completionTokens ?? '?'} out`
-            : null}
         </p>
       ) : null}
     </div>

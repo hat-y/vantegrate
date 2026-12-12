@@ -28,7 +28,7 @@ const run = async () => {
 };
 
 describe('Resumen tab summarize', () => {
-  it('posts to the BFF route and shows the summary with model and usage', async () => {
+  it('posts to the BFF route and shows the summary without a model name', async () => {
     fetchMock.mockResolvedValue(
       reply({ body: { summary: 'Reclama un pedido demorado.', model: 'openai/gpt-4o-mini', usage: { promptTokens: 120, completionTokens: 35 } } }),
     );
@@ -37,7 +37,8 @@ describe('Resumen tab summarize', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('/api/chat/conversations/c1/summarize');
     expect(init.method).toBe('POST');
-    expect(screen.getByText('openai/gpt-4o-mini').parentElement?.textContent).toContain('120 in · 35 out');
+    expect(screen.queryByText('openai/gpt-4o-mini')).toBeNull();
+    expect(screen.queryByText(/in ·/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Volver a resumir' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
