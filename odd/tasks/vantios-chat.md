@@ -19,8 +19,8 @@ Fuente: `~/Downloads/vantegrateos-brand-kit/vantios_plan_arquitectura_y_costos.m
 
 | ID | Specs | Tarea | Ruta | Commit |
 |---|---|---|---|---|
-| T1 | S1, S2 | Assets de marca: favicon/app icons del pack navy en `apps/web/src/app`, manifest PWA, VdeLogo optimizado (WebP animado) en `public/vantios/` | inline | — |
-| T2 | S8, S4 | Contratos VantiOS en `vantegrate-core-types` (hilos, mensajes, eventos SSE, acciones pendientes, settings, perfil) + typeshare; errores RFC 9457 | inline | — |
+| T1 | S1, S2 | Assets de marca: favicon/app icons del pack navy en `apps/web/src/app`, manifest PWA, VdeLogo optimizado (WebP animado) en `public/vantios/` | inline | 1d8162d |
+| T2 | S8, S4 | Contratos VantiOS en `vantegrate-core-types` (hilos, mensajes, eventos SSE, acciones pendientes, settings, perfil) + typeshare; errores RFC 9457 | inline | 81606e5 |
 | T3 | S5, S6, S4, S8 | Migración: `ai_tenant_profiles` versionada, `ai_tenant_settings`, `ai_pending_actions`, `ai_usage_ledger` (UUIDv7, RLS); quitar `oficio_*`; tests RLS. Risk: item 1, 2 | inline | — |
 | T4 | S9, S6, S8 | Trait `LlmProvider` + OpenRouter con streaming y tool calling; compositor de capas del prompt | worker | — |
 | T5 | S4, S7 | Turno real: SSE streaming en Axum, loop de tools filtradas por permisos + FLS, replay `Last-Event-ID`, cancelación, ledger y cupo | worker | — |
@@ -39,3 +39,5 @@ Fuente: `~/Downloads/vantegrateos-brand-kit/vantios_plan_arquitectura_y_costos.m
 - **L3** Pedido: "Me falta el chat abierto tanto en desktop, como mobile. Tambien el hecho de las instrucciones del agente esto como lo vamos a controlar, porque acordate que por cada cliente es distinto digamos su contexto asi que estaria bueno tener un contexto para cada cliente pero eso realmente no se como seria. Me gustaria poder ver las demas opciones que tambien agregaste ahi. Si es posible en el momento que me pongas un ejemplo de como responderia y como se veria cuando busca tools o busca algo, eso estaria bastante bueno verlo tambien. SIempre hay que buscar la mejor arquitectura y demas"
 - **L4** Diseño `design/vantios-chat/`: 01 panel desktop, 02 sheet mobile, 03 Setup, 04 estados desktop, 05 estados mobile, 06 instrucciones por cliente. Aprobado: "Okey si me gusta" (incluye arquitectura de capas y `ai_tenant_profiles`).
 - **L5** Hallazgos del backend de Cursor: ids con `Uuid::now_v7` (ok); `begin()` fija solo `app.tenant_id`; DTOs armados con `json!` (viola regla 3); sin LLM real (`phase1-reader`); el BFF y el cliente bufferizan el SSE.
+- **L6** T1 hecho en 1d8162d: favicon.ico/icon.svg/apple-icon.png del pack navy, manifest PWA, icons 192/512/1024, VdeLogo recortado al disco como WebP animado de 168 px (158 KB, antes GIF 686 KB). tsc y eslint en verde.
+- **L7** T2 en 81606e5 (incluye la base sin commitear de Cursor, inseparable de T2 en `vantios.rs`): DTOs `vantios` en core-types (REST camelCase, SSE snake_case como el plan), `VantiosEvent` con 6 variantes y round-trip tests, dinero en centavos, typeshare regenerado (`--check` 0), clippy/fmt/test 0. Pendiente para T3: el store no selecciona `tool_trace`; `ai_threads` sin `updated_at`/`app_slug`; `RUN_FINISHED` perdió `ttft_ms` (volver como opcional en T5 para medir S4). Se quitó el preámbulo `oficio` (lo reemplaza el compositor de capas de T4).
