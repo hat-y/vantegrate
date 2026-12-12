@@ -996,6 +996,11 @@
   color: var(--color-text-main);
   line-height: 20px;
 }
+/* The rounded box draws the focus ring (:focus-within); the panel-wide :focus-visible outline
+   would add a second, square ring around the textarea. */
+.vantios-panel .vantios-box textarea:focus-visible {
+  outline: none;
+}
 .vantios-box textarea::placeholder {
   color: var(--color-text-placeholder);
 }
