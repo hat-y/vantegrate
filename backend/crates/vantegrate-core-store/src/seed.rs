@@ -583,6 +583,8 @@ async fn apply_tenant(
         tx.seed_core_navigation().await?;
         // T61: the chat console tools go to every set that manages setup.
         tx.seed_chat_console_grants().await?;
+        // VantiOS: its tools go to every set that manages setup too.
+        tx.seed_vantios_grants().await?;
         // T35: the module licences (the operator's provisioning) and the module each core
         // navigation entry belongs to (also for tenants seeded before 0019).
         tx.license_modules(&fixture.licensed_modules()).await?;

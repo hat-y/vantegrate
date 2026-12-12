@@ -12,6 +12,9 @@ import {
 } from './sessionTokens';
 
 export const SETUP_MANAGE_PERMISSION = 'setup:manage';
+/** Use VantiOS at all (the Rust API demands it on every `/api/v1/ai/*` route). */
+export const VANTIOS_USE_PERMISSION = 'tool.vantios:execute';
+export const VANTIOS_MODULE = 'vantios';
 
 export type MeResult =
   | { kind: 'ok'; user: MeUser; modules: string[]; defaultAppSlug: string | null }
@@ -74,6 +77,15 @@ export const fetchMe = cache(async (): Promise<MeResult> => {
     clearTimeout(timer);
   }
 });
+
+/** The chat is mounted only when the tenant is licensed AND the user holds the grant. */
+export function canUseVantios(me: MeResult): boolean {
+  return (
+    me.kind === 'ok' &&
+    me.modules.includes(VANTIOS_MODULE) &&
+    me.user.permissions.includes(VANTIOS_USE_PERMISSION)
+  );
+}
 
 export function canManageSetup(me: MeResult): boolean {
   return me.kind === 'ok' && me.user.permissions.includes(SETUP_MANAGE_PERMISSION);

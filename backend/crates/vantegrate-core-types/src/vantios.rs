@@ -9,6 +9,18 @@
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
+/// Tool keys of VantiOS, granted as `tool.<key>:execute` (a tool has one action, so "use" and
+/// "see consumption" are execute grants of their own tool, like the chat console tools).
+/// `vantios` opens and uses the chat at all; it gates every `/api/v1/ai/*` route.
+pub const TOOL_VANTIOS: &str = "vantios";
+/// Attach files to a message (declared now, its endpoints come in a later phase).
+pub const TOOL_ATTACHMENTS: &str = "vantios-attachments";
+/// Dictate by voice (declared now, its endpoints come in a later phase).
+pub const TOOL_VOICE: &str = "vantios-voice";
+/// See the consumption (usage and cost) of VantiOS.
+pub const TOOL_USAGE: &str = "vantios-usage";
+pub const VANTIOS_TOOLS: [&str; 4] = [TOOL_VANTIOS, TOOL_ATTACHMENTS, TOOL_VOICE, TOOL_USAGE];
+
 /// One conversation of the caller (`GET /api/v1/ai/threads/:id`, `POST .../threads`).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
