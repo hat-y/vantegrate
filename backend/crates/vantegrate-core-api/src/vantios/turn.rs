@@ -46,7 +46,8 @@ const FLUSH_EVERY: usize = 16;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(300);
 /// How long the client has to take the terminal event once the run is over.
 const TERMINAL_SEND_TIMEOUT: Duration = Duration::from_secs(2);
-/// Events kept in memory when the database refuses them (the run itself continues).
+/// Events kept in memory when the database refuses them. Past this the run is stopped: the replay
+/// would have a hole and the client is told so (`RUN_ERROR internal`, retryable).
 const MAX_PENDING_EVENTS: usize = 2_000;
 
 /// Where the SSE body reads from. Dropping the receiver is how a disconnect reaches the run.
@@ -129,6 +130,21 @@ struct Failure {
     message: &'static str,
     retryable: bool,
 }
+
+/// The provider's stream ended without saying it was done: whatever it carried (text, tool calls
+/// with possibly cut arguments) is not trusted.
+const TRUNCATED: Failure = Failure {
+    code: "provider_error",
+    message: "El proveedor de IA cortó la respuesta. Probá de nuevo.",
+    retryable: true,
+};
+
+/// Events could not be stored for so long that the replay of this run cannot be complete.
+const REPLAY_INCOMPLETE: Failure = Failure {
+    code: "internal",
+    message: "No pudimos guardar el progreso de la respuesta. Probá de nuevo.",
+    retryable: true,
+};
 
 const TIMED_OUT: Failure = Failure {
     code: "timeout",
@@ -214,6 +230,8 @@ struct Emitter<S> {
     pending: Vec<SseEvent>,
     last_flush: Instant,
     client_gone: bool,
+    /// Pending events passed [`MAX_PENDING_EVENTS`]: the replay of this run is incomplete.
+    replay_incomplete: bool,
 }
 
 impl<S: RunStore> Emitter<S> {
@@ -261,7 +279,7 @@ impl<S: RunStore> Emitter<S> {
                 self.client_gone = true;
             }
         }
-        !self.client_gone
+        !self.client_gone && !self.replay_incomplete
     }
 
     async fn flush(&mut self) {
@@ -275,8 +293,11 @@ impl<S: RunStore> Emitter<S> {
                     pending = self.pending.len(),
                     "vantios: run events not persisted"
                 );
-                if self.pending.len() > MAX_PENDING_EVENTS {
-                    self.pending.clear();
+                // Never dropped silently: the events stay queued (another flush may succeed) and
+                // the run is told to stop, so the client hears that its replay is incomplete.
+                if self.pending.len() > MAX_PENDING_EVENTS && !self.replay_incomplete {
+                    self.replay_incomplete = true;
+                    tracing::warn!("vantios: run stopped, its replay would be incomplete");
                 }
             }
         }
@@ -347,6 +368,7 @@ where
         pending: Vec::new(),
         last_flush: Instant::now(),
         client_gone: false,
+        replay_incomplete: false,
     };
     let mut state = RunState::default();
     let end = run_loop(provider, tools, &mut emitter, &mut state, &input).await;
@@ -359,6 +381,11 @@ async fn finish<S: RunStore>(
     end: End,
     input: &RunInput,
 ) {
+    let end = if emitter.replay_incomplete {
+        End::Failed(REPLAY_INCOMPLETE)
+    } else {
+        end
+    };
     let message_id = input.message_id.to_string();
     let content = match &end {
         End::Finished => {
@@ -547,10 +574,9 @@ where
         if let Some(end) = ended {
             return end;
         }
-        if !finished && calls.is_empty() {
-            return End::Failed(failure(&LlmError::Malformed {
-                reason: "stream ended before completion",
-            }));
+        // Nothing a stream that did not finish carried is acted on, tool calls least of all.
+        if !finished {
+            return End::Failed(TRUNCATED);
         }
         if calls.is_empty() || round == MAX_TOOL_ROUNDS || state.awaiting_confirmation {
             return End::Finished;
@@ -665,30 +691,31 @@ where
             Some(output.sources.clone())
         },
     });
-    if !emitter
+    let result_sent = emitter
         .emit(VantiosEvent::ToolCallResult {
             call_id,
             status: output.status,
             duration_ms,
             summary: output.summary,
         })
-        .await
-    {
-        return Err(End::Cancelled);
-    }
+        .await;
     if let Some(confirm) = output.confirm {
         state.awaiting_confirmation = true;
-        if !emitter
+        // The pending action is already stored: its event is persisted for replay even when the
+        // client left meanwhile (a gone client is not sent to, but the event is still stored).
+        let ask_sent = emitter
             .emit(VantiosEvent::ActionConfirmRequired {
                 pending_action_id: confirm.pending_action_id,
                 tool: confirm.tool,
                 title: confirm.title,
                 summary: confirm.summary,
             })
-            .await
-        {
+            .await;
+        if !(result_sent && ask_sent) {
             return Err(End::Cancelled);
         }
+    } else if !result_sent {
+        return Err(End::Cancelled);
     }
     Ok(output.content)
 }
@@ -1130,6 +1157,115 @@ mod tests {
         assert_eq!(
             shared.finalized.unwrap().content.as_deref(),
             Some(EMPTY_ANSWER)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stream_cut_after_tool_calls_does_not_execute_them_and_is_a_retryable_error() {
+        // The calls arrived but the provider never said it was done: their arguments may be cut.
+        let provider = FakeProvider::new(vec![Ok(vec![
+            Ok(call("c1", "arconte.list_docs", "{}")),
+            Ok(usage(10, 0, 2)),
+        ])]);
+        let (shared, _, _) = run(&provider, &["arconte.list_docs"]).await;
+        assert!(shared.executed.is_empty(), "{:?}", shared.executed);
+        assert_eq!(names(&shared), ["RUN_ERROR"]);
+        let data = &shared.events[0].data;
+        assert_eq!(data["code"], "provider_error");
+        assert_eq!(data["retryable"], true);
+        assert_eq!(provider.requests().len(), 1, "no second round");
+        let done = shared.finalized.unwrap();
+        assert!(done.trace.is_empty());
+        assert_eq!(done.ledger.len(), 1, "the call that was made is charged");
+    }
+
+    #[tokio::test]
+    async fn a_text_stream_cut_without_done_is_a_retryable_provider_error() {
+        let provider = FakeProvider::new(vec![Ok(vec![Ok(text("Hola"))])]);
+        let (shared, _, _) = run(&provider, &[]).await;
+        assert_eq!(names(&shared), ["TEXT_MESSAGE_DELTA", "RUN_ERROR"]);
+        assert_eq!(shared.events[1].data["code"], "provider_error");
+        assert_eq!(shared.events[1].data["retryable"], true);
+        assert_eq!(
+            shared.finalized.unwrap().content.as_deref(),
+            Some("Hola\n\n[interrumpido]")
+        );
+    }
+
+    /// A store whose event writes always fail; it counts what it was asked to write.
+    #[derive(Clone, Default)]
+    struct BrokenEvents(Arc<Mutex<Shared>>);
+
+    impl RunStore for BrokenEvents {
+        async fn persist_events(&mut self, _events: &[SseEvent]) -> Result<(), StoreFailed> {
+            Err(StoreFailed)
+        }
+
+        async fn finalize(&mut self, done: Finalized) -> Result<(), StoreFailed> {
+            self.0.lock().unwrap().finalized = Some(done);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn events_that_keep_failing_to_persist_end_the_run_with_a_retryable_internal_error() {
+        let mut chunks: Vec<LlmChunk> = (0..MAX_PENDING_EVENTS + 50).map(|_| text("x")).collect();
+        chunks.push(done());
+        let provider = FakeProvider::with_chunks(chunks);
+        let store = BrokenEvents::default();
+        let mut tools = Tools(store.0.clone());
+        let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(8192);
+        drive(&provider, &mut tools, store.clone(), tx, input(&[])).await;
+        let mut frames = Vec::new();
+        while let Ok(frame) = rx.try_recv() {
+            frames.push(String::from_utf8(frame.unwrap().to_vec()).unwrap());
+        }
+        // The live client is told the replay is incomplete instead of a clean finish.
+        let last = frames.last().expect("frames");
+        assert!(last.contains("event: RUN_ERROR"), "{last}");
+        assert!(last.contains("\"code\":\"internal\""), "{last}");
+        assert!(last.contains("\"retryable\":true"), "{last}");
+        assert!(
+            !frames.iter().any(|f| f.contains("RUN_FINISHED")),
+            "never a clean finish"
+        );
+        assert!(
+            frames.len() < MAX_PENDING_EVENTS + 50,
+            "the run stopped streaming once the replay could not be kept"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_confirmation_is_persisted_even_when_the_client_left_before_it() {
+        // The write was stored; the client hangs up while the tool runs. Replay must still have the
+        // ACTION_CONFIRM_REQUIRED that points at the pending action.
+        struct LeavingAfterProposal(Option<mpsc::Receiver<Result<Bytes, Infallible>>>);
+        impl ToolExecutor for LeavingAfterProposal {
+            async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
+                drop(self.0.take());
+                Proposing.execute(tool, args).await
+            }
+        }
+        let provider = FakeProvider::new(vec![Ok(vec![
+            Ok(call("c1", "arconte.approve_doc", "{}")),
+            Ok(done()),
+        ])]);
+        let store = MemStore::default();
+        let (tx, rx) = mpsc::channel::<Result<Bytes, Infallible>>(64);
+        let mut tools = LeavingAfterProposal(Some(rx));
+        drive(
+            &provider,
+            &mut tools,
+            store.clone(),
+            tx,
+            input(&["arconte.approve_doc"]),
+        )
+        .await;
+        let shared = std::mem::take(&mut *store.0.lock().unwrap());
+        assert!(
+            names(&shared).contains(&"ACTION_CONFIRM_REQUIRED"),
+            "{:?}",
+            names(&shared)
         );
     }
 }

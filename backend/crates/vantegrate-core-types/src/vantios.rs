@@ -309,6 +309,8 @@ pub struct VantiosProfileDto {
     pub draft: Option<VantiosProfileVersionDto>,
     /// Version of the locked core (layer 1), which only a release changes.
     pub nucleo_version: String,
+    /// Display name of the tenant the profile belongs to (for "para los usuarios de <tenant>").
+    pub tenant_name: String,
 }
 
 /// One row of the version history (`GET .../versions`).

@@ -22,10 +22,12 @@ use chrono::{Datelike, Duration, NaiveDate, Utc};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
+use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::arconte_documents::{
     ArconteDocumentFilter, ArconteDocumentRow, ArconteLineRow, ArcontePurchasePriceRow,
     ArconteSettingsRow, PatchValue, STUCK_PROCESSING_MINUTES,
 };
+use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
     ArconteDocumentSummary, ArconteExportRequest, ArconteInsights, ArconteInsightsSlice,
@@ -1330,11 +1332,15 @@ async fn approve_document(
     require(&principal, Cap::Approve)?;
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let row = tx
-        .find_arconte_document(id, true)
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(not_found)?;
+    approve_in_tx(&mut tx, principal.user.id, id, None).await?;
+    let out = detail(&mut tx, id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(out))
+}
+
+/// `Ok` when a document can be approved in its current state: in Revisión or Validado and without
+/// unresolved validation errors.
+pub(crate) fn approvable(row: &ArconteDocumentRow) -> Result<(), ApiError> {
     if !matches!(row.status.as_str(), "review" | "validated") {
         return Err(invalid_state(
             "Solo se puede aprobar un documento en Revisión o Validado.",
@@ -1346,8 +1352,27 @@ async fn approve_document(
             "El documento tiene errores de validación sin resolver: corregilos antes de aprobar.",
         ));
     }
+    Ok(())
+}
+
+/// The one approval, for the REST route and for VantiOS' confirmation: locks the live document,
+/// checks the state and the validations, approves it as `actor` and writes the audit row, all in
+/// the caller's transaction (the caller commits). `origin` adds members to the audit `after`
+/// (VantiOS sends where the approval came from). Returns the document as it was before.
+pub(crate) async fn approve_in_tx(
+    tx: &mut TenantTx,
+    actor: Uuid,
+    id: Uuid,
+    origin: Option<Value>,
+) -> Result<ArconteDocumentRow, ApiError> {
+    let row = tx
+        .find_arconte_document(id, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    approvable(&row)?;
     if !tx
-        .approve_arconte_document(id, principal.user.id)
+        .approve_arconte_document(id, actor)
         .await
         .map_err(|e| internal(&e))?
     {
@@ -1355,9 +1380,23 @@ async fn approve_document(
             "Solo se puede aprobar un documento en Revisión o Validado.",
         ));
     }
-    let out = detail(&mut tx, id).await?;
-    tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(out))
+    let before = serde_json::json!({"status": row.status});
+    let mut after = serde_json::json!({"status": "approved"});
+    if let (Some(Value::Object(extra)), Some(members)) = (origin, after.as_object_mut()) {
+        members.extend(extra);
+    }
+    tx.insert_setup_audit(&SetupAuditEntry {
+        actor,
+        action: "approve_document",
+        section: "arconte",
+        target_type: "arconte_document",
+        target_key: &id.to_string(),
+        before: Some(&before),
+        after: Some(&after),
+    })
+    .await
+    .map_err(|e| internal(&e))?;
+    Ok(row)
 }
 
 /// Back to `processing` and enqueues the reading job (`arconte.read`) in the same transaction.

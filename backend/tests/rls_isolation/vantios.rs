@@ -303,7 +303,9 @@ async fn profile_versions_publish_atomically_and_published_rows_are_immutable() 
             .unwrap(),
         1
     );
-    assert_eq!(tx.publish_ai_profile_draft().await.unwrap(), Some(1));
+    let done = tx.publish_ai_profile_draft().await.unwrap().unwrap();
+    assert_eq!(done.published.version, 1);
+    assert!(done.replaced.is_none(), "nothing was live before");
     assert!(tx.draft_ai_profile().await.unwrap().is_none());
     let published = tx.published_ai_profile().await.unwrap().unwrap();
     assert_eq!(published.content.about, "Primera v2");
@@ -313,9 +315,8 @@ async fn profile_versions_publish_atomically_and_published_rows_are_immutable() 
         0,
         "no draft left"
     );
-    assert_eq!(
-        tx.publish_ai_profile_draft().await.unwrap(),
-        None,
+    assert!(
+        tx.publish_ai_profile_draft().await.unwrap().is_none(),
         "nothing to publish"
     );
     tx.commit().await.unwrap();
@@ -327,7 +328,9 @@ async fn profile_versions_publish_atomically_and_published_rows_are_immutable() 
         .await
         .unwrap();
     assert_eq!(v2.version, 2);
-    assert_eq!(tx.publish_ai_profile_draft().await.unwrap(), Some(2));
+    let done = tx.publish_ai_profile_draft().await.unwrap().unwrap();
+    assert_eq!(done.published.version, 2);
+    assert_eq!(done.replaced.as_ref().map(|p| p.version), Some(1));
     let versions = tx.list_ai_profile_versions().await.unwrap();
     let shape: Vec<_> = versions
         .iter()
@@ -1108,5 +1111,98 @@ async fn the_thread_list_is_the_callers_own_newest_first_titled_and_keyset_paged
             .await
             .unwrap()
             .is_empty()
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_pending_action_on_a_deleted_thread_or_a_thread_of_somebody_else_is_not_stored() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let admin = user_by_email(&mut tx, "admin@example.test").await;
+    let agent = user_by_email(&mut tx, "agent@example.test").await;
+    let soon = Utc::now() + Duration::hours(1);
+    let thread = tx.insert_ai_thread(admin).await.unwrap();
+    let propose = |thread: Uuid, user: Uuid| {
+        (
+            thread,
+            user,
+            "arconte.approve_doc",
+            json!({"id": "doc-1"}),
+            "Aprobar",
+            "",
+            soon,
+        )
+    };
+    let (t, u, tool, payload, title, summary, at) = propose(thread, admin);
+    assert!(
+        tx.insert_ai_pending_action(t, u, tool, &payload, title, summary, at)
+            .await
+            .unwrap()
+            .is_some(),
+        "the live thread of the owner accepts it"
+    );
+    let (t, u, tool, payload, title, summary, at) = propose(thread, agent);
+    assert!(
+        tx.insert_ai_pending_action(t, u, tool, &payload, title, summary, at)
+            .await
+            .unwrap()
+            .is_none(),
+        "somebody else's thread"
+    );
+    sqlx::query("UPDATE ai_threads SET deleted_at = now() WHERE id = $1")
+        .bind(thread)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let before = count(&mut tx, "ai_pending_actions").await;
+    let (t, u, tool, payload, title, summary, at) = propose(thread, admin);
+    assert!(
+        tx.insert_ai_pending_action(t, u, tool, &payload, title, summary, at)
+            .await
+            .unwrap()
+            .is_none(),
+        "a soft-deleted thread"
+    );
+    assert_eq!(count(&mut tx, "ai_pending_actions").await, before);
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn publishing_returns_the_row_that_went_live_not_the_draft_read_before() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    // A tenant of its own and a rolled-back transaction: the shared profile lineage is untouched.
+    let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
+    let mut tx = store.begin_tenant(&globex).await.unwrap();
+    if tx.draft_ai_profile().await.unwrap().is_some() {
+        tx.publish_ai_profile_draft().await.unwrap();
+    }
+    let live_before = tx.published_ai_profile().await.unwrap();
+    tx.insert_ai_profile_draft(&profile("Leído"), None)
+        .await
+        .unwrap();
+    // What a publisher reads first ...
+    let read = tx.draft_ai_profile().await.unwrap().unwrap();
+    assert_eq!(read.content.about, "Leído");
+    // ... and the draft changes before the publish call.
+    assert_eq!(
+        tx.update_ai_profile_draft(&profile("Editado después"))
+            .await
+            .unwrap(),
+        1
+    );
+    let done = tx.publish_ai_profile_draft().await.unwrap().unwrap();
+    assert_eq!(done.published.content.about, "Editado después");
+    assert_eq!(done.published.version, read.version);
+    assert_eq!(done.published.status, "published");
+    assert_eq!(
+        done.replaced.map(|p| (p.version, p.content)),
+        live_before.map(|p| (p.version, p.content)),
+        "the replaced row is the one that was live under the lock"
+    );
+    assert_eq!(
+        tx.published_ai_profile().await.unwrap().unwrap().content,
+        done.published.content
     );
 }
