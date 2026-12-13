@@ -21,6 +21,7 @@ async fn user_id(tx: &mut vantegrate_core_store::TenantTx) -> Uuid {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_thread_of_another_tenant_is_invisible_and_replay_does_not_write() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -122,6 +123,7 @@ fn usage(user: Option<Uuid>, micro: i64) -> AiUsageEntry {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn every_vantios_table_forces_rls_with_a_tenant_policy() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let pool = pool(1).await;
     for table in [
         "ai_threads",
@@ -164,6 +166,7 @@ async fn every_vantios_table_forces_rls_with_a_tenant_policy() {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_thread_keeps_its_app_and_bumps_updated_at_and_messages_carry_the_tool_trace() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let mut tx = store.begin_tenant(&acme).await.unwrap();
@@ -193,6 +196,7 @@ async fn a_thread_keeps_its_app_and_bumps_updated_at_and_messages_carry_the_tool
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn settings_default_without_a_row_are_isolated_and_the_checks_refuse_bad_values() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -287,6 +291,7 @@ async fn settings_default_without_a_row_are_isolated_and_the_checks_refuse_bad_v
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn profile_versions_publish_atomically_and_published_rows_are_immutable() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -418,6 +423,7 @@ async fn profile_versions_publish_atomically_and_published_rows_are_immutable() 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn profile_text_limits_are_enforced_by_the_table() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
     let long = |n: usize| "a".repeat(n);
@@ -479,6 +485,7 @@ async fn profile_text_limits_are_enforced_by_the_table() {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_profile_seed_inserts_only_when_the_tenant_has_no_profile() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let bravik = store.find_active_tenant("bravik").await.unwrap().unwrap();
     let mut tx = store.begin_tenant(&bravik).await.unwrap();
@@ -533,6 +540,7 @@ async fn the_profile_seed_inserts_only_when_the_tenant_has_no_profile() {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_pending_action_is_private_decided_once_and_never_after_it_expires() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -718,6 +726,7 @@ async fn a_pending_action_is_private_decided_once_and_never_after_it_expires() {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_usage_month_is_the_buenos_aires_month_for_the_tenant_the_person_and_the_list() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     use vantegrate_core_store::vantios::month_start;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
@@ -789,6 +798,7 @@ async fn the_usage_month_is_the_buenos_aires_month_for_the_tenant_the_person_and
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_usage_ledger_sums_the_month_per_tenant_and_refuses_bad_rows() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -874,6 +884,7 @@ async fn the_usage_ledger_sums_the_month_per_tenant_and_refuses_bad_rows() {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_message_keeps_the_id_the_run_announced_and_the_role_label_is_the_roles() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let mut tx = store.begin_tenant(&acme).await.unwrap();
@@ -904,6 +915,7 @@ async fn a_message_keeps_the_id_the_run_announced_and_the_role_label_is_the_role
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_draft_cannot_jump_to_archived_and_an_addendum_stops_at_600_characters() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
     let long = |n: usize| "a".repeat(n);
@@ -938,6 +950,7 @@ async fn a_draft_cannot_jump_to_archived_and_an_addendum_stops_at_600_characters
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_pending_action_needs_the_users_own_thread_and_only_moves_out_of_pending() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -1030,6 +1043,7 @@ async fn a_pending_action_needs_the_users_own_thread_and_only_moves_out_of_pendi
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn user_prefs_default_without_a_row_and_belong_to_one_user_in_one_tenant() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -1096,6 +1110,7 @@ async fn user_prefs_default_without_a_row_and_belong_to_one_user_in_one_tenant()
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn suggested_questions_are_checked_per_app_and_the_ledger_knows_the_playground() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -1162,6 +1177,7 @@ async fn suggested_questions_are_checked_per_app_and_the_ledger_knows_the_playgr
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_thread_list_is_the_callers_own_newest_first_titled_and_keyset_paged() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
@@ -1232,6 +1248,7 @@ async fn the_thread_list_is_the_callers_own_newest_first_titled_and_keyset_paged
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_pending_action_on_a_deleted_thread_or_a_thread_of_somebody_else_is_not_stored() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let mut tx = store.begin_tenant(&acme).await.unwrap();
@@ -1286,6 +1303,7 @@ async fn a_pending_action_on_a_deleted_thread_or_a_thread_of_somebody_else_is_no
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn publishing_returns_the_row_that_went_live_not_the_draft_read_before() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     // A tenant of its own and a rolled-back transaction: the shared profile lineage is untouched.
     let globex = store.find_active_tenant("globex").await.unwrap().unwrap();
