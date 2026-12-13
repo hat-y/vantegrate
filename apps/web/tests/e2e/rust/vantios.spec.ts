@@ -53,6 +53,12 @@ async function clickSave(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
 }
 
+/** The operator set's "VantiOS · Acciones" pane, through its deep link (`?key=…&pane=vantios`). */
+async function openVantiosPane(page: Page): Promise<void> {
+  await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets?key=operator&pane=vantios'));
+  await expect(page.getByRole('heading', { name: 'VantiOS · Acciones' }).first()).toBeVisible();
+}
+
 test.describe('VantiOS chat', () => {
   test('desktop: FAB, docked panel, streamed answer with a tool step, Esc returns focus', async ({ browser }, info) => {
     test.skip(!STUB_WIRED, 'needs E2E_LLM_STUB_URL and E2E_LLM_STUB_KEY (see run-e2e.sh)');
@@ -210,7 +216,7 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: the actions table lists the 15 actions by app, and the admin enables one with its confirmation', async ({
+  test('setup: the actions table is read-only, and an action is granted in a permission set (S13)', async ({
     browser,
   }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
@@ -224,32 +230,59 @@ test.describe('VantiOS chat', () => {
       for (const app of ['Arconte', 'Consola', 'Registros', 'Pedidos de Sellium']) {
         await expect(table.locator('th[scope="rowgroup"]').getByText(app, { exact: true })).toBeVisible();
       }
-      await expect(table.locator('tbody code').filter({ hasText: /^(arconte|console|records|orders)\./ })).toHaveCount(15);
+      await expect(table.locator('tbody code').filter({ hasText: /^tool\.vantios-(arconte|console|records|orders)-/ })).toHaveCount(15);
       // Irreversible ones carry the pill: approve, export, cancel, ship, deliver.
       await expect(table.getByText('Irreversible', { exact: true })).toHaveCount(5);
       await expect(table.getByText('Reversible', { exact: true })).toHaveCount(10);
+      // Read-only: no per-action switch or checkbox; the grant is assigned in Permission Sets.
+      await expect(section.getByRole('switch', { name: /^Habilitar / })).toHaveCount(0);
+      await expect(table.getByRole('switch')).toHaveCount(0);
+      await expect(table.getByRole('checkbox')).toHaveCount(0);
+      const assign = section.getByRole('link', { name: 'Asignar en Conjuntos de permisos' });
+      await expect(assign).toBeVisible();
       await section.scrollIntoViewIfNeeded();
       await shot(page, info, 'setup-3-actions-table');
 
-      // Enabling an irreversible action asks first; nothing changes until Guardar.
-      const approve = section.getByRole('switch', { name: 'Habilitar Aprobar documento' });
-      const initial = await approve.isChecked();
-      expect(initial, 'actions start off').toBe(false);
-      await approve.click();
-      const dialog = page.getByRole('dialog');
-      await expect(dialog).toContainText('no se puede deshacer');
-      await shot(page, info, 'setup-4-irreversible-confirm');
-      await dialog.getByRole('button', { name: 'Habilitar acción' }).click();
-      await expect(approve).toBeChecked();
-      await clickSave(page);
-      await expect(page.getByRole('region', { name: 'Cambios sin guardar' })).toHaveCount(0);
-      await page.reload();
-      await expect(page.locator('#herramientas').getByRole('switch', { name: 'Habilitar Aprobar documento' })).toBeChecked();
+      // The row of orders.confirm: nobody holds it yet; the seed's operator set must not be listed.
+      const confirmRow = table.locator('tbody tr').filter({ hasText: 'tool.vantios-orders-confirm:execute' });
+      const shipRow = table.locator('tbody tr').filter({ hasText: 'tool.vantios-orders-ship:execute' });
+      const operatorPill = (row: typeof confirmRow) => row.locator('li').filter({ hasText: /^Operador$/ });
+      await expect(operatorPill(confirmRow)).toHaveCount(0);
 
-      // Back to the default (turning off needs no confirmation).
-      await page.locator('#herramientas').getByRole('switch', { name: 'Habilitar Aprobar documento' }).click();
+      // Follow the link to Permission Sets and open the operator set (holds orders:edit, no VantiOS grant).
+      await assign.click();
+      await expect(page).toHaveURL(/\/setup\/administracion\/permission-sets/);
+      await expect(page.getByRole('button', { name: 'Operador', exact: true })).toBeVisible();
+      await openVantiosPane(page);
+      const confirmBox = page.getByRole('checkbox', { name: 'Confirmar pedido · VantiOS' });
+      await expect(confirmBox).not.toBeChecked();
+      await expect(confirmBox).toBeDisabled(); // read-only until Editar
+      await page.getByRole('button', { name: 'Editar', exact: true }).click();
+      await confirmBox.check();
+      await shot(page, info, 'permission-set-vantios-pane');
       await clickSave(page);
-      await expect(page.getByRole('region', { name: 'Cambios sin guardar' })).toHaveCount(0);
+      await expect(page.getByText('Acciones de VantiOS guardadas.')).toBeVisible();
+      await page.getByRole('button', { name: 'Editar', exact: true }).waitFor();
+      await expect(confirmBox).toBeChecked();
+
+      // Back in Setup > VantiOS. Pinned branch: the operator set holds the screen capability
+      // (orders:edit) AND the grant, so it is listed for orders.confirm. It is not listed for
+      // orders.ship (it has the screen capability but not that grant).
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
+      await expect(table).toBeVisible();
+      await expect(operatorPill(confirmRow)).toHaveCount(1);
+      await expect(operatorPill(shipRow)).toHaveCount(0);
+
+      // Restore the seed: untick and save again.
+      await openVantiosPane(page);
+      await expect(confirmBox).toBeChecked();
+      await page.getByRole('button', { name: 'Editar', exact: true }).click();
+      await confirmBox.uncheck();
+      await clickSave(page);
+      await expect(page.getByText('Acciones de VantiOS guardadas.')).toBeVisible();
+      await expect(confirmBox).not.toBeChecked();
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
+      await expect(operatorPill(confirmRow)).toHaveCount(0);
     } finally {
       await context.close();
     }
