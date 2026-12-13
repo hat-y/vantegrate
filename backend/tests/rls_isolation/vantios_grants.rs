@@ -188,11 +188,14 @@ async fn migration_0047_gives_nothing_to_an_admin_set_in_a_tenant_without_the_li
     let mut tx = pool.begin().await.unwrap();
     enter_tenant(&mut tx, acme).await;
     // The app role cannot delete licences; the migrator (table owner) can, inside this transaction.
-    sqlx::query("DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'vantios'")
-        .bind(acme)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    let removed =
+        sqlx::query("DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'vantios'")
+            .bind(acme)
+            .execute(&mut *tx)
+            .await
+            .unwrap()
+            .rows_affected();
+    assert_eq!(removed, 1, "acme held the vantios licence and lost it");
     let admin = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
     let reader = insert_set(&mut tx, acme, &[("tool", "chat-console-read", 1024)]).await;
     for round in 0..2 {

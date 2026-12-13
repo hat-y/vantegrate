@@ -37,7 +37,8 @@ use crate::permission_sets::{begin, internal};
 
 const NOT_PENDING: &str = "AI_ACTION_NOT_PENDING";
 pub(super) const UNKNOWN_ACTION: &str = "AI_ACTION_UNSUPPORTED";
-const DISABLED: &str = "AI_ACTION_DISABLED";
+/// The person lacks the action's own `tool.vantios-*` grant (S13).
+pub(super) const NOT_GRANTED: &str = "AI_ACTION_NOT_GRANTED";
 
 /// What a confirmed write reports: the line the panel shows as the result.
 pub(super) struct WriteDone {
@@ -45,14 +46,10 @@ pub(super) struct WriteDone {
 }
 
 /// The gate of a write tool, asked both when it is offered/proposed and when it is confirmed: the
-/// `vantios` licence, the action enabled by the admin for this organization (`enabled`, the
-/// tenant's `enabled_actions`) AND the same capability (and licence, and visible app) that the REST
+/// `vantios` licence, the action's own grant `tool.vantios-<app>-<action>:execute` (assigned in
+/// Permission sets, S13) AND the same capability (and licence, and visible app) that the REST
 /// route of the screen asks. A tool the catalogue does not implement is refused.
-pub(super) fn write_allowed(
-    principal: &Principal,
-    enabled: &[String],
-    tool: &str,
-) -> Result<(), ApiError> {
+pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), ApiError> {
     if !principal
         .modules
         .iter()
@@ -66,11 +63,11 @@ pub(super) fn write_allowed(
             "Esta acción ya no se puede ejecutar.",
         ));
     };
-    if !enabled.iter().any(|k| k == tool) {
+    if !entry.grant_held_by_caps(&principal.capabilities) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            DISABLED,
-            "Esta acción está desactivada para tu organización. Un administrador puede activarla en Setup › VantiOS.",
+            NOT_GRANTED,
+            "No tenés permiso para esta acción. Un administrador puede asignarla en Conjuntos de permisos.",
         ));
     }
     match tool {
@@ -204,9 +201,9 @@ pub(super) async fn confirm(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(ApiError::not_found)?;
-    // The capability and the admin's switch are asked again NOW: whatever changed since the
-    // proposal wins, and a refusal drops the transaction (the action stays pending).
-    write_allowed(&principal, &settings.enabled_actions, &action.tool_name)?;
+    // The grant and the capability are asked again NOW: whatever changed since the proposal
+    // wins, and a refusal drops the transaction (the action stays pending).
+    write_allowed(&principal, &action.tool_name)?;
     let result_summary = execute(&mut tx, &principal, &action).await?;
     let at = approved_at_label(Utc::now());
     let message = if action.tool_name == APPROVE_DOC {

@@ -50,6 +50,10 @@ import type {
   PermissionSetDto,
   SetupApiError,
 } from '../permissions/types';
+import {
+  VantiosActionGrantsPane,
+  useVantiosActions,
+} from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import { TabPermissionMatrix } from './TabPermissionMatrix';
 import { FeaturePermissionMatrix } from './FeaturePermissionMatrix';
 import {
@@ -184,6 +188,10 @@ function PermissionSetDetailInner({
       const cur = prev ?? baseTabMatrix;
       return typeof u === 'function' ? u(cur) : u;
     });
+
+  // The VantiOS group is listed only where the organization has the licence and the caller can
+  // read its catalogue (the endpoint answers 403/licence errors otherwise).
+  const vantiosActions = useVantiosActions();
 
   const [featureMatrix, setFeatureMatrix] = useState<FeatureCapabilityRow[]>(
     () => grantsToFeatureMatrix(set.grants),
@@ -700,6 +708,20 @@ function PermissionSetDetailInner({
     );
   }
 
+  if (pane.id === 'vantios') {
+    return (
+      <VantiosActionGrantsPane
+        set={set}
+        pending={pending}
+        onPending={onPending}
+        onSetUpdated={onSetUpdated}
+        onError={onError}
+        onStatus={onStatus}
+        onBack={goOverview}
+      />
+    );
+  }
+
   if (pane.id === 'assignments') {
     return (
       <ManageAssignments
@@ -865,6 +887,15 @@ function PermissionSetDetailInner({
               onClick={() => setPane({ id: 'object-settings' })}
             />
           </li>
+          {vantiosActions.isSuccess ? (
+            <li>
+              <RelatedLink
+                title="VantiOS"
+                description="Acciones que VantiOS puede proponer a las personas de este conjunto (aprobar documentos, confirmar pedidos, cerrar conversaciones…)."
+                onClick={() => setPane({ id: 'vantios' })}
+              />
+            </li>
+          ) : null}
         </ul>
       </nav>
     </section>

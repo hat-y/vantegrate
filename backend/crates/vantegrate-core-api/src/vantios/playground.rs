@@ -330,8 +330,6 @@ pub(super) async fn run(
             chip: None,
             delimiter: new_data_delimiter(),
             thread_id: Uuid::nil(),
-            // The playground never writes: no action is enabled for it.
-            enabled_actions: Vec::new(),
         },
         allowed: catalog.iter().map(|n| (*n).to_string()).collect(),
     };

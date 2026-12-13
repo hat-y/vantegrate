@@ -16,6 +16,12 @@ Basado en [Salesforce Admins Blog (2026)](https://admin.salesforce.com/blog/2026
 - **Visibilidad de registros:** OWD configurable por objeto (default `Private`) + dueño + jerarquía de roles + shares manuales + sharing rules; `view_all`/`modify_all` en un objeto saltan el filtro.
 - Defensa en 4 capas: PostgreSQL RLS -> visibilidad de Apps/Tabs -> CRUD/Field-Level Security -> permisos de ejecución de *tools* de IA (el agente nunca corre con privilegios elevados).
 
+### Toda capacidad se otorga con Conjuntos de permisos
+Quién puede hacer qué se decide **solo** en Conjuntos de permisos (Setup > Conjuntos de permisos). Una funcionalidad nueva no trae su propia lista de habilitación (un interruptor por tenant, un array `enabled_*` en settings, un flag que el admin enciende en otra pantalla): **expone grants** y el admin los asigna a los conjuntos que correspondan. Setup puede *mostrar* quién tiene cada grant, nunca otorgarlo por otra vía.
+- Cada capacidad es un grant `tool.<clave>:execute` (o el `resource:action` que corresponda), declarado como constante en `vantegrate-core-types`, válido en el parser/CHECK de grants, sembrado con la regla explícita de quién lo recibe y listado en el editor de Conjuntos de permisos con su etiqueta y descripción en español. Ejemplo: `tool.vantios-orders-confirm:execute`.
+- **Acciones de IA (VantiOS):** cada acción de escritura tiene su propio grant `tool.vantios-<app>-<acción>:execute`. VantiOS la ofrece, la propone y la confirma solo si la persona tiene **ese grant Y la capacidad de la pantalla** que exige la ruta REST (se vuelven a pedir al confirmar; si se revoca alguno después de proponer, la confirmación responde 403). Los administradores (`setup:manage`) no reciben las acciones automáticamente: las asignan como cualquier otro permiso. El switch por organización (`enabled_actions`, migración 0049) fue eliminado en la 0050.
+- Las migraciones que introducen un grant solo insertan (`ON CONFLICT DO NOTHING`), por tenant y con la licencia correspondiente, y documentan en el encabezado a quién se lo dan y por qué.
+
 ## 3. Versionado de API, Compatibilidad y Errores
 - **Contrato primario `/api/v1/` (OpenAPI 3.1):** generado desde Zod (prototipo) o `utoipa` (Rust).
 - **Regla de compatibilidad hacia atrás (crítica para Desktop/Mobile):** dentro de `/api/v1/` solo se permiten cambios **aditivos** (campos opcionales nuevos). Prohibido renombrar, cambiar tipos o eliminar campos sin abrir `/api/v2/` y una ventana formal de deprecación.

@@ -273,13 +273,7 @@ impl DbTools {
         let spec =
             actions_catalog::find(tool).ok_or_else(|| Failed::new("Esa herramienta no existe."))?;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        // The settings as they are now, not as they were when the run started.
-        let enabled = tx
-            .ai_settings()
-            .await
-            .map_err(|e| ApiError::internal(&e))?
-            .enabled_actions;
-        write_allowed(&self.principal, &enabled, tool)?;
+        write_allowed(&self.principal, tool)?;
         let draft = match tool {
             APPROVE_DOC => self.draft_approval(&mut tx, args).await?,
             REPROCESS_DOC => self.draft_reprocess(&mut tx, args).await?,

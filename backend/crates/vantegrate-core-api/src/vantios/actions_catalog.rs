@@ -11,7 +11,13 @@ use vantegrate_core_types::chat::{
     TOOL_CLOSE, TOOL_RETURN_CONTROL, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
 };
 use vantegrate_core_types::grants::{Action, CapabilitySet, Grant, ResourceType, SETUP_KEY};
-use vantegrate_core_types::vantios::VantiosActionGroup;
+use vantegrate_core_types::vantios::{
+    TOOL_ARCONTE_APPROVE, TOOL_ARCONTE_EXPORT, TOOL_ARCONTE_REPROCESS, TOOL_CONSOLE_ASSIGN,
+    TOOL_CONSOLE_CLOSE, TOOL_CONSOLE_REOPEN, TOOL_CONSOLE_RETURN_CONTROL,
+    TOOL_CONSOLE_TAKE_CONTROL, TOOL_ORDERS_CANCEL, TOOL_ORDERS_CONFIRM, TOOL_ORDERS_DELIVER,
+    TOOL_ORDERS_ROLLBACK, TOOL_ORDERS_SHIP, TOOL_RECORDS_DELETE, TOOL_RECORDS_RESTORE,
+    VantiosActionGroup,
+};
 
 /// What the REST route of the screen asks of the person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,8 +99,10 @@ impl RequiredCapability {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ActionSpec {
-    /// Tool name and the key stored in `enabled_actions`.
+    /// Tool name the model proposes.
     pub key: &'static str,
+    /// The `tool.<grant>:execute` key a permission set must hold to use the action.
+    pub grant: &'static str,
     pub app: &'static str,
     pub label: &'static str,
     pub description: &'static str,
@@ -153,6 +161,7 @@ const C: VantiosActionGroup = VantiosActionGroup::C;
 pub(crate) const CATALOG: [ActionSpec; 15] = [
     ActionSpec {
         key: "arconte.approve_doc",
+        grant: TOOL_ARCONTE_APPROVE,
         app: "arconte",
         label: "Aprobar documento",
         description: "Aprueba un documento procesado de Arconte, con la misma validación que la pantalla.",
@@ -163,6 +172,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "arconte.reprocess_doc",
+        grant: TOOL_ARCONTE_REPROCESS,
         app: "arconte",
         label: "Reprocesar documento",
         description: "Vuelve a leer un documento de Arconte con el OCR y reemplaza los datos extraídos.",
@@ -173,6 +183,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "arconte.export_docs",
+        grant: TOOL_ARCONTE_EXPORT,
         app: "arconte",
         label: "Exportar facturas aprobadas",
         description: "Genera la exportación de las facturas aprobadas de Arconte y las marca como exportadas.",
@@ -183,6 +194,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "console.assign_thread",
+        grant: TOOL_CONSOLE_ASSIGN,
         app: "console",
         label: "Asignar conversación",
         description: "Asigna o reasigna una conversación de la consola a una persona o a un grupo.",
@@ -193,6 +205,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "console.close_thread",
+        grant: TOOL_CONSOLE_CLOSE,
         app: "console",
         label: "Cerrar conversación",
         description: "Cierra una conversación de la consola.",
@@ -203,6 +216,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "console.reopen_thread",
+        grant: TOOL_CONSOLE_REOPEN,
         app: "console",
         label: "Reabrir conversación",
         description: "Reabre una conversación cerrada de la consola.",
@@ -214,6 +228,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "console.take_control",
+        grant: TOOL_CONSOLE_TAKE_CONTROL,
         app: "console",
         label: "Tomar el control de una conversación",
         description: "Pasa una conversación del bot a atención humana y la asigna a quien lo pide.",
@@ -224,6 +239,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "console.return_control",
+        grant: TOOL_CONSOLE_RETURN_CONTROL,
         app: "console",
         label: "Devolver el control al bot",
         description: "Devuelve una conversación en atención humana al bot.",
@@ -234,6 +250,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "records.delete",
+        grant: TOOL_RECORDS_DELETE,
         app: "records",
         label: "Borrar registro",
         description: "Borra un registro de cualquier objeto sobre el que la persona pueda borrar.",
@@ -244,6 +261,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "records.restore",
+        grant: TOOL_RECORDS_RESTORE,
         app: "records",
         label: "Restaurar registro",
         description: "Restaura un registro borrado, con el mismo permiso que el borrado.",
@@ -254,6 +272,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "orders.confirm",
+        grant: TOOL_ORDERS_CONFIRM,
         app: "orders",
         label: "Confirmar pedido",
         description: "Confirma un pedido de Sellium en borrador y reserva su stock.",
@@ -264,6 +283,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "orders.cancel",
+        grant: TOOL_ORDERS_CANCEL,
         app: "orders",
         label: "Cancelar pedido",
         description: "Cancela un pedido de Sellium en borrador o confirmado y devuelve su stock.",
@@ -274,6 +294,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "orders.rollback",
+        grant: TOOL_ORDERS_ROLLBACK,
         app: "orders",
         label: "Volver pedido a borrador",
         description: "Devuelve un pedido confirmado a borrador y libera su stock.",
@@ -284,6 +305,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "orders.ship",
+        grant: TOOL_ORDERS_SHIP,
         app: "orders",
         label: "Marcar pedido como enviado",
         description: "Marca un pedido confirmado de Sellium como enviado.",
@@ -294,6 +316,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
     ActionSpec {
         key: "orders.deliver",
+        grant: TOOL_ORDERS_DELIVER,
         app: "orders",
         label: "Marcar pedido como entregado",
         description: "Marca un pedido enviado de Sellium como entregado.",
@@ -304,12 +327,29 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
     },
 ];
 
-pub(crate) fn find(key: &str) -> Option<&'static ActionSpec> {
-    CATALOG.iter().find(|a| a.key == key)
+impl ActionSpec {
+    /// The grant as Setup and the permission sets show it: `tool.vantios-orders-confirm:execute`.
+    pub fn grant_label(&self) -> String {
+        format!("tool.{}:execute", self.grant)
+    }
+
+    /// Whether the person's effective capabilities hold the action's own grant (not the screen's).
+    pub fn grant_held_by_caps(&self, caps: &CapabilitySet) -> bool {
+        caps.allows(ResourceType::Tool, self.grant, Action::Execute)
+    }
+
+    /// Whether a permission set holds BOTH the grant and the screen capability.
+    pub fn held_by_set(&self, grants: &[Grant]) -> bool {
+        grants.iter().any(|g| {
+            g.resource_type == ResourceType::Tool
+                && g.resource_key == self.grant
+                && g.actions.contains(Action::Execute)
+        }) && self.capability.held_by(grants)
+    }
 }
 
-pub(crate) fn is_known(key: &str) -> bool {
-    find(key).is_some()
+pub(crate) fn find(key: &str) -> Option<&'static ActionSpec> {
+    CATALOG.iter().find(|a| a.key == key)
 }
 
 #[cfg(test)]
@@ -317,6 +357,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeSet;
     use vantegrate_core_types::grants::{ActionMask, parse_permission};
+    use vantegrate_core_types::vantios::VANTIOS_ACTION_TOOLS;
 
     fn grant(resource_type: ResourceType, key: &str, action: Action) -> Grant {
         Grant {
@@ -350,16 +391,41 @@ mod tests {
     }
 
     #[test]
-    fn the_migration_check_lists_exactly_the_catalogue_keys() {
-        let sql = include_str!("../../../../migrations/0049_vantios_enabled_actions.sql");
-        let list = sql
-            .split("ARRAY[")
-            .nth(1)
-            .and_then(|rest| rest.split("]::text[]").next())
-            .expect("the CHECK function lists the keys");
-        let in_sql: BTreeSet<&str> = list.split('\'').skip(1).step_by(2).collect();
-        let in_code: BTreeSet<&str> = CATALOG.iter().map(|a| a.key).collect();
-        assert_eq!(in_sql, in_code);
+    fn every_action_has_its_own_valid_grant_named_after_its_app() {
+        let grants: Vec<&str> = CATALOG.iter().map(|a| a.grant).collect();
+        assert_eq!(grants, VANTIOS_ACTION_TOOLS, "same keys, same order");
+        let unique: BTreeSet<&str> = grants.iter().copied().collect();
+        assert_eq!(unique.len(), 15);
+        for a in &CATALOG {
+            assert!(
+                a.grant.starts_with(&format!("vantios-{}-", a.app)),
+                "{}",
+                a.grant
+            );
+            let parsed = parse_permission(&a.grant_label()).expect("a valid tool grant");
+            assert_eq!(parsed.resource_type, ResourceType::Tool);
+            assert_eq!(parsed.resource_key, a.grant);
+        }
+        assert_eq!(
+            find("orders.confirm").unwrap().grant_label(),
+            "tool.vantios-orders-confirm:execute"
+        );
+    }
+
+    #[test]
+    fn a_set_holds_an_action_only_with_the_grant_and_the_screen_capability() {
+        let confirm = find("orders.confirm").unwrap();
+        let edit = grant(ResourceType::Object, "orders", Action::Edit);
+        let own = grant(ResourceType::Tool, TOOL_ORDERS_CONFIRM, Action::Execute);
+        assert!(confirm.held_by_set(&[edit.clone(), own.clone()]));
+        assert!(!confirm.held_by_set(&[edit]));
+        assert!(!confirm.held_by_set(&[own]));
+        // setup:manage lets the Arconte screen through, but never grants the action itself.
+        let approve = find("arconte.approve_doc").unwrap();
+        let manage = grant(ResourceType::Setup, SETUP_KEY, Action::Manage);
+        assert!(!approve.held_by_set(std::slice::from_ref(&manage)));
+        let approve_grant = grant(ResourceType::Tool, TOOL_ARCONTE_APPROVE, Action::Execute);
+        assert!(approve.held_by_set(&[manage, approve_grant]));
     }
 
     #[test]

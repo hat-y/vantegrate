@@ -1,10 +1,11 @@
-//! Order actions of group B (T16, S11, S12): `orders.confirm`, `orders.cancel`, `orders.rollback`,
+//! Order actions of group B (T16, S11, S13): `orders.confirm`, `orders.cancel`, `orders.rollback`,
 //! `orders.ship` and `orders.deliver`. Each is offered only to a person who holds what the REST
 //! route of the order asks (`orders:edit`, and `orders:modify_all` as well for the rollback) AND
-//! whose organization enabled it; a proposal stores a pending action and changes nothing; the
-//! owner's confirmation runs the REST route's own logic once (same status, stock moves and record
-//! audit as the route) tagged `initiatedFrom: vantios`; and an order that moved on since the
-//! proposal, a disabled action or a revoked capability stop the confirmation.
+//! the action's own grant (`tool.vantios-orders-<action>:execute`, from Permission sets); a
+//! proposal stores a pending action and changes nothing; the owner's confirmation runs the REST
+//! route's own logic once (same status, stock moves and record audit as the route) tagged
+//! `initiatedFrom: vantios`; and an order that moved on since the proposal, a revoked grant or a
+//! revoked capability stop the confirmation.
 
 use super::writes::{confirm, offered, pending_status};
 use super::*;
@@ -180,8 +181,12 @@ struct Sc {
     /// What somebody else could do to the order meanwhile (a different, valid transition).
     meanwhile: &'static str,
     token: String,
+    /// Screen capability and action grant.
     grants: Vec<String>,
+    /// The action grant without the capability of the route.
     without: Vec<String>,
+    /// The capability of the route without the action grant.
+    no_grant: Vec<String>,
     fx: Fx,
 }
 
@@ -249,6 +254,9 @@ async fn scenario(tool: &'static str) -> Sc {
         grants.push("orders:modify_all".into());
     }
     without.sort();
+    let no_grant = grants.clone();
+    grants.push(grant_of(tool));
+    without.push(grant_of(tool));
     let token = user_with(&grants).await;
     let fx = fixture(path).await;
     give(&fx, &token).await;
@@ -263,6 +271,7 @@ async fn scenario(tool: &'static str) -> Sc {
         token,
         grants,
         without,
+        no_grant,
         fx,
     }
 }
@@ -274,6 +283,9 @@ struct Proposal {
 }
 
 async fn propose(token: &str, tool: &str, args: &Value) -> Proposal {
+    // Settings left by earlier suites on the same database (e.g. a committed budget of 0 with
+    // "pause") must not turn the proposal turn into a 429; actions are granted by permission sets now.
+    crate::reset_settings().await;
     stub::ensure();
     let base_url = env("TENANCY_BASE_URL");
     let thread = new_thread(&base_url, ACME, token, None).await;
@@ -309,47 +321,51 @@ fn label_of(tool: &str) -> &'static str {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn an_order_action_is_offered_only_with_the_capability_and_the_action_enabled() {
+async fn an_order_action_is_offered_only_with_the_action_grant_and_the_screen_capability() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        let others: Vec<&str> = TOOLS.iter().copied().filter(|k| *k != tool).collect();
 
-        enable_actions(&[tool]).await;
         let on = offered(&s.token).await;
         assert!(
             on.contains(&tool.to_string()),
             "{tool} must be offered: {on:?}"
         );
 
-        // Held but the admin left this action off (the other four on): not offered.
-        enable_actions(&others).await;
-        let off = offered(&s.token).await;
-        assert!(!off.contains(&tool.to_string()), "{tool} is off: {off:?}");
+        // The capability of the route without the action's own grant: not offered.
+        let plain = user_with(&s.no_grant).await;
+        let off = offered(&plain).await;
+        assert!(
+            !off.contains(&tool.to_string()),
+            "{tool} needs its grant: {off:?}"
+        );
 
-        // Enabled, but without the capability of the route: not offered.
-        enable_actions(&TOOLS).await;
-        let nobody = user_with(&s.without).await;
-        let none = offered(&nobody).await;
+        // The action's grant without the capability of the route: not offered.
+        let granted_only = user_with(&s.without).await;
+        let none = offered(&granted_only).await;
         assert!(!none.contains(&tool.to_string()), "{tool}: {none:?}");
     }
-    reset_settings().await;
-    // Every one is off until the admin turns it on.
+    // Nobody gets an order action from the screen capability alone.
     let s = scenario("orders.confirm").await;
-    let tools = offered(&s.token).await;
+    let tools = offered(&user_with(&s.no_grant).await).await;
     assert!(!tools.iter().any(|t| t.starts_with("orders.")), "{tools:?}");
 }
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn the_rollback_needs_edit_and_modify_all_to_be_offered_or_confirmed() {
-    enable_actions(&TOOLS).await;
     let tool = "orders.rollback";
     let both = scenario(tool).await;
     assert!(offered(&both.token).await.contains(&tool.to_string()));
 
     // `modify_all` without `edit`, and `edit` without `modify_all`: neither is offered.
-    let only_modify_all = user_with(&strings(&["orders:read", "orders:modify_all"])).await;
-    let only_edit = user_with(&strings(&["orders:read", "orders:edit"])).await;
+    let own = [grant_of("orders.rollback"), grant_of("orders.ship")];
+    let with_own = |g: &[&str]| {
+        let mut all = strings(g);
+        all.extend(own.iter().cloned());
+        all
+    };
+    let only_modify_all = user_with(&with_own(&["orders:read", "orders:modify_all"])).await;
+    let only_edit = user_with(&with_own(&["orders:read", "orders:edit"])).await;
     for (who, token) in [("modify_all", &only_modify_all), ("edit", &only_edit)] {
         let tools = offered(token).await;
         assert!(!tools.contains(&tool.to_string()), "only {who}: {tools:?}");
@@ -372,7 +388,7 @@ async fn the_rollback_needs_edit_and_modify_all_to_be_offered_or_confirmed() {
         ("orders:edit", "orders:modify_all"),
         ("orders:modify_all", "orders:edit"),
     ] {
-        set_grants(&both.token, &strings(&["orders:read", keep])).await;
+        set_grants(&both.token, &with_own(&["orders:read", keep])).await;
         let res = confirm(&both.token, &p.action).await;
         assert_eq!(res.status, 403, "lost {lost}: {}", res.body);
         assert_eq!(res.body["code"], "FORBIDDEN", "lost {lost}");
@@ -409,9 +425,21 @@ async fn setup_lists_a_set_as_able_to_roll_back_only_when_it_holds_edit_and_modi
             key
         }
     };
-    let only_modify_all = make(vec!["orders:modify_all"]).await;
-    let only_edit = make(vec!["orders:edit"]).await;
-    let both = make(vec!["orders:edit", "orders:modify_all"]).await;
+    let rollback_grant = "tool.vantios-orders-rollback:execute";
+    let ship_grant = "tool.vantios-orders-ship:execute";
+    let only_modify_all = make(vec!["orders:modify_all", rollback_grant, ship_grant]).await;
+    let only_edit = make(vec!["orders:edit", rollback_grant, ship_grant]).await;
+    let both = make(vec![
+        "orders:edit",
+        "orders:modify_all",
+        rollback_grant,
+        ship_grant,
+    ])
+    .await;
+    // The capability of the screen without the action's own grant is not listed.
+    let no_grant = make(vec!["orders:edit", "orders:modify_all"]).await;
+    // The action's own grant without any capability is not listed either.
+    let grant_only = make(vec![rollback_grant, ship_grant]).await;
 
     let listed = rest(
         &admin_token,
@@ -440,12 +468,18 @@ async fn setup_lists_a_set_as_able_to_roll_back_only_when_it_holds_edit_and_modi
     assert!(rollback.contains(&both), "{rollback:?}");
     assert!(!rollback.contains(&only_modify_all), "{rollback:?}");
     assert!(!rollback.contains(&only_edit), "{rollback:?}");
+    assert!(!rollback.contains(&no_grant), "{rollback:?}");
+    assert!(!rollback.contains(&grant_only), "{rollback:?}");
     let ship = sets("orders.ship");
     assert!(
         ship.contains(&both) && ship.contains(&only_edit),
         "{ship:?}"
     );
     assert!(!ship.contains(&only_modify_all), "{ship:?}");
+    assert!(
+        !ship.contains(&no_grant) && !ship.contains(&grant_only),
+        "{ship:?}"
+    );
     let label = |key: &str| {
         listed
             .body
@@ -458,6 +492,20 @@ async fn setup_lists_a_set_as_able_to_roll_back_only_when_it_holds_edit_and_modi
     };
     assert_eq!(label("orders.rollback"), "orders:edit + orders:modify_all");
     assert_eq!(label("orders.confirm"), "orders:edit");
+    let grant_key = |key: &str| {
+        listed
+            .body
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["key"] == key)
+            .unwrap()["grantKey"]
+            .clone()
+    };
+    assert_eq!(
+        grant_key("orders.confirm"),
+        "tool.vantios-orders-confirm:execute"
+    );
 }
 
 #[tokio::test]
@@ -466,7 +514,6 @@ async fn a_proposal_words_the_card_from_the_real_order_stores_a_pending_action_a
 {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        enable_actions(&TOOLS).await;
         let before = state(&s.fx).await;
         let setup_before = setup_audit(&s.fx).await.len();
         let p = propose_for(&s).await;
@@ -529,7 +576,6 @@ async fn a_proposal_words_the_card_from_the_real_order_stores_a_pending_action_a
 async fn the_owner_confirms_once_with_the_stock_and_audit_of_the_rest_route() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        enable_actions(&TOOLS).await;
         // The same order walked to the same point, then moved by the REST route itself.
         let twin = fixture(s.path).await;
         act(&admin().await, &twin.id, s.route)
@@ -611,7 +657,6 @@ async fn the_owner_confirms_once_with_the_stock_and_audit_of_the_rest_route() {
 async fn an_order_that_changed_status_after_the_proposal_blocks_the_confirmation() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        enable_actions(&TOOLS).await;
         let p = propose_for(&s).await;
         assert!(!p.action.is_empty(), "{tool}");
         // Somebody else moves the order meanwhile, with the REST route.
@@ -631,25 +676,22 @@ async fn an_order_that_changed_status_after_the_proposal_blocks_the_confirmation
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn an_action_disabled_or_a_capability_revoked_after_the_proposal_blocks_the_confirmation() {
+async fn an_action_grant_or_a_capability_revoked_after_the_proposal_blocks_the_confirmation() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        enable_actions(&TOOLS).await;
         let p = propose_for(&s).await;
         let before = state(&s.fx).await;
         let tagged = setup_audit(&s.fx).await.len();
 
-        // The admin turns this action off.
-        let others: Vec<&str> = TOOLS.iter().copied().filter(|k| *k != tool).collect();
-        enable_actions(&others).await;
+        // The admin removes the action's grant from the person's sets.
+        set_grants(&s.token, &s.no_grant).await;
         let res = confirm(&s.token, &p.action).await;
         assert_eq!(res.status, 403, "{tool}: {}", res.body);
-        assert_eq!(res.body["code"], "AI_ACTION_DISABLED", "{tool}");
+        assert_eq!(res.body["code"], "AI_ACTION_NOT_GRANTED", "{tool}");
         assert_eq!(state(&s.fx).await, before, "{tool}");
         assert_eq!(pending_status(&p.action).await, "pending", "{tool}");
 
-        // Turned on again, but the person lost the capability of the route.
-        enable_actions(&TOOLS).await;
+        // Granted again, but the person lost the capability of the route.
         set_grants(&s.token, &s.without).await;
         let res = confirm(&s.token, &p.action).await;
         assert_eq!(res.status, 403, "{tool}: {}", res.body);
@@ -668,7 +710,6 @@ async fn an_action_disabled_or_a_capability_revoked_after_the_proposal_blocks_th
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_proposal_that_cannot_work_is_refused_without_storing_anything() {
-    enable_actions(&TOOLS).await;
     let pending = |user: Uuid| async move {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ai_pending_actions WHERE user_id = $1")
             .bind(user)

@@ -182,16 +182,13 @@ pub struct DbTools {
     pub delimiter: String,
     /// The thread the run belongs to (pending actions hang from it).
     pub thread_id: Uuid,
-    /// The write actions the organization had enabled when the run started (a proposal reads
-    /// them again before storing anything).
-    pub enabled_actions: Vec<String>,
 }
 
 impl ToolExecutor for DbTools {
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
         // Defense in depth: the catalog already filtered what the model was offered, and the
         // executor asks the same question again with the caller's current capabilities.
-        if !crate::vantios::catalog(&self.principal, &self.enabled_actions).contains(&tool) {
+        if !crate::vantios::catalog(&self.principal).contains(&tool) {
             return Failed::new("No tenés acceso a esa herramienta.").output();
         }
         if super::write_tools::is_write(tool) {
@@ -255,9 +252,7 @@ impl Failed {
 impl From<ApiError> for Failed {
     fn from(e: ApiError) -> Self {
         let summary = match e.status.as_u16() {
-            403 if e.code == "AI_ACTION_DISABLED" => {
-                "Esa acción no está habilitada para tu organización."
-            }
+            403 if e.code == super::actions::NOT_GRANTED => "No tenés permiso para esa acción.",
             403 => "No tenés acceso a eso.",
             404 => "No encontré lo que se pidió.",
             400 | 422 => "Los datos pedidos no son válidos.",

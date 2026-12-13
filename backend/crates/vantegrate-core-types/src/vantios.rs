@@ -23,6 +23,44 @@ pub const TOOL_VOICE: &str = "vantios-voice";
 pub const TOOL_USAGE: &str = "vantios-usage";
 pub const VANTIOS_TOOLS: [&str; 4] = [TOOL_VANTIOS, TOOL_ATTACHMENTS, TOOL_VOICE, TOOL_USAGE];
 
+// One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
+// sets like any other permission. VantiOS proposes an action only to someone who holds its grant
+// AND the capability of the screen. They are NOT part of `VANTIOS_TOOLS`: the seed gives that
+// list to setup managers, never these.
+pub const TOOL_ARCONTE_APPROVE: &str = "vantios-arconte-approve";
+pub const TOOL_ARCONTE_REPROCESS: &str = "vantios-arconte-reprocess";
+pub const TOOL_ARCONTE_EXPORT: &str = "vantios-arconte-export";
+pub const TOOL_CONSOLE_ASSIGN: &str = "vantios-console-assign";
+pub const TOOL_CONSOLE_CLOSE: &str = "vantios-console-close";
+pub const TOOL_CONSOLE_REOPEN: &str = "vantios-console-reopen";
+pub const TOOL_CONSOLE_TAKE_CONTROL: &str = "vantios-console-take-control";
+pub const TOOL_CONSOLE_RETURN_CONTROL: &str = "vantios-console-return-control";
+pub const TOOL_RECORDS_DELETE: &str = "vantios-records-delete";
+pub const TOOL_RECORDS_RESTORE: &str = "vantios-records-restore";
+pub const TOOL_ORDERS_CONFIRM: &str = "vantios-orders-confirm";
+pub const TOOL_ORDERS_CANCEL: &str = "vantios-orders-cancel";
+pub const TOOL_ORDERS_ROLLBACK: &str = "vantios-orders-rollback";
+pub const TOOL_ORDERS_SHIP: &str = "vantios-orders-ship";
+pub const TOOL_ORDERS_DELIVER: &str = "vantios-orders-deliver";
+/// Every action grant, in the order of the actions catalogue.
+pub const VANTIOS_ACTION_TOOLS: [&str; 15] = [
+    TOOL_ARCONTE_APPROVE,
+    TOOL_ARCONTE_REPROCESS,
+    TOOL_ARCONTE_EXPORT,
+    TOOL_CONSOLE_ASSIGN,
+    TOOL_CONSOLE_CLOSE,
+    TOOL_CONSOLE_REOPEN,
+    TOOL_CONSOLE_TAKE_CONTROL,
+    TOOL_CONSOLE_RETURN_CONTROL,
+    TOOL_RECORDS_DELETE,
+    TOOL_RECORDS_RESTORE,
+    TOOL_ORDERS_CONFIRM,
+    TOOL_ORDERS_CANCEL,
+    TOOL_ORDERS_ROLLBACK,
+    TOOL_ORDERS_SHIP,
+    TOOL_ORDERS_DELIVER,
+];
+
 /// One conversation of the caller (`GET /api/v1/ai/threads/:id`, `POST .../threads`).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,9 +281,6 @@ pub struct VantiosSettingsDto {
     pub max_voice_seconds: u32,
     pub allow_user_history_delete: bool,
     pub redact_pii: bool,
-    /// Keys of the write actions the admin switched on (`arconte.approve_doc`, ...). Off by
-    /// default (S12); an unknown key is a 400. `GET /actions` lists the known ones.
-    pub enabled_actions: Vec<String>,
 }
 
 /// Risk class of a write action (S11): A reversible, B orders of Sellium, C export.
@@ -257,7 +292,7 @@ pub enum VantiosActionGroup {
     C,
 }
 
-/// A permission set that holds the capability an action needs.
+/// A permission set that holds BOTH the action's grant and the screen capability.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -266,27 +301,29 @@ pub struct VantiosActionPermissionSet {
     pub label: String,
 }
 
-/// One write action of VantiOS for Setup > VantiOS > Herramientas y permisos
-/// (`GET /api/v1/admin/vantios/actions`).
+/// One write action of VantiOS, read-only information for Setup > VantiOS and the Permission sets
+/// editor (`GET /api/v1/admin/vantios/actions`). Who may use it is decided in Permission sets
+/// (S13): it needs its own grant AND the screen capability.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VantiosActionDto {
-    /// Tool name and the key stored in `enabledActions`.
+    /// Tool name the model proposes (`arconte.approve_doc`).
     pub key: String,
     /// App slug it belongs to (`arconte`, `console`, `records`, `orders`).
     pub app: String,
     pub label: String,
     pub description: String,
     pub group: VantiosActionGroup,
+    /// The grant that enables it, as `tool.<key>:execute` (`tool.vantios-orders-confirm:execute`).
+    pub grant_key: String,
     /// The permission of the screen the person also needs, as `resource:action`.
     pub required_capability: String,
     /// Whether the action can be undone from the app.
     pub reversible: bool,
     pub risk_note: String,
-    /// Switched on for this tenant.
-    pub enabled: bool,
-    /// The sets that hold the required capability (for Arconte, `setup:manage` also counts).
+    /// The sets that hold BOTH the grant and the capability (for Arconte, `setup:manage` counts
+    /// as the capability).
     pub permission_sets: Vec<VantiosActionPermissionSet>,
 }
 
@@ -706,14 +743,31 @@ mod tests {
             "monthlyBudgetCents":15000,"warnAtPercent":80,"onLimit":"degrade",
             "retentionDays":90,"allowAttachments":false,"maxAttachmentMb":10,
             "allowVoice":false,"maxVoiceSeconds":90,
-            "allowUserHistoryDelete":true,"redactPii":true,"enabledActions":["orders.ship"]
+            "allowUserHistoryDelete":true,"redactPii":true
         }))
         .unwrap();
         assert_eq!(settings.monthly_budget_cents, 15000);
-        assert_eq!(settings.enabled_actions, ["orders.ship"]);
         assert!(
             serde_json::from_value::<VantiosSettingsDto>(json!({"monthlyBudgetCents": 150.5}))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn every_action_grant_is_a_valid_distinct_tool_key_outside_the_setup_manager_list() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        let mut seen = std::collections::BTreeSet::new();
+        for key in VANTIOS_ACTION_TOOLS {
+            assert!(is_valid_resource_key(ResourceType::Tool, key), "{key}");
+            assert!(key.starts_with("vantios-"), "{key}");
+            assert!(seen.insert(key), "{key} repeated");
+            assert!(
+                !VANTIOS_TOOLS.contains(&key),
+                "{key}: setup managers get VANTIOS_TOOLS, never an action"
+            );
+            let grant = parse_permission(&format!("tool.{key}:execute")).expect(key);
+            assert_eq!(grant.resource_key, key);
+        }
+        assert_eq!(seen.len(), 15);
     }
 }

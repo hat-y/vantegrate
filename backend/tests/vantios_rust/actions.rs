@@ -4,10 +4,11 @@
 use super::*;
 
 const AI: &str = "/api/v1/ai";
-const APPROVER: [&str; 3] = [
+const APPROVER: [&str; 4] = [
     "app.arconte:visible",
     "arconte_documents:read",
     "tool.arconte_approve:execute",
+    "tool.vantios-arconte-approve:execute",
 ];
 
 fn grants(g: &[&str]) -> Vec<String> {
@@ -100,9 +101,10 @@ struct Proposal {
 
 /// Runs a turn in which the model asks to approve `doc`.
 async fn propose(token: &str, doc: Uuid) -> Proposal {
+    // Settings left by earlier suites on the same database (e.g. a committed budget of 0 with
+    // "pause") must not turn the proposal turn into a 429; actions are granted by permission sets now.
+    crate::reset_settings().await;
     stub::ensure();
-    reset_settings().await;
-    enable_actions(&["arconte.approve_doc"]).await;
     let base_url = env("TENANCY_BASE_URL");
     let thread = new_thread(&base_url, ACME, token, None).await;
     let text = format!("[[S:approve|{doc}]] aprobá ese documento");
@@ -134,10 +136,8 @@ async fn decide(token: &str, action: &str, verb: &str, body: Option<Value>) -> R
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn the_write_tool_is_offered_only_with_the_write_capability() {
+async fn the_write_tool_is_offered_only_with_the_action_grant_and_the_write_capability() {
     stub::ensure();
-    reset_settings().await;
-    enable_actions(&["arconte.approve_doc"]).await;
     let base_url = env("TENANCY_BASE_URL");
     let offered = |token: String| {
         let base_url = base_url.clone();
@@ -159,6 +159,34 @@ async fn the_write_tool_is_offered_only_with_the_write_capability() {
     );
     let only_approve = offered(user_with(&grants(&["tool.arconte_approve:execute"])).await).await;
     assert!(!only_approve.contains(&"arconte.approve_doc".to_string()));
+    // The screen capability without the action's own grant is not enough...
+    let no_grant = offered(
+        user_with(&grants(&[
+            "app.arconte:visible",
+            "arconte_documents:read",
+            "tool.arconte_approve:execute",
+        ]))
+        .await,
+    )
+    .await;
+    assert!(
+        !no_grant.contains(&"arconte.approve_doc".to_string()),
+        "{no_grant:?}"
+    );
+    // ...and neither is the action's grant without the screen capability.
+    let no_screen = offered(
+        user_with(&grants(&[
+            "app.arconte:visible",
+            "arconte_documents:read",
+            "tool.vantios-arconte-approve:execute",
+        ]))
+        .await,
+    )
+    .await;
+    assert!(
+        !no_screen.contains(&"arconte.approve_doc".to_string()),
+        "{no_screen:?}"
+    );
     let approver = offered(user_with(&grants(&APPROVER)).await).await;
     assert!(
         approver.contains(&"arconte.approve_doc".to_string()),

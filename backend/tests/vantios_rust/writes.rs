@@ -1,8 +1,9 @@
-//! Write actions of groups A and C (T15, S11, S12): each is offered to the model only when the
-//! person holds the capability of the screen's REST route AND the admin enabled the action; a
-//! proposal stores a pending action and changes nothing; the owner's confirmation runs the screen's
-//! own logic once, as the owner, with an audit row tagged `initiatedFrom: vantios`; and the same two
-//! conditions are asked again at confirmation time.
+//! Write actions of groups A and C (T15, S11, S13): each is offered to the model only when the
+//! person holds the capability of the screen's REST route AND the action's own grant
+//! `tool.vantios-<app>-<action>:execute` (Permission sets); a proposal stores a pending action and
+//! changes nothing; the owner's confirmation runs the screen's own logic once, as the owner, with
+//! an audit row tagged `initiatedFrom: vantios`; and the same two conditions are asked again at
+//! confirmation time.
 
 use super::*;
 
@@ -80,10 +81,13 @@ impl Probe {
 struct Scenario {
     tool: &'static str,
     token: String,
-    /// The grants of `token` besides `tool.vantios:execute`.
+    /// The grants of `token` besides `tool.vantios:execute` (the action grant included).
     grants: Vec<String>,
-    /// The same person without the capability of the action (what the REST route needs).
+    /// The same person without the capability of the screen (what the REST route needs), still
+    /// holding the action's own grant.
     without: Vec<String>,
+    /// The same person with the screen capability but without the action's own grant.
+    no_grant: Vec<String>,
     args: Value,
     title: String,
     summary: String,
@@ -217,11 +221,16 @@ async fn scenario(tool: &'static str) -> Scenario {
             };
             let mut grants = strings(&VISIBLE_READ);
             grants.push(action_grant.to_string());
+            let no_grant = grants.clone();
+            grants.push(grant_of(tool));
+            let mut without = strings(&VISIBLE_READ);
+            without.push(grant_of(tool));
             Scenario {
                 tool,
                 token: user_with(&grants).await,
                 grants,
-                without: strings(&VISIBLE_READ),
+                without,
+                no_grant,
                 args,
                 title,
                 summary,
@@ -293,12 +302,14 @@ async fn scenario(tool: &'static str) -> Scenario {
                     "La conversación volvió al bot.",
                 ),
             };
-            let grants = strings(&[grant]);
+            let no_grant = strings(&[grant]);
+            let grants = strings(&[grant, &grant_of(tool)]);
             Scenario {
                 tool,
                 token: user_with(&grants).await,
                 grants,
-                without: Vec::new(),
+                without: vec![grant_of(tool)],
+                no_grant,
                 args,
                 title,
                 summary,
@@ -311,15 +322,22 @@ async fn scenario(tool: &'static str) -> Scenario {
         _ => {
             let deleting = tool == "records.delete";
             let (api_name, resource, id) = seed_record("Cliente Pin", !deleting).await;
-            let grants = vec![
+            let no_grant = vec![
                 format!("{resource}:read"),
                 format!("{resource}:delete"),
                 format!("{resource}:modify_all"),
             ];
+            let mut grants = no_grant.clone();
+            grants.push(grant_of(tool));
             Scenario {
                 tool,
                 token: user_with(&grants).await,
-                without: vec![format!("{resource}:read"), format!("{resource}:modify_all")],
+                without: vec![
+                    format!("{resource}:read"),
+                    format!("{resource}:modify_all"),
+                    grant_of(tool),
+                ],
+                no_grant,
                 grants,
                 args: json!({"object": api_name, "id": id}),
                 title: format!(
@@ -355,6 +373,9 @@ struct Proposal {
 
 /// A turn in which the model asks for `s.tool`.
 async fn propose(s: &Scenario, token: &str) -> Proposal {
+    // Settings left by earlier suites on the same database (e.g. a committed budget of 0 with
+    // "pause") must not turn the proposal turn into a 429; actions are granted by permission sets now.
+    crate::reset_settings().await;
     stub::ensure();
     let base_url = env("TENANCY_BASE_URL");
     let thread = new_thread(&base_url, ACME, token, None).await;
@@ -435,31 +456,28 @@ fn label_of(tool: &str) -> &'static str {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn a_write_tool_is_offered_only_with_the_capability_and_the_action_enabled() {
+async fn a_write_tool_is_offered_only_with_the_action_grant_and_the_screen_capability() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        let others: Vec<&str> = ALL_ACTIONS.iter().copied().filter(|k| *k != tool).collect();
 
-        // Capability held and the action enabled: offered.
-        enable_actions(&[tool]).await;
+        // Both held: offered.
         let on = offered(&s.token).await;
         assert!(
             on.contains(&tool.to_string()),
             "{tool} must be offered: {on:?}"
         );
 
-        // Capability held but the admin left THIS action off (every other one on): not offered.
-        enable_actions(&others).await;
-        let off = offered(&s.token).await;
+        // The screen capability held but not the action's own grant: not offered.
+        let plain = user_with(&s.no_grant).await;
+        let off = offered(&plain).await;
         assert!(
             !off.contains(&tool.to_string()),
-            "{tool} is off in settings: {off:?}"
+            "{tool} needs its own grant: {off:?}"
         );
 
-        // Enabled, but the person lacks the capability of the route: not offered.
-        enable_actions(&ALL_ACTIONS).await;
-        let nobody = user_with(&s.without).await;
-        let none = offered(&nobody).await;
+        // The grant held but not the capability of the route: not offered.
+        let granted_only = user_with(&s.without).await;
+        let none = offered(&granted_only).await;
         assert!(
             !none.contains(&tool.to_string()),
             "{tool} needs its capability: {none:?}"
@@ -469,11 +487,12 @@ async fn a_write_tool_is_offered_only_with_the_capability_and_the_action_enabled
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn every_write_action_is_off_until_the_admin_turns_it_on() {
+async fn no_write_action_is_offered_to_a_setup_manager_without_its_grant() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        reset_settings().await;
-        let tools = offered(&s.token).await;
+        let mut manager = s.no_grant.clone();
+        manager.push("setup:manage".to_string());
+        let tools = offered(&user_with(&manager).await).await;
         assert!(!tools.contains(&tool.to_string()), "{tool}: {tools:?}");
     }
 }
@@ -483,7 +502,6 @@ async fn every_write_action_is_off_until_the_admin_turns_it_on() {
 async fn a_proposal_stores_a_pending_action_and_changes_nothing() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        enable_actions(&ALL_ACTIONS).await;
         let before = s.probe.state().await;
         let p = propose(&s, &s.token).await;
         let names: Vec<&str> = p.events.iter().map(|e| e.event.as_str()).collect();
@@ -550,7 +568,6 @@ async fn a_proposal_stores_a_pending_action_and_changes_nothing() {
 async fn the_owner_confirms_once_and_the_action_is_audited_as_coming_from_vantios() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        enable_actions(&ALL_ACTIONS).await;
         let before = s.probe.state().await;
         let p = propose(&s, &s.token).await;
         assert!(
@@ -612,28 +629,26 @@ async fn the_owner_confirms_once_and_the_action_is_audited_as_coming_from_vantio
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn an_action_disabled_after_the_proposal_is_refused_and_nothing_runs() {
+async fn an_action_grant_revoked_after_the_proposal_is_refused_and_nothing_runs() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        enable_actions(&ALL_ACTIONS).await;
         let p = propose(&s, &s.token).await;
         let before = s.probe.state().await;
         let audits = audit_of(&s.audit_target).await.len();
-        // The admin turns the action off (the others stay on).
-        let others: Vec<&str> = ALL_ACTIONS.iter().copied().filter(|k| *k != tool).collect();
-        enable_actions(&others).await;
+        // The admin removes the action grant from the person's sets (the screen grants stay).
+        set_grants(&s.token, &s.no_grant).await;
         let res = confirm(&s.token, &p.action).await;
         assert_eq!(res.status, 403, "{tool}: {}", res.body);
-        assert_eq!(res.body["code"], "AI_ACTION_DISABLED", "{tool}");
+        assert_eq!(res.body["code"], "AI_ACTION_NOT_GRANTED", "{tool}");
         assert_eq!(
             res.body["detail"],
-            "Esta acción está desactivada para tu organización. Un administrador puede activarla en Setup › VantiOS."
+            "No tenés permiso para esta acción. Un administrador puede asignarla en Conjuntos de permisos."
         );
         assert_eq!(s.probe.state().await, before, "{tool}");
         assert_eq!(audit_of(&s.audit_target).await.len(), audits, "{tool}");
         assert_eq!(pending_status(&p.action).await, "pending", "{tool}");
-        // Turned on again, the same card can still be confirmed.
-        enable_actions(&ALL_ACTIONS).await;
+        // Granted again, the same card can still be confirmed.
+        set_grants(&s.token, &s.grants).await;
         confirm(&s.token, &p.action).await.assert_status(200);
     }
 }
@@ -643,7 +658,6 @@ async fn an_action_disabled_after_the_proposal_is_refused_and_nothing_runs() {
 async fn a_capability_revoked_after_the_proposal_blocks_the_confirmation() {
     for tool in TOOLS {
         let s = scenario(tool).await;
-        enable_actions(&ALL_ACTIONS).await;
         let p = propose(&s, &s.token).await;
         let before = s.probe.state().await;
         let audits = audit_of(&s.audit_target).await.len();
@@ -664,7 +678,6 @@ async fn a_capability_revoked_after_the_proposal_blocks_the_confirmation() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_record_that_changed_after_the_proposal_blocks_the_confirmation() {
-    enable_actions(&ALL_ACTIONS).await;
     let pool = sql().await;
 
     // A conversation somebody else already closed.
@@ -713,7 +726,6 @@ async fn a_record_that_changed_after_the_proposal_blocks_the_confirmation() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_proposal_that_cannot_work_is_refused_without_storing_anything() {
-    enable_actions(&ALL_ACTIONS).await;
     let pending = |user: Uuid| async move {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ai_pending_actions WHERE user_id = $1")
             .bind(user)
@@ -759,8 +771,6 @@ async fn a_proposal_that_cannot_work_is_refused_without_storing_anything() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn arconte_tools_need_the_app_visible_not_only_the_read_grant() {
-    reset_settings().await;
-    enable_actions(&ALL_ACTIONS).await;
     let arconte = |tools: &[String]| -> Vec<String> {
         tools
             .iter()
@@ -774,6 +784,9 @@ async fn arconte_tools_need_the_app_visible_not_only_the_read_grant() {
         "arconte_documents:edit",
         "tool.arconte_approve:execute",
         "tool.arconte_export:execute",
+        "tool.vantios-arconte-approve:execute",
+        "tool.vantios-arconte-reprocess:execute",
+        "tool.vantios-arconte-export:execute",
     ];
     let hidden_app = user_with(&strings(&all)).await;
     assert!(arconte(&offered(&hidden_app).await).is_empty());
@@ -802,7 +815,6 @@ async fn arconte_tools_need_the_app_visible_not_only_the_read_grant() {
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn an_export_card_cut_at_500_says_how_many_approved_documents_exist() {
-    enable_actions(&ALL_ACTIONS).await;
     let pool = sql().await;
     let live_approved = || async {
         sqlx::query_scalar::<_, i64>(
