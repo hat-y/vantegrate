@@ -798,3 +798,87 @@ async fn arconte_tools_need_the_app_visible_not_only_the_read_grant() {
         );
     }
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn an_export_card_cut_at_500_says_how_many_approved_documents_exist() {
+    enable_actions(&ALL_ACTIONS).await;
+    let pool = sql().await;
+    let live_approved = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM arconte_documents d JOIN tenants t ON t.id = d.tenant_id \
+             WHERE t.slug = 'acme' AND d.status = 'approved' AND d.deleted_at IS NULL",
+        )
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+    };
+    // Leftovers of an aborted run never count.
+    sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE supplier_name LIKE 'Tope %' AND deleted_at IS NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut s = scenario("arconte.export_docs").await;
+    s.args = json!({});
+    // Not capped: the current wording stays (when the shared database holds a few approved ones).
+    let known = live_approved().await;
+    if (2..=500).contains(&known) {
+        let p = propose(&s, &s.token).await;
+        let ask = &p
+            .events
+            .iter()
+            .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+            .unwrap()
+            .data;
+        assert_eq!(ask["title"], format!("Exportar {known} facturas aprobadas"));
+    }
+
+    // Past the cap the card says 500 of N and the total covers those 500 only.
+    let ids: Vec<Uuid> = (0..501).map(|_| Uuid::now_v7()).collect();
+    let numbers: Vec<String> = (0..501).map(|n| format!("Tope {n}")).collect();
+    sqlx::query(
+        "INSERT INTO arconte_documents (id, tenant_id, status, source, supplier_name, \
+           document_number, validation, alert_count, human_touched, created_at, document_type, \
+           letter, point_of_sale, supplier_tax_id, issue_date, currency, total_amount) \
+         SELECT x.id, t.id, 'approved', 'upload', x.name, x.name, '[]'::jsonb, 0, false, now(), \
+           'Factura', 'A', '0004', '30-71234567-8', DATE '2026-06-18', 'ARS', 10 \
+         FROM tenants t, unnest($1::uuid[], $2::text[]) AS x(id, name) WHERE t.slug = 'acme'",
+    )
+    .bind(&ids)
+    .bind(&numbers)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let total = live_approved().await;
+    assert!(total > 500);
+    let p = propose(&s, &s.token).await;
+    let ask = &p
+        .events
+        .iter()
+        .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+        .unwrap()
+        .data;
+    assert_eq!(
+        ask["title"],
+        format!("Exportar 500 de {total} facturas aprobadas")
+    );
+    assert!(
+        ask["summary"].as_str().unwrap().starts_with("$"),
+        "{}",
+        ask["summary"]
+    );
+    // The card still stores exactly the 500 it names (strict confirm semantics unchanged).
+    let stored: Value =
+        sqlx::query_scalar("SELECT payload FROM ai_pending_actions WHERE id = $1::uuid")
+            .bind(&p.action)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored["ids"].as_array().unwrap().len(), 500);
+    sqlx::query(
+        "UPDATE arconte_documents SET deleted_at = now() WHERE supplier_name LIKE 'Tope %'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+}

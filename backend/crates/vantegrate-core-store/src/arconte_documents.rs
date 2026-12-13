@@ -146,6 +146,13 @@ pub struct ArconteHistoryRow {
     pub lines: Vec<ArconteHistoryLine>,
 }
 
+/// Most documents one export takes.
+pub const EXPORT_LIMIT: i64 = 500;
+
+/// An export preview: the document ids it takes, per currency `(currency, how many, total)`, and
+/// how many documents match without the `EXPORT_LIMIT` cap.
+pub type ExportPreview = (Vec<Uuid>, Vec<(Option<String>, i64, String)>, i64);
+
 /// A priced line joined to its approved or exported document.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct ArcontePurchasePriceRow {
@@ -835,7 +842,7 @@ impl TenantTx {
             > 0)
     }
 
-    /// Documents to export (at most 500, by issue date then code) with their lines: `ids` empty =
+    /// Documents to export (at most `EXPORT_LIMIT`, by issue date then code) with their lines: `ids` empty =
     /// every approved one; otherwise the chosen ones that are approved or already exported.
     pub async fn arconte_documents_for_export(
         &mut self,
@@ -851,7 +858,7 @@ impl TenantTx {
                 .push_bind(ids.to_vec())
                 .push(")");
         }
-        q.push(" ORDER BY issue_date, code LIMIT 500");
+        q.push(format!(" ORDER BY issue_date, code LIMIT {EXPORT_LIMIT}"));
         let docs: Vec<ArconteDocumentRow> = q.build_query_as().fetch_all(&mut **self).await?;
         let mut out = Vec::with_capacity(docs.len());
         for doc in docs {
@@ -965,23 +972,30 @@ impl TenantTx {
     }
 
     /// What an export of `ids` (every approved document when empty) would carry, as the export
-    /// itself selects it: `(id)` of each document and, per currency, how many and their total.
+    /// itself selects it (at most `EXPORT_LIMIT`): `(id)` of each document, per currency how many
+    /// and their total, and how many documents match without the cap.
     pub async fn arconte_export_preview(
         &mut self,
         ids: &[Uuid],
-    ) -> Result<(Vec<Uuid>, Vec<(Option<String>, i64, String)>), StoreError> {
+    ) -> Result<ExportPreview, StoreError> {
         let mut q = QueryBuilder::new(
             "SELECT id, currency, total_amount::text FROM arconte_documents \
              WHERE deleted_at IS NULL AND ",
         );
-        if ids.is_empty() {
-            q.push("status = 'approved'");
-        } else {
-            q.push("status IN ('approved', 'exported') AND id = ANY(")
-                .push_bind(ids.to_vec())
-                .push(")");
+        let mut count = QueryBuilder::new(
+            "SELECT count(*) FROM arconte_documents WHERE deleted_at IS NULL AND ",
+        );
+        for b in [&mut q, &mut count] {
+            if ids.is_empty() {
+                b.push("status = 'approved'");
+            } else {
+                b.push("status IN ('approved', 'exported') AND id = ANY(")
+                    .push_bind(ids.to_vec())
+                    .push(")");
+            }
         }
-        q.push(" ORDER BY issue_date, code LIMIT 500");
+        let total: i64 = count.build_query_scalar().fetch_one(&mut **self).await?;
+        q.push(format!(" ORDER BY issue_date, code LIMIT {EXPORT_LIMIT}"));
         let rows: Vec<(Uuid, Option<String>, Option<String>)> =
             q.build_query_as().fetch_all(&mut **self).await?;
         let found = rows.iter().map(|r| r.0).collect();
@@ -1005,7 +1019,7 @@ impl TenantTx {
             .await?;
             sums.push((currency, in_currency.len() as i64, total));
         }
-        Ok((found, sums))
+        Ok((found, sums, total))
     }
 }
 

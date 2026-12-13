@@ -390,7 +390,7 @@ impl DbTools {
                     .to_string(),
             ),
         };
-        let (found, sums) = tx
+        let (found, sums, total) = tx
             .arconte_export_preview(&ids)
             .await
             .map_err(|e| ApiError::internal(&e))?;
@@ -402,19 +402,26 @@ impl DbTools {
                 "Alguna de esas facturas no existe o no se puede exportar.",
             ));
         }
-        let title = format!(
-            "Exportar {}{}",
-            plural(found.len(), "factura", "facturas"),
-            if ids.is_empty() {
-                if found.len() == 1 {
-                    " aprobada"
+        // The preview is cut at the export cap: the card says so instead of hiding the rest.
+        let total = usize::try_from(total).unwrap_or(usize::MAX);
+        let capped = ids.is_empty() && total > found.len();
+        let title = if capped {
+            format!("Exportar {} de {total} facturas aprobadas", found.len())
+        } else {
+            format!(
+                "Exportar {}{}",
+                plural(found.len(), "factura", "facturas"),
+                if ids.is_empty() {
+                    if found.len() == 1 {
+                        " aprobada"
+                    } else {
+                        " aprobadas"
+                    }
                 } else {
-                    " aprobadas"
+                    ""
                 }
-            } else {
-                ""
-            }
-        );
+            )
+        };
         let mut summary = sums
             .iter()
             .map(|(currency, _, total)| format_money(currency.as_deref(), total))
