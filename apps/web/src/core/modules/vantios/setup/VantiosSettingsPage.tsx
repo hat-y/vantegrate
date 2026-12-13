@@ -843,7 +843,8 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
         <div
           role="region"
           aria-label="Cambios sin guardar"
-          className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-lg"
+          // sm:mr-24 keeps Guardar clear of the floating VantiOS button (bottom-right, desktop only).
+          className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-lg sm:mr-24"
         >
           <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
           <p className="flex-1 text-sm font-medium text-text-main">Tenés cambios sin guardar</p>
