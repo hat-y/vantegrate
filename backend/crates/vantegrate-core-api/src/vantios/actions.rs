@@ -24,8 +24,9 @@ use super::VantiosUser;
 use super::actions_catalog;
 use super::tools::{APPROVE_DOC, require_arconte};
 use super::write_tools::{
-    self, ASSIGN_THREAD, CLOSE_THREAD, DELETE_RECORD, EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC,
-    RESTORE_RECORD, RETURN_CONTROL, TAKE_CONTROL,
+    self, ASSIGN_THREAD, CANCEL_ORDER, CLOSE_THREAD, CONFIRM_ORDER, DELETE_RECORD, DELIVER_ORDER,
+    EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC, RESTORE_RECORD, RETURN_CONTROL, ROLLBACK_ORDER,
+    SHIP_ORDER, TAKE_CONTROL,
 };
 use crate::app::AppState;
 use crate::arconte_documents::{Cap, approve_in_tx};
@@ -91,6 +92,11 @@ pub(super) fn write_allowed(
             require_catalogue_capability(principal, entry)
         }
         DELETE_RECORD | RESTORE_RECORD => require_catalogue_capability(principal, entry),
+        // The order action route: `orders:edit`, and `orders:modify_all` too for a rollback (the
+        // catalogue says so as data). No licence beyond `vantios`, like the REST route.
+        CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER => {
+            require_catalogue_capability(principal, entry)
+        }
         _ => Err(ApiError::conflict(
             UNKNOWN_ACTION,
             "Esta acción ya no se puede ejecutar.",
@@ -108,7 +114,12 @@ fn require_catalogue_capability(
         return Ok(());
     }
     match cap.resource_key {
-        Some(name) => principal.require(cap.resource_type, name, cap.action),
+        Some(name) => {
+            principal.require(cap.resource_type, name, cap.action)?;
+            cap.also.map_or(Ok(()), |also| {
+                principal.require(cap.resource_type, name, also)
+            })
+        }
         None => Err(ApiError::forbidden(format!(
             "missing capability {}",
             cap.label()

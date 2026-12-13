@@ -186,6 +186,7 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute)
     {
         tools.push("console.summarize_thread");
+        tools.push("console.list_threads");
     }
     tools.retain(|name| !is_write_tool(name));
     tools

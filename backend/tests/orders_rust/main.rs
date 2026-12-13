@@ -8,6 +8,7 @@ mod access;
 mod create;
 mod filter;
 mod lines;
+mod pins;
 mod stock;
 mod transitions;
 

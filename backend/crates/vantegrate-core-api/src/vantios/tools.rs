@@ -24,7 +24,7 @@ use crate::arconte_documents::{
     Cap, INSIGHT_PERIODS, PURCHASE_PRICE_LIMIT, insights_in, purchase_prices_for, require,
 };
 use crate::capability::Principal;
-use crate::chat_console::ensure_in_scope;
+use crate::chat_console::{ensure_in_scope, list_for_assistant};
 use crate::chat_summary::build_prompt;
 use crate::custom_objects::load_by_api_name;
 use crate::error::ApiError;
@@ -47,6 +47,8 @@ const MAX_CONVERSATION_MESSAGES: i64 = 40;
 pub const PENDING_TTL_MINUTES: i64 = 15;
 /// The write tool of Arconte: approve one document.
 pub const APPROVE_DOC: &str = "arconte.approve_doc";
+/// The read tool that finds the conversation ids the console actions need.
+pub const LIST_THREADS: &str = "console.list_threads";
 
 pub fn tool_label(tool: &str) -> &'static str {
     match tool {
@@ -58,6 +60,7 @@ pub fn tool_label(tool: &str) -> &'static str {
         "arconte.get_doc" => "Abriendo el documento...",
         "console.read_panel" => "Mirando la consola de chat...",
         "console.summarize_thread" => "Leyendo la conversación...",
+        LIST_THREADS => "Buscando conversaciones...",
         "arconte.insights" => "Calculando estadísticas de Arconte...",
         "arconte.purchase_prices" => "Revisando precios de compra...",
         "sellium.panel" => "Mirando el panel de Sellium...",
@@ -121,6 +124,14 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {
                 "conversation_id": {"type": "string", "description": "UUID de la conversación."},
             }, "required": ["conversation_id"]}),
+        ),
+        LIST_THREADS => (
+            "Busca conversaciones de la consola de chat (las más recientes primero, hasta 20): devuelve id, nombre del contacto, canal, estado y fecha del último mensaje, sin el texto de los mensajes. Sirve para obtener el id que piden las acciones de conversaciones.",
+            json!({"type": "object", "properties": {
+                "status": {"type": "string", "enum": ["open", "closed", "needs_human", "human"], "description": "open = abiertas, closed = cerradas, needs_human = piden una persona, human = atendidas por una persona."},
+                "search": {"type": "string", "description": "Texto a buscar en el nombre, el teléfono o el último mensaje."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+            }}),
         ),
         "arconte.insights" => (
             "Estadísticas de Arconte de los últimos 30, 60, 90 o 365 días: documentos recibidos, leídos, sin tocar, con alertas, importes por moneda, horas ahorradas, proveedores principales. Los números ya vienen calculados: no los sumes ni los recalcules.",
@@ -202,6 +213,7 @@ impl ToolExecutor for DbTools {
             "sellium.sales" => self.sellium_sales(args).await,
             "console.read_panel" => self.read_panel().await,
             "console.summarize_thread" => self.conversation(args).await,
+            LIST_THREADS => self.list_threads(args).await,
             _ => Err(Failed::new("Esa herramienta no existe.")),
         };
         match result {
@@ -642,7 +654,7 @@ impl DbTools {
             data: json!({
                 "meses": months,
                 "agrupado_por": scope,
-                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; moneda null = el pedido no registra moneda.",
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
                 "resultados": results,
             })
             .to_string(),
@@ -670,6 +682,52 @@ impl DbTools {
                 "abiertas": c.open,
             })
             .to_string(),
+        })
+    }
+
+    async fn list_threads(&self, args: &Value) -> Result<Found, Failed> {
+        self.principal
+            .require(ResourceType::Tool, TOOL_READ, Action::Execute)?;
+        let licence = console_licence(&self.principal.modules)
+            .ok_or_else(|| Failed::new("No tenés acceso a la consola."))?;
+        let status = match args.get("status") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_str()
+                    .filter(|s| ["open", "closed", "needs_human", "human"].contains(s))
+                    .ok_or_else(|| {
+                        Failed::new("El estado debe ser open, closed, needs_human o human.")
+                    })?,
+            ),
+        };
+        let search = text_arg(args, "search");
+        let limit = i64::from(limit_arg(args, 10));
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let rows = list_for_assistant(&mut tx, &licence, status, search.as_deref(), limit).await?;
+        let threads: Vec<Value> = rows
+            .iter()
+            .map(|c| {
+                json!({
+                    "id": c.id,
+                    "contacto": c.display_name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Sin nombre"),
+                    "canal": c.channel,
+                    "estado": if c.is_closed {
+                        "cerrada"
+                    } else if c.is_human_in_the_loop {
+                        "atendida por una persona"
+                    } else if c.needs_human_intervention {
+                        "pide una persona"
+                    } else {
+                        "abierta (con el bot)"
+                    },
+                    "ultimo_mensaje": c.last_message_date.to_rfc3339(),
+                })
+            })
+            .collect();
+        Ok(Found {
+            summary: format!("{} conversaciones", threads.len()),
+            source: "Consola de chat".into(),
+            data: Value::Array(threads).to_string(),
         })
     }
 
@@ -712,6 +770,7 @@ mod tests {
             "arconte.get_doc",
             "console.read_panel",
             "console.summarize_thread",
+            LIST_THREADS,
             "arconte.insights",
             "arconte.purchase_prices",
             "sellium.panel",
