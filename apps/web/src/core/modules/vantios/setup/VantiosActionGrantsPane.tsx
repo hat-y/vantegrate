@@ -81,6 +81,11 @@ export function VantiosActionGrantsPane({
   const save = () => {
     onError(null);
     onStatus(null);
+    // Without the catalogue the checkboxes mean nothing: refuse instead of reporting a save.
+    if (!actions.isSuccess || list.length === 0) {
+      onError('No se pudo cargar la lista de acciones de VantiOS; no se guardó nada.');
+      return;
+    }
     onPending(async () => {
       try {
         const grants = withActionGrants(set.grants, list, on);
@@ -125,7 +130,12 @@ export function VantiosActionGrantsPane({
               <button type="button" onClick={() => setEdit(null)} disabled={pending} className={btnSecondary}>
                 Cancelar
               </button>
-              <button type="button" onClick={save} disabled={pending} className={btnPrimary}>
+              <button
+                type="button"
+                onClick={save}
+                disabled={pending || !actions.isSuccess}
+                className={btnPrimary}
+              >
                 {pending ? 'Guardando…' : 'Guardar'}
               </button>
             </>
