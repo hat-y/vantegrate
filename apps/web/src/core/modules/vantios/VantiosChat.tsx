@@ -403,6 +403,10 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
               <HistoryView
                 currentThreadId={chat.threadId}
                 appIcons={appIcons}
+                busy={chat.busy}
+                onDeleted={(id) => {
+                  if (id === chat.threadId) chat.newConversation();
+                }}
                 onOpen={(id) => {
                   void chat.loadThread(id).then((ok) => {
                     if (ok) setPanelView('chat');
@@ -412,7 +416,13 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             ) : null}
           </section>
           <section className="vantios-view" aria-label="Preferencias de VantiOS" hidden={panelView !== 'prefs'}>
-            <PrefsView prefs={prefs} onChange={updatePrefs} />
+            <PrefsView
+              prefs={prefs}
+              onChange={updatePrefs}
+              active={panelView === 'prefs'}
+              busy={chat.busy}
+              onHistoryDeleted={chat.newConversation}
+            />
           </section>
         </div>
 

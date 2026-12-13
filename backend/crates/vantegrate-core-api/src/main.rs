@@ -62,6 +62,8 @@ async fn serve() -> Result<(), String> {
         storage.clone(),
         config.channel_keys.clone(),
     );
+    // VantiOS retention (S16): the handler of its daily purge job, scheduled below.
+    let jobs = vantegrate_core_api::vantios::retention::register(jobs);
     // Outbound chat dispatcher (T66): its own loop over the outbox, drained like the runner.
     let dispatcher = background::dispatcher(
         store.clone(),
@@ -82,6 +84,10 @@ async fn serve() -> Result<(), String> {
         shutdown::signal_listener().map_err(|e| format!("install signal handlers: {e}"))?;
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let dispatch_task = dispatcher.map(|d| tokio::spawn(d.run(stop_rx.clone(), drain)));
+    let retention_task = tokio::spawn(vantegrate_core_api::vantios::retention::schedule(
+        state.store.clone(),
+        stop_rx.clone(),
+    ));
     let jobs_task = (!jobs.is_empty()).then(|| tokio::spawn(jobs.run(stop_rx, drain)));
     let outcome = shutdown::serve(
         listener,
@@ -99,6 +105,7 @@ async fn serve() -> Result<(), String> {
     )
     .await
     .map_err(|e| e.to_string())?;
+    let _ = retention_task.await;
     if let Some(task) = jobs_task {
         // The runner drains concurrently with the HTTP server and honours the same timeout.
         match task.await {

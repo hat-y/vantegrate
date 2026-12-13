@@ -17,7 +17,7 @@ const ctx = (...path: string[]) => ({ params: Promise.resolve({ path }) });
 
 let server: http.Server;
 let base: string;
-let seen: { url?: string; headers: http.IncomingHttpHeaders } | null;
+let seen: { url?: string; method?: string; body: string; headers: http.IncomingHttpHeaders } | null;
 let release: () => void;
 let upstreamClosed: Promise<void>;
 
@@ -29,7 +29,13 @@ beforeEach(async () => {
   let closed!: () => void;
   upstreamClosed = new Promise<void>((r) => (closed = r));
   server = http.createServer((req, res) => {
-    seen = { url: req.url, headers: req.headers };
+    seen = { url: req.url, method: req.method, body: '', headers: req.headers };
+    req.on('data', (chunk) => (seen!.body += String(chunk)));
+    if (req.method === 'DELETE') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
     if (req.url?.includes('/runs')) {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'x-run-id': 'run-1' });
       res.write('id: 1\nevent: TEXT_MESSAGE_DELTA\ndata: {"message_id":"m","delta":"a"}\n\n');
@@ -118,5 +124,41 @@ describe.each([
     expect(res.headers.get('content-type')).toBe('application/json');
     expect(res.headers.get('x-accel-buffering')).toBeNull();
     expect(await res.json()).toEqual({ id: 't1' });
+  });
+
+  it('passes the rename and the deletes of conversations (S17) to the backend', async () => {
+    const renamed = await route.PATCH(
+      incoming('PATCH', 'threads/t1', { body: '{"title":"Cierre"}' }),
+      ctx('threads', 't1'),
+    );
+    expect(renamed.status).toBe(200);
+    expect(seen).toMatchObject({ method: 'PATCH', url: '/api/v1/ai/threads/t1', body: '{"title":"Cierre"}' });
+    expect(seen?.headers['content-type']).toBe('application/json');
+    expect(seen?.headers.cookie).toBe('vantegrate_session=tok');
+
+    const one = await route.DELETE(incoming('DELETE', 'threads/t1'), ctx('threads', 't1'));
+    expect(one.status).toBe(204);
+    expect(seen).toMatchObject({ method: 'DELETE', url: '/api/v1/ai/threads/t1' });
+
+    const all = await route.DELETE(incoming('DELETE', 'threads'), ctx('threads'));
+    expect(all.status).toBe(204);
+    expect(seen).toMatchObject({ method: 'DELETE', url: '/api/v1/ai/threads' });
+  });
+
+  it('refuses PATCH and DELETE on every other route without reaching the backend', async () => {
+    const cases: [() => Promise<Response>, string][] = [
+      [() => route.PATCH(incoming('PATCH', 'threads'), ctx('threads')), 'PATCH threads'],
+      [() => route.PATCH(incoming('PATCH', 'threads/t1/runs'), ctx('threads', 't1', 'runs')), 'PATCH runs'],
+      [() => route.PATCH(incoming('PATCH', 'prefs'), ctx('prefs')), 'PATCH prefs'],
+      [() => route.DELETE(incoming('DELETE', 'threads/t1/runs/r1'), ctx('threads', 't1', 'runs', 'r1')), 'DELETE run'],
+      [() => route.DELETE(incoming('DELETE', 'actions/a1/confirm'), ctx('actions', 'a1', 'confirm')), 'DELETE action'],
+      [() => route.DELETE(incoming('DELETE', 'prefs'), ctx('prefs')), 'DELETE prefs'],
+      [() => route.DELETE(incoming('DELETE', ''), ctx()), 'DELETE root'],
+    ];
+    for (const [call, name] of cases) {
+      const res = await call();
+      expect(res.status, name).toBe(405);
+    }
+    expect(seen).toBeNull();
   });
 });

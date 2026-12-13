@@ -29,6 +29,7 @@ mod stored_objects;
 mod vantios;
 mod vantios_actions;
 mod vantios_grants;
+mod vantios_retention;
 mod views;
 
 use sqlx::postgres::PgPoolOptions;

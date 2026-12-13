@@ -663,6 +663,18 @@ pub struct VantiosThreadListDto {
     pub items: Vec<VantiosThreadDto>,
     /// Pass it as `?cursor=` for the next page; `None` on the last one.
     pub next_cursor: Option<String>,
+    /// Whether the tenant lets people delete their whole history (`usersCanDeleteHistory`), so the
+    /// panel can hide "Borrar mi historial" instead of offering a button that answers 403.
+    pub can_delete_history: bool,
+}
+
+/// `PATCH /api/v1/ai/threads/:id`: the new name of the caller's own conversation (1 to 120
+/// characters once trimmed).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosThreadRenameRequest {
+    pub title: String,
 }
 
 /// `GET`/`PUT /api/v1/ai/prefs`: the caller's own panel preferences.

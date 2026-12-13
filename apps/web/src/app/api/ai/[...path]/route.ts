@@ -45,6 +45,32 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   return relay(req, path ?? [], 'GET');
 }
 
+/**
+ * The only non-GET/POST routes of `/api/v1/ai` (S17): rename one conversation, delete one and delete
+ * the whole history. Anything else answers 405 here instead of reaching the backend.
+ */
+function manageable(method: 'PATCH' | 'DELETE', path: string[]): boolean {
+  if (path[0] !== 'threads') return false;
+  if (method === 'PATCH') return path.length === 2;
+  return path.length === 1 || path.length === 2;
+}
+
+function notAllowed(allow: string) {
+  return new NextResponse(null, { status: 405, headers: { Allow: allow, 'Cache-Control': 'no-store' } });
+}
+
+export async function PATCH(req: NextRequest, ctx: Ctx) {
+  const { path } = await ctx.params;
+  if (!manageable('PATCH', path ?? [])) return notAllowed('GET, POST');
+  return relay(req, path ?? [], 'PATCH');
+}
+
+export async function DELETE(req: NextRequest, ctx: Ctx) {
+  const { path } = await ctx.params;
+  if (!manageable('DELETE', path ?? [])) return notAllowed('GET, POST');
+  return relay(req, path ?? [], 'DELETE');
+}
+
 export async function POST(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   return relay(req, path ?? [], 'POST');

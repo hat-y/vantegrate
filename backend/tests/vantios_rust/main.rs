@@ -10,6 +10,7 @@
 mod licence_guard;
 
 mod actions;
+mod conversations;
 mod orders;
 mod permissions;
 mod setup;

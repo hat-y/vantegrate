@@ -1,17 +1,24 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Globe, Search } from 'lucide-react';
+import { Globe, Pencil, Search, Trash2 } from 'lucide-react';
 import type { ThreadSummary } from './chatTypes';
 import type { VantiosThreadListDto } from '@vantegrate/api-types';
 import type { VantiosPrefs } from './prefs';
 import { AppIcon } from '@/core/components/AppIcon';
+import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 
 interface HistoryProps {
   currentThreadId: string | null;
   appIcons: Record<string, string | null>;
+  /** The conversation being answered right now cannot be deleted under the run. */
+  busy: boolean;
   onOpen: (threadId: string) => void;
+  /** A conversation was deleted (the open one resets the panel to a new conversation). */
+  onDeleted: (threadId: string) => void;
 }
+
+const MAX_TITLE = 120;
 
 function pageOf(body: unknown): { items: ThreadSummary[]; nextCursor: string | null } {
   const list = body as Partial<VantiosThreadListDto> | ThreadSummary[];
@@ -23,12 +30,16 @@ function pageOf(body: unknown): { items: ThreadSummary[]; nextCursor: string | n
  * Conversation history: `GET /api/ai/threads`, newest first, a page at a time ("Ver más" asks for
  * the next one with the cursor). If the list cannot be read it shows the thread of this session.
  */
-export function HistoryView({ currentThreadId, appIcons, onOpen }: HistoryProps) {
+export function HistoryView({ currentThreadId, appIcons, busy, onOpen, onDeleted }: HistoryProps) {
   const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
   const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [toDelete, setToDelete] = useState<ThreadSummary | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +80,51 @@ export function HistoryView({ currentThreadId, appIcons, onOpen }: HistoryProps)
     }
   };
 
+  const saveName = async () => {
+    if (!editing || saving) return;
+    const title = editing.text.trim();
+    const current = threads?.find((t) => t.id === editing.id);
+    if (!title || title === current?.title) {
+      setEditing(null);
+      return;
+    }
+    setSaving(true);
+    setProblem(null);
+    try {
+      const res = await fetch(`/api/ai/threads/${encodeURIComponent(editing.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      });
+      if (!res.ok) throw new Error('rename failed');
+      const saved = (await res.json()) as { title?: string | null };
+      setThreads((prev) =>
+        (prev ?? []).map((t) => (t.id === editing.id ? { ...t, title: saved.title ?? title } : t)),
+      );
+      setEditing(null);
+    } catch {
+      setProblem('No se pudo cambiar el nombre. Probá de nuevo.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    const target = toDelete;
+    if (!target) return;
+    setToDelete(null);
+    setProblem(null);
+    try {
+      const res = await fetch(`/api/ai/threads/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
+      // 404: it is already gone (deleted from another tab); the list should say so too.
+      if (!res.ok && res.status !== 404) throw new Error('delete failed');
+      setThreads((prev) => (prev ?? []).filter((t) => t.id !== target.id));
+      onDeleted(target.id);
+    } catch {
+      setProblem('No se pudo borrar la conversación. Probá de nuevo.');
+    }
+  };
+
   const items = useMemo<ThreadSummary[]>(() => {
     const list =
       threads ??
@@ -96,36 +152,104 @@ export function HistoryView({ currentThreadId, appIcons, onOpen }: HistoryProps)
       ) : (
         <ul className="vantios-hlist">
           {items.map((t) => (
-            <li key={t.id}>
-              <button
-                type="button"
-                className="vantios-hitem"
-                aria-current={t.id === currentThreadId ? 'true' : undefined}
-                onClick={() => onOpen(t.id)}
-              >
-                {t.appSlug && appIcons[t.appSlug] ? (
-                  <AppIcon name={appIcons[t.appSlug]} size={18} aria-label="" />
-                ) : (
-                  <Globe size={18} aria-hidden="true" />
-                )}
-                <span>
-                  <b>{t.title ?? 'Conversación'}</b>
-                  {t.updatedAt ? (
-                    <span>
-                      {new Date(t.updatedAt).toLocaleString('es-AR', {
-                        day: 'numeric',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  ) : null}
+            <li key={t.id} className="vantios-hrow">
+              {editing?.id === t.id ? (
+                <input
+                  className="vantios-hrename"
+                  aria-label="Nombre de la conversación"
+                  value={editing.text}
+                  maxLength={MAX_TITLE}
+                  disabled={saving}
+                  autoFocus
+                  onChange={(event) => setEditing({ id: t.id, text: event.target.value })}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void saveName();
+                    } else if (event.key === 'Escape') {
+                      // Cancels the edit only: the panel's own Esc must not also leave the view.
+                      event.preventDefault();
+                      setEditing(null);
+                      setProblem(null);
+                    }
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="vantios-hitem"
+                  aria-current={t.id === currentThreadId ? 'true' : undefined}
+                  onClick={() => onOpen(t.id)}
+                >
+                  {t.appSlug && appIcons[t.appSlug] ? (
+                    <AppIcon name={appIcons[t.appSlug]} size={18} aria-label="" />
+                  ) : (
+                    <Globe size={18} aria-hidden="true" />
+                  )}
+                  <span>
+                    <b id={`vantios-h-${t.id}`}>{t.title ?? 'Conversación'}</b>
+                    {t.updatedAt ? (
+                      <span>
+                        {new Date(t.updatedAt).toLocaleString('es-AR', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              )}
+              {threads && editing?.id !== t.id ? (
+                <span className="vantios-hacts">
+                  <button
+                    type="button"
+                    className="vantios-ib"
+                    aria-label="Renombrar conversación"
+                    aria-describedby={`vantios-h-${t.id}`}
+                    title="Renombrar"
+                    onClick={() => {
+                      setProblem(null);
+                      setEditing({ id: t.id, text: t.title ?? '' });
+                    }}
+                  >
+                    <Pencil size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="vantios-ib"
+                    aria-label="Borrar conversación"
+                    aria-describedby={`vantios-h-${t.id}`}
+                    title={busy && t.id === currentThreadId ? 'Esperá a que termine la respuesta' : 'Borrar'}
+                    disabled={busy && t.id === currentThreadId}
+                    onClick={() => setToDelete(t)}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
                 </span>
-              </button>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
+      {problem ? (
+        <p className="vantios-hnote" role="alert">
+          {problem}
+        </p>
+      ) : null}
+      <ConfirmDialog
+        open={toDelete !== null}
+        onClose={() => setToDelete(null)}
+        onCancel={() => setToDelete(null)}
+        onConfirm={() => void confirmDelete()}
+        title="Borrar conversación"
+        description="La conversación se borra y no se puede recuperar."
+        message={`¿Borrar «${toDelete?.title ?? 'Conversación'}»? No se puede deshacer.`}
+        confirmLabel="Borrar"
+        destructive
+      />
       {cursor ? (
         <div className="vantios-hmore">
           {moreFailed ? (
@@ -172,10 +296,58 @@ const PREF_ROWS: {
 export function PrefsView({
   prefs,
   onChange,
+  active,
+  busy,
+  onHistoryDeleted,
 }: {
   prefs: VantiosPrefs;
   onChange: (patch: Partial<VantiosPrefs>) => void;
+  /** The view is on screen: only then does it ask the server whether history may be deleted. */
+  active: boolean;
+  busy: boolean;
+  /** The whole history was deleted: the open conversation is gone too. */
+  onHistoryDeleted: () => void;
 }) {
+  const [canDelete, setCanDelete] = useState<boolean | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/ai/threads?limit=1');
+        if (!res.ok) return;
+        const page = (await res.json()) as Partial<VantiosThreadListDto>;
+        if (!cancelled && typeof page.canDeleteHistory === 'boolean') setCanDelete(page.canDeleteHistory);
+      } catch {
+        // Unknown: the button stays and the server decides.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
+
+  const deleteHistory = async () => {
+    setConfirming(false);
+    setProblem(null);
+    try {
+      const res = await fetch('/api/ai/threads', { method: 'DELETE' });
+      if (res.status === 403) {
+        setCanDelete(false);
+        const body = (await res.json().catch(() => ({}))) as { detail?: string };
+        setProblem(body.detail ?? 'Tu organización no permite borrar el historial.');
+        return;
+      }
+      if (!res.ok) throw new Error('delete failed');
+      onHistoryDeleted();
+    } catch {
+      setProblem('No se pudo borrar el historial. Probá de nuevo.');
+    }
+  };
+
   return (
     <div>
       {PREF_ROWS.map((row) => (
@@ -201,6 +373,40 @@ export function PrefsView({
         </div>
         <kbd className="vantios-kbd">⌘J</kbd>
       </div>
+      <div className="vantios-pref">
+        <div>
+          <b>Borrar mi historial</b>
+          <span>
+            {canDelete === false
+              ? 'Tu organización no permite borrar el historial.'
+              : 'Borra todas tus conversaciones con VantiOS. No se puede deshacer.'}
+          </span>
+          {problem ? (
+            <span role="alert" className="vantios-hnote">
+              {problem}
+            </span>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className="vantios-btn"
+          disabled={canDelete === false || busy}
+          onClick={() => setConfirming(true)}
+        >
+          Borrar
+        </button>
+      </div>
+      <ConfirmDialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void deleteHistory()}
+        title="Borrar mi historial"
+        description="Se borran todas tus conversaciones con VantiOS y no se pueden recuperar."
+        message="¿Borrar todo tu historial de conversaciones? No se puede deshacer."
+        confirmLabel="Borrar historial"
+        destructive
+      />
     </div>
   );
 }

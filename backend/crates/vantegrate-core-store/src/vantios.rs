@@ -1,6 +1,8 @@
 //! VantiOS threads, messages, run events, settings, client profile, pending actions and usage
-//! ledger (migration 0046). Every query runs on a [`TenantTx`]. Rows are never hard-deleted: a
-//! thread disappears by `deleted_at`, and reads skip it.
+//! ledger (migration 0046). Every query runs on a [`TenantTx`]. The owner's delete is soft: a thread
+//! disappears by `deleted_at` and reads skip it. Only the retention pass ([`Store::run_ai_retention`],
+//! migration 0052) removes threads for good, with their messages, run events and pending actions;
+//! the usage ledger and the audit trail are never touched.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -11,7 +13,34 @@ use uuid::Uuid;
 use vantegrate_core_types::grants::{Action, ActionMask};
 use vantegrate_core_types::vantios::VANTIOS_TOOLS;
 
-use crate::{StoreError, TenantTx, new_id};
+use crate::{Store, StoreError, TenantContext, TenantTx, new_id};
+
+/// Threads removed per batch of a retention pass, and batches per pass (so one tenant's backlog
+/// cannot hold its transaction forever; the next daily run continues).
+pub const RETENTION_BATCH: i64 = 1000;
+pub const RETENTION_MAX_BATCHES: usize = 10;
+/// How long a thread the owner deleted stays recoverable by an operator before it is purged.
+pub const SOFT_DELETE_GRACE_HOURS: i64 = 24;
+
+fn thread_from_row(
+    (id, user_id, title, app_slug, created_at, updated_at): AiThreadRow,
+) -> AiThread {
+    AiThread {
+        id,
+        user_id,
+        title,
+        app_slug,
+        created_at,
+        updated_at,
+    }
+}
+
+/// What one retention pass did for one tenant. Counts only, never content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetentionReport {
+    pub retention_days: i32,
+    pub threads_deleted: u64,
+}
 
 type AiThreadRow = (
     Uuid,
@@ -332,6 +361,95 @@ impl TenantTx {
                 updated_at,
             },
         ))
+    }
+
+    /// Renames the caller's live thread. `None` for another user's thread, another tenant's and a
+    /// deleted one. The rename is not activity: `updated_at` (history order, retention) is kept.
+    pub async fn rename_ai_thread(
+        &mut self,
+        id: Uuid,
+        user_id: Uuid,
+        title: &str,
+    ) -> Result<Option<AiThread>, StoreError> {
+        let row: Option<AiThreadRow> = sqlx::query_as(
+            "UPDATE ai_threads SET title = $3 \
+             WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL \
+             RETURNING id, user_id, title, app_slug, created_at, updated_at",
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(title)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(row.map(thread_from_row))
+    }
+
+    /// Soft-deletes the caller's live thread: hidden from every read at once, purged later by the
+    /// retention pass. False when there is no such live thread of the caller.
+    pub async fn soft_delete_ai_thread(
+        &mut self,
+        id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, StoreError> {
+        let done = sqlx::query(
+            "UPDATE ai_threads SET deleted_at = clock_timestamp() \
+             WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .bind(user_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Soft-deletes every live thread of the caller. Returns how many.
+    pub async fn soft_delete_ai_threads_of(&mut self, user_id: Uuid) -> Result<u64, StoreError> {
+        let done = sqlx::query(
+            "UPDATE ai_threads SET deleted_at = clock_timestamp() \
+             WHERE user_id = $1 AND deleted_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected())
+    }
+
+    /// Takes the transaction-scoped retention lock of this tenant without waiting. False when
+    /// another pass (another API instance) holds it: that one is doing the work.
+    pub async fn try_lock_ai_retention(&mut self) -> Result<bool, StoreError> {
+        let (locked,): (bool,) =
+            sqlx::query_as("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
+                .bind(format!("vantios-retention:{}", self.tenant_id))
+                .fetch_one(&mut **self)
+                .await?;
+        Ok(locked)
+    }
+
+    /// Physically deletes up to `limit` threads: idle since before `now - retention_days`, or
+    /// soft-deleted before `now - 24 h`. Messages, run events and pending actions go with them
+    /// (ON DELETE CASCADE); the usage ledger and the audit trail are not referenced. `now` is a
+    /// parameter so the thresholds are testable with fixed instants.
+    pub async fn purge_ai_threads(
+        &mut self,
+        now: DateTime<Utc>,
+        retention_days: i32,
+        limit: i64,
+    ) -> Result<u64, StoreError> {
+        let done = sqlx::query(
+            "DELETE FROM ai_threads WHERE id IN ( \
+                SELECT id FROM ai_threads \
+                WHERE updated_at < $1 - make_interval(hours => $2) \
+                   OR (deleted_at IS NOT NULL AND deleted_at < $1 - make_interval(hours => $3)) \
+                ORDER BY updated_at, id LIMIT $4 FOR UPDATE SKIP LOCKED)",
+        )
+        .bind(now)
+        // Hours, not days: a day is always 24 h here whatever the session time zone does.
+        .bind(retention_days.saturating_mul(24))
+        .bind(i32::try_from(SOFT_DELETE_GRACE_HOURS).unwrap_or(24))
+        .bind(limit)
+        .execute(&mut **self)
+        .await?;
+        Ok(done.rows_affected())
     }
 
     /// Bumps `updated_at`; the title and the app the thread started in are set once and kept.
@@ -823,7 +941,8 @@ impl TenantTx {
         Ok(rows.into_iter().map(pending_from_row).collect())
     }
 
-    /// `pending` to `confirmed` or `rejected`, only for the owner and only before it expires.
+    /// `pending` to `confirmed` or `rejected`, only for the owner, only before it expires and only
+    /// while its thread is not deleted.
     /// Returns the rows changed: 1 the first time, 0 for a second decision, an expired action,
     /// another user's action or an unknown id.
     pub async fn decide_ai_pending_action(
@@ -835,7 +954,11 @@ impl TenantTx {
         let done = sqlx::query(
             "UPDATE ai_pending_actions SET status = $3, decided_at = clock_timestamp() \
              WHERE id = $1 AND user_id = $2 AND status = 'pending' \
-               AND expires_at > clock_timestamp()",
+               AND expires_at > clock_timestamp() \
+               AND EXISTS (SELECT 1 FROM ai_threads t \
+                            WHERE t.id = ai_pending_actions.thread_id \
+                              AND t.tenant_id = ai_pending_actions.tenant_id \
+                              AND t.deleted_at IS NULL)",
         )
         .bind(id)
         .bind(user_id)
@@ -1134,6 +1257,39 @@ impl TenantTx {
                 cost_micro_usd,
             })
             .collect())
+    }
+}
+
+impl Store {
+    /// One retention pass for one tenant, in ONE transaction bound to that tenant (RLS is the only
+    /// access path: it cannot see another tenant's threads). Takes the tenant's advisory lock
+    /// first: `Ok(None)` means another instance holds it and nothing was done. The retention is
+    /// the tenant's `retention_days` (the default when it never opened Setup). Safe to repeat.
+    pub async fn run_ai_retention(
+        &self,
+        tenant: &TenantContext,
+        now: DateTime<Utc>,
+    ) -> Result<Option<RetentionReport>, StoreError> {
+        let mut tx = self.begin_tenant(tenant).await?;
+        if !tx.try_lock_ai_retention().await? {
+            return Ok(None);
+        }
+        let retention_days = tx.ai_settings().await?.retention_days;
+        let mut threads_deleted = 0;
+        for _ in 0..RETENTION_MAX_BATCHES {
+            let n = tx
+                .purge_ai_threads(now, retention_days, RETENTION_BATCH)
+                .await?;
+            threads_deleted += n;
+            if i64::try_from(n).unwrap_or(i64::MAX) < RETENTION_BATCH {
+                break;
+            }
+        }
+        tx.commit().await?;
+        Ok(Some(RetentionReport {
+            retention_days,
+            threads_deleted,
+        }))
     }
 }
 
