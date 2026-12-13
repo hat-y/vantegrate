@@ -109,8 +109,9 @@ async fn every_admin_route_is_a_403_for_a_user_without_setup_manage_and_changes_
     let audit_before = audit().await.len();
     let calls_before = stub::count();
 
-    let routes: [(Method, &str, Option<Value>); 12] = [
+    let routes: [(Method, &str, Option<Value>); 13] = [
         (Method::GET, "/settings", None),
+        (Method::GET, "/actions", None),
         (Method::PUT, "/settings", Some(json!({}))),
         (Method::GET, "/profile", None),
         (Method::PUT, "/draft", Some(draft_body("Otro"))),
@@ -324,6 +325,224 @@ async fn a_settings_change_is_stored_in_cents_audited_once_and_a_repeat_writes_n
         audit_before + 1,
         "the same values are no change"
     );
+    reset_settings().await;
+}
+
+// ---- Per-action enablement (T14, S12) ----------------------------------------------------------
+
+const ALL_ACTIONS: [&str; 15] = [
+    "arconte.approve_doc",
+    "arconte.reprocess_doc",
+    "arconte.export_docs",
+    "console.assign_thread",
+    "console.close_thread",
+    "console.reopen_thread",
+    "console.take_control",
+    "console.return_control",
+    "records.delete",
+    "records.restore",
+    "orders.confirm",
+    "orders.cancel",
+    "orders.rollback",
+    "orders.ship",
+    "orders.deliver",
+];
+
+fn enabled_keys(actions: &Value) -> Vec<String> {
+    actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["enabled"] == true)
+        .map(|a| a["key"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn sets_of<'a>(actions: &'a Value, key: &str) -> Vec<&'a str> {
+    actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["key"] == key)
+        .unwrap()["permissionSets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["key"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_tenant_without_settings_has_every_action_off_and_the_catalogue_lists_all_fifteen() {
+    reset_settings().await;
+    let token = admin().await;
+    let settings = admin_call(Method::GET, "/settings", &token, None).await;
+    settings.assert_status(200);
+    assert_eq!(settings.body["enabledActions"], json!([]));
+
+    let actions = admin_call(Method::GET, "/actions", &token, None).await;
+    actions.assert_status(200);
+    let list = actions.body.as_array().unwrap();
+    let keys: Vec<&str> = list.iter().map(|a| a["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ALL_ACTIONS);
+    assert!(enabled_keys(&actions.body).is_empty());
+    let ship = list.iter().find(|a| a["key"] == "orders.ship").unwrap();
+    assert_eq!(ship["app"], "orders");
+    assert_eq!(ship["group"], "B");
+    assert_eq!(ship["reversible"], false);
+    assert_eq!(ship["requiredCapability"], "orders:edit");
+    assert!(!ship["label"].as_str().unwrap().is_empty());
+    assert_eq!(
+        count_where("ai_tenant_settings", "true").await,
+        0,
+        "reading stores nothing"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn an_unknown_action_key_is_a_400_with_a_spanish_field_error_and_stores_nothing() {
+    reset_settings().await;
+    let token = admin().await;
+    let current = admin_call(Method::GET, "/settings", &token, None).await;
+    let audit_before = audit().await.len();
+    let mut bad = current.body.clone();
+    bad["enabledActions"] = json!(["orders.ship", "orders.fly"]);
+    let refused = admin_call(Method::PUT, "/settings", &token, Some(bad)).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(code_of(&refused), "VALIDATION_ERROR");
+    let errors = refused.body["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0]["pointer"], "/enabledActions/1");
+    assert_eq!(
+        errors[0]["detail"],
+        "«orders.fly» no es una acción de VantiOS."
+    );
+    assert_eq!(audit().await.len(), audit_before);
+    assert_eq!(count_where("ai_tenant_settings", "true").await, 0);
+
+    // The table refuses it too, whatever the API does.
+    let pool = sql().await;
+    let tenant = tenant_id(&pool).await;
+    let direct = sqlx::query(
+        "INSERT INTO ai_tenant_settings (tenant_id, enabled_actions) VALUES ($1, ARRAY['orders.fly'])",
+    )
+    .bind(tenant)
+    .execute(&pool)
+    .await;
+    assert!(direct.is_err(), "the CHECK refuses an unknown key");
+    let repeated = sqlx::query(
+        "INSERT INTO ai_tenant_settings (tenant_id, enabled_actions) \
+         VALUES ($1, ARRAY['orders.ship', 'orders.ship'])",
+    )
+    .bind(tenant)
+    .execute(&pool)
+    .await;
+    assert!(repeated.is_err(), "the CHECK refuses a repeated key");
+    assert_eq!(count_where("ai_tenant_settings", "true").await, 0);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn only_a_setup_manager_changes_the_enabled_actions() {
+    reset_settings().await;
+    let admin_token = admin().await;
+    let current = admin_call(Method::GET, "/settings", &admin_token, None).await;
+    let token = user_with(&grants(&["orders:edit", "tool.arconte_approve:execute"])).await;
+    let audit_before = audit().await.len();
+    let mut next = current.body.clone();
+    next["enabledActions"] = json!(["orders.ship"]);
+    let refused = admin_call(Method::PUT, "/settings", &token, Some(next)).await;
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert_eq!(code_of(&refused), "FORBIDDEN");
+    assert_eq!(
+        admin_call(Method::GET, "/actions", &token, None)
+            .await
+            .status,
+        403
+    );
+    assert_eq!(audit().await.len(), audit_before);
+    assert_eq!(count_where("ai_tenant_settings", "true").await, 0);
+    let after = admin_call(Method::GET, "/actions", &admin_token, None).await;
+    assert!(enabled_keys(&after.body).is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn enabling_actions_is_stored_in_catalogue_order_audited_once_and_shown_with_the_sets_that_hold_them()
+ {
+    reset_settings().await;
+    let token = admin().await;
+    let admin_id = sub(&token);
+    let orders_set = make_set(&token, &["orders:edit"]).await;
+    let approve_set = make_set(&token, &["tool.arconte_approve:execute"]).await;
+    let current = admin_call(Method::GET, "/settings", &token, None).await;
+    let audit_before = audit().await.len();
+
+    let mut next = current.body.clone();
+    // Out of order and repeated on purpose: stored once each, in catalogue order.
+    next["enabledActions"] = json!(["orders.ship", "arconte.approve_doc", "orders.ship"]);
+    let saved = admin_call(Method::PUT, "/settings", &token, Some(next.clone())).await;
+    saved.assert_status(200);
+    assert_eq!(
+        saved.body["enabledActions"],
+        json!(["arconte.approve_doc", "orders.ship"])
+    );
+
+    let pool = sql().await;
+    let stored: Vec<String> =
+        sqlx::query_scalar("SELECT enabled_actions FROM ai_tenant_settings WHERE tenant_id = $1")
+            .bind(tenant_id(&pool).await)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, ["arconte.approve_doc", "orders.ship"]);
+
+    let rows = audit().await;
+    assert_eq!(rows.len(), audit_before + 1);
+    let last = rows.last().unwrap();
+    assert_eq!(
+        (last.0.as_str(), last.1.as_str(), last.2.as_str(), last.3),
+        ("update", "settings", "vantios", Some(admin_id))
+    );
+    let (before, after): (Value, Value) = sqlx::query_as(
+        "SELECT before, after FROM setup_audit_trail WHERE tenant_id = $1 AND section = 'vantios' \
+         AND target_type = 'settings' ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(tenant_id(&pool).await)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before["enabledActions"], json!([]));
+    assert_eq!(
+        after["enabledActions"],
+        json!(["arconte.approve_doc", "orders.ship"])
+    );
+
+    // The same keys again (other order) are no change.
+    admin_call(Method::PUT, "/settings", &token, Some(next))
+        .await
+        .assert_status(200);
+    assert_eq!(audit().await.len(), audit_before + 1);
+
+    let actions = admin_call(Method::GET, "/actions", &token, None).await;
+    assert_eq!(actions.body.as_array().unwrap().len(), 15);
+    assert_eq!(
+        enabled_keys(&actions.body),
+        ["arconte.approve_doc", "orders.ship"]
+    );
+    assert!(sets_of(&actions.body, "orders.ship").contains(&orders_set.as_str()));
+    assert!(!sets_of(&actions.body, "orders.ship").contains(&approve_set.as_str()));
+    assert!(sets_of(&actions.body, "arconte.approve_doc").contains(&approve_set.as_str()));
+    assert!(!sets_of(&actions.body, "arconte.approve_doc").contains(&orders_set.as_str()));
+    // Disabling them again is one more audited change.
+    let mut off = current.body.clone();
+    off["enabledActions"] = json!([]);
+    admin_call(Method::PUT, "/settings", &token, Some(off))
+        .await
+        .assert_status(200);
+    assert_eq!(audit().await.len(), audit_before + 2);
     reset_settings().await;
 }
 

@@ -98,17 +98,42 @@ export function SwitchRow({
         </p>
         {hint ? <p className="text-xs text-text-muted">{hint}</p> : null}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={`${id}-label`}
+      <Switch
+        labelledBy={`${id}-label`}
+        checked={checked}
+        onChange={onChange}
         disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className="inline-flex min-h-9 min-w-24 items-center justify-center rounded-full border border-border-subtle px-3 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 aria-checked:border-primary aria-checked:bg-primary aria-checked:text-white aria-[checked=false]:bg-surface-alt aria-[checked=false]:text-text-muted"
-      >
-        {checked ? 'Activado' : 'Desactivado'}
-      </button>
+      />
     </div>
+  );
+}
+
+/** The on/off button of a row; the caller names it (`labelledBy` or `ariaLabel`). */
+export function Switch({
+  checked,
+  onChange,
+  disabled,
+  labelledBy,
+  ariaLabel,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  labelledBy?: string;
+  ariaLabel?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-labelledby={labelledBy}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className="inline-flex min-h-9 min-w-24 items-center justify-center rounded-full border border-border-subtle px-3 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 aria-checked:border-primary aria-checked:bg-primary aria-checked:text-white aria-[checked=false]:bg-surface-alt aria-[checked=false]:text-text-muted"
+    >
+      {checked ? 'Activado' : 'Desactivado'}
+    </button>
   );
 }
