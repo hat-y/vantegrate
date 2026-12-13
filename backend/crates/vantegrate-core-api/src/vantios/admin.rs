@@ -432,12 +432,27 @@ async fn read_settings(
     Ok(Json(settings_dto(&settings)))
 }
 
+/// `userMonthlyCapCents` must be present (explicit `null` is "no cap"): a client that omits it
+/// would otherwise clear the saved cap without saying so.
+fn require_cap_field(body: &[u8]) -> Result<(), ApiError> {
+    let present =
+        serde_json::from_slice::<Value>(body).is_ok_and(|v| v.get("userMonthlyCapCents").is_some());
+    if present {
+        return Ok(());
+    }
+    Err(ApiError::validation(vec![field_error(
+        "/userMonthlyCapCents",
+        "Indicá el tope mensual por persona, o null para no poner tope.",
+    )]))
+}
+
 async fn write_settings(
     State(state): State<AppState>,
     guard: VantiosAdmin,
     body: Bytes,
 ) -> Result<Json<VantiosSettingsDto>, ApiError> {
     let dto: VantiosSettingsDto = parse_json(&body)?;
+    require_cap_field(&body)?;
     // Before the transaction: a refresh of the catalogue may take a while and holds no connection.
     let models = models::load(&state).await;
     let actor = guard.principal.user.id;
@@ -1096,6 +1111,14 @@ mod tests {
             ..AiSettings::default()
         };
         assert!(validate_settings(&dto, &live, &saved).is_ok());
+    }
+
+    #[test]
+    fn the_cap_field_must_be_sent_even_when_it_is_null() {
+        let err = require_cap_field(br#"{"enabled":true}"#).unwrap_err();
+        assert_eq!(pointers(&err), ["/userMonthlyCapCents"]);
+        assert!(require_cap_field(br#"{"userMonthlyCapCents":null}"#).is_ok());
+        assert!(require_cap_field(br#"{"userMonthlyCapCents":0}"#).is_ok());
     }
 
     #[test]

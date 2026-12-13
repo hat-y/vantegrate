@@ -70,7 +70,9 @@ const send = (method: string, body?: unknown): RequestInit => ({
 
 export const vantiosAdmin = {
   getSettings: () => request<VantiosSettingsDto>('settings'),
-  putSettings: (dto: VantiosSettingsDto) => request<VantiosSettingsDto>('settings', send('PUT', dto)),
+  /** The server requires `userMonthlyCapCents`; `null` is "no cap" (an absent key would be refused). */
+  putSettings: (dto: VantiosSettingsDto) =>
+    request<VantiosSettingsDto>('settings', send('PUT', { ...dto, userMonthlyCapCents: dto.userMonthlyCapCents ?? null })),
   getModels: () => request<VantiosModelCatalogDto>('models'),
   getActions: () => request<VantiosActionDto[]>('actions'),
   getUsage: () => request<VantiosUsageDto>('usage'),

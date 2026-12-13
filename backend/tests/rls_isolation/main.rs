@@ -1526,3 +1526,8 @@ async fn the_app_role_writes_permission_sets_only_inside_its_tenant() {
         .expect_err("foreign set");
     assert_eq!(sqlstate(&err).as_deref(), Some("23503"), "{err}");
 }
+
+/// Tests that write VantiOS tenant settings or run retention passes share acme's and globex's
+/// rows. rls_isolation runs in parallel, so those tests take this lock and run one at a time;
+/// every other test stays parallel.
+pub(crate) static VANTIOS_SETTINGS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

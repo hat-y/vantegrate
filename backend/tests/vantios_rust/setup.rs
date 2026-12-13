@@ -398,6 +398,21 @@ async fn the_cap_per_person_is_stored_in_cents_cleared_with_null_and_never_negat
     );
     assert_eq!(stored().await, Some(1_250), "a refused PUT stores nothing");
 
+    // Omitting the field is refused (it would clear the cap silently); the cap stays.
+    let mut omitted = next.clone();
+    omitted["userMonthlyCapCents"] = json!(1_250);
+    admin_call(Method::PUT, "/settings", &token, Some(omitted.clone()))
+        .await
+        .assert_status(200);
+    omitted
+        .as_object_mut()
+        .unwrap()
+        .remove("userMonthlyCapCents");
+    let missing = admin_call(Method::PUT, "/settings", &token, Some(omitted)).await;
+    assert_eq!(missing.status, 400, "{}", missing.body);
+    assert_eq!(missing.body["errors"][0]["pointer"], "/userMonthlyCapCents");
+    assert_eq!(stored().await, Some(1_250), "an omitted cap clears nothing");
+
     next["userMonthlyCapCents"] = Value::Null;
     admin_call(Method::PUT, "/settings", &token, Some(next))
         .await

@@ -112,8 +112,53 @@ async fn tenants(store: &Store) -> (TenantContext, TenantContext) {
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn each_child_table_has_exactly_one_thread_foreign_key_and_it_cascades() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let (acme, _) = tenants(&store).await;
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    for table in ["ai_messages", "ai_run_events", "ai_pending_actions"] {
+        let actions: Vec<String> = sqlx::query_scalar(
+            "SELECT confdeltype::text FROM pg_constraint \
+             WHERE conrelid = $1::regclass AND confrelid = 'ai_threads'::regclass \
+               AND contype = 'f'",
+        )
+        .bind(table)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(
+            actions,
+            ["c"],
+            "{table}: one FK to ai_threads, ON DELETE CASCADE"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_soft_deleted_thread_is_purged_only_after_more_than_24_hours() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let (acme, _) = tenants(&store).await;
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let admin = user(&mut tx, "admin@example.test").await;
+    let on_the_edge = thread_idle(&mut tx, admin, Duration::minutes(1)).await;
+    let past_it = thread_idle(&mut tx, admin, Duration::minutes(1)).await;
+    mark_deleted(&mut tx, on_the_edge, Duration::hours(24)).await;
+    mark_deleted(&mut tx, past_it, Duration::hours(24) + Duration::seconds(1)).await;
+    tx.purge_ai_threads(now(), 90, RETENTION_BATCH)
+        .await
+        .unwrap();
+    assert!(exists(&mut tx, on_the_edge).await, "exactly 24 h is kept");
+    assert!(!exists(&mut tx, past_it).await, "24 h + 1 s is purged");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_purge_deletes_expired_and_graced_threads_with_their_children_and_keeps_cost_and_audit()
 {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let (acme, _) = tenants(&store).await;
     let mut tx = store.begin_tenant(&acme).await.unwrap();
@@ -209,6 +254,7 @@ async fn the_purge_deletes_expired_and_graced_threads_with_their_children_and_ke
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_purge_is_bounded_by_the_batch_size() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let (acme, _) = tenants(&store).await;
     let mut tx = store.begin_tenant(&acme).await.unwrap();
@@ -235,6 +281,7 @@ async fn the_purge_is_bounded_by_the_batch_size() {
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_app_role_can_delete_threads_and_nothing_else_of_vantios_or_the_audit() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let (acme, _) = tenants(&store).await;
     for table in [
@@ -257,6 +304,7 @@ async fn the_app_role_can_delete_threads_and_nothing_else_of_vantios_or_the_audi
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn each_tenant_is_purged_by_its_own_retention_days_and_never_touches_the_other() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 4).await.unwrap();
     let (acme, globex) = tenants(&store).await;
     let mut ids = Vec::new();
@@ -333,6 +381,7 @@ async fn each_tenant_is_purged_by_its_own_retention_days_and_never_touches_the_o
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn a_pass_skips_when_another_holds_the_lock_and_two_concurrent_passes_delete_once() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 6).await.unwrap();
     let (_, globex) = tenants(&store).await;
     let mut tx = store.begin_tenant(&globex).await.unwrap();
@@ -388,6 +437,7 @@ async fn a_pass_skips_when_another_holds_the_lock_and_two_concurrent_passes_dele
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_daily_job_is_enqueued_once_even_when_two_instances_schedule_together() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 6).await.unwrap();
     let (acme, _) = tenants(&store).await;
     let queue = format!("test-once-{}", &Uuid::now_v7().simple().to_string()[12..]);
@@ -423,6 +473,7 @@ async fn the_daily_job_is_enqueued_once_even_when_two_instances_schedule_togethe
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn rename_and_delete_are_the_owners_and_a_deleted_thread_disappears_everywhere() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let (acme, _) = tenants(&store).await;
     let mut tx = store.begin_tenant(&acme).await.unwrap();
@@ -515,6 +566,7 @@ async fn rename_and_delete_are_the_owners_and_a_deleted_thread_disappears_everyw
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn deleting_the_whole_history_touches_only_the_callers_threads() {
+    let _settings = crate::VANTIOS_SETTINGS.lock().await;
     let store = Store::connect(&url(), 2).await.unwrap();
     let (acme, _) = tenants(&store).await;
     let mut tx = store.begin_tenant(&acme).await.unwrap();

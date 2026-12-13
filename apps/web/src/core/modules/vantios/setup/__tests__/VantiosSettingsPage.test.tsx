@@ -401,14 +401,23 @@ describe('Setup > VantiOS', () => {
   describe('Tope mensual por persona', () => {
     const capInput = () => screen.getByLabelText('Tope mensual por persona (opcional)') as HTMLInputElement;
 
-    it('is empty (no cap) by default and is not sent when it stays empty', async () => {
+    it('is empty (no cap) by default and goes out as null when it stays empty', async () => {
       await renderPage();
       expect(capInput().value).toBe('');
       expect(capInput().placeholder).toBe('Sin tope');
       fireEvent.change(nameInput(), { target: { value: 'Otro' } });
       fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
       await screen.findByText('Configuración de VantiOS guardada');
-      expect(puts[0].body.userMonthlyCapCents).toBeUndefined();
+      expect(puts[0].body.userMonthlyCapCents).toBeNull();
+    });
+
+    it('always sends the cap field: an empty input goes out as null (no cap), never omitted', async () => {
+      await renderPage();
+      fireEvent.change(nameInput(), { target: { value: 'Otro' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await screen.findByText('Configuración de VantiOS guardada');
+      expect('userMonthlyCapCents' in puts[0].body).toBe(true);
+      expect(puts[0].body.userMonthlyCapCents).toBeNull();
     });
 
     it('stores an es-AR amount as whole cents, shows the stored one, and empty clears it', async () => {
@@ -427,7 +436,7 @@ describe('Setup > VantiOS', () => {
       expect(bar()).not.toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
       await waitFor(() => expect(puts).toHaveLength(2));
-      expect(puts[1].body.userMonthlyCapCents).toBeUndefined();
+      expect(puts[1].body.userMonthlyCapCents).toBeNull();
       await waitFor(() => expect(bar()).toBeNull());
     });
 
