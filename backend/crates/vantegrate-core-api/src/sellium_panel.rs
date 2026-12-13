@@ -36,7 +36,7 @@ fn licensed(principal: &Principal, module: &str) -> bool {
 }
 
 /// The active object the caller may read, with the visibility its records are counted under.
-async fn readable(
+pub(crate) async fn readable(
     tx: &mut TenantTx,
     principal: &Principal,
     api_name: &str,
@@ -72,15 +72,23 @@ async fn panel(
     State(state): State<AppState>,
     principal: Principal,
 ) -> Result<Json<SelliumPanelDto>, ApiError> {
+    let mut tx = begin(&state, &principal.tenant).await?;
+    Ok(Json(panel_in(&mut tx, &principal).await?))
+}
+
+/// The Panel figures for `principal`, each section `null` unless the caller could read the same
+/// data elsewhere. 403 `MODULE_NOT_LICENSED` without a Sellium licence.
+pub(crate) async fn panel_in(
+    tx: &mut TenantTx,
+    principal: &Principal,
+) -> Result<SelliumPanelDto, ApiError> {
     let (chat_on, orders_on) = (
-        licensed(&principal, SELLIUM_CHAT),
-        licensed(&principal, SELLIUM_ORDERS),
+        licensed(principal, SELLIUM_CHAT),
+        licensed(principal, SELLIUM_ORDERS),
     );
     if !chat_on && !orders_on {
         return Err(ApiError::module_not_licensed(SELLIUM_CHAT));
     }
-    let mut tx = begin(&state, &principal.tenant).await?;
-
     let chat = if chat_on
         && principal
             .require(ResourceType::Tool, TOOL_READ, Action::Execute)
@@ -105,7 +113,7 @@ async fn panel(
     };
 
     let orders_to_confirm = match orders_on {
-        true => match readable(&mut tx, &principal, "Order").await? {
+        true => match readable(tx, principal, "Order").await? {
             Some((object, vis)) => Some(
                 tx.count_orders_to_confirm(object.id, vis)
                     .await
@@ -116,7 +124,7 @@ async fn panel(
         false => None,
     };
 
-    let customers_total = match readable(&mut tx, &principal, "Customer").await? {
+    let customers_total = match readable(tx, principal, "Customer").await? {
         Some((object, vis)) => Some(
             tx.count_live_records(object.id, vis)
                 .await
@@ -125,36 +133,35 @@ async fn panel(
         None => None,
     };
 
-    let (products_active, low_stock_products) =
-        match readable(&mut tx, &principal, "Product").await? {
-            Some((object, vis)) => {
-                let active = tx
-                    .count_active_products(object.id, vis)
-                    .await
-                    .map_err(|e| internal(&e))?;
-                let (count, rows) = tx
-                    .low_stock_products(object.id, vis, LOW_STOCK_ITEMS)
-                    .await
-                    .map_err(|e| internal(&e))?;
-                let items = rows
-                    .into_iter()
-                    .map(|r| LowStockItemDto {
-                        id: r.id.to_string(),
-                        name: r.name,
-                        available: i64::from(r.available),
-                        minimum: i64::from(r.minimum),
-                    })
-                    .collect();
-                (Some(active), Some(LowStockDto { count, items }))
-            }
-            None => (None, None),
-        };
+    let (products_active, low_stock_products) = match readable(tx, principal, "Product").await? {
+        Some((object, vis)) => {
+            let active = tx
+                .count_active_products(object.id, vis)
+                .await
+                .map_err(|e| internal(&e))?;
+            let (count, rows) = tx
+                .low_stock_products(object.id, vis, LOW_STOCK_ITEMS)
+                .await
+                .map_err(|e| internal(&e))?;
+            let items = rows
+                .into_iter()
+                .map(|r| LowStockItemDto {
+                    id: r.id.to_string(),
+                    name: r.name,
+                    available: i64::from(r.available),
+                    minimum: i64::from(r.minimum),
+                })
+                .collect();
+            (Some(active), Some(LowStockDto { count, items }))
+        }
+        None => (None, None),
+    };
 
-    Ok(Json(SelliumPanelDto {
+    Ok(SelliumPanelDto {
         chat,
         orders_to_confirm,
         low_stock_products,
         customers_total,
         products_active,
-    }))
+    })
 }

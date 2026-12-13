@@ -139,6 +139,24 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     if arconte_read {
         tools.push("arconte.list_docs");
         tools.push("arconte.get_doc");
+        tools.push("arconte.insights");
+        tools.push("arconte.purchase_prices");
+    }
+    // The panel's sections are null unless the caller could read that data elsewhere, so it is
+    // offered only when at least one section would have figures.
+    let chat_section =
+        has(SELLIUM_CHAT) && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute);
+    let orders_section =
+        has(SELLIUM_ORDERS) && caps.allows(ResourceType::Object, "orders", Action::Read);
+    let object_section = caps.allows(ResourceType::Object, "customers", Action::Read)
+        || caps.allows(ResourceType::Object, "products", Action::Read);
+    if (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
+        && (chat_section || orders_section || object_section)
+    {
+        tools.push("sellium.panel");
+    }
+    if has(SELLIUM_ORDERS) && caps.allows(ResourceType::Object, "orders", Action::Read) {
+        tools.push("sellium.sales");
     }
     if (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
         && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute)
@@ -559,10 +577,32 @@ mod tests {
         let with = phase1_catalog(&modules, &caps(&["arconte_documents:read"]));
         assert!(with.contains(&"arconte.list_docs"));
         assert!(with.contains(&"arconte.get_doc"));
+        assert!(with.contains(&"arconte.insights"));
+        assert!(with.contains(&"arconte.purchase_prices"));
+        assert!(!without.contains(&"arconte.insights"));
+        assert!(!without.contains(&"arconte.purchase_prices"));
         assert!(!with.contains(&"arconte.approve_doc"));
         assert!(!with.contains(&"arconte.export_doc"));
         assert!(is_write_tool("records.create"));
         assert!(is_write_tool("console.reply_thread"));
+    }
+
+    #[test]
+    fn sellium_statistics_follow_the_licence_and_the_orders_read_grant() {
+        let chat = vec!["vantios".to_string(), "sellium-chat".to_string()];
+        let orders = vec!["vantios".to_string(), "sellium-orders".to_string()];
+        let read = caps(&["orders:read"]);
+        assert!(!phase1_catalog(&chat, &caps(&[])).contains(&"sellium.panel"));
+        let panel_chat = phase1_catalog(&chat, &caps(&["tool.chat-console-read:execute"]));
+        assert!(panel_chat.contains(&"sellium.panel"));
+        assert!(!panel_chat.contains(&"sellium.sales"));
+        // Chat licence alone never offers sales, even with the grant.
+        assert!(!phase1_catalog(&chat, &read).contains(&"sellium.sales"));
+        assert!(!phase1_catalog(&orders, &caps(&[])).contains(&"sellium.sales"));
+        assert!(phase1_catalog(&orders, &read).contains(&"sellium.sales"));
+        let none = vec!["vantios".to_string(), "arconte".to_string()];
+        let without = phase1_catalog(&none, &read);
+        assert!(!without.contains(&"sellium.panel") && !without.contains(&"sellium.sales"));
     }
 
     #[test]

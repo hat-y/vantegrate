@@ -6,9 +6,13 @@
 //! Run with `--test-threads=1`: the tests change acme's VantiOS settings and read the stub's call
 //! log by position. Every thread, run and user is unique to its test.
 
+#[path = "../common/licence_guard.rs"]
+mod licence_guard;
+
 mod actions;
 mod permissions;
 mod setup;
+mod stats;
 mod stub;
 mod turns;
 

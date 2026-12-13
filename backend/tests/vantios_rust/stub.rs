@@ -186,6 +186,12 @@ fn script(body: &Value) -> Option<Vec<Step>> {
         ("approve", true) => finish(vec![text("Esperando tu confirmación.")]),
         ("rlist", false) => tool_call("records.list", &json!({"object": args.first()})),
         ("rlist", true) => finish(vec![text("Listo.")]),
+        // `[[S:tool|<name>|<json arguments>]]`: the model calls that tool once, then answers.
+        ("tool", false) => tool_call(
+            args.first().map_or("", String::as_str),
+            &serde_json::from_str(&args[1..].join("|")).unwrap_or_else(|_| json!({})),
+        ),
+        ("tool", true) => finish(vec![text("Listo.")]),
         ("hang", _) => vec![text("Parcial"), Step::Sleep(30_000)],
         _ => finish(vec![text("?")]),
     })
