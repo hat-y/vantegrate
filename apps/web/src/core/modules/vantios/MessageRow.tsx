@@ -248,7 +248,7 @@ export const MessageRow = memo(function MessageRow({
       data-testid="vantios-message-assistant"
       aria-busy={streaming}
     >
-      <VantiosMark size={26} className="vantios-mark-ring" />
+      <VantiosMark size={26} />
       <div className="vantios-body">
         {showSteps && steps.length > 0 ? (
           liveSteps ? <StepsLive steps={steps} /> : <StepsSummary steps={steps} />

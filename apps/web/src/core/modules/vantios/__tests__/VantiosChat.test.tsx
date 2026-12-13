@@ -134,6 +134,11 @@ describe('VantiosChat open / close', () => {
     render(<VantiosChat username="Lucía Fernández" />);
     const fab = screen.getByRole('button', { name: 'Abrir VantiOS' });
     expect(screen.queryByRole('complementary', { name: 'VantiOS' })).toBeNull();
+    // S1: the FAB shows the SVG mark (decorative) whose arc spins through the CSS class.
+    const fabMark = fab.querySelector('svg.vantios-mark');
+    expect(fabMark?.getAttribute('aria-hidden')).toBe('true');
+    expect(fab.querySelector('img')).toBeNull();
+    expect(fabMark?.querySelector('g.vantios-mark-arc')).toBeTruthy();
 
     fab.focus();
     fireEvent.keyDown(window, { key: 'j', metaKey: true });
@@ -157,6 +162,12 @@ describe('VantiosChat open / close', () => {
     await openPanel();
     const panel = screen.getByRole('complementary', { name: 'VantiOS' });
     expect(within(panel).getByText('Hola, Lucía')).toBeTruthy();
+    // The welcome has no big logo: only the header mark is in the panel.
+    expect(panel.querySelectorAll('.vantios-welcome svg.vantios-mark')).toHaveLength(0);
+    expect(panel.querySelectorAll('img[src*="vdelogo"]')).toHaveLength(0);
+    const headerMark = panel.querySelector('svg.vantios-mark');
+    expect(headerMark?.getAttribute('aria-hidden')).toBe('true');
+    expect(headerMark?.querySelector('.vantios-mark-arc')).toBeTruthy();
     expect(within(panel).getAllByText('Arconte · Mesa de entrada').length).toBeGreaterThan(0);
     const suggestions = within(panel).getAllByRole('button', { name: /\?|Resumí/ }).filter((b) =>
       b.className.includes('vantios-sug'),

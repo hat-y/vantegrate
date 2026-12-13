@@ -55,11 +55,9 @@ test.describe('VantiOS chat', () => {
     try {
       const fab = page.getByRole('button', { name: 'Abrir VantiOS' });
       await expect(fab).toBeVisible();
-      // S1: VdeLogo, loaded.
-      const logo = fab.locator('img');
-      await expect
-        .poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
-        .toBe(true);
+      // S1: the VantiOS SVG mark (spinning arc), not an image.
+      await expect(fab.locator('svg.vantios-mark')).toBeVisible();
+      await expect(fab.locator('svg.vantios-mark .vantios-mark-arc')).toHaveCount(1);
       await page.waitForLoadState('networkidle');
       await shot(page, info, 'desktop-1-closed');
 
