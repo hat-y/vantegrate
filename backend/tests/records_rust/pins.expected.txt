@@ -1,0 +1,10 @@
+reader delete 403 application/problem+json {"code":"FORBIDDEN","detail":"missing capability <resource>:delete","errors":[],"instance":"<records>/<id>/delete","status":403,"title":"Forbidden","traceId":"<trace>","type":"urn:vantegrate:problem:forbidden"}
+bad id 404 application/problem+json {"code":"RECORD_NOT_FOUND","detail":"No se encontró el registro","errors":[],"instance":"<records>/nope/delete","status":404,"title":"Not Found","traceId":"<trace>","type":"urn:vantegrate:problem:record-not-found"}
+restore live 409 application/problem+json {"code":"RECORD_NOT_ACTIVE_DELETED","detail":"Record is not deleted","errors":[],"instance":"<records>/<id>/restore","status":409,"title":"Conflict","traceId":"<trace>","type":"urn:vantegrate:problem:record-not-active-deleted"}
+delete 204  null
+delete again 409 application/problem+json {"code":"RECORD_ALREADY_DELETED","detail":"Record is already deleted","errors":[],"instance":"<records>/<id>/delete","status":409,"title":"Conflict","traceId":"<trace>","type":"urn:vantegrate:problem:record-already-deleted"}
+restore 204  null
+audit create None Some(Object {"Level": String("L1"), "Name": String("Pin"), "Tx": String("abc")}) admin v11 record
+audit delete Some(Object {"Level": String("L1"), "Name": String("Pin"), "Tx": String("abc")}) None manager v11 record
+audit restore None Some(Object {"Level": String("L1"), "Name": String("Pin"), "Tx": String("abc")}) manager v11 record
+setup audit rows 0

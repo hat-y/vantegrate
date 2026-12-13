@@ -589,7 +589,40 @@ async fn soft_delete_or_restore(
     deleting: bool,
 ) -> Result<StatusCode, ApiError> {
     let id = record_id(raw_id)?;
-    let (mut tx, object) = open(state, principal, api_name, Action::Delete).await?;
+    let mut tx = begin(state, &principal.tenant).await?;
+    soft_delete_or_restore_in_tx(&mut tx, principal, api_name, id, deleting, None).await?;
+    commit(tx).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The record a soft delete or restore acted on, as VantiOS words it.
+pub(crate) struct DeletedRecord {
+    /// The record's `Name`, which every caller who reaches a record may read.
+    pub name: Option<String>,
+}
+
+/// The soft delete (`deleting`) or the restore inside the caller's transaction (the caller
+/// commits): the REST routes and VantiOS' confirmation both run exactly this. It checks the active
+/// object, the `delete` capability on it, the write visibility, the record's state and (restoring)
+/// the unique values, writes the record audit row and, with an `origin` (VantiOS), a
+/// `setup_audit_trail` row tagged with it.
+pub(crate) async fn soft_delete_or_restore_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    api_name: &str,
+    id: Uuid,
+    deleting: bool,
+    origin: Option<&Value>,
+) -> Result<DeletedRecord, ApiError> {
+    let object = load_by_api_name(tx, api_name).await?;
+    if !object.is_active {
+        return Err(object_not_found());
+    }
+    principal.require(
+        ResourceType::Object,
+        &object.permission_resource,
+        Action::Delete,
+    )?;
     let user = principal.user.id;
     let visibility =
         record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);
@@ -618,8 +651,12 @@ async fn soft_delete_or_restore(
             .await
             .map_err(|e| internal(&e))?;
         let keys: Vec<String> = data.keys().cloned().collect();
-        check_unique(&mut tx, &object, &fields, &data, &keys, Some(row.id)).await?;
+        check_unique(tx, &object, &fields, &data, &keys, Some(row.id)).await?;
     }
+    let name = data
+        .get(ALWAYS_READABLE)
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let updated = tx
         .set_record_deleted(row.id, deleting, user)
         .await
@@ -630,6 +667,29 @@ async fn soft_delete_or_restore(
         audit(&object, &updated, "restore", None, Some(data), user)
     };
     tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
-    commit(tx).await?;
-    Ok(StatusCode::NO_CONTENT)
+    if let Some(origin) = origin {
+        let mut after = serde_json::json!({
+            "object": object.api_name,
+            "deleted": deleting,
+        });
+        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+            members.extend(extra.clone());
+        }
+        tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
+            actor: user,
+            action: if deleting {
+                "delete_record"
+            } else {
+                "restore_record"
+            },
+            section: "records",
+            target_type: "record",
+            target_key: &id.to_string(),
+            before: None,
+            after: Some(&after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    Ok(DeletedRecord { name })
 }

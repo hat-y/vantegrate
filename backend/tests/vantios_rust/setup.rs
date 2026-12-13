@@ -970,7 +970,7 @@ async fn the_playground_answers_with_the_draft_as_a_narrower_set_and_stores_no_t
     )
     .await
     .assert_status(201);
-    let narrow = make_set(&token, &["arconte_documents:read"]).await;
+    let narrow = make_set(&token, &["app.arconte:visible", "arconte_documents:read"]).await;
 
     let counts = || async {
         (
@@ -1093,11 +1093,17 @@ async fn answering_as_a_wider_set_never_gives_the_caller_more_than_the_caller_ha
     reset_settings().await;
     let owner = admin().await;
     // A setup manager who reads documents but has no console tool.
-    let limited_admin = user_with(&grants(&["setup:manage", "arconte_documents:read"])).await;
+    let limited_admin = user_with(&grants(&[
+        "setup:manage",
+        "app.arconte:visible",
+        "arconte_documents:read",
+    ]))
+    .await;
     let wide = make_set(
         &owner,
         &[
             "setup:manage",
+            "app.arconte:visible",
             "arconte_documents:read",
             "tool.chat-console-read:execute",
         ],
@@ -1144,6 +1150,8 @@ async fn the_playground_never_offers_nor_runs_a_write_tool_even_when_the_caller_
         "tool.arconte_approve:execute",
     ];
     let token = user_with(&grants(&can_approve)).await;
+    // The organization enabled the action: the normal chat offers it, the playground still never.
+    enable_actions(&["arconte.approve_doc"]).await;
     let everything = make_set(&owner, &can_approve).await;
     let doc = Uuid::now_v7();
     let text = format!("[[S:approve|{doc}]] aprobá ese documento");

@@ -872,6 +872,20 @@ pub(crate) async fn purchase_prices_in(
     tx: &mut TenantTx,
     requested: Option<i64>,
 ) -> Result<ArcontePurchasePrices, ApiError> {
+    purchase_prices_for(tx, requested, None, PURCHASE_PRICE_LIMIT).await
+}
+
+/// Most price lines one request reads.
+pub(crate) const PURCHASE_PRICE_LIMIT: i64 = 2000;
+
+/// [`purchase_prices_in`] narrowed to a supplier text (name or tax id), filtered in SQL before the
+/// `limit` of lines.
+pub(crate) async fn purchase_prices_for(
+    tx: &mut TenantTx,
+    requested: Option<i64>,
+    supplier: Option<&str>,
+    limit: i64,
+) -> Result<ArcontePurchasePrices, ApiError> {
     let settings = load_settings(tx).await?;
     let days = requested.unwrap_or_else(|| i64::from(settings.default_days));
     let (_, since_day, _) = tx
@@ -879,7 +893,7 @@ pub(crate) async fn purchase_prices_in(
         .await
         .map_err(|e| internal(&e))?;
     let rows = tx
-        .arconte_purchase_prices(since_day)
+        .arconte_purchase_prices(since_day, supplier, limit)
         .await
         .map_err(|e| internal(&e))?;
     Ok(ArcontePurchasePrices {
@@ -1419,13 +1433,15 @@ async fn reprocess_document(
     require(&principal, Cap::Edit)?;
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let row = tx
-        .find_arconte_document(id, true)
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(not_found)?;
-    // A document in `processing` for longer than STUCK_PROCESSING_MINUTES lost its reading job
-    // (the worker died): it can be read again like one in review, validated or error.
+    reprocess_in_tx(&mut tx, principal.user.id, id, None).await?;
+    let out = detail(&mut tx, id).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(out))
+}
+
+/// Whether a document can be read again: in Revisión, Validado or Error, or in `processing` for
+/// longer than STUCK_PROCESSING_MINUTES (the worker died and its reading job is lost).
+pub(crate) fn reprocessable(row: &ArconteDocumentRow) -> Result<(), ApiError> {
     let stuck = row.status == "processing"
         && Utc::now() - row.updated_at > Duration::minutes(i64::from(STUCK_PROCESSING_MINUTES));
     if !stuck && !matches!(row.status.as_str(), "review" | "validated" | "error") {
@@ -1433,6 +1449,25 @@ async fn reprocess_document(
             "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
         ));
     }
+    Ok(())
+}
+
+/// The one reprocess, for the REST route and for VantiOS' confirmation: locks the live document,
+/// checks its state, sends it back to `processing` and enqueues the reading job, all in the
+/// caller's transaction (the caller commits). With an `origin` (VantiOS) it also leaves an audit
+/// row; the REST route has never audited this and still does not. Returns the document as it was.
+pub(crate) async fn reprocess_in_tx(
+    tx: &mut TenantTx,
+    actor: Uuid,
+    id: Uuid,
+    origin: Option<Value>,
+) -> Result<ArconteDocumentRow, ApiError> {
+    let row = tx
+        .find_arconte_document(id, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    reprocessable(&row)?;
     if !tx
         .reprocess_arconte_document(id)
         .await
@@ -1442,10 +1477,26 @@ async fn reprocess_document(
             "Solo se puede volver a procesar un documento en Revisión, Validado o Error.",
         ));
     }
-    crate::arconte_reading::enqueue_reading(&mut tx, id).await?;
-    let out = detail(&mut tx, id).await?;
-    tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(out))
+    crate::arconte_reading::enqueue_reading(tx, id).await?;
+    if let Some(origin) = origin {
+        let before = serde_json::json!({"status": row.status});
+        let mut after = serde_json::json!({"status": "processing"});
+        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+            members.extend(extra);
+        }
+        tx.insert_setup_audit(&SetupAuditEntry {
+            actor,
+            action: "reprocess_document",
+            section: "arconte",
+            target_type: "arconte_document",
+            target_key: &id.to_string(),
+            before: Some(&before),
+            after: Some(&after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    Ok(row)
 }
 
 async fn delete_document(
@@ -1516,31 +1567,8 @@ async fn export_documents(
     f.finish()?;
 
     let mut tx = begin(&state, &principal.tenant).await?;
-    let format = match format {
-        Some(x) => x.to_string(),
-        None => load_settings(&mut tx).await?.default_export_format,
-    };
-    let docs = tx
-        .arconte_documents_for_export(&ids)
-        .await
-        .map_err(|e| internal(&e))?;
-    if docs.is_empty() {
-        return Err(ApiError::conflict(
-            code::ARCONTE_NOTHING_TO_EXPORT,
-            "No hay documentos aprobados para exportar.",
-        ));
-    }
-    let file = crate::arconte_export::build(&docs, &format).map_err(|e| ApiError::internal(&e))?;
-    let exported: Vec<Uuid> = docs.iter().map(|(d, _)| d.id).collect();
-    let marked = tx
-        .mark_arconte_exported(&exported)
-        .await
-        .map_err(|e| internal(&e))?;
-    if marked != exported.len() as u64 {
-        return Err(invalid_state(
-            "Algún documento cambió de estado durante la exportación: volvé a intentarlo.",
-        ));
-    }
+    let (file, format, _) =
+        export_in_tx(&mut tx, principal.user.id, &ids, format, false, None).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     let name = format!(
         "arconte-export-{}.{}",
@@ -1562,6 +1590,74 @@ async fn export_documents(
         file,
     )
         .into_response())
+}
+
+/// The one export, for the REST route and for VantiOS' confirmation: selects the documents like
+/// the route (every approved one without `ids`; with `ids`, the chosen ones that are approved or
+/// already exported), builds the file, moves them to `exported` and returns `(file, format, ids
+/// exported)`. `strict` (VantiOS: the ids it stored when it proposed) refuses when any of `ids`
+/// is no longer exportable instead of exporting the rest. With an `origin` it audits the export;
+/// the REST route has never audited this and still does not. The caller commits.
+pub(crate) async fn export_in_tx(
+    tx: &mut TenantTx,
+    actor: Uuid,
+    ids: &[Uuid],
+    format: Option<&str>,
+    strict: bool,
+    origin: Option<Value>,
+) -> Result<(Vec<u8>, String, Vec<Uuid>), ApiError> {
+    let format = match format {
+        Some(x) => x.to_string(),
+        None => load_settings(tx).await?.default_export_format,
+    };
+    let docs = tx
+        .arconte_documents_for_export(ids)
+        .await
+        .map_err(|e| internal(&e))?;
+    if docs.is_empty() {
+        return Err(ApiError::conflict(
+            code::ARCONTE_NOTHING_TO_EXPORT,
+            "No hay documentos aprobados para exportar.",
+        ));
+    }
+    if strict && docs.len() != ids.len() {
+        return Err(invalid_state(
+            "Algún documento cambió de estado desde que se pidió la exportación.",
+        ));
+    }
+    let file = crate::arconte_export::build(&docs, &format).map_err(|e| ApiError::internal(&e))?;
+    let exported: Vec<Uuid> = docs.iter().map(|(d, _)| d.id).collect();
+    let marked = tx
+        .mark_arconte_exported(&exported)
+        .await
+        .map_err(|e| internal(&e))?;
+    if marked != exported.len() as u64 {
+        return Err(invalid_state(
+            "Algún documento cambió de estado durante la exportación: volvé a intentarlo.",
+        ));
+    }
+    if let Some(origin) = origin {
+        let mut after = serde_json::json!({
+            "status": "exported",
+            "format": format,
+            "documentIds": exported.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        });
+        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+            members.extend(extra);
+        }
+        tx.insert_setup_audit(&SetupAuditEntry {
+            actor,
+            action: "export_documents",
+            section: "arconte",
+            target_type: "arconte_export",
+            target_key: &exported[0].to_string(),
+            before: None,
+            after: Some(&after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    Ok((file, format, exported))
 }
 
 #[cfg(test)]

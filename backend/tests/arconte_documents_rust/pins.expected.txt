@@ -1,0 +1,10 @@
+reprocess 200 {"alertCount":0,"alerts":[],"approvedAt":null,"approvedBy":null,"buyerName":null,"buyerTaxId":null,"cae":"70123456789012","caeDueDate":"2026-06-28","code":"<code>","confidence":null,"contentType":null,"correctedFields":[],"createdAt":"<ts>","createdBy":null,"currency":"ARS","documentNumber":"0001-PIN-R","documentType":"Factura","dueDate":"2026-07-18","errorMessage":null,"exportedAt":null,"fieldConfidence":{},"fileName":null,"fileSize":null,"humanTouched":false,"id":"<id>","issueDate":"2026-06-18","letter":"A","lines":[],"model":null,"netAmount":"1000.00","nonTaxedAmount":"0.00","notes":null,"paymentTerms":"Contado","perceptionsAmount":"0.50","pointOfSale":"0004","processingMs":null,"qrStatus":null,"source":"upload","sourceReference":null,"status":"processing","supplierForeign":false,"supplierName":"Pin Reproceso SA","supplierTaxId":"30-71234567-8","totalAmount":"1210.50","updatedAt":"<ts>","validation":[],"vatAmount":"210.00"}
+jobs 1 audit 0
+reprocess again 409 "ARCONTE_INVALID_STATE"
+reprocess unknown 404 "ARCONTE_DOCUMENT_NOT_FOUND"
+export 200 text/csv; charset=utf-8 disposition_ok=true
+﻿Tipo de documento,Letra,Punto de venta,Número,Fecha de emisión,Vencimiento,CUIT proveedor,Proveedor,Condición de venta,Moneda,Renglón,Código,Descripción,Cantidad,Unidad,Precio unitario,IVA %,Importe del renglón,Neto gravado,No gravado / exento,IVA,Percepciones y otros tributos,Total,CAE,Vencimiento CAE,Referencia Arconte
+Factura,A,0004,0001-PIN-E,2026-06-18,2026-07-18,30712345678,Pin Export SA,Contado,ARS,1,P-1,Tornillo,10.0000,u,100.5000,21.00,1005.00,1000.00,0.00,210.00,0.50,1210.50,70123456789012,2026-06-28,<code>
+
+status exported audit 0
+export none 409 "ARCONTE_NOTHING_TO_EXPORT"

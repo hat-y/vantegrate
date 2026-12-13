@@ -15,6 +15,7 @@ mod setup;
 mod stats;
 mod stub;
 mod turns;
+mod writes;
 
 use std::time::Instant;
 
@@ -207,6 +208,77 @@ pub(crate) async fn reset_settings() {
         .execute(&pool)
         .await
         .unwrap();
+}
+
+/// Every write action of the catalogue (Setup keeps them off until the admin turns each one on).
+pub(crate) const ALL_ACTIONS: [&str; 10] = [
+    "arconte.approve_doc",
+    "arconte.reprocess_doc",
+    "arconte.export_docs",
+    "console.assign_thread",
+    "console.close_thread",
+    "console.reopen_thread",
+    "console.take_control",
+    "console.return_control",
+    "records.delete",
+    "records.restore",
+];
+
+/// Turns on exactly `keys` for acme (the row is created with the defaults when missing).
+pub(crate) async fn enable_actions(keys: &[&str]) {
+    let pool = sql().await;
+    let keys: Vec<String> = keys.iter().map(|k| (*k).to_string()).collect();
+    sqlx::query(
+        "INSERT INTO ai_tenant_settings (tenant_id, enabled_actions) VALUES ($1, $2) \
+         ON CONFLICT (tenant_id) DO UPDATE SET enabled_actions = $2",
+    )
+    .bind(tenant_id(&pool).await)
+    .bind(&keys)
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+/// Replaces every permission set of the user with one holding `tool.vantios:execute` + `grants`.
+pub(crate) async fn set_grants(token: &str, grants: &[String]) {
+    let admin_token = admin().await;
+    let user = sub(token);
+    let sets = sqlx::query_scalar::<_, String>(
+        "SELECT ps.key FROM user_permission_sets ups \
+         JOIN permission_sets ps ON ps.id = ups.permission_set_id WHERE ups.user_id = $1",
+    )
+    .bind(user)
+    .fetch_all(&sql().await)
+    .await
+    .unwrap();
+    for key in sets {
+        let path = format!("/api/v1/users/{user}/permission-sets/{key}");
+        let res = call(Method::DELETE, ACME, &path, Some(&admin_token), None).await;
+        assert_eq!(res.status, 204, "{}", res.body);
+    }
+    let mut all = vec![USE.to_string()];
+    all.extend(grants.iter().cloned());
+    let key = base("vos-set-");
+    let body = json!({ "key": key, "label": "Vos set", "grants": all });
+    call(
+        Method::POST,
+        ACME,
+        "/api/v1/permission-sets",
+        Some(&admin_token),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    let path = format!("/api/v1/users/{user}/permission-sets/{key}");
+    let assigned = call(
+        Method::POST,
+        ACME,
+        &path,
+        Some(&admin_token),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(assigned.status, 201, "{}", assigned.body);
 }
 
 pub(crate) async fn set_settings(enabled: bool, budget_cents: i64, cap_policy: &str) {

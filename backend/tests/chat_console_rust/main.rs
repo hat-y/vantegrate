@@ -17,6 +17,7 @@ mod console_api;
 mod header;
 mod isolation;
 mod mutations;
+mod pins;
 mod reads;
 
 use reqwest::{Method, StatusCode};

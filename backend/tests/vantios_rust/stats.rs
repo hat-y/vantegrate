@@ -483,6 +483,67 @@ async fn purchase_prices_are_the_rest_lines_capped_and_the_cap_is_said() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn an_old_supplier_outside_the_newest_2000_lines_is_still_found() {
+    let token = user_with(&grants(&ARCONTE_READ)).await;
+    let recent = base("Reciente ");
+    let old = base("Antiguo ");
+    let busy = arconte_doc("acme", &recent, "ARS", "1.00", "approved").await;
+    // 2100 newer lines: the old supplier's one line is beyond the 2000 the screen reads.
+    let ids: Vec<Uuid> = (0..2100).map(|_| Uuid::now_v7()).collect();
+    sqlx::query(
+        "INSERT INTO arconte_document_lines (id, tenant_id, document_id, line_number, \
+           description, quantity, unit, unit_price, amount) \
+         SELECT u, d.tenant_id, d.id, n::int, 'Relleno ' || n, 1, 'u', 1, 1 \
+         FROM unnest($1::uuid[]) WITH ORDINALITY AS t(u, n), arconte_documents d WHERE d.id = $2",
+    )
+    .bind(&ids)
+    .bind(busy)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let ancient = arconte_doc("acme", &old, "ARS", "5.00", "approved").await;
+    add_line("acme", ancient, 1, "Insumo antiguo", "9.0000").await;
+    sqlx::query("UPDATE arconte_documents SET issue_date = issue_date - 60 WHERE id = $1")
+        .bind(ancient)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+
+    // The premise: the screen's 2000 newest lines do not reach it.
+    let screen = rest(&token, "/api/v1/arconte/purchase-prices?days=365").await;
+    assert_eq!(screen["lines"].as_array().unwrap().len(), 2000);
+    assert!(
+        screen["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["supplierName"] != old.as_str())
+    );
+
+    // The tool filters in SQL before the limit, case-insensitively.
+    let asked = ask(
+        &token,
+        "arconte.purchase_prices",
+        json!({"days": 365, "supplier": old.to_uppercase()}),
+    )
+    .await;
+    let data = asked.data();
+    assert_eq!(data["total_lineas"], 1, "{data}");
+    assert_eq!(data["lineas"][0]["descripcion"], "Insumo antiguo");
+    assert_eq!(data["lineas"][0]["proveedor"], old.as_str());
+    // A search is taken literally: `%` is not a wildcard.
+    let none = ask(
+        &token,
+        "arconte.purchase_prices",
+        json!({"days": 365, "supplier": "%"}),
+    )
+    .await;
+    assert_eq!(none.data()["total_lineas"], 0);
+    forget_docs(&[busy, ancient]).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn the_sellium_panel_tool_is_the_rest_panel_with_the_same_nulls() {
     let admin_token = admin().await;
     let orders_only = user_with(&grants(&["orders:read"])).await;

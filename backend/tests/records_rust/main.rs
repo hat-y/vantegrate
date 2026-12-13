@@ -15,6 +15,7 @@ mod list_filters;
 mod list_paging;
 mod list_visibility;
 mod navigation;
+mod pins;
 mod recycle_bin;
 mod rules;
 mod sharing;

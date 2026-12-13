@@ -20,6 +20,7 @@ mod run;
 mod tools;
 mod turn;
 mod user;
+mod write_tools;
 
 use std::convert::Infallible;
 use std::time::{Duration, Instant};
@@ -74,6 +75,18 @@ const WRITE_TOOLS: &[&str] = &[
     "arconte.export_doc",
     "console.reply_thread",
     "console.assign_thread",
+    "arconte.reprocess_doc",
+    "arconte.export_docs",
+    "console.close_thread",
+    "console.reopen_thread",
+    "console.take_control",
+    "console.return_control",
+    "records.restore",
+    "orders.confirm",
+    "orders.cancel",
+    "orders.rollback",
+    "orders.ship",
+    "orders.deliver",
 ];
 
 /// Route guard of every `/api/v1/ai/*` endpoint: the tenant holds the `vantios` licence (403
@@ -134,7 +147,12 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         "records.list",
         "records.get",
     ];
+    // The Arconte routes also need the app visible (licence, `app.arconte:visible`, not hidden):
+    // a tool the executor would refuse is never offered.
+    let arconte_visible = caps.allows(ResourceType::App, "arconte", Action::Visible)
+        && !caps.allows(ResourceType::App, "arconte", Action::Hidden);
     let arconte_read = has(ARCONTE)
+        && arconte_visible
         && (caps.allows(ResourceType::Object, "arconte_documents", Action::Read)
             || caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage));
     if arconte_read {
@@ -173,12 +191,18 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     tools
 }
 
-/// Everything this caller may be offered: the read tools and, with the capability, the write tools
-/// (which only propose). The executors ask this same question again before running.
-pub fn catalog(principal: &Principal) -> Vec<&'static str> {
+/// Everything this caller may be offered: the read tools and the write tools (which only propose)
+/// whose action the organization enabled (`enabled`, from its settings) AND the caller holds the
+/// capability of the screen's REST route. The executors ask this same question again.
+pub fn catalog(principal: &Principal, enabled: &[String]) -> Vec<&'static str> {
     let mut tools = phase1_catalog(&principal.modules, &principal.capabilities);
-    if !tools.is_empty() && actions::write_allowed(principal, tools::APPROVE_DOC).is_ok() {
-        tools.push(tools::APPROVE_DOC);
+    if tools.is_empty() {
+        return tools;
+    }
+    for key in write_tools::WRITE_KEYS {
+        if actions::write_allowed(principal, enabled, key).is_ok() {
+            tools.push(key);
+        }
     }
     tools
 }
@@ -434,7 +458,7 @@ async fn run(
     messages.extend(run::history_window(&past));
     messages.push(vantegrate_core_outbound::LlmMessage::User { content: text });
 
-    let catalog = catalog(&principal);
+    let catalog = catalog(&principal, &settings.enabled_actions);
     let input = turn::RunInput {
         message_id: new_id(),
         model: choice.model,
@@ -451,6 +475,7 @@ async fn run(
         chip,
         delimiter: new_data_delimiter(),
         thread_id: thread.id,
+        enabled_actions: settings.enabled_actions,
     };
     let (client_tx, client_rx) = mpsc::channel::<Result<Bytes, Infallible>>(CLIENT_BUFFER);
     // The run owns its task: it ends when the turn does (answer, error, deadline or the client
@@ -575,7 +600,26 @@ mod tests {
         assert!(panel.contains(&"console.read_panel"));
         assert!(!without.iter().any(|t| t.starts_with("arconte.")));
         assert!(!without.iter().any(|t| is_write_tool(t)));
-        let with = phase1_catalog(&modules, &caps(&["arconte_documents:read"]));
+        let with = phase1_catalog(
+            &modules,
+            &caps(&["app.arconte:visible", "arconte_documents:read"]),
+        );
+        // The Arconte routes need the app visible too: the read grant alone, or a hidden app,
+        // offers nothing the executor would then refuse.
+        for only_read in [
+            caps(&["arconte_documents:read"]),
+            caps(&[
+                "app.arconte:visible",
+                "app.arconte:hidden",
+                "arconte_documents:read",
+            ]),
+        ] {
+            let offered = phase1_catalog(&modules, &only_read);
+            assert!(
+                !offered.iter().any(|t| t.starts_with("arconte.")),
+                "{offered:?}"
+            );
+        }
         assert!(with.contains(&"arconte.list_docs"));
         assert!(with.contains(&"arconte.get_doc"));
         assert!(with.contains(&"arconte.insights"));
