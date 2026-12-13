@@ -209,10 +209,21 @@ async fn settings_default_without_a_row_are_isolated_and_the_checks_refuse_bad_v
         retention_days: 180,
         cap_policy: "pause".into(),
         assistant_name: "Vanti".into(),
+        user_monthly_cap_cents: Some(2_500),
         ..AiSettings::default()
     };
     tx.upsert_ai_settings(&custom, Some(admin)).await.unwrap();
     assert_eq!(tx.ai_settings().await.unwrap(), custom);
+    assert_eq!(
+        AiSettings::default().user_monthly_cap_cents,
+        None,
+        "no cap per person unless an admin sets one"
+    );
+    assert_eq!(
+        AiSettings::default().standard_model,
+        "openai/gpt-6-luna",
+        "the platform default of the standard model"
+    );
     let again = AiSettings {
         monthly_budget_cents: 0,
         ..custom.clone()
@@ -250,6 +261,10 @@ async fn settings_default_without_a_row_are_isolated_and_the_checks_refuse_bad_v
         },
         AiSettings {
             cap_policy: "ignore".into(),
+            ..AiSettings::default()
+        },
+        AiSettings {
+            user_monthly_cap_cents: Some(-1),
             ..AiSettings::default()
         },
     ];
@@ -702,6 +717,77 @@ async fn a_pending_action_is_private_decided_once_and_never_after_it_expires() {
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_usage_month_is_the_buenos_aires_month_for_the_tenant_the_person_and_the_list() {
+    use vantegrate_core_store::vantios::month_start;
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let admin = user_id(&mut tx).await;
+    let start = month_start(chrono::Utc::now());
+    // Independent oracle: Postgres' own time zone database says the same instant.
+    let (oracle,): (chrono::DateTime<chrono::Utc>,) = sqlx::query_as(
+        "SELECT date_trunc('month', clock_timestamp() AT TIME ZONE 'America/Argentina/Buenos_Aires') \
+                AT TIME ZONE 'America/Argentina/Buenos_Aires'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(start, oracle);
+
+    let tenant_before = tx.ai_usage_month_to_date_micro_usd().await.unwrap();
+    let user_before = tx
+        .ai_usage_month_to_date_micro_usd_for_user(admin)
+        .await
+        .unwrap();
+    let list_before: i64 = tx
+        .ai_usage_by_user()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|u| u.user_id == admin)
+        .map(|u| u.cost_micro_usd)
+        .sum();
+    // 1 second before the month starts (last month) and exactly at its first instant.
+    for (offset_secs, cost) in [(-1i64, 700_000i64), (0, 30_000)] {
+        sqlx::query(
+            "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, source, model, cost_micro_usd, created_at) \
+             SELECT $1, tenant_id, $2, 'chat_web', 'test/month', $3, $4 \
+             FROM users WHERE id = $2",
+        )
+        .bind(Uuid::now_v7())
+        .bind(admin)
+        .bind(cost)
+        .bind(start + chrono::Duration::seconds(offset_secs))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    assert_eq!(
+        tx.ai_usage_month_to_date_micro_usd().await.unwrap() - tenant_before,
+        30_000,
+        "the tenant budget counts from the Buenos Aires month start, not before"
+    );
+    assert_eq!(
+        tx.ai_usage_month_to_date_micro_usd_for_user(admin)
+            .await
+            .unwrap()
+            - user_before,
+        30_000,
+        "and so does the cap per person"
+    );
+    let list_after: i64 = tx
+        .ai_usage_by_user()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|u| u.user_id == admin)
+        .map(|u| u.cost_micro_usd)
+        .sum();
+    assert_eq!(list_after - list_before, 30_000, "and the usage list");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn the_usage_ledger_sums_the_month_per_tenant_and_refuses_bad_rows() {
     let store = Store::connect(&url(), 2).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
@@ -710,6 +796,10 @@ async fn the_usage_ledger_sums_the_month_per_tenant_and_refuses_bad_rows() {
     let mut tx = store.begin_tenant(&acme).await.unwrap();
     let admin = user_id(&mut tx).await;
     let before = tx.ai_usage_month_to_date_micro_usd().await.unwrap();
+    let user_before = tx
+        .ai_usage_month_to_date_micro_usd_for_user(admin)
+        .await
+        .unwrap();
     let id = tx
         .insert_ai_usage(&usage(Some(admin), 1_500_000))
         .await
@@ -721,11 +811,36 @@ async fn the_usage_ledger_sums_the_month_per_tenant_and_refuses_bad_rows() {
         1_750_001,
         "integer micro-USD, no rounding"
     );
+    assert_eq!(
+        tx.ai_usage_month_to_date_micro_usd_for_user(admin)
+            .await
+            .unwrap()
+            - user_before,
+        1_500_000,
+        "a person's own month: their rows only, not the anonymous one"
+    );
+    assert!(
+        tx.ai_usage_by_user()
+            .await
+            .unwrap()
+            .iter()
+            .any(|u| u.user_id == admin && u.cost_micro_usd >= 1_500_000),
+        "every person with usage is listed, with no limit"
+    );
     tx.commit().await.unwrap();
 
     let mut other = store.begin_tenant(&globex).await.unwrap();
     assert_eq!(count(&mut other, "ai_usage_ledger").await, 0);
     assert_eq!(other.ai_usage_month_to_date_micro_usd().await.unwrap(), 0);
+    assert_eq!(
+        other
+            .ai_usage_month_to_date_micro_usd_for_user(admin)
+            .await
+            .unwrap(),
+        0,
+        "another tenant never sees this person's month"
+    );
+    assert!(other.ai_usage_by_user().await.unwrap().is_empty());
     for bad in [
         AiUsageEntry {
             cost_micro_usd: -1,

@@ -1883,6 +1883,37 @@ export interface VantiosMessageDto {
 	createdAt: string;
 }
 
+/** Where the model list came from. */
+export enum VantiosModelSource {
+	/** OpenRouter's live catalogue (cached for 24 h). */
+	Openrouter = "openrouter",
+	/** The built-in price table: OpenRouter has not answered with a usable list. */
+	Fallback = "fallback",
+}
+
+/**
+ * One selectable model with its price. Money is integer micro-USD per one million tokens
+ * (`100000` = US$ 0,10), never a float.
+ */
+export interface VantiosModelDto {
+	id: string;
+	name: string;
+	contextLength?: number;
+	inputMicroUsdPerMtok: number;
+	outputMicroUsdPerMtok: number;
+	/** Ready to show, e.g. `US$ 0,10`. */
+	inputPriceDisplay: string;
+	outputPriceDisplay: string;
+}
+
+/** `GET /api/v1/admin/vantios/models`: the models VantiOS can use (those that call tools). */
+export interface VantiosModelCatalogDto {
+	source: VantiosModelSource;
+	/** RFC 3339: when the list was fetched (`fallback`: when it was built). */
+	fetchedAt: string;
+	models: VantiosModelDto[];
+}
+
 /** A write the assistant proposed and a person has to confirm. */
 export interface VantiosPendingActionDto {
 	id: string;
@@ -2091,6 +2122,11 @@ export interface VantiosSettingsDto {
 	maxVoiceSeconds: number;
 	allowUserHistoryDelete: boolean;
 	redactPii: boolean;
+	/**
+	 * Optional monthly cap per person in USD cents (S15); `null` is no cap per person. When a
+	 * person's own month reaches it, `on_limit` applies to that person only.
+	 */
+	userMonthlyCapCents?: number;
 }
 
 /** `GET /api/v1/ai/suggestions?app=<slug>`. */
@@ -2135,6 +2171,12 @@ export interface VantiosUsageUserDto {
 	tokens: number;
 	costMicroUsd: number;
 	costCents: number;
+	/** The per-person cap in force (cents); `null` when the tenant has none. */
+	capCents?: number;
+	/** Whole percent of the cap spent (may pass 100); `null` without a cap. */
+	capPercent?: number;
+	/** The person reached the cap: `on_limit` applies to them. */
+	capReached: boolean;
 }
 
 /** What one ledger source spent this month (`chat_web`, `playground`, ...). */
@@ -2145,7 +2187,7 @@ export interface VantiosUsageSourceDto {
 	costCents: number;
 }
 
-/** `GET /api/v1/admin/vantios/usage`: the month so far (UTC month), integer money only. */
+/** `GET /api/v1/admin/vantios/usage`: the month so far (Buenos Aires month, from the 1st at 00:00 local time), integer money only. */
 export interface VantiosUsageDto {
 	monthToDateMicroUsd: number;
 	/** `month_to_date_micro_usd` in cents, rounded to the nearest cent. */
@@ -2158,7 +2200,12 @@ export interface VantiosUsageDto {
 	percent: number;
 	warnAtPercent: number;
 	overWarning: boolean;
+	/** The five people who spent the most. */
 	topUsers: VantiosUsageUserDto[];
+	/** The per-person cap in cents; `null` when there is none. */
+	userCapCents?: number;
+	/** Every person with usage this month, biggest cost first, each with their cap status. */
+	users: VantiosUsageUserDto[];
 	bySource: VantiosUsageSourceDto[];
 }
 

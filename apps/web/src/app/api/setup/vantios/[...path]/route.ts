@@ -17,6 +17,7 @@ const UPSTREAM = '/api/v1/admin/vantios';
 const ROUTES: { method: string; pattern: RegExp }[] = [
   { method: 'GET', pattern: /^settings$/ },
   { method: 'PUT', pattern: /^settings$/ },
+  { method: 'GET', pattern: /^models$/ },
   { method: 'GET', pattern: /^usage$/ },
   { method: 'GET', pattern: /^actions$/ },
   { method: 'GET', pattern: /^profile$/ },

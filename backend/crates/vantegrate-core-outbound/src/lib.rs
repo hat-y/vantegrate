@@ -10,6 +10,7 @@
 //! - one attempt: no automatic retry (every call here is a non-idempotent POST);
 //! - tracing of target, host, status and latency only: never URLs, bodies or credentials.
 
+mod catalog;
 mod config;
 mod error;
 mod http;
@@ -19,6 +20,7 @@ mod meta;
 mod n8n;
 mod openrouter;
 
+pub use catalog::{CATALOG_TTL, CatalogModel, CatalogSnapshot, ModelCatalog, RETRY_AFTER_FAILURE};
 pub use config::{
     DEFAULT_ARCONTE_TIMEOUT, DEFAULT_CALL_TIMEOUT, DEFAULT_CONNECT_TIMEOUT,
     DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MODEL, MIN_API_KEY_LEN, N8nConfig, OpenRouterConfig,
@@ -50,6 +52,7 @@ pub use openrouter::{
 pub struct Outbound {
     openrouter: Option<OpenRouterClient>,
     llm: Option<OpenRouterProvider>,
+    catalog: ModelCatalog,
     n8n: Option<N8nClient>,
     arconte: Option<N8nClient>,
     meta: MetaCloudClient,
@@ -68,6 +71,7 @@ impl Outbound {
                 .openrouter
                 .clone()
                 .map(|c| OpenRouterProvider::new(transport.clone(), c)),
+            catalog: ModelCatalog::new(transport.clone(), config.openrouter.clone()),
             n8n: config
                 .n8n
                 .clone()
@@ -95,6 +99,12 @@ impl Outbound {
         self.llm
             .as_ref()
             .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
+    }
+
+    /// The OpenRouter model catalogue (always present; empty answers when OpenRouter is not
+    /// configured).
+    pub fn model_catalog(&self) -> &ModelCatalog {
+        &self.catalog
     }
 
     /// The Arconte extraction webhook (`N8N_ARCONTE_WEBHOOK_URL`), distinct from the chat one.

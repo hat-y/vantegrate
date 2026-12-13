@@ -15,6 +15,12 @@
 //! - `hang`: `Parcial`, then silence for 30 s (the client cancels meanwhile);
 //! - `rl`: HTTP 429.
 //!
+//! It also serves the public model list, `GET /api/v1/models` (not recorded as a chat call), with
+//! prices as decimal strings in USD per token like OpenRouter does: `openai/gpt-6-luna`
+//! (input 0.0000001, output 0.0000005, cache read 0.00000001), the three Gemini models, a free
+//! one (`vendor/free-model`, price "0") and one without tool support (`vendor/no-tools`, which
+//! the catalogue must drop).
+//!
 //! Every answered call reports usage 1000 prompt tokens (400 cached) and 20 completion tokens.
 
 use std::net::TcpListener as StdListener;
@@ -26,6 +32,43 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 const PATH: &str = "/api/v1/chat/completions";
+const MODELS_PATH: &str = "/api/v1/models";
+
+/// The `/models` body. Prices are decimal strings in USD per token.
+pub(crate) fn models_body() -> Value {
+    let model = |id: &str, name: &str, ctx: u64, params: Value, prompt: &str, completion: &str| {
+        json!({
+            "id": id, "name": name, "context_length": ctx, "supported_parameters": params,
+            "pricing": {"prompt": prompt, "completion": completion, "input_cache_read": null},
+        })
+    };
+    let mut luna = model(
+        "openai/gpt-6-luna",
+        "OpenAI: GPT-6 Luna",
+        400_000,
+        json!(["tools", "temperature"]),
+        "0.0000001",
+        "0.0000005",
+    );
+    luna["pricing"]["input_cache_read"] = json!("0.00000001");
+    let mut lite = model(
+        "google/gemini-2.5-flash-lite",
+        "Google: Gemini 2.5 Flash Lite",
+        1_048_576,
+        json!(["tools"]),
+        "0.0000001",
+        "0.0000004",
+    );
+    lite["pricing"]["input_cache_read"] = json!("0.00000001");
+    json!({"data": [
+        luna,
+        lite,
+        model("google/gemini-2.5-flash", "Google: Gemini 2.5 Flash", 1_048_576, json!(["tools"]), "0.0000003", "0.0000025"),
+        model("google/gemini-2.5-pro", "Google: Gemini 2.5 Pro", 1_048_576, json!(["tools"]), "0.00000125", "0.00001"),
+        model("vendor/free-model", "Vendor: Free", 32_000, json!(["tools"]), "0", "0"),
+        model("vendor/no-tools", "Vendor: No tools", 32_000, json!(["temperature"]), "0.000001", "0.000002"),
+    ]})
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct Call {
@@ -232,6 +275,14 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         buf.extend_from_slice(&chunk[..n]);
     }
     let body: Value = serde_json::from_slice(&buf[head_end..]).unwrap_or(Value::Null);
+    if path == MODELS_PATH {
+        let reply = models_body().to_string();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+            reply.len()
+        );
+        return write_all(&mut stream, &head).await;
+    }
     if path != PATH {
         return write_all(
             &mut stream,

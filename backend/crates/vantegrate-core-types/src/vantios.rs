@@ -281,6 +281,50 @@ pub struct VantiosSettingsDto {
     pub max_voice_seconds: u32,
     pub allow_user_history_delete: bool,
     pub redact_pii: bool,
+    /// Optional monthly cap per person in USD cents (S15); `null` is no cap per person. When a
+    /// person's own month reaches it, `on_limit` applies to that person only.
+    #[serde(default)]
+    pub user_monthly_cap_cents: Option<i32>,
+}
+
+/// Where the model list came from.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VantiosModelSource {
+    /// OpenRouter's live catalogue (cached for 24 h).
+    Openrouter,
+    /// The built-in price table: OpenRouter has not answered with a usable list.
+    Fallback,
+}
+
+/// One selectable model with its price. Money is integer micro-USD per one million tokens
+/// (`100000` = US$ 0,10), never a float.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosModelDto {
+    pub id: String,
+    pub name: String,
+    pub context_length: Option<u32>,
+    #[typeshare(serialized_as = "i32")]
+    pub input_micro_usd_per_mtok: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub output_micro_usd_per_mtok: i64,
+    /// Ready to show, e.g. `US$ 0,10`.
+    pub input_price_display: String,
+    pub output_price_display: String,
+}
+
+/// `GET /api/v1/admin/vantios/models`: the models VantiOS can use (those that call tools).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosModelCatalogDto {
+    pub source: VantiosModelSource,
+    /// RFC 3339: when the list was fetched (`fallback`: when it was built).
+    pub fetched_at: String,
+    pub models: Vec<VantiosModelDto>,
 }
 
 /// Risk class of a write action (S11): A reversible, B orders of Sellium, C export.
@@ -563,6 +607,12 @@ pub struct VantiosUsageUserDto {
     pub cost_micro_usd: i64,
     #[typeshare(serialized_as = "i32")]
     pub cost_cents: i64,
+    /// The per-person cap in force (cents); `null` when the tenant has none.
+    pub cap_cents: Option<i32>,
+    /// Whole percent of the cap spent (may pass 100); `null` without a cap.
+    pub cap_percent: Option<u32>,
+    /// The person reached the cap: `on_limit` applies to them.
+    pub cap_reached: bool,
 }
 
 /// What one ledger source spent this month (`chat_web`, `playground`, ...).
@@ -579,7 +629,7 @@ pub struct VantiosUsageSourceDto {
     pub cost_cents: i64,
 }
 
-/// `GET /api/v1/admin/vantios/usage`: the month so far (UTC month), integer money only.
+/// `GET /api/v1/admin/vantios/usage`: the month so far (Buenos Aires month, from the 1st at 00:00 local time), integer money only.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -596,7 +646,12 @@ pub struct VantiosUsageDto {
     pub percent: u32,
     pub warn_at_percent: u8,
     pub over_warning: bool,
+    /// The five people who spent the most.
     pub top_users: Vec<VantiosUsageUserDto>,
+    /// The per-person cap in cents; `null` when there is none.
+    pub user_cap_cents: Option<i32>,
+    /// Every person with usage this month, biggest cost first, each with their cap status.
+    pub users: Vec<VantiosUsageUserDto>,
     pub by_source: Vec<VantiosUsageSourceDto>,
 }
 

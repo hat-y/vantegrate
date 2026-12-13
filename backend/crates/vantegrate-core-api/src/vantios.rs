@@ -13,6 +13,7 @@
 mod actions;
 pub(crate) mod actions_catalog;
 mod admin;
+mod models;
 mod playground;
 mod pricing;
 mod review;
@@ -390,7 +391,11 @@ async fn run(
         .ai_usage_month_to_date_micro_usd()
         .await
         .map_err(|e| internal(&e))?;
-    let choice = run::choose_model(&settings, spent)
+    let user_spent = tx
+        .ai_usage_month_to_date_micro_usd_for_user(principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let choice = run::choose_model(&settings, spent, user_spent)
         .map_err(|gate| run::gate_error(gate, chrono::Utc::now()))?;
     let run_id = new_id();
     let mut store = run::DbRunStore {
@@ -460,9 +465,11 @@ async fn run(
     messages.push(vantegrate_core_outbound::LlmMessage::User { content: text });
 
     let catalog = catalog(&principal);
+    let price = models::price_for(&state, &choice.model).await;
     let input = turn::RunInput {
         message_id: new_id(),
         model: choice.model,
+        price,
         messages,
         tools: tools::tool_defs(&catalog),
         catalog: catalog.iter().map(|n| (*n).to_string()).collect(),

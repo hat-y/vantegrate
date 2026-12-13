@@ -25,7 +25,7 @@ use vantegrate_core_outbound::{
 };
 use vantegrate_core_types::vantios::{VantiosEvent, VantiosToolStatus, VantiosToolTraceDto};
 
-use super::pricing::cost_micro_usd;
+use super::pricing::{Price, cost_with_price};
 use super::tools::tool_label;
 use crate::vantios::{SseEvent, encode_sse};
 use crate::vantios_prompt::estimate_tokens;
@@ -115,6 +115,8 @@ pub trait RunStore: Send {
 pub struct RunInput {
     pub message_id: Uuid,
     pub model: String,
+    /// What a call of `model` costs (catalogue price, else the built-in table's; S14).
+    pub price: Price,
     /// System layers, the sliding window of past turns and the new user message.
     pub messages: Vec<LlmMessage>,
     pub tools: Vec<LlmToolDef>,
@@ -338,13 +340,19 @@ fn estimated_input_tokens(messages: &[LlmMessage]) -> u64 {
     u64::from(estimate_tokens(&"x".repeat(chars)))
 }
 
-fn ledger_call(model: &str, tokens_in: u64, tokens_cached: u64, tokens_out: u64) -> LedgerCall {
+fn ledger_call(
+    model: &str,
+    price: Price,
+    tokens_in: u64,
+    tokens_cached: u64,
+    tokens_out: u64,
+) -> LedgerCall {
     LedgerCall {
         model: model.to_string(),
         tokens_in,
         tokens_cached: tokens_cached.min(tokens_in),
         tokens_out,
-        cost_micro_usd: cost_micro_usd(model, tokens_in, tokens_cached, tokens_out),
+        cost_micro_usd: cost_with_price(price, tokens_in, tokens_cached, tokens_out),
     }
 }
 
@@ -567,6 +575,7 @@ where
         });
         state.ledger.push(ledger_call(
             &input.model,
+            input.price,
             tokens_in,
             tokens_cached,
             tokens_out,
@@ -789,6 +798,7 @@ mod tests {
         RunInput {
             message_id: Uuid::now_v7(),
             model: "google/gemini-2.5-flash".into(),
+            price: crate::vantios::pricing::price_of("google/gemini-2.5-flash"),
             messages: vec![
                 LlmMessage::System {
                     content: "sistema".into(),
