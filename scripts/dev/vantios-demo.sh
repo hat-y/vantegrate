@@ -16,6 +16,20 @@ STUB_PORT="${VANTIOS_DEMO_STUB_PORT:-3961}"
 HOST=127.0.0.1
 # shellcheck source=../contracts/lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
+
+# Watchdog mode (started by the demo itself, in its own process group): when the demo process
+# disappears in any way, even SIGKILL where no trap runs, stop the server groups and drop the
+# database. Arguments: <demo pid> <db name> <keep db 0|1> <server group leader pids...>
+if [[ "${1:-}" == "--watch" ]]; then
+  parent="$2" db="$3" keep="$4"
+  shift 4
+  while kill -0 "$parent" 2>/dev/null; do sleep 1; done
+  for pid in "$@"; do kill -- "-$pid" 2>/dev/null || true; done
+  sleep 3
+  for pid in "$@"; do kill -9 -- "-$pid" 2>/dev/null || true; done
+  [[ "$keep" == "1" ]] || drop_database "$db" >/dev/null 2>&1 || true
+  exit 0
+fi
 DB_NAME="vantios_demo_$(date +%s)_$$"
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vantios-demo.XXXXXX")"
 API_PID=""
@@ -65,6 +79,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 port_busy() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 
@@ -160,6 +175,10 @@ wait_ready "next dev" "$WEB_PID" "http://$HOST:$WEB_PORT/api/health" "$LOG_DIR/w
 curl -sS --max-time 120 -o /dev/null --resolve "bravik.localhost:$WEB_PORT:$HOST" \
   "http://bravik.localhost:$WEB_PORT/login" || true
 
+perl -e 'setpgrp(0, 0); exec @ARGV' bash "$REPO_ROOT/scripts/dev/vantios-demo.sh" --watch \
+  "$$" "$DB_NAME" "${VANTIOS_DEMO_KEEP_DB:-0}" "$WEB_PID" "$API_PID" ${STUB_PID:+"$STUB_PID"} \
+  >/dev/null 2>&1 &
+
 cat <<BANNER
 
 ==================== VantiOS demo lista ====================
@@ -176,6 +195,12 @@ cat <<BANNER
 BANNER
 
 while true; do
+  # The servers run in their own process groups (setpgrp), so if whatever launched this script
+  # dies without signalling it, nobody else stops them: once orphaned (parent is init), clean up.
+  if [[ "$(ps -o ppid= -p $$ | tr -d ' ')" == "1" ]]; then
+    echo "[demo] the launcher went away; stopping the demo" >&2
+    exit 0
+  fi
   for pid in "$API_PID" "$WEB_PID" ${STUB_PID:+"$STUB_PID"}; do
     if ! kill -0 "$pid" 2>/dev/null; then
       echo "[demo] a server process ($pid) died; see logs in $LOG_DIR" >&2
