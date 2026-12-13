@@ -222,7 +222,7 @@ export function PlaygroundPanel({
                   onResume={noop}
                   onDecide={noop}
                 />
-                <MessageRow message={answer} username="Vos" showSteps onResume={noop} onDecide={noop} />
+                <MessageRow message={answer} username="Vos" showSteps showToolIds onResume={noop} onDecide={noop} />
               </>
             ) : (
               <p className="text-sm text-text-muted">Escribí una pregunta y probá el borrador para ver la respuesta.</p>

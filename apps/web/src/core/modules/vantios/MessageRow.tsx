@@ -55,7 +55,12 @@ function StepsLive({ steps }: { steps: ToolStep[] }) {
   );
 }
 
-function StepsSummary({ steps }: { steps: ToolStep[] }) {
+/** The step's Spanish label as a name ("Revisando documentos de Arconte"), without the trailing ellipsis. */
+function plainLabel(step: ToolStep): string {
+  return step.label.replace(/(…|\.\.\.)\s*$/, '').trim() || step.tool;
+}
+
+function StepsSummary({ steps, showToolIds }: { steps: ToolStep[]; showToolIds: boolean }) {
   const total = steps.reduce((sum, s) => sum + (s.durationMs ?? 0), 0);
   const noun = steps.length === 1 ? 'herramienta' : 'herramientas';
   return (
@@ -75,8 +80,9 @@ function StepsSummary({ steps }: { steps: ToolStep[] }) {
             <span className="vantios-meta">
               {step.durationMs !== undefined ? <span>{step.durationMs} ms</span> : null}
             </span>
-            <code className="vantios-tool">{step.tool}</code>
-            <span className="vantios-what">{step.summary || step.label}</span>
+            <span className="vantios-tool-name">{plainLabel(step)}</span>
+            {showToolIds ? <code className="vantios-tool">{step.tool}</code> : null}
+            {step.summary ? <span className="vantios-what">{step.summary}</span> : null}
           </li>
         ))}
       </ul>
@@ -216,6 +222,8 @@ export interface MessageRowProps {
   username: string;
   avatarUrl?: string;
   showSteps: boolean;
+  /** Show each tool's internal id next to its name (admins in the Setup playground). */
+  showToolIds?: boolean;
   onResume: (messageId: string) => void;
   onDecide: (messageId: string, actionId: string, decision: 'confirm' | 'reject') => void;
 }
@@ -229,6 +237,7 @@ export const MessageRow = memo(function MessageRow({
   username,
   avatarUrl,
   showSteps,
+  showToolIds = false,
   onResume,
   onDecide,
 }: MessageRowProps) {
@@ -251,7 +260,7 @@ export const MessageRow = memo(function MessageRow({
       <VantiosMark size={26} />
       <div className="vantios-body">
         {showSteps && steps.length > 0 ? (
-          liveSteps ? <StepsLive steps={steps} /> : <StepsSummary steps={steps} />
+          liveSteps ? <StepsLive steps={steps} /> : <StepsSummary steps={steps} showToolIds={showToolIds} />
         ) : null}
         {message.content ? (
           <div className="vantios-md" data-streaming={streaming ? 'true' : undefined}>

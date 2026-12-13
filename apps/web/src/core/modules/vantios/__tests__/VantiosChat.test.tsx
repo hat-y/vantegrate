@@ -223,7 +223,8 @@ describe('VantiosChat streaming', () => {
     const summary = await screen.findByText('Usó 1 herramienta · 0,6 s');
     const details = summary.closest('details') as HTMLDetailsElement;
     expect(details.open).toBe(false);
-    expect(within(details).getByText('arconte.list_docs')).toBeTruthy();
+    expect(within(details).getByText('Revisando documentos')).toBeTruthy();
+    expect(within(details).queryByText('arconte.list_docs')).toBeNull();
     expect(screen.getByTestId('vantios-message-assistant').getAttribute('aria-busy')).toBe('false');
     expect(screen.getByRole('button', { name: 'Copiar respuesta' })).toBeTruthy();
   });

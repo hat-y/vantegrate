@@ -722,6 +722,10 @@
   font-size: 12px;
   line-height: 16px;
 }
+.vantios-tool-name {
+  color: var(--color-text-main);
+  font-weight: 600;
+}
 .vantios-tool {
   padding: 0 6px;
   border-radius: 4px;
