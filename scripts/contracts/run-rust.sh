@@ -298,11 +298,21 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
     --skip writes:: --skip orders:: --skip stats::
 # vantios_rust is split by module (lesson 7: the whole suite took ~212 s locally, 70% of its alarm,
 # and went past 300 s on the CI runner); every part keeps its own 300 s alarm.
-echo "[rust] vantios_rust writes (actions proposed and confirmed with the screen capability, audit, stale-state 409)"
+# writes:: alone then took ~231 s on CI (77%) and once went past 300 s, so it is split again:
+# the confirmation tests run apart, and every other writes:: test (including new ones) runs first.
+VANTIOS_WRITES_CONFIRM=(writes::the_owner_confirms writes::an_action_grant_revoked writes::a_capability_revoked writes::a_record_that_changed writes::an_export_card)
+VANTIOS_WRITES_SKIP=()
+for t in "${VANTIOS_WRITES_CONFIRM[@]}"; do VANTIOS_WRITES_SKIP+=(--skip "$t"); done
+echo "[rust] vantios_rust writes (actions offered and proposed only with the grant and the screen capability)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
-  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 writes::
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 writes:: "${VANTIOS_WRITES_SKIP[@]}"
+echo "[rust] vantios_rust writes confirm (confirmed once and audited, revoked grant or capability, stale-state 409, export card)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 "${VANTIOS_WRITES_CONFIRM[@]}"
 echo "[rust] vantios_rust orders + stats (order actions, statistics tools)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
