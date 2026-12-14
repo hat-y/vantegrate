@@ -23,6 +23,18 @@ pub const TOOL_VOICE: &str = "vantios-voice";
 pub const TOOL_USAGE: &str = "vantios-usage";
 pub const VANTIOS_TOOLS: [&str; 4] = [TOOL_VANTIOS, TOOL_ATTACHMENTS, TOOL_VOICE, TOOL_USAGE];
 
+/// Choose the models VantiOS runs on (S26). A PLATFORM-ONLY grant: Permission sets can neither add
+/// nor remove it (the API answers 403 `PLATFORM_GRANT` and a trigger refuses the app role); only
+/// the operator's `provision` gives it, to the set `vantegrate_team` of each client. It is not part
+/// of `VANTIOS_TOOLS` (no seed gives it to setup managers) nor of `VANTIOS_ACTION_TOOLS`.
+pub const TOOL_MODELS: &str = "vantios-models";
+/// Every platform-only tool key (see `grants::is_platform_only`).
+pub const PLATFORM_ONLY_TOOLS: [&str; 1] = [TOOL_MODELS];
+/// Key of the permission set that `provision` fills with the Vantegrate team's grants.
+pub const VANTEGRATE_TEAM_SET_KEY: &str = "vantegrate_team";
+/// Label of that set.
+pub const VANTEGRATE_TEAM_SET_LABEL: &str = "Equipo Vantegrate";
+
 // One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
 // sets like any other permission. VantiOS proposes an action only to someone who holds its grant
 // AND the capability of the screen. They are NOT part of `VANTIOS_TOOLS`: the seed gives that
@@ -285,6 +297,19 @@ pub struct VantiosSettingsDto {
     /// person's own month reaches it, `on_limit` applies to that person only.
     #[serde(default)]
     pub user_monthly_cap_cents: Option<i32>,
+}
+
+/// `GET`/`PUT /api/v1/admin/vantios/models-settings` (Setup > VantiOS > Modelos, only with the
+/// platform grant `tool.vantios-models:execute`): the two models in use (S26). The deep model is
+/// kept in the database and neither read nor written here.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosModelsSettingsDto {
+    /// Answers every turn.
+    pub standard_model: String,
+    /// Answers when the budget is reached and the policy is to degrade.
+    pub light_model: String,
 }
 
 /// Where the model list came from.
@@ -858,6 +883,40 @@ mod tests {
         assert!(
             serde_json::from_value::<VantiosSettingsDto>(json!({"monthlyBudgetCents": 150.5}))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn the_models_grant_is_a_valid_platform_only_tool_key_that_no_seed_list_carries() {
+        use crate::grants::{
+            ResourceType, is_platform_only, is_valid_resource_key, parse_permission,
+        };
+        assert_eq!(TOOL_MODELS, "vantios-models");
+        assert!(is_valid_resource_key(ResourceType::Tool, TOOL_MODELS));
+        let grant = parse_permission("tool.vantios-models:execute").unwrap();
+        assert!(is_platform_only(grant.resource_type, &grant.resource_key));
+        assert_eq!(PLATFORM_ONLY_TOOLS, [TOOL_MODELS]);
+        // Neither the setup managers' seed nor the action grants carry it, and no other tool,
+        // object or app with the same key counts as the platform grant.
+        assert!(!VANTIOS_TOOLS.contains(&TOOL_MODELS));
+        assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_MODELS));
+        for other in [
+            ResourceType::Object,
+            ResourceType::App,
+            ResourceType::Setup,
+            ResourceType::Field,
+            ResourceType::Tab,
+        ] {
+            assert!(!is_platform_only(other, TOOL_MODELS), "{other:?}");
+        }
+        for tool in VANTIOS_TOOLS.iter().chain(&VANTIOS_ACTION_TOOLS) {
+            assert!(!is_platform_only(ResourceType::Tool, tool), "{tool}");
+        }
+        let dto: VantiosModelsSettingsDto =
+            serde_json::from_value(json!({"standardModel":"a","lightModel":"b"})).unwrap();
+        assert_eq!(
+            (dto.standard_model.as_str(), dto.light_model.as_str()),
+            ("a", "b")
         );
     }
 

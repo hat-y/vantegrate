@@ -799,3 +799,136 @@ async fn a_child_inserted_while_its_parent_moves_keeps_a_consistent_closure() {
     assert!(matches!(mover.await.unwrap(), MoveRole::Moved));
     closure_matches_parents(&env, &t).await;
 }
+
+// ---- Platform-only grant (S26, migration 0053) -----------------------------------------------
+// `tool.vantios-models:execute` is written only by the owner role. The app role, whatever the
+// application does, cannot insert or delete the grant row, nor assign / re-date / unassign / group
+// / delete a set that holds it; every other grant and set keeps working for it.
+
+const PLATFORM: &str = "tool.vantios-models:execute";
+
+async fn app_error(tx: &mut vantegrate_core_store::TenantTx, sql: &str, binds: &[Uuid]) -> String {
+    let mut q = sqlx::query(sql);
+    for b in binds {
+        q = q.bind(*b);
+    }
+    // A failed statement aborts the transaction: the caller opens a new one per attempt.
+    let err = q.execute(&mut **tx).await.expect_err(sql);
+    let db = err.as_database_error().expect("database error");
+    assert_eq!(db.code().as_deref(), Some("42501"), "{sql}: {db}");
+    assert!(
+        db.message().starts_with("platform_only_grant"),
+        "{sql}: {db}"
+    );
+    db.message().to_string()
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
+async fn the_app_role_cannot_write_the_platform_grant_nor_touch_a_set_that_holds_it() {
+    let (env, pool) = (env_().await, owner_pool().await);
+    let t = new_tenant(&pool, "rbac-platform").await;
+    let user = new_user(&env, &t, "u@example.test").await;
+    let team = permission_set(&env, &t, "team", &[PLATFORM, "setup:manage"]).await;
+    let plain = permission_set(&env, &t, "plain", &["orders:read"]).await;
+
+    // The owner wrote the grant and can assign the set: it takes effect.
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    tx.assign_permission_set(user, team, None).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        effective(&env, &t, user)
+            .await
+            .contains(&PLATFORM.to_string())
+    );
+
+    // A group to put the set in (written by the owner, an ordinary group).
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    let group = tx.upsert_permission_set_group("g", "g", "").await.unwrap();
+    tx.commit().await.unwrap();
+    let row_id = Uuid::now_v7();
+    let insert_grant = "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
+        SELECT $1, tenant_id, id, 'tool', 'vantios-models', 1024 FROM permission_sets WHERE id = $2";
+    let attempts: [(&str, Vec<Uuid>); 7] = [
+        // add the grant to an ordinary set
+        (insert_grant, vec![row_id, plain]),
+        // remove it from the set that holds it
+        (
+            "DELETE FROM permission_set_grants WHERE permission_set_id = $1 AND resource_key = 'vantios-models'",
+            vec![team],
+        ),
+        // re-date or unassign the assignment the operator made
+        (
+            "UPDATE user_permission_sets SET expiration_date = now() WHERE permission_set_id = $1",
+            vec![team],
+        ),
+        (
+            "DELETE FROM user_permission_sets WHERE permission_set_id = $1",
+            vec![team],
+        ),
+        // delete the set (its grants would cascade as the owner)
+        ("DELETE FROM permission_sets WHERE id = $1", vec![team]),
+        // assign it to someone else
+        (
+            "INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id) \
+          SELECT $1, tenant_id, $3, id FROM permission_sets WHERE id = $2",
+            vec![row_id, team, user],
+        ),
+        // put it in a group
+        (
+            "INSERT INTO permission_set_group_components (id, tenant_id, permission_set_group_id, permission_set_id) \
+          SELECT $1, tenant_id, $3, id FROM permission_sets WHERE id = $2",
+            vec![row_id, team, group],
+        ),
+    ];
+    for (sql, binds) in &attempts {
+        let mut tx = env.app.begin_tenant(&t).await.unwrap();
+        app_error(&mut tx, sql, binds).await;
+    }
+
+    // Nothing moved: the user still holds the grant, the set still holds both grants.
+    assert!(
+        effective(&env, &t, user)
+            .await
+            .contains(&PLATFORM.to_string())
+    );
+    let mut tx = env.app.begin_tenant(&t).await.unwrap();
+    let held: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM permission_set_grants WHERE permission_set_id = $1",
+    )
+    .bind(team)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(held, 2);
+
+    // Ordinary writes of the app role are untouched: an assignment of an ordinary set, another grant
+    // on it, deleting it.
+    tx.assign_permission_set(user, plain, None).await.unwrap();
+    sqlx::query("INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
+                 SELECT $1, tenant_id, id, 'object', 'customers', 1 FROM permission_sets WHERE id = $2")
+        .bind(row_id).bind(plain).execute(&mut *tx).await.unwrap();
+    assert!(tx.delete_permission_set("plain").await.unwrap());
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (run-rust.sh)"]
+async fn the_owner_role_can_still_revoke_the_platform_set() {
+    let (env, pool) = (env_().await, owner_pool().await);
+    let t = new_tenant(&pool, "rbac-platform-owner").await;
+    let user = new_user(&env, &t, "u@example.test").await;
+    let team = permission_set(&env, &t, "team", &[PLATFORM]).await;
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    tx.assign_permission_set(user, team, None).await.unwrap();
+    tx.commit().await.unwrap();
+    // The owner role (provision) revokes and re-grants freely.
+    let mut tx = env.owner.begin_tenant(&t).await.unwrap();
+    tx.revoke_permission_set(user, team).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(
+        !effective(&env, &t, user)
+            .await
+            .contains(&PLATFORM.to_string())
+    );
+}

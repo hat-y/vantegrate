@@ -196,6 +196,14 @@ impl ResourceType {
 /// `setup:manage`, the admin capability (S23): its `resource_key`.
 pub const SETUP_KEY: &str = "setup";
 
+/// Whether this resource is a PLATFORM-ONLY grant (S26): one that no tenant administrator can add
+/// to or remove from a permission set, nor hand out by assigning the set that holds it. The
+/// platform operator writes it with `provision`, as the owner role.
+pub fn is_platform_only(resource_type: ResourceType, resource_key: &str) -> bool {
+    resource_type == ResourceType::Tool
+        && crate::vantios::PLATFORM_ONLY_TOOLS.contains(&resource_key)
+}
+
 /// One stored grant: the actions of one resource.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Grant {

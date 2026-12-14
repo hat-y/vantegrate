@@ -520,3 +520,245 @@ async fn an_invalid_file_is_refused_before_anything_is_written() {
     );
     assert!(tenant_id(&sql().await, &slug).await.is_none());
 }
+
+// ---- `[vantegrate_team]` (S26): the platform-only grant `tool.vantios-models:execute` ---------
+
+const MODELS_GRANT: &str = "tool.vantios-models:execute";
+
+/// The file of a tenant with an admin, the Vantegrate account `soporte` and an ordinary operator,
+/// listing `team` under `[vantegrate_team]` (a section is written even for an empty list).
+fn team_toml(slug: &str, team: &[&str]) -> String {
+    let quoted: Vec<String> = team.iter().map(|e| format!("\"{e}\"")).collect();
+    let mut t = tenant_toml(
+        slug,
+        false,
+        &[
+            (&format!("admin@{slug}.test"), "system_administrator"),
+            (&format!("soporte@{slug}.test"), "operator"),
+            (&format!("op@{slug}.test"), "operator"),
+        ],
+    );
+    t.push_str(&format!(
+        "\n[vantegrate_team]\nusers = [{}]\n",
+        quoted.join(", ")
+    ));
+    t
+}
+
+/// `(email, sorted /me permissions)` of the user after logging in with the printed password.
+async fn permissions_of(slug: &str, email: &str, password: &str) -> Vec<String> {
+    let (status, body) = login(slug, email, password).await;
+    assert_eq!(status, 200, "{email}: {body}");
+    let token = body["accessToken"].as_str().unwrap();
+    let (status, me) = http(
+        slug,
+        reqwest::Method::GET,
+        "/api/v1/auth/me",
+        Some(token),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{me}");
+    let mut perms: Vec<String> = me["user"]["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p.as_str().unwrap().to_string())
+        .collect();
+    perms.sort();
+    perms
+}
+
+/// Emails holding the team set, sorted.
+async fn team_holders(pool: &sqlx::PgPool, tenant: Uuid) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT u.email FROM user_permission_sets a \
+         JOIN permission_sets s ON s.id = a.permission_set_id AND s.tenant_id = a.tenant_id \
+         JOIN users u ON u.id = a.user_id AND u.tenant_id = a.tenant_id \
+         WHERE a.tenant_id = $1 AND s.key = 'vantegrate_team' ORDER BY u.email",
+    )
+    .bind(tenant)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn the_vantegrate_team_gets_the_platform_grant_and_nobody_else_does() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let soporte = format!("soporte@{slug}.test");
+    let file = scratch.file(&slug, &team_toml(&slug, &[&soporte]));
+    let run = provision(&file);
+    assert!(run.ok, "{}", run.stderr);
+
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    let label: String = sqlx::query_scalar(
+        "SELECT label FROM permission_sets WHERE tenant_id = $1 AND key = 'vantegrate_team'",
+    )
+    .bind(tenant)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(label, "Equipo Vantegrate");
+    assert_eq!(
+        team_holders(&pool, tenant).await,
+        std::slice::from_ref(&soporte)
+    );
+
+    for (email, password) in run.passwords() {
+        let perms = permissions_of(&slug, &email, &password).await;
+        let holds = perms.iter().any(|p| p == MODELS_GRANT);
+        assert_eq!(holds, email == soporte, "{email}: {perms:?}");
+        // The team account reaches Setup (setup:manage), the plain operator does not.
+        if email == soporte {
+            assert!(perms.iter().any(|p| p == "setup:manage"), "{perms:?}");
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn re_running_with_the_same_team_changes_nothing() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let soporte = format!("soporte@{slug}.test");
+    let file = scratch.file(&slug, &team_toml(&slug, &[&soporte]));
+    assert!(provision(&file).ok);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    let grants = |pool: sqlx::PgPool| async move {
+        sqlx::query_as::<_, (String, String, i32)>(
+            "SELECT resource_type, resource_key, actions_mask FROM permission_set_grants \
+             WHERE tenant_id = $1 AND permission_set_id = \
+               (SELECT id FROM permission_sets WHERE tenant_id = $1 AND key = 'vantegrate_team') \
+             ORDER BY 1, 2",
+        )
+        .bind(tenant)
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let (before, before_grants) = (snapshot(&pool, tenant).await, grants(pool.clone()).await);
+    assert!(before_grants.contains(&("tool".into(), "vantios-models".into(), 1024)));
+
+    let again = provision(&file);
+    assert!(again.ok, "{}", again.stderr);
+    assert_eq!(again.stdout, "", "no new user, no password");
+    assert_eq!(snapshot(&pool, tenant).await, before);
+    assert_eq!(grants(pool.clone()).await, before_grants);
+    assert_eq!(team_holders(&pool, tenant).await, [soporte]);
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn taking_a_user_out_of_the_list_revokes_the_grant_and_adding_one_gives_it() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let (soporte, op) = (format!("soporte@{slug}.test"), format!("op@{slug}.test"));
+    let file = scratch.file(&slug, &team_toml(&slug, &[&soporte, &op]));
+    let first = provision(&file);
+    assert!(first.ok, "{}", first.stderr);
+    let password_of = |email: &str| {
+        first
+            .passwords()
+            .into_iter()
+            .find(|(e, _)| e == email)
+            .unwrap()
+            .1
+    };
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    assert_eq!(
+        team_holders(&pool, tenant).await,
+        [op.clone(), soporte.clone()]
+    );
+
+    // `op` leaves the list: revoked; `soporte` keeps it.
+    let file = scratch.file(&slug, &team_toml(&slug, &[&soporte]));
+    assert!(provision(&file).ok);
+    assert_eq!(
+        team_holders(&pool, tenant).await,
+        std::slice::from_ref(&soporte)
+    );
+    assert!(
+        !permissions_of(&slug, &op, &password_of(&op))
+            .await
+            .iter()
+            .any(|p| p == MODELS_GRANT)
+    );
+    assert!(
+        permissions_of(&slug, &soporte, &password_of(&soporte))
+            .await
+            .iter()
+            .any(|p| p == MODELS_GRANT)
+    );
+
+    // An empty list revokes everyone; the set stays (nobody holds it).
+    let file = scratch.file(&slug, &team_toml(&slug, &[]));
+    assert!(provision(&file).ok);
+    assert!(team_holders(&pool, tenant).await.is_empty());
+    assert!(
+        !permissions_of(&slug, &soporte, &password_of(&soporte))
+            .await
+            .iter()
+            .any(|p| p == MODELS_GRANT)
+    );
+
+    // Listing `op` again gives it back.
+    let file = scratch.file(&slug, &team_toml(&slug, &[&op]));
+    assert!(provision(&file).ok);
+    assert_eq!(team_holders(&pool, tenant).await, std::slice::from_ref(&op));
+    assert!(
+        permissions_of(&slug, &op, &password_of(&op))
+            .await
+            .iter()
+            .any(|p| p == MODELS_GRANT)
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_team_file_that_could_hand_out_the_grant_otherwise_is_refused_and_nothing_is_written() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let valid = team_toml(&slug, &[&format!("soporte@{slug}.test")]);
+    let cases = [
+        (
+            "team user not declared in [[users]]",
+            valid.replace(&format!("\"soporte@{slug}.test\"]"), "\"ghost@x.test\"]"),
+            "must also be declared in [[users]]",
+        ),
+        (
+            "the grant listed in an ordinary set",
+            valid.replace(
+                "grants = [\"orders:read\"]",
+                &format!("grants = [\"orders:read\", \"{MODELS_GRANT}\"]"),
+            ),
+            "platform-only grant",
+        ),
+        (
+            "the reserved set key declared by hand",
+            valid.replace("key = \"operator\"", "key = \"vantegrate_team\""),
+            "reserved for [vantegrate_team]",
+        ),
+        (
+            "unknown field in the section",
+            valid.replace("users = [", "sets = [\"x\"]\nusers = ["),
+            "sets",
+        ),
+    ];
+    for (name, text, expected) in cases {
+        let file = scratch.file(&slug, &text);
+        let run = provision(&file);
+        assert!(!run.ok, "{name}");
+        assert_eq!(run.stdout, "", "{name}");
+        assert!(run.stderr.contains(expected), "{name}: {}", run.stderr);
+        assert!(
+            tenant_id(&sql().await, &slug).await.is_none(),
+            "{name}: nothing written"
+        );
+    }
+}

@@ -64,12 +64,28 @@ pub enum StoreError {
     PasswordHash(String),
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
+    /// A platform-only grant (S26) cannot be added to or removed from a set by a tenant.
+    #[error("a platform-only grant cannot be added or removed from a permission set")]
+    PlatformGrant,
 }
 
 impl StoreError {
     /// A foreign key rejected the write (SQLSTATE 23503), e.g. a parent deleted concurrently.
     pub fn is_foreign_key_violation(&self) -> bool {
         matches!(self, StoreError::Db(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503"))
+    }
+
+    /// The write touched a platform-only grant (S26): refused by the store itself, or by the
+    /// trigger of migration 0053 (SQLSTATE 42501 `platform_only_grant`).
+    pub fn is_platform_grant_violation(&self) -> bool {
+        match self {
+            StoreError::PlatformGrant => true,
+            StoreError::Db(e) => e.as_database_error().is_some_and(|d| {
+                d.code().as_deref() == Some("42501")
+                    && d.message().starts_with("platform_only_grant")
+            }),
+            _ => false,
+        }
     }
 
     /// A unique constraint or index rejected the write (SQLSTATE 23505).

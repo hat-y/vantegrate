@@ -8,9 +8,16 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
-use vantegrate_core_types::grants::{ActionMask, Grant, ResourceType};
+use vantegrate_core_types::grants::{ActionMask, Grant, ResourceType, is_platform_only};
 
 use crate::{StoreError, TenantTx, new_id};
+
+/// Tool keys of the platform-only grants, for SQL `= ANY(..)`.
+const PLATFORM_ONLY_TOOL_KEYS: &[&str] = &vantegrate_core_types::vantios::PLATFORM_ONLY_TOOLS;
+
+fn is_platform_grant(g: &Grant) -> bool {
+    is_platform_only(g.resource_type, &g.resource_key)
+}
 
 /// A set with its grants, creator and editor as display names.
 #[derive(Debug, Clone)]
@@ -171,6 +178,10 @@ impl TenantTx {
         &mut self,
         input: &NewPermissionSet<'_>,
     ) -> Result<bool, StoreError> {
+        // A tenant never creates a set holding a platform-only grant (S26).
+        if input.grants.iter().any(is_platform_grant) {
+            return Err(StoreError::PlatformGrant);
+        }
         let id = new_id();
         let inserted: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO permission_sets (id, tenant_id, key, label, description, created_by, last_modified_by) \
@@ -218,13 +229,115 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         if let Some(grants) = changes.grants {
-            sqlx::query("DELETE FROM permission_set_grants WHERE permission_set_id = $1")
-                .bind(id)
-                .execute(&mut **self)
-                .await?;
-            self.insert_grants(id, grants).await?;
+            // The platform-only grants of the set must come back exactly as stored (S26): adding
+            // one, or leaving out one the set holds, is refused before anything is deleted. The
+            // replacement below never touches them (a re-insert would hit the trigger).
+            let stored: Vec<(String, String)> = sqlx::query_as(
+                "SELECT resource_type, resource_key FROM permission_set_grants \
+                 WHERE permission_set_id = $1 AND resource_type = 'tool' AND resource_key = ANY($2)",
+            )
+            .bind(id)
+            .bind(PLATFORM_ONLY_TOOL_KEYS)
+            .fetch_all(&mut **self)
+            .await?;
+            let mut incoming: Vec<&str> = grants
+                .iter()
+                .filter(|g| is_platform_grant(g))
+                .map(|g| g.resource_key.as_str())
+                .collect();
+            let mut held: Vec<&str> = stored.iter().map(|(_, k)| k.as_str()).collect();
+            incoming.sort_unstable();
+            incoming.dedup();
+            held.sort_unstable();
+            if incoming != held {
+                return Err(StoreError::PlatformGrant);
+            }
+            sqlx::query(
+                "DELETE FROM permission_set_grants WHERE permission_set_id = $1 \
+                 AND NOT (resource_type = 'tool' AND resource_key = ANY($2))",
+            )
+            .bind(id)
+            .bind(PLATFORM_ONLY_TOOL_KEYS)
+            .execute(&mut **self)
+            .await?;
+            let replaceable: Vec<Grant> = grants
+                .iter()
+                .filter(|g| !is_platform_grant(g))
+                .cloned()
+                .collect();
+            self.insert_grants(id, &replaceable).await?;
         }
         Ok(true)
+    }
+
+    /// Whether the set holds a platform-only grant (S26): such a set can be neither assigned,
+    /// unassigned, deleted nor put in a group by a tenant.
+    pub async fn set_holds_platform_grant(&mut self, set_id: Uuid) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM permission_set_grants WHERE permission_set_id = $1 \
+             AND resource_type = 'tool' AND resource_key = ANY($2))",
+        )
+        .bind(set_id)
+        .bind(PLATFORM_ONLY_TOOL_KEYS)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// Operator side of S26 (`provision`, owner role): `vantegrate_team` holds
+    /// `setup:manage` and the platform-only grants (re-added if a tenant dropped `setup:manage`;
+    /// the seed adds the VantiOS tools every setup manager gets), and exactly the users with these (canonical)
+    /// emails hold it. Idempotent; a user taken out of the list loses it. Does nothing when the
+    /// list is empty and the set was never created.
+    pub async fn reconcile_vantegrate_team(&mut self, emails: &[String]) -> Result<(), StoreError> {
+        use vantegrate_core_types::grants::{Action, SETUP_KEY};
+        use vantegrate_core_types::vantios::{
+            TOOL_MODELS, VANTEGRATE_TEAM_SET_KEY, VANTEGRATE_TEAM_SET_LABEL,
+        };
+        let existing = self.find_permission_set_id(VANTEGRATE_TEAM_SET_KEY).await?;
+        let set_id = match existing {
+            Some(id) => id,
+            None if emails.is_empty() => return Ok(()),
+            None => {
+                self.upsert_permission_set(
+                    VANTEGRATE_TEAM_SET_KEY,
+                    VANTEGRATE_TEAM_SET_LABEL,
+                    "Cuentas del equipo de Vantegrate: acceso a Setup y a la elección de modelos de VantiOS. Lo otorga el alta del cliente; no se asigna desde aquí.",
+                )
+                .await?
+            }
+        };
+        let team_grants = [
+            Grant {
+                resource_type: ResourceType::Setup,
+                resource_key: SETUP_KEY.to_string(),
+                actions: ActionMask::of(&[Action::Manage]),
+            },
+            Grant {
+                resource_type: ResourceType::Tool,
+                resource_key: TOOL_MODELS.to_string(),
+                actions: ActionMask::of(&[Action::Execute]),
+            },
+        ];
+        for grant in &team_grants {
+            self.upsert_permission_set_grant(set_id, grant).await?;
+        }
+        let mut user_ids: Vec<Uuid> = Vec::new();
+        for email in emails {
+            let user = self
+                .find_user_by_email(email)
+                .await?
+                .ok_or(StoreError::Db(sqlx::Error::RowNotFound))?;
+            user_ids.push(user.id);
+            self.assign_permission_set(user.id, set_id, None).await?;
+        }
+        sqlx::query(
+            "DELETE FROM user_permission_sets WHERE permission_set_id = $1 AND user_id <> ALL($2)",
+        )
+        .bind(set_id)
+        .bind(&user_ids)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
     }
 
     /// One row per `(resource_type, resource_key)`: the actions of repeated resources are OR-ed.
