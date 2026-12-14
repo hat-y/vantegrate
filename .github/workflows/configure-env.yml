@@ -77,7 +77,7 @@ jobs:
               CHANGED="${CHANGED} ${KEY}"
             done
             if [ -z "${CHANGED}" ]; then echo "No managed secret is set; nothing to do."; exit 0; fi
-            sudo cp "${FILE}" "${FILE}.bak"
+            sudo install -m 0600 "${FILE}" "${FILE}.bak"
             sudo install -m 0640 -o "$(sudo stat -c %U "${FILE}")" -g "$(sudo stat -c %G "${FILE}")" "${TMP}" "${FILE}"
             echo "Updated:${CHANGED} (previous file kept as vars.env.bak)"
             if [ "${RESTART_API}" = "true" ]; then
