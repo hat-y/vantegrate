@@ -1,11 +1,11 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { canChooseVantiosModels, fetchMe, requireSetupManage } from '@/core/auth/me';
 import { setupSectionsFor } from '@/core/setup/sections';
 import ArconteSetupPage, {
   isArconteSetupView,
 } from '@/core/modules/arconte/components/ArconteSetupPage';
-import { StubItemForm } from '@/core/setup/components/StubItemForm';
+import { legacySetupRedirect } from '@/core/setup/redirects';
 import { sectionLeafItems } from '@/core/setup/types';
 import AssistantRuntimeSettings from '@/core/modules/assistant/components/AssistantRuntimeSettings';
 import {
@@ -82,6 +82,8 @@ export default async function SetupItemPage({
   await requireSetupManage();
 
   const { section, item } = await params;
+  const moved = legacySetupRedirect(section, item);
+  if (moved) redirect(moved);
   const query = await searchParams;
   const me = await fetchMe();
   // Items that need a grant (Modelos) are not in the list without it: 404.
@@ -167,7 +169,7 @@ export default async function SetupItemPage({
     return await renderChatFoldersPage();
   }
 
-  return <StubItemForm section={knownSection} item={knownItem} />;
+  notFound();
 }
 
 function firstQuery(

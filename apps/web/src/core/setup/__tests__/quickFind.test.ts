@@ -81,3 +81,59 @@ describe('matchSetupQuickFind', () => {
     ]);
   });
 });
+
+describe('matchSetupQuickFind: regrouped navigation (S11)', () => {
+  const NAV: SetupSection[] = [
+    {
+      ID: 'sellium',
+      LABEL: 'Sellium',
+      items: [
+        {
+          ID: 'modelos',
+          LABEL: 'Modelos de lenguaje',
+          DESCRIPTION: 'Qué modelo usa el asistente.',
+          COMING_SOON: true,
+        },
+        {
+          ID: 'carpetas',
+          LABEL: 'Carpetas y reglas',
+          DESCRIPTION: 'Cómo se ordenan las conversaciones con el modelo.',
+          HREF: '/setup/administracion/carpetas',
+        },
+      ],
+    },
+    {
+      ID: 'personas',
+      LABEL: 'Personas y acceso',
+      items: [
+        {
+          ID: 'users',
+          LABEL: 'Usuarios',
+          DESCRIPTION: 'Cuentas.',
+          KEYWORDS: 'invitar alta',
+          HREF: '/setup/administracion/users',
+        },
+      ],
+    },
+  ];
+
+  it('never returns a Próximamente item, even when it matches', () => {
+    const match = matchSetupQuickFind(NAV, 'modelo');
+    expect(match.hits.map((h) => h.itemId)).toEqual(['carpetas']);
+    expect(match.matchedItemKeys.has('sellium/modelos')).toBe(false);
+  });
+
+  it('does not match a group label to reach a Próximamente item', () => {
+    const match = matchSetupQuickFind(NAV, 'sellium');
+    expect(match.hits.map((h) => h.itemId)).toEqual(['carpetas']);
+  });
+
+  it('matches by label, description and keywords, opening the item URL', () => {
+    expect(matchSetupQuickFind(NAV, 'invitar').hits[0]?.href).toBe(
+      '/setup/administracion/users',
+    );
+    expect(matchSetupQuickFind(NAV, 'ordenan').hits[0]?.href).toBe(
+      '/setup/administracion/carpetas',
+    );
+  });
+});

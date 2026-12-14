@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+
+const nav = vi.hoisted(() => ({ push: vi.fn(), pathname: '/setup' }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: nav.push }),
+  usePathname: () => nav.pathname,
+}));
+
+import { SetupShell } from '../SetupShell';
+import { SetupHome } from '../SetupHome';
+import { setupSectionsFor } from '../../sections';
+
+const GRANT = 'tool.vantios-models:execute';
+
+function mount(modules: string[] = [], permissions: string[] = [], page: React.ReactNode = <p>Página</p>) {
+  return render(<SetupShell sections={setupSectionsFor(modules, permissions)}>{page}</SetupShell>);
+}
+const sidebarSearch = () => screen.getByRole('textbox', { name: 'Búsqueda rápida' }) as HTMLInputElement;
+
+beforeEach(() => {
+  nav.push.mockClear();
+  nav.pathname = '/setup';
+});
+afterEach(cleanup);
+
+describe('Setup sidebar', () => {
+  it('groups the items by task, without the old section names', () => {
+    mount(['arconte', 'vantios'], [GRANT]);
+    const names = screen
+      .getAllByRole('navigation')
+      .map((n) => n.getAttribute('aria-label'));
+    expect(names).toEqual(['Personas y acceso', 'Empresa', 'Apps y menú', 'Sellium', 'Arconte', 'VantiOS']);
+    expect(screen.queryByText('Administración')).toBeNull();
+    expect(screen.queryByText('Agentes')).toBeNull();
+    const personas = within(screen.getByRole('navigation', { name: 'Personas y acceso' }));
+    expect(personas.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Usuarios', '/setup/administracion/users'],
+      ['Conjuntos de permisos', '/setup/administracion/permission-sets'],
+      ['Grupos de conjuntos', '/setup/administracion/permission-set-groups'],
+    ]);
+  });
+
+  it('hides Arconte and VantiOS without licence and VantiOS Modelos without its grant', () => {
+    mount([]);
+    expect(screen.queryByRole('navigation', { name: 'Arconte' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'VantiOS' })).toBeNull();
+    cleanup();
+    mount(['vantios'], []);
+    const v = within(screen.getByRole('navigation', { name: 'VantiOS' }));
+    expect(v.queryByRole('link', { name: 'Modelos' })).toBeNull();
+    expect(v.getByRole('link', { name: 'General' })).toBeTruthy();
+  });
+
+  it('marks the open page and keeps VantiOS General apart from VantiOS Modelos', () => {
+    nav.pathname = '/setup/administracion/vantios-modelos';
+    mount(['vantios'], [GRANT]);
+    const v = within(screen.getByRole('navigation', { name: 'VantiOS' }));
+    expect(v.getByRole('link', { name: 'Modelos' }).getAttribute('aria-current')).toBe('page');
+    expect(v.getByRole('link', { name: 'General' }).getAttribute('aria-current')).toBeNull();
+  });
+
+  it('lists the three stubs as Próximamente rows that are not links', () => {
+    mount([]);
+    const sellium = within(screen.getByRole('navigation', { name: 'Sellium' }));
+    for (const label of ['Modelos de lenguaje', 'Plantillas de prompt', 'Herramientas']) {
+      expect(sellium.queryByRole('link', { name: label })).toBeNull();
+      expect(sellium.getByText(label).closest('[aria-disabled="true"]')).toBeTruthy();
+    }
+    expect(sellium.getAllByText('Próximamente')).toHaveLength(3);
+  });
+
+  it('shows the search on the page and finds items by label and description', () => {
+    nav.pathname = '/setup/administracion/moneda';
+    mount([], [], <h1>Moneda</h1>);
+    fireEvent.change(sidebarSearch(), { target: { value: 'conversaciones' } });
+    const links = screen.getAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('/setup/'));
+    expect(links.map((a) => a.textContent)).toEqual(['Carpetas y reglas']);
+    fireEvent.change(sidebarSearch(), { target: { value: 'invitar' } });
+    expect(screen.getByRole('link', { name: 'Usuarios' })).toBeTruthy();
+  });
+
+  it('never finds a Próximamente item and shows the empty state', () => {
+    mount([]);
+    fireEvent.change(sidebarSearch(), { target: { value: 'herramientas' } });
+    expect(screen.queryByText('Próximamente')).toBeNull();
+    expect(screen.getByText(/No hay elementos que coincidan con «herramientas»/)).toBeTruthy();
+    fireEvent.keyDown(sidebarSearch(), { key: 'Enter' });
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('opens the first real result with Enter', () => {
+    mount([]);
+    fireEvent.change(sidebarSearch(), { target: { value: 'sellium' } });
+    fireEvent.keyDown(sidebarSearch(), { key: 'Enter' });
+    expect(nav.push).toHaveBeenCalledWith('/setup/administracion/carpetas');
+  });
+
+  it('focuses the search with the / shortcut', () => {
+    mount([]);
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(document.activeElement).toBe(sidebarSearch());
+  });
+});
+
+describe('Setup home', () => {
+  function home(modules: string[] = [], permissions: string[] = []) {
+    return mount(modules, permissions, <SetupHome sections={setupSectionsFor(modules, permissions)} />);
+  }
+  const big = () => screen.getByRole('textbox', { name: 'Buscar en Configuración' });
+
+  it('shows the frequent tasks and the grouped blocks with descriptions', () => {
+    home();
+    expect(screen.getByRole('heading', { level: 1, name: '¿Qué querés hacer?' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Invitar a una persona/ }).getAttribute('href')).toBe(
+      '/setup/administracion/users',
+    );
+    expect(screen.getByRole('region', { name: 'Personas y acceso' })).toBeTruthy();
+    expect(screen.getByText(/Las conversaciones nuevas se acomodan solas según estas reglas/)).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Arconte' })).toBeNull();
+  });
+
+  it('shares one search with the sidebar and opens the first real result with Enter', () => {
+    home();
+    fireEvent.change(big(), { target: { value: 'moneda' } });
+    expect(sidebarSearch().value).toBe('moneda');
+    const results = within(screen.getByRole('region', { name: 'Resultados' }));
+    expect(results.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
+      '/setup/administracion/moneda',
+    ]);
+    fireEvent.keyDown(big(), { key: 'Enter' });
+    expect(nav.push).toHaveBeenCalledWith('/setup/administracion/moneda');
+  });
+
+  it('does not offer Próximamente items as results', () => {
+    home();
+    fireEvent.change(big(), { target: { value: 'plantillas' } });
+    expect(screen.getByText('No encontramos «plantillas»')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Resultados' })).toBeNull();
+  });
+
+  it('clears the search back to the task blocks', () => {
+    home();
+    fireEvent.change(big(), { target: { value: 'zzz' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Limpiar búsqueda' }).find((b) => b.textContent === 'Limpiar búsqueda')!);
+    expect(screen.getByRole('heading', { name: 'Lo más frecuente' })).toBeTruthy();
+  });
+});
