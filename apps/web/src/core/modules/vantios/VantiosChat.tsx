@@ -12,6 +12,7 @@ import { MessageRow } from './MessageRow';
 import { VantiosMark, ViewIcon, viewLabel } from './parts';
 import { useVantiosPrefs } from './prefs';
 import { isVantiosShortcut } from './sse';
+import { useSuggestions } from './suggestions';
 import { useSheetDrag, useSheetEffects } from './mobileSheet';
 import { useVantiosChat } from './useVantiosChat';
 import { HistoryView, PrefsView } from './Views';
@@ -209,7 +210,9 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
 
   const appIcons = useMemo(() => Object.fromEntries(apps.map((a) => [a.NAME, a.ICON])), [apps]);
   const firstName = username.trim().split(/\s+/)[0] || username;
-  const suggestions = chip ? (SUGGESTIONS[chip.app] ?? VIEW_SUGGESTIONS) : GLOBAL_SUGGESTIONS;
+  const remoteSuggestions = useSuggestions(open && chip ? chip.app : null);
+  const suggestions =
+    remoteSuggestions ?? (chip ? (SUGGESTIONS[chip.app] ?? VIEW_SUGGESTIONS) : GLOBAL_SUGGESTIONS);
   const showWelcome = chat.messages.length === 0;
 
   const wrapPortal = (node: React.ReactElement) =>

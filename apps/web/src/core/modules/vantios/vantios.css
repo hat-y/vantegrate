@@ -1181,3 +1181,12 @@
     transform: none;
   }
 }
+
+/* ---- history: "Ver más" ---- */
+.vantios-hmore {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 4px 0;
+}
