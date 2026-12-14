@@ -1489,6 +1489,114 @@ async fn usage_matches_the_ledger_with_the_top_five_users_and_the_split_by_sourc
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn usage_adds_the_daily_series_and_the_split_by_model_in_the_buenos_aires_month() {
+    reset_ledger().await;
+    set_settings(true, 5000, "degrade").await;
+    let token = admin().await;
+    let user = sub(&user_with_exact(&[]).await);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool).await;
+    // (model, offset from the Buenos Aires month start, tokens in, tokens out, micro-USD): day 1
+    // at 00:30 and 23:59:59 local time, day 2 at 00:00 local time, and the second before the
+    // month starts (last month: out of every series).
+    let rows: [(&str, &str, i32, i32, i64); 4] = [
+        ("m/alpha", "interval '30 minutes'", 1_000, 100, 1_000_000),
+        (
+            "m/alpha",
+            "interval '1 day' - interval '1 second'",
+            400,
+            40,
+            500_000,
+        ),
+        ("m/beta", "interval '1 day'", 200, 20, 250_000),
+        ("m/alpha", "-interval '1 second'", 9_000, 900, 9_000_000),
+    ];
+    for (model, offset, tokens_in, tokens_out, cost) in rows {
+        sqlx::query(&format!(
+            "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, source, model, tokens_in, \
+             tokens_out, cost_micro_usd, created_at) \
+             VALUES ($1, $2, $3, 'chat_web', $4, $5, $6, $7, \
+                     date_trunc('month', clock_timestamp() AT TIME ZONE 'America/Argentina/Buenos_Aires') \
+                     AT TIME ZONE 'America/Argentina/Buenos_Aires' + {offset})"
+        ))
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(user)
+        .bind(model)
+        .bind(tokens_in)
+        .bind(tokens_out)
+        .bind(cost)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let (first, today, days): (String, String, i32) = sqlx::query_as(
+        "SELECT to_char(date_trunc('month', now() AT TIME ZONE 'America/Argentina/Buenos_Aires'), \
+                        'YYYY-MM-DD'), \
+                to_char((now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'YYYY-MM-DD'), \
+                extract(day FROM date_trunc('month', now() AT TIME ZONE 'America/Argentina/Buenos_Aires') \
+                        + interval '1 month' - interval '1 day')::int",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let usage = admin_call(Method::GET, "/usage", &token, None).await;
+    usage.assert_status(200);
+    let body = &usage.body;
+    assert_eq!(body["monthStart"], first);
+    assert_eq!(body["today"], today);
+    assert_eq!(body["daysInMonth"], days);
+    assert_eq!(
+        body["monthToDateMicroUsd"], 1_750_000,
+        "existing fields unchanged"
+    );
+    let second = format!("{}02", &first[..8]);
+    let by_day: Vec<(String, i64, i64)> = body["byDay"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["day"].as_str().unwrap().to_string(),
+                d["costMicroUsd"].as_i64().unwrap(),
+                d["costCents"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        by_day,
+        [(first.clone(), 1_500_000, 150), (second, 250_000, 25)],
+        "local days, oldest first; 23:59:59 stays on day 1 and last month is out"
+    );
+    let by_model: Vec<(String, i64, i64, i64, i64, i64)> = body["byModel"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["model"].as_str().unwrap().to_string(),
+                m["calls"].as_i64().unwrap(),
+                m["tokensIn"].as_i64().unwrap(),
+                m["tokensOut"].as_i64().unwrap(),
+                m["costMicroUsd"].as_i64().unwrap(),
+                m["costCents"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        by_model,
+        [
+            ("m/alpha".to_string(), 2, 1_400, 140, 1_500_000, 150),
+            ("m/beta".to_string(), 1, 200, 20, 250_000, 25),
+        ]
+    );
+    reset_ledger().await;
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn usage_lists_every_person_with_their_status_against_the_cap() {
     reset_ledger().await;
     set_settings(true, 5000, "degrade").await;

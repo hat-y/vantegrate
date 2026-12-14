@@ -2177,6 +2177,14 @@ export interface VantiosThreadRenameRequest {
 	title: string;
 }
 
+/** What one Buenos Aires calendar day of the month spent (only days with usage are listed). */
+export interface VantiosUsageDayDto {
+	/** `YYYY-MM-DD`, the day in Buenos Aires. */
+	day: string;
+	costMicroUsd: number;
+	costCents: number;
+}
+
 /** What one user spent this month. */
 export interface VantiosUsageUserDto {
 	userId: string;
@@ -2196,6 +2204,16 @@ export interface VantiosUsageUserDto {
 export interface VantiosUsageSourceDto {
 	source: string;
 	tokens: number;
+	costMicroUsd: number;
+	costCents: number;
+}
+
+/** What one model spent this month: the calls, the tokens and the cost of the ledger rows. */
+export interface VantiosUsageModelDto {
+	model: string;
+	calls: number;
+	tokensIn: number;
+	tokensOut: number;
 	costMicroUsd: number;
 	costCents: number;
 }
@@ -2220,6 +2238,16 @@ export interface VantiosUsageDto {
 	/** Every person with usage this month, biggest cost first, each with their cap status. */
 	users: VantiosUsageUserDto[];
 	bySource: VantiosUsageSourceDto[];
+	/** First day of the Buenos Aires month, `YYYY-MM-DD`. */
+	monthStart: string;
+	/** Today in Buenos Aires, `YYYY-MM-DD`. */
+	today: string;
+	/** Days in the Buenos Aires month (28 to 31). */
+	daysInMonth: number;
+	/** Spend per Buenos Aires day, oldest first; days without usage are not listed. */
+	byDay: VantiosUsageDayDto[];
+	/** Spend per model, biggest cost first. */
+	byModel: VantiosUsageModelDto[];
 }
 
 /** `GET`/`PUT /api/v1/ai/prefs`: the caller's own panel preferences. */

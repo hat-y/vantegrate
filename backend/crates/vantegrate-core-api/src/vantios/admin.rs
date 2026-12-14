@@ -14,7 +14,7 @@
 //! | `POST /versions/:n/restore` | copies that version into the draft; no published/archived row is touched |
 //! | `GET /draft/diff`, `POST /draft/review` | line diff against the published version; checks before publishing |
 //! | `GET /models` | the selectable models with prices: OpenRouter's catalogue, or the built-in table |
-//! | `GET /usage` | the month so far: cost, budget, top 5 users, every user with their cap, split by source |
+//! | `GET /usage` | the month so far: cost, budget, top 5 users, every user with their cap, split by source, per day and per model |
 //!
 //! The instructions of a client never give permissions (the core says so, and the review warns).
 
@@ -31,7 +31,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
-use vantegrate_core_store::vantios::{AiProfile, AiProfileContent, AiSettings, AiUsageByUser};
+use vantegrate_core_store::vantios::{
+    AiProfile, AiProfileContent, AiSettings, AiUsageByUser, buenos_aires_month_calendar,
+};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::vantios::{
@@ -39,8 +41,8 @@ use vantegrate_core_types::vantios::{
     VantiosModelCatalogDto, VantiosModelSource, VantiosProfileContentDto, VantiosProfileDiffDto,
     VantiosProfileDto, VantiosProfileStatus, VantiosProfileVersionDto,
     VantiosProfileVersionSummaryDto, VantiosPublishResultDto, VantiosReviewDto, VantiosSettingsDto,
-    VantiosSuggestedQuestion, VantiosTone, VantiosUsageDto, VantiosUsageSourceDto,
-    VantiosUsageUserDto,
+    VantiosSuggestedQuestion, VantiosTone, VantiosUsageDayDto, VantiosUsageDto,
+    VantiosUsageModelDto, VantiosUsageSourceDto, VantiosUsageUserDto,
 };
 
 use super::actions_catalog::CATALOG;
@@ -917,6 +919,9 @@ async fn read_usage(
         .map_err(|e| internal(&e))?;
     let everyone = tx.ai_usage_by_user().await.map_err(|e| internal(&e))?;
     let sources = tx.ai_usage_by_source().await.map_err(|e| internal(&e))?;
+    let by_day = tx.ai_usage_by_day().await.map_err(|e| internal(&e))?;
+    let by_model = tx.ai_usage_by_model().await.map_err(|e| internal(&e))?;
+    let (month_start, today, days_in_month) = buenos_aires_month_calendar(chrono::Utc::now());
     let users: Vec<VantiosUsageUserDto> = everyone
         .into_iter()
         .map(|u| user_usage(u, settings.user_monthly_cap_cents))
@@ -942,6 +947,28 @@ async fn read_usage(
                 tokens: s.tokens,
                 cost_micro_usd: s.cost_micro_usd,
                 cost_cents: cents(s.cost_micro_usd),
+            })
+            .collect(),
+        month_start,
+        today,
+        days_in_month,
+        by_day: by_day
+            .into_iter()
+            .map(|d| VantiosUsageDayDto {
+                day: d.day,
+                cost_micro_usd: d.cost_micro_usd,
+                cost_cents: cents(d.cost_micro_usd),
+            })
+            .collect(),
+        by_model: by_model
+            .into_iter()
+            .map(|m| VantiosUsageModelDto {
+                model: m.model,
+                calls: m.calls,
+                tokens_in: m.tokens_in,
+                tokens_out: m.tokens_out,
+                cost_micro_usd: m.cost_micro_usd,
+                cost_cents: cents(m.cost_micro_usd),
             })
             .collect(),
     }))

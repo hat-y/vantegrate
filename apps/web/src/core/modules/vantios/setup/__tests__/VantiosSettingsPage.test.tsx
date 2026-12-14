@@ -52,6 +52,11 @@ const USAGE: VantiosUsageDto = {
     { source: 'chat_web', tokens: 1, costMicroUsd: 1, costCents: 1850 },
     { source: 'playground', tokens: 1, costMicroUsd: 1, costCents: 480 },
   ],
+  monthStart: '2026-12-01',
+  today: '2026-12-13',
+  daysInMonth: 31,
+  byDay: [],
+  byModel: [],
 };
 
 const MODELS: VantiosModelCatalogDto = {

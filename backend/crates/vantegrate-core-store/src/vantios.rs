@@ -1062,6 +1062,40 @@ pub struct AiUsageByUser {
     pub cost_micro_usd: i64,
 }
 
+/// What one Buenos Aires day spent (`day` is `YYYY-MM-DD`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiUsageByDay {
+    pub day: String,
+    pub cost_micro_usd: i64,
+}
+
+/// What one model spent this month.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiUsageByModel {
+    pub model: String,
+    pub calls: i64,
+    pub tokens_in: i64,
+    pub tokens_out: i64,
+    pub cost_micro_usd: i64,
+}
+
+/// Where `now` falls in its Buenos Aires month: the first day, today and the length, as
+/// `YYYY-MM-DD` strings and a day count (the same month as [`month_start`]).
+pub fn buenos_aires_month_calendar(now: DateTime<Utc>) -> (String, String, u8) {
+    let local = now - Duration::hours(BUENOS_AIRES_OFFSET_HOURS);
+    let days = (next_month_start(now) - month_start(now)).num_days();
+    (
+        format!("{:04}-{:02}-01", local.year(), local.month()),
+        format!(
+            "{:04}-{:02}-{:02}",
+            local.year(),
+            local.month(),
+            local.day()
+        ),
+        u8::try_from(days).unwrap_or(31),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiUsageBySource {
     pub source: String,
@@ -1256,6 +1290,52 @@ impl TenantTx {
                 tokens,
                 cost_micro_usd,
             })
+            .collect())
+    }
+
+    /// This month's (Buenos Aires) cost per Buenos Aires calendar day, oldest first; days with
+    /// no usage are absent.
+    pub async fn ai_usage_by_day(&mut self) -> Result<Vec<AiUsageByDay>, StoreError> {
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT to_char((created_at AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, \
+                            'YYYY-MM-DD') AS day, SUM(cost_micro_usd)::bigint \
+             FROM ai_usage_ledger WHERE created_at >= $1 \
+             GROUP BY day ORDER BY day",
+        )
+        .bind(month_start(Utc::now()))
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(day, cost_micro_usd)| AiUsageByDay {
+                day,
+                cost_micro_usd,
+            })
+            .collect())
+    }
+
+    /// This month's (Buenos Aires) calls, tokens and cost per model, biggest cost first.
+    pub async fn ai_usage_by_model(&mut self) -> Result<Vec<AiUsageByModel>, StoreError> {
+        let rows: Vec<(String, i64, i64, i64, i64)> = sqlx::query_as(
+            "SELECT model, COUNT(*)::bigint, SUM(tokens_in)::bigint, SUM(tokens_out)::bigint, \
+                    SUM(cost_micro_usd)::bigint \
+             FROM ai_usage_ledger WHERE created_at >= $1 \
+             GROUP BY model ORDER BY SUM(cost_micro_usd) DESC, model",
+        )
+        .bind(month_start(Utc::now()))
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(model, calls, tokens_in, tokens_out, cost_micro_usd)| AiUsageByModel {
+                    model,
+                    calls,
+                    tokens_in,
+                    tokens_out,
+                    cost_micro_usd,
+                },
+            )
             .collect())
     }
 }

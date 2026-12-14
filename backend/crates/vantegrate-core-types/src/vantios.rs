@@ -629,6 +629,37 @@ pub struct VantiosUsageSourceDto {
     pub cost_cents: i64,
 }
 
+/// What one Buenos Aires calendar day of the month spent (only days with usage are listed).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUsageDayDto {
+    /// `YYYY-MM-DD`, the day in Buenos Aires.
+    pub day: String,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_cents: i64,
+}
+
+/// What one model spent this month: the calls, the tokens and the cost of the ledger rows.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUsageModelDto {
+    pub model: String,
+    #[typeshare(serialized_as = "i32")]
+    pub calls: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_in: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_out: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_cents: i64,
+}
+
 /// `GET /api/v1/admin/vantios/usage`: the month so far (Buenos Aires month, from the 1st at 00:00 local time), integer money only.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -653,6 +684,16 @@ pub struct VantiosUsageDto {
     /// Every person with usage this month, biggest cost first, each with their cap status.
     pub users: Vec<VantiosUsageUserDto>,
     pub by_source: Vec<VantiosUsageSourceDto>,
+    /// First day of the Buenos Aires month, `YYYY-MM-DD`.
+    pub month_start: String,
+    /// Today in Buenos Aires, `YYYY-MM-DD`.
+    pub today: String,
+    /// Days in the Buenos Aires month (28 to 31).
+    pub days_in_month: u8,
+    /// Spend per Buenos Aires day, oldest first; days without usage are not listed.
+    pub by_day: Vec<VantiosUsageDayDto>,
+    /// Spend per model, biggest cost first.
+    pub by_model: Vec<VantiosUsageModelDto>,
 }
 
 /// `GET /api/v1/ai/threads`: the caller's history, newest first.
