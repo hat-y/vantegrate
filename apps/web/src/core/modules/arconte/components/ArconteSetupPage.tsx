@@ -20,18 +20,9 @@ import { ArconteRequestError, arconteDocuments, type FieldProblem } from '../lib
 import { EXPORT_FORMATS, PERIODS, type ArconteSettings } from '../lib/contract';
 import { Btn, FOCUS } from './ui';
 
-export const ARCONTE_SETUP_VIEWS = [
-  'canales',
-  'fiscal',
-  'lectura',
-  'alertas',
-  'pantallas',
-] as const;
-export type ArconteSetupView = (typeof ARCONTE_SETUP_VIEWS)[number];
+import type { ArconteSetupView } from '../lib/setupViews';
 
-export function isArconteSetupView(id: string): id is ArconteSetupView {
-  return (ARCONTE_SETUP_VIEWS as readonly string[]).includes(id);
-}
+export { ARCONTE_SETUP_VIEWS, isArconteSetupView, type ArconteSetupView } from '../lib/setupViews';
 
 const SETTINGS_KEY = ['arconte', 'settings'] as const;
 

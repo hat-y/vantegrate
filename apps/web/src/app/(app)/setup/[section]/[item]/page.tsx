@@ -2,9 +2,8 @@ import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { canChooseVantiosModels, fetchMe, requireSetupManage } from '@/core/auth/me';
 import { setupSectionsFor } from '@/core/setup/sections';
-import ArconteSetupPage, {
-  isArconteSetupView,
-} from '@/core/modules/arconte/components/ArconteSetupPage';
+import ArconteSetupPage from '@/core/modules/arconte/components/ArconteSetupPage';
+import { isArconteSetupView } from '@/core/modules/arconte/lib/setupViews';
 import { legacySetupRedirect } from '@/core/setup/redirects';
 import { sectionLeafItems } from '@/core/setup/types';
 import AssistantRuntimeSettings from '@/core/modules/assistant/components/AssistantRuntimeSettings';
