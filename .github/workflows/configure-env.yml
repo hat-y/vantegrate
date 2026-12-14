@@ -1,0 +1,99 @@
+name: configure-env
+
+# Copy selected production settings from the `production` environment SECRETS into
+# /opt/vantegrate-core/vars.env on the VM, then recreate core-api. Manual dispatch only, behind the
+# `production` environment approval, with the same VM secrets as backend-cd.yml.
+#
+# Only these keys are managed, each only when its secret is set (an unset secret leaves the
+# existing line untouched): CHAT_OPENROUTER_KEY, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM.
+# Values are never printed: GitHub masks secrets and the script only reports which keys changed.
+# Add or rotate them with `gh secret set <NAME> --env production` (it prompts for the value).
+
+on:
+  workflow_dispatch:
+    inputs:
+      restart_api:
+        description: "Recreate core-api so it reads the new values."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-cd # never run while a backend deploy is touching the VM
+  cancel-in-progress: false
+
+jobs:
+  configure:
+    name: Write vars.env settings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+    steps:
+      - name: Validate VM secrets
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          for v in VM_HOST VM_USER SSH_PRIVATE_KEY; do
+            test -n "${!v}" || { echo "::error::secret ${v} is not set"; exit 1; }
+          done
+
+      - name: Update vars.env and recreate core-api
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        env:
+          CHAT_OPENROUTER_KEY: ${{ secrets.CHAT_OPENROUTER_KEY }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          RESTART_API: ${{ inputs.restart_api }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: false
+          command_timeout: 10m
+          envs: CHAT_OPENROUTER_KEY,SMTP_USERNAME,SMTP_PASSWORD,SMTP_FROM,RESTART_API
+          script: |
+            set -euo pipefail
+            DIR=/opt/vantegrate-core
+            FILE="${DIR}/vars.env"
+            sudo test -f "${FILE}" || { echo "::error::${FILE} missing (run backend-cd first)"; exit 1; }
+            TMP=$(mktemp)
+            trap 'shred -u "${TMP}" 2>/dev/null || rm -f "${TMP}"' EXIT
+            sudo cat "${FILE}" > "${TMP}"
+            CHANGED=""
+            for KEY in CHAT_OPENROUTER_KEY SMTP_USERNAME SMTP_PASSWORD SMTP_FROM; do
+              VALUE="${!KEY:-}"
+              [ -n "${VALUE}" ] || continue
+              case "${VALUE}" in *"'"*|*$'\n'*) echo "::error::${KEY} contains a quote or newline"; exit 1;; esac
+              grep -v "^${KEY}=" "${TMP}" > "${TMP}.new" || true
+              printf "%s='%s'\n" "${KEY}" "${VALUE}" >> "${TMP}.new"
+              mv "${TMP}.new" "${TMP}"
+              CHANGED="${CHANGED} ${KEY}"
+            done
+            if [ -z "${CHANGED}" ]; then echo "No managed secret is set; nothing to do."; exit 0; fi
+            sudo cp "${FILE}" "${FILE}.bak"
+            sudo install -m 0640 -o "$(sudo stat -c %U "${FILE}")" -g "$(sudo stat -c %G "${FILE}")" "${TMP}" "${FILE}"
+            echo "Updated:${CHANGED} (previous file kept as vars.env.bak)"
+            if [ "${RESTART_API}" = "true" ]; then
+              cd "${DIR}"
+              COMPOSE="sudo docker compose --env-file ${FILE} -f ${DIR}/docker-compose.prod.yml"
+              ${COMPOSE} up -d --no-deps --force-recreate core-api
+              CID=$(${COMPOSE} ps -q core-api)
+              for i in $(seq 1 30); do
+                STATUS=$(sudo docker inspect --format='{{.State.Health.Status}}' "${CID}" 2>/dev/null || echo starting)
+                if [ "${STATUS}" = "healthy" ]; then echo "core-api healthy after ${i} attempt(s)"; break; fi
+                if [ "$i" -eq 30 ]; then
+                  echo "::error::core-api not healthy after 90s; restoring vars.env.bak"
+                  sudo cp "${FILE}.bak" "${FILE}"
+                  ${COMPOSE} up -d --no-deps --force-recreate core-api || true
+                  exit 1
+                fi
+                sleep 3
+              done
+            fi
