@@ -389,8 +389,15 @@ async fn insights_are_the_rest_figures_moved_by_the_tenants_own_documents() {
     let after = ask(&token, "arconte.insights", json!({"days": 30})).await;
     let rest_body = rest(&token, path).await;
     let after = after.data().clone();
-    // The tool hands over exactly what the screen shows, computed by SQL.
-    assert_eq!(after, rest_body);
+    // The tool hands over exactly what the screen shows, computed by SQL, plus the count of
+    // approved documents (approved or exported).
+    let mut without_approved = after.clone();
+    without_approved.as_object_mut().unwrap().remove("approved");
+    assert_eq!(without_approved, rest_body);
+    assert_eq!(
+        after["approved"].as_i64().unwrap() - before["approved"].as_i64().unwrap(),
+        3
+    );
     let delta = |key: &str| after[key].as_i64().unwrap() - before[key].as_i64().unwrap();
     assert_eq!(delta("received"), 3, "the globex document is not counted");
     assert_eq!(delta("read"), 3);
@@ -415,6 +422,111 @@ async fn insights_are_the_rest_figures_moved_by_the_tenants_own_documents() {
     assert_eq!(tool_event(&bad, "TOOL_CALL_RESULT").data["status"], "error");
     assert!(bad.raw.contains("30, 60, 90 o 365"), "{}", bad.raw);
     forget_docs(&[a, b, c, other]).await;
+}
+
+async fn set_created_at(id: Uuid, at: DateTime<Utc>) {
+    sqlx::query("UPDATE arconte_documents SET created_at = $2 WHERE id = $1")
+        .bind(id)
+        .bind(at)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn insights_count_approved_and_filter_by_calendar_month_in_buenos_aires() {
+    let token = user_with(&grants(&ARCONTE_READ)).await;
+    // March 2012: Buenos Aires is UTC-3 all year (no daylight saving), so the month runs from
+    // 2012-03-01T03:00Z to 2012-04-01T03:00Z. The shared tenant is compared as a before/after delta.
+    let args = json!({"mes": "2012-03"});
+    let before = ask(&token, "arconte.insights", args.clone()).await;
+    let before = before.data().clone();
+    assert_eq!(before["month"], "2012-03");
+    assert_eq!(before["firstDay"], "2012-03-01");
+    assert_eq!(before["lastDay"], "2012-03-31");
+
+    let supplier = base("Mes ");
+    let at = |m: u32, d: u32, h: u32, mi: u32, s: u32| {
+        Utc.with_ymd_and_hms(2012, m, d, h, mi, s).unwrap()
+    };
+    let mut ids = Vec::new();
+    // (created_at, status, total, counts in March?)
+    for (when, status, total) in [
+        (at(2, 29, 2, 59, 59), "approved", "1.00"), // 2012-03-01 02:59:59Z = 23:59:59 on Feb 29 in BA
+        (at(3, 1, 3, 0, 0), "approved", "100.00"),  // first instant of March in BA
+        (at(3, 15, 12, 0, 0), "exported", "50.50"),
+        (at(3, 15, 13, 0, 0), "review", "7.00"),
+        (at(3, 15, 14, 0, 0), "error", "7.00"),
+        (at(4, 1, 2, 59, 59), "approved", "10.00"), // 23:59:59 on Mar 31 in BA: still March
+        (at(4, 1, 3, 0, 0), "approved", "1000.00"), // first instant of April in BA
+    ] {
+        let id = arconte_doc("acme", &supplier, "ARS", total, status).await;
+        set_created_at(id, when).await;
+        ids.push(id);
+    }
+    let foreign = arconte_doc("globex", &supplier, "ARS", "999999.00", "approved").await;
+    set_created_at(foreign, at(3, 15, 12, 0, 0)).await;
+    ids.push(foreign);
+
+    let after = ask(&token, "arconte.insights", args).await;
+    let after = after.data().clone();
+    let delta = |key: &str| after[key].as_i64().unwrap() - before[key].as_i64().unwrap();
+    assert_eq!(
+        delta("received"),
+        5,
+        "only the five March documents of this tenant"
+    );
+    assert_eq!(delta("read"), 4);
+    assert_eq!(
+        delta("approved"),
+        3,
+        "approved or exported, the boundaries decide the month"
+    );
+    assert_eq!(delta("waiting"), 1);
+    assert_eq!(delta("failed"), 1);
+    let ars = |v: &Value| {
+        v["totals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["key"] == "ARS")
+            .and_then(|t| t["amount"].as_str().map(cents))
+            .unwrap_or(0)
+    };
+    assert_eq!(ars(&after) - ars(&before), 16_050);
+    let status = |v: &Value, k: &str| {
+        v["byStatus"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["key"] == k)
+            .unwrap()["total"]
+            .as_i64()
+            .unwrap()
+    };
+    assert_eq!(status(&after, "approved") - status(&before, "approved"), 2);
+    assert_eq!(status(&after, "exported") - status(&before, "exported"), 1);
+
+    // Months in other years or out of range are refused; days and month never combine.
+    for bad in [
+        json!({"mes": "2012-13"}),
+        json!({"mes": "marzo"}),
+        json!({"mes": "2012-03", "days": 30}),
+    ] {
+        let asked = ask(&token, "arconte.insights", bad.clone()).await;
+        assert_eq!(
+            tool_event(&asked, "TOOL_CALL_RESULT").data["status"],
+            "error",
+            "{bad}"
+        );
+        assert!(asked.result.is_none(), "{bad}");
+    }
+    // A month without documents is zeros, not an error.
+    let empty = ask(&token, "arconte.insights", json!({"mes": "2012-02"})).await;
+    let feb = empty.data()["received"].as_i64().unwrap();
+    assert!(feb >= 1, "the Feb 29 document counts in February");
+    forget_docs(&ids).await;
 }
 
 #[tokio::test]

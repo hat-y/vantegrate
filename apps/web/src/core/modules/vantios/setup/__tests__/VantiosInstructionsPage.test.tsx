@@ -103,7 +103,7 @@ function install() {
         const profile: VantiosProfileDto = {
           published: fake.published,
           draft: fake.draft,
-          nucleoVersion: '1.4',
+          nucleoVersion: '1.5',
           tenantName: 'Comercial Sur Austral',
         };
         return json(profile);
@@ -196,7 +196,7 @@ function controlPlayground() {
 
 const REPORT = {
   profileSource: 'draft',
-  nucleoVersion: '1.4',
+  nucleoVersion: '1.5',
   layers: [
     { layer: 'nucleo', label: 'Núcleo VantiOS', tokensEstimate: 1100, cacheable: true },
     { layer: 'perfil', label: 'Perfil del cliente', tokensEstimate: 860, cacheable: true },
@@ -329,7 +329,7 @@ describe('Instrucciones por cliente', () => {
     const list = within(block).getByRole('list', { name: 'Capas comunes de VantiOS' });
     const items = within(list).getAllByRole('listitem');
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3));
-    expect(items[0].textContent).toContain('Núcleo VantiOS · versión 1.4');
+    expect(items[0].textContent).toContain('Núcleo VantiOS · versión 1.5');
     expect(within(items[0]).getByText('Bloqueado')).toBeTruthy();
     expect(within(list).getByText('Base de Arconte')).toBeTruthy();
     expect(within(list).getByText('Base de Sellium')).toBeTruthy();
@@ -591,7 +591,7 @@ describe('Instrucciones por cliente', () => {
     const layers = screen.getByRole('list', { name: 'Capas del prompt' });
     expect(within(layers).getAllByRole('listitem')).toHaveLength(4);
     expect(within(layers).getByText('Bloqueado')).toBeTruthy();
-    expect(screen.getByText(/Núcleo v1\.4\. Hacé una prueba/)).toBeTruthy();
+    expect(screen.getByText(/Núcleo v1\.5\. Hacé una prueba/)).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Probar' })).toBeTruthy();
   });
 
