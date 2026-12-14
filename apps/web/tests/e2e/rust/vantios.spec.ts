@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type Browser, type Page, type TestInfo } from '@playwright/test';
 import { USERS, login, tenantUrl, type SeedUser } from './support';
-import { ANSWER_DELTAS, startLlmStub, type LlmStub } from './vantios-llm-stub';
+import { ANSWER_DELTAS, STATS_DELTAS, startLlmStub, type LlmStub } from './vantios-llm-stub';
 
 /**
  * VantiOS chat in a real browser against the real stack (T12 follow-up; S1, S3, S4, S5, S6, S7).
@@ -46,6 +46,11 @@ async function loginIn(browser: Browser, user: SeedUser, mobile = false) {
   const page = await context.newPage();
   await login(page, user);
   return { context, page };
+}
+
+/** A real pointer click on Guardar: the save bar must never sit under the floating VantiOS button. */
+async function clickSave(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
 }
 
 test.describe('VantiOS chat', () => {
@@ -121,6 +126,32 @@ test.describe('VantiOS chat', () => {
     }
   });
 
+  test('statistics: the step is in Spanish, never the tool id, and the answer follows', async ({ browser }, info) => {
+    test.skip(!STUB_WIRED, 'needs E2E_LLM_STUB_URL and E2E_LLM_STUB_KEY (see run-e2e.sh)');
+    const { context, page } = await loginIn(browser, USERS.bravikAdmin);
+    try {
+      await page.keyboard.press('Control+j');
+      const panel = page.getByRole('complementary', { name: 'VantiOS' });
+      const composer = panel.getByLabel('Mensaje para VantiOS');
+      await expect(composer).toBeFocused();
+      await composer.fill('Dame las estadísticas de Arconte de los últimos 30 días');
+      await composer.press('Enter');
+      const assistant = panel.getByTestId('vantios-message-assistant');
+      const step = assistant.locator('ul[aria-label="Pasos"] li');
+      await expect(step).toHaveCount(1);
+      await expect(step).toContainText('Calculando estadísticas de Arconte');
+      await expect(step).toHaveAttribute('data-status', 'ok');
+      await expect(assistant).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+      await expect(assistant.locator('.vantios-md')).toContainText(STATS_DELTAS.join('').trim());
+      await expect(assistant.getByText(/Usó 1 herramienta/)).toBeVisible();
+      // The person never reads the technical id of the tool.
+      await expect(panel).not.toContainText('arconte.insights');
+      await shot(page, info, 'stats-1-answer');
+    } finally {
+      await context.close();
+    }
+  });
+
   test('mobile: bottom tab opens the sheet, composer focused, close returns', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin, true);
     try {
@@ -174,6 +205,51 @@ test.describe('VantiOS chat', () => {
       await expect(page.getByLabel('Quiénes somos')).toBeVisible();
       await page.waitForLoadState('networkidle');
       await shot(page, info, 'setup-2-instructions');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('setup: the actions table lists the 15 actions by app, and the admin enables one with its confirmation', async ({
+    browser,
+  }, info) => {
+    const { context, page } = await loginIn(browser, USERS.bravikAdmin);
+    try {
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
+      await expect(page.getByRole('heading', { level: 1, name: 'VantiOS' })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      const section = page.locator('#herramientas');
+      const table = section.getByRole('table', { name: /^Acciones de escritura/ });
+      await expect(table).toBeVisible();
+      for (const app of ['Arconte', 'Consola', 'Registros', 'Pedidos de Sellium']) {
+        await expect(table.locator('th[scope="rowgroup"]').getByText(app, { exact: true })).toBeVisible();
+      }
+      await expect(table.locator('tbody code').filter({ hasText: /^(arconte|console|records|orders)\./ })).toHaveCount(15);
+      // Irreversible ones carry the pill: approve, export, cancel, ship, deliver.
+      await expect(table.getByText('Irreversible', { exact: true })).toHaveCount(5);
+      await expect(table.getByText('Reversible', { exact: true })).toHaveCount(10);
+      await section.scrollIntoViewIfNeeded();
+      await shot(page, info, 'setup-3-actions-table');
+
+      // Enabling an irreversible action asks first; nothing changes until Guardar.
+      const approve = section.getByRole('switch', { name: 'Habilitar Aprobar documento' });
+      const initial = await approve.isChecked();
+      expect(initial, 'actions start off').toBe(false);
+      await approve.click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('no se puede deshacer');
+      await shot(page, info, 'setup-4-irreversible-confirm');
+      await dialog.getByRole('button', { name: 'Habilitar acción' }).click();
+      await expect(approve).toBeChecked();
+      await clickSave(page);
+      await expect(page.getByRole('region', { name: 'Cambios sin guardar' })).toHaveCount(0);
+      await page.reload();
+      await expect(page.locator('#herramientas').getByRole('switch', { name: 'Habilitar Aprobar documento' })).toBeChecked();
+
+      // Back to the default (turning off needs no confirmation).
+      await page.locator('#herramientas').getByRole('switch', { name: 'Habilitar Aprobar documento' }).click();
+      await clickSave(page);
+      await expect(page.getByRole('region', { name: 'Cambios sin guardar' })).toHaveCount(0);
     } finally {
       await context.close();
     }
