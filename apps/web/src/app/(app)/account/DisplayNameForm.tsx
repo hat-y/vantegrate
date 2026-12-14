@@ -16,7 +16,7 @@ const SUBMIT_CLASS =
 const INPUT_CLASS =
   'w-full px-3 py-2.5 bg-surface border border-border-subtle rounded-lg text-sm text-text-main placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary';
 
-/** «Tu nombre» (user-profile S2): the person edits the name shown in the user menu. */
+/** Editable name inside «Datos personales» (user-profile S2/S3); it is the name shown in the user menu. */
 export function DisplayNameForm({ initialName }: { initialName: string }) {
   const id = useId();
   const router = useRouter();
@@ -58,49 +58,42 @@ export function DisplayNameForm({ initialName }: { initialName: string }) {
   };
 
   return (
-    <section
-      aria-labelledby={`${id}-title`}
-      className="mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-6 shadow-card sm:p-8"
-    >
-      <h2 id={`${id}-title`} className="font-display text-xl font-semibold tracking-tight text-text-main">
-        Tu nombre
-      </h2>
-      <p className="mt-2 mb-6 text-sm text-text-muted">
-        Es el nombre que ves arriba a la derecha y que ven los demás.
-      </p>
+    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {error ? (
         <div
           role="alert"
-          className="mb-6 rounded-lg border border-status-danger/25 bg-status-danger-soft p-4 text-sm font-medium text-status-danger"
+          className="rounded-lg border border-status-danger/25 bg-status-danger-soft p-4 text-sm font-medium text-status-danger"
         >
           {error}
         </div>
       ) : null}
-      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-        <div>
-          <label
-            htmlFor={`${id}-name`}
-            className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted"
-          >
-            Nombre
-          </label>
-          <input
-            id={`${id}-name`}
-            type="text"
-            autoComplete="name"
-            value={name}
-            maxLength={DISPLAY_NAME_MAX * 2}
-            onChange={(e) => {
-              setName(e.target.value);
-              setError(null);
-            }}
-            className={INPUT_CLASS}
-          />
-        </div>
-        <button type="submit" disabled={!canSave} className={SUBMIT_CLASS}>
-          {loading ? 'Guardando...' : 'Guardar nombre'}
-        </button>
-      </form>
-    </section>
+      <div>
+        <label
+          htmlFor={`${id}-name`}
+          className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-text-muted"
+        >
+          Nombre
+        </label>
+        <input
+          id={`${id}-name`}
+          type="text"
+          autoComplete="name"
+          value={name}
+          maxLength={DISPLAY_NAME_MAX * 2}
+          aria-describedby={`${id}-hint`}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError(null);
+          }}
+          className={INPUT_CLASS}
+        />
+        <p id={`${id}-hint`} className="mt-1.5 text-sm text-text-muted">
+          Es el nombre que ves arriba a la derecha y que ven los demás.
+        </p>
+      </div>
+      <button type="submit" disabled={!canSave} className={SUBMIT_CLASS}>
+        {loading ? 'Guardando...' : 'Guardar nombre'}
+      </button>
+    </form>
   );
 }

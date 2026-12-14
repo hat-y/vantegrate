@@ -9,7 +9,16 @@ import { estimatePasswordStrength, isPasswordAcceptable } from '@/core/auth/pass
 const SUBMIT_CLASS =
   'inline-flex h-11 w-full items-center justify-center rounded-lg border border-primary bg-primary text-[15px] font-semibold text-surface transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 
-export function ChangePasswordForm({ forced, email }: { forced: boolean; email?: string }) {
+export function ChangePasswordForm({
+  forced,
+  email,
+  embedded = false,
+}: {
+  forced: boolean;
+  email?: string;
+  /** Inside «Mi perfil › Seguridad»: no card of its own and a section-level heading. */
+  embedded?: boolean;
+}) {
   const ids = useId();
   const brand = useClientBrand();
   const [current, setCurrent] = useState('');
@@ -55,10 +64,20 @@ export function ChangePasswordForm({ forced, email }: { forced: boolean; email?:
   };
 
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-6 shadow-card sm:p-8">
-      <h1 className="font-display text-2xl font-semibold tracking-tight text-text-main">
-        Cambiar contraseña
-      </h1>
+    <div
+      className={
+        embedded
+          ? undefined
+          : 'mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-6 shadow-card sm:p-8'
+      }
+    >
+      {embedded ? (
+        <h3 className="font-display text-base font-semibold text-text-main">Cambiar contraseña</h3>
+      ) : (
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-text-main">
+          Cambiar contraseña
+        </h1>
+      )}
       <p className="mt-2 mb-6 text-sm text-text-muted">
         {forced
           ? 'Tu contraseña es temporal. Elegí una nueva para seguir usando Vantegrate.'

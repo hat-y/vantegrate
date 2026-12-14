@@ -30,14 +30,18 @@ describe('UserProfileDropdown Setup link', () => {
   });
 });
 
-describe('UserProfileDropdown password entry', () => {
-  it('links every user, admin or not, to the change password page', () => {
+describe('UserProfileDropdown Mi perfil entry', () => {
+  it('links every user, admin or not, to Mi perfil, then Cerrar sesión, with no password entry', () => {
     for (const canManageSetup of [true, false]) {
       render(<UserProfileDropdown username="Ana" profile="user" canManageSetup={canManageSetup} />);
       open();
-      expect(
-        screen.getByRole('menuitem', { name: 'Cambiar contraseña' }).getAttribute('href'),
-      ).toBe('/account/password');
+      const mine = screen.getByRole('menuitem', { name: 'Mi perfil' });
+      expect(mine.getAttribute('href')).toBe('/account');
+      expect(mine.getAttribute('aria-disabled')).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Cambiar contraseña' })).toBeNull();
+      const names = screen.getAllByRole('menuitem').map((m) => m.textContent?.trim());
+      expect(names[0]).toBe('Mi perfil');
+      expect(names[names.length - 1]).toBe('Cerrar sesión');
       cleanup();
     }
   });

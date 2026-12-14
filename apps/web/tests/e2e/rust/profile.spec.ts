@@ -3,7 +3,7 @@ import { USERS, accountMenuButton, bff, loginAs, tenantUrl, unique } from './sup
 
 /**
  * user-profile S1, S2: the user menu shows the name and the readable role below it; a person
- * renames themselves from the account page and an administrator renames anybody from Setup ›
+ * renames themselves from «Mi perfil» (user menu) and an administrator renames anybody from Setup ›
  * Usuarios. The seeded operator is renamed and put back at the end (the name is shared state).
  */
 const OPERATOR = USERS.bravikOperator;
@@ -35,8 +35,14 @@ test('a person renames themselves and sees the new name and their role in the us
       `Cuenta de ${OPERATOR.displayName}, ${roleLabel}`,
     );
 
-    await page.goto(tenantUrl('bravik', '/account/password'));
-    await page.getByRole('heading', { name: 'Tu nombre' }).waitFor();
+    await accountMenuButton(page).click();
+    await page.getByRole('menuitem', { name: 'Mi perfil' }).click();
+    await page.waitForURL('**/account');
+    await page.getByRole('heading', { name: 'Mi perfil' }).waitFor();
+    await expect(page.getByRole('region', { name: 'Seguridad' })).toBeVisible();
+    const data = page.getByRole('region', { name: 'Datos personales' });
+    await expect(data.getByText(OPERATOR.email, { exact: true })).toBeVisible();
+    await expect(data.getByText(roleLabel as string, { exact: true })).toBeVisible();
     await page.getByLabel('Nombre', { exact: true }).fill(newName);
     await page.getByRole('button', { name: 'Guardar nombre' }).click();
     await expect(page.getByText('Guardamos tu nombre')).toBeVisible();

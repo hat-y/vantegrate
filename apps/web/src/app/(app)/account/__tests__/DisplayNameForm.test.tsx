@@ -31,10 +31,10 @@ const renderForm = () =>
 const field = () => screen.getByLabelText('Nombre') as HTMLInputElement;
 const save = () => screen.getByRole('button', { name: 'Guardar nombre' }) as HTMLButtonElement;
 
-describe('DisplayNameForm («Tu nombre»)', () => {
+describe('DisplayNameForm (nombre editable)', () => {
   it('starts with the current name and nothing to save', () => {
     renderForm();
-    expect(screen.getByRole('heading', { name: 'Tu nombre' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Tu nombre' })).toBeNull();
     expect(field().value).toBe('Bravik Tool Admin');
     expect(save().disabled).toBe(true);
   });
