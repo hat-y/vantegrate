@@ -801,3 +801,161 @@ async fn a_thread_the_author_deleted_is_not_listed_or_opened() {
     assert!(ids(&get(&reader, &format!("{ADMIN}?q={tag}")).await).is_empty());
     assert_eq!(get(&reader, &format!("{ADMIN}/{thread}")).await.status, 404);
 }
+
+/// Audit rows of a text search made by this person (`q` over other people's messages).
+async fn search_audits(actor: Uuid) -> Vec<Value> {
+    sqlx::query_scalar(
+        "SELECT after FROM setup_audit_trail WHERE section = 'vantios' \
+         AND target_type = 'conversations' AND action = 'search' AND actor_id = $1 \
+         ORDER BY created_at",
+    )
+    .bind(actor)
+    .fetch_all(&sql().await)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_text_search_is_audited_once_with_the_query_and_the_count_and_never_the_content() {
+    let tag = base("ds");
+    let owner = user_with(&[]).await;
+    let (c1, _) = converse(&owner, &format!("[[S:plain]] secreto alfa {tag}")).await;
+    let (c2, _) = converse(&owner, &format!("[[S:rl]] secreto beta {tag}")).await;
+    let reader = viewer().await;
+    let reader_id = sub(&reader);
+
+    // Plain browsing, with or without filters but without `q`, writes nothing.
+    get(&reader, ADMIN).await.assert_status(200);
+    get(
+        &reader,
+        &format!("{ADMIN}?con_error=true&persona={}", sub(&owner)),
+    )
+    .await
+    .assert_status(200);
+    assert!(search_audits(reader_id).await.is_empty());
+    // A blank `q` is no search.
+    get(&reader, &format!("{ADMIN}?q=%20%20"))
+        .await
+        .assert_status(200);
+    assert!(search_audits(reader_id).await.is_empty());
+
+    // One search: one row, in the same request, with what was asked and how many matched.
+    let found = get(
+        &reader,
+        &format!("{ADMIN}?q={tag}&con_error=true&persona={}", sub(&owner)),
+    )
+    .await;
+    found.assert_status(200);
+    assert_eq!(ids(&found), [c2.as_str()]);
+    let rows = search_audits(reader_id).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["q"], tag);
+    assert_eq!(rows[0]["resultCount"], 1);
+    assert_eq!(rows[0]["filters"]["conError"], true);
+    assert_eq!(rows[0]["filters"]["persona"], sub(&owner).to_string());
+    let serialized = rows[0].to_string();
+    for secret in ["secreto", &c1, &c2] {
+        assert!(!serialized.contains(secret), "{serialized}");
+    }
+    let keys: Vec<&str> = rows[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys.len(), 3, "q, filters and resultCount only: {keys:?}");
+
+    // A second search is a second row; a search nobody matches records zero.
+    let none = get(&reader, &format!("{ADMIN}?q=nada-{tag}")).await;
+    none.assert_status(200);
+    assert!(ids(&none).is_empty());
+    let rows = search_audits(reader_id).await;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1]["resultCount"], 0);
+
+    // A rejected query (too long) does not audit.
+    let long = "x".repeat(201);
+    assert_eq!(get(&reader, &format!("{ADMIN}?q={long}")).await.status, 400);
+    assert_eq!(search_audits(reader_id).await.len(), 2);
+
+    // Quotes and semicolons are plain text: 200, and recorded verbatim.
+    let odd = get(
+        &reader,
+        &format!("{ADMIN}?q=%27%3B%20DROP%20TABLE%20x%3B--"),
+    )
+    .await;
+    odd.assert_status(200);
+    assert!(ids(&odd).is_empty());
+    let rows = search_audits(reader_id).await;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2]["q"], "'; DROP TABLE x;--");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_search_without_the_grant_is_refused_and_leaves_no_audit_row() {
+    let tag = base("dg");
+    let owner = user_with(&[]).await;
+    converse(&owner, &format!("[[S:plain]] hola {tag}")).await;
+    let reader = viewer().await;
+    let reader_id = sub(&reader);
+    get(&reader, &format!("{ADMIN}?q={tag}"))
+        .await
+        .assert_status(200);
+    assert_eq!(search_audits(reader_id).await.len(), 1);
+
+    set_grants(&reader, &[]).await;
+    let denied = get(&reader, &format!("{ADMIN}?q={tag}")).await;
+    assert_eq!(denied.status, 403, "{}", denied.body);
+    assert_eq!(
+        search_audits(reader_id).await.len(),
+        1,
+        "refused, not audited"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn filtering_by_a_person_of_another_tenant_lists_nothing_and_the_open_audit_has_no_content() {
+    let pool = sql().await;
+    let tag = base("df");
+    let owner = user_with(&[]).await;
+    let (thread, _) = converse(&owner, &format!("[[S:nav]] contenido privado {tag}")).await;
+    let reader = viewer().await;
+    let reader_id = sub(&reader);
+
+    let globex_user: Uuid = sqlx::query_scalar(
+        "SELECT u.id FROM users u JOIN tenants t ON t.id = u.tenant_id \
+         WHERE t.slug = 'globex' ORDER BY u.created_at LIMIT 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let other = get(&reader, &format!("{ADMIN}?persona={globex_user}")).await;
+    other.assert_status(200);
+    assert!(ids(&other).is_empty(), "{}", other.body);
+    assert_eq!(other.body["totals"]["conversations"], 0);
+
+    get(&reader, &format!("{ADMIN}/{thread}"))
+        .await
+        .assert_status(200);
+    let after: Value = sqlx::query_scalar(
+        "SELECT after FROM setup_audit_trail WHERE target_key = $1 AND action = 'read' \
+         AND actor_id = $2",
+    )
+    .bind(&thread)
+    .bind(reader_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!after.to_string().contains("contenido privado"), "{after}");
+    let mut keys: Vec<&str> = after
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["ownerId", "threadId", "turns"]);
+}

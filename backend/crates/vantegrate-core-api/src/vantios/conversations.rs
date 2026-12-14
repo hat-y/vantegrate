@@ -5,7 +5,11 @@
 //! row): the list with filters, one conversation built turn by turn (question, context, tool calls
 //! with arguments and a clipped result, answer, model, tokens, times, cost, error, pending action
 //! and the author's thumb) and the plain-text export for an analysis agent. Opening one
-//! conversation and exporting it each write a row to `setup_audit_trail` (who, which thread).
+//! conversation and exporting it each write a row to `setup_audit_trail` (who, which thread). The
+//! list reads the grant again inside its transaction too, and a text search (`q`, which reads
+//! other people's messages) writes one `search` row in that transaction (the query, the filters
+//! used and how many conversations matched; never any message content). Plain browsing without
+//! `q` is not audited: only what opens content (opening, export, text search) is.
 //!
 //! Author side (`PUT`/`DELETE /api/v1/ai/messages/:id/feedback`, behind [`VantiosUser`]): the
 //! thumb up or down on an answer. Only the author of the conversation can write it; anyone else
@@ -53,6 +57,8 @@ const DEFAULT_PAGE_SIZE: i64 = 25;
 const MAX_PAGE_SIZE: i64 = 100;
 const MAX_COMMENT_CHARS: usize = 500;
 const MAX_FILTER_CHARS: usize = 200;
+/// The search text is clipped to this many characters in the audit row.
+const AUDIT_QUERY_CHARS: usize = 200;
 /// The first 400 characters of an answer go in the export (the full text is in the detail).
 const EXPORT_ANSWER_CHARS: usize = 400;
 /// Buenos Aires has no daylight saving time: a fixed UTC-3 offset is exact.
@@ -256,7 +262,9 @@ pub(super) async fn list(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<VantiosConversationListDto>, ApiError> {
     let (q, page, page_size) = list_query(&query)?;
+    let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck_grant(&mut tx, actor).await?;
     let rows = tx
         .list_ai_conversations(&q)
         .await
@@ -300,6 +308,21 @@ pub(super) async fn list(
     } else {
         totals
     };
+    if let Some(text) = &q.search {
+        let after = search_audit_after(&q, text, totals.conversations);
+        tx.insert_setup_audit(&SetupAuditEntry {
+            actor,
+            action: "search",
+            section: SECTION,
+            target_type: "conversations",
+            target_key: "list",
+            before: None,
+            after: Some(&after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    tx.commit().await.map_err(|e| internal(&e))?;
     let items = rows
         .into_iter()
         .map(|r| VantiosConversationSummaryDto {
@@ -327,6 +350,35 @@ pub(super) async fn list(
         page,
         page_size,
     }))
+}
+
+/// The `after` of a search audit row: the query (clipped), the filters that were set and the
+/// number of conversations that matched. Never message content.
+fn search_audit_after(q: &ConversationQuery, text: &str, matched: u32) -> Value {
+    let mut filters = serde_json::Map::new();
+    if let Some(p) = q.person {
+        filters.insert("persona".into(), Value::String(p.to_string()));
+    }
+    if let Some(d) = q.from {
+        filters.insert("desde".into(), Value::String(d.to_string()));
+    }
+    if let Some(d) = q.to {
+        filters.insert("hasta".into(), Value::String(d.to_string()));
+    }
+    if let Some(a) = &q.app {
+        filters.insert("app".into(), Value::String(a.clone()));
+    }
+    if q.only_errors {
+        filters.insert("conError".into(), Value::Bool(true));
+    }
+    if q.only_down {
+        filters.insert("marcadasNegativo".into(), Value::Bool(true));
+    }
+    serde_json::json!({
+        "q": text.chars().take(AUDIT_QUERY_CHARS).collect::<String>(),
+        "filters": filters,
+        "resultCount": matched,
+    })
 }
 
 /// What opening and exporting need besides the conversation.
