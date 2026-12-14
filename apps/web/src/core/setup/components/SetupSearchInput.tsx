@@ -22,7 +22,7 @@ export interface SetupSearchInputProps {
 }
 
 /**
- * Búsqueda rápida of Setup: the same input in the sidebar (every Setup page) and on the home.
+ * The Setup search, on top of the sidebar on every Setup page.
  * Matching lives in `quickFind.ts`; this only collects the text.
  */
 export function SetupSearchInput({
@@ -33,7 +33,7 @@ export function SetupSearchInput({
   placeholder = 'Buscar…',
   className,
   id = 'setup-quick-find',
-  label = 'Búsqueda rápida',
+  label = 'Buscar en Configuración',
   hideLabel = false,
   showShortcut = true,
 }: SetupSearchInputProps) {

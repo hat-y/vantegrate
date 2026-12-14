@@ -22,7 +22,7 @@ const mount = (modules: string[] = []) =>
   );
 const header = (name: string) => screen.getByRole('button', { name });
 const expanded = (name: string) => header(name).getAttribute('aria-expanded');
-const search = () => screen.getByRole('textbox', { name: 'Búsqueda rápida' }) as HTMLInputElement;
+const search = () => screen.getByRole('textbox', { name: 'Buscar en Configuración' }) as HTMLInputElement;
 
 beforeEach(() => {
   localStorage.clear();

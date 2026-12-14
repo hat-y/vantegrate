@@ -88,22 +88,9 @@ export function SetupHome({ sections }: SetupHomeProps) {
     <div className="space-y-6">
       <SetupPageHeader
         crumbs={[{ label: 'Configuración' }]}
-        title="¿Qué querés hacer?"
-        description="Escribí lo que necesitás y te llevamos a la pantalla justa, sin tener que saber dónde vive."
+        title="Configuración"
+        description="Elegí qué querés ajustar, o buscalo arriba a la izquierda (atajo «/»)."
       />
-
-      <div role="search">
-        <SetupSearchInput
-          id="setup-home-search"
-          label="Buscar en Configuración"
-          hideLabel
-          value={query}
-          onChange={setQuery}
-          onSubmitSearch={openFirstHit}
-          placeholder="Probá con «invitar», «permisos» o «carpetas»"
-          showShortcut={false}
-        />
-      </div>
 
       {searchActive ? (
         results.length === 0 ? (

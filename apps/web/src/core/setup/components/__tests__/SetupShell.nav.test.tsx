@@ -18,7 +18,7 @@ const GRANT = 'tool.vantios-models:execute';
 function mount(modules: string[] = [], permissions: string[] = [], page: React.ReactNode = <p>Página</p>) {
   return render(<SetupShell sections={setupSectionsFor(modules, permissions)}>{page}</SetupShell>);
 }
-const sidebarSearch = () => screen.getByRole('textbox', { name: 'Búsqueda rápida' }) as HTMLInputElement;
+const sidebarSearch = () => screen.getByRole('textbox', { name: 'Buscar en Configuración' }) as HTMLInputElement;
 
 beforeEach(() => {
   nav.push.mockClear();
@@ -27,6 +27,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Setup sidebar', () => {
+  it('has no extra «Configuración» link above the search', () => {
+    mount([], [], null);
+    const aside = screen.getByRole('complementary');
+    expect(within(aside).queryByRole('link', { name: 'Configuración' })).toBeNull();
+    expect(within(aside).queryByText('Búsqueda rápida')).toBeNull();
+  });
+
   it('groups the items by task, without the old section names', () => {
     mount(['arconte', 'vantios'], [GRANT]);
     const names = screen
@@ -111,11 +118,10 @@ describe('Setup home', () => {
   function home(modules: string[] = [], permissions: string[] = []) {
     return mount(modules, permissions, <SetupHome sections={setupSectionsFor(modules, permissions)} />);
   }
-  const big = () => screen.getByRole('textbox', { name: 'Buscar en Configuración' });
-
-  it('shows the frequent tasks and the grouped blocks with descriptions', () => {
+  it('shows the frequent tasks and the grouped blocks, without a second search box', () => {
     home();
-    expect(screen.getByRole('heading', { level: 1, name: '¿Qué querés hacer?' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Configuración' })).toBeTruthy();
+    expect(screen.getAllByRole('textbox', { name: 'Buscar en Configuración' })).toHaveLength(1);
     expect(screen.getByRole('link', { name: /Invitar a una persona/ }).getAttribute('href')).toBe(
       '/setup/administracion/users',
     );
@@ -124,29 +130,21 @@ describe('Setup home', () => {
     expect(screen.queryByRole('heading', { name: 'Arconte' })).toBeNull();
   });
 
-  it('shares one search with the sidebar and opens the first real result with Enter', () => {
+  it('shows the sidebar search results on the home and opens the first real one with Enter', () => {
     home();
-    fireEvent.change(big(), { target: { value: 'moneda' } });
-    expect(sidebarSearch().value).toBe('moneda');
+    fireEvent.change(sidebarSearch(), { target: { value: 'moneda' } });
     const results = within(screen.getByRole('region', { name: 'Resultados' }));
     expect(results.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
       '/setup/administracion/moneda',
     ]);
-    fireEvent.keyDown(big(), { key: 'Enter' });
+    fireEvent.keyDown(sidebarSearch(), { key: 'Enter' });
     expect(nav.push).toHaveBeenCalledWith('/setup/administracion/moneda');
   });
 
   it('does not offer Próximamente items as results', () => {
     home();
-    fireEvent.change(big(), { target: { value: 'plantillas' } });
-    expect(screen.getByText('No encontramos «plantillas»')).toBeTruthy();
+    fireEvent.change(sidebarSearch(), { target: { value: 'plantillas' } });
     expect(screen.queryByRole('region', { name: 'Resultados' })).toBeNull();
   });
-
-  it('clears the search back to the task blocks', () => {
-    home();
-    fireEvent.change(big(), { target: { value: 'zzz' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Limpiar búsqueda' }).find((b) => b.textContent === 'Limpiar búsqueda')!);
-    expect(screen.getByRole('heading', { name: 'Lo más frecuente' })).toBeTruthy();
-  });
 });
+

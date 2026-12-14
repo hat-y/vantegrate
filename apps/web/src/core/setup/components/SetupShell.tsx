@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { SetupSection } from '../types';
 import { setupNavFor } from '../nav';
@@ -17,7 +16,7 @@ export interface SetupShellProps {
 }
 
 /**
- * Persistent Setup chrome on every /setup page: Búsqueda rápida on top of the sidebar, the grouped
+ * Persistent Setup chrome on every /setup page: the search on top of the sidebar, the grouped
  * navigation under it, the page on the right. The search state is shared with the home through
  * context so both use the same matching (`quickFind.ts`).
  */
@@ -78,18 +77,14 @@ export function SetupShell({ sections, children }: SetupShellProps) {
       <div className="grid grid-cols-1 lg:min-h-[calc(100vh-7.5rem)] lg:grid-cols-[248px_minmax(0,1fr)]">
         <aside className="border-b border-border-subtle bg-surface lg:sticky lg:top-0 lg:h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r">
           <div className="px-3 pb-5 pt-4">
-            <Link
-              href="/setup"
-              className="mb-3 block rounded-lg px-3 py-2 text-sm font-semibold text-text-main hover:bg-surface-alt focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              Configuración
-            </Link>
             <SetupSearchInput
+              label="Buscar en Configuración"
+              hideLabel
               value={query}
               onChange={setQuery}
               onSubmitSearch={openFirstHit}
               resultStatus={statusText}
-              placeholder="Buscar en Configuración…"
+              placeholder="Buscar…"
               className="mb-4"
             />
             {searchActive && resultCount === 0 ? (

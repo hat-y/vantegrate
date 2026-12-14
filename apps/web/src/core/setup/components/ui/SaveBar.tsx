@@ -30,7 +30,7 @@ export function SaveBar({
     <div
       role="region"
       aria-label="Cambios sin guardar"
-      className="sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-lg"
+      className="sticky bottom-4 z-10 mr-16 flex flex-wrap items-center gap-3 rounded-xl border border-border-subtle bg-surface p-3 shadow-lg"
     >
       <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-warning" />
       <div className="min-w-0 flex-1">
