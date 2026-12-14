@@ -30,6 +30,13 @@
       "tradeoff": "La conversación completa a página entera, con cada paso y su diagnóstico; para revisar una sola conversación a fondo",
       "width": 1440,
       "height": 1400
+    },
+    {
+      "file": "05-tabla-y-conversacion.html",
+      "title": "Tabla → conversación (chat + línea de tiempo)",
+      "tradeoff": "Simple: la tabla para encontrar y, al entrar, el chat como lo vio la persona junto a su línea de tiempo; menos detalle técnico a primera vista",
+      "width": 1440,
+      "height": 900
     }
   ]
 }
