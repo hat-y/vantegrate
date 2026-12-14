@@ -25,6 +25,8 @@ export interface AppShellProps {
   children: React.ReactNode;
   username: string;
   profile: string;
+  /** Readable role under the name (`/me` roleLabel, user-profile S1); `null` falls back to `profile`. */
+  roleLabel?: string | null;
   /** `setup:manage` from /me (S23): the only gate of the Setup entries. */
   canManageSetup: boolean;
   /** Tenant holds the `vantios` licence. The chat is not an app in the launcher. */
@@ -35,6 +37,7 @@ export default function AppShell({
   children,
   username,
   profile,
+  roleLabel = null,
   canManageSetup,
   vantios = false,
 }: AppShellProps) {
@@ -155,6 +158,7 @@ export default function AppShell({
             <UserProfileDropdown
               username={username}
               profile={profile}
+              roleLabel={roleLabel}
               canManageSetup={canManageSetup}
             />
           </div>

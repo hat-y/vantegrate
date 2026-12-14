@@ -21,6 +21,7 @@ vi.mock('next/headers', () => ({
 
 import * as users from '../users/route';
 import * as passwordLink from '../users/[id]/password-link/route';
+import * as displayName from '../users/[id]/display-name/route';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;
 let stub: Stub;
@@ -137,6 +138,47 @@ describe('POST /api/setup/users/{id}/password-link', () => {
   it('without a session nothing is sent', async () => {
     jar.session = undefined;
     expect((await call()).status).toBe(401);
+    expect(upstream()).toHaveLength(0);
+  });
+});
+
+describe('PUT /api/setup/users/{id}/display-name', () => {
+  const call = (body: unknown = { displayName: ' Ana ' }) =>
+    displayName.PUT(
+      new Request('http://localhost:3000/x', { method: 'PUT', body: JSON.stringify(body) }) as never,
+      { params: Promise.resolve({ id: USER_ID }) },
+    );
+
+  it('forwards the body to the admin route with the session and relays the 200', async () => {
+    inner = () => ({ status: 200, body: JSON.stringify({ displayName: 'Ana' }) });
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ displayName: 'Ana' });
+    const [sent] = upstream();
+    expect(sent.url).toBe(`/api/v1/admin/users/${USER_ID}/display-name`);
+    expect(sent.method).toBe('PUT');
+    expect(sent.headers.cookie).toBe(`vantegrate_session=${SESSION}`);
+    expect(sent.headers.host).toBe('acme.localhost:3000');
+    expect(JSON.parse(sent.body)).toEqual({ displayName: ' Ana ' });
+  });
+
+  it('relays USER_NOT_FOUND 404', async () => {
+    inner = () => ({
+      status: 404,
+      headers: { 'content-type': 'application/problem+json' },
+      body: JSON.stringify({ title: 't', status: 404, detail: 'gone', code: 'USER_NOT_FOUND' }),
+    });
+    const res = await call();
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { code: string }).code).toBe('USER_NOT_FOUND');
+  });
+
+  it('needs a session and setup:manage: nothing reaches the backend otherwise', async () => {
+    jar.session = undefined;
+    expect((await call()).status).toBe(401);
+    jar.session = SESSION;
+    me.permissions = ['orders:read'];
+    expect((await call()).status).toBe(403);
     expect(upstream()).toHaveLength(0);
   });
 });

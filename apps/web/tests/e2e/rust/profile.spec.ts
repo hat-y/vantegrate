@@ -1,0 +1,76 @@
+import { test, expect } from '@playwright/test';
+import { USERS, accountMenuButton, bff, loginAs, tenantUrl, unique } from './support';
+
+/**
+ * user-profile S1, S2: the user menu shows the name and the readable role below it; a person
+ * renames themselves from the account page and an administrator renames anybody from Setup ›
+ * Usuarios. The seeded operator is renamed and put back at the end (the name is shared state).
+ */
+const OPERATOR = USERS.bravikOperator;
+const ADMIN = USERS.bravikAdmin;
+
+async function restoreOperatorName(admin: Awaited<ReturnType<typeof loginAs>>['page']) {
+  const list = await bff(admin, 'bravik', 'GET', '/api/setup/users');
+  const { users } = (await list.json()) as { users: { id: string; email: string }[] };
+  const id = users.find((u) => u.email === OPERATOR.email)?.id;
+  expect(id).toBeTruthy();
+  const res = await bff(admin, 'bravik', 'PUT', `/api/setup/users/${id}/display-name`, {
+    displayName: OPERATOR.displayName,
+  });
+  expect(res.status()).toBe(200);
+}
+
+test('a person renames themselves and sees the new name and their role in the user menu', async ({
+  browser,
+}) => {
+  const adminSession = await loginAs(browser, ADMIN);
+  const { context, page } = await loginAs(browser, OPERATOR);
+  const newName = unique('Operadora');
+  try {
+    // Name and role are in the menu button before any rename.
+    const me = await bff(page, 'bravik', 'GET', '/api/auth/me');
+    const roleLabel = ((await me.json()) as { user: { roleLabel?: string | null } }).user.roleLabel;
+    expect(roleLabel).toBeTruthy();
+    await expect(accountMenuButton(page)).toHaveAccessibleName(
+      `Cuenta de ${OPERATOR.displayName}, ${roleLabel}`,
+    );
+
+    await page.goto(tenantUrl('bravik', '/account/password'));
+    await page.getByRole('heading', { name: 'Tu nombre' }).waitFor();
+    await page.getByLabel('Nombre', { exact: true }).fill(newName);
+    await page.getByRole('button', { name: 'Guardar nombre' }).click();
+    await expect(page.getByText('Guardamos tu nombre')).toBeVisible();
+
+    await expect(accountMenuButton(page)).toHaveAccessibleName(`Cuenta de ${newName}, ${roleLabel}`);
+    await page.reload();
+    await expect(accountMenuButton(page)).toHaveAccessibleName(`Cuenta de ${newName}, ${roleLabel}`);
+  } finally {
+    await restoreOperatorName(adminSession.page);
+    await context.close();
+    await adminSession.context.close();
+  }
+});
+
+test('an administrator renames a user from Setup › Usuarios and the user sees it', async ({
+  browser,
+}) => {
+  const adminSession = await loginAs(browser, ADMIN);
+  const admin = adminSession.page;
+  const newName = unique('Renombrado');
+  try {
+    await admin.goto(tenantUrl('bravik', '/setup/administracion/users'));
+    await admin.getByRole('button', { name: `Editar nombre de ${OPERATOR.email}` }).click();
+    const dialog = admin.getByRole('dialog', { name: 'Editar nombre' });
+    await dialog.getByLabel('Nombre').fill(newName);
+    await dialog.getByRole('button', { name: 'Guardar nombre' }).click();
+    await expect(admin.getByText(`Guardamos el nombre de ${OPERATOR.email}: ${newName}`)).toBeVisible();
+    await expect(admin.getByText(newName, { exact: true })).toBeVisible();
+
+    const { context, page } = await loginAs(browser, OPERATOR);
+    await expect(accountMenuButton(page)).toContainText(newName);
+    await context.close();
+  } finally {
+    await restoreOperatorName(admin);
+    await adminSession.context.close();
+  }
+});

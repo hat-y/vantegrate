@@ -8,6 +8,8 @@ import { KeyRound, LogOut, Settings, User } from 'lucide-react';
 interface UserProfileDropdownProps {
   username: string;
   profile: string;
+  /** The readable role from `/me` (user-profile S1); it wins over the `profile` fallback. */
+  roleLabel?: string | null;
   /** `setup:manage` from /me (S23): gates the Configuración entry, not the profile label. */
   canManageSetup: boolean;
 }
@@ -25,12 +27,13 @@ function formatProfileLabel(profile: string): string {
 export function UserProfileDropdown({
   username,
   profile,
+  roleLabel,
   canManageSetup,
 }: UserProfileDropdownProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const logout = useLogout();
-  const profileLabel = formatProfileLabel(profile);
+  const profileLabel = roleLabel?.trim() || formatProfileLabel(profile);
 
   useEffect(() => {
     if (!open) return;

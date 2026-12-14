@@ -1,4 +1,6 @@
 import type {
+  DisplayNameRequest,
+  DisplayNameResponse,
   InviteUserRequest,
   InviteUserResponse,
   PasswordLinkResponse,
@@ -29,4 +31,15 @@ export async function sendPasswordLink(userId: string): Promise<PasswordLinkResp
   });
   if (!res.ok) throw await parseError(res);
   return (await res.json()) as PasswordLinkResponse;
+}
+
+/** An administrator renames a user (user-profile S2). Rejects with `SetupApiError`. */
+export async function renameUser(userId: string, displayName: string): Promise<DisplayNameResponse> {
+  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/display-name`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ displayName } satisfies DisplayNameRequest),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as DisplayNameResponse;
 }

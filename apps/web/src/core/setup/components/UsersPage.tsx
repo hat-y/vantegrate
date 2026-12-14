@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, UserPlus } from 'lucide-react';
+import { Mail, Pencil, UserPlus } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
@@ -10,6 +10,7 @@ import { listAssignableUsers } from '../permissions/client';
 import type { SetupApiError } from '../permissions/types';
 import { sendPasswordLink } from '../users/client';
 import { EMAIL_NOT_SENT_MESSAGE, NewUserModal } from './NewUserModal';
+import { RenameUserModal } from './RenameUserModal';
 import { SetupBreadcrumbs } from './SetupBreadcrumbs';
 
 export const USERS_QUERY_KEY = ['setup', 'users'] as const;
@@ -31,6 +32,7 @@ export function UsersPage() {
   const { showConfirm, dialog } = useConfirm();
   const [creating, setCreating] = useState(false);
   const [sendingId, setSendingId] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<AssignableUser | null>(null);
 
   const users = useQuery({ queryKey: USERS_QUERY_KEY, queryFn: listAssignableUsers, retry: false });
   const refresh = () => void queryClient.invalidateQueries({ queryKey: USERS_QUERY_KEY });
@@ -125,16 +127,27 @@ export function UsersPage() {
                 </p>
                 <p className="truncate text-xs text-text-muted">{user.email}</p>
               </div>
-              <button
-                type="button"
-                className={btnSecondary}
-                disabled={!user.isActive || sendingId === user.id}
-                aria-label={`Enviar enlace a ${user.email}`}
-                onClick={() => void sendLink(user)}
-              >
-                <Mail className="size-3.5" aria-hidden="true" />
-                Enviar enlace
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={btnSecondary}
+                  aria-label={`Editar nombre de ${user.email}`}
+                  onClick={() => setRenaming(user)}
+                >
+                  <Pencil className="size-3.5" aria-hidden="true" />
+                  Editar nombre
+                </button>
+                <button
+                  type="button"
+                  className={btnSecondary}
+                  disabled={!user.isActive || sendingId === user.id}
+                  aria-label={`Enviar enlace a ${user.email}`}
+                  onClick={() => void sendLink(user)}
+                >
+                  <Mail className="size-3.5" aria-hidden="true" />
+                  Enviar enlace
+                </button>
+              </div>
             </li>
           ))}
         </ul>
@@ -153,6 +166,17 @@ export function UsersPage() {
             setCreating(false);
             refresh();
             toast({ title: EMAIL_NOT_SENT_MESSAGE, type: 'error' });
+          }}
+        />
+      ) : null}
+      {renaming ? (
+        <RenameUserModal
+          user={renaming}
+          onClose={() => setRenaming(null)}
+          onRenamed={(user, displayName) => {
+            setRenaming(null);
+            refresh();
+            toast({ title: `Guardamos el nombre de ${user.email}: ${displayName}`, type: 'success' });
           }}
         />
       ) : null}
