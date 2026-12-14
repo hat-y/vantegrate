@@ -1,0 +1,49 @@
+{
+  "title": "Setup · Rediseño (sin VantiOS)",
+  "brief": "Rediseño del Setup de Vantegrate OS: navegación, conjuntos de permisos y usuarios, más claro, conservando el diseño de Vantegrate (barra superior, sidebar del Setup, Outfit/Inter, tarjetas, botones y barra de guardado). Cada artboard tiene tres pantallas (Inicio, Conjunto de permisos, Usuarios) con el selector de arriba.",
+  "feature": "odd/tasks/setup-redesign.md",
+  "artboards": [
+    {
+      "file": "01-arbol-y-secciones.html",
+      "title": "Árbol ordenado y página por secciones",
+      "tradeoff": "Cambio más chico y familiar: mismo árbol pero agrupado por tarea, y el conjunto en una sola página con matriz y un único Guardar. Sigue siendo denso para quien no conoce los permisos.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "02-inicio-y-pestanas.html",
+      "title": "Inicio por tareas, conjuntos y usuarios completos",
+      "tradeoff": "El más fácil de entender y el más completo: inicio por tareas, lista de conjuntos con búsqueda, filtros y menú (abrir, clonar, eliminar con su aviso), conjunto en pestañas con una sola barra de guardado, nivel y ajuste fino de datos, apps y acciones por app, grupos con silenciador, catálogo comparado, ficha de usuario y avisos de éxito y error. Esconde el ajuste fino detrás de pestañas y pierde el árbol de íconos; pide backend nuevo para editar nombre, cambiar email, desactivar y cerrar sesiones.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "03-comparar-roles.html",
+      "title": "Lista y detalle con roles comparados",
+      "tradeoff": "El más potente para administrar: lista+detalle, permisos como frases y comparación entre conjuntos. Es el que más cambia y el que más trabajo lleva implementar.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "04-datos-en-tarjetas.html",
+      "title": "Datos y Apps · Tarjetas por objeto",
+      "tradeoff": "Solo el conjunto «Agente de ventas»: cada objeto es una tarjeta con una frase llana y un nivel de cuatro pasos; el ajuste fino y los campos se abren dentro de la tarjeta. En Apps, un control de tres pasos (Oculta, Disponible, Visible) reemplaza las dos casillas. Es lo más amable y claro de leer, pero ocupa más alto y pierde la comparación entre objetos de un vistazo.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "05-planilla-refinada.html",
+      "title": "Datos y Apps · Planilla refinada",
+      "tradeoff": "Solo el conjunto «Agente de ventas»: una matriz por pestaña con encabezado fijo, ayuda en cada columna y filas que se abren a los campos; en Apps, las acciones son filas bajo el estado de cada app. Es lo más denso y comparable, estilo Salesforce pero más limpio; exige entender cada columna y se lee menos como lenguaje natural.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "06-frases.html",
+      "title": "Datos y Apps · En palabras",
+      "tradeoff": "Solo el conjunto «Agente de ventas»: cada objeto es una frase con selectores en línea y «Ver detalle»; en Apps, lista de apps a la izquierda y acciones como interruptores con descripción a la derecha. Es lo más legible para quien no conoce los permisos, pero una frase no cubre todas las combinaciones (caen en «Personalizado») y se ve una app a la vez.",
+      "width": 1440,
+      "height": 1000
+    }
+  ]
+}
