@@ -1,0 +1,20 @@
+# Perfil: nombre editable y rol visible
+
+Cada persona puede editar su nombre y ve su rol debajo del nombre, arriba a la derecha. El admin puede editar el nombre de cualquier usuario.
+Rama `feat/profile-name-role` desde `main`.
+
+## Specs
+
+- **S1 · Nombre y rol arriba a la derecha.** "Porque arriba a la derecha no aparece mi nombre en vez de poner lo del Bravik Tool Admin? Estaria bueno ver mi nombre" / "Claro, pero abajo no me dice que soy admiinstrador por ejemplo, u operador." Debajo del nombre se muestra el rol legible (por ejemplo «Facundo Gayoso · Administrador»). `/me` expone la etiqueta del rol; si no hay rol, se usa el nombre del conjunto de permisos principal.
+- **S2 · Nombre editable.** Decisión: "Sí, las dos cosas". «Mi nombre» en la página de la cuenta (junto a «Cambiar contraseña»); el admin (`setup:manage`) edita el nombre de cualquier usuario en Setup › Usuarios. Nombre no vacío, hasta 120 caracteres, auditado.
+
+## Tasks
+
+| ID | Specs | Tarea | Ruta | Commit |
+|---|---|---|---|---|
+| T1 | S1, S2 | Rol en `/me` y en el menú de usuario; editar nombre propio y de otros (API + web), tests y e2e | worker | — |
+
+## Log
+
+- **L1** "Porque arriba a la derecha no aparece mi nombre en vez de poner lo del Bravik Tool Admin? Estaria bueno ver mi nombre". Se explicó que la cuenta usada es la admin del alta (`test@test.com`, nombre «Bravik Tool Admin»).
+- **L2** "Claro, pero abajo no me dice que soy admiinstrador por ejemplo, u operador." Decisión: "Sí, las dos cosas". Hoy `/me` no devuelve la etiqueta del rol; `layout.tsx:39-49` le pasa al shell solo `profile` ('admin'/'user'/role_key).
