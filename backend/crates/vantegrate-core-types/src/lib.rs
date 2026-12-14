@@ -23,6 +23,7 @@ pub mod roles;
 pub mod sellium_panel;
 pub mod settings;
 pub mod sharing;
+pub mod vantios;
 pub mod views;
 
 pub use email::canonical_email;

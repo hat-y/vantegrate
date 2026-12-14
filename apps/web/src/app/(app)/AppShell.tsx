@@ -15,6 +15,7 @@ import { AppLauncher } from '@/core/navigation/AppLauncher';
 import { ActiveAppBadge } from '@/core/components/ui/ActiveAppBadge';
 import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { UserProfileDropdown } from '@/core/components/ui/UserProfileDropdown';
+import { VantiosChat } from '@/core/modules/vantios/VantiosChat';
 import { buildTabHref } from '@/core/tabs/VantegrateCatalogAdapter';
 import { installJwt401Interceptor } from '@/core/tabs/hooks/useLogoutCleanup';
 import { useLogout } from '@/core/auth/useLogout';
@@ -26,6 +27,8 @@ export interface AppShellProps {
   profile: string;
   /** `setup:manage` from /me (S23): the only gate of the Setup entries. */
   canManageSetup: boolean;
+  /** Tenant holds the `vantios` licence. The chat is not an app in the launcher. */
+  vantios?: boolean;
 }
 
 export default function AppShell({
@@ -33,6 +36,7 @@ export default function AppShell({
   username,
   profile,
   canManageSetup,
+  vantios = false,
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -226,6 +230,7 @@ export default function AppShell({
           {children}
         </section>
       </main>
+      {vantios ? <VantiosChat username={username} /> : null}
     </div>
   );
 }

@@ -12,14 +12,17 @@ pub const ASSISTANT_RUNTIME: &str = "assistant-runtime";
 pub const ARCONTE: &str = "arconte";
 /// Product media (T45).
 pub const MEDIA: &str = "media";
+/// VantiOS, the shell copilot. A licence only: it has no app and no tab.
+pub const VANTIOS: &str = "vantios";
 
 /// Every module key, sorted (the order `/me` and the store list them in).
-pub const MODULE_KEYS: [&str; 5] = [
+pub const MODULE_KEYS: [&str; 6] = [
     ARCONTE,
     ASSISTANT_RUNTIME,
     MEDIA,
     SELLIUM_CHAT,
     SELLIUM_ORDERS,
+    VANTIOS,
 ];
 
 pub fn is_module_key(key: &str) -> bool {

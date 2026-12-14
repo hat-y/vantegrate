@@ -40,7 +40,12 @@ async fn me_lists_the_modules_the_tenant_is_licensed_for() {
     let res = call(Method::GET, ME, Some(&t), None).await;
     assert_eq!(
         res.body["modules"],
-        json!(["assistant-runtime", "sellium-chat", "sellium-orders"])
+        json!([
+            "assistant-runtime",
+            "sellium-chat",
+            "sellium-orders",
+            "vantios"
+        ])
     );
     reset().await;
 }

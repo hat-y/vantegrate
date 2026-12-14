@@ -5,12 +5,13 @@
 
 use super::*;
 
-const ALL: [&str; 5] = [
+const ALL: [&str; 6] = [
     "arconte",
     "assistant-runtime",
     "media",
     "sellium-chat",
     "sellium-orders",
+    "vantios",
 ];
 
 #[tokio::test]

@@ -53,6 +53,10 @@ module_marker!(
     /// Product media (T45).
     Media = modules::MEDIA
 );
+module_marker!(
+    /// VantiOS shell copilot. Not an app in the launcher.
+    Vantios = modules::VANTIOS
+);
 
 /// `Ok` when `key` is among the tenant's licensed `modules`; `403 MODULE_NOT_LICENSED` otherwise.
 pub fn require_module(modules: &[String], key: &str) -> Result<(), ApiError> {
@@ -149,13 +153,14 @@ mod tests {
     }
 
     #[test]
-    fn the_markers_name_the_five_known_modules() {
+    fn the_markers_name_the_known_modules() {
         let keys = [
             Arconte::KEY,
             AssistantRuntime::KEY,
             Media::KEY,
             SelliumChat::KEY,
             SelliumOrders::KEY,
+            Vantios::KEY,
         ];
         assert_eq!(keys, modules::MODULE_KEYS);
     }

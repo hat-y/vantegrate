@@ -80,8 +80,9 @@ async fn schema(
     // FLS (S28): only the fields the caller may read, each flagged with whether it may edit it.
     fields.items.retain_mut(|f| {
         let key = payload_key(&f.api_name);
-        let readable = field_allowed(&principal, &object, key, Action::Read);
-        f.editable = Some(readable && field_allowed(&principal, &object, key, Action::Edit));
+        let readable = field_allowed(&principal.capabilities, &object, key, Action::Read);
+        f.editable =
+            Some(readable && field_allowed(&principal.capabilities, &object, key, Action::Edit));
         readable
     });
     fields.total = fields.items.len() as i64;

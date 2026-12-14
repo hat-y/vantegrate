@@ -74,7 +74,7 @@ pub(crate) fn record_id(raw: &str) -> Result<Uuid, ApiError> {
 /// [`ALWAYS_READABLE`]: like Salesforce's record name, every caller who reaches a record may read
 /// its `Name` (writing it still needs the grant).
 pub(crate) fn field_allowed(
-    principal: &Principal,
+    capabilities: &vantegrate_core_types::grants::CapabilitySet,
     object: &ObjectRow,
     key: &str,
     action: Action,
@@ -84,9 +84,7 @@ pub(crate) fn field_allowed(
     let allows = |a| {
         variants.iter().any(|name| {
             let resource = format!("{}.{name}", object.permission_resource);
-            principal
-                .capabilities
-                .allows(ResourceType::Field, &resource, a)
+            capabilities.allows(ResourceType::Field, &resource, a)
         })
     };
     match action {
@@ -107,7 +105,7 @@ pub(crate) fn readable_fields(
     object: &ObjectRow,
     mut fields: Vec<RecordField>,
 ) -> Vec<RecordField> {
-    fields.retain(|f| field_allowed(principal, object, f.key(), Action::Read));
+    fields.retain(|f| field_allowed(&principal.capabilities, object, f.key(), Action::Read));
     fields
 }
 
@@ -121,7 +119,7 @@ pub(crate) fn shape(
 ) -> RecordDto {
     let mut data = row.data();
     data.retain(|key, _| {
-        field_allowed(principal, object, key, Action::Read)
+        field_allowed(&principal.capabilities, object, key, Action::Read)
             && projection.is_none_or(|keys| keys.contains(key))
     });
     row.dto(data)
@@ -136,7 +134,7 @@ fn check_writable(
     keys: impl Iterator<Item = String>,
 ) -> Result<(), ApiError> {
     let denied: Vec<FieldError> = keys
-        .filter(|k| !field_allowed(principal, object, k, Action::Edit))
+        .filter(|k| !field_allowed(&principal.capabilities, object, k, Action::Edit))
         .map(|k| FieldError {
             pointer: format!("/data/{}", k.replace('~', "~0").replace('/', "~1")),
             detail: format!("missing capability to edit {k}"),

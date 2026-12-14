@@ -26,6 +26,7 @@ mod settings;
 mod setup_audit;
 mod sharing;
 mod stored_objects;
+mod vantios;
 mod views;
 
 use sqlx::postgres::PgPoolOptions;
@@ -659,6 +660,9 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
+            "ai_messages",
+            "ai_run_events",
+            "ai_threads",
             "arconte_document_counters",
             "arconte_document_lines",
             "arconte_documents",
