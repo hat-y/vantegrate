@@ -318,3 +318,84 @@ async fn store_cache_serves_a_lookup_within_its_ttl_and_is_bypassed_when_disable
         "a store without a cache sees the deactivation immediately"
     );
 }
+
+// ── Caddy on-demand TLS `ask` (S1a): GET /internal/tenant-status?domain=<host> ─────────────────
+// The domain comes ONLY from the query; the server runs with BASE_DOMAIN=localhost.
+
+async fn ask(query: &str, host: &str) -> reqwest::Response {
+    client()
+        .get(format!("{}/internal/tenant-status{query}", base()))
+        .header("host", host)
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn assert_ask_problem(query: &str, status: u16, code: &str) {
+    let res = ask(query, "acme.localhost:3000").await;
+    assert_eq!(res.status().as_u16(), status, "{query}");
+    let ct = res.headers()["content-type"].to_str().unwrap().to_string();
+    assert!(ct.starts_with("application/problem+json"), "{query}: {ct}");
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(body["code"], code, "{query}: {body}");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn ask_answers_200_for_an_active_tenant_host_only() {
+    for q in ["?domain=acme.localhost", "?domain=GLOBEX.Localhost"] {
+        let res = ask(q, "ghost.localhost").await; // Host is ignored
+        assert_eq!(res.status().as_u16(), 200, "{q}");
+        assert!(res.text().await.unwrap().len() <= 2, "{q}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn ask_answers_404_for_unknown_apex_nested_and_foreign_domains() {
+    for q in [
+        "?domain=ghost.localhost",
+        "?domain=localhost",
+        "?domain=a.acme.localhost",
+        "?domain=acme.other.test",
+        "?domain=acme.localhost.evil.test",
+    ] {
+        assert_ask_problem(q, 404, "TENANT_NOT_FOUND").await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn ask_answers_404_for_an_inactive_tenant() {
+    let admin = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&std::env::var("TENANCY_ADMIN_DATABASE_URL").expect("TENANCY_ADMIN_DATABASE_URL"))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO tenants (id, slug, name, is_active) VALUES ($1, 'asleep', 'Asleep', false) \
+         ON CONFLICT (slug) DO UPDATE SET is_active = false",
+    )
+    .bind(uuid::Uuid::now_v7())
+    .execute(&admin)
+    .await
+    .unwrap();
+    assert_ask_problem("?domain=asleep.localhost", 404, "TENANT_NOT_FOUND").await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn ask_answers_400_validation_error_for_a_missing_empty_or_oversized_domain() {
+    let long = format!("?domain={}.localhost", "a".repeat(260));
+    for q in ["", "?domain=", "?other=acme.localhost", long.as_str()] {
+        assert_ask_problem(q, 400, "VALIDATION_ERROR").await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL"]
+async fn ask_ignores_the_host_header() {
+    // A valid tenant Host does not make an invalid query domain pass.
+    let res = ask("?domain=ghost.localhost", "acme.localhost").await;
+    assert_eq!(res.status().as_u16(), 404);
+}
