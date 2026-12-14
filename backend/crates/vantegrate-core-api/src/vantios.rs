@@ -8,6 +8,7 @@
 //! inserts nothing. The client going away cancels the model stream; the run is still finalized.
 //! Tools are the read-only catalog filtered by the caller's licences and capabilities.
 
+mod actions;
 mod pricing;
 mod run;
 mod tools;
@@ -39,6 +40,7 @@ use vantegrate_core_types::vantios::{
 
 use crate::app::AppState;
 use crate::auth::parse_json;
+use crate::capability::Principal;
 use crate::error::ApiError;
 use crate::modules::{RequireModule, Vantios};
 use crate::navigation::assemble_navigation;
@@ -51,7 +53,8 @@ const RUN_DEADLINE: Duration = Duration::from_secs(150);
 /// Events buffered between the run and a slow client.
 const CLIENT_BUFFER: usize = 64;
 
-/// Tools that change data. Phase 1 never catalogs them and never runs them.
+/// Tools that change data. They are offered only with their write capability and never run in the
+/// turn: they store a pending action that the owner confirms (`actions`).
 const WRITE_TOOLS: &[&str] = &[
     "records.create",
     "records.update",
@@ -69,6 +72,8 @@ pub fn routes() -> Router<AppState> {
         .route("/threads/{id}", get(read_thread))
         .route("/threads/{id}/runs", post(run))
         .route("/threads/{id}/runs/{run_id}", get(replay))
+        .route("/actions/{id}/confirm", post(actions::confirm))
+        .route("/actions/{id}/reject", post(actions::reject))
 }
 
 pub fn is_write_tool(name: &str) -> bool {
@@ -94,7 +99,9 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         tools.push("arconte.list_docs");
         tools.push("arconte.get_doc");
     }
-    if has(SELLIUM_CHAT) || has(SELLIUM_ORDERS) {
+    if (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
+        && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute)
+    {
         tools.push("console.read_panel");
     }
     if (has(SELLIUM_CHAT) || has(ARCONTE))
@@ -103,6 +110,16 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         tools.push("console.summarize_thread");
     }
     tools.retain(|name| !is_write_tool(name));
+    tools
+}
+
+/// Everything this caller may be offered: the read tools and, with the capability, the write tools
+/// (which only propose). The executors ask this same question again before running.
+pub fn catalog(principal: &Principal) -> Vec<&'static str> {
+    let mut tools = phase1_catalog(&principal.modules, &principal.capabilities);
+    if !tools.is_empty() && actions::write_allowed(principal, tools::APPROVE_DOC).is_ok() {
+        tools.push(tools::APPROVE_DOC);
+    }
     tools
 }
 
@@ -357,7 +374,7 @@ async fn run(
     messages.extend(run::history_window(&past));
     messages.push(vantegrate_core_outbound::LlmMessage::User { content: text });
 
-    let catalog = phase1_catalog(&principal.modules, &principal.capabilities);
+    let catalog = catalog(&principal);
     let input = turn::RunInput {
         message_id: new_id(),
         model: choice.model,
@@ -373,6 +390,7 @@ async fn run(
         nav,
         chip,
         delimiter: new_data_delimiter(),
+        thread_id: thread.id,
     };
     let (client_tx, client_rx) = mpsc::channel::<Result<Bytes, Infallible>>(CLIENT_BUFFER);
     // The run owns its task: it ends when the turn does (answer, error, deadline or the client
@@ -489,6 +507,12 @@ mod tests {
         );
         assert!(unlicensed.is_empty());
         let without = phase1_catalog(&modules, &caps(&[]));
+        assert!(!without.contains(&"console.read_panel"));
+        let panel = phase1_catalog(
+            &["vantios".into(), "sellium-chat".into()],
+            &caps(&["tool.chat-console-read:execute"]),
+        );
+        assert!(panel.contains(&"console.read_panel"));
         assert!(!without.iter().any(|t| t.starts_with("arconte.")));
         assert!(!without.iter().any(|t| is_write_tool(t)));
         let with = phase1_catalog(&modules, &caps(&["arconte_documents:read"]));

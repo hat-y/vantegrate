@@ -9,6 +9,9 @@
 //! - `slow`: `A`, 700 ms of silence, `B`;
 //! - `invent`: asks for `records.delete` (a tool nobody offered), then answers `No puedo.`;
 //! - `rget|<object>|<id>`: asks for `records.get` of that record, then answers `Listo.`;
+//! - `approve|<doc id>`: asks for `arconte.approve_doc` of that document, then answers
+//!   `Esperando tu confirmación.`;
+//! - `rlist|<object>`: asks for `records.list` of that object, then answers `Listo.`;
 //! - `hang`: `Parcial`, then silence for 30 s (the client cancels meanwhile);
 //! - `rl`: HTTP 429.
 //!
@@ -179,6 +182,10 @@ fn script(body: &Value) -> Option<Vec<Step>> {
             &json!({"object": args.first(), "id": args.get(1)}),
         ),
         ("rget", true) => finish(vec![text("Listo.")]),
+        ("approve", false) => tool_call("arconte.approve_doc", &json!({"id": args.first()})),
+        ("approve", true) => finish(vec![text("Esperando tu confirmación.")]),
+        ("rlist", false) => tool_call("records.list", &json!({"object": args.first()})),
+        ("rlist", true) => finish(vec![text("Listo.")]),
         ("hang", _) => vec![text("Parcial"), Step::Sleep(30_000)],
         _ => finish(vec![text("?")]),
     })
