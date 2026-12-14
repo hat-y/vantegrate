@@ -249,10 +249,35 @@ test.describe('VantiOS chat', () => {
 
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-instrucciones'));
       await expect(page.getByRole('heading', { level: 1, name: 'Instrucciones por cliente' })).toBeVisible();
-      const layers = page.getByRole('list', { name: 'Capas del prompt, de arriba hacia abajo' });
-      await expect(layers).toBeVisible();
-      await expect(layers.getByRole('listitem')).toHaveCount(5);
+      // Three tabs, the draft status strip under the header, what VantiOS already brings, and the Probar panel.
+      await expect(page.getByRole('tablist', { name: 'Bloques del perfil' }).getByRole('tab')).toHaveText([
+        'Sobre el negocio',
+        'Reglas',
+        'Tono',
+      ]);
       await expect(page.getByLabel('Quiénes somos')).toBeVisible();
+      await expect(page.getByLabel('Palabras propias')).toBeVisible();
+      const strip = page.getByRole('status', { name: 'Estado del borrador' });
+      await expect(strip).toBeVisible();
+      await expect(strip).toContainText(/Hoy usan la v\d+|Todavía no hay versión publicada/);
+      const heading = page.getByRole('heading', { level: 1, name: 'Instrucciones por cliente' });
+      const headingBox = await heading.boundingBox();
+      const stripBox = await strip.boundingBox();
+      expect(stripBox && headingBox && stripBox.y >= headingBox.y + headingBox.height).toBe(true);
+      await expect(page.getByRole('button', { name: 'Versiones' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Lo que ya trae VantiOS' })).toBeVisible();
+      await expect(page.getByRole('list', { name: 'Capas comunes de VantiOS' }).getByText('Bloqueado')).toBeVisible();
+      await expect(page.getByRole('tablist', { name: 'Vista previa' }).getByRole('tab')).toHaveText(['Probar', 'Cómo se arma']);
+      await expect(page.getByLabel('Pregunta de prueba')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Probar borrador' })).toBeVisible();
+      await page.getByRole('tab', { name: 'Reglas' }).click();
+      await expect(page.getByLabel('Reglas generales')).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Alcance de las reglas' }).getByRole('button').first()).toHaveText('Generales');
+      await page.getByRole('tab', { name: 'Tono' }).click();
+      await expect(page.getByRole('radio', { name: /Cercano/ })).toBeVisible();
+      await page.getByRole('tab', { name: 'Cómo se arma' }).click();
+      await expect(page.getByRole('list', { name: 'Capas del prompt' })).toBeVisible();
+      await page.getByRole('tab', { name: 'Probar' }).click();
       await page.waitForLoadState('networkidle');
       await shot(page, info, 'setup-4-instructions');
     } finally {
