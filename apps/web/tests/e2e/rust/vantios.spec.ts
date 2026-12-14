@@ -195,16 +195,22 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: the four VantiOS pages (General, Modelos, Consumo y topes, Instrucciones) render for the administrator, without permissions', async ({ browser }, info) => {
+  test('setup: the VantiOS pages (General, Modelos, Consumo y topes, Instrucciones, Conversaciones) render for the administrator, without permissions', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     try {
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
       await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
-      // The group has exactly these four entries, in this order: Modelos comes with the admin grant (S26).
+      // The group has exactly these entries, in this order: Modelos (S26) and Conversaciones (S27) come with the admin grants.
       const entries = page
         .getByRole('navigation', { name: 'Secciones de Configuración' })
         .locator('a[href^="/setup/administracion/vantios"]');
-      await expect(entries).toHaveText(['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']);
+      await expect(entries).toHaveText([
+        'General',
+        'Modelos',
+        'Consumo y topes',
+        'Instrucciones por cliente',
+        'Conversaciones',
+      ]);
       // General: no permissions, no actions table, nothing about grants (S19).
       await expect(page.getByText('Herramientas y permisos')).toHaveCount(0);
       await expect(page.getByText('Acciones que pueden cambiar datos')).toHaveCount(0);

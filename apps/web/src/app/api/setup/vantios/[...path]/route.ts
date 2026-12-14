@@ -31,6 +31,10 @@ const ROUTES: { method: string; pattern: RegExp }[] = [
   { method: 'GET', pattern: /^versions\/\d+$/ },
   { method: 'POST', pattern: /^versions\/\d+\/restore$/ },
   { method: 'POST', pattern: /^playground$/ },
+  // Conversations for diagnosis (S27, S30): the list with its filters, one conversation and its text export.
+  { method: 'GET', pattern: /^conversations$/ },
+  { method: 'GET', pattern: /^conversations\/[0-9a-fA-F-]{36}$/ },
+  { method: 'GET', pattern: /^conversations\/[0-9a-fA-F-]{36}\/export$/ },
 ];
 
 async function relay(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
@@ -55,6 +59,9 @@ async function relay(req: NextRequest, ctx: Ctx): Promise<NextResponse> {
     path: `${UPSTREAM}/${tail}`,
     method: req.method,
     bodyText,
+    // Only the conversations list has a query string (filters, sort, page).
+    search: tail === 'conversations' ? new URL(req.url).search : '',
+    binary: tail.endsWith('/export'),
   });
 }
 

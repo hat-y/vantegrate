@@ -1,5 +1,7 @@
 import type {
   PermissionSet,
+  VantiosConversationDetailDto,
+  VantiosConversationListDto,
   VantiosActionDto,
   VantiosModelCatalogDto,
   VantiosModelsSettingsDto,
@@ -64,6 +66,41 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Filters of the conversations list: the names of the query string of the API (Spanish). */
+export interface ConversationFilters {
+  q?: string;
+  persona?: string;
+  desde?: string;
+  hasta?: string;
+  app?: string;
+  conError?: boolean;
+  marcadasNegativo?: boolean;
+  orden?: string;
+  dir?: 'asc' | 'desc';
+  pagina?: number;
+  porPagina?: number;
+}
+
+export function conversationsQuery(f: ConversationFilters): string {
+  const params = new URLSearchParams();
+  const set = (key: string, value: string | number | undefined) => {
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  };
+  set('q', f.q?.trim());
+  set('persona', f.persona);
+  set('desde', f.desde);
+  set('hasta', f.hasta);
+  set('app', f.app);
+  if (f.conError) params.set('con_error', 'true');
+  if (f.marcadasNegativo) params.set('marcadas_negativo', 'true');
+  set('orden', f.orden);
+  set('dir', f.dir);
+  set('pagina', f.pagina);
+  set('por_pagina', f.porPagina);
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
 const send = (method: string, body?: unknown): RequestInit => ({
   method,
   body: body === undefined ? undefined : JSON.stringify(body),
@@ -80,6 +117,18 @@ export const vantiosAdmin = {
   putModelsSettings: (dto: VantiosModelsSettingsDto) =>
     request<VantiosModelsSettingsDto>('models-settings', send('PUT', dto)),
   getActions: () => request<VantiosActionDto[]>('actions'),
+  /** Needs the grant `tool.vantios-conversations:execute` (S27). */
+  listConversations: (filters: ConversationFilters) =>
+    request<VantiosConversationListDto>(`conversations${conversationsQuery(filters)}`),
+  /** Opening a conversation is audited by the server (who, which thread). */
+  getConversation: (id: string) =>
+    request<VantiosConversationDetailDto>(`conversations/${encodeURIComponent(id)}`),
+  /** The conversation as plain text for an analysis agent (S30); audited as an export. */
+  exportConversation: async (id: string): Promise<string> => {
+    const res = await fetch(`${BASE}/conversations/${encodeURIComponent(id)}/export`, { cache: 'no-store' });
+    if (!res.ok) throw await parseError(res);
+    return res.text();
+  },
   getUsage: () => request<VantiosUsageDto>('usage'),
   getProfile: () => request<VantiosProfileDto>('profile'),
   putDraft: (content: VantiosProfileContentDto) =>
@@ -102,6 +151,7 @@ export const vantiosAdmin = {
 export const SETTINGS_KEY = ['setup', 'vantios', 'settings'] as const;
 export const MODELS_KEY = ['setup', 'vantios', 'models'] as const;
 export const MODELS_SETTINGS_KEY = ['setup', 'vantios', 'models-settings'] as const;
+export const CONVERSATIONS_KEY = ['setup', 'vantios', 'conversations'] as const;
 export const ACTIONS_KEY = ['setup', 'vantios', 'actions'] as const;
 export const USAGE_KEY = ['setup', 'vantios', 'usage'] as const;
 export const PROFILE_KEY = ['setup', 'vantios', 'profile'] as const;

@@ -4,7 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { MeUser } from '@vantegrate/api-types';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
-import { VANTIOS_MODELS_PERMISSION } from '@/core/setup/vantiosSection';
+import { VANTIOS_CONVERSATIONS_PERMISSION, VANTIOS_MODELS_PERMISSION } from '@/core/setup/vantiosSection';
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME } from './session-cookie';
 import {
   REFRESHED_MARKER_COOKIE,
@@ -97,6 +97,18 @@ export function canChooseVantiosModels(me: MeResult): boolean {
     me.kind === 'ok' &&
     me.modules.includes(VANTIOS_MODULE) &&
     me.user.permissions.includes(VANTIOS_MODELS_PERMISSION)
+  );
+}
+
+/**
+ * Setup › VantiOS › Conversaciones: the tenant is licensed AND `/me` lists the grant
+ * `tool.vantios-conversations:execute` (included in the administrator sets, S27).
+ */
+export function canReadVantiosConversations(me: MeResult): boolean {
+  return (
+    me.kind === 'ok' &&
+    me.modules.includes(VANTIOS_MODULE) &&
+    me.user.permissions.includes(VANTIOS_CONVERSATIONS_PERMISSION)
   );
 }
 

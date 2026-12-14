@@ -41,3 +41,23 @@ describe('withActionGrants and the models grant (S26)', () => {
     ]);
   });
 });
+
+describe('withActionGrants and the conversations grant (S27)', () => {
+  const CONVERSATIONS = 'tool.vantios-conversations:execute';
+
+  it('adds and removes the conversations grant like any other, never touching the models one', () => {
+    const base = ['orders:edit', 'tool.vantios-models:execute', 'tool.vantios:execute'];
+    expect(withActionGrants(base, [], new Set([CONVERSATIONS, 'tool.vantios-models:execute']))).toEqual([
+      'orders:edit',
+      CONVERSATIONS,
+      'tool.vantios-models:execute',
+      'tool.vantios:execute',
+    ]);
+    // Switching it off removes only it.
+    expect(withActionGrants([...base, CONVERSATIONS], [], new Set(['tool.vantios-models:execute']))).toEqual([
+      'orders:edit',
+      'tool.vantios-models:execute',
+      'tool.vantios:execute',
+    ]);
+  });
+});
