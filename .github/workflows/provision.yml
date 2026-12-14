@@ -91,7 +91,8 @@ jobs:
             sudo test -f "${DIR}/vars.env" || { echo "::error::${DIR}/vars.env missing (run backend-cd first)"; exit 1; }
             sudo mkdir -p "${DIR}/tenants"
             sudo cp "${SRC}" "${DIR}/tenants/${SLUG}.toml"
-            sudo chmod 0640 "${DIR}/tenants/${SLUG}.toml"
+            # The API image runs as a non-root user; the file holds no secrets (it is in the repo).
+            sudo chmod 0644 "${DIR}/tenants/${SLUG}.toml"
             cd "${DIR}"
             COMPOSE="sudo docker compose --env-file ${DIR}/vars.env -f ${DIR}/docker-compose.prod.yml"
             # stdout carries one-time passwords of new users: count the lines, never print them.
