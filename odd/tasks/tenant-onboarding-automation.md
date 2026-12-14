@@ -32,8 +32,8 @@ PR, merge it, and the initial admin receives an invitation e-mail. One reviewed 
 ## Tasks
 
 - [x] T1 — S1a — API `ask` endpoint for on-demand TLS (vantegrate backend, tests) — inline — commit: cf4b7cf
-- [ ] T2 — S2, S5 — `provision` invites the new users by e-mail; compose `provision` service gets the mailer
-  env — inline — commit: _
+- [x] T2 — S2, S5 — `provision` invites the new users by e-mail; compose `provision` service gets the mailer
+  env — inline — commit: a8a69e3
 - [ ] T3 — S3 — `tenant-provision` workflow on merge of `deploy/tenants/*.toml` (+ `deploy/**` in
   backend checks) — inline — commit: _
 - [ ] T4 — S1b — wildcard `on_demand` block in braviktools-back Caddy template (other repository; needs
