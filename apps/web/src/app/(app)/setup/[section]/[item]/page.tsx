@@ -282,11 +282,11 @@ async function renderAssistantRuntimePage(): Promise<React.ReactElement> {
         <section className="space-y-4 p-6">
           <header>
             <h1 className="font-display text-2xl font-bold text-text-main">
-              Configuración General
+              Asistente del chat
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-text-muted">
-              Edita el prompt del sistema y los parámetros comerciales del
-              agente asignado a este bot.
+              Editá las instrucciones y los parámetros del asistente que
+              responde en el chat de Sellium.
             </p>
           </header>
           <div

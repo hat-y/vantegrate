@@ -17,9 +17,9 @@ export const SETUP_REGISTRY: SetupSection[] = [
     items: [
       {
         ID: 'general',
-        LABEL: 'Configuración General',
+        LABEL: 'Asistente del chat',
         DESCRIPTION:
-          'Prompt del sistema, temperatura y parámetros base de los agentes de IA.',
+          'Instrucciones y parámetros del asistente que responde en el chat de Sellium.',
       },
     ],
   },

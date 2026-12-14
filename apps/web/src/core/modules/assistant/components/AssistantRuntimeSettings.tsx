@@ -34,8 +34,9 @@
 //   - Lifecycle handlers use the canonical `ActionResult<T>` envelope from
 //     the actions module; no `as` cast is applied to the result.
 
-import { useCallback, useMemo, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useToast } from "@/core/components/ui/Toast";
+import { SetupPageHeader } from "@/core/setup/components/ui";
 import {
   STATUS_LABELS,
   type ActionResult,
@@ -142,6 +143,7 @@ export default function AssistantRuntimeSettings({
     initialSelection?.assistantConfig ?? DEFAULT_DRAFT_CONFIG,
   );
 
+  const { toast } = useToast();
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
   const [lifecycleKind, setLifecycleKind] = useState<LifecycleKind | null>(
     null,
@@ -267,6 +269,9 @@ export default function AssistantRuntimeSettings({
   // Save
   // -------------------------------------------------------------------------
 
+  // The retry button lives in a toast; always run the latest save handler.
+  const saveRef = useRef<() => Promise<void>>(async () => {});
+
   const handleSave = useCallback(async () => {
     if (!selected) return;
     if (!draftSavable) return;
@@ -291,10 +296,30 @@ export default function AssistantRuntimeSettings({
       } else {
         setSave({ kind: "error", message: result.error, code: result.code });
       }
+    } catch {
+      // The action threw instead of returning `ok:false`: leave the saving
+      // state, keep the edits and offer a retry.
+      setSave({ kind: "idle" });
+      toast({
+        type: "error",
+        title: "No se pudo guardar. Reintentá.",
+        action: { label: "Reintentar", onClick: () => void saveRef.current() },
+      });
     } finally {
       setLifecycleKind(null);
     }
-  }, [selected, draftSavable, lifecyclePending, draftTemplate, draftConfig]);
+  }, [
+    selected,
+    draftSavable,
+    lifecyclePending,
+    draftTemplate,
+    draftConfig,
+    toast,
+  ]);
+
+  useEffect(() => {
+    saveRef.current = handleSave;
+  }, [handleSave]);
 
   const handleDiscard = useCallback(() => {
     if (!selected) return;
@@ -454,12 +479,12 @@ export default function AssistantRuntimeSettings({
           className="bg-surface border border-border-subtle rounded-xl p-8 text-sm text-text-main"
         >
           <p className="font-semibold">
-            Todavía no hay versiones de este agente.
+            Todavía no hay versiones del asistente del chat.
           </p>
           <p className="mt-1 text-text-muted">
-            Si necesitás inicializar el agente, ejecutá la herramienta de
-            recuperación provista por el backend. Cuando se cree el primer
-            registro, vas a poder editarlo acá.
+            Todavía no se puede crear la primera versión desde esta pantalla.
+            Pedile a soporte de Vantegrate que inicialice el asistente del
+            chat; cuando exista, vas a poder editarlo acá.
           </p>
         </div>
       </section>
@@ -561,28 +586,15 @@ export default function AssistantRuntimeSettings({
 
 function PageHeader(): React.ReactElement {
   return (
-    <header>
-      <nav className="text-xs text-text-muted mb-2" aria-label="Migas">
-        <Link href="/setup" className="hover:text-primary">
-          Configuración
-        </Link>
-        <span className="mx-1.5">/</span>
-        <Link href="/setup/agentes" className="hover:text-primary">
-          Agentes
-        </Link>
-        <span className="mx-1.5">/</span>
-        <span className="text-text-main font-semibold">
-          Configuración General
-        </span>
-      </nav>
-      <h1 className="font-display text-2xl font-bold text-text-main">
-        Configuración General
-      </h1>
-      <p className="mt-1 text-sm text-text-muted max-w-2xl">
-        Edita el prompt del sistema y los parámetros comerciales del agente
-        asignado a este bot.
-      </p>
-    </header>
+    <SetupPageHeader
+      crumbs={[
+        { label: "Configuración", href: "/setup" },
+        { label: "Sellium" },
+        { label: "Asistente del chat" },
+      ]}
+      title="Asistente del chat"
+      description="Editá el prompt del sistema y los parámetros comerciales del asistente que responde en el chat de Sellium."
+    />
   );
 }
 

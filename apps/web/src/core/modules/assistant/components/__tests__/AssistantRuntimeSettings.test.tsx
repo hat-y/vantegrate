@@ -21,7 +21,8 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithToasts as render } from './AssistantRuntimeSettings.testUtils';
 
 // next/navigation hooks need an app router context; mock the hooks we use.
 vi.mock('next/navigation', () => ({
@@ -172,7 +173,7 @@ describe('AssistantRuntimeSettings — empty + error states', () => {
         /todav\u00eda/i.test(el.textContent ?? ''),
       );
       expect(recovered).toBeDefined();
-      expect(recovered?.textContent ?? '').toMatch(/recuperaci\u00f3n/i);
+      expect(recovered?.textContent ?? '').not.toMatch(/herramienta de recuperaci\u00f3n/i);
     });
   });
 

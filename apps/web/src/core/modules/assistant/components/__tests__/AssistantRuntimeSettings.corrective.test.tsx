@@ -24,7 +24,8 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithToasts as render } from './AssistantRuntimeSettings.testUtils';
 
 // next/navigation hooks need an app router context; mock the hooks we use.
 vi.mock('next/navigation', () => ({
