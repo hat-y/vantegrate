@@ -99,8 +99,34 @@ describe('POST /api/auth/password', () => {
     const res = await post();
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
-      error: expect.stringContaining('12 caracteres'),
+      error: expect.stringContaining('8 caracteres'),
       pointers: ['/newPassword'],
+    });
+  });
+
+  it('PASSWORD_TOO_WEAK keeps its code, level and hints for the strength bar', async () => {
+    await start({
+      status: 400,
+      headers: { 'content-type': 'application/problem+json' },
+      body: JSON.stringify({
+        title: 'Weak',
+        status: 400,
+        detail: 'x',
+        code: 'PASSWORD_TOO_WEAK',
+        errors: [
+          { pointer: '/newPassword', detail: 'level:1' },
+          { pointer: '/newPassword', detail: 'hint:avoid_common' },
+          { pointer: '/newPassword', detail: 'hint:add_length' },
+        ],
+      }),
+    });
+    const res = await post();
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.stringContaining('demasiado débil'),
+      code: 'PASSWORD_TOO_WEAK',
+      level: 1,
+      hints: ['avoid_common', 'add_length'],
     });
   });
 

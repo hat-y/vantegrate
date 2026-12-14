@@ -4,8 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ForgotPasswordForm } from '../ForgotPasswordForm';
 
+vi.mock('next/image', () => ({
+  // eslint-disable-next-line @next/next/no-img-element
+  default: (p: { alt: string; src: string }) => <img alt={p.alt} src={p.src} />,
+}));
+
 const SENT =
-  'Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña. Revisá tu bandeja (y spam).';
+  'Si el correo está registrado, te enviamos un enlace para elegir una contraseña nueva. El enlace vence en 1 hora y sirve una sola vez.';
 
 afterEach(() => {
   cleanup();
@@ -20,7 +25,7 @@ function stubForgot(status: number) {
 
 function ask(email: string) {
   fireEvent.change(screen.getByLabelText('Correo electrónico'), { target: { value: email } });
-  fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Enviarme el enlace' }));
 }
 
 describe('/olvide-contrasena', () => {
@@ -33,7 +38,9 @@ describe('/olvide-contrasena', () => {
     expect(url).toBe('/api/auth/password/forgot');
     expect(init.method).toBe('POST');
     expect(JSON.parse(init.body as string)).toEqual({ email: 'ana@sapsa.com' });
-    expect(screen.getByRole('link', { name: 'Volver a iniciar sesión' }).getAttribute('href')).toBe('/login');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Revisá tu correo');
+    expect(screen.getByText(/Revisá spam o correo no deseado/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: '← Volver a iniciar sesión' }).getAttribute('href')).toBe('/login');
   });
 
   it('shows the very same message for any email (the BFF answers alike)', async () => {

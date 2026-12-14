@@ -21,7 +21,7 @@ async function loginWith(page: import('@playwright/test').Page, password: string
   await page.goto(tenantUrl(SLUG, '/login'));
   await page.getByLabel('Correo electrónico').fill(email);
   await page.getByLabel('Contraseña', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   // A user with no permission sets lands on /inicio ("sin aplicaciones"): any page but /login.
   await page.waitForURL((url) => url.pathname !== '/login');
   await expect(page.getByRole('alert').filter({ hasText: 'incorrectos' })).toHaveCount(0);
@@ -65,8 +65,9 @@ test('admin invites a user, the user creates the password from the emailed link 
   await expect(page).toHaveURL(/\/restablecer-contrasena$/);
 
   await page.getByLabel('Contraseña', { exact: true }).fill(FIRST_PASSWORD);
-  await page.getByLabel('Repetir contraseña').fill(FIRST_PASSWORD);
-  await page.getByRole('button', { name: 'Crear contraseña' }).click();
+  await page.getByLabel('Repetí la contraseña').fill(FIRST_PASSWORD);
+  await expect(page.getByRole('meter')).toHaveAttribute('aria-valuetext', /Fuerte|Muy fuerte/);
+  await page.getByRole('button', { name: 'Guardar contraseña' }).click();
   await page.waitForURL('**/login?reset=ok');
   await expect(page.getByText('Listo, ya podés iniciar sesión')).toBeVisible();
 
@@ -88,14 +89,15 @@ test('forgot password: link from the login page, new password, login works', asy
 
   // An unknown email gets the very same message and no mail.
   const message =
-    'Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña. Revisá tu bandeja (y spam).';
+    'Si el correo está registrado, te enviamos un enlace para elegir una contraseña nueva. El enlace vence en 1 hora y sirve una sola vez.';
   await page.getByLabel('Correo electrónico').fill(`nadie.${Date.now().toString(36)}@example.test`);
-  await page.getByRole('button', { name: 'Enviar enlace' }).click();
+  await page.getByRole('button', { name: 'Enviarme el enlace' }).click();
   await expect(page.getByText(message)).toBeVisible();
+  await expect(page.getByText(/Revisá spam o correo no deseado/)).toBeVisible();
 
   await page.goto(tenantUrl(SLUG, '/olvide-contrasena'));
   await page.getByLabel('Correo electrónico').fill(email);
-  await page.getByRole('button', { name: 'Enviar enlace' }).click();
+  await page.getByRole('button', { name: 'Enviarme el enlace' }).click();
   await expect(page.getByText(message)).toBeVisible();
 
   // Mail 1 was the invitation; mail 2 is the recovery link.
@@ -104,13 +106,19 @@ test('forgot password: link from the login page, new password, login works', asy
   await page.goto(tenantUrl(SLUG, `/restablecer-contrasena?token=${tokenOf(recovery)}`));
   await expect(page.getByRole('heading', { name: 'Elegí una contraseña nueva' })).toBeVisible();
 
-  // A mismatch is caught on the page; a good pair goes through.
-  await page.getByLabel('Contraseña', { exact: true }).fill(SECOND_PASSWORD);
-  await page.getByLabel('Repetir contraseña').fill(`${SECOND_PASSWORD}-x`);
-  await page.getByRole('button', { name: 'Guardar contraseña' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'no coincide' })).toBeVisible();
-  await page.getByLabel('Repetir contraseña').fill(SECOND_PASSWORD);
-  await page.getByRole('button', { name: 'Guardar contraseña' }).click();
+  // Below Media or with a mismatch the button stays disabled; a good pair goes through.
+  const save = page.getByRole('button', { name: 'Guardar contraseña' });
+  await page.getByLabel('Contraseña nueva', { exact: true }).fill('12345678');
+  await page.getByLabel('Repetí la contraseña').fill('12345678');
+  await expect(page.getByRole('meter')).toHaveAttribute('aria-valuetext', 'Muy débil');
+  await expect(save).toBeDisabled();
+  await page.getByLabel('Contraseña nueva', { exact: true }).fill(SECOND_PASSWORD);
+  await page.getByLabel('Repetí la contraseña').fill(`${SECOND_PASSWORD}-x`);
+  await expect(page.getByRole('alert').filter({ hasText: 'no coinciden' })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByLabel('Repetí la contraseña').fill(SECOND_PASSWORD);
+  await expect(save).toBeEnabled();
+  await save.click();
   await page.waitForURL('**/login?reset=ok');
   await expect(page.getByText('Listo, ya podés iniciar sesión')).toBeVisible();
 
@@ -118,7 +126,7 @@ test('forgot password: link from the login page, new password, login works', asy
   await page.goto(tenantUrl(SLUG, '/login'));
   await page.getByLabel('Correo electrónico').fill(email);
   await page.getByLabel('Contraseña', { exact: true }).fill(FIRST_PASSWORD);
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Correo o contraseña incorrectos.' })).toBeVisible();
   await loginWith(page, SECOND_PASSWORD);
   await ctx.close();

@@ -136,7 +136,30 @@ describe('POST /api/auth/password/reset (public)', () => {
     reply = problem(400, 'VALIDATION_ERROR', 'too short');
     res = await reset(post('/api/auth/password/reset', body));
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toContain('al menos 12 caracteres');
+    expect(((await res.json()) as { error: string }).error).toContain('al menos 8 caracteres');
+    reply = {
+      status: 400,
+      headers: { 'content-type': 'application/problem+json' },
+      body: JSON.stringify({
+        status: 400,
+        detail: 'weak',
+        code: 'PASSWORD_TOO_WEAK',
+        errors: [
+          { pointer: '/newPassword', detail: 'level:0' },
+          { pointer: '/newPassword', detail: 'hint:avoid_sequence' },
+        ],
+      }),
+    };
+    res = await reset(post('/api/auth/password/reset', body));
+    expect([res.status, await res.json()]).toEqual([
+      400,
+      {
+        error: 'La contraseña es demasiado débil. Elegí una más larga o variada.',
+        code: 'PASSWORD_TOO_WEAK',
+        level: 0,
+        hints: ['avoid_sequence'],
+      },
+    ]);
     reply = problem(429, 'RATE_LIMITED', 'slow', { 'retry-after': '30' });
     res = await reset(post('/api/auth/password/reset', body));
     expect([res.status, res.headers.get('retry-after')]).toEqual([429, '30']);
