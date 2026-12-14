@@ -20,6 +20,8 @@ pub struct ReceivedMail {
     /// Envelope recipients (`RCPT TO`).
     pub to: Vec<String>,
     pub subject: String,
+    /// Names of the top-level message headers, in order (lowercase).
+    pub header_names: Vec<String>,
     /// Decoded `text/plain` part.
     pub text: String,
     /// Decoded `text/html` part.
@@ -104,12 +106,18 @@ fn parse(raw: &[u8], from: String, to: Vec<String>) -> ReceivedMail {
         from,
         to,
         subject: String::new(),
+        header_names: Vec::new(),
         text: String::new(),
         html: String::new(),
     };
     let Ok(parsed) = mailparse::parse_mail(raw) else {
         return mail;
     };
+    mail.header_names = parsed
+        .headers
+        .iter()
+        .map(|h| h.get_key().to_ascii_lowercase())
+        .collect();
     mail.subject = mailparse::MailHeaderMap::get_first_value(parsed.headers.as_slice(), "Subject")
         .unwrap_or_default();
     let mut stack = vec![&parsed];

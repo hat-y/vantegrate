@@ -242,4 +242,57 @@ mod tests {
         );
         assert!(sim.received().is_empty());
     }
+
+    #[tokio::test]
+    async fn crlf_in_name_subject_does_not_inject_headers() {
+        let sim = SmtpSimulator::start().await;
+        let mailer = Mailer::new(&config(sim.port())).unwrap();
+        let mut m = mail("ana@example.test");
+        m.to_name = "Ana\r\nBcc: victim@evil.test".into();
+        m.content.subject = "Hola\r\nBcc: victim@evil.test\r\nX-Injected: 1".into();
+        // Either refused outright or sent with the CRLF neutralised; never with a new header.
+        let sent = mailer.send(&m).await;
+        let got = sim.received();
+        match sent {
+            Ok(()) => {
+                assert_eq!(got.len(), 1);
+                assert_eq!(got[0].to, ["ana@example.test"]);
+                let names = &got[0].header_names;
+                assert!(
+                    !names.iter().any(|n| n == "bcc" || n == "x-injected"),
+                    "{names:?}"
+                );
+                assert_eq!(
+                    names.iter().filter(|n| *n == "subject").count(),
+                    1,
+                    "{names:?}"
+                );
+                assert_eq!(names.iter().filter(|n| *n == "to").count(), 1, "{names:?}");
+                // The CRLF survives only as encoded text of the one Subject header.
+                assert!(got[0].subject.starts_with("Hola"), "{:?}", got[0].subject);
+            }
+            Err(e) => {
+                assert_eq!(e, MailError::InvalidAddress);
+                assert!(got.is_empty());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_recipient_with_crlf_is_invalid_and_nothing_is_sent() {
+        let sim = SmtpSimulator::start().await;
+        let mailer = Mailer::new(&config(sim.port())).unwrap();
+        for to in [
+            "ana@example.test\r\nBcc: victim@evil.test",
+            "ana@example.test\nRCPT TO:<victim@evil.test>",
+            "ana\r\n@example.test",
+        ] {
+            assert_eq!(
+                mailer.send(&mail(to)).await,
+                Err(MailError::InvalidAddress),
+                "{to:?}"
+            );
+        }
+        assert!(sim.received().is_empty());
+    }
 }

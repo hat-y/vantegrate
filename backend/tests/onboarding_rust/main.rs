@@ -771,7 +771,7 @@ async fn forgot_validates_the_body_and_a_newer_link_replaces_the_older_one() {
     assert_ne!(first, second);
     redeem(&acme(), &first, PASSWORD)
         .await
-        .assert_problem(410, "LINK_EXPIRED");
+        .assert_problem(410, "LINK_INVALID");
     assert_eq!(redeem(&acme(), &second, PASSWORD).await.status, 204);
 }
 
@@ -1029,7 +1029,7 @@ async fn the_admin_can_resend_the_invitation_and_the_newest_link_is_the_only_one
     assert_ne!(first, second);
     token_info(&acme(), &first)
         .await
-        .assert_problem(410, "LINK_EXPIRED");
+        .assert_problem(410, "LINK_INVALID");
     assert_eq!(redeem(&acme(), &second, PASSWORD).await.status, 204);
 
     // Having a password now, the same action sends a one-hour recovery link.
@@ -1149,4 +1149,197 @@ async fn register_invites_instead_of_storing_a_password_somebody_else_typed() {
     again.assert_problem(409, "CONFLICT");
     assert_eq!(tokens_of(&pool, &who).await, 1);
     assert_mails(&who, 1).await;
+}
+
+// --- Hardening: Host-header injection, deactivated user, superseded links --------------------
+
+/// The configured template of the contract server (`http://{slug}.localhost:3000`).
+const ACME_LINK_PREFIX: &str = "http://acme.localhost:3000/restablecer-contrasena?token=";
+
+/// A request with an extra header (the helpers above only set `Host`).
+async fn call_with_headers(
+    method: Method,
+    host: &str,
+    extra: &[(&str, &str)],
+    path: &str,
+    token: Option<&str>,
+    json: Option<Value>,
+) -> Res {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap();
+    let url = format!("{}{path}", env("TENANCY_BASE_URL").trim_end_matches('/'));
+    let mut b = client
+        .request(method, url)
+        .header("host", host)
+        .header("x-forwarded-for", fresh_ip());
+    for (k, v) in extra {
+        b = b.header(*k, *v);
+    }
+    if let Some(t) = token {
+        b = b.bearer_auth(t);
+    }
+    if let Some(j) = json {
+        b = b.json(&j);
+    }
+    let res = b.send().await.expect("request");
+    let status = res.status();
+    let content_type = res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let body = serde_json::from_slice(&res.bytes().await.unwrap()).unwrap_or(Value::Null);
+    Res {
+        status,
+        content_type,
+        retry_after: None,
+        body,
+    }
+}
+
+fn assert_link_is_the_configured_one(mail: &Mail) {
+    let link = mailbox::link_of(mail);
+    assert!(
+        link.starts_with(ACME_LINK_PREFIX),
+        "link must come from the configured template: {link}"
+    );
+    for part in [&mail.text, &mail.html] {
+        assert!(!part.contains("evil.test"), "attacker host leaked: {part}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR (run-rust.sh)"]
+async fn a_hostile_host_or_forwarded_host_never_reaches_the_link_in_the_mail() {
+    let admin = admin().await;
+    let variants: [(&str, &[(&str, &str)]); 4] = [
+        ("acme.localhost:3000", &[("x-forwarded-host", "evil.test")]),
+        (
+            "acme.localhost:3000",
+            &[
+                ("x-forwarded-host", "evil.test"),
+                ("forwarded", "host=evil.test;proto=https"),
+            ],
+        ),
+        // Any port still resolves the tenant: the link must not echo it.
+        ("acme.localhost:9", &[("x-forwarded-host", "evil.test")]),
+        (
+            "ACME.localhost",
+            &[
+                ("x-forwarded-host", "evil.test"),
+                ("x-forwarded-proto", "https"),
+            ],
+        ),
+    ];
+    for (host, extra) in variants {
+        // Public forgot.
+        let (user_id, who, _) = plain_user(&admin).await;
+        let res = call_with_headers(
+            Method::POST,
+            host,
+            extra,
+            "/api/v1/auth/password/forgot",
+            None,
+            Some(json!({ "email": who })),
+        )
+        .await;
+        assert_eq!(res.status, 202, "{host}: {}", res.body);
+        let mails = mailbox::wait_for_mails(&who, 2).await; // invitation + this one
+        assert_link_is_the_configured_one(&mails[1]);
+
+        // Admin password-link.
+        let path = format!("/api/v1/admin/users/{user_id}/password-link");
+        let res = call_with_headers(Method::POST, host, extra, &path, Some(&admin), None).await;
+        assert_eq!(res.status, 202, "{host}: {}", res.body);
+        let mails = mailbox::wait_for_mails(&who, 3).await;
+        assert_link_is_the_configured_one(&mails[2]);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR (run-rust.sh)"]
+async fn deactivating_the_user_after_the_link_was_issued_makes_redeeming_410_and_changes_nothing() {
+    let admin = admin().await;
+    let who = email("deactivated");
+    invite(&admin, &who, &[]).await;
+    let token = token_in(&mailbox::wait_for_mails(&who, 1).await[0]);
+    let pool = sql().await;
+    let hash_before: String =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE email = $1")
+            .bind(&who)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE users SET is_active = false WHERE email = $1")
+        .bind(&who)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    redeem(&acme(), &token, PASSWORD)
+        .await
+        .assert_problem(410, "LINK_INVALID");
+
+    let (hash_after, must_change): (String, bool) =
+        sqlx::query_as("SELECT password_hash, must_change_password FROM users WHERE email = $1")
+            .bind(&who)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(hash_after, hash_before, "password must not change");
+    assert!(must_change, "must_change_password must not be cleared");
+    let used: bool = sqlx::query_scalar(
+        "SELECT t.used_at IS NOT NULL FROM password_tokens t \
+         JOIN users u ON u.id = t.user_id WHERE u.email = $1",
+    )
+    .bind(&who)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!used, "the link must not be consumed");
+    assert_eq!(login_res(&acme(), &who, PASSWORD).await.status, 401);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR (run-rust.sh)"]
+async fn consuming_a_link_of_a_user_deactivated_since_is_refused_by_the_store_itself() {
+    // The HTTP path pre-checks the user; this closes the window between that check and the
+    // consume by going to the store directly (no pre-check in between).
+    let admin = admin().await;
+    let who = email("store-deactivated");
+    invite(&admin, &who, &[]).await;
+    let token = token_in(&mailbox::wait_for_mails(&who, 1).await[0]);
+    let pool = sql().await;
+    sqlx::query("UPDATE users SET is_active = false WHERE email = $1")
+        .bind(&who)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let store = vantegrate_core_store::Store::connect(&env("TENANCY_ADMIN_DATABASE_URL"), 1)
+        .await
+        .unwrap();
+    let tenant = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let mut tx = store.begin_tenant(&tenant).await.unwrap();
+    let outcome = tx
+        .consume_password_token(&vantegrate_core_auth::hash_refresh_token(&token))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        outcome,
+        vantegrate_core_store::password_tokens::ConsumeOutcome::Invalid
+    );
+    let used: bool = sqlx::query_scalar(
+        "SELECT t.used_at IS NOT NULL FROM password_tokens t \
+         JOIN users u ON u.id = t.user_id WHERE u.email = $1",
+    )
+    .bind(&who)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!used, "the link must not be consumed");
 }

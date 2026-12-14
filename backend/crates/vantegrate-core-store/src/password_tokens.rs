@@ -50,9 +50,10 @@ pub enum ConsumeOutcome {
         user_id: Uuid,
         purpose: TokenPurpose,
     },
-    /// Known in this tenant, unused, but past its expiry (or replaced by a newer link).
+    /// Known in this tenant, unused, and past its time expiry. Only a plain expiry.
     Expired,
-    /// Unknown in this tenant (including a token of another tenant), or already used.
+    /// Unknown in this tenant (including a token of another tenant), already used, replaced by a
+    /// newer link, or of a user who is no longer active.
     Invalid,
 }
 
@@ -82,14 +83,15 @@ struct ViewRow {
 }
 
 impl TenantTx {
-    /// Stores the link and ends every earlier unused link of the same purpose for the user
-    /// (their expiry becomes now), so only the newest one works.
+    /// Stores the link and retires every earlier unused link of the same purpose for the user
+    /// (marked ended through `used_at`, so they answer "invalid", not "expired"), so only the
+    /// newest one works.
     pub async fn insert_password_token(
         &mut self,
         token: &NewPasswordToken,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE password_tokens SET expires_at = now() \
+            "UPDATE password_tokens SET used_at = now() \
              WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()",
         )
         .bind(token.user_id)
@@ -143,17 +145,21 @@ impl TenantTx {
         }))
     }
 
-    /// Marks the link used if it is unused and unexpired, atomically: of two concurrent uses
-    /// exactly one gets [`ConsumeOutcome::Consumed`]. The caller commits only together with the
-    /// password change.
+    /// Marks the link used if it is unused, unexpired and its user is still active, atomically: of
+    /// two concurrent uses exactly one gets [`ConsumeOutcome::Consumed`], and a user deactivated
+    /// after the link was issued consumes nothing (the user row is locked `FOR SHARE` in the same
+    /// statement). The caller commits only together with the password change.
     pub async fn consume_password_token(
         &mut self,
         token_hash: &str,
     ) -> Result<ConsumeOutcome, StoreError> {
         let consumed: Option<(Uuid, String)> = sqlx::query_as(
-            "UPDATE password_tokens SET used_at = now() \
-             WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() \
-             RETURNING user_id, purpose",
+            "UPDATE password_tokens t SET used_at = now() \
+             WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now() \
+               AND EXISTS (SELECT 1 FROM users u \
+                           WHERE u.id = t.user_id AND u.tenant_id = t.tenant_id AND u.is_active \
+                           FOR SHARE) \
+             RETURNING t.user_id, t.purpose",
         )
         .bind(token_hash)
         .fetch_optional(&mut **self)
@@ -179,14 +185,14 @@ impl TenantTx {
         })
     }
 
-    /// Ends every unused link of the user (after a password was set: nothing issued before it
-    /// stays usable).
+    /// Retires every unused link of the user (after a password was set: nothing issued before it
+    /// stays usable; they answer "invalid", like a used link).
     pub async fn expire_password_tokens_of_user(
         &mut self,
         user_id: Uuid,
     ) -> Result<(), StoreError> {
         sqlx::query(
-            "UPDATE password_tokens SET expires_at = now() \
+            "UPDATE password_tokens SET used_at = now() \
              WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()",
         )
         .bind(user_id)
