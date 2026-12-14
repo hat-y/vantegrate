@@ -819,8 +819,99 @@
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 .vantios-ma:hover .vantios-acts,
-.vantios-acts:focus-within {
+.vantios-acts:focus-within,
+.vantios-acts[data-marked='true'] {
   opacity: 1;
+}
+
+/* 👍/👎 and «¿Qué estuvo mal?» (S28) */
+.vantios-fb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.vantios-fb-err {
+  margin-left: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-status-danger);
+}
+.vantios-fb-pop {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(18rem, 80vw);
+  padding: 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl-token);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-modal);
+}
+.vantios-fb-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--color-text-main);
+}
+.vantios-fb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vantios-fb-chip {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--color-text-main);
+  cursor: pointer;
+}
+.vantios-fb-chip:hover {
+  background: var(--color-surface-alt);
+}
+.vantios-fb-chip[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.vantios-fb-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--color-text-main);
+}
+.vantios-fb-text {
+  width: 100%;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg-token);
+  background: var(--color-surface);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-main);
+}
+.vantios-fb-count {
+  margin: -4px 0 0;
+  text-align: right;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-text-muted);
+}
+.vantios-fb-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .vantios-err {
