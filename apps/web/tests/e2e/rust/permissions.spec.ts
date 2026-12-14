@@ -12,8 +12,8 @@ import {
 /**
  * Object permissions as the UI and the BFF enforce them (S21, S23). Capabilities come from the
  * seeded permission sets only (tenants/<slug>/tenant.toml): the admin holds every object action, the
- * bravik operator reads customers/products and can create orders, the acme agent has the
- * sales_agent set minus the muting of `orders:delete`.
+ * bravik Sellium operator holds every Sellium action, the bravik seller reads customers/products and
+ * can create orders, the acme agent has the sales_agent set minus the muting of `orders:delete`.
  */
 
 async function grantsOf(page: Page, slug: TenantSlug): Promise<string[]> {
@@ -65,8 +65,33 @@ test.describe('permissions', () => {
     }
   });
 
-  test('the operator can create orders but not customers or products (UI and BFF)', async ({ browser }) => {
+  test('the Sellium operator holds every Sellium object action but not Setup', async ({ browser }) => {
     const { context, page } = await loginAs(browser, USERS.bravikOperator);
+    try {
+      const grants = await grantsOf(page, 'bravik');
+      for (const object of ['categories', 'customers', 'orders', 'products']) {
+        for (const action of ['read', 'create', 'edit', 'delete', 'view_all', 'modify_all']) {
+          expect(grants).toContain(`${object}:${action}`);
+        }
+      }
+      expect(grants).not.toContain('setup:manage');
+
+      for (const [path, heading] of [
+        ['/sellium/customers', 'Clientes'],
+        ['/sellium/products', 'Productos'],
+        ['/sellium/orders', 'Pedidos'],
+      ] as const) {
+        await page.goto(tenantUrl('bravik', path));
+        await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+        await expect(createButton(page)).toBeVisible();
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('the seller can create orders but not customers or products (UI and BFF)', async ({ browser }) => {
+    const { context, page } = await loginAs(browser, USERS.bravikSeller);
     try {
       const grants = await grantsOf(page, 'bravik');
       expect(grants).toEqual(

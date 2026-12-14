@@ -973,6 +973,7 @@ mod tests {
                 "admin@bravik.example.test",
                 "operator@bravik.example.test",
                 "arconte@bravik.example.test",
+                "vendedor@bravik.example.test",
             ]
         );
         let arconte_user = demo
@@ -1019,6 +1020,63 @@ mod tests {
                 .iter()
                 .any(|g| g == "tool.chat-console-transfer:execute")
         );
+        // The Sellium operator holds every Sellium permission: every action on the four Sellium
+        // objects, every builtin field, the app and its tabs. No setup, Arconte or VantiOS.
+        assert_eq!(op_set.label, "Operador de Sellium");
+        let admin_sellium: Vec<_> = admin_set
+            .grants
+            .iter()
+            .filter(|g| {
+                ["categories", "customers", "orders", "products"]
+                    .iter()
+                    .any(|o| g.starts_with(&format!("{o}:")) || g.starts_with(&format!("{o}.")))
+                    || g.starts_with("tool.chat-console-")
+            })
+            .collect();
+        for grant in admin_sellium {
+            assert!(op_set.grants.contains(grant), "operator lacks {grant}");
+        }
+        for tab in [
+            "panel",
+            "chat-console",
+            "customers",
+            "products",
+            "categories",
+            "orders",
+        ] {
+            let grant = format!("tab.sellium.{tab}:visible");
+            assert!(op_set.grants.contains(&grant), "operator lacks {grant}");
+        }
+        assert!(op_set.grants.iter().any(|g| g == "app.sellium:visible"));
+        assert!(
+            !op_set
+                .grants
+                .iter()
+                .any(|g| g.contains("arconte") || g.contains("vantios"))
+        );
+
+        // The restricted Sellium user: reads customers and products, works orders, never creates
+        // customers or products nor deletes anything.
+        let seller = demo
+            .users
+            .iter()
+            .find(|u| u.email == "vendedor@bravik.example.test")
+            .unwrap();
+        assert_eq!(seller.permission_sets, ["sales_agent"]);
+        let seller_set = demo
+            .permission_sets
+            .iter()
+            .find(|s| s.key == "sales_agent")
+            .unwrap();
+        for denied in [
+            "setup:manage",
+            "customers:create",
+            "customers:delete",
+            "products:create",
+            "products:edit",
+        ] {
+            assert!(!seller_set.grants.iter().any(|g| g == denied), "{denied}");
+        }
     }
 
     #[test]

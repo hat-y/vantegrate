@@ -18,6 +18,8 @@
   html[data-vantios-docked] main {
     margin-right: var(--vantios-panel-w);
     max-width: none;
+    /* `w-full` would make the margin over-constrained and ignored: let the flex column size it. */
+    width: auto;
   }
 }
 

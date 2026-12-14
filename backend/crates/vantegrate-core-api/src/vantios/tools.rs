@@ -13,6 +13,7 @@ use vantegrate_core_outbound::LlmToolDef;
 use vantegrate_core_store::arconte_documents::ArconteDocumentFilter;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::sellium_panel::SalesGroup;
+use vantegrate_core_types::arconte_documents::STATUSES;
 use vantegrate_core_types::chat::TOOL_READ;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::navigation::NavigationDto;
@@ -87,7 +88,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {"object": object}, "required": ["object"]}),
         ),
         "records.list" => (
-            "Lista registros de un objeto (los primeros, hasta 20).",
+            "Lista registros de un objeto: trae hasta 20, no sirve para contar ni para totales. Sirve para ver ejemplos o buscar uno.",
             json!({"type": "object", "properties": {
                 "object": object,
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
@@ -101,10 +102,10 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["object", "id"]}),
         ),
         "arconte.list_docs" => (
-            "Lista documentos de Arconte (los más recientes primero).",
+            "Lista documentos de Arconte, los más recientes primero: trae hasta 20 y no sirve para contar. Para saber cuántos hay, aprobadas o importes usá arconte.insights.",
             json!({"type": "object", "properties": {
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
-                "status": {"type": "string", "description": "Estado del documento para filtrar."},
+                "status": {"type": "string", "enum": STATUSES, "description": "Estado del documento para filtrar: processing = procesando, review = en revisión, validated = validado, approved = aprobado, exported = exportado, error = con error."},
                 "search": {"type": "string", "description": "Texto a buscar (proveedor, código, número)."},
                 "alerts_only": {"type": "boolean"},
             }}),
@@ -126,7 +127,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["conversation_id"]}),
         ),
         LIST_THREADS => (
-            "Busca conversaciones de la consola de chat (las más recientes primero, hasta 20): devuelve id, nombre del contacto, canal, estado y fecha del último mensaje, sin el texto de los mensajes. Sirve para obtener el id que piden las acciones de conversaciones.",
+            "Busca conversaciones de la consola de chat (las más recientes primero, hasta 20): devuelve id, nombre del contacto, canal, estado y fecha del último mensaje, sin el texto de los mensajes. No sirve para contar (trae hasta 20; para cantidades usá console.read_panel). Sirve para obtener el id que piden las acciones de conversaciones.",
             json!({"type": "object", "properties": {
                 "status": {"type": "string", "enum": ["open", "closed", "needs_human", "human"], "description": "open = abiertas, closed = cerradas, needs_human = piden una persona, human = atendidas por una persona."},
                 "search": {"type": "string", "description": "Texto a buscar en el nombre, el teléfono o el último mensaje."},
@@ -134,9 +135,10 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }}),
         ),
         "arconte.insights" => (
-            "Estadísticas de Arconte de los últimos 30, 60, 90 o 365 días: documentos recibidos, leídos, sin tocar, con alertas, importes por moneda, horas ahorradas, proveedores principales. Los números ya vienen calculados: no los sumes ni los recalcules.",
+            "Para «cuántos» y «cuánto» de Arconte: documentos recibidos, leídos, aprobadas (aprobados o exportados), sin tocar, pendientes, con error o alertas, importes por moneda, horas ahorradas y proveedores principales. Pedí los últimos 30, 60, 90 o 365 días, o un mes calendario (\"este mes\", \"noviembre\") con `mes`. Los números ya vienen calculados: no los sumes ni los recalcules.",
             json!({"type": "object", "properties": {
-                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Período en días. Si falta, el del cliente."},
+                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Período en días. Si falta, el del cliente. No se combina con mes."},
+                "mes": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$", "description": "Mes calendario AAAA-MM (hora de Buenos Aires), por ejemplo 2026-11. Reemplaza a days."},
             }}),
         ),
         "arconte.purchase_prices" => (
@@ -227,6 +229,7 @@ struct Found {
     data: String,
 }
 
+#[derive(Debug)]
 pub(super) struct Failed {
     summary: String,
 }
@@ -302,6 +305,27 @@ fn days_arg(args: &Value) -> Result<Option<i64>, Failed> {
             .filter(|n| INSIGHT_PERIODS.contains(n))
             .map(Some)
             .ok_or_else(|| Failed::new("El período debe ser de 30, 60, 90 o 365 días.")),
+    }
+}
+
+/// `mes` of `arconte.insights`: absent, or a calendar month `YYYY-MM`.
+fn month_arg(args: &Value) -> Result<Option<(i32, i32)>, Failed> {
+    let invalid = || Failed::new("El mes debe ser AAAA-MM, por ejemplo 2026-11.");
+    match args.get("mes") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let text = v.as_str().ok_or_else(invalid)?;
+            let (year, month) = text.split_once('-').ok_or_else(invalid)?;
+            if year.len() != 4 || month.len() != 2 {
+                return Err(invalid());
+            }
+            let year: i32 = year.parse().map_err(|_| invalid())?;
+            let month: i32 = month.parse().map_err(|_| invalid())?;
+            if !(2000..=2100).contains(&year) || !(1..=12).contains(&month) {
+                return Err(invalid());
+            }
+            Ok(Some((year, month)))
+        }
     }
 }
 
@@ -523,13 +547,66 @@ impl DbTools {
     async fn insights(&self, args: &Value) -> Result<Found, Failed> {
         require_arconte(&self.principal, Cap::Read)?;
         let requested = days_arg(args)?;
+        if let Some((year, month)) = month_arg(args)? {
+            if requested.is_some() {
+                return Err(Failed::new("Pedí días o un mes, no los dos."));
+            }
+            return self.insights_month(year, month).await;
+        }
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let dto = insights_in(&mut tx, requested).await?;
-        let data = serde_json::to_value(&dto).map_err(|e| ApiError::internal(&e))?;
+        // The count of "aprobadas" (approved or exported) next to the figures of the screen.
+        let (since, _, _) = tx
+            .arconte_insight_period(i64::from(dto.days))
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let approved = tx
+            .arconte_approved_since(since)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let mut data = serde_json::to_value(&dto).map_err(|e| ApiError::internal(&e))?;
+        data["approved"] = json!(approved);
         Ok(Found {
             summary: format!("Estadísticas de {} días", dto.days),
             source: "Estadísticas de Arconte".into(),
             data: data.to_string(),
+        })
+    }
+
+    /// The figures of one calendar month (Buenos Aires), computed by SQL inside the tenant tx.
+    async fn insights_month(&self, year: i32, month: i32) -> Result<Found, Failed> {
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let row = tx
+            .arconte_month_figures(year, month)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let slice = |(key, total, amount): &(String, i64, Option<String>)| json!({"key": key, "total": total, "amount": amount});
+        let by_status: Vec<Value> = STATUSES
+            .iter()
+            .map(|k| {
+                let n = row.by_status.iter().find(|r| r.0 == *k).map_or(0, |r| r.1);
+                json!({"key": k, "total": n})
+            })
+            .collect();
+        let label = format!("{year:04}-{month:02}");
+        Ok(Found {
+            summary: format!("Estadísticas de {label}"),
+            source: "Estadísticas de Arconte".into(),
+            data: json!({
+                "month": label,
+                "firstDay": row.first_day.to_string(),
+                "lastDay": row.last_day.to_string(),
+                "received": row.received,
+                "read": row.read,
+                "approved": row.approved,
+                "waiting": row.waiting,
+                "failed": row.failed,
+                "withAlerts": row.with_alerts,
+                "totals": row.totals.iter().map(slice).collect::<Vec<_>>(),
+                "topSuppliers": row.top_suppliers.iter().map(slice).collect::<Vec<_>>(),
+                "byStatus": by_status,
+            })
+            .to_string(),
         })
     }
 
@@ -785,6 +862,65 @@ mod tests {
             assert_eq!(tool_defs(&[tool]).len(), 1, "{tool}");
             assert_ne!(tool_label(tool), "Usando una herramienta...", "{tool}");
         }
+    }
+
+    #[test]
+    fn listings_say_they_cap_at_20_and_do_not_count_and_insights_is_for_how_many() {
+        let desc = |t: &str| tool_defs(&[t])[0].description.clone();
+        for t in ["records.list", "arconte.list_docs", LIST_THREADS] {
+            let d = desc(t);
+            assert!(d.contains("hasta 20"), "{t}: {d}");
+            assert!(
+                d.contains("no sirve para contar") || d.contains("No sirve para contar"),
+                "{t}: {d}"
+            );
+        }
+        assert!(desc("arconte.list_docs").contains("arconte.insights"));
+        let insights = &tool_defs(&["arconte.insights"])[0];
+        assert!(insights.description.contains("«cuántos» y «cuánto»"));
+        assert!(insights.description.contains("aprobadas"));
+        let props = &insights.parameters["properties"];
+        assert_eq!(props["mes"]["type"], "string");
+        assert_eq!(props["days"]["enum"], json!([30, 60, 90, 365]));
+    }
+
+    #[test]
+    fn list_docs_status_is_an_enum_of_the_real_document_states() {
+        let def = &tool_defs(&["arconte.list_docs"])[0];
+        assert_eq!(
+            def.parameters["properties"]["status"]["enum"],
+            json!([
+                "processing",
+                "review",
+                "validated",
+                "approved",
+                "exported",
+                "error"
+            ])
+        );
+    }
+
+    #[test]
+    fn month_argument_is_a_calendar_month_or_absent() {
+        assert_eq!(month_arg(&json!({})).unwrap(), None);
+        assert_eq!(month_arg(&json!({"mes": null})).unwrap(), None);
+        assert_eq!(
+            month_arg(&json!({"mes": "2026-11"})).unwrap(),
+            Some((2026, 11))
+        );
+        for bad in [
+            "2026-13",
+            "2026-00",
+            "2026-1",
+            "26-11",
+            "noviembre",
+            "2026-11-01",
+            " 2026-11",
+            "1999-05",
+        ] {
+            assert!(month_arg(&json!({"mes": bad})).is_err(), "{bad}");
+        }
+        assert!(month_arg(&json!({"mes": 11})).is_err());
     }
 
     #[test]

@@ -109,13 +109,61 @@ grants = [
 
 [[permission_sets]]
 key = "operator"
-label = "Operador"
-description = "Operador de la consola de chat: lee y responde conversaciones y trabaja pedidos"
+label = "Operador de Sellium"
+description = "Todo Sellium: la consola de chat y todas las acciones sobre clientes, pedidos, productos y categorías, sin administrar la configuración"
 grants = [
+    # Chat console (T61): read, send, take and return control, transfer, close and discard.
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "tool.chat-console-transfer:execute",
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
+    # The Sellium app and every tab.
+    "app.sellium:visible",
+    "tab.sellium.panel:visible", "tab.sellium.chat-console:visible", "tab.sellium.customers:visible",
+    "tab.sellium.products:visible", "tab.sellium.categories:visible", "tab.sellium.orders:visible",
+    # Every action on the Sellium objects.
+    "categories:read", "categories:create", "categories:edit", "categories:delete", "categories:view_all", "categories:modify_all",
+    "customers:read", "customers:create", "customers:edit", "customers:delete", "customers:view_all", "customers:modify_all",
+    "orders:read", "orders:create", "orders:edit", "orders:delete", "orders:view_all", "orders:modify_all",
+    "products:read", "products:create", "products:edit", "products:delete", "products:view_all", "products:modify_all",
+    # Field-level security is fail-closed (S28): read + edit on every builtin field.
+    "categories.Name:read", "categories.Name:edit",
+    "categories.slug:read", "categories.slug:edit",
+    "categories.description:read", "categories.description:edit",
+    "categories.displayOrder:read", "categories.displayOrder:edit",
+    "customers.Name:read", "customers.Name:edit",
+    "customers.email:read", "customers.email:edit",
+    "customers.phone:read", "customers.phone:edit",
+    "customers.identificacion:read", "customers.identificacion:edit",
+    "customers.direccion:read", "customers.direccion:edit",
+    "customers.status:read", "customers.status:edit",
+    "customers.notas:read", "customers.notas:edit",
+    "orders.Name:read", "orders.Name:edit",
+    "orders.customerId:read", "orders.customerId:edit",
+    "orders.status:read", "orders.status:edit",
+    "orders.notes:read", "orders.notes:edit",
+    "products.Name:read", "products.Name:edit",
+    "products.sku:read", "products.sku:edit",
+    "products.slug:read", "products.slug:edit",
+    "products.familyId:read", "products.familyId:edit",
+    "products.subcategory:read", "products.subcategory:edit",
+    "products.shortDescription:read", "products.shortDescription:edit",
+    "products.longDescription:read", "products.longDescription:edit",
+    "products.status:read", "products.status:edit",
+    "products.priceCents:read", "products.priceCents:edit",
+    "products.currency:read", "products.currency:edit",
+    "products.stock:read", "products.stock:edit",
+    "products.minStock:read", "products.minStock:edit",
+    "products.imageKeys:read", "products.imageKeys:edit",
+]
+
+# Restricted Sellium user (the fixture the e2e permission tests use): reads customers and
+# products, works orders, never creates customers or products nor deletes anything.
+[[permission_sets]]
+key = "sales_agent"
+label = "Vendedor"
+description = "Lee clientes y productos y trabaja pedidos, sin crear clientes ni productos"
+grants = [
     "customers:read", "customers:edit",
     "customers.phone:read", "customers.phone:edit",
     "orders:read", "orders:create", "orders:edit",
@@ -162,3 +210,10 @@ display_name = "Operador de Arconte"
 profile = "default"
 role = "operator"
 permission_sets = ["arconte_operator"]
+
+[[users]]
+email = "vendedor@bravik.example.test"
+display_name = "Vendedor de Bravik"
+profile = "default"
+role = "operator"
+permission_sets = ["sales_agent"]

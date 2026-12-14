@@ -1,0 +1,97 @@
+# PRODUCTION tenant definition for Clisa. Applied with
+#   vantegrate-core-api provision --file deploy/tenants/clisa.toml
+# (runbook: docs/runbooks/provisioning.md). No `dev_fixture` key (provision refuses it) and no
+# password anywhere: the command prints a one-time password for each NEW user.
+#
+# Clisa uses Arconte only. The chat console licence makes the Arconte "Consola" tab available
+# (docs/product/arconte.md) and VantiOS is the in-app assistant; Sellium orders, media and the
+# assistant runtime are not licensed.
+slug = "clisa"
+name = "Clisa"
+
+# Module licences (exact keys of vantegrate-core-types::modules).
+modules = ["arconte", "sellium-chat", "vantios"]
+
+# --- RBAC (T9a, ADR-0002) -------------------------------------------------------------------
+# Capabilities come ONLY from permission sets / groups minus muting sets; roles are a visibility
+# tree and carry no capabilities; a profile is just a default app + session policy.
+
+[[profiles]]
+slug = "default"
+label = "Predeterminado"
+default_app_slug = "arconte"
+
+# Role tree (record visibility only): ceo > operator.
+[[roles]]
+key = "ceo"
+label = "Director general"
+
+[[roles]]
+key = "operator"
+label = "Operador"
+parent = "ceo"
+
+# The admin capability is `setup:manage` (S23). Limited to what Clisa is licensed for.
+[[permission_sets]]
+key = "system_administrator"
+label = "Administrador del sistema"
+description = "setup:manage, Arconte completo, la consola de chat y VantiOS"
+grants = [
+    "setup:manage",
+    # Arconte (T9): app and tabs, documents read/edit/delete, approve and export.
+    "app.arconte:visible",
+    "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
+    "arconte_documents:read", "arconte_documents:edit", "arconte_documents:delete",
+    "tool.arconte_approve:execute", "tool.arconte_export:execute",
+    # Chat console (T61): read, send, take and return control, transfer.
+    "tool.chat-console-read:execute", "tool.chat-console-send:execute",
+    "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
+    "tool.chat-console-transfer:execute",
+    # Close/reopen and discard (conversation header).
+    "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
+    # VantiOS: use the chat, attach files, voice, see consumption, choose models.
+    "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
+    "tool.vantios-usage:execute", "tool.vantios-models:execute",
+    # VantiOS actions (S13): each needs its own grant plus the screen capability above.
+    "tool.vantios-arconte-approve:execute", "tool.vantios-arconte-reprocess:execute",
+    "tool.vantios-arconte-export:execute",
+    "tool.vantios-console-assign:execute", "tool.vantios-console-close:execute",
+    "tool.vantios-console-reopen:execute", "tool.vantios-console-take-control:execute",
+    "tool.vantios-console-return-control:execute",
+]
+
+[[permission_sets]]
+key = "arconte_operator"
+label = "Operador de Arconte"
+description = "Mesa de entrada, estadísticas y la consola: lee, corrige, aprueba y exporta comprobantes y atiende las conversaciones, sin administrar la configuración"
+grants = [
+    "app.arconte:visible",
+    "tab.arconte.estadisticas:visible",
+    "tab.arconte.mesa-de-entrada:visible",
+    "tab.arconte.consola:visible",
+    # Clisa: the operator also works the console (reply, take/return control, transfer, close).
+    "tool.chat-console-read:execute", "tool.chat-console-send:execute",
+    "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
+    "tool.chat-console-transfer:execute",
+    "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
+    "arconte_documents:read",
+    "arconte_documents:edit",
+    "arconte_documents:delete",
+    "tool.arconte_approve:execute",
+    "tool.arconte_export:execute",
+    # VantiOS: use the chat, attach files and voice (consumption and models stay with the admin).
+    "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
+    # VantiOS actions on what this set can already do on screen.
+    "tool.vantios-arconte-approve:execute", "tool.vantios-arconte-reprocess:execute",
+    "tool.vantios-arconte-export:execute",
+    "tool.vantios-console-assign:execute", "tool.vantios-console-close:execute",
+    "tool.vantios-console-reopen:execute", "tool.vantios-console-take-control:execute",
+    "tool.vantios-console-return-control:execute",
+]
+
+[[users]]
+email = "facundo.gayoso@vantegrate.com"
+display_name = "Facundo Gayoso"
+profile = "default"
+role = "ceo"
+permission_sets = ["system_administrator"]
