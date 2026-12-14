@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversaciones · VantiOS · Configuración</title>
+<style>
+:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--color-vantios-ink:#0B105D;--color-vantios-arc:#FCA811;--color-vantios-fab:#FFFFFF;--color-vantios-fab-border:#E7E2D9;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-default:.25rem;--radius-lg:.5rem;--radius-xl:.75rem;--radius-2xl:12px;--shadow-custom:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);--duration-fast:150ms;--duration-base:200ms;--duration-slow:300ms;--ease-standard:cubic-bezier(.4,0,.2,1);--ring-focus:0 0 0 2px var(--color-focus)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:400 14px/20px var(--font-body),'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);-webkit-font-smoothing:antialiased;overflow:hidden;position:fixed;inset:0;width:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i.s20{width:20px;height:20px}.i.s14{width:14px;height:14px}
+.mono{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px;line-height:16px}
+.num{font-variant-numeric:tabular-nums}
+h1,h2,h3,h4,p{margin:0}
+
+/* ---- shell (same as the approved Setup, artboard 03) ---- */
+.top{position:relative;z-index:30;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:var(--shadow-custom)}
+.top-in{height:56px;padding:0 32px;display:flex;align-items:center;gap:12px}
+.logo{display:block;width:142px;height:36px}
+.logo text{font-family:var(--font-display),'Outfit','Avenir Next',system-ui,sans-serif;font-weight:600;font-size:25px;fill:var(--color-text-main);letter-spacing:-.4px}
+.launch{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);box-shadow:var(--shadow-card);font-weight:600}
+.launch .i{color:var(--color-primary)}
+.sech{flex:1;display:flex;justify-content:center}
+.search{display:flex;align-items:center;gap:8px;width:256px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);color:var(--color-text-muted);text-align:left}
+.search span{flex:1}
+kbd{display:inline-flex;align-items:center;font:600 12px/16px var(--font-body),system-ui,sans-serif;padding:0 6px;border:1px solid var(--color-border-subtle);border-radius:4px;background:var(--color-background);color:var(--color-text-muted)}
+.right{display:flex;align-items:center;gap:12px}
+.gear{width:36px;height:36px;display:grid;place-items:center;border:0;background:var(--color-primary-soft);border-radius:var(--radius-lg)}
+.vr{width:1px;height:16px;background:var(--color-border-subtle)}
+.user{display:flex;align-items:center;gap:12px;padding:6px;border:0;background:transparent;border-radius:var(--radius-lg);text-align:right}
+.user b{display:block;font-size:14px;line-height:14px;font-weight:700;margin-bottom:4px}
+.user span.r{display:block;font-size:12px;line-height:12px;color:var(--color-text-muted)}
+.av{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;background:var(--color-primary-soft);color:var(--color-primary);border:1px solid var(--color-primary-soft);font-weight:700;flex:none}
+.av.sm{width:32px;height:32px;font-size:12px}
+
+.demo{display:flex;align-items:center;gap:12px;height:40px;padding:0 32px;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden}
+.demo>span{color:var(--color-text-muted);font-weight:600}
+.demo .hint{font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.seg{display:inline-flex;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);overflow:hidden;background:var(--color-surface)}
+.seg button{border:0;border-right:1px solid var(--color-border-subtle);background:transparent;padding:5px 12px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--color-surface-alt)}
+.seg button[aria-pressed=true]{background:var(--color-primary);color:var(--color-surface)}
+.seg button:focus-visible{outline-offset:-2px}
+
+/* ---- layout (same shell as the approved Setup, artboard 03) ---- */
+.setup,.chatview{position:relative;height:calc(100vh - 97px);height:calc(100dvh - 97px)}
+.setup{display:grid;grid-template-columns:248px minmax(0,1fr);background:linear-gradient(to right,var(--color-surface) 248px,var(--color-background) 248px)}
+.setup[hidden],.chatview[hidden]{display:none}
+.side{overflow-y:auto;background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:16px 12px}
+.back{display:flex;align-items:center;gap:6px;padding:6px;margin-bottom:12px;border-radius:2px;font-size:12px;line-height:16px;color:var(--color-text-muted);font-weight:500}
+.back:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
+.grp{padding:6px 6px 2px;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;color:var(--color-text-muted)}
+.side h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:6px;font:600 13px/18px var(--font-body),system-ui,sans-serif}
+.nav{list-style:none;margin:0 0 0 10px;padding:0 0 0 4px;border-left:1px solid var(--color-border-subtle);display:flex;flex-direction:column;gap:1px}
+.nav a{position:relative;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border-radius:2px;font-size:13px;line-height:18px}
+.nav a:hover{background:var(--color-surface-alt)}
+.nav a[aria-current=page]{background:var(--color-primary-soft);color:var(--color-primary);font-weight:600}
+.nav a[aria-current=page]::before{content:"";position:absolute;left:-5px;top:0;bottom:0;width:2px;background:var(--color-primary)}
+.nav a:focus-visible{outline-offset:-2px}
+.nav .i{color:var(--color-text-muted)}
+.nav a[aria-current=page] .i{color:var(--color-primary)}
+.nav .new{margin-left:auto}
+.side .perm{margin:16px 6px 0;padding:10px;border:1px dashed var(--color-border-strong);border-radius:var(--radius-lg);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.side .perm b{color:var(--color-text-main)}
+.main{min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px;overflow:hidden;padding:16px 24px 16px}
+.crumbs{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.crumbs .sep{margin:0 6px}.crumbs b{font-weight:600;color:var(--color-text-main)}
+.hd{display:flex;align-items:center;gap:14px}
+.hd .mk{width:40px;height:40px;border-radius:999px;display:grid;place-items:center;background:var(--color-vantios-fab);border:1px solid var(--color-vantios-fab-border);color:var(--color-vantios-ink);flex:none}
+.hd .grow{flex:1;min-width:0}
+h1{font:700 24px/32px var(--font-display),'Outfit',system-ui,sans-serif;letter-spacing:-.02em}
+h1:focus{outline:none}
+.hd p{color:var(--color-text-muted)}
+
+/* ---- primitives ---- */
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:12px;line-height:16px;font-weight:600;white-space:nowrap}
+.pill .i{width:12px;height:12px}
+.pill.warn{background:var(--color-status-warning-soft);color:var(--color-status-warning)}
+.pill.ok{background:var(--color-status-success-soft);color:var(--color-status-success)}
+.pill.info{background:var(--color-status-info-soft);color:var(--color-status-info)}
+.pill.bad{background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.pill.neutral{background:var(--color-surface-alt);color:var(--color-text-muted);border:1px solid var(--color-border-subtle)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);font-weight:600;font-size:13px;line-height:20px;transition:background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard)}
+.btn:hover{background:var(--color-surface-alt)}
+.btn:active{transform:scale(.98)}
+.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.btn.pri:hover{background:var(--color-primary-strong)}
+.btn.sm{padding:4px 10px;font-size:12px;line-height:16px}
+.lnk{font-size:12px;line-height:16px;font-weight:600;color:var(--color-primary);text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:0}
+.inp,select.inp{width:100%;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);padding:0 10px;height:36px;font-size:14px}
+.inp:hover{border-color:var(--color-text-muted)}
+textarea.inp{height:auto;min-height:64px;padding:8px 10px;resize:vertical;line-height:20px}
+.inp::placeholder{color:var(--color-text-placeholder)}
+.fl{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fl>label,.fl>.lb{font-size:12px;line-height:16px;font-weight:600}
+.sin{position:relative}
+.sin .i{position:absolute;left:10px;top:10px;color:var(--color-text-muted);pointer-events:none}
+.sin .inp{padding-left:34px}
+.tog{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-main);transition:background-color var(--duration-fast) var(--ease-standard),border-color var(--duration-fast) var(--ease-standard)}
+.tog:hover{background:var(--color-surface-alt)}
+.tog[aria-pressed=true]{background:var(--color-primary-soft);border-color:var(--color-primary);color:var(--color-primary)}
+.tog .i{width:14px;height:14px}
+.seg.sm button{padding:5px 10px}
+.lbl{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);text-transform:uppercase}
+
+/* ---- two panes ---- */
+.split{flex:1;min-height:0;display:grid;grid-template-columns:minmax(320px,372px) minmax(0,1fr);gap:16px}
+.pane{min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);overflow:hidden}
+.filters{padding:12px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface)}
+.frow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chiprow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.count{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;font-size:12px;line-height:16px;color:var(--color-text-muted);border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface-alt)}
+.count b{color:var(--color-text-main)}
+.rows{list-style:none;margin:0;padding:0;overflow-y:auto;overscroll-behavior:contain;flex:1;min-height:0}
+.rows li{border-bottom:1px solid var(--color-border-subtle)}
+.row{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;padding:10px 12px 10px 14px;border:0;background:var(--color-surface);position:relative}
+.row:hover{background:var(--color-surface-alt)}
+.row[aria-current=true]{background:var(--color-primary-soft);box-shadow:inset 3px 0 0 0 var(--color-primary)}
+.row:focus-visible{outline-offset:-2px}
+.row .l1{display:flex;align-items:center;gap:8px;min-width:0}
+.row .l1 .av{width:24px;height:24px;font-size:12px;line-height:12px}
+.row .nm{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .dt{font-size:12px;line-height:16px;color:var(--color-text-muted);white-space:nowrap}
+.row .tt{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .l3{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.row .meta{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.row .meta .mo{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .meta .num{white-space:nowrap}
+.dot{width:3px;height:3px;border-radius:999px;background:var(--color-text-muted);flex:none}
+.empty{display:flex;flex-direction:column;align-items:center;gap:4px;margin:16px;padding:28px 16px;text-align:center;border:1px dashed var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-background);color:var(--color-text-muted)}
+.empty b{color:var(--color-text-main);font-size:14px}
+.empty .i{width:24px;height:24px;margin-bottom:4px}
+.empty .btn{margin-top:8px}
+.empty[hidden]{display:none}
+
+/* ---- detail ---- */
+.dp{overflow-y:auto;overscroll-behavior:contain;scroll-padding-top:12px}
+.dph{padding:14px 20px 12px;border-bottom:1px solid var(--color-border-subtle);display:flex;flex-direction:column;gap:8px}
+.dph h2{font:600 18px/24px var(--font-display),'Outfit',system-ui,sans-serif;letter-spacing:-.015em}
+.dph .who{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--color-text-muted);font-size:13px;line-height:18px}
+.dph .who b{color:var(--color-text-main)}
+.sum{display:flex;flex-wrap:wrap;gap:6px}
+.audit{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:var(--radius-lg);background:var(--color-surface-alt);border:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.audit .i{color:var(--color-text-muted)}
+.audit b{color:var(--color-text-main)}
+.turns{display:flex;flex-direction:column;gap:0;padding:0 20px 24px}
+.turn{padding:16px 0;border-bottom:1px solid var(--color-border-subtle);display:flex;flex-direction:column;gap:10px}
+.turn:last-child{border-bottom:0}
+.turn>header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.turn h3{font:600 14px/20px var(--font-body),system-ui,sans-serif}
+.turn .hr{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.turn .sp{flex:1}
+.q{align-self:flex-start;max-width:min(560px,100%);padding:10px 14px;border-radius:var(--radius-xl);border-top-left-radius:var(--radius-default);background:var(--color-primary-soft);color:var(--color-text-main)}
+.q .lbl{display:block;color:var(--color-primary);margin-bottom:2px}
+.a{max-width:68ch}
+.a .lbl{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.a p{font-size:15px;line-height:24px}
+.a p+p{margin-top:8px}
+.a ul{margin:6px 0 0;padding-left:20px}
+.vm{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:999px;background:var(--color-vantios-fab);border:1px solid var(--color-vantios-fab-border);color:var(--color-vantios-ink)}
+.vm .i{width:12px;height:12px}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.step{border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface)}
+.step>summary,.ev>summary,.off>summary{list-style:none;cursor:pointer}
+.step>summary::-webkit-details-marker,.ev>summary::-webkit-details-marker,.off>summary::-webkit-details-marker{display:none}
+.step>summary{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:var(--radius-lg);flex-wrap:wrap}
+.step>summary:hover{background:var(--color-surface-alt)}
+.step>summary:focus-visible,.ev>summary:focus-visible,.off>summary:focus-visible{outline-offset:-2px}
+.step .tic{width:18px;height:18px;border-radius:999px;display:grid;place-items:center;background:var(--color-status-success-soft);color:var(--color-status-success);flex:none}
+.step .tic .i{width:12px;height:12px}
+.step .fn{font-weight:600}
+.step .du{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.step .tid{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px;line-height:16px;padding:1px 6px;border-radius:4px;background:var(--color-surface-alt);border:1px solid var(--color-border-subtle);color:var(--color-text-main)}
+.step .more{margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-primary)}
+.chev{transition:transform var(--duration-fast) var(--ease-standard)}
+details[open]>summary .chev{transform:rotate(90deg)}
+.step .body{padding:4px 10px 10px;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.4fr);gap:10px}
+.step .body h4,.ev .body h4{font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted);margin:0 0 4px;display:flex;justify-content:space-between;gap:8px}
+pre{margin:0;padding:8px 10px;border-radius:var(--radius-lg);background:var(--color-surface-alt);border:1px solid var(--color-border-subtle);overflow-x:auto;font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px;line-height:18px;color:var(--color-text-main);tab-size:2}
+pre .k{color:var(--color-status-info)}
+pre .s{color:var(--color-status-success)}
+pre .n{color:var(--color-status-warning)}
+pre .t{color:var(--color-text-muted);font-style:italic}
+.empty-res{color:var(--color-status-warning)}
+.off{font-size:12px;line-height:16px}
+.off>summary{display:inline-flex;align-items:center;gap:6px;color:var(--color-text-muted);font-weight:600;padding:2px 0}
+.off>summary:hover{color:var(--color-text-main)}
+.off .tl{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.off .tl li{list-style:none}
+.off ul{margin:0;padding:0}
+.off .tid.used{background:var(--color-primary-soft);border-color:var(--color-primary);color:var(--color-primary);font-weight:600}
+.off .tid.unused{background:var(--color-surface);color:var(--color-text-muted)}
+.off p{margin-top:6px;color:var(--color-text-muted)}
+.errbox{display:flex;gap:10px;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid var(--color-status-danger);background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.errbox .i{margin-top:2px}
+.errbox b{display:block}
+.errbox code{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px;font-weight:600}
+.errbox p{color:var(--color-text-main);margin-top:2px}
+.fb{display:flex;gap:10px;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid var(--color-status-warning);background:var(--color-status-warning-soft)}
+.fb>.i{color:var(--color-status-warning);margin-top:2px}
+.fb b{display:block}
+.fb .why{display:inline-flex;margin-left:6px;vertical-align:1px}
+.fb blockquote{margin:4px 0 0;padding-left:10px;border-left:2px solid var(--color-status-warning);color:var(--color-text-main)}
+.chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:baseline;gap:6px;padding:3px 8px;border-radius:var(--radius-lg);border:1px solid var(--color-border-subtle);background:var(--color-surface);font-size:12px;line-height:16px;white-space:nowrap}
+.chip .k{color:var(--color-text-muted)}
+.chip b{font-weight:600;font-variant-numeric:tabular-nums}
+.chip.mono b{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace}
+.chip.bad{border-color:var(--color-status-danger);background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.chip.bad .k{color:var(--color-status-danger)}
+.ev{font-size:12px;line-height:16px}
+.ev>summary{display:inline-flex;align-items:center;gap:6px;color:var(--color-primary);font-weight:600;padding:2px 0}
+.ev table{width:100%;border-collapse:collapse;margin-top:6px}
+.ev th{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);text-align:left;padding:4px 8px;background:var(--color-surface-alt);border-bottom:1px solid var(--color-border-subtle);white-space:nowrap}
+.ev td{padding:4px 8px;border-bottom:1px solid var(--color-border-subtle);vertical-align:top}
+.ev tr:last-child td{border-bottom:0}
+.ev td.m{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace}
+.ev td.r,.ev th.r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ev .tw{border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);overflow:hidden;overflow-x:auto}
+.dstate{padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;color:var(--color-text-muted)}
+.dstate .i{width:28px;height:28px}
+.dstate b{color:var(--color-text-main);font-size:15px}
+.dstate p{max-width:46ch}
+.dstate[hidden],.dpbody[hidden]{display:none}
+.demo-note{margin:16px 20px 0}
+.dnote{display:flex;gap:8px;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid var(--color-status-info);background:var(--color-status-info-soft);color:var(--color-status-info);font-weight:600;font-size:13px;line-height:18px}
+
+/* ---- C: in-chat 👍/👎 ---- */
+.chatview{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:24px;padding:24px 32px;background:var(--color-surface-workspace);overflow:hidden}
+.stage{min-width:0;overflow-y:auto;display:flex;flex-direction:column;gap:16px;max-width:640px}
+.stage h1{font-size:22px;line-height:28px}
+.card{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);padding:16px 20px}
+.card h2{font:600 16px/22px var(--font-display),'Outfit',system-ui,sans-serif;margin-bottom:8px}
+.states{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.states li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--color-border-subtle)}
+.states li:last-child{border-bottom:0}
+.states .sl{flex:1;min-width:0}
+.states .sl b{display:block}
+.states .sl span{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.rules{margin:0;padding-left:18px;color:var(--color-text-muted)}
+.rules li{margin:2px 0}
+.rules b{color:var(--color-text-main)}
+.panelc{display:flex;flex-direction:column;min-height:0;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-2xl);box-shadow:var(--shadow-modal);overflow:hidden}
+.pch{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--color-border-subtle)}
+.pch .mk{width:32px;height:32px;border-radius:999px;display:grid;place-items:center;background:var(--color-vantios-fab);border:1px solid var(--color-vantios-fab-border);color:var(--color-vantios-ink)}
+.pch b{display:block;line-height:18px}
+.pch span.s{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.pcb{flex:1;min-height:0;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px;background:var(--color-background)}
+.bub{align-self:flex-end;max-width:85%;padding:10px 14px;border-radius:var(--radius-2xl);border-bottom-right-radius:var(--radius-default);background:var(--color-primary);color:var(--color-surface)}
+.ans{display:flex;gap:8px;align-items:flex-start}
+.ans .vm{width:28px;height:28px;flex:none;margin-top:2px}
+.ans .vm .i{width:16px;height:16px}
+.abody{position:relative;min-width:0;flex:1}
+.abub{padding:10px 14px;border-radius:var(--radius-2xl);border-top-left-radius:var(--radius-default);background:var(--color-surface);border:1px solid var(--color-border-subtle);box-shadow:var(--shadow-card)}
+.abub p+p{margin-top:8px}
+.used{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:12px;line-height:16px;color:var(--color-text-muted);font-weight:600}
+.used .i{width:12px;height:12px;color:var(--color-status-success)}
+.rate{display:flex;align-items:center;gap:4px;margin-top:6px;padding-left:2px}
+.rate .rl{font-size:12px;line-height:16px;color:var(--color-text-muted);margin-right:4px}
+.th{display:inline-grid;place-items:center;width:32px;height:32px;border:1px solid transparent;border-radius:var(--radius-lg);background:transparent;color:var(--color-text-muted);transition:background-color var(--duration-fast) var(--ease-standard),color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard)}
+.th:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
+.th:active{transform:scale(.92)}
+.th[aria-pressed=true]{background:var(--color-primary-soft);border-color:var(--color-primary);color:var(--color-primary)}
+.th[aria-pressed=true] .i{fill:currentColor}
+.th.dn[aria-pressed=true]{background:var(--color-status-warning-soft);border-color:var(--color-status-warning);color:var(--color-status-warning)}
+.th.static{pointer-events:none}
+@media (hover:none){.th{width:44px;height:44px}}
+.ty{font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted);margin-left:4px}
+.ty[hidden]{display:none}
+.pop{position:absolute;z-index:40;left:0;top:calc(100% - 2px);width:min(340px,100%);padding:14px;border-radius:var(--radius-xl);background:var(--color-surface);border:1px solid var(--color-border-subtle);box-shadow:var(--shadow-modal);animation:modal-enter var(--duration-base) var(--ease-standard) both}
+.pop[hidden]{display:none}
+.pop::before{content:"";position:absolute;top:-6px;left:44px;width:10px;height:10px;background:var(--color-surface);border-left:1px solid var(--color-border-subtle);border-top:1px solid var(--color-border-subtle);transform:rotate(45deg)}
+.pop h3{font:600 15px/20px var(--font-display),'Outfit',system-ui,sans-serif;margin-bottom:2px}
+.pop .hp{font-size:12px;line-height:16px;color:var(--color-text-muted);margin-bottom:10px}
+.pop .chiprow{margin-bottom:10px}
+.pop .cnt{display:flex;justify-content:space-between;font-size:12px;line-height:16px;color:var(--color-text-muted);margin-top:2px}
+.pop .act{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+@keyframes modal-enter{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
+.thanks{display:flex;align-items:center;gap:6px;margin-top:6px;padding-left:2px;font-size:12px;line-height:16px;color:var(--color-status-success);font-weight:600}
+.thanks[hidden]{display:none}
+.thanks .i{width:14px;height:14px}
+.thanks .lnk{margin-left:4px}
+.pcf{padding:12px 16px;border-top:1px solid var(--color-border-subtle);background:var(--color-surface)}
+.cmp{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px 0 14px;border-radius:var(--radius-xl);background:var(--color-surface-alt);border:1px solid var(--color-border-subtle);color:var(--color-text-muted)}
+.cmp>span:first-child{flex:1}
+.cmp .snd{width:32px;height:32px;border-radius:var(--radius-lg);display:grid;place-items:center;background:var(--color-primary);color:var(--color-surface)}
+
+@media (max-width:1320px){.split{grid-template-columns:minmax(300px,340px) minmax(0,1fr)}.step .body{grid-template-columns:1fr}.chatview{grid-template-columns:minmax(0,1fr) 400px;padding:20px 24px}.main{padding:16px 20px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 16v4M17 18h4"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+<symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></symbol>
+<symbol id="i-dn" viewBox="0 0 24 24"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+</defs></svg>
+
+<header class="top"><div class="top-in">
+<svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="var(--color-secondary)" stroke-width="3" stroke-linecap="round"/></svg>
+<button type="button" class="launch"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones</button>
+<div class="sech"><button type="button" class="search" aria-label="Buscar (⌘K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd>⌘K</kbd></button></div>
+<div class="right"><a class="gear" href="#" aria-current="page" aria-label="Configuración"><svg class="i s20" aria-hidden="true"><use href="#i-gear"/></svg></a><span class="vr" aria-hidden="true"></span>
+<button type="button" class="user" aria-label="Cuenta de Bravik Tool Admin, Administrador"><span><b>Bravik Tool Admin</b><span class="r">Administrador</span></span><span class="av" aria-hidden="true">B</span></button></div>
+</div></header>
+
+<div class="demo" role="group" aria-label="Pantallas de la propuesta"><span>Pantalla</span>
+<div class="seg" role="group" aria-label="Elegir pantalla"><button type="button" data-view="a" aria-pressed="false">A · Bandeja</button><button type="button" data-view="b" aria-pressed="true">B · Conversación</button><button type="button" data-view="c" aria-pressed="false">C · 👍/👎 en el chat</button></div>
+<span class="hint" id="hint"></span></div>
+
+<!-- ================= A + B: Setup › VantiOS › Conversaciones ================= -->
+<div class="setup" id="setup">
+<aside class="side" aria-label="Configuración de VantiOS">
+<a class="back" href="#"><svg class="i s14" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Configuración</a>
+<p class="grp">Administración</p>
+<h2><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>VantiOS</h2>
+<nav aria-label="Páginas de VantiOS"><ul class="nav">
+<li><a href="#general"><svg class="i s14" aria-hidden="true"><use href="#i-sliders"/></svg>General</a></li>
+<li><a href="#modelos"><svg class="i s14" aria-hidden="true"><use href="#i-cpu"/></svg>Modelos</a></li>
+<li><a href="#consumo"><svg class="i s14" aria-hidden="true"><use href="#i-chart"/></svg>Consumo y topes</a></li>
+<li><a href="#instrucciones"><svg class="i s14" aria-hidden="true"><use href="#i-file"/></svg>Instrucciones por cliente</a></li>
+<li><a href="#conversaciones" aria-current="page"><svg class="i s14" aria-hidden="true"><use href="#i-msg"/></svg>Conversaciones<span class="pill info new">Nueva</span></a></li>
+</ul></nav>
+<p class="perm"><b>Ver conversaciones de otras personas</b> requiere un permiso propio, que se asigna en Conjuntos de permisos. Cada vez que abrís una, queda auditado.</p>
+</aside>
+
+<main class="main" id="main">
+<p class="crumbs"><a href="#">Configuración</a><span class="sep" aria-hidden="true">›</span>Administración<span class="sep" aria-hidden="true">›</span>VantiOS<span class="sep" aria-hidden="true">›</span><b>Conversaciones</b></p>
+<div class="hd"><span class="mk" aria-hidden="true"><svg class="i s20"><use href="#i-msg"/></svg></span><div class="grow"><h1 id="t-conv" tabindex="-1">Conversaciones</h1><p>Lo que le preguntaron a VantiOS en Bravik, qué herramientas usó y qué respondió. Sirve para entender por qué una respuesta salió mal.</p></div><span class="pill neutral">Diciembre 2026 · hora de Buenos Aires</span></div>
+
+<div class="split">
+<section class="pane" aria-labelledby="h-list">
+<h2 class="sr" id="h-list">Lista de conversaciones</h2>
+<form class="filters" id="filters" role="search" aria-label="Filtrar conversaciones" onsubmit="return false">
+<div class="fl"><label for="q">Buscar en el texto</label><div class="sin"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input class="inp" id="q" type="search" placeholder="Preguntas y respuestas…" autocomplete="off"></div></div>
+<div class="frow">
+<div class="fl"><label for="persona">Persona</label><select class="inp" id="persona"><option value="">Todas</option></select></div>
+<div class="fl"><label for="rango">Fechas</label><select class="inp" id="rango"><option value="0">Hoy</option><option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option></select></div>
+</div>
+<div class="chiprow">
+<div class="seg sm" role="group" aria-label="Aplicación"><button type="button" data-app="" aria-pressed="true">Todas</button><button type="button" data-app="Arconte" aria-pressed="false">Arconte</button><button type="button" data-app="Sellium" aria-pressed="false">Sellium</button></div>
+<button type="button" class="tog" id="f-err" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg>Con error</button>
+<button type="button" class="tog" id="f-dn" aria-pressed="false">Marcadas 👎</button>
+</div>
+</form>
+<div class="count" role="status" aria-live="polite"><span id="count"></span><button type="button" class="lnk" id="clear" hidden>Quitar filtros</button></div>
+<ul class="rows" id="rows" aria-label="Conversaciones, más recientes primero"></ul>
+<div class="empty" id="noRes" hidden><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><b>Ninguna conversación coincide</b><span>Probá con otras palabras o ampliá las fechas.</span><button type="button" class="btn sm" id="clear2">Quitar filtros</button></div>
+</section>
+
+<section class="pane dp" id="dp" aria-labelledby="h-detail" tabindex="-1">
+<div class="dstate" id="dstate" hidden><svg class="i" aria-hidden="true"><use href="#i-msg"/></svg><b id="h-detail0">Elegí una conversación</b><p>Vas a ver cada turno: la pregunta, las herramientas que usó VantiOS con lo que devolvieron, la respuesta y su costo. Abrir una conversación de otra persona queda registrado.</p></div>
+<div class="dpbody" id="dpbody"></div>
+</section>
+</div>
+</main>
+</div>
+
+<!-- ================= C: 👍/👎 en el chat ================= -->
+<div class="chatview" id="chatview" hidden>
+<div class="stage">
+<h1 id="t-chat" tabindex="-1">Marcar una respuesta</h1>
+<p style="color:var(--color-text-muted)">Cada respuesta de VantiOS tiene 👍 y 👎. Con 👎 se abre una pregunta corta y opcional; el 👎 se guarda en el momento, aunque la persona no escriba nada.</p>
+<section class="card" aria-labelledby="h-st"><h2 id="h-st">Estados</h2>
+<ul class="states">
+<li><span class="th static" aria-hidden="true"><svg class="i"><use href="#i-up"/></svg></span><span class="th static" aria-hidden="true"><svg class="i"><use href="#i-dn"/></svg></span><span class="sl"><b>Sin marcar</b><span>Discretos, debajo de la respuesta.</span></span></li>
+<li><span class="th static" style="background:var(--color-primary-soft);border-color:var(--color-primary);color:var(--color-primary)" aria-hidden="true"><svg class="i" style="fill:currentColor"><use href="#i-up"/></svg></span><span class="sl"><b>👍 marcada</b><span>Se puede sacar tocándola de nuevo.</span></span></li>
+<li><span class="th static" aria-hidden="true" style="background:var(--color-status-warning-soft);border-color:var(--color-status-warning);color:var(--color-status-warning)"><svg class="i" style="fill:currentColor"><use href="#i-dn"/></svg></span><span class="sl"><b>👎 marcada</b><span>Abre «¿Qué estuvo mal?». Esc o «Ahora no» lo cierran y el 👎 queda.</span></span></li>
+</ul></section>
+<section class="card" aria-labelledby="h-ru"><h2 id="h-ru">Qué ve el administrador</h2>
+<ul class="rules"><li>En <b>Conversaciones</b>, el turno aparece con el 👎, los motivos elegidos y el comentario.</li><li>El filtro <b>Marcadas 👎</b> junta todas las conversaciones con al menos un 👎.</li><li>La persona no recibe ningún aviso de que alguien abra su conversación.</li></ul></section>
+</div>
+
+<section class="panelc" aria-label="Panel de VantiOS (ejemplo)">
+<div class="pch"><span class="mk" aria-hidden="true"><svg class="i"><use href="#i-spark"/></svg></span><div><b>VantiOS</b><span class="s">Arconte · Bravik</span></div></div>
+<div class="pcb">
+<div class="bub">¿Cuántas facturas aprobamos en diciembre y por cuánto?</div>
+<div class="ans"><span class="vm" aria-hidden="true"><svg class="i"><use href="#i-spark"/></svg></span>
+<div class="abody">
+<div class="abub"><p class="used"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Usó 1 herramienta · 2,3 s</p><p>No encontré facturas aprobadas.</p></div>
+<div class="rate" role="group" aria-label="¿Te sirvió esta respuesta?"><span class="rl" aria-hidden="true">¿Te sirvió?</span>
+<button type="button" class="th up" id="up" aria-pressed="false" aria-label="Respuesta buena"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+<button type="button" class="th dn" id="dn" aria-pressed="false" aria-label="Respuesta mala" aria-haspopup="dialog" aria-expanded="false" aria-controls="pop"><svg class="i" aria-hidden="true"><use href="#i-dn"/></svg></button>
+<span class="ty" id="ty" hidden></span></div>
+<div class="pop" id="pop" role="dialog" aria-labelledby="pop-t" hidden>
+<h3 id="pop-t">¿Qué estuvo mal?</h3>
+<p class="hp">Tu 👎 ya quedó guardado. Contarnos más es opcional.</p>
+<div class="chiprow" role="group" aria-label="Motivos">
+<button type="button" class="tog" aria-pressed="false">No entendió la pregunta</button>
+<button type="button" class="tog" aria-pressed="false">Datos incorrectos</button>
+<button type="button" class="tog" aria-pressed="false">Muy lento</button>
+<button type="button" class="tog" aria-pressed="false">Otro</button>
+</div>
+<div class="fl"><label for="cm">Comentario (opcional)</label><textarea class="inp" id="cm" maxlength="500" rows="3" placeholder="Por ejemplo: tengo más de 40 aprobadas y no las encontró."></textarea><div class="cnt"><span>Lo lee el equipo que cuida VantiOS.</span><span id="cnt" class="num">0/500</span></div></div>
+<div class="act"><button type="button" class="btn sm" id="skip">Ahora no</button><button type="button" class="btn sm pri" id="send">Enviar</button></div>
+</div>
+<p class="thanks" id="thanks" role="status" hidden><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span id="thx"></span><button type="button" class="lnk" id="edit">Editar</button></p>
+</div></div>
+</div>
+<div class="pcf"><div class="cmp" aria-hidden="true"><span>Escribí tu pregunta…</span><span class="snd"><svg class="i s14"><use href="#i-send"/></svg></span></div></div>
+</section>
+</div>
+
+<script>
+(function(){
+'use strict';
+var $=function(s,r){return (r||document).querySelector(s)};
+var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+var fmt=function(ms){return ms<1000?ms+' ms':(ms/1000).toFixed(1).replace('.',',')+' s'};
+var usd=function(n){return 'US$ '+n.toFixed(4).replace('.',',')};
+var tok=function(n){return n.toLocaleString('es-AR')};
+var ico=function(n,c){return '<svg class="i'+(c?' '+c:'')+'" aria-hidden="true"><use href="#i-'+n+'"/></svg>'};
+
+/* ---------- datos de demostración (forma de ai_threads / ai_messages / ai_run_events) ---------- */
+var LUNA='openai/gpt-6-luna',LITE='google/gemini-2.5-flash-lite';
+var C=[
+{id:'0193f2a4-7c1e-7b3a-9d52-1e0a6b8f4c21',who:'Carolina Ruiz',app:'Arconte',title:'Facturas aprobadas de diciembre',when:'Hoy 10:41',ago:0,model:LUNA,cost:0.0094,tag:['err','dn'],
+ text:'facturas aprobadas diciembre no encontré resumen proveedores',
+ turns:[
+ {at:'10:41:07',q:'¿Cuántas facturas aprobamos en diciembre y por cuánto?',
+  tools:[{id:'arconte.list_docs',label:'Buscando documentos',ms:640,t0:420,args:{query:'facturas aprobadas diciembre',limit:20},res:{items:[],total:0,next_cursor:null},bytes:38}],
+  offered:['arconte.list_docs','arconte.insights','arconte.purchase_prices','sellium.panel','sellium.sales'],
+  a:['No encontré facturas aprobadas.'],model:LUNA,tin:3842,tout:38,cost:0.0021,ttft:1480,total:2310,
+  fb:{v:'dn',why:['Datos incorrectos'],c:'Tengo más de 40 aprobadas, las vi ayer en Arconte.'}},
+ {at:'10:42:31',q:'No puede ser. Fijate en el resumen del mes.',
+  tools:[{id:'arconte.insights',label:'Calculando el resumen del período',ms:910,t0:380,args:{period_days:30},res:{period_days:30,docs_total:112,by_status:{approved:47,pending_review:38,rejected:9,processing:18},approved_total_cents:1842030000,currency:'ARS',generated_at:'2026-12-12T13:42:33Z'},bytes:236}],
+  offered:['arconte.list_docs','arconte.insights','arconte.purchase_prices','sellium.panel','sellium.sales'],
+  a:['En los últimos 30 días hay **47 facturas aprobadas** por un total de **$ 18.420.300,00**.','Además hay 38 pendientes de revisión, 18 en proceso y 9 rechazadas.'],model:LUNA,tin:4310,tout:96,cost:0.0033,ttft:1720,total:3560},
+ {at:'10:44:02',q:'¿Y cuáles son los 3 proveedores con más facturas aprobadas?',
+  tools:[{id:'arconte.insights',label:'Calculando el resumen del período',ms:1180,t0:350,args:{period_days:30,group_by:'supplier',limit:3},res:{period_days:30,group_by:'supplier',rows:[{supplier:'Distribuidora Norte S.A.',approved:12,total_cents:512000000},{supplier:'Insumos del Sur S.R.L.',approved:9,total_cents:318450000},{supplier:'Logística Pampa S.A.',approved:7,total_cents:241700000}],other:{approved:19,total_cents:769880000}},bytes:471}],
+  offered:['arconte.list_docs','arconte.insights','arconte.purchase_prices','sellium.panel','sellium.sales'],
+  err:{code:'upstream_timeout',msg:'El proveedor del modelo no respondió en 30 s.',retry:true},model:LUNA,tin:4688,tout:0,cost:0.0040,ttft:null,total:30000}
+ ]},
+{id:'0193f29b-52d0-7f61-8a07-c3d9e1b24f90',who:'Martín Giménez',app:'Sellium',title:'Ventas por mes del trimestre',when:'Hoy 09:12',ago:0,model:LUNA,cost:0.0048,tag:[],
+ text:'ventas octubre noviembre diciembre pedidos mes',
+ turns:[{at:'09:12:40',q:'¿Cómo vinieron las ventas de octubre a diciembre?',
+  tools:[{id:'sellium.sales',label:'Consultando las ventas',ms:520,t0:390,args:{from:'2026-10',to:'2026-12',group_by:'month'},res:{rows:[{month:'2026-10',orders:64,total_cents:842150000},{month:'2026-11',orders:71,total_cents:915320000},{month:'2026-12',orders:38,total_cents:488900000}],currency:'ARS',partial_month:'2026-12'},bytes:309}],
+  offered:['sellium.panel','sellium.sales','arconte.list_docs','arconte.insights'],
+  a:['Las ventas vienen en alza: **octubre $ 8.421.500,00** (64 pedidos) y **noviembre $ 9.153.200,00** (71 pedidos).','Diciembre va por **$ 4.889.000,00** con 38 pedidos y el mes todavía no terminó.'],model:LUNA,tin:2980,tout:112,cost:0.0048,ttft:1010,total:2760}]},
+{id:'0193e8d1-0a4b-7c20-b6e3-92f7a5c10d3e',who:'Federico Sosa',app:'Arconte',title:'Proveedor de la factura 0042-00018',when:'Ayer 17:08',ago:1,model:LITE,cost:0.0007,tag:[],turns:1,text:'proveedor factura 0042-00018'},
+{id:'0193e7b2-9f33-7d18-a4c5-6e08b1f7d245',who:'Valentina Ortiz',app:'Sellium',title:'Pedidos sin entregar de esta semana',when:'Ayer 12:30',ago:1,model:LUNA,cost:0.0153,tag:['dn'],turns:4,text:'pedidos sin entregar semana'},
+{id:'0193d6c0-31ae-7a95-8c12-d4b7f93e0a68',who:'Julián Peralta',app:'Arconte',title:'Precios de compra del aceite girasol',when:'10 dic 15:22',ago:2,model:LUNA,cost:0.0061,tag:['err'],turns:2,text:'precios compra aceite girasol'},
+{id:'0193c5a7-e820-7e44-91d6-0b3c7a2f58e1',who:'Lucía Fernández',app:'Sellium',title:'Productos con stock bajo el mínimo',when:'9 dic 11:47',ago:3,model:LITE,cost:0.0004,tag:[],turns:1,text:'stock bajo mínimo productos'},
+{id:'0193b4f9-6d12-7b87-a0e4-5c91d8e3b726',who:'Carolina Ruiz',app:'Arconte',title:'Documentos rechazados de la semana',when:'8 dic 16:03',ago:4,model:LUNA,cost:0.0058,tag:[],turns:2,text:'documentos rechazados semana'},
+{id:'0193a3e0-14c8-7f09-b5a2-7d60e4c9f1b3',who:'Martín Giménez',app:'Sellium',title:'Cancelar el pedido 1184',when:'5 dic 10:19',ago:7,model:LUNA,cost:0.0102,tag:[],turns:3,text:'cancelar pedido 1184'}
+];
+var DOWN='Marcadas 👎';
+
+/* ---------- lista ---------- */
+var st={q:'',p:'',r:'30',app:'',err:false,dn:false,sel:'0193f2a4-7c1e-7b3a-9d52-1e0a6b8f4c21'};
+var people=[];C.forEach(function(c){if(people.indexOf(c.who)<0)people.push(c.who)});people.sort();
+$('#persona').insertAdjacentHTML('beforeend',people.map(function(p){return '<option>'+esc(p)+'</option>'}).join(''));
+var initials=function(n){return n.split(' ').map(function(x){return x[0]}).join('')};
+var nTurns=function(c){return typeof c.turns==='number'?c.turns:c.turns.length};
+var hay=function(c){var t=c.title+' '+c.text;if(typeof c.turns!=='number')c.turns.forEach(function(u){t+=' '+u.q+' '+(u.a||[]).join(' ')});return t.toLowerCase()};
+function visible(){return C.filter(function(c){
+ if(st.p&&c.who!==st.p)return false;
+ if(st.app&&c.app!==st.app)return false;
+ if(st.err&&c.tag.indexOf('err')<0)return false;
+ if(st.dn&&c.tag.indexOf('dn')<0)return false;
+ if(st.r==='0'&&c.ago>0)return false;
+ if(st.r==='7'&&c.ago>=7)return false;
+ if(st.q&&hay(c).indexOf(st.q.toLowerCase())<0)return false;
+ return true})}
+function pills(c){var h='';if(c.tag.indexOf('err')>=0)h+='<span class="pill bad">'+ico('warn')+'Con error</span>';if(c.tag.indexOf('dn')>=0)h+='<span class="pill warn">👎 Mala</span>';if(!c.tag.length)h+='<span class="pill ok">'+ico('check')+'Sin problemas</span>';return h}
+function renderList(){
+ var v=visible(),f=st.q||st.p||st.app||st.err||st.dn||st.r!=='30';
+ $('#count').innerHTML='<b>'+v.length+'</b> '+(v.length===1?'conversación':'conversaciones')+' · más recientes primero';
+ $('#clear').hidden=!f;
+ $('#noRes').hidden=v.length>0;
+ $('#rows').innerHTML=v.map(function(c){
+  return '<li><button type="button" class="row" data-id="'+c.id+'"'+(c.id===st.sel?' aria-current="true"':'')+'>'+
+  '<span class="l1"><span class="av" aria-hidden="true">'+initials(c.who)+'</span><span class="nm">'+esc(c.who)+'</span><span class="dt">'+esc(c.when)+'</span></span>'+
+  '<span class="tt">'+esc(c.title)+'</span>'+
+  '<span class="l3"><span class="pill neutral">'+c.app+'</span>'+pills(c)+'</span>'+
+  '<span class="meta"><span class="num">'+nTurns(c)+(nTurns(c)===1?' turno':' turnos')+'</span><span class="dot" aria-hidden="true"></span><span class="mo mono" title="'+esc(c.model)+'">'+esc(c.model)+'</span><span class="dot" aria-hidden="true"></span><span class="num">'+usd(c.cost)+'</span></span>'+
+  '</button></li>'}).join('')}
+
+/* ---------- detalle ---------- */
+function jsonHtml(o,maxLines){
+ var lines=JSON.stringify(o,null,2).split('\n'),cut=lines.length>maxLines,out=lines.slice(0,maxLines).map(function(l){
+  var m=l.match(/^(\s*)("(?:[^"\\]|\\.)*")?(:\s)?(.*)$/);
+  var ind=m[1],key=m[2],col=m[3],rest=m[4];
+  if(key&&col)return esc(ind)+'<span class="k">'+esc(key)+'</span>'+esc(col)+val(rest);
+  return esc(ind)+val((key||'')+(col||'')+rest)});
+ function val(s){return esc(s).replace(/^(&quot;.*&quot;)(,?)$/,'<span class="s">$1</span>$2').replace(/^(-?\d[\d.e+-]*)(,?)$/,'<span class="n">$1</span>$2')}
+ var h=out.join('\n');if(cut)h+='\n<span class="t">… '+(lines.length-maxLines)+' líneas más</span>';
+ return h}
+function md(s){return esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')}
+function events(u){
+ var e=[],seq=1;
+ u.tools.forEach(function(t,i){
+  e.push([seq++,'TOOL_CALL_START',t.t0,'call_id tc_0'+(i+1)+' · tool '+t.id+' · label «'+t.label+'»']);
+  e.push([seq++,'TOOL_CALL_RESULT',t.t0+t.ms,'call_id tc_0'+(i+1)+' · status ok · duration_ms '+t.ms])});
+ if(u.err){e.push([seq++,'RUN_ERROR',u.total,'code '+u.err.code+' · retryable '+u.err.retry])}
+ else{e.push([seq++,'TEXT_MESSAGE_DELTA',u.ttft,'primer fragmento de texto (siguen '+Math.max(3,Math.round(u.tout/9))+' más)']);
+  e.push([seq++,'RUN_FINISHED',u.total,'model '+u.model+' · latency_ms '+u.total+' · ttft_ms '+u.ttft])}
+ return e}
+function turnHtml(c,u,i){
+ var first=c.who.split(' ')[0],n=i+1,h='';
+ var flags='';if(u.err)flags+='<span class="pill bad">'+ico('warn')+'Con error</span>';if(u.fb)flags+='<span class="pill warn">👎 Mala</span>';
+ h+='<article class="turn" aria-labelledby="tn'+n+'"><header><h3 id="tn'+n+'">Turno '+n+'</h3><span class="hr">'+u.at+'</span>'+flags+'</header>';
+ h+='<div class="q"><span class="lbl">'+esc(first)+' preguntó</span><p>'+esc(u.q)+'</p></div>';
+ h+='<ol class="steps" aria-label="Herramientas del turno '+n+'">'+u.tools.map(function(t){
+  var empty=t.res&&(t.res.total===0||(t.res.items&&!t.res.items.length));
+  return '<li><details class="step"><summary><span class="tic" aria-hidden="true">'+ico('check')+'</span><span class="fn">'+esc(t.label)+'</span><span class="du">'+fmt(t.ms)+'</span><code class="tid" title="Identificador interno de la herramienta">'+t.id+'</code>'+(empty?'<span class="pill warn">'+ico('alert')+'Devolvió 0 resultados</span>':'')+'<span class="more">'+ico('chev','s14 chev')+'Argumentos y resultado</span></summary>'+
+  '<div class="body"><div><h4>Argumentos</h4><pre><code>'+jsonHtml(t.args,12)+'</code></pre></div><div><h4><span>Resultado</span><span>'+t.bytes+' bytes</span></h4><pre><code>'+jsonHtml(t.res,14)+'</code></pre></div></div></details></li>'}).join('')+'</ol>';
+ h+='<details class="off"><summary>'+ico('chev','s14 chev')+'Herramientas que VantiOS tenía disponibles ('+u.offered.length+')</summary><ul class="tl">'+u.offered.map(function(o){var used=u.tools.some(function(t){return t.id===o});return '<li><code class="tid '+(used?'used':'unused')+'">'+o+'</code>'+(used?'<span class="sr"> (la usó)</span>':'<span class="sr"> (no la usó)</span>')+'</li>'}).join('')+'</ul><p>Resaltada la que usó. El modelo elige entre estas según el permiso de la persona y la pantalla.</p></details>';
+ if(u.err){h+='<div class="errbox" role="group" aria-label="Error del turno">'+ico('alert','s20')+'<div><b><code>RUN_ERROR</code> · <code>'+u.err.code+'</code></b><p>'+esc(u.err.msg)+' Se puede reintentar: '+(u.err.retry?'sí':'no')+'. La persona no recibió respuesta.</p></div></div>'}
+ else{h+='<div class="a"><span class="lbl"><span class="vm" aria-hidden="true">'+ico('spark')+'</span>VantiOS respondió</span>'+u.a.map(function(p){return '<p>'+md(p)+'</p>'}).join('')+'</div>'}
+ if(u.fb){h+='<div class="fb">'+ico('dn','s20')+'<div><b>'+esc(first)+' marcó esta respuesta como mala'+u.fb.why.map(function(w){return '<span class="pill neutral why">'+esc(w)+'</span>'}).join('')+'</b>'+(u.fb.c?'<blockquote>«'+esc(u.fb.c)+'»</blockquote>':'')+'</div></div>'}
+ h+='<ul class="chips" aria-label="Métricas del turno '+n+'"><li class="chip mono"><span class="k">Modelo</span><b>'+esc(u.model)+'</b></li><li class="chip"><span class="k">Tokens entrada / salida</span><b>'+tok(u.tin)+' / '+tok(u.tout)+'</b></li><li class="chip"><span class="k">Costo</span><b>'+usd(u.cost)+'</b></li><li class="chip"><span class="k">Primer token</span><b>'+(u.ttft==null?'—':fmt(u.ttft))+'</b></li><li class="chip'+(u.err?' bad':'')+'"><span class="k">Total</span><b>'+fmt(u.total)+'</b></li></ul>';
+ h+='<details class="ev"><summary>'+ico('chev','s14 chev')+'Eventos del turno ('+events(u).length+')</summary><div class="tw"><table><thead><tr><th scope="col">#</th><th scope="col">Evento</th><th scope="col" class="r">Desde el inicio</th><th scope="col">Datos</th></tr></thead><tbody>'+events(u).map(function(e){return '<tr><td class="num">'+e[0]+'</td><td class="m">'+e[1]+'</td><td class="r">+'+fmt(e[2])+'</td><td>'+esc(e[3])+'</td></tr>'}).join('')+'</tbody></table></div></details>';
+ return h+'</article>'}
+function renderDetail(){
+ var c=C.filter(function(x){return x.id===st.sel})[0],ds=$('#dstate'),db=$('#dpbody'),dp=$('#dp');
+ if(!c){ds.hidden=false;db.hidden=true;dp.removeAttribute('aria-labelledby');dp.setAttribute('aria-label','Detalle de la conversación');return}
+ ds.hidden=true;db.hidden=false;dp.setAttribute('aria-labelledby','h-detail');
+ var cost=0,tin=0,tout=0;
+ if(typeof c.turns==='number'){
+  db.innerHTML='<header class="dph"><h2 id="h-detail">'+esc(c.title)+'</h2><p class="who"><b>'+esc(c.who)+'</b><span class="pill neutral">'+c.app+'</span><span>'+esc(c.when)+'</span><code class="mono">'+c.id+'</code></p><div class="audit">'+ico('lock')+'<span><b>Quedó registrado que abriste esta conversación.</b> Bravik Tool Admin · hoy 11:03</span></div></header><div class="demo-note"><p class="dnote">'+ico('alert')+'Este detalle no está dibujado en la propuesta: tiene el mismo formato que la conversación de Carolina Ruiz.</p></div>';
+  return}
+ c.turns.forEach(function(u){cost+=u.cost;tin+=u.tin;tout+=u.tout});
+ db.innerHTML='<header class="dph"><h2 id="h-detail">'+esc(c.title)+'</h2><p class="who"><b>'+esc(c.who)+'</b><span class="pill neutral">'+c.app+'</span><span>Empezó '+esc(c.when.toLowerCase())+'</span><code class="mono" title="Identificador del hilo (UUIDv7)">'+c.id+'</code></p>'+
+  '<div class="sum">'+pills(c)+'<span class="chip"><span class="k">Turnos</span><b>'+c.turns.length+'</b></span><span class="chip"><span class="k">Tokens</span><b>'+tok(tin)+' / '+tok(tout)+'</b></span><span class="chip"><span class="k">Costo total</span><b>'+usd(cost)+'</b></span></div>'+
+  '<div class="audit">'+ico('lock')+'<span><b>Quedó registrado que abriste esta conversación.</b> Bravik Tool Admin · hoy 11:03 · lo ve solo quien tiene el permiso.</span></div></header>'+
+  '<div class="turns">'+c.turns.map(function(u,i){return turnHtml(c,u,i)}).join('')+'</div>'}
+
+/* ---------- eventos de la lista ---------- */
+$('#rows').addEventListener('click',function(e){var b=e.target.closest('.row');if(!b)return;st.sel=b.dataset.id;renderList();renderDetail();$('#dp').scrollTop=0;setView('b',true);var again=$('.row[data-id="'+st.sel+'"]');if(again)again.focus()});
+$('#q').addEventListener('input',function(e){st.q=e.target.value.trim();renderList()});
+$('#persona').addEventListener('change',function(e){st.p=e.target.value;renderList()});
+$('#rango').addEventListener('change',function(e){st.r=e.target.value;renderList()});
+$$('[data-app]').forEach(function(b){b.addEventListener('click',function(){st.app=b.dataset.app;$$('[data-app]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b))});renderList()})});
+[['#f-err','err'],['#f-dn','dn']].forEach(function(p){$(p[0]).addEventListener('click',function(e){st[p[1]]=!st[p[1]];e.currentTarget.setAttribute('aria-pressed',String(st[p[1]]));renderList()})});
+function clear(){st.q='';st.p='';st.r='30';st.app='';st.err=false;st.dn=false;$('#q').value='';$('#persona').value='';$('#rango').value='30';$$('[data-app]').forEach(function(x){x.setAttribute('aria-pressed',String(x.dataset.app===''))});$('#f-err').setAttribute('aria-pressed','false');$('#f-dn').setAttribute('aria-pressed','false');renderList();$('#q').focus()}
+$('#clear').addEventListener('click',clear);$('#clear2').addEventListener('click',clear);
+
+/* ---------- selector de pantalla ---------- */
+var HINTS={a:'Nada elegido: así se ve al entrar. Elegí una fila para abrirla.',b:'La conversación de Carolina Ruiz tiene la herramienta equivocada, un error y un 👎.',c:'Probá el 👎: se abre la pregunta opcional.'};
+function setView(v,fromRow){
+ $$('[data-view]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.view===v))});
+ $('#setup').hidden=v==='c';$('#chatview').hidden=v!=='c';$('#hint').textContent=HINTS[v];
+ if(v==='a'&&!fromRow){st.sel=null;renderList();renderDetail()}
+ if(v==='b'&&!fromRow&&!st.sel){st.sel=C[0].id;renderList();renderDetail()}}
+$$('[data-view]').forEach(function(b){b.addEventListener('click',function(){setView(b.dataset.view)})});
+
+/* ---------- C: 👍/👎 ---------- */
+var up=$('#up'),dn=$('#dn'),pop=$('#pop'),ty=$('#ty'),thanks=$('#thanks'),cm=$('#cm');
+function openPop(){pop.hidden=false;dn.setAttribute('aria-expanded','true');$('.tog',pop).focus()}
+function closePop(back){pop.hidden=true;dn.setAttribute('aria-expanded','false');if(back)dn.focus()}
+function say(t){$('#thx').textContent=t;thanks.hidden=false}
+up.addEventListener('click',function(){var on=up.getAttribute('aria-pressed')!=='true';up.setAttribute('aria-pressed',String(on));dn.setAttribute('aria-pressed','false');closePop(false);thanks.hidden=true;ty.hidden=!on;ty.textContent=on?'Gracias':''});
+dn.addEventListener('click',function(){var on=dn.getAttribute('aria-pressed')!=='true';dn.setAttribute('aria-pressed',String(on));up.setAttribute('aria-pressed','false');ty.hidden=true;thanks.hidden=true;if(on)openPop();else closePop(false)});
+$$('.tog',pop).forEach(function(b){b.addEventListener('click',function(){b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'))})});
+cm.addEventListener('input',function(){$('#cnt').textContent=cm.value.length+'/500'});
+$('#send').addEventListener('click',function(){var why=$$('.tog[aria-pressed=true]',pop).length;closePop(true);say(why||cm.value?'Gracias, ya le llegó al equipo de VantiOS.':'Gracias, quedó registrado tu 👎.')});
+$('#skip').addEventListener('click',function(){closePop(true);say('Quedó registrado tu 👎.')});
+$('#edit').addEventListener('click',openPop);
+pop.addEventListener('keydown',function(e){if(e.key==='Escape'){e.stopPropagation();closePop(true);say('Quedó registrado tu 👎.')}});
+
+renderList();renderDetail();setView('b',true);
+})();
+</script>
+</body>
+</html>
