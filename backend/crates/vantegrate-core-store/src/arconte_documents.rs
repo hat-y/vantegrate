@@ -211,6 +211,26 @@ fn series_bucket(weekly: bool) -> &'static str {
     if weekly { "week" } else { "day" }
 }
 
+/// Figures of one calendar month (business timezone) of the VantiOS statistics tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArconteMonthRow {
+    /// First and last business-local day of the month.
+    pub first_day: NaiveDate,
+    pub last_day: NaiveDate,
+    pub received: i64,
+    pub read: i64,
+    /// Approved or exported.
+    pub approved: i64,
+    pub waiting: i64,
+    pub failed: i64,
+    pub with_alerts: i64,
+    pub by_status: Vec<ArconteSliceRow>,
+    /// Approved/exported amount per currency, most documents first.
+    pub totals: Vec<ArconteSliceRow>,
+    /// Top suppliers by approved/exported amount in the first currency of `totals`.
+    pub top_suppliers: Vec<ArconteSliceRow>,
+}
+
 /// Raw aggregates of the Estadísticas page (see `arconte_insights`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArconteInsightsRow {
@@ -476,6 +496,110 @@ impl TenantTx {
         .bind(limit)
         .fetch_all(&mut **self)
         .await?)
+    }
+
+    /// Documents approved or exported (never deleted) created since `since`: the count of
+    /// "aprobadas" the statistics tool reports next to the REST figures.
+    pub async fn arconte_approved_since(
+        &mut self,
+        since: DateTime<Utc>,
+    ) -> Result<i64, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM arconte_documents WHERE deleted_at IS NULL \
+               AND created_at >= $1 AND status IN ('approved', 'exported')",
+        )
+        .bind(since)
+        .fetch_one(&mut **self)
+        .await?)
+    }
+
+    /// The figures of the calendar month `year`-`month` (1–12) in [`ARCONTE_BUSINESS_TIMEZONE`]:
+    /// documents created from the first business-local instant of the month to the first of the
+    /// next, so a document at 23:30 on the last night counts in that month, not the next.
+    pub async fn arconte_month_figures(
+        &mut self,
+        year: i32,
+        month: i32,
+    ) -> Result<ArconteMonthRow, StoreError> {
+        let (start, end, first_day, last_day): (
+            DateTime<Utc>,
+            DateTime<Utc>,
+            NaiveDate,
+            NaiveDate,
+        ) = sqlx::query_as(
+            "SELECT (m.d::timestamp AT TIME ZONE $3), \
+                        ((m.d + interval '1 month')::timestamp AT TIME ZONE $3), \
+                        m.d, (m.d + interval '1 month')::date - 1 \
+                 FROM (SELECT make_date($1, $2, 1) AS d) m",
+        )
+        .bind(year)
+        .bind(month)
+        .bind(ARCONTE_BUSINESS_TIMEZONE)
+        .fetch_one(&mut **self)
+        .await?;
+        let (received, read, approved, waiting, failed, with_alerts): (i64, i64, i64, i64, i64, i64) =
+            sqlx::query_as(
+                "SELECT count(*), \
+                        count(*) FILTER (WHERE status IN ('review', 'validated', 'approved', 'exported')), \
+                        count(*) FILTER (WHERE status IN ('approved', 'exported')), \
+                        count(*) FILTER (WHERE status IN ('review', 'validated')), \
+                        count(*) FILTER (WHERE status = 'error'), \
+                        count(*) FILTER (WHERE alert_count > 0) \
+                 FROM arconte_documents \
+                 WHERE deleted_at IS NULL AND created_at >= $1 AND created_at < $2",
+            )
+            .bind(start)
+            .bind(end)
+            .fetch_one(&mut **self)
+            .await?;
+        let by_status = sqlx::query_as(
+            "SELECT status, count(*), NULL::text FROM arconte_documents \
+             WHERE deleted_at IS NULL AND created_at >= $1 AND created_at < $2 GROUP BY status",
+        )
+        .bind(start)
+        .bind(end)
+        .fetch_all(&mut **self)
+        .await?;
+        let totals: Vec<ArconteSliceRow> = sqlx::query_as(
+            "SELECT coalesce(currency, 'ARS'), count(*), sum(total_amount)::text \
+             FROM arconte_documents WHERE deleted_at IS NULL AND created_at >= $1 \
+               AND created_at < $2 AND status IN ('approved', 'exported') \
+               AND total_amount IS NOT NULL \
+             GROUP BY 1 ORDER BY count(*) DESC, 1",
+        )
+        .bind(start)
+        .bind(end)
+        .fetch_all(&mut **self)
+        .await?;
+        let top_suppliers = match totals.first() {
+            Some((currency, _, _)) => sqlx::query_as(
+                "SELECT supplier_name, count(*), sum(total_amount)::text FROM arconte_documents \
+                     WHERE deleted_at IS NULL AND created_at >= $1 AND created_at < $2 \
+                       AND status IN ('approved', 'exported') \
+                       AND supplier_name IS NOT NULL AND total_amount IS NOT NULL \
+                       AND coalesce(currency, 'ARS') = $3 \
+                     GROUP BY supplier_name ORDER BY sum(total_amount) DESC, supplier_name LIMIT 6",
+            )
+            .bind(start)
+            .bind(end)
+            .bind(currency)
+            .fetch_all(&mut **self)
+            .await?,
+            None => Vec::new(),
+        };
+        Ok(ArconteMonthRow {
+            first_day,
+            last_day,
+            received,
+            read,
+            approved,
+            waiting,
+            failed,
+            with_alerts,
+            by_status,
+            totals,
+            top_suppliers,
+        })
     }
 
     /// Inserts an uploaded document in `processing` (the code is assigned by the trigger).
