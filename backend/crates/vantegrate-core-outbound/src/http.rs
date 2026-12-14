@@ -6,6 +6,7 @@ use reqwest::Url;
 
 use crate::config::Secret;
 use crate::error::{OutboundError, Target};
+use crate::llm::LlmError;
 
 #[derive(Clone)]
 pub(crate) struct Transport {
@@ -198,6 +199,62 @@ impl Transport {
             bytes.extend_from_slice(&chunk);
         }
         Ok((status.as_u16(), bytes))
+    }
+}
+
+impl Transport {
+    /// POST that returns the live response of a 2xx answer, to be read incrementally (SSE).
+    /// 429 and other non-2xx answers become [`LlmError`]; the body of a refusal is never read.
+    pub(crate) async fn post_stream(
+        &self,
+        url: &Url,
+        bearer: &Secret,
+        body: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<reqwest::Response, LlmError> {
+        let started = Instant::now();
+        let result = self
+            .client
+            .post(url.clone())
+            .timeout(timeout)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .bearer_auth(bearer.expose())
+            .body(body)
+            .send()
+            .await;
+        let host = url.host_str().unwrap_or_default();
+        let latency_ms = started.elapsed().as_millis() as u64;
+        let response = match result {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!(target: "outbound", upstream = "OpenRouter", host, latency_ms,
+                    outcome = "unreachable", "outbound stream failed");
+                return Err(if e.is_timeout() {
+                    LlmError::Timeout
+                } else {
+                    LlmError::Unreachable
+                });
+            }
+        };
+        let status = response.status();
+        tracing::info!(target: "outbound", upstream = "OpenRouter", host,
+            status = u64::from(status.as_u16()), latency_ms, "outbound stream opened");
+        if status.is_success() {
+            return Ok(response);
+        }
+        if status.as_u16() == 429 {
+            let retry_after = response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.trim().parse::<u64>().ok())
+                .map(Duration::from_secs);
+            return Err(LlmError::RateLimited { retry_after });
+        }
+        Err(LlmError::Upstream {
+            status: status.as_u16(),
+        })
     }
 }
 
