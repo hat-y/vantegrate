@@ -3,10 +3,12 @@
 
 pub mod jwt;
 pub mod password;
+pub mod password_strength;
 pub mod rate_limit;
 pub mod refresh;
 
 pub use password::{HashError, hash_password, verify_dummy_password, verify_password};
+pub use password_strength::{PasswordContext, Strength, estimate as estimate_password_strength};
 pub use rate_limit::{ForgotLimitConfig, ForgotLimiter, Limited, LoginLimiter, RateLimitConfig};
 pub use refresh::{hash_refresh_token, new_link_token, new_refresh_token};
 

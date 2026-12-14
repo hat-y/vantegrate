@@ -1349,7 +1349,7 @@ async fn weak_same_or_email_passwords_are_400_with_pointers_and_change_nothing()
     let before = stored_hash(&pool, acme, &who).await;
     let token = access_of(&login_as(ACME, &who, OLD_PASSWORD).await);
 
-    let short = change_password(ACME, &token, OLD_PASSWORD, "Short-1!", &[]).await;
+    let short = change_password(ACME, &token, OLD_PASSWORD, "Sh0rt!", &[]).await;
     assert_validation(&short, &["/newPassword"]);
     let same = change_password(ACME, &token, OLD_PASSWORD, OLD_PASSWORD, &[]).await;
     assert_validation(&same, &["/newPassword"]);
@@ -1371,6 +1371,54 @@ async fn weak_same_or_email_passwords_are_400_with_pointers_and_change_nothing()
 
     assert_eq!(stored_hash(&pool, acme, &who).await, before);
     assert_eq!(login_as(ACME, &who, OLD_PASSWORD).await.status, 200);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_weak_new_password_is_too_weak_with_level_and_hints_and_a_media_one_of_eight_chars_passes()
+ {
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let who = fixture_user(&pool, acme, false).await;
+    let before = stored_hash(&pool, acme, &who).await;
+    let token = access_of(&login_as(ACME, &who, OLD_PASSWORD).await);
+
+    for weak in [
+        "12345678",
+        "password1",
+        "qwertyuiop",
+        "abcdefgh",
+        "acme2024!",
+    ] {
+        let res = change_password(ACME, &token, OLD_PASSWORD, weak, &[]).await;
+        assert_eq!(res.status, 400, "{weak}: {:?}", res.body);
+        assert_eq!(
+            res.body["code"], "PASSWORD_TOO_WEAK",
+            "{weak}: {:?}",
+            res.body
+        );
+        let details: Vec<String> = res.body["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["detail"].as_str().unwrap().to_string())
+            .collect();
+        assert!(
+            details.iter().any(|d| d.starts_with("level:")),
+            "{details:?}"
+        );
+        assert!(
+            details.iter().any(|d| d.starts_with("hint:")),
+            "{details:?}"
+        );
+    }
+    // Nothing changed and the old password still works.
+    assert_eq!(stored_hash(&pool, acme, &who).await, before);
+    assert_eq!(login_as(ACME, &who, OLD_PASSWORD).await.status, 200);
+
+    let ok = change_password(ACME, &token, OLD_PASSWORD, "Zq7!mK2p", &[]).await;
+    assert_eq!(ok.status, 200, "{:?}", ok.body);
+    assert_eq!(login_as(ACME, &who, "Zq7!mK2p").await.status, 200);
 }
 
 #[tokio::test]

@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acceso a Bravik · Pasos guiados</title>
+<style>
+:root{
+  --color-primary:#0B1058;--color-primary-strong:#060A2A;--color-primary-soft:#E8EAF5;
+  --color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;
+  --color-text-main:#0B1058;--color-text-muted:#5C6470;
+  --color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;
+  --color-status-success:#047857;--color-status-success-soft:#D1FAE5;
+  --color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;
+  --color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;
+  --color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;
+  --color-sellium-strong:#0E8A66;
+  --color-vantios-arc:#FCA811;
+  --color-focus:var(--color-primary);
+  --font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --radius-lg:.5rem;--radius-xl:.75rem;
+  --shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);
+  --duration-base:200ms;--ease-standard:cubic-bezier(.4,0,.2,1);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100dvh;background:var(--color-background);color:var(--color-text-main);font:16px/1.55 var(--font-body);display:flex;flex-direction:column;overflow-x:hidden}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px;border-radius:4px}
+h1,h2,p{margin:0}
+h1:focus{outline:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* demo bar */
+.demo{background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);padding:8px 24px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;font-size:14px}
+.demo b{font-size:12px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--color-text-muted)}
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px;background:var(--color-surface-alt);padding:4px;border-radius:var(--radius-lg)}
+.seg button{min-height:36px;padding:0 12px;border:0;border-radius:6px;background:transparent;color:var(--color-text-main);font:600 14px var(--font-body);cursor:pointer}
+.seg button[aria-selected="true"],.seg button[aria-pressed="true"]{background:var(--color-primary);color:#fff}
+.seg button:not([aria-selected="true"]):not([aria-pressed="true"]):hover{background:var(--color-border-subtle)}
+.seg button:focus-visible{outline-offset:1px}
+
+/* shell */
+.top{display:flex;align-items:center;justify-content:space-between;padding:24px 48px}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:18px;letter-spacing:-.01em}
+.brand .tile{width:40px;height:40px;border-radius:10px;background:var(--color-primary);color:#fff;display:grid;place-items:center;font-size:20px}
+.top .by{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--color-text-muted)}
+.top .by svg{width:24px;height:24px}
+main{flex:1;width:100%;max-width:1120px;margin:0 auto;padding:24px 48px 64px;display:grid;grid-template-columns:240px minmax(0,560px);gap:96px;align-content:start;justify-content:center}
+.rail{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:0;counter-reset:s}
+.rail li{position:relative;display:flex;gap:16px;align-items:flex-start;padding-bottom:40px;color:var(--color-text-muted);font-size:15px;font-weight:500}
+.rail li:last-child{padding-bottom:0}
+.rail li::before{content:"";position:absolute;left:15px;top:32px;bottom:4px;width:2px;background:var(--color-border-strong)}
+.rail li:last-child::before{display:none}
+.rail .dot{flex:none;width:32px;height:32px;border-radius:50%;border:2px solid var(--color-text-muted);display:grid;place-items:center;font-size:14px;font-weight:700;background:var(--color-surface)}
+.rail .lbl{padding-top:5px}
+.rail li[aria-current="step"]{color:var(--color-text-main);font-weight:700}
+.rail li[aria-current="step"] .dot{background:var(--color-primary);border-color:var(--color-primary);color:#fff}
+.rail li.done{color:var(--color-text-main)}
+.rail li.done .dot{border-color:var(--color-status-success);color:var(--color-status-success)}
+.rail li.done::before{background:var(--color-status-success)}
+.stage{min-width:0}
+.eyebrow{font-size:14px;font-weight:600;color:var(--color-text-muted);margin-bottom:12px;letter-spacing:.01em}
+h1{font-size:44px;line-height:1.1;font-weight:700;letter-spacing:-.025em;margin-bottom:16px;overflow-wrap:anywhere}
+.lead{font-size:18px;line-height:1.5;color:var(--color-text-muted);margin-bottom:32px;max-width:48ch}
+.lead strong{color:var(--color-text-main);font-weight:600}
+
+/* form */
+.field{margin-bottom:20px}
+label,.lab{display:block;font-size:14px;font-weight:600;margin-bottom:8px}
+.ctl{position:relative;display:flex}
+input{width:100%;height:60px;padding:0 16px;font:400 20px var(--font-body);color:var(--color-text-main);background:var(--color-surface);border:1.5px solid var(--color-text-muted);border-radius:var(--radius-xl);transition:border-color var(--duration-base) var(--ease-standard),box-shadow var(--duration-base) var(--ease-standard)}
+input::placeholder{color:var(--color-text-muted)}
+input:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px;border-color:var(--color-primary)}
+input[aria-invalid="true"]{border-color:var(--color-status-danger)}
+.ctl input{padding-right:104px}
+.eye{position:absolute;right:6px;top:6px;bottom:6px;min-width:88px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--color-primary);font:600 14px var(--font-body);cursor:pointer}
+.eye:hover{background:var(--color-primary-soft)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:56px;padding:0 28px;border:1.5px solid var(--color-primary);border-radius:var(--radius-xl);background:var(--color-primary);color:#fff;font:600 17px var(--font-body);cursor:pointer;transition:background var(--duration-base) var(--ease-standard)}
+.btn:hover:not(:disabled){background:var(--color-primary-strong)}
+.btn:disabled{background:var(--color-surface-alt);border-color:var(--color-border-strong);color:var(--color-text-muted);cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--color-primary)}
+.btn.ghost:hover:not(:disabled){background:var(--color-primary-soft)}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:16px 24px;margin-top:8px}
+.link{background:none;border:0;padding:8px 0;min-height:44px;font:600 15px var(--font-body);color:var(--color-primary);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.row label{margin:0}
+.chip{display:inline-flex;align-items:center;gap:12px;max-width:100%;padding:8px 8px 8px 16px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface);font-size:15px;margin-bottom:28px}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.chip button{min-height:36px;padding:0 12px;border:0;border-radius:999px;background:var(--color-surface-alt);color:var(--color-primary);font:600 14px var(--font-body);cursor:pointer}
+.chip button:hover{background:var(--color-primary-soft)}
+
+/* messages */
+.msg{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:var(--radius-xl);border:1px solid;font-size:15px;line-height:1.45;margin-bottom:24px}
+.msg svg{flex:none;width:20px;height:20px;margin-top:1px}
+.msg.ok{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:var(--color-status-success)}
+.msg.err{background:var(--color-status-danger-soft);color:var(--color-status-danger);border-color:var(--color-status-danger)}
+.msg.warn{background:var(--color-status-warning-soft);color:var(--color-status-warning);border-color:var(--color-status-warning)}
+.msg.info{background:var(--color-status-info-soft);color:var(--color-status-info);border-color:var(--color-status-info)}
+.msg b{font-weight:700}
+.fielderr{display:flex;gap:6px;margin-top:8px;font-size:14px;font-weight:600;color:var(--color-status-danger)}
+.account{display:flex;gap:16px;align-items:center;padding:20px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);margin-bottom:32px}
+.account .tile{flex:none;width:48px;height:48px;border-radius:12px;background:var(--color-primary);color:#fff;display:grid;place-items:center;font-size:22px;font-weight:700}
+.account dl{margin:0;min-width:0}
+.account dt{font-size:12px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);text-transform:uppercase}
+.account dd{margin:0 0 6px;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.account dd:last-child{margin:0}
+
+/* strength */
+.meter{margin:4px 0 16px}
+.meter .head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:10px}
+.meter .head .lab{margin:0}
+.level{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.bars{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.bars i{height:12px;border-radius:6px;background:var(--color-border-subtle);transition:background var(--duration-base) var(--ease-standard)}
+.bars i.on{background:var(--c)}
+.lv0{--c:var(--color-status-danger);color:var(--color-status-danger)}
+.lv1{--c:var(--color-status-danger);color:var(--color-status-danger)}
+.lv2{--c:var(--color-status-warning);color:var(--color-status-warning)}
+.lv3{--c:var(--color-status-success);color:var(--color-status-success)}
+.lv4{--c:var(--color-sellium-strong);color:var(--color-sellium-strong)}
+.lvn{color:var(--color-text-muted)}
+.min{font-size:13px;color:var(--color-text-muted);margin-top:8px}
+.checks{list-style:none;margin:20px 0 8px;padding:20px;display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl)}
+.checks li{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.4;color:var(--color-text-muted)}
+.checks .ic{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--color-text-muted);display:grid;place-items:center;margin-top:0}
+.checks .ic svg{width:12px;height:12px;opacity:0}
+.checks li.met{color:var(--color-text-main)}
+.checks li.met .ic{background:var(--color-status-success);border-color:var(--color-status-success)}
+.checks li.met .ic svg{opacity:1}
+.checks li.bad{color:var(--color-status-danger)}
+.checks li.bad .ic{border-color:var(--color-status-danger)}
+.hint{font-size:14px;color:var(--color-text-muted);margin:0 0 20px;min-height:42px}
+.open{font-size:14px;color:var(--color-text-muted);margin-top:24px}
+.foot{padding:24px 48px;font-size:13px;color:var(--color-text-muted);text-align:center}
+
+@media (max-width:1100px){main{gap:56px;grid-template-columns:200px minmax(0,1fr);padding-inline:32px}.top{padding-inline:32px}}
+@media (max-width:860px){
+  main{grid-template-columns:minmax(0,1fr);gap:24px;padding:8px 20px 48px}
+  .top{padding:16px 20px}.top .by span{display:none}
+  .demo{padding:8px 20px}
+  .rail{flex-direction:row;gap:8px;margin:0}
+  .rail li{flex:1;padding:0;flex-direction:column;gap:8px;font-size:13px}
+  .rail li::before{left:0;right:0;top:0;bottom:auto;width:auto;height:4px;border-radius:2px}
+  .rail li:last-child::before{display:block}
+  .rail li{padding-top:12px}
+  .rail li::before{top:0}
+  .rail .dot{display:none}
+  .rail .lbl{padding:0}
+  .rail li.done::before,.rail li[aria-current="step"]::before{background:var(--color-primary)}
+  .rail li.done::before{background:var(--color-status-success)}
+  h1{font-size:32px}
+  .lead{font-size:16px;margin-bottom:24px}
+  .checks{grid-template-columns:1fr;padding:16px}
+  .btn{width:100%}
+  .actions{flex-direction:column;align-items:stretch}
+  .actions .link{text-align:center}
+  input{font-size:18px;height:56px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<div class="demo" role="region" aria-label="Controles de demostración">
+  <b>Pantalla</b>
+  <div class="seg" role="tablist" aria-label="Pantallas de acceso" id="tabs">
+    <button role="tab" id="tab-login" aria-selected="true" aria-controls="screen" data-go="login">Iniciar sesión</button>
+    <button role="tab" id="tab-forgot" aria-selected="false" aria-controls="screen" tabindex="-1" data-go="forgot">Olvidé mi contraseña</button>
+    <button role="tab" id="tab-create" aria-selected="false" aria-controls="screen" tabindex="-1" data-go="create">Crear / elegir contraseña</button>
+  </div>
+  <b>Estado</b>
+  <div class="seg" id="states" role="group" aria-label="Estado de la pantalla"></div>
+</div>
+
+<header class="top">
+  <div class="brand"><span class="tile" aria-hidden="true">B</span><span>Bravik</span></div>
+  <div class="by">
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M50.1 19.3A22 22 0 1 1 16.4 47.6" stroke="#FCA811" stroke-width="4.2" stroke-linecap="round"/><path d="M18.2 18.8H24.6L32 39.2L39.4 18.8H45.8L34.9 47.6H29.1L18.2 18.8Z" fill="#0B105D"/></svg>
+    <span>Con tecnología de Vantegrate</span>
+  </div>
+</header>
+
+<main id="screen" role="tabpanel" aria-labelledby="tab-login">
+  <nav aria-label="Progreso"><ol class="rail" id="rail"></ol></nav>
+
+  <div class="stage">
+
+  <!-- ============ LOGIN ============ -->
+  <section id="login" hidden>
+    <div data-step="1">
+      <p class="eyebrow">Paso 1 de 2 · Iniciar sesión</p>
+      <h1 tabindex="-1">Hola. ¿Con qué correo entrás a Bravik?</h1>
+      <p class="lead">Usá el correo con el que te dieron de alta en tu empresa.</p>
+      <div class="msg ok" id="login-ok" role="status" hidden>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M6.5 10.3l2.4 2.4 4.6-5"/></svg>
+        <div><b>Listo, ya podés iniciar sesión.</b> Tu contraseña nueva está activa.</div>
+      </div>
+      <form id="f-login-1" novalidate>
+        <div class="field">
+          <label for="l-email">Correo electrónico</label>
+          <input id="l-email" type="email" autocomplete="username" inputmode="email" placeholder="nombre@empresa.com" required>
+        </div>
+        <div class="actions"><button class="btn" type="submit">Continuar <span aria-hidden="true">→</span></button></div>
+      </form>
+    </div>
+    <div data-step="2" hidden>
+      <p class="eyebrow">Paso 2 de 2 · Iniciar sesión</p>
+      <h1 tabindex="-1">Ahora tu contraseña</h1>
+      <div class="chip"><span id="l-chip">mariana.lopez@bravik.com.ar</span><button type="button" id="l-change">Cambiar</button></div>
+      <div class="msg err" id="login-err" role="alert" hidden>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 6v5M10 14v.1"/></svg>
+        <div><b>El correo o la contraseña no son correctos.</b> Revisalos y probá de nuevo.</div>
+      </div>
+      <div class="msg warn" id="login-lock" role="alert" hidden>
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 016 0V9"/></svg>
+        <div><b>Hiciste demasiados intentos.</b> Por seguridad, esperá unos minutos antes de probar de nuevo, o elegí una contraseña nueva con el enlace del correo.</div>
+      </div>
+      <form id="f-login-2" novalidate>
+        <div class="field">
+          <div class="row"><label for="l-pass">Contraseña</label><button type="button" class="link" data-go="forgot" style="min-height:36px;padding:4px 0">¿Olvidaste tu contraseña?</button></div>
+          <div class="ctl"><input id="l-pass" type="password" autocomplete="current-password" aria-describedby="login-err login-lock"><button type="button" class="eye" data-eye="l-pass" aria-pressed="false" aria-controls="l-pass">Mostrar</button></div>
+        </div>
+        <div class="actions"><button class="btn" type="submit" id="l-submit">Iniciar sesión</button></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ OLVIDÉ ============ -->
+  <section id="forgot" hidden>
+    <div data-step="1">
+      <p class="eyebrow">Paso 1 de 2 · Recuperar acceso</p>
+      <h1 tabindex="-1">¿Olvidaste tu contraseña? Pasa seguido.</h1>
+      <p class="lead">Escribí tu correo y te mandamos un enlace para elegir una nueva. No hace falta nada más.</p>
+      <form id="f-forgot" novalidate>
+        <div class="field">
+          <label for="f-email">Correo electrónico</label>
+          <input id="f-email" type="email" autocomplete="username" inputmode="email" placeholder="nombre@empresa.com" required>
+          <p class="fielderr" id="f-email-err" role="alert" hidden>Escribí un correo con formato válido, por ejemplo nombre@empresa.com.</p>
+        </div>
+        <div class="actions">
+          <button class="btn" type="submit">Enviarme el enlace</button>
+          <button class="link" type="button" data-go="login">Volver a iniciar sesión</button>
+        </div>
+      </form>
+    </div>
+    <div data-step="2" hidden>
+      <p class="eyebrow">Paso 2 de 2 · Recuperar acceso</p>
+      <h1 tabindex="-1">Revisá tu correo</h1>
+      <div class="msg info" role="status">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="M3 6l7 5 7-5"/></svg>
+        <div>Si el correo está registrado, te enviamos un enlace para elegir una contraseña nueva. El enlace sirve una sola vez y vence en 1 hora.</div>
+      </div>
+      <p class="lead" style="margin-bottom:24px"><strong>¿No te llega?</strong> Revisá spam o correo no deseado. Puede tardar un par de minutos.</p>
+      <div class="actions">
+        <button class="btn" type="button" data-go="login">Volver a iniciar sesión</button>
+        <button class="link" type="button" id="f-again">Usar otro correo</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CREAR / ELEGIR ============ -->
+  <section id="create" hidden>
+    <div data-step="1">
+      <p class="eyebrow" id="c-eyebrow1">Paso 1 de 2 · Invitación</p>
+      <h1 tabindex="-1" id="c-title">Creá tu contraseña</h1>
+      <p class="lead" id="c-lead">Te invitaron a sumarte a <strong>Bravik</strong>. Con esta contraseña vas a entrar a tu cuenta.</p>
+      <div class="account">
+        <span class="tile" aria-hidden="true">B</span>
+        <dl><dt>Cuenta</dt><dd>ma***@bravik.com.ar</dd><dt>Cliente</dt><dd>Bravik</dd></dl>
+      </div>
+      <div class="actions"><button class="btn" type="button" id="c-next">Continuar <span aria-hidden="true">→</span></button></div>
+    </div>
+    <div data-step="2" hidden>
+      <p class="eyebrow" id="c-eyebrow2">Paso 2 de 2 · Invitación</p>
+      <h1 tabindex="-1">Armá una contraseña que sea tuya</h1>
+      <p class="lead" style="margin-bottom:24px">Para <strong>ma***@bravik.com.ar</strong> en Bravik. Aceptamos todos los caracteres: símbolos, espacios y acentos.</p>
+      <form id="f-create" novalidate>
+        <div class="field" style="margin-bottom:16px">
+          <label for="c-pass">Contraseña nueva</label>
+          <div class="ctl"><input id="c-pass" type="password" autocomplete="new-password" aria-describedby="c-level c-hint"><button type="button" class="eye" data-eye="c-pass" aria-pressed="false" aria-controls="c-pass">Mostrar</button></div>
+        </div>
+
+        <div class="meter">
+          <div class="head"><span class="lab" id="c-meter-lab">Fortaleza</span><span class="level lvn" id="c-level" aria-live="polite">Escribí tu contraseña</span></div>
+          <div class="bars" id="c-bars" role="meter" aria-labelledby="c-meter-lab" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-valuetext="Sin contraseña"><i></i><i></i><i></i><i></i><i></i></div>
+          <p class="min">Mínimo 8 caracteres y nivel Media o más para guardar.</p>
+        </div>
+
+        <ul class="checks" id="c-checks" aria-label="Qué suma a tu contraseña">
+          <li data-k="len"><span class="ic"><svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span><span>8 caracteres o más <span class="sr st"></span></span></li>
+          <li data-k="case"><span class="ic"><svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span><span>Mayúsculas y minúsculas <span class="sr st"></span></span></li>
+          <li data-k="num"><span class="ic"><svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span><span>Algún número <span class="sr st"></span></span></li>
+          <li data-k="sym"><span class="ic"><svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span><span>Símbolos o espacios, los que quieras <span class="sr st"></span></span></li>
+          <li data-k="words"><span class="ic"><svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span><span>Varias palabras o 12+ caracteres <span class="sr st"></span></span></li>
+          <li data-k="pat"><span class="ic"><svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6.5l2.5 2.5L10 3.5"/></svg></span><span>Sin secuencias, años, claves comunes ni tu correo o Bravik <span class="sr st"></span></span></li>
+        </ul>
+
+        <div class="field" style="margin-top:24px">
+          <label for="c-pass2">Repetí la contraseña</label>
+          <div class="ctl"><input id="c-pass2" type="password" autocomplete="new-password" aria-describedby="c-mismatch"><button type="button" class="eye" data-eye="c-pass2" aria-pressed="false" aria-controls="c-pass2">Mostrar</button></div>
+          <p class="fielderr" id="c-mismatch" role="alert" hidden>Las contraseñas no coinciden.</p>
+        </div>
+
+        <p class="hint" id="c-hint" aria-live="polite"></p>
+        <div class="actions"><button class="btn" type="submit" id="c-save" disabled aria-describedby="c-hint">Guardar contraseña</button></div>
+      </form>
+    </div>
+    <div data-step="x" hidden>
+      <p class="eyebrow">Enlace no disponible</p>
+      <h1 tabindex="-1">Este enlace ya no sirve</h1>
+      <div class="msg warn" role="status">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 5.5V10l3 2"/></svg>
+        <div>Venció o ya se usó. Los enlaces sirven una sola vez: 48 horas si es una invitación y 1 hora si es una recuperación.</div>
+      </div>
+      <div class="actions">
+        <button class="btn" type="button" data-go="forgot">Pedir un enlace nuevo</button>
+        <button class="link" type="button" data-go="login">Volver a iniciar sesión</button>
+      </div>
+    </div>
+  </section>
+
+  </div>
+</main>
+<footer class="foot">Bravik usa Vantegrate para el acceso a sus sistemas.</footer>
+
+<script>
+(function(){
+  'use strict';
+  var $=function(s,r){return (r||document).querySelector(s)};
+  var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+
+  /* ---------- Estimador de fortaleza (S6, S7) ---------- */
+  var CLIENT='bravik';
+  var ACCOUNT_EMAIL='mariana.lopez@bravik.com.ar';
+  var COMMON=['12345678','123456789','1234567890','87654321','11111111','00000000','password','passw0rd','qwerty','qwertyui','qwerty123','abc12345','iloveyou','admin123','letmein','welcome1','bravik','bravik123','vantegrate','sellium','arconte','contrasena','contrase\u00f1a','bienvenido','argentina','futbol','boca','river','mariana','123123123'];
+  var WORDS=['password','qwerty','bravik','vantegrate','sellium','arconte','contrasena','bienvenido','argentina','futbol','admin','welcome','letmein'];
+  var ROWS=['qwertyuiop','asdfghjkl\u00f1','zxcvbnm','1234567890','abcdefghijklmnopqrstuvwxyz'];
+  var LEVELS=['Muy d\u00e9bil','D\u00e9bil','Media','Fuerte','Muy fuerte'];
+  var CUTS=[28,36,48,62];
+  var MIN_LEN=8, MIN_LEVEL=2;
+  var LEET={'0':'o','1':'i','3':'e','4':'a','5':'s','7':'t','@':'a','$':'s','!':'i'};
+
+  function personalTokens(){
+    var t=[CLIENT], parts=ACCOUNT_EMAIL.toLowerCase().split('@');
+    parts[0].split(/[._+\-\d]+/).forEach(function(x){t.push(x)});
+    if(parts[1]) parts[1].split('.').forEach(function(x){t.push(x)});
+    return t.filter(function(x){return x.length>=3&&x!=='com'});
+  }
+
+  function estimate(pw){
+    var len=Array.from(pw).length;
+    var r={len:len,level:-1,bits:0,flags:{},classes:{}};
+    if(!len) return r;
+    var chars=Array.from(pw), low=pw.toLowerCase(), lc=Array.from(low);
+    var cls={lower:/[a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00fc\u00f1]/.test(pw),upper:/[A-Z\u00c1\u00c9\u00cd\u00d3\u00da\u00dc\u00d1]/.test(pw),digit:/\d/.test(pw),other:/[^A-Za-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00fc\u00f1\u00c1\u00c9\u00cd\u00d3\u00da\u00dc\u00d1\d]/.test(pw)};
+    r.classes=cls;
+    var pool=(cls.lower?26:0)+(cls.upper?26:0)+(cls.digit?10:0)+(cls.other?33:0);
+    var per=Math.log(pool||10)/Math.LN2*0.65;
+    var mark=new Array(len).fill(false);
+    function mk(a,b,flag){for(var i=a;i<b&&i<len;i++)mark[i]=true;r.flags[flag]=true}
+    function findAll(h,n,fn){var i=h.indexOf(n);while(i>=0){fn(i);i=h.indexOf(n,i+1)}}
+    // palabras y claves comunes, cliente y correo
+    WORDS.forEach(function(w){findAll(low,w,function(i){mk(i,i+w.length,'common')})});
+    personalTokens().forEach(function(w){findAll(low,w,function(i){mk(i,i+w.length,'personal')})});
+    // a\u00f1os
+    var m,yr=/(19|20)\d{2}/g;while((m=yr.exec(low))){mk(m.index,m.index+4,'year')}
+    // secuencias consecutivas (abc, 321) y filas de teclado
+    for(var i=0;i<len-2;i++){
+      var a=lc[i].charCodeAt(0),b=lc[i+1].charCodeAt(0),c=lc[i+2].charCodeAt(0);
+      if(b-a===c-b&&Math.abs(b-a)===1&&/[a-z0-9]/.test(lc[i])) mk(i,i+3,'seq');
+      var tri=lc.slice(i,i+3).join('');
+      for(var k=0;k<ROWS.length;k++){var rv=ROWS[k].split('').reverse().join('');if(ROWS[k].indexOf(tri)>=0||rv.indexOf(tri)>=0){mk(i,i+3,'seq');break}}
+    }
+    // repeticiones
+    var rp=/(.)\1{2,}/g;while((m=rp.exec(low))){mk(m.index,m.index+m[0].length,'repeat')}
+    // exacta o casi exacta com\u00fan
+    var norm=lc.map(function(ch){return LEET[ch]||ch}).join('').replace(/[^a-z\u00f1]+$/,'');
+    var exact=COMMON.indexOf(low)>=0||COMMON.indexOf(norm)>=0||(norm.length>=4&&COMMON.indexOf(norm)>=0);
+    if(exact) r.flags.common=true;
+    // bits: cada tramo con patr\u00f3n cuesta 4 bits; el resto, por car\u00e1cter
+    var bits=0,inRun=false;
+    for(var j=0;j<len;j++){
+      if(mark[j]){if(!inRun){bits+=4;inRun=true}}else{bits+=per;inRun=false}
+    }
+    // varias palabras
+    var words=low.split(/[\s\-_.,;:]+/).filter(function(w){return w.length>=3&&/[a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f1]/.test(w)});
+    r.words=words.length;
+    if(words.length>=2) bits+=(words.length-1)*4;
+    if(exact) bits=Math.min(bits,8);
+    r.bits=bits;
+    var lvl=0;for(var q=0;q<CUTS.length;q++){if(bits>=CUTS[q])lvl=q+1}
+    if(len<MIN_LEN) lvl=0;
+    r.level=lvl;
+    return r;
+  }
+
+  function suggestion(r){
+    var tips=[];
+    if(r.len<MIN_LEN){tips.push('te faltan '+(MIN_LEN-r.len)+' caracteres para el m\u00ednimo de '+MIN_LEN);}
+    var f=r.flags;
+    if(f.common) tips.push('evit\u00e1 claves comunes o palabras como \u00abpassword\u00bb o \u00abBravik\u00bb');
+    if(f.personal) tips.push('no uses tu correo ni el nombre del cliente');
+    if(f.year) tips.push('evit\u00e1 a\u00f1os');
+    if(f.seq) tips.push('evit\u00e1 secuencias como 1234, abcd o qwerty');
+    if(f.repeat) tips.push('evit\u00e1 repetir el mismo car\u00e1cter');
+    if(r.len>=MIN_LEN||tips.length<2){
+      var add=[];
+      if(r.len<12) add.push('m\u00e1s largo');
+      if(!(r.classes.upper&&r.classes.lower)) add.push('may\u00fasculas y min\u00fasculas');
+      if(!r.classes.digit) add.push('n\u00fameros');
+      if(!r.classes.other) add.push('s\u00edmbolos o espacios');
+      if(add.length) tips.push('sum\u00e1 '+add.slice(0,3).join(', ')+' o arm\u00e1 una frase con varias palabras');
+    }
+    var s=tips.join('; ');return s.charAt(0).toUpperCase()+s.slice(1)+'.';
+  }
+
+  /* ---------- Pantallas ---------- */
+  var SCREENS={
+    login:{steps:['Tu correo','Tu contrase\u00f1a'],states:[['normal','Normal'],['error','Datos incorrectos'],['lock','Demasiados intentos'],['reset','Tras restablecer']]},
+    forgot:{steps:['Tu correo','Revis\u00e1 tu correo'],states:[['normal','Normal'],['sent','Enlace enviado']]},
+    create:{steps:['Tu cuenta','Tu contrase\u00f1a'],states:[['invite','Invitaci\u00f3n'],['recovery','Recuperaci\u00f3n'],['expired','Enlace vencido']]}
+  };
+  var cur='login', step=1, state={login:'normal',forgot:'normal',create:'invite'};
+
+  function renderRail(idx,hide){
+    var rail=$('#rail');rail.parentNode.hidden=hide;rail.innerHTML='';
+    SCREENS[cur].steps.forEach(function(lbl,i){
+      var li=document.createElement('li');
+      var n=i+1;li.className=n<idx?'done':'';
+      if(n===idx) li.setAttribute('aria-current','step');
+      li.innerHTML='<span class="dot" aria-hidden="true">'+(n<idx?'\u2713':n)+'</span><span class="lbl">'+lbl+(n<idx?'<span class="sr"> (completado)</span>':'')+'</span>';
+      rail.appendChild(li);
+    });
+  }
+  function renderStates(){
+    var box=$('#states');box.innerHTML='';
+    SCREENS[cur].states.forEach(function(s){
+      var b=document.createElement('button');b.type='button';b.textContent=s[1];
+      b.setAttribute('aria-pressed',String(state[cur]===s[0]));b.dataset.state=s[0];
+      box.appendChild(b);
+    });
+  }
+  function setCreateMode(){
+    var rec=state.create==='recovery';
+    var title=rec?'Eleg\u00ed una contrase\u00f1a nueva':'Cre\u00e1 tu contrase\u00f1a';
+    $('#c-title').textContent=title;
+    $('#c-lead').innerHTML=rec?'Pediste recuperar el acceso a <strong>Bravik</strong>. Esta contrase\u00f1a reemplaza a la anterior y cierra las otras sesiones.':'Te invitaron a sumarte a <strong>Bravik</strong>. Con esta contrase\u00f1a vas a entrar a tu cuenta.';
+    $('#c-eyebrow1').textContent='Paso 1 de 2 \u00b7 '+(rec?'Recuperaci\u00f3n':'Invitaci\u00f3n');
+    $('#c-eyebrow2').textContent='Paso 2 de 2 \u00b7 '+(rec?'Recuperaci\u00f3n':'Invitaci\u00f3n');
+  }
+  function show(name,n,focus){
+    cur=name;step=n;
+    $$('.stage > section').forEach(function(s){s.hidden=s.id!==name});
+    var sec=$('#'+name);
+    var key=String(n);
+    if(name==='create'&&state.create==='expired'&&!focus.keepStep){key='x'}
+    $$('[data-step]',sec).forEach(function(p){p.hidden=p.dataset.step!==key});
+    $$('[role=tab]').forEach(function(t){var on=t.dataset.go===name;t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1});
+    $('#screen').setAttribute('aria-labelledby','tab-'+name);
+    renderRail(n,key==='x');renderStates();
+    if(name==='login'){
+      var s=state.login;
+      $('#login-ok').hidden=!(s==='reset'&&n===1);
+      $('#login-err').hidden=s!=='error'||n!==2;
+      $('#login-lock').hidden=s!=='lock'||n!==2;
+      $('#l-submit').disabled=s==='lock';
+      $('#l-pass').disabled=s==='lock';
+      $('#l-pass').setAttribute('aria-invalid',String(s==='error'));
+    }
+    if(name==='create') setCreateMode();
+    if(focus&&focus.focus){
+      var tgt=$('[data-step="'+key+'"] h1',sec);if(tgt)tgt.focus();
+    }
+  }
+  function go(name,n,f){show(name,n||1,f===undefined?{focus:true}:f)}
+
+  /* tabs */
+  $('#tabs').addEventListener('click',function(e){var b=e.target.closest('[role=tab]');if(b)go(b.dataset.go,1,{focus:false})});
+  $('#tabs').addEventListener('keydown',function(e){
+    var tabs=$$('[role=tab]'),i=tabs.indexOf(document.activeElement);if(i<0)return;
+    var j=e.key==='ArrowRight'?(i+1)%3:e.key==='ArrowLeft'?(i+2)%3:e.key==='Home'?0:e.key==='End'?2:-1;
+    if(j<0)return;e.preventDefault();tabs[j].focus();go(tabs[j].dataset.go,1,{focus:false});
+  });
+  $('#states').addEventListener('click',function(e){
+    var b=e.target.closest('button');if(!b)return;
+    state[cur]=b.dataset.state;
+    var n=1;
+    if(cur==='login'&&(state.login==='error'||state.login==='lock')){n=2;if(!$('#l-email').value)$('#l-email').value=ACCOUNT_EMAIL;$('#l-chip').textContent=$('#l-email').value}
+    if(cur==='forgot'&&state.forgot==='sent')n=2;
+    if(cur==='create'&&state.create!=='expired'&&step===2)n=2;
+    show(cur,n,{focus:false,keepStep:true});
+  });
+  document.addEventListener('click',function(e){
+    var g=e.target.closest('[data-go]');
+    if(g&&!g.matches('[role=tab]')){
+      if(g.dataset.go==='forgot'&&cur==='create') state.forgot='normal';
+      if(g.dataset.go==='login'&&cur==='forgot') state.login='normal';
+      go(g.dataset.go,1);
+    }
+    var eye=e.target.closest('[data-eye]');
+    if(eye){var inp=document.getElementById(eye.dataset.eye);var vis=inp.type==='password';inp.type=vis?'text':'password';eye.textContent=vis?'Ocultar':'Mostrar';eye.setAttribute('aria-pressed',String(vis))}
+  });
+
+  /* login */
+  var attempts=0;
+  $('#f-login-1').addEventListener('submit',function(e){
+    e.preventDefault();var v=$('#l-email').value.trim();
+    if(!/^\S+@\S+\.\S+$/.test(v)){$('#l-email').setAttribute('aria-invalid','true');$('#l-email').focus();return}
+    $('#l-email').removeAttribute('aria-invalid');$('#l-chip').textContent=v;
+    if(state.login==='reset')state.login='normal';
+    go('login',2);$('#l-pass').focus();
+  });
+  $('#l-change').addEventListener('click',function(){state.login='normal';go('login',1);$('#l-email').focus()});
+  $('#f-login-2').addEventListener('submit',function(e){
+    e.preventDefault();attempts++;
+    state.login=attempts>=3?'lock':'error';if(attempts>=3)attempts=0;
+    show('login',2,{focus:false});
+    if(state.login==='error')$('#l-pass').focus();
+  });
+
+  /* olvid\u00e9 */
+  $('#f-forgot').addEventListener('submit',function(e){
+    e.preventDefault();var v=$('#f-email').value.trim();var bad=!/^\S+@\S+\.\S+$/.test(v);
+    $('#f-email-err').hidden=!bad;$('#f-email').setAttribute('aria-invalid',String(bad));
+    if(bad){$('#f-email').setAttribute('aria-describedby','f-email-err');$('#f-email').focus();return}
+    state.forgot='sent';go('forgot',2);
+  });
+  $('#f-again').addEventListener('click',function(){state.forgot='normal';go('forgot',1);$('#f-email').focus()});
+
+  /* crear */
+  $('#c-next').addEventListener('click',function(){go('create',2);$('#c-pass').focus()});
+  var p1=$('#c-pass'),p2=$('#c-pass2');
+  function updateCreate(){
+    var pw=p1.value,r=estimate(pw);
+    var lvl=r.level,lab=$('#c-level'),bars=$$('#c-bars i');
+    lab.className='level '+(lvl<0?'lvn':'lv'+lvl);
+    lab.textContent=lvl<0?'Escrib\u00ed tu contrase\u00f1a':LEVELS[lvl];
+    bars.forEach(function(b,i){b.className=i<=lvl&&lvl>=0?'on':'';b.style.setProperty('--c','');b.parentNode.className='bars lv'+(lvl<0?0:lvl)});
+    var meter=$('#c-bars');meter.setAttribute('aria-valuenow',String(lvl+1));
+    meter.setAttribute('aria-valuetext',lvl<0?'Sin contrase\u00f1a':LEVELS[lvl]);
+    var has=r.len>0, f=r.flags, c=r.classes;
+    var res={len:r.len>=MIN_LEN,'case':c.upper&&c.lower,num:c.digit,sym:c.other,words:(r.words>=2||r.len>=12),pat:has&&!(f.common||f.personal||f.year||f.seq||f.repeat)};
+    $$('#c-checks li').forEach(function(li){
+      var k=li.dataset.k,ok=!!res[k]&&has;
+      var bad=has&&k==='pat'&&!res.pat;
+      li.className=ok?'met':bad?'bad':'';
+      $('.st',li).textContent=ok?'(cumplido)':bad?'(hay que evitarlo)':'(pendiente)';
+    });
+    var mismatch=p2.value.length>0&&p1.value!==p2.value;
+    $('#c-mismatch').hidden=!mismatch;p2.setAttribute('aria-invalid',String(mismatch));
+    var okLevel=r.len>=MIN_LEN&&lvl>=MIN_LEVEL, same=p2.value.length>0&&!mismatch;
+    $('#c-save').disabled=!(okLevel&&same);
+    var h=$('#c-hint');
+    if(!has) h.textContent='Escrib\u00ed una contrase\u00f1a para ver qu\u00e9 tan fuerte es.';
+    else if(!okLevel) h.textContent='Para guardar necesit\u00e1s nivel Media o m\u00e1s. '+suggestion(r);
+    else if(!p2.value) h.textContent='Muy bien. Repetila abajo para confirmar.';
+    else if(mismatch) h.textContent='Repet\u00ed la misma contrase\u00f1a en los dos campos.';
+    else h.textContent='Todo listo para guardar.';
+  }
+  p1.addEventListener('input',updateCreate);p2.addEventListener('input',updateCreate);
+  $('#f-create').addEventListener('submit',function(e){
+    e.preventDefault();if($('#c-save').disabled)return;
+    state.login='reset';p1.value='';p2.value='';updateCreate();go('login',1);
+  });
+  updateCreate();
+  window.__estimate=estimate;
+  show('login',1,{focus:false});
+})();
+</script>
+</body>
+</html>

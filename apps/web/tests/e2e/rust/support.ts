@@ -60,8 +60,8 @@ export const LANDED_IN_APP = (url: URL): boolean =>
 export async function login(page: Page, user: SeedUser): Promise<void> {
   await page.goto(tenantUrl(user.slug, '/login'));
   await page.getByLabel('Correo electrónico').fill(user.email);
-  await page.getByLabel('Contraseña').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Contraseña', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await page.waitForURL(LANDED_IN_APP);
 }
 

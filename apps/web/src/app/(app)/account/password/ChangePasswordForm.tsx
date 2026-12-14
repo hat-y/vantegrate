@@ -1,37 +1,37 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
+import { useClientBrand } from '@/core/auth/clientBrand';
+import { PasswordField } from '@/core/auth/passwordLink/PasswordField';
+import { PasswordStrengthMeter } from '@/core/auth/passwordLink/PasswordStrengthMeter';
+import { estimatePasswordStrength, isPasswordAcceptable } from '@/core/auth/passwordStrength';
 
-/** Mirrors the backend policy (ADR-0001 D68): the server stays the authority. */
-export const MIN_NEW_PASSWORD_CHARS = 12;
+const SUBMIT_CLASS =
+  'inline-flex h-11 w-full items-center justify-center rounded-lg border border-primary bg-primary text-[15px] font-semibold text-surface transition-colors hover:bg-primary-strong disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2';
 
-const INPUT_CLASS =
-  'w-full px-4 py-3 bg-surface border border-border-subtle rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary text-text-main placeholder:text-text-placeholder transition-all';
-const LABEL_CLASS =
-  'block text-xs font-semibold text-text-muted uppercase tracking-wider mb-2';
-
-export function ChangePasswordForm({ forced }: { forced: boolean }) {
+export function ChangePasswordForm({ forced, email }: { forced: boolean; email?: string }) {
+  const ids = useId();
+  const brand = useClientBrand();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const strength = useMemo(
+    () => estimatePasswordStrength(next, { email, tenant: brand?.slug }),
+    [next, email, brand?.slug],
+  );
+  const mismatch = confirm.length > 0 && confirm !== next;
+  const same = next.length > 0 && next === current;
+  const canSave =
+    current.length > 0 && isPasswordAcceptable(strength) && confirm === next && !same && !loading;
+  const hintId = `${ids}-hint`;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if ([...next].length < MIN_NEW_PASSWORD_CHARS) {
-      setError(`La nueva contraseña debe tener al menos ${MIN_NEW_PASSWORD_CHARS} caracteres.`);
-      return;
-    }
-    if (next === current) {
-      setError('La nueva contraseña debe ser distinta de la actual.');
-      return;
-    }
-    if (next !== confirm) {
-      setError('La confirmación no coincide con la nueva contraseña.');
-      return;
-    }
+    if (!canSave) return;
     setLoading(true);
     try {
       const res = await fetch('/api/auth/password', {
@@ -55,7 +55,7 @@ export function ChangePasswordForm({ forced }: { forced: boolean }) {
   };
 
   return (
-    <div className="mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-8 shadow-card">
+    <div className="mx-auto max-w-md rounded-2xl border border-border-subtle bg-surface p-6 shadow-card sm:p-8">
       <h1 className="font-display text-2xl font-semibold tracking-tight text-text-main">
         Cambiar contraseña
       </h1>
@@ -68,64 +68,52 @@ export function ChangePasswordForm({ forced }: { forced: boolean }) {
       {error && (
         <div
           role="alert"
-          className="mb-6 p-4 bg-status-danger-soft border border-status-danger/25 text-status-danger text-sm rounded-xl font-medium"
+          className="mb-6 rounded-lg border border-status-danger/25 bg-status-danger-soft p-4 text-sm font-medium text-status-danger"
         >
           {error}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+        <PasswordField
+          id={`${ids}-current`}
+          label="Contraseña actual"
+          value={current}
+          onChange={setCurrent}
+          autoComplete="current-password"
+        />
         <div>
-          <label htmlFor="current-password" className={LABEL_CLASS}>
-            Contraseña actual
-          </label>
-          <input
-            id="current-password"
-            type="password"
-            autoComplete="current-password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-            className={INPUT_CLASS}
-            required
-          />
-        </div>
-        <div>
-          <label htmlFor="new-password" className={LABEL_CLASS}>
-            Nueva contraseña
-          </label>
-          <input
-            id="new-password"
-            type="password"
-            autoComplete="new-password"
+          <PasswordField
+            id={`${ids}-new`}
+            label="Nueva contraseña"
             value={next}
-            onChange={(e) => setNext(e.target.value)}
-            aria-describedby="new-password-help"
-            className={INPUT_CLASS}
-            required
+            onChange={setNext}
+            autoComplete="new-password"
+            describedBy={hintId}
           />
-          <p id="new-password-help" className="mt-1 text-xs text-text-muted">
-            Al menos {MIN_NEW_PASSWORD_CHARS} caracteres, distinta de la actual y de tu correo.
-          </p>
+          <PasswordStrengthMeter strength={strength} clientName={brand?.name} hintId={hintId} />
+          {same ? (
+            <p role="alert" className="mt-2 text-[13px] font-medium text-status-danger">
+              La nueva contraseña debe ser distinta de la actual.
+            </p>
+          ) : null}
         </div>
         <div>
-          <label htmlFor="confirm-password" className={LABEL_CLASS}>
-            Repetir nueva contraseña
-          </label>
-          <input
-            id="confirm-password"
-            type="password"
-            autoComplete="new-password"
+          <PasswordField
+            id={`${ids}-confirm`}
+            label="Repetir nueva contraseña"
             value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            className={INPUT_CLASS}
-            required
+            onChange={setConfirm}
+            autoComplete="new-password"
+            invalid={mismatch}
           />
+          {mismatch ? (
+            <p role="alert" className="mt-1 text-[13px] font-medium text-status-danger">
+              La confirmación no coincide con la nueva contraseña.
+            </p>
+          ) : null}
         </div>
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full py-3 bg-primary hover:bg-primary/90 disabled:bg-surface-alt disabled:text-text-muted disabled:cursor-not-allowed text-white rounded-xl text-sm font-semibold shadow-sm transition-all duration-200"
-        >
+        <button type="submit" disabled={!canSave} className={SUBMIT_CLASS}>
           {loading ? 'Guardando...' : 'Cambiar contraseña'}
         </button>
       </form>

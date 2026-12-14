@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
 import { adaptProblemResponse } from '@/core/lib/backend/problem';
+import { weaknessFromErrors } from '@/core/auth/passwordStrength';
 
 /**
  * Shared by the PUBLIC password-link BFF routes (forgot / token / reset; user-onboarding S2, S4).
@@ -19,7 +20,8 @@ export const PUBLIC_PASSWORD_MESSAGES = {
   missingEmail: 'Ingresá tu correo electrónico.',
   missingPassword: 'Ingresá la contraseña nueva.',
   rejected:
-    'La contraseña debe tener al menos 12 caracteres y no ser tu correo. Elegí otra.',
+    'La contraseña debe tener al menos 8 caracteres y no ser tu correo. Elegí otra.',
+  weak: 'La contraseña es demasiado débil. Elegí una más larga o variada.',
   expired: 'El enlace venció.',
   invalid: 'El enlace no es válido o ya se usó.',
   rateLimited: 'Hiciste demasiados pedidos. Esperá unos minutos e intentá de nuevo.',
@@ -96,6 +98,10 @@ export function relayFailure(u: Upstream): NextResponse {
   if (u.status === 410 || u.status === 404) return fail(m.invalid, 410, { code: 'LINK_INVALID' });
   if (u.status === 429) {
     return fail(m.rateLimited, 429, {}, u.retryAfter ? { 'Retry-After': u.retryAfter } : undefined);
+  }
+  if (u.status === 400 && u.code === 'PASSWORD_TOO_WEAK') {
+    const weakness = weaknessFromErrors(u.body.errors as { detail?: unknown }[] | undefined);
+    return fail(m.weak, 400, { code: 'PASSWORD_TOO_WEAK', ...(weakness ?? {}) });
   }
   if (u.status === 400) return fail(m.rejected, 400);
   return fail(m.generic, u.status >= 500 ? 502 : u.status);

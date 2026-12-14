@@ -46,8 +46,8 @@ test.describe('auth: email login and logout', () => {
   test('a wrong password is refused and stays on the login', async ({ page }) => {
     await page.goto(tenantUrl('acme', '/login'));
     await page.getByLabel('Correo electrónico').fill(USERS.acmeAdmin.email);
-    await page.getByLabel('Contraseña').fill(`${PASSWORD}-wrong`);
-    await page.getByRole('button', { name: 'Entrar' }).click();
+    await page.getByLabel('Contraseña', { exact: true }).fill(`${PASSWORD}-wrong`);
+    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
     await expect(page.locator('main [role="alert"]')).toBeVisible();
     await expect(page).toHaveURL(/\/login$/);
     const me = await bff(page, 'acme', 'GET', '/api/auth/me');
