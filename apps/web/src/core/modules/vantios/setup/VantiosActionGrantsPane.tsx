@@ -15,6 +15,19 @@ const ACTION_APPS: Record<string, string> = {
   orders: 'Pedidos de Sellium',
 };
 
+/**
+ * Grants of VantiOS that are not write actions (S26): a normal grant like any other, included in
+ * the administrator sets and assignable here. `tool.vantios-models:execute` opens Setup › VantiOS ›
+ * Modelos.
+ */
+export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: string; description: string }> = [
+  {
+    grantKey: 'tool.vantios-models:execute',
+    label: 'VantiOS · Modelos',
+    description: 'Ver y cambiar los modelos de VantiOS',
+  },
+];
+
 const btnSecondary =
   'rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-text-main hover:bg-surface-alt disabled:opacity-40 transition-colors';
 const btnPrimary =
@@ -29,15 +42,19 @@ export function useVantiosActions() {
   });
 }
 
-/** Rewrites the VantiOS action grants of `grants` to exactly `on`, keeping every other grant. */
+/**
+ * Rewrites the VantiOS grants this pane lists (the actions plus the settings grants) to exactly
+ * `on`, keeping every other grant.
+ */
 export function withActionGrants(
   grants: ReadonlyArray<string>,
   actions: ReadonlyArray<VantiosActionDto>,
   on: ReadonlySet<string>,
 ): string[] {
-  const owned = new Set(actions.map((a) => a.grantKey));
+  const listed = [...actions.map((a) => a.grantKey), ...VANTIOS_SETTING_GRANTS.map((g) => g.grantKey)];
+  const owned = new Set(listed);
   const kept = grants.filter((g) => !owned.has(g));
-  return [...new Set([...kept, ...actions.map((a) => a.grantKey).filter((g) => on.has(g))])].sort();
+  return [...new Set([...kept, ...listed.filter((g) => on.has(g))])].sort();
 }
 
 export interface VantiosActionGrantsPaneProps {
@@ -68,7 +85,8 @@ export function VantiosActionGrantsPane({
   const list = actions.data ?? [];
   const held = new Set(set.grants);
   const [edit, setEdit] = useState<Set<string> | null>(null);
-  const on = edit ?? new Set(list.map((a) => a.grantKey).filter((g) => held.has(g)));
+  const listed = [...list.map((a) => a.grantKey), ...VANTIOS_SETTING_GRANTS.map((g) => g.grantKey)];
+  const on = edit ?? new Set(listed.filter((g) => held.has(g)));
   const editing = edit !== null;
 
   const toggle = (grant: string, checked: boolean) => {
@@ -155,7 +173,7 @@ export function VantiosActionGrantsPane({
       <header>
         <h2 className="font-display text-lg font-semibold text-text-main">VantiOS · Acciones</h2>
         <p className="mt-1 text-sm text-text-muted">
-          Qué acciones puede proponer VantiOS a las personas de este conjunto de permisos. Además de la acción, la
+          Qué puede hacer con VantiOS cada persona de este conjunto de permisos: configurarlo y qué acciones puede proponerle el asistente. Además de la acción, la
           persona necesita el permiso de la pantalla; VantiOS siempre pide confirmación antes de ejecutarla.
         </p>
       </header>
@@ -167,7 +185,30 @@ export function VantiosActionGrantsPane({
           Las acciones de VantiOS no están disponibles para esta organización.
         </p>
       ) : (
-        groups.map((group) => (
+        <>
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-text-main">Configuración</h3>
+          <ul className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
+            {VANTIOS_SETTING_GRANTS.map((item) => (
+              <li key={item.grantKey} className="flex items-start justify-between gap-4 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-text-main">{item.label}</p>
+                  <p className="text-xs text-text-muted">{item.description}</p>
+                  <p className="mt-1 font-mono text-[11px] text-text-muted">{item.grantKey}</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={on.has(item.grantKey)}
+                  disabled={pending || !editing}
+                  aria-label={item.label}
+                  onChange={(e) => toggle(item.grantKey, e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-border-subtle text-primary focus:ring-2 focus:ring-primary disabled:opacity-40"
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+        {groups.map((group) => (
           <div key={group.app} className="space-y-2">
             <h3 className="text-sm font-semibold text-text-main">{group.label}</h3>
             <ul className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
@@ -194,7 +235,8 @@ export function VantiosActionGrantsPane({
               ))}
             </ul>
           </div>
-        ))
+        ))}
+        </>
       )}
     </section>
   );

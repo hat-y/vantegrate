@@ -21,7 +21,16 @@ pub const TOOL_ATTACHMENTS: &str = "vantios-attachments";
 pub const TOOL_VOICE: &str = "vantios-voice";
 /// See the consumption (usage and cost) of VantiOS.
 pub const TOOL_USAGE: &str = "vantios-usage";
-pub const VANTIOS_TOOLS: [&str; 4] = [TOOL_VANTIOS, TOOL_ATTACHMENTS, TOOL_VOICE, TOOL_USAGE];
+/// See and change the models VantiOS runs on (Setup > VantiOS > Modelos, S26). A normal grant:
+/// setup managers get it from the seed and Permission sets assign or remove it like any other.
+pub const TOOL_MODELS: &str = "vantios-models";
+pub const VANTIOS_TOOLS: [&str; 5] = [
+    TOOL_VANTIOS,
+    TOOL_ATTACHMENTS,
+    TOOL_VOICE,
+    TOOL_USAGE,
+    TOOL_MODELS,
+];
 
 // One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
 // sets like any other permission. VantiOS proposes an action only to someone who holds its grant
@@ -285,6 +294,19 @@ pub struct VantiosSettingsDto {
     /// person's own month reaches it, `on_limit` applies to that person only.
     #[serde(default)]
     pub user_monthly_cap_cents: Option<i32>,
+}
+
+/// `GET`/`PUT /api/v1/admin/vantios/models-settings` (Setup > VantiOS > Modelos, only with the
+/// grant `tool.vantios-models:execute`): the two models in use (S26). The deep model is
+/// kept in the database and neither read nor written here.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosModelsSettingsDto {
+    /// Answers every turn.
+    pub standard_model: String,
+    /// Answers when the budget is reached and the policy is to degrade.
+    pub light_model: String,
 }
 
 /// Where the model list came from.
@@ -629,6 +651,37 @@ pub struct VantiosUsageSourceDto {
     pub cost_cents: i64,
 }
 
+/// What one Buenos Aires calendar day of the month spent (only days with usage are listed).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUsageDayDto {
+    /// `YYYY-MM-DD`, the day in Buenos Aires.
+    pub day: String,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_cents: i64,
+}
+
+/// What one model spent this month: the calls, the tokens and the cost of the ledger rows.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUsageModelDto {
+    pub model: String,
+    #[typeshare(serialized_as = "i32")]
+    pub calls: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_in: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_out: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_cents: i64,
+}
+
 /// `GET /api/v1/admin/vantios/usage`: the month so far (Buenos Aires month, from the 1st at 00:00 local time), integer money only.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -653,6 +706,16 @@ pub struct VantiosUsageDto {
     /// Every person with usage this month, biggest cost first, each with their cap status.
     pub users: Vec<VantiosUsageUserDto>,
     pub by_source: Vec<VantiosUsageSourceDto>,
+    /// First day of the Buenos Aires month, `YYYY-MM-DD`.
+    pub month_start: String,
+    /// Today in Buenos Aires, `YYYY-MM-DD`.
+    pub today: String,
+    /// Days in the Buenos Aires month (28 to 31).
+    pub days_in_month: u8,
+    /// Spend per Buenos Aires day, oldest first; days without usage are not listed.
+    pub by_day: Vec<VantiosUsageDayDto>,
+    /// Spend per model, biggest cost first.
+    pub by_model: Vec<VantiosUsageModelDto>,
 }
 
 /// `GET /api/v1/ai/threads`: the caller's history, newest first.
@@ -817,6 +880,23 @@ mod tests {
         assert!(
             serde_json::from_value::<VantiosSettingsDto>(json!({"monthlyBudgetCents": 150.5}))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn the_models_grant_is_a_normal_tool_grant_that_setup_managers_get() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        assert_eq!(TOOL_MODELS, "vantios-models");
+        assert!(is_valid_resource_key(ResourceType::Tool, TOOL_MODELS));
+        let grant = parse_permission("tool.vantios-models:execute").unwrap();
+        assert_eq!(grant.resource_key, TOOL_MODELS);
+        assert!(VANTIOS_TOOLS.contains(&TOOL_MODELS));
+        assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_MODELS));
+        let dto: VantiosModelsSettingsDto =
+            serde_json::from_value(json!({"standardModel":"a","lightModel":"b"})).unwrap();
+        assert_eq!(
+            (dto.standard_model.as_str(), dto.light_model.as_str()),
+            ("a", "b")
         );
     }
 

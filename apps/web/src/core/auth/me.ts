@@ -4,6 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { MeUser } from '@vantegrate/api-types';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { VANTIOS_MODELS_PERMISSION } from '@/core/setup/vantiosSection';
 import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME } from './session-cookie';
 import {
   REFRESHED_MARKER_COOKIE,
@@ -84,6 +85,18 @@ export function canUseVantios(me: MeResult): boolean {
     me.kind === 'ok' &&
     me.modules.includes(VANTIOS_MODULE) &&
     me.user.permissions.includes(VANTIOS_USE_PERMISSION)
+  );
+}
+
+/**
+ * Setup › VantiOS › Modelos: the tenant is licensed AND `/me` lists the grant
+ * `tool.vantios-models:execute` (included in the administrator sets, S26).
+ */
+export function canChooseVantiosModels(me: MeResult): boolean {
+  return (
+    me.kind === 'ok' &&
+    me.modules.includes(VANTIOS_MODULE) &&
+    me.user.permissions.includes(VANTIOS_MODELS_PERMISSION)
   );
 }
 

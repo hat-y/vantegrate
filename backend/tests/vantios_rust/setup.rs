@@ -109,9 +109,8 @@ async fn every_admin_route_is_a_403_for_a_user_without_setup_manage_and_changes_
     let audit_before = audit().await.len();
     let calls_before = stub::count();
 
-    let routes: [(Method, &str, Option<Value>); 14] = [
+    let routes: [(Method, &str, Option<Value>); 13] = [
         (Method::GET, "/settings", None),
-        (Method::GET, "/models", None),
         (Method::GET, "/actions", None),
         (Method::PUT, "/settings", Some(json!({}))),
         (Method::GET, "/profile", None),
@@ -200,7 +199,6 @@ async fn settings_have_defaults_validate_with_spanish_field_errors_and_store_not
 
     let mut bad = defaults.body.clone();
     bad["displayName"] = json!("");
-    bad["lightModel"] = json!("x".repeat(201));
     bad["monthlyBudgetCents"] = json!(-5);
     bad["warnAtPercent"] = json!(0);
     bad["retentionDays"] = json!(45);
@@ -224,7 +222,6 @@ async fn settings_have_defaults_validate_with_spanish_field_errors_and_store_not
         pointers,
         [
             "/displayName",
-            "/lightModel",
             "/monthlyBudgetCents",
             "/warnAtPercent",
             "/retentionDays",
@@ -235,11 +232,11 @@ async fn settings_have_defaults_validate_with_spanish_field_errors_and_store_not
         ]
     );
     assert_eq!(
-        errors[3]["detail"],
+        errors[2]["detail"],
         "El aviso debe estar entre 1 % y 100 % del cupo."
     );
     assert_eq!(
-        errors[7]["detail"],
+        errors[6]["detail"],
         "Cada app admite hasta 4 preguntas sugeridas."
     );
 
@@ -259,7 +256,7 @@ async fn settings_have_defaults_validate_with_spanish_field_errors_and_store_not
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn the_model_list_has_the_tool_capable_catalogue_with_exact_prices_and_a_source() {
     stub::ensure();
-    let token = admin().await;
+    let token = models_admin().await;
     let res = admin_call(Method::GET, "/models", &token, None).await;
     res.assert_status(200);
     assert_eq!(res.body["source"], "openrouter");
@@ -305,15 +302,17 @@ async fn the_model_list_has_the_tool_capable_catalogue_with_exact_prices_and_a_s
 async fn a_model_outside_the_catalogue_is_refused_in_spanish_and_stores_nothing() {
     stub::ensure();
     reset_settings().await;
-    let token = admin().await;
-    let current = admin_call(Method::GET, "/settings", &token, None).await;
+    let token = models_admin().await;
+    let current = admin_call(Method::GET, "/models-settings", &token, None).await;
     let audit_before = audit().await.len();
 
-    let mut bad = current.body.clone();
-    bad["standardModel"] = json!("vendor/otro-modelo");
-    bad["deepModel"] = json!("vendor/no-tools");
-    bad["lightModel"] = json!("vendor/free-model");
-    let refused = admin_call(Method::PUT, "/settings", &token, Some(bad)).await;
+    let refused = admin_call(
+        Method::PUT,
+        "/models-settings",
+        &token,
+        Some(json!({ "standardModel": "vendor/otro-modelo", "lightModel": "vendor/no-tools" })),
+    )
+    .await;
     assert_eq!(refused.status, 400, "{}", refused.body);
     assert_eq!(code_of(&refused), "VALIDATION_ERROR");
     let errors = refused.body["errors"].as_array().unwrap();
@@ -321,31 +320,254 @@ async fn a_model_outside_the_catalogue_is_refused_in_spanish_and_stores_nothing(
         .iter()
         .map(|e| e["pointer"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        pointers,
-        ["/standardModel", "/deepModel"],
-        "free-model is in the catalogue"
-    );
+    assert_eq!(pointers, ["/standardModel", "/lightModel"]);
     assert_eq!(
         errors[0]["detail"],
-        "El modelo estándar «vendor/otro-modelo» no está en el catálogo de OpenRouter. Elegí uno de la lista."
+        "El modelo principal «vendor/otro-modelo» no está en el catálogo de OpenRouter. Elegí uno de la lista."
     );
-    let after = admin_call(Method::GET, "/settings", &token, None).await;
+    assert_eq!(
+        errors[1]["detail"],
+        "El modelo de ahorro «vendor/no-tools» no está en el catálogo de OpenRouter. Elegí uno de la lista."
+    );
+    let after = admin_call(Method::GET, "/models-settings", &token, None).await;
     assert_eq!(after.body, current.body);
     assert_eq!(audit().await.len(), audit_before);
     assert_eq!(count_where("ai_tenant_settings", "true").await, 0);
+}
 
-    let mut good = current.body.clone();
-    good["standardModel"] = json!("vendor/free-model");
-    admin_call(Method::PUT, "/settings", &token, Some(good.clone()))
+// ---- Models are a normal admin grant (S26) ---------------------------------------------------
+
+/// `models_settings` of acme straight from the table (superuser).
+async fn stored_models() -> Option<(String, String, String)> {
+    let pool = sql().await;
+    sqlx::query_as(
+        "SELECT standard_model, light_model, deep_model FROM ai_tenant_settings WHERE tenant_id = $1",
+    )
+    .bind(tenant_id(&pool).await)
+    .fetch_optional(&pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_model_routes_need_the_models_grant_which_admins_hold_and_others_get_403() {
+    stub::ensure();
+    reset_settings().await;
+    let audit_before = audit().await.len();
+    let wanted = "missing capability tool.vantios-models:execute";
+    // The Acme administrator (setup:manage) holds the grant like every other admin grant (S26).
+    let manager = admin().await;
+    for path in ["/models", "/models-settings"] {
+        admin_call(Method::GET, path, &manager, None)
+            .await
+            .assert_status(200);
+    }
+    // A set with setup:manage but without the grant gets 403 on the three routes.
+    let manager = user_with_exact(&grants(&["setup:manage"])).await;
+    for (method, path, body) in [
+        (Method::GET, "/models", None),
+        (Method::GET, "/models-settings", None),
+        (
+            Method::PUT,
+            "/models-settings",
+            Some(
+                json!({ "standardModel": "vendor/free-model", "lightModel": "vendor/free-model" }),
+            ),
+        ),
+    ] {
+        let res = admin_call(method.clone(), path, &manager, body).await;
+        assert_eq!(res.status, 403, "{method} {path}: {}", res.body);
+        assert_eq!(code_of(&res), "FORBIDDEN");
+        assert_eq!(res.body["detail"], wanted, "{method} {path}");
+    }
+    // A person with VantiOS grants but not this one is refused the same way.
+    let user = user_with(&grants(&["tool.vantios-usage:execute"])).await;
+    assert_eq!(
+        admin_call(Method::GET, "/models-settings", &user, None)
+            .await
+            .status,
+        403
+    );
+    let anonymous = call(
+        Method::GET,
+        ACME,
+        &format!("{ADMIN}/models-settings"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(anonymous.status, 401);
+    assert_eq!(audit().await.len(), audit_before);
+    assert_eq!(
+        count_where("ai_tenant_settings", "true").await,
+        0,
+        "nothing written"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_models_grant_alone_writes_the_two_models_audits_once_and_leaves_deep_and_the_rest() {
+    stub::ensure();
+    reset_settings().await;
+    // Existing settings with a distinctive deep model and budget the write must not touch.
+    let pool = sql().await;
+    sqlx::query(
+        "INSERT INTO ai_tenant_settings (tenant_id, monthly_budget_cents, deep_model) VALUES ($1, 7777, 'vendor/deep-keep')",
+    )
+    .bind(tenant_id(&pool).await)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let token = models_admin().await; // holds ONLY the models grant: no setup:manage
+    let actor = sub(&token);
+
+    let read = admin_call(Method::GET, "/models-settings", &token, None).await;
+    read.assert_status(200);
+    assert_eq!(
+        read.body,
+        json!({ "standardModel": "openai/gpt-6-luna", "lightModel": "google/gemini-2.5-flash-lite" }),
+        "two models, the deep one is not exposed"
+    );
+    let audit_before = audit().await.len();
+    let next =
+        json!({ "standardModel": "google/gemini-2.5-pro", "lightModel": "vendor/free-model" });
+    let saved = admin_call(Method::PUT, "/models-settings", &token, Some(next.clone())).await;
+    saved.assert_status(200);
+    assert_eq!(saved.body, next);
+    assert_eq!(
+        admin_call(Method::GET, "/models-settings", &token, None)
+            .await
+            .body,
+        next
+    );
+    let row: (String, String, String, i64) = sqlx::query_as(
+        "SELECT standard_model, light_model, deep_model, monthly_budget_cents FROM ai_tenant_settings WHERE tenant_id = $1",
+    )
+    .bind(tenant_id(&pool).await)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            "google/gemini-2.5-pro".into(),
+            "vendor/free-model".into(),
+            "vendor/deep-keep".into(),
+            7777
+        ),
+        "deep model and every other setting are untouched"
+    );
+    let rows = audit().await;
+    assert_eq!(rows.len(), audit_before + 1);
+    let last = rows.last().unwrap();
+    assert_eq!(
+        (last.0.as_str(), last.1.as_str(), last.2.as_str(), last.3),
+        ("update", "settings", "vantios-models", Some(actor))
+    );
+    let (before, after): (Value, Value) = sqlx::query_as(
+        "SELECT before, after FROM setup_audit_trail WHERE tenant_id = $1 AND section = 'vantios' \
+         AND target_key = 'vantios-models' ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(tenant_id(&pool).await)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before["standardModel"], "openai/gpt-6-luna");
+    assert_eq!(after["standardModel"], "google/gemini-2.5-pro");
+    assert!(
+        after.get("deepModel").is_none(),
+        "the audit does not carry the hidden model"
+    );
+
+    // The same values again are no change: no second audit row.
+    admin_call(Method::PUT, "/models-settings", &token, Some(next))
         .await
         .assert_status(200);
-    assert_eq!(
-        admin_call(Method::GET, "/settings", &token, None)
-            .await
-            .body["standardModel"],
-        "vendor/free-model"
+    assert_eq!(audit().await.len(), audit_before + 1);
+
+    // The grant does not open the other Setup routes.
+    for path in ["/settings", "/profile", "/actions"] {
+        assert_eq!(
+            admin_call(Method::GET, path, &token, None).await.status,
+            403,
+            "{path}"
+        );
+    }
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_client_settings_save_ignores_the_model_fields_and_never_writes_them() {
+    stub::ensure();
+    reset_settings().await;
+    let token = admin().await;
+    let current = admin_call(Method::GET, "/settings", &token, None).await;
+    let saved_models = (
+        "openai/gpt-6-luna".to_string(),
+        "google/gemini-2.5-flash-lite".to_string(),
+        "google/gemini-2.5-pro".to_string(),
     );
+
+    // Different model values (a stale page, or a hand-made body) are not an error: the rest saves.
+    let mut body = current.body.clone();
+    body["displayName"] = json!("Vanti");
+    body["standardModel"] = json!("vendor/free-model");
+    body["lightModel"] = json!("vendor/free-model");
+    body["deepModel"] = json!("vendor/free-model");
+    let res = admin_call(Method::PUT, "/settings", &token, Some(body)).await;
+    res.assert_status(200);
+    assert_eq!(res.body["displayName"], "Vanti");
+    assert_eq!(res.body["standardModel"], saved_models.0);
+    assert_eq!(res.body["lightModel"], saved_models.1);
+    assert_eq!(res.body["deepModel"], saved_models.2);
+    assert_eq!(stored_models().await, Some(saved_models.clone()));
+    let read = admin_call(Method::GET, "/settings", &token, None).await;
+    assert_eq!(read.body["displayName"], "Vanti");
+    assert_eq!(read.body["standardModel"], saved_models.0);
+
+    // The audit row of that save records the other change, not a model one.
+    let pool = sql().await;
+    let (before, after): (Value, Value) = sqlx::query_as(
+        "SELECT before, after FROM setup_audit_trail WHERE tenant_id = $1 AND section = 'vantios' \
+         AND target_key = 'vantios' ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(tenant_id(&pool).await)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_ne!(before["displayName"], after["displayName"]);
+    for field in ["standardModel", "lightModel", "deepModel"] {
+        assert_eq!(before[field], after[field], "{field}");
+        assert_ne!(after[field], "vendor/free-model", "{field}");
+    }
+
+    // A holder of the grant changes a model; a client page that loaded before still saves (200) and
+    // the team's model survives.
+    let team = models_admin().await; // the grant alone
+    admin_call(
+        Method::PUT,
+        "/models-settings",
+        &team,
+        Some(json!({ "standardModel": "vendor/free-model", "lightModel": "vendor/free-model" })),
+    )
+    .await
+    .assert_status(200);
+    let mut stale = read.body.clone();
+    stale["displayName"] = json!("Vanti 2");
+    let res = admin_call(Method::PUT, "/settings", &token, Some(stale)).await;
+    res.assert_status(200);
+    assert_eq!(res.body["displayName"], "Vanti 2");
+    assert_eq!(res.body["standardModel"], "vendor/free-model");
+    let fresh = admin_call(Method::GET, "/settings", &token, None).await;
+    assert_eq!(fresh.body["displayName"], "Vanti 2");
+    assert_eq!(fresh.body["standardModel"], "vendor/free-model");
+    let via_team = admin_call(Method::GET, "/models-settings", &team, None).await;
+    assert_eq!(via_team.body["standardModel"], "vendor/free-model");
+    assert_eq!(via_team.body["lightModel"], "vendor/free-model");
+    assert_eq!(stored_models().await.unwrap().0, "vendor/free-model");
     reset_settings().await;
 }
 
@@ -440,7 +662,6 @@ async fn a_settings_change_is_stored_in_cents_audited_once_and_a_repeat_writes_n
     next["maxVoiceSeconds"] = json!(120);
     next["allowUserHistoryDelete"] = json!(false);
     next["redactPii"] = json!(false);
-    next["standardModel"] = json!("google/gemini-2.5-pro");
     next["userMonthlyCapCents"] = json!(2_500);
     next["suggestedQuestions"] = json!([
         {"appSlug": "arconte", "text": "¿Qué falta aprobar?"},
@@ -1483,6 +1704,114 @@ async fn usage_matches_the_ledger_with_the_top_five_users_and_the_split_by_sourc
     let tight = admin_call(Method::GET, "/usage", &token, None).await;
     assert_eq!(tight.body["percent"], 92);
     assert_eq!(tight.body["overWarning"], true);
+    reset_ledger().await;
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn usage_adds_the_daily_series_and_the_split_by_model_in_the_buenos_aires_month() {
+    reset_ledger().await;
+    set_settings(true, 5000, "degrade").await;
+    let token = admin().await;
+    let user = sub(&user_with_exact(&[]).await);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool).await;
+    // (model, offset from the Buenos Aires month start, tokens in, tokens out, micro-USD): day 1
+    // at 00:30 and 23:59:59 local time, day 2 at 00:00 local time, and the second before the
+    // month starts (last month: out of every series).
+    let rows: [(&str, &str, i32, i32, i64); 4] = [
+        ("m/alpha", "interval '30 minutes'", 1_000, 100, 1_000_000),
+        (
+            "m/alpha",
+            "interval '1 day' - interval '1 second'",
+            400,
+            40,
+            500_000,
+        ),
+        ("m/beta", "interval '1 day'", 200, 20, 250_000),
+        ("m/alpha", "-interval '1 second'", 9_000, 900, 9_000_000),
+    ];
+    for (model, offset, tokens_in, tokens_out, cost) in rows {
+        sqlx::query(&format!(
+            "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, source, model, tokens_in, \
+             tokens_out, cost_micro_usd, created_at) \
+             VALUES ($1, $2, $3, 'chat_web', $4, $5, $6, $7, \
+                     date_trunc('month', clock_timestamp() AT TIME ZONE 'America/Argentina/Buenos_Aires') \
+                     AT TIME ZONE 'America/Argentina/Buenos_Aires' + {offset})"
+        ))
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(user)
+        .bind(model)
+        .bind(tokens_in)
+        .bind(tokens_out)
+        .bind(cost)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let (first, today, days): (String, String, i32) = sqlx::query_as(
+        "SELECT to_char(date_trunc('month', now() AT TIME ZONE 'America/Argentina/Buenos_Aires'), \
+                        'YYYY-MM-DD'), \
+                to_char((now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'YYYY-MM-DD'), \
+                extract(day FROM date_trunc('month', now() AT TIME ZONE 'America/Argentina/Buenos_Aires') \
+                        + interval '1 month' - interval '1 day')::int",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let usage = admin_call(Method::GET, "/usage", &token, None).await;
+    usage.assert_status(200);
+    let body = &usage.body;
+    assert_eq!(body["monthStart"], first);
+    assert_eq!(body["today"], today);
+    assert_eq!(body["daysInMonth"], days);
+    assert_eq!(
+        body["monthToDateMicroUsd"], 1_750_000,
+        "existing fields unchanged"
+    );
+    let second = format!("{}02", &first[..8]);
+    let by_day: Vec<(String, i64, i64)> = body["byDay"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["day"].as_str().unwrap().to_string(),
+                d["costMicroUsd"].as_i64().unwrap(),
+                d["costCents"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        by_day,
+        [(first.clone(), 1_500_000, 150), (second, 250_000, 25)],
+        "local days, oldest first; 23:59:59 stays on day 1 and last month is out"
+    );
+    let by_model: Vec<(String, i64, i64, i64, i64, i64)> = body["byModel"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["model"].as_str().unwrap().to_string(),
+                m["calls"].as_i64().unwrap(),
+                m["tokensIn"].as_i64().unwrap(),
+                m["tokensOut"].as_i64().unwrap(),
+                m["costMicroUsd"].as_i64().unwrap(),
+                m["costCents"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        by_model,
+        [
+            ("m/alpha".to_string(), 2, 1_400, 140, 1_500_000, 150),
+            ("m/beta".to_string(), 1, 200, 20, 250_000, 25),
+        ]
+    );
     reset_ledger().await;
     reset_settings().await;
 }

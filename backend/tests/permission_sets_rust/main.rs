@@ -1172,3 +1172,112 @@ async fn too_many_grants_names_the_grants_field() {
         res.body
     );
 }
+
+// ---- `tool.vantios-models:execute` is a normal admin grant (S26) ------------------------------
+
+const MODELS_GRANT: &str = "tool.vantios-models:execute";
+
+/// The administrator set holds the grant after migrations and seed, and so does everyone who
+/// holds that set (the administrator's `/me`).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL (run-rust.sh)"]
+async fn a_set_holding_setup_manage_has_the_models_grant_after_migrations_and_seed() {
+    let (h, pool) = (host("acme"), sql().await);
+    let t = admin(&h).await;
+    let tenant = tenant_id(&pool, "acme").await;
+    let managers_without: Vec<String> = sqlx::query_scalar(
+        "SELECT s.key FROM permission_sets s \
+         WHERE s.tenant_id = $1 AND s.key = 'system_administrator' \
+           AND EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                       AND g.resource_type = 'setup' AND g.resource_key = 'setup' \
+                       AND (g.actions_mask & 512) = 512) \
+           AND NOT EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                       AND g.resource_type = 'tool' AND g.resource_key = 'vantios-models' \
+                       AND g.actions_mask = 1024)",
+    )
+    .bind(tenant)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(managers_without.is_empty(), "{managers_without:?}");
+    let res = call(
+        Method::GET,
+        &h,
+        "/api/v1/permission-sets/system_administrator",
+        Some(&t),
+        None,
+    )
+    .await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let grants = res.body["grants"].as_array().unwrap();
+    assert!(grants.contains(&json!(MODELS_GRANT)), "{grants:?}");
+    assert!(me(&h, &t).await.contains(&MODELS_GRANT.to_string()));
+}
+
+/// An administrator removes and re-adds the grant in a set through the API, like any other grant:
+/// 200, persisted, and `/me` of the person holding the set follows at once.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL (run-rust.sh)"]
+async fn an_admin_can_remove_and_re_add_the_models_grant_in_a_set() {
+    let (h, pool) = (host("acme"), sql().await);
+    let t = admin(&h).await;
+    let (uid, user_token) = new_user(&h, &t).await;
+    let k = key("models");
+    let created = set(&h, &t, &k, json!(["orders:read", MODELS_GRANT])).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(created.body["grants"], json!(["orders:read", MODELS_GRANT]));
+    let assigned = assign(&h, &t, &uid, &k, Value::Null).await;
+    assert_eq!(assigned.status, 201, "{}", assigned.body);
+    assert!(
+        me(&h, &user_token)
+            .await
+            .contains(&MODELS_GRANT.to_string())
+    );
+
+    let stored = |pool: sqlx::PgPool, k: String| async move {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM permission_set_grants g \
+             JOIN permission_sets s ON s.id = g.permission_set_id \
+             WHERE s.key = $1 AND g.resource_type = 'tool' AND g.resource_key = 'vantios-models'",
+        )
+        .bind(k)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let path = format!("/api/v1/permission-sets/{k}");
+    let removed = call(
+        Method::PUT,
+        &h,
+        &path,
+        Some(&t),
+        Some(json!({ "grants": ["orders:read"] })),
+    )
+    .await;
+    assert_eq!(removed.status, 200, "{}", removed.body);
+    assert_eq!(removed.body["grants"], json!(["orders:read"]));
+    assert_eq!(stored(pool.clone(), k.clone()).await, 0);
+    assert!(
+        !me(&h, &user_token)
+            .await
+            .contains(&MODELS_GRANT.to_string())
+    );
+
+    let added = call(
+        Method::PUT,
+        &h,
+        &path,
+        Some(&t),
+        Some(json!({ "grants": ["orders:read", MODELS_GRANT] })),
+    )
+    .await;
+    assert_eq!(added.status, 200, "{}", added.body);
+    assert_eq!(added.body["grants"], json!(["orders:read", MODELS_GRANT]));
+    assert_eq!(stored(pool.clone(), k.clone()).await, 1);
+    assert!(
+        me(&h, &user_token)
+            .await
+            .contains(&MODELS_GRANT.to_string())
+    );
+    call(Method::DELETE, &h, &path, Some(&t), None).await;
+}

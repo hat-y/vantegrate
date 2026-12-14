@@ -26,3 +26,18 @@ describe('withActionGrants', () => {
     ).toEqual(['arconte_documents:read', 'tool.vantios-orders-confirm:execute', 'tool.vantios:execute']);
   });
 });
+
+describe('withActionGrants and the models grant (S26)', () => {
+  const MODELS = 'tool.vantios-models:execute';
+
+  it('adds and removes the models grant like an action, keeping the rest', () => {
+    const base = ['orders:edit', 'tool.vantios:execute'];
+    expect(withActionGrants(base, [], new Set([MODELS]))).toEqual(['orders:edit', MODELS, 'tool.vantios:execute']);
+    expect(withActionGrants([...base, MODELS], [], new Set())).toEqual(['orders:edit', 'tool.vantios:execute']);
+    expect(withActionGrants([...base, MODELS], [], new Set([MODELS]))).toEqual([
+      'orders:edit',
+      MODELS,
+      'tool.vantios:execute',
+    ]);
+  });
+});

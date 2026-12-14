@@ -25,7 +25,10 @@ export default async function SetupSectionPage({
 
   const { section } = await params;
   const me = await fetchMe();
-  const sections = setupSectionsFor(me.kind === 'ok' ? me.modules : []);
+  const sections = setupSectionsFor(
+    me.kind === 'ok' ? me.modules : [],
+    me.kind === 'ok' ? me.user.permissions : [],
+  );
   const knownSection = sections.find(
     (s) => s.ID === section.toLowerCase(),
   );

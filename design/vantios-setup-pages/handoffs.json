@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "02-editor-con-vista-previa.html",
+  "handoffs": {
+    "02-editor-con-vista-previa.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-14T05:36:06.243Z",
+      "startedAt": "2026-12-14T06:23:42.833Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/vantios-chat.md",
+      "note": "T26: 3 pestañas, franja de borrador debajo del título y «Lo que ya trae VantiOS»"
+    }
+  }
+}

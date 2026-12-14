@@ -1,10 +1,11 @@
-//! The VantiOS tool grants (T7, S4): the seed gives the four tools to sets that manage setup, and
-//! migration 0047 gives existing licensed tenants the same, to setup managers only (L18) — only
+//! The VantiOS tool grants (T7, S4, S26): the seed gives the four tools and `tool.vantios-models:execute`
+//! to sets that manage setup, migration 0053 gives that last one to existing sets (like any other
+//! grant: only INSERTs, idempotent, setup managers only), and migration 0047 gives existing licensed tenants the same, to setup managers only (L18) — only
 //! INSERTs, idempotent, never to a console reader or an unlicensed tenant. Real Postgres as the app
 //! role; everything rolls back on drop.
 
 use super::*;
-use vantegrate_core_types::vantios::VANTIOS_TOOLS;
+use vantegrate_core_types::vantios::{TOOL_MODELS, VANTIOS_TOOLS};
 
 async fn insert_set(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
@@ -52,15 +53,21 @@ async fn vantios_tools_of(
     .unwrap()
 }
 
+/// The four tools of migration 0047 (the models grant came later, with 0053).
 fn all_four() -> Vec<String> {
-    let mut all: Vec<String> = VANTIOS_TOOLS.iter().map(|t| (*t).to_string()).collect();
+    let mut all: Vec<String> = VANTIOS_TOOLS
+        .iter()
+        .filter(|t| **t != TOOL_MODELS)
+        .map(|t| (*t).to_string())
+        .collect();
     all.sort();
     all
 }
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn the_seed_gives_the_four_tools_to_setup_managers_once_and_to_nobody_else() {
+async fn the_seed_gives_the_vantios_tools_and_the_models_grant_to_setup_managers_once_and_to_nobody_else()
+ {
     let store = Store::connect(&url(), 1).await.unwrap();
     let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
     let mut tx = store.begin_tenant(&acme).await.unwrap();
@@ -99,7 +106,7 @@ async fn the_seed_gives_the_four_tools_to_setup_managers_once_and_to_nobody_else
         )
         .bind(set)
     };
-    assert_eq!(count(id).fetch_one(&mut *tx).await.unwrap(), 4);
+    assert_eq!(count(id).fetch_one(&mut *tx).await.unwrap(), 5);
     assert_eq!(count(plain).fetch_one(&mut *tx).await.unwrap(), 0);
     // Rolled back on drop.
 }
@@ -207,4 +214,64 @@ async fn migration_0047_gives_nothing_to_an_admin_set_in_a_tenant_without_the_li
         assert!(vantios_tools_of(&mut tx, reader).await.is_empty());
     }
     // Rolled back on drop (including the licence removal).
+}
+
+fn models_backfill_sql() -> &'static str {
+    include_str!("../../migrations/0053_vantios_models_grant.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0053")
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0053_gives_the_models_grant_to_setup_managers_only_once() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = pool.begin().await.unwrap();
+    enter_tenant(&mut tx, acme).await;
+    let admin = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
+    let reader = insert_set(&mut tx, acme, &[("tool", "chat-console-read", 1024)]).await;
+    let holder = insert_set(
+        &mut tx,
+        acme,
+        &[("setup", "setup", 512), ("tool", "vantios-models", 1024)],
+    )
+    .await;
+    let mut snapshots = Vec::new();
+    for round in 0..2 {
+        sqlx::raw_sql(models_backfill_sql())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        enter_tenant(&mut tx, acme).await;
+        assert_eq!(
+            vantios_tools_of(&mut tx, admin).await,
+            ["vantios-models"],
+            "round {round}"
+        );
+        assert_eq!(vantios_tools_of(&mut tx, holder).await, ["vantios-models"]);
+        assert!(
+            vantios_tools_of(&mut tx, reader).await.is_empty(),
+            "round {round}: only setup managers get it"
+        );
+        let total: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM permission_set_grants WHERE tenant_id = $1")
+                .bind(acme)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        snapshots.push(total);
+    }
+    assert_eq!(snapshots[0], snapshots[1], "the second run changes nothing");
+    // No trigger or function of the old platform-only guard remains.
+    let leftovers: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM pg_trigger WHERE tgname = 'platform_only_grant_guard') \
+              + (SELECT count(*) FROM pg_proc WHERE proname = 'platform_only_grant_guard')",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(leftovers, 0);
+    // Rolled back on drop.
 }

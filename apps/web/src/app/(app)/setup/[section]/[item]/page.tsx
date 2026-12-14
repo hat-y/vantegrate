@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { fetchMe, requireSetupManage } from '@/core/auth/me';
+import { canChooseVantiosModels, fetchMe, requireSetupManage } from '@/core/auth/me';
 import { setupSectionsFor } from '@/core/setup/sections';
 import ArconteSetupPage, {
   isArconteSetupView,
@@ -22,6 +22,8 @@ import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGr
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { VantiosSettingsPage } from '@/core/modules/vantios/setup/VantiosSettingsPage';
+import { VantiosModelsPage } from '@/core/modules/vantios/setup/VantiosModelsPage';
+import { VantiosUsagePage } from '@/core/modules/vantios/setup/VantiosUsagePage';
 import { VantiosInstructionsPage } from '@/core/modules/vantios/setup/VantiosInstructionsPage';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
@@ -81,9 +83,11 @@ export default async function SetupItemPage({
   const { section, item } = await params;
   const query = await searchParams;
   const me = await fetchMe();
-  const knownSection = setupSectionsFor(me.kind === 'ok' ? me.modules : []).find(
-    (s) => s.ID === section.toLowerCase(),
-  );
+  // Items that need a grant (Modelos) are not in the list without it: 404.
+  const knownSection = setupSectionsFor(
+    me.kind === 'ok' ? me.modules : [],
+    me.kind === 'ok' ? me.user.permissions : [],
+  ).find((s) => s.ID === section.toLowerCase());
   if (!knownSection) {
     notFound();
   }
@@ -124,6 +128,16 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios') {
     return <VantiosSettingsPage />;
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-modelos') {
+    return <VantiosModelsPage />;
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-consumo') {
+    return (
+      <VantiosUsagePage canChooseModels={canChooseVantiosModels(me)} />
+    );
   }
 
   if (

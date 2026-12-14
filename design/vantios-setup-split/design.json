@@ -1,0 +1,35 @@
+{
+  "title": "VantiOS · Setup dividido (Modelos y Consumo y topes)",
+  "brief": "Setup de VantiOS dividido en 4 páginas (General, Modelos, Consumo y topes, Instrucciones por cliente), sin sección de permisos. Tres propuestas para que Modelos y Consumo y topes queden estéticos y usables para el admin del cliente.",
+  "feature": "odd/tasks/vantios-chat.md",
+  "artboards": [
+    {
+      "file": "01-tarjetas-por-nivel.html",
+      "title": "Tarjetas por nivel",
+      "tradeoff": "Muy claro qué modelo se usa para qué y cuánto queda del tope; ocupa más alto y compara poco entre modelos",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "02-lista-densa.html",
+      "title": "Lista densa estilo Setup",
+      "tradeoff": "Compacta, rápida de escanear y coherente con el resto del Setup; menos visual, el gasto se lee en números",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "03-panel-de-control.html",
+      "title": "Panel de control",
+      "tradeoff": "El consumo se entiende de un vistazo (tendencia, por modelo, por persona) y compara modelos lado a lado; más elementos y más trabajo de implementación",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "04-panel-de-control-celular.html",
+      "title": "Panel de control · celular",
+      "tradeoff": "La misma lectura del gasto en una columna; el gráfico y las tablas se resumen y lo detallado queda a un toque",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

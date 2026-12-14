@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Local VantiOS demo: same setup as scripts/e2e/run-e2e.sh (hardened throwaway DB, migrate + seed-dev
 # acme/globex/bravik, API as the non-superuser app role, next dev) but it KEEPS RUNNING until Ctrl+C.
-# LLM: with CHAT_OPENROUTER_KEY set in your environment the real model is used (CHAT_OPENROUTER_URL /
-# CHAT_OPENROUTER_MODEL etc. are passed through too); otherwise scripts/dev/vantios-llm-stub.mjs
+# LLM: with CHAT_OPENROUTER_KEY set in your environment the real model is used (the URL defaults to
+# https://openrouter.ai; CHAT_OPENROUTER_URL / CHAT_OPENROUTER_MODEL etc. are passed through too); otherwise scripts/dev/vantios-llm-stub.mjs
 # (simulated model) is started on :3961.
 # Env: VANTIOS_DEMO_KEEP_DB=1 keeps the database on exit; VANTIOS_DEMO_API_PORT (3948),
 # VANTIOS_DEMO_WEB_PORT (3000), VANTIOS_DEMO_STUB_PORT (3961); lib-db.sh overrides apply.

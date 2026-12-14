@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type Browser, type Page, type TestInfo } from '@playwright/test';
-import { USERS, login, tenantUrl, type SeedUser } from './support';
+import { USERS, bff, login, tenantUrl, type SeedUser } from './support';
 import { ANSWER_DELTAS, STATS_DELTAS, startLlmStub, type LlmStub } from './vantios-llm-stub';
 
 /**
@@ -195,11 +195,23 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: settings page and instructions page render', async ({ browser }, info) => {
+  test('setup: the four VantiOS pages (General, Modelos, Consumo y topes, Instrucciones) render for the administrator, without permissions', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     try {
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
-      await expect(page.getByRole('heading', { level: 1, name: 'VantiOS' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
+      // The group has exactly these four entries, in this order: Modelos comes with the admin grant (S26).
+      const entries = page
+        .getByRole('navigation', { name: 'Secciones de Configuración' })
+        .locator('a[href^="/setup/administracion/vantios"]');
+      await expect(entries).toHaveText(['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']);
+      // General: no permissions, no actions table, nothing about grants (S19).
+      await expect(page.getByText('Herramientas y permisos')).toHaveCount(0);
+      await expect(page.getByText('Acciones que pueden cambiar datos')).toHaveCount(0);
+      await expect(page.getByText('Quién la puede usar')).toHaveCount(0);
+      await expect(page.getByRole('table')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Privacidad y retención' })).toBeVisible();
+      await expect(page.getByText('Disponible en la próxima fase.')).toBeVisible();
       const name = page.getByLabel('Nombre visible del asistente');
       await expect(name).toBeVisible();
       await page.waitForLoadState('networkidle');
@@ -210,65 +222,185 @@ test.describe('VantiOS chat', () => {
       const original = await name.inputValue();
       await name.fill(`${original} e2e`);
       await expect(bar).toBeVisible();
-      await shot(page, info, 'setup-1-settings-dirty');
+      await shot(page, info, 'setup-1-general-dirty');
       await page.getByRole('button', { name: 'Descartar' }).click();
       await expect(bar).toHaveCount(0);
       await expect(name).toHaveValue(original);
 
+      // Modelos: the administrator holds `tool.vantios-models:execute`; two models only (S26).
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
+      await expect(page.getByRole('heading', { level: 1, name: 'Modelos' })).toBeVisible();
+      await expect(page.getByRole('tab')).toHaveText([/Modelo principal/, /Modelo de ahorro/]);
+      await expect(page.getByText('Profundo')).toHaveCount(0);
+      await expect(page.getByRole('article').first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await shot(page, info, 'setup-2-modelos');
+      const read = await bff(page, 'bravik', 'GET', '/api/setup/vantios/models-settings');
+      expect(read.status()).toBe(200);
+      expect(Object.keys(await read.json()).sort()).toEqual(['lightModel', 'standardModel']);
+
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
+      await expect(page.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
+      await expect(page.getByLabel('Presupuesto mensual del cliente (USD)')).toBeVisible();
+      // The per-person cap is hidden in the code (L49).
+      await expect(page.getByLabel(/Tope mensual por persona/)).toHaveCount(0);
+      await page.waitForLoadState('networkidle');
+      await shot(page, info, 'setup-3-consumo');
+
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-instrucciones'));
       await expect(page.getByRole('heading', { level: 1, name: 'Instrucciones por cliente' })).toBeVisible();
-      const layers = page.getByRole('list', { name: 'Capas del prompt, de arriba hacia abajo' });
-      await expect(layers).toBeVisible();
-      await expect(layers.getByRole('listitem')).toHaveCount(5);
+      // Three tabs, the draft status strip under the header, what VantiOS already brings, and the Probar panel.
+      await expect(page.getByRole('tablist', { name: 'Bloques del perfil' }).getByRole('tab')).toHaveText([
+        'Sobre el negocio',
+        'Reglas',
+        'Tono',
+      ]);
       await expect(page.getByLabel('Quiénes somos')).toBeVisible();
+      await expect(page.getByLabel('Palabras propias')).toBeVisible();
+      const strip = page.getByRole('status', { name: 'Estado del borrador' });
+      await expect(strip).toBeVisible();
+      await expect(strip).toContainText(/Hoy usan la v\d+|Todavía no hay versión publicada/);
+      const heading = page.getByRole('heading', { level: 1, name: 'Instrucciones por cliente' });
+      const headingBox = await heading.boundingBox();
+      const stripBox = await strip.boundingBox();
+      expect(stripBox && headingBox && stripBox.y >= headingBox.y + headingBox.height).toBe(true);
+      await expect(page.getByRole('button', { name: 'Versiones' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Lo que ya trae VantiOS' })).toBeVisible();
+      await expect(page.getByRole('list', { name: 'Capas comunes de VantiOS' }).getByText('Bloqueado')).toBeVisible();
+      await expect(page.getByRole('tablist', { name: 'Vista previa' }).getByRole('tab')).toHaveText(['Probar', 'Cómo se arma']);
+      await expect(page.getByLabel('Pregunta de prueba')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Probar borrador' })).toBeVisible();
+      await page.getByRole('tab', { name: 'Reglas' }).click();
+      await expect(page.getByLabel('Reglas generales')).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Alcance de las reglas' }).getByRole('button').first()).toHaveText('Generales');
+      await page.getByRole('tab', { name: 'Tono' }).click();
+      await expect(page.getByRole('radio', { name: /Cercano/ })).toBeVisible();
+      await page.getByRole('tab', { name: 'Cómo se arma' }).click();
+      await expect(page.getByRole('list', { name: 'Capas del prompt' })).toBeVisible();
+      await page.getByRole('tab', { name: 'Probar' }).click();
       await page.waitForLoadState('networkidle');
-      await shot(page, info, 'setup-2-instructions');
+      await shot(page, info, 'setup-4-instructions');
     } finally {
       await context.close();
     }
   });
 
-  test('setup: the actions table is read-only, and an action is granted in a permission set (S13)', async ({
-    browser,
-  }, info) => {
+  test('setup: Modelos is a normal grant: a set without it gets 404 and 403, and it is assigned and removed in a permission set (S26)', async ({ browser }) => {
+    const admin = await loginIn(browser, USERS.bravikAdmin);
+    const operator = await loginIn(browser, USERS.bravikOperator);
+    const key = 'tool.vantios-models:execute';
+    const setKey = 'e2e-setup-no-models';
+    let operatorId: string | undefined;
+    let assigned = false;
+    try {
+      const { page } = admin;
+      // The administrator set holds the grant like any other grant.
+      const sets = (await (await bff(page, 'bravik', 'GET', '/api/setup/permission-sets')).json()) as {
+        key: string;
+        grants: string[];
+      }[];
+      expect(sets.find((s) => s.key === 'system_administrator')?.grants).toContain(key);
+      // The operator set does not hold it, and the operator has no way in: no Modelos for them.
+      expect(sets.find((s) => s.key === 'operator')?.grants).not.toContain(key);
+      expect((await bff(operator.page, 'bravik', 'GET', '/api/setup/vantios/models-settings')).status()).toBe(403);
+
+      // A set with setup:manage but without the grant, given to the operator.
+      const created = await bff(page, 'bravik', 'POST', '/api/setup/permission-sets', {
+        key: setKey,
+        label: 'E2E Setup sin Modelos',
+        grants: ['setup:manage'],
+      });
+      expect(created.status(), await created.text()).toBe(201);
+      const { users } = (await (await bff(page, 'bravik', 'GET', '/api/setup/users')).json()) as {
+        users: { id: string; email: string }[];
+      };
+      operatorId = users.find((u) => u.email === USERS.bravikOperator.email)?.id;
+      expect(operatorId, 'the operator is listed').toBeTruthy();
+      const assign = await bff(page, 'bravik', 'POST', `/api/setup/users/${operatorId}/permission-sets/${setKey}`, {});
+      expect(assign.status(), await assign.text()).toBe(201);
+      assigned = true;
+
+      // Setup opens for them, but Modelos is a 404 and its API a 403.
+      const op = operator.page;
+      const missing = await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
+      expect(missing?.status()).toBe(404);
+      await expect(op.getByRole('heading', { level: 1, name: 'Modelos' })).toHaveCount(0);
+      expect((await bff(op, 'bravik', 'GET', '/api/setup/vantios/models-settings')).status()).toBe(403);
+      expect((await bff(op, 'bravik', 'GET', '/api/setup/vantios/models')).status()).toBe(403);
+
+      // The administrator assigns the grant to that set: Modelos opens (200 and the page).
+      const add = await bff(page, 'bravik', 'PUT', `/api/setup/permission-sets/${setKey}`, {
+        grants: ['setup:manage', key],
+      });
+      expect(add.status(), await add.text()).toBe(200);
+      expect((await bff(op, 'bravik', 'GET', '/api/setup/vantios/models-settings')).status()).toBe(200);
+      await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
+      await expect(op.getByRole('heading', { level: 1, name: 'Modelos' })).toBeVisible();
+
+      // And removes it again: back to 403.
+      const remove = await bff(page, 'bravik', 'PUT', `/api/setup/permission-sets/${setKey}`, {
+        grants: ['setup:manage'],
+      });
+      expect(remove.status(), await remove.text()).toBe(200);
+      expect((await remove.json()).grants).not.toContain(key);
+      expect((await bff(op, 'bravik', 'GET', '/api/setup/vantios/models-settings')).status()).toBe(403);
+
+      // The editor lists it in the VantiOS pane as any other VantiOS grant.
+      await page.goto(tenantUrl('bravik', `/setup/administracion/permission-sets?key=${setKey}&pane=vantios`));
+      await expect(page.getByRole('checkbox', { name: 'VantiOS · Modelos' })).not.toBeChecked();
+      await expect(page.getByText('Ver y cambiar los modelos de VantiOS')).toBeVisible();
+    } finally {
+      // Restore the seed whatever happened above: the operator keeps no extra set.
+      if (assigned && operatorId) {
+        await bff(admin.page, 'bravik', 'DELETE', `/api/setup/users/${operatorId}/permission-sets/${setKey}`).catch(
+          () => undefined,
+        );
+      }
+      await bff(admin.page, 'bravik', 'DELETE', `/api/setup/permission-sets/${setKey}`).catch(() => undefined);
+      await operator.context.close();
+      await admin.context.close();
+    }
+  });
+
+  test('setup mobile: Modelos and Consumo y topes fit a 390 px phone without horizontal scroll', async ({ browser }, info) => {
+    const { context, page } = await loginIn(browser, USERS.bravikAdmin, true);
+    try {
+      for (const [slug, heading] of [
+        ['vantios-consumo', 'Consumo y topes'],
+        ['vantios-modelos', 'Modelos'],
+        ['vantios', 'General'],
+      ] as const) {
+        await page.goto(tenantUrl('bravik', `/setup/administracion/${slug}`));
+        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow, `${slug} overflows horizontally`).toBeLessThanOrEqual(0);
+        await shot(page, info, `setup-mobile-${slug}`);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('setup: an action is granted in a permission set and nowhere else (S13, S19)', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     // Set once the grant is saved, cleared once it is taken away again: a failure in between still
     // restores the seed in `finally`, so later tests and runs never see the operator holding it.
     let granted = false;
     try {
+      // The VantiOS pages carry no table of actions or grants: nothing to assign there.
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
-      await expect(page.getByRole('heading', { level: 1, name: 'VantiOS' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
       await page.waitForLoadState('networkidle');
-      const section = page.locator('#herramientas');
-      const table = section.getByRole('table', { name: /^Acciones de escritura/ });
-      await expect(table).toBeVisible();
-      for (const app of ['Arconte', 'Consola', 'Registros', 'Pedidos de Sellium']) {
-        await expect(table.locator('th[scope="rowgroup"]').getByText(app, { exact: true })).toBeVisible();
-      }
-      await expect(table.locator('tbody code').filter({ hasText: /^tool\.vantios-(arconte|console|records|orders)-/ })).toHaveCount(15);
-      // Irreversible ones carry the pill: approve, export, cancel, ship, deliver.
-      await expect(table.getByText('Irreversible', { exact: true })).toHaveCount(5);
-      await expect(table.getByText('Reversible', { exact: true })).toHaveCount(10);
-      // Read-only: no per-action switch or checkbox; the grant is assigned in Permission Sets.
-      await expect(section.getByRole('switch', { name: /^Habilitar / })).toHaveCount(0);
-      await expect(table.getByRole('switch')).toHaveCount(0);
-      await expect(table.getByRole('checkbox')).toHaveCount(0);
-      const assign = section.getByRole('link', { name: 'Asignar en Conjuntos de permisos' });
-      await expect(assign).toBeVisible();
-      await section.scrollIntoViewIfNeeded();
-      await shot(page, info, 'setup-3-actions-table');
+      await expect(page.getByRole('table')).toHaveCount(0);
+      await expect(page.locator('code').filter({ hasText: /^tool\.vantios/ })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /Conjuntos de permisos/ })).toHaveCount(0);
 
-      // The row of orders.confirm: nobody holds it yet; the seed's operator set must not be listed.
-      const confirmRow = table.locator('tbody tr').filter({ hasText: 'tool.vantios-orders-confirm:execute' });
-      const shipRow = table.locator('tbody tr').filter({ hasText: 'tool.vantios-orders-ship:execute' });
-      const operatorPill = (row: typeof confirmRow) => row.locator('li').filter({ hasText: /^Operador$/ });
-      await expect(operatorPill(confirmRow)).toHaveCount(0);
-
-      // Follow the link to Permission Sets and open the operator set (holds orders:edit, no VantiOS grant).
-      await assign.click();
-      await expect(page).toHaveURL(/\/setup\/administracion\/permission-sets/);
-      await expect(page.getByRole('button', { name: 'Operador', exact: true })).toBeVisible();
+      // Open the operator set (holds orders:edit, no VantiOS grant) in Permission Sets.
       await openVantiosPane(page);
+      await expect(page.getByRole('button', { name: 'Operador', exact: true })).toBeVisible();
       const confirmBox = page.getByRole('checkbox', { name: 'Confirmar pedido · VantiOS' });
       await expect(confirmBox).not.toBeChecked();
       await expect(confirmBox).toBeDisabled(); // read-only until Editar
@@ -281,19 +413,9 @@ test.describe('VantiOS chat', () => {
       await page.getByRole('button', { name: 'Editar', exact: true }).waitFor();
       await expect(confirmBox).toBeChecked();
 
-      // Back in Setup > VantiOS. Pinned branch: the operator set holds the screen capability
-      // (orders:edit) AND the grant, so it is listed for orders.confirm. It is not listed for
-      // orders.ship (it has the screen capability but not that grant).
-      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
-      await expect(table).toBeVisible();
-      await expect(operatorPill(confirmRow)).toHaveCount(1);
-      await expect(operatorPill(shipRow)).toHaveCount(0);
-
       // Restore the seed: untick and save again.
       await revokeOperatorConfirm(page);
       granted = false;
-      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
-      await expect(operatorPill(confirmRow)).toHaveCount(0);
     } finally {
       if (granted) {
         // Best effort: the original failure is the one to report, not a failed cleanup.

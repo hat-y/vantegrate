@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instrucciones por cliente · VantiOS · Configuración</title>
+<style>
+:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--color-vantios-ink:#0B105D;--color-vantios-arc:#FCA811;--color-vantios-fab:#FFFFFF;--color-vantios-fab-border:#E7E2D9;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-default:.25rem;--radius-lg:.5rem;--radius-xl:.75rem;--radius-2xl:12px;--shadow-custom:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);--duration-fast:150ms;--duration-base:200ms;--duration-slow:300ms;--ease-standard:cubic-bezier(.4,0,.2,1);--ring-focus:0 0 0 2px var(--color-focus)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:400 14px/20px var(--font-body),'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);-webkit-font-smoothing:antialiased;overflow:hidden;position:fixed;inset:0;width:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i.s20{width:20px;height:20px}.i.s14{width:14px;height:14px}
+.mono{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px;line-height:16px}
+.num{font-variant-numeric:tabular-nums}
+h1,h2,h3,h4,p{margin:0}
+
+/* ---- shell (same as the approved Setup, artboard 03) ---- */
+.top{position:relative;z-index:30;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:var(--shadow-custom)}
+.top-in{height:56px;padding:0 32px;display:flex;align-items:center;gap:12px}
+.logo{display:block;width:142px;height:36px}
+.logo text{font-family:var(--font-display),'Outfit','Avenir Next',system-ui,sans-serif;font-weight:600;font-size:25px;fill:var(--color-text-main);letter-spacing:-.4px}
+.launch{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);box-shadow:var(--shadow-card);font-weight:600}
+.launch .i{color:var(--color-primary)}
+.sech{flex:1;display:flex;justify-content:center}
+.search{display:flex;align-items:center;gap:8px;width:256px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);color:var(--color-text-muted);text-align:left}
+.search span{flex:1}
+kbd{display:inline-flex;align-items:center;font:600 12px/16px var(--font-body),system-ui,sans-serif;padding:0 6px;border:1px solid var(--color-border-subtle);border-radius:4px;background:var(--color-background);color:var(--color-text-muted)}
+.right{display:flex;align-items:center;gap:12px}
+.gear{width:36px;height:36px;display:grid;place-items:center;border:0;background:var(--color-primary-soft);border-radius:var(--radius-lg)}
+.vr{width:1px;height:16px;background:var(--color-border-subtle)}
+.user{display:flex;align-items:center;gap:12px;padding:6px;border:0;background:transparent;border-radius:var(--radius-lg);text-align:right}
+.user b{display:block;font-size:14px;line-height:14px;font-weight:700;margin-bottom:4px}
+.user span.r{display:block;font-size:12px;line-height:12px;color:var(--color-text-muted)}
+.av{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;background:var(--color-primary-soft);color:var(--color-primary);border:1px solid var(--color-primary-soft);font-weight:700;flex:none}
+.av.sm{width:32px;height:32px;font-size:12px}
+
+.seg{display:inline-flex;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);overflow:hidden;background:var(--color-surface)}
+.seg button{border:0;border-right:1px solid var(--color-border-subtle);background:transparent;padding:5px 12px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--color-surface-alt)}
+.seg button[aria-pressed=true]{background:var(--color-primary);color:var(--color-surface)}
+.seg button:focus-visible{outline-offset:-2px}
+
+/* ---- layout ---- */
+.setup{position:relative;display:grid;grid-template-columns:248px minmax(0,1fr);height:calc(100vh - 57px);height:calc(100dvh - 57px);background:linear-gradient(to right,var(--color-surface) 248px,var(--color-background) 248px)}
+.side{overflow-y:auto;background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:16px 12px}
+.back{display:flex;align-items:center;gap:6px;padding:6px;margin-bottom:12px;border-radius:2px;font-size:12px;line-height:16px;color:var(--color-text-muted);font-weight:500}
+.back:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
+.grp{padding:6px 6px 2px;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;color:var(--color-text-muted)}
+.side h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:6px;font:600 13px/18px var(--font-body),system-ui,sans-serif}
+.nav{list-style:none;margin:0 0 0 10px;padding:0 0 0 4px;border-left:1px solid var(--color-border-subtle);display:flex;flex-direction:column;gap:1px}
+.nav a{position:relative;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border-radius:2px;font-size:13px;line-height:18px}
+.nav a:hover{background:var(--color-surface-alt)}
+.nav a[aria-current=page]{background:var(--color-primary-soft);color:var(--color-primary);font-weight:600}
+.nav a[aria-current=page]::before{content:"";position:absolute;left:-5px;top:0;bottom:0;width:2px;background:var(--color-primary)}
+.nav a:focus-visible{outline-offset:-2px}
+.nav .i{color:var(--color-text-muted)}
+.nav a[aria-current=page] .i{color:var(--color-primary)}
+.side .perm{margin:16px 6px 0;padding:10px;border:1px dashed var(--color-border-strong);border-radius:var(--radius-lg);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.side .perm code{font-weight:600;color:var(--color-text-main)}
+.main{min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 32px 120px;scroll-padding-top:16px}
+.wrap{max-width:1180px;display:flex;flex-direction:column;gap:20px}
+.page[hidden]{display:none}
+.page{display:flex;flex-direction:column;gap:20px}
+.crumbs{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.crumbs .sep{margin:0 6px}.crumbs b{font-weight:600;color:var(--color-text-main)}
+.hd{display:flex;align-items:center;gap:14px}
+.hd .mk{width:44px;height:44px;border-radius:999px;display:grid;place-items:center;background:var(--color-vantios-fab);border:1px solid var(--color-vantios-fab-border);color:var(--color-vantios-ink);flex:none}
+.hd .grow{flex:1;min-width:0}
+h1{font:700 24px/32px var(--font-display),'Outfit',system-ui,sans-serif;letter-spacing:-.02em}
+h1:focus{outline:none}
+.hd p{margin-top:2px;color:var(--color-text-muted)}
+.note{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid var(--color-status-info);background:var(--color-status-info-soft);color:var(--color-status-info);font-size:13px;line-height:18px;font-weight:600}
+.note.warn{border-color:var(--color-status-warning);background:var(--color-status-warning-soft);color:var(--color-status-warning)}
+.note.bad{border-color:var(--color-status-danger);background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.note .i{margin-top:1px}
+.note .btn{margin-left:auto}
+.notes{display:flex;flex-direction:column;gap:8px}
+.notes:empty{display:none}
+
+/* ---- cards ---- */
+.card{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);padding:16px 20px}
+.card>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}
+.card h2{font:600 18px/24px var(--font-display),'Outfit',system-ui,sans-serif;letter-spacing:-.015em}
+.card h3{font:600 16px/22px var(--font-display),'Outfit',system-ui,sans-serif}
+.hp{margin-top:2px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:28px 16px;text-align:center;border:1px dashed var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-background);color:var(--color-text-muted)}
+.empty b{color:var(--color-text-main);font-size:14px}
+.empty .i{color:var(--color-text-muted);width:24px;height:24px;margin-bottom:4px}
+
+/* KPI */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.kpi{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);padding:16px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.kpi .k{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
+.kpi .v{font:700 28px/32px var(--font-display),'Outfit',system-ui,sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .v small{font-size:14px;font-weight:600;color:var(--color-text-muted);letter-spacing:0}
+.kpi .s{font-size:12px;line-height:16px;color:var(--color-text-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bar{position:relative;height:8px;border-radius:999px;background:var(--color-border-subtle);overflow:hidden}
+.bar>i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--color-primary);transition:width 500ms var(--ease-standard)}
+.bar.warn>i{background:var(--color-status-warning)}
+.bar.bad>i{background:var(--color-status-danger)}
+.bar.thin{height:6px}
+
+/* grid: charts + side panel */
+.dash{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+.col{display:flex;flex-direction:column;gap:20px;min-width:0}
+.panel{position:sticky;top:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:8px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw-a,.sw-p,.sw-l{display:inline-block;width:12px;height:12px}
+.sw-a{background:var(--color-primary);border-radius:2px}
+.sw-p{background:var(--color-primary-soft);border:1px dashed var(--color-primary);border-radius:2px}
+.sw-l{height:0;border-top:2px dashed var(--color-status-warning);width:16px}
+#chart{width:100%;display:block}
+#chart text{font-family:var(--font-body),system-ui,sans-serif;font-size:12px;fill:var(--color-text-muted)}
+#chart .grid{stroke:var(--color-border-subtle);stroke-width:1}
+#chart .axis{stroke:var(--color-border-strong);stroke-width:1}
+#chart .b-act{fill:var(--color-primary)}
+#chart .b-proj{fill:var(--color-primary-soft);stroke:var(--color-primary);stroke-width:1;stroke-dasharray:3 2}
+#chart .pace{stroke:var(--color-status-warning);stroke-width:2;stroke-dasharray:6 4}
+#chart .today{stroke:var(--color-text-main);stroke-width:1}
+#chart text.tl{fill:var(--color-text-main);font-weight:600}
+
+/* tables */
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);text-align:left;padding:8px 12px;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface-alt);white-space:nowrap}
+th.r,td.r{text-align:right}
+td{padding:10px 12px;border-bottom:1px solid var(--color-border-subtle);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.who{white-space:nowrap;display:flex;align-items:center;gap:10px;min-width:0}
+.who b{display:block;font-weight:600}
+.who span.m{display:block;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.capcell{display:flex;align-items:center;gap:8px;min-width:96px}
+.capcell .bar{flex:1}
+.capcell .pc{width:44px;text-align:right;font-size:12px;font-weight:600}
+
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:12px;line-height:16px;font-weight:600;white-space:nowrap}
+.pill .i{width:12px;height:12px}
+.pill.warn{background:var(--color-status-warning-soft);color:var(--color-status-warning)}
+.pill.ok{background:var(--color-status-success-soft);color:var(--color-status-success)}
+.pill.info{background:var(--color-status-info-soft);color:var(--color-status-info)}
+.pill.bad{background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.pill.neutral{background:var(--color-surface-alt);color:var(--color-text-muted);border:1px solid var(--color-border-subtle)}
+
+/* form */
+.f{display:flex;flex-direction:column;gap:4px;min-width:0;margin-bottom:14px}
+.f>label,legend{font-size:12px;line-height:16px;font-weight:600}
+.f .hp{margin-top:0}
+.inp,.f select{width:100%;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);padding:0 10px;height:36px;font-size:14px}
+.inp:hover,.f select:hover{border-color:var(--color-text-muted)}
+.inp[aria-invalid=true]{border-color:var(--color-status-danger);background:var(--color-status-danger-soft)}
+.err{font-size:12px;line-height:16px;font-weight:600;color:var(--color-status-danger)}
+.err[hidden]{display:none}
+.money,.unit{position:relative}
+.money span,.unit span{position:absolute;top:0;height:36px;display:flex;align-items:center;color:var(--color-text-muted);pointer-events:none}
+.money span{left:10px;font-weight:600}
+.money input{padding-left:44px;text-align:right;font-variant-numeric:tabular-nums}
+.unit span{right:10px}
+.unit input{padding-right:32px;text-align:right;font-variant-numeric:tabular-nums}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+.f>label.radio{font-size:14px;line-height:20px;font-weight:400}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;margin-top:8px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);cursor:pointer;transition:border-color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard)}
+.radio:hover{border-color:var(--color-border-strong)}
+.radio:has(input:checked){border-color:var(--color-primary);background:var(--color-primary-soft)}
+.radio:has(input:focus-visible){outline:2px solid var(--color-focus);outline-offset:2px}
+.radio input{margin:3px 0 0;accent-color:var(--color-primary)}
+.radio b{display:block}
+.radio .hp{display:block}
+.eff{margin-top:12px;padding-top:12px;border-top:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.eff b{color:var(--color-text-main)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);font-weight:600;font-size:13px;line-height:20px;transition:background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard)}
+.btn:hover{background:var(--color-surface-alt)}
+.btn:active{transform:scale(.98)}
+.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.btn.pri:hover{background:var(--color-primary-strong)}
+.btn.sm{padding:4px 10px;font-size:12px;line-height:16px}
+.btn:disabled{cursor:not-allowed;opacity:.7}
+.btn.block{width:100%}
+.lnk{font-size:12px;line-height:16px;font-weight:600;color:var(--color-primary);text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:0}
+.spin{width:14px;height:14px;border:2px solid var(--color-border-strong);border-top-color:var(--color-primary);border-radius:999px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* toast */
+.toast{position:fixed;z-index:60;right:24px;top:72px;display:flex;align-items:center;gap:10px;min-width:300px;max-width:400px;padding:12px 14px;border-radius:var(--radius-xl);background:var(--color-surface);border:1px solid var(--color-border-subtle);box-shadow:var(--shadow-modal);transform:translateX(24px);opacity:0;visibility:hidden;transition:transform var(--duration-slow) var(--ease-standard),opacity var(--duration-base) var(--ease-standard),visibility 0s linear var(--duration-slow)}
+.toast.on{transform:none;opacity:1;visibility:visible;transition:transform var(--duration-slow) var(--ease-standard),opacity var(--duration-base) var(--ease-standard),visibility 0s}
+.toast .tic{width:24px;height:24px;border-radius:999px;display:grid;place-items:center;flex:none;background:var(--color-status-success);color:var(--color-surface)}
+.toast p{flex:1;font-weight:500}
+
+
+/* ================= Direction 02 · Editor con vista previa ================= */
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-main);transition:background-color var(--duration-fast) var(--ease-standard)}
+.chip:hover{background:var(--color-surface-alt)}
+.chip[aria-pressed=true]{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+
+/* instrucciones workspace */
+.work{display:grid;grid-template-columns:minmax(0,1fr) 396px;gap:20px;align-items:start}
+.editor{padding:0;overflow:hidden}
+.tablist{display:flex;gap:0;overflow-x:auto;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface-alt);padding:0 8px}
+.tabb{position:relative;display:flex;align-items:center;gap:6px;padding:10px 12px;border:0;background:transparent;font-size:13px;line-height:18px;font-weight:600;color:var(--color-text-muted);white-space:nowrap}
+.tabb:hover{color:var(--color-text-main)}
+.tabb[aria-selected=true]{color:var(--color-primary)}
+.tabb[aria-selected=true]::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:var(--color-primary)}
+.tabb:focus-visible{outline-offset:-2px}
+.tabb .pill{padding:0 6px}
+.tpanel{padding:16px 20px 20px}
+.tpanel[hidden]{display:none}
+.tpanel h3{margin-bottom:2px}
+.ta{width:100%;min-height:210px;resize:vertical;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);padding:10px 12px;font-size:14px;line-height:20px;margin-top:10px}
+.ta.short{min-height:132px}
+.ta:hover{border-color:var(--color-text-muted)}
+.ta[aria-invalid=true]{border-color:var(--color-status-danger);background:var(--color-status-danger-soft)}
+.cnt{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.cnt .bar{flex:1;max-width:200px}
+.cnt .n{font-weight:600;font-variant-numeric:tabular-nums;color:var(--color-text-main)}
+.cnt .n.bad{color:var(--color-status-danger)}
+.total{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px;border-top:1px solid var(--color-border-subtle);background:var(--color-surface-alt);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.total .bar{width:160px}
+.total b{color:var(--color-text-main);font-variant-numeric:tabular-nums}
+.pubrow{display:flex;gap:12px;align-items:flex-end;padding:14px 20px;border-top:1px solid var(--color-border-subtle)}
+.pubrow .f{margin:0;flex:1}
+.live{position:sticky;top:0;padding:0;overflow:hidden;display:flex;flex-direction:column;height:calc(100vh - 235px);height:calc(100dvh - 235px);min-height:440px;max-height:640px}
+.live .tablist{flex:none}
+.live .lp{flex:1;min-height:0;display:flex;flex-direction:column}
+.live .lp[hidden]{display:none}
+.ctx{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.chat{flex:1;min-height:0;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--color-background)}
+.msg{max-width:88%;padding:8px 12px;border-radius:var(--radius-xl);font-size:13px;line-height:18px}
+.msg.u{align-self:flex-end;background:var(--color-primary);color:var(--color-surface);border-bottom-right-radius:2px}
+.msg.a{align-self:flex-start;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-bottom-left-radius:2px;box-shadow:var(--shadow-card)}
+.msg.a .by{display:block;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted);margin-bottom:2px}
+.sugs{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px 0}
+.compose{display:flex;gap:8px;padding:10px 14px 14px}
+.compose .inp{flex:1}
+.stack{padding:16px 16px 4px;overflow-y:auto;flex:1;min-height:0}
+.layer{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);margin-bottom:8px}
+.layer .lh{display:flex;align-items:center;gap:8px;font-weight:600}
+.layer .lh .grow{flex:1}
+.layer .tk{font-variant-numeric:tabular-nums;font-weight:700}
+.layer .ld{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.layer.locked{background:var(--color-surface-alt)}
+.layer .bar{height:8px}
+.layer.l1 .bar>i{background:var(--color-text-muted)}
+.layer.l2 .bar>i{background:var(--color-primary)}
+.layer.l3 .bar>i{background:var(--color-secondary)}
+.layer.l4 .bar>i{background:var(--color-status-info)}
+.stackbar{display:flex;height:14px;border-radius:6px;overflow:hidden;gap:2px;margin:2px 0 12px}
+.stackbar i{display:block;min-width:4px}
+.sb1{background:var(--color-text-muted)}.sb2{background:var(--color-primary)}.sb3{background:var(--color-secondary)}.sb4{background:var(--color-status-info)}
+.stot{display:flex;align-items:baseline;justify-content:space-between;padding:10px 16px 14px;border-top:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.stot b{font:700 18px/24px var(--font-display),'Outfit',system-ui,sans-serif;color:var(--color-text-main);font-variant-numeric:tabular-nums}
+
+/* popover */
+.hwrap{position:relative}
+.pop{position:absolute;right:0;top:calc(100% + 8px);z-index:40;width:380px;max-height:460px;overflow-y:auto;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-modal);padding:14px 16px}
+.pop[hidden]{display:none}
+.pop h2{font-size:16px;line-height:22px}
+.tl{list-style:none;margin:12px 0 0;padding:0 0 0 14px;border-left:2px solid var(--color-border-subtle);display:flex;flex-direction:column;gap:14px}
+.tl li{position:relative}
+.tl li::before{content:"";position:absolute;left:-21px;top:5px;width:10px;height:10px;border-radius:999px;background:var(--color-surface);border:2px solid var(--color-border-strong)}
+.tl li.cur::before{background:var(--color-primary);border-color:var(--color-primary)}
+.tl li.dr::before{border-color:var(--color-secondary);background:var(--color-secondary)}
+.tl .th{display:flex;align-items:center;gap:8px;font-weight:600}
+.tl .mt{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.tl .nt{margin-top:2px;font-size:13px;line-height:18px}
+.tl .btn{margin-top:6px}
+.hdr-actions{display:flex;align-items:center;gap:8px}
+
+@media (max-width:1320px){.work{grid-template-columns:minmax(0,1fr) 360px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 16v4M17 18h4"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/></symbol>
+<symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1Z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2Z"/></symbol>
+</defs></svg>
+
+<header class="top"><div class="top-in">
+<svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="var(--color-secondary)" stroke-width="3" stroke-linecap="round"/></svg>
+<button type="button" class="launch"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones</button>
+<div class="sech"><button type="button" class="search" aria-label="Buscar (⌘K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd>⌘K</kbd></button></div>
+<div class="right"><a class="gear" href="#" aria-current="page" aria-label="Configuración"><svg class="i s20" aria-hidden="true"><use href="#i-gear"/></svg></a><span class="vr" aria-hidden="true"></span>
+<button type="button" class="user" aria-label="Cuenta de Bravik Tool Admin, Administrador"><span><b>Bravik Tool Admin</b><span class="r">Administrador</span></span><span class="av" aria-hidden="true">B</span></button></div>
+</div></header>
+
+<div class="setup" id="setup">
+<aside class="side" aria-label="Configuración de VantiOS">
+<a class="back" href="#"><svg class="i s14" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Configuración</a>
+<p class="grp">Administración</p>
+<h2><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>VantiOS</h2>
+<nav aria-label="Páginas de VantiOS"><ul class="nav" id="nav">
+<li><a href="#general" data-page="general"><svg class="i s14" aria-hidden="true"><use href="#i-sliders"/></svg>General</a></li>
+<li><a href="#consumo" data-page="consumo"><svg class="i s14" aria-hidden="true"><use href="#i-chart"/></svg>Consumo y topes</a></li>
+<li><a href="#instrucciones" data-page="instrucciones" aria-current="page"><svg class="i s14" aria-hidden="true"><use href="#i-file"/></svg>Instrucciones por cliente</a></li>
+</ul></nav>
+</aside>
+
+<main class="main" id="main"><div class="wrap">
+
+<!-- ================= INSTRUCCIONES ================= -->
+<section class="page" id="p-instrucciones" aria-labelledby="t-instr">
+<p class="crumbs"><a href="#">Configuración</a><span class="sep" aria-hidden="true">›</span>Administración<span class="sep" aria-hidden="true">›</span>VantiOS<span class="sep" aria-hidden="true">›</span><b>Instrucciones por cliente</b></p>
+<div class="hd"><span class="mk" aria-hidden="true"><svg class="i s20"><use href="#i-file"/></svg></span><div class="grow"><h1 id="t-instr" tabindex="-1">Instrucciones por cliente</h1><p>Lo que VantiOS tiene que saber de Bravik para responder como alguien de la casa. Escribís el borrador, lo probás al lado y recién ahí lo publicás.</p></div>
+<div class="hdr-actions">
+<div class="hwrap"><button type="button" class="btn" id="histBtn" aria-expanded="false" aria-controls="hist"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Versiones</button>
+<div class="pop" id="hist" role="dialog" aria-labelledby="h-hist" hidden>
+<h2 id="h-hist">Historial de versiones</h2><p class="hp">La publicada es la que usan hoy todas las personas de Bravik.</p>
+<ol class="tl" id="tl"></ol></div></div></div></div>
+<div class="draft-bar" role="status"><span class="pill warn" id="stPill"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Borrador v7 · sin publicar</span><span class="draft-meta">Lo está editando Lucía Benítez · hoy, 10:42</span><span class="draft-meta">Hoy usan la <b>v6</b>, publicada el 2 de diciembre</span></div>
+<style>.draft-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3,12px) var(--space-4,16px);margin:var(--space-4,16px) 0 var(--space-5,20px);padding:var(--space-3,12px) var(--space-4,16px);border:1px solid var(--color-border-subtle);border-radius:var(--radius-md,10px);background:var(--color-surface,var(--color-white))}.draft-bar .draft-meta{color:var(--color-text-muted);font-size:13px}.draft-bar .draft-meta+.draft-meta::before{content:"·";margin-right:var(--space-3,12px);color:var(--color-border-strong,var(--color-text-muted))}</style>
+<div class="notes" id="iNotes" role="status" aria-live="polite"></div>
+
+<div class="work">
+<section class="card editor" aria-label="Editor del borrador">
+<div class="tablist" role="tablist" aria-label="Bloques del perfil" id="etabs">
+<button type="button" class="tabb" role="tab" id="tb-about" aria-controls="tp-about" aria-selected="true" tabindex="0">Sobre el cliente</button>
+<button type="button" class="tabb" role="tab" id="tb-glossary" aria-controls="tp-glossary" aria-selected="false" tabindex="-1">Glosario</button>
+<button type="button" class="tabb" role="tab" id="tb-rules" aria-controls="tp-rules" aria-selected="false" tabindex="-1">Reglas del negocio</button>
+<button type="button" class="tabb" role="tab" id="tb-tone" aria-controls="tp-tone" aria-selected="false" tabindex="-1">Tono</button>
+<button type="button" class="tabb" role="tab" id="tb-arconte" aria-controls="tp-arconte" aria-selected="false" tabindex="-1">Arconte</button>
+<button type="button" class="tabb" role="tab" id="tb-sellium" aria-controls="tp-sellium" aria-selected="false" tabindex="-1">Sellium</button>
+</div>
+<div class="tpanel" role="tabpanel" id="tp-about" aria-labelledby="tb-about"><h3>Sobre el cliente</h3><p class="hp">Quién es la empresa, qué vende y cómo trabaja. VantiOS lo lee antes de cada respuesta.</p>
+<label class="sr" for="f-about">Sobre el cliente</label><textarea class="ta" id="f-about" data-limit="2000" aria-describedby="c-about"></textarea><div class="cnt" id="c-about"></div></div>
+<div class="tpanel" role="tabpanel" id="tp-glossary" aria-labelledby="tb-glossary" hidden><h3>Glosario</h3><p class="hp">Palabras propias del negocio, una por línea. Así «OC» o «remito» significan lo mismo para todos.</p>
+<label class="sr" for="f-glossary">Glosario</label><textarea class="ta" id="f-glossary" data-limit="2000" aria-describedby="c-glossary"></textarea><div class="cnt" id="c-glossary"></div></div>
+<div class="tpanel" role="tabpanel" id="tp-rules" aria-labelledby="tb-rules" hidden><h3>Reglas del negocio</h3><p class="hp">Lo que siempre o nunca se hace: montos, aprobaciones, plazos.</p>
+<label class="sr" for="f-rules">Reglas del negocio</label><textarea class="ta" id="f-rules" data-limit="2000" aria-describedby="c-rules"></textarea><div class="cnt" id="c-rules"></div></div>
+<div class="tpanel" role="tabpanel" id="tp-tone" aria-labelledby="tb-tone" hidden><h3>Tono</h3><p class="hp">Cómo le habla VantiOS a las personas de Bravik.</p>
+<fieldset class="f" style="margin-top:8px"><legend class="sr">Tono de las respuestas</legend>
+<label class="radio"><input type="radio" name="tone" value="cercano" checked><span><b>Cercano</b><span class="hp">Voseo, frases cortas, un toque de calidez. «Dale, lo reviso».</span></span></label>
+<label class="radio"><input type="radio" name="tone" value="formal"><span><b>Formal</b><span class="hp">Trato de usted, sin coloquialismos. «Procedo a verificarlo».</span></span></label>
+<label class="radio"><input type="radio" name="tone" value="directo"><span><b>Directo</b><span class="hp">Solo el dato y el siguiente paso, sin vueltas.</span></span></label></fieldset>
+<label for="f-tonenote" style="font-size:12px;line-height:16px;font-weight:600">Nota sobre el tono</label><textarea class="ta short" id="f-tonenote" data-limit="2000" style="margin-top:4px" aria-describedby="c-tonenote"></textarea><div class="cnt" id="c-tonenote"></div></div>
+<div class="tpanel" role="tabpanel" id="tp-arconte" aria-labelledby="tb-arconte" hidden><h3>Agregado para Arconte</h3><p class="hp">Se suma a la base de Arconte solo cuando la persona pregunta desde esa app. Hasta 600 caracteres.</p>
+<label class="sr" for="f-arconte">Agregado para Arconte</label><textarea class="ta short" id="f-arconte" data-limit="600" aria-describedby="c-arconte"></textarea><div class="cnt" id="c-arconte"></div></div>
+<div class="tpanel" role="tabpanel" id="tp-sellium" aria-labelledby="tb-sellium" hidden><h3>Agregado para Sellium</h3><p class="hp">Se suma a la base de Sellium solo cuando la persona pregunta desde esa app. Hasta 600 caracteres.</p>
+<label class="sr" for="f-sellium">Agregado para Sellium</label><textarea class="ta short" id="f-sellium" data-limit="600" aria-describedby="c-sellium"></textarea><div class="cnt" id="c-sellium"></div></div>
+<div class="total" id="totalRow"></div>
+<div class="pubrow"><div class="f"><label for="f-note">Qué cambió en esta versión</label><input class="inp" id="f-note" maxlength="500" placeholder="Por ejemplo: sumé la regla de aprobación de compras" value="Sumé el glosario de compras y la regla de aprobación sobre US$ 2.000."></div>
+<button type="button" class="btn pri" id="pubBtn"><svg class="i" aria-hidden="true"><use href="#i-rocket"/></svg>Publicar versión</button></div>
+</section>
+
+<section class="card live" aria-label="Vista previa del borrador">
+<div class="tablist" role="tablist" aria-label="Vista previa" id="ltabs">
+<button type="button" class="tabb" role="tab" id="lb-try" aria-controls="lp-try" aria-selected="true" tabindex="0"><svg class="i s14" aria-hidden="true"><use href="#i-spark"/></svg>Probar</button>
+<button type="button" class="tabb" role="tab" id="lb-build" aria-controls="lp-build" aria-selected="false" tabindex="-1"><svg class="i s14" aria-hidden="true"><use href="#i-layers"/></svg>Cómo se arma</button>
+</div>
+<div class="lp" role="tabpanel" id="lp-try" aria-labelledby="lb-try">
+<div class="ctx"><span><b>Probando el borrador v7</b>. No guarda conversaciones ni ejecuta acciones.</span></div>
+<div class="chat" id="chat" role="log" aria-live="polite" aria-label="Conversación de prueba"></div>
+<div class="sugs" id="sugs"></div>
+<form class="compose" id="form"><label class="sr" for="msg">Mensaje de prueba</label><input class="inp" id="msg" autocomplete="off" placeholder="Preguntale algo como si fueras de Bravik"><button type="submit" class="btn pri" aria-label="Enviar"><svg class="i" aria-hidden="true"><use href="#i-send"/></svg></button></form>
+</div>
+<div class="lp" role="tabpanel" id="lp-build" aria-labelledby="lb-build" hidden>
+<div class="ctx"><span>App de la pregunta</span><div class="seg" role="group" aria-label="App de la pregunta" id="appSeg"><button type="button" data-app="arconte" aria-pressed="true">Arconte</button><button type="button" data-app="sellium" aria-pressed="false">Sellium</button></div></div>
+<div class="stack"><div class="stackbar" id="stackbar" role="img" aria-label="Reparto de tokens entre las cuatro capas"></div><div id="layers"></div></div>
+<div class="stot"><span>Prompt completo de esta pregunta</span><b id="stotv"></b></div>
+</div>
+</section>
+</div>
+</section>
+
+</div></main>
+
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="tic" aria-hidden="true"><svg class="i s14"><use href="#i-check"/></svg></span><p id="toastMsg"></p></div>
+
+<script>
+(function(){
+'use strict';
+var $=function(s,r){return (r||document).querySelector(s)};
+var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+var nf=new Intl.NumberFormat('es-AR');
+var toastT;
+function toast(m){$('#toastMsg').textContent=m;var t=$('#toast');t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on')},3200)}
+
+/* ---------- generic tabs (arrow keys, Home, End) ---------- */
+function tabs(list,onSel){
+  var ts=$$('[role=tab]',list);
+  function sel(t,focus){ts.forEach(function(x){var on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;var p=document.getElementById(x.getAttribute('aria-controls'));if(p)p.hidden=!on});if(focus)t.focus();if(onSel)onSel(t)}
+  ts.forEach(function(t,i){
+    t.addEventListener('click',function(){sel(t)});
+    t.addEventListener('keydown',function(e){var n=-1;
+      if(e.key==='ArrowRight')n=(i+1)%ts.length;else if(e.key==='ArrowLeft')n=(i+ts.length-1)%ts.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=ts.length-1;
+      if(n>=0){e.preventDefault();sel(ts[n],true)}});
+  });
+  return sel;
+}
+
+/* ---------- INSTRUCCIONES ---------- */
+var FIELDS={about:'Bravik es una distribuidora mayorista de insumos de limpieza y packaging con sede en Rosario y tres depósitos (Rosario, Córdoba y Mendoza). Vende a comercios y a cadenas de supermercados regionales; en promedio emite 1.800 facturas por mes. El equipo administrativo son 14 personas que usan Arconte para compras y Sellium para ventas y atención por chat.',
+ glossary:'OC: orden de compra a proveedor.\nRemito: comprobante de entrega firmado por el cliente.\nCC: cuenta corriente del cliente.\nPick-up: retiro en depósito, sin flete.\nVencido: factura con más de 30 días sin cobrar.',
+ rules:'Toda compra de más de US$ 2.000 necesita aprobación de la gerencia de Compras.\nNo se ofrecen descuentos mayores al 12 % sin autorización de un supervisor.\nLos precios se expresan en pesos argentinos con IVA incluido salvo que se pida lo contrario.\nUn pedido solo se confirma si el stock del depósito de origen alcanza.',
+ tonenote:'Hablales de vos. Evitá modismos de otros países y las frases largas: la gente consulta entre llamadas.',
+ arconte:'En Arconte priorizá la conciliación con la orden de compra y avisá si el CUIT del proveedor no coincide con el de la factura.',
+ sellium:'En Sellium respondé primero con el estado del pedido y el stock; ofrecé armar el presupuesto solo si lo piden.'};
+var order=['about','glossary','rules','tonenote','arconte','sellium'];
+var MAXT=8000;
+function val(k){return $('#f-'+k).value}
+function totalChars(){return order.reduce(function(a,k){return a+val(k).length},0)}
+function renderCounts(){
+  order.forEach(function(k){
+    var el=$('#f-'+k),lim=+el.getAttribute('data-limit'),n=el.value.length,over=n>lim;
+    el.setAttribute('aria-invalid',over);
+    $('#c-'+k).innerHTML='<span class="n'+(over?' bad':'')+'">'+nf.format(n)+' / '+nf.format(lim)+'</span><div class="bar thin'+(over?' bad':(n>lim*.9?' warn':''))+'"><i style="width:'+Math.min(100,n/lim*100)+'%"></i></div>'+(over?'<span class="err">Te pasás por '+nf.format(n-lim)+' caracteres</span>':'');
+  });
+  var tot=totalChars(),warn=tot>MAXT,anyOver=order.some(function(k){return val(k).length>+$('#f-'+k).getAttribute('data-limit')});
+  $('#totalRow').innerHTML='<span><b>'+nf.format(tot)+'</b> de '+nf.format(MAXT)+' caracteres en total</span><div class="bar thin'+(warn?' warn':'')+'"><i style="width:'+Math.min(100,tot/MAXT*100)+'%"></i></div>'+(warn?'<span class="pill warn"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg>Pasa los 8.000: se puede publicar, pero cuesta más en cada respuesta</span>':'<span>Pasados los 8.000 solo te avisamos al publicar.</span>');
+  $('#pubBtn').disabled=anyOver;
+  $('#iNotes').innerHTML=anyOver?'<div class="note bad"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>Un bloque pasa su límite. Recortalo para poder publicar.</span></div>':'';
+  tabBadges();renderBuild();
+}
+function tabBadges(){
+  var map={about:'about',glossary:'glossary',rules:'rules',tone:'tonenote',arconte:'arconte',sellium:'sellium'};
+  Object.keys(map).forEach(function(t){var el=$('#f-'+map[t]),over=el.value.length>+el.getAttribute('data-limit');var b=$('#tb-'+t);b.innerHTML=b.getAttribute('data-l')+(over?' <span class="pill bad">Se pasa</span>':'')});
+}
+var tokens=function(c){return Math.ceil(c/4)};
+var app='arconte',BASE={arconte:920,sellium:860},CORE=1840,CTXT=340;
+function toneLine(){return 'Tono: '+$('input[name=tone]:checked').value+'. '}
+function renderBuild(){
+  var prof=tokens(val('about').length+val('glossary').length+val('rules').length+val('tonenote').length+toneLine().length);
+  var add=tokens(val(app).length);
+  var L=[
+   {c:'l1',n:'Núcleo',lock:true,t:CORE,d:'Reglas fijas de VantiOS: seguridad, confirmaciones y formato. Es igual para todos los clientes y no se edita.'},
+   {c:'l2',n:'Perfil del cliente',t:prof,d:'Lo que escribís acá: sobre el cliente, glosario, reglas y tono.'},
+   {c:'l3',n:'Base de la app + agregado',t:BASE[app]+add,d:'Base de '+(app==='arconte'?'Arconte':'Sellium')+' ('+nf.format(BASE[app])+' tokens) más tu agregado ('+nf.format(add)+').'},
+   {c:'l4',n:'Contexto',t:CTXT,d:'Quién pregunta, en qué pantalla está y la fecha. Cambia en cada turno.'}];
+  var sum=L.reduce(function(a,l){return a+l.t},0);
+  $('#stackbar').innerHTML=L.map(function(l,i){return '<i class="sb'+(i+1)+'" style="flex:'+l.t+'" title="'+l.n+'"></i>'}).join('');
+  $('#layers').innerHTML=L.map(function(l){return '<div class="layer '+l.c+(l.lock?' locked':'')+'"><div class="lh">'+(l.lock?'<svg class="i s14" aria-hidden="true"><use href="#i-lock"/></svg>':'')+'<span class="grow">'+l.n+(l.lock?' <span class="pill neutral">Bloqueado</span>':'')+'</span><span class="tk">'+nf.format(l.t)+' tokens</span></div><div class="bar"><i style="width:'+(l.t/sum*100)+'%"></i></div><p class="ld">'+l.d+'</p></div>'}).join('');
+  $('#stotv').textContent=nf.format(sum)+' tokens';
+}
+
+/* ---------- history ---------- */
+var hist=[
+ {v:7,s:'dr',who:'Lucía Benítez',when:'hoy, 10:42',note:'Borrador en edición.'},
+ {v:6,s:'cur',who:'Lucía Benítez',when:'9 dic 2026, 16:05',note:'Afinó el tono: menos frases largas.'},
+ {v:5,s:'',who:'Martín Oyola',when:'2 dic 2026, 11:20',note:'Agregó las reglas de descuento.'},
+ {v:4,s:'',who:'Lucía Benítez',when:'21 nov 2026, 09:48',note:'Glosario inicial con OC, remito y CC.'}];
+function renderHist(){
+  $('#tl').innerHTML=hist.map(function(h){
+    var st=h.s==='dr'?'<span class="pill warn">Borrador</span>':h.s==='cur'?'<span class="pill ok">Publicada</span>':'<span class="pill neutral">Anterior</span>';
+    return '<li class="'+h.s+'"><div class="th">v'+h.v+' '+st+'</div><div class="mt">'+h.who+' · '+h.when+'</div><p class="nt">'+esc(h.note)+'</p>'+(h.s===''?'<button type="button" class="btn sm" data-restore="'+h.v+'">Usar como base del borrador</button>':'')+'</li>'}).join('');
+}
+function closeHist(back){$('#hist').hidden=true;$('#histBtn').setAttribute('aria-expanded','false');if(back)$('#histBtn').focus()}
+
+/* ---------- chat ---------- */
+function reply(q){
+  var t=$('input[name=tone]:checked').value,ql=q.toLowerCase(),pre=t==='cercano'?'¡Hola! ':t==='formal'?'Buenos días. ':'';
+  var body;
+  if(/oc\b|orden de compra/.test(ql))body=t==='directo'?'OC = orden de compra a proveedor. Hay 6 pendientes de aprobación.':'Una OC es la orden de compra que le hacemos a un proveedor. Ahora hay 6 pendientes de aprobación; dos superan los US$ 2.000 y esperan a Compras.';
+  else if(/vend|mes/.test(ql))body=t==='directo'?'Diciembre: $ 48.320.000, 612 facturas.':'En lo que va de diciembre vendieron $ 48.320.000 en 612 facturas, un 8 % más que a esta altura de noviembre.';
+  else if(/descuento/.test(ql))body=t==='directo'?'Hasta 12 %. Más, con supervisor.':'Podés dar hasta un 12 % de descuento; si querés más, necesitás la autorización de un supervisor.';
+  else body=t==='directo'?'Dame un dato más (cliente o número de documento) y lo busco.':'Contame un poco más —el cliente o el número de documento— y lo busco enseguida.';
+  return (t==='formal'?pre+body.replace(/Podés/,'Puede').replace(/querés/,'desea').replace(/necesitás/,'necesita').replace(/Contame/,'Indíqueme').replace(/vendieron/,'vendieron'):pre+body);
+}
+function addMsg(cls,txt,by){var d=document.createElement('div');d.className='msg '+cls;d.innerHTML=(by?'<span class="by">'+by+'</span>':'')+esc(txt);var c=$('#chat');c.appendChild(d);c.scrollTop=c.scrollHeight}
+function ask(q){if(!q.trim())return;addMsg('u',q);setTimeout(function(){addMsg('a',reply(q),'VantiOS · borrador v7')},350)}
+
+/* ---------- pages ---------- */
+function show(p){
+  if(p!=='instrucciones')toast('Esa página no cambia en esta propuesta: acá solo se diseña Instrucciones por cliente.');
+}
+
+function init(){
+  Object.keys(FIELDS).forEach(function(k){$('#f-'+k).value=FIELDS[k]});
+  $$('#etabs [role=tab]').forEach(function(b){b.setAttribute('data-l',b.textContent)});
+  tabs($('#etabs'));tabs($('#ltabs'));
+  $$('#nav a').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();show(a.getAttribute('data-page'))})});
+
+  order.forEach(function(k){$('#f-'+k).addEventListener('input',renderCounts)});
+  $$('input[name=tone]').forEach(function(r){r.addEventListener('change',renderCounts)});
+  $('#appSeg').addEventListener('click',function(e){var b=e.target.closest('[data-app]');if(!b)return;app=b.getAttribute('data-app');$$('#appSeg button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});renderBuild()});
+  $('#histBtn').addEventListener('click',function(){var o=$('#hist').hidden;$('#hist').hidden=!o;this.setAttribute('aria-expanded',o)});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!$('#hist').hidden)closeHist(true)});
+  document.addEventListener('click',function(e){if(!$('#hist').hidden&&!e.target.closest('.hwrap'))closeHist(false)});
+  $('#tl').addEventListener('click',function(e){var b=e.target.closest('[data-restore]');if(!b)return;toast('El borrador ahora parte de la v'+b.getAttribute('data-restore')+'. Todavía no se publicó.');closeHist(true)});
+  $('#pubBtn').addEventListener('click',function(){
+    var tot=totalChars();hist[0]={v:7,s:'cur',who:'Bravik Tool Admin',when:'hoy, 10:58',note:$('#f-note').value||'Sin nota.'};hist[1].s='';
+    renderHist();$('#stPill').className='pill ok';$('#stPill').innerHTML='<svg class="i" aria-hidden="true"><use href="#i-check"/></svg>v7 publicada';
+    $('#pubBtn').disabled=true;toast('v7 publicada'+(tot>MAXT?' (pasa los 8.000 caracteres)':'')+'. Ya la usan todas las personas de Bravik.')});
+  var sug=['¿Qué es una OC?','¿Cuánto vendimos este mes?','¿Hasta cuánto descuento puedo dar?'];
+  $('#sugs').innerHTML=sug.map(function(s){return '<button type="button" class="chip">'+s+'</button>'}).join('');
+  $('#sugs').addEventListener('click',function(e){var b=e.target.closest('.chip');if(b)ask(b.textContent)});
+  $('#form').addEventListener('submit',function(e){e.preventDefault();var i=$('#msg');ask(i.value);i.value=''});
+  addMsg('a','Estoy leyendo el borrador v7. Preguntame lo que le preguntaría alguien de Bravik y ves cómo contesta con este tono y estas reglas.','VantiOS · borrador v7');
+
+  renderHist();renderCounts();
+}
+init();
+})();
+</script>
+</body>
+</html>

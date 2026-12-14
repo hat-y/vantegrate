@@ -1,5 +1,6 @@
 //! `/api/v1/admin/vantios/*` (T8, S5, S6): the Setup > VantiOS API. Every route needs the tenant's
-//! `vantios` licence AND `setup:manage` (the usage route also opens with
+//! `vantios` licence AND `setup:manage` (except the two model routes, which need the platform
+//! grant instead, S26; the usage route also opens with
 //! `tool.vantios-usage:execute`), answers RFC 9457 problems, and writes every accepted change to
 //! `setup_audit_trail` (section `vantios`) in the transaction of the change.
 //!
@@ -13,8 +14,9 @@
 //! | `GET /versions`, `GET /versions/:n` | history; one version in full |
 //! | `POST /versions/:n/restore` | copies that version into the draft; no published/archived row is touched |
 //! | `GET /draft/diff`, `POST /draft/review` | line diff against the published version; checks before publishing |
-//! | `GET /models` | the selectable models with prices: OpenRouter's catalogue, or the built-in table |
-//! | `GET /usage` | the month so far: cost, budget, top 5 users, every user with their cap, split by source |
+//! | `GET /models` | the selectable models with prices: OpenRouter's catalogue, or the built-in table. Needs the models grant (below) |
+//! | `GET`/`PUT /models-settings` | the standard and light models (S26). Needs the licence and the grant `tool.vantios-models:execute` (a normal grant, included in the administrator sets; no `setup:manage` needed), re-read inside the write's transaction; the deep model is kept in the table and neither read nor written here |
+//! | `GET /usage` | the month so far: cost, budget, top 5 users, every user with their cap, split by source, per day and per model |
 //!
 //! The instructions of a client never give permissions (the core says so, and the review warns).
 
@@ -31,16 +33,18 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
-use vantegrate_core_store::vantios::{AiProfile, AiProfileContent, AiSettings, AiUsageByUser};
+use vantegrate_core_store::vantios::{
+    AiProfile, AiProfileContent, AiSettings, AiUsageByUser, buenos_aires_month_calendar,
+};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::vantios::{
-    TOOL_USAGE, VantiosActionDto, VantiosActionPermissionSet, VantiosLimitAction,
-    VantiosModelCatalogDto, VantiosModelSource, VantiosProfileContentDto, VantiosProfileDiffDto,
-    VantiosProfileDto, VantiosProfileStatus, VantiosProfileVersionDto,
+    TOOL_MODELS, TOOL_USAGE, VantiosActionDto, VantiosActionPermissionSet, VantiosLimitAction,
+    VantiosModelCatalogDto, VantiosModelSource, VantiosModelsSettingsDto, VantiosProfileContentDto,
+    VantiosProfileDiffDto, VantiosProfileDto, VantiosProfileStatus, VantiosProfileVersionDto,
     VantiosProfileVersionSummaryDto, VantiosPublishResultDto, VantiosReviewDto, VantiosSettingsDto,
-    VantiosSuggestedQuestion, VantiosTone, VantiosUsageDto, VantiosUsageSourceDto,
-    VantiosUsageUserDto,
+    VantiosSuggestedQuestion, VantiosTone, VantiosUsageDayDto, VantiosUsageDto,
+    VantiosUsageModelDto, VantiosUsageSourceDto, VantiosUsageUserDto,
 };
 
 use super::actions_catalog::CATALOG;
@@ -67,6 +71,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/settings", get(read_settings).put(write_settings))
         .route("/models", get(list_models))
+        .route("/models-settings", get(read_models).put(write_models))
         .route("/actions", get(list_actions))
         .route("/profile", get(read_profile))
         .route("/draft", axum::routing::put(write_draft))
@@ -97,6 +102,30 @@ impl FromRequestParts<AppState> for VantiosAdmin {
         licensed
             .principal
             .require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
+        Ok(Self {
+            principal: licensed.principal,
+        })
+    }
+}
+
+/// Route guard of the model routes (S26): the `vantios` licence, then the grant
+/// `tool.vantios-models:execute` (403 `FORBIDDEN`). `setup:manage` alone is not enough, and the
+/// grant alone is: it is a normal grant that the administrator sets carry and Permission sets assign.
+pub struct VantiosModelsAdmin {
+    pub principal: Principal,
+}
+
+impl FromRequestParts<AppState> for VantiosModelsAdmin {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let licensed = RequireModule::<Vantios>::from_request_parts(parts, state).await?;
+        licensed
+            .principal
+            .require(ResourceType::Tool, TOOL_MODELS, Action::Execute)?;
         Ok(Self {
             principal: licensed.principal,
         })
@@ -145,6 +174,26 @@ async fn recheck_manage(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> 
         .await
         .map_err(|e| internal(&e))?;
     require_manage(&caps)
+}
+
+/// The models grant in these capabilities, or 403.
+pub(super) fn require_models(caps: &CapabilitySet) -> Result<(), ApiError> {
+    if caps.allows(ResourceType::Tool, TOOL_MODELS, Action::Execute) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(format!(
+            "missing capability tool.{TOOL_MODELS}:execute"
+        )))
+    }
+}
+
+/// [`recheck_manage`] for the model writes: the grant is read again inside the transaction.
+async fn recheck_models(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
+    let caps = tx
+        .effective_capabilities(actor)
+        .await
+        .map_err(|e| internal(&e))?;
+    require_models(&caps)
 }
 
 fn field_error(pointer: impl Into<String>, detail: impl Into<String>) -> FieldError {
@@ -234,12 +283,11 @@ fn too_long(max: usize, got: usize) -> String {
 }
 
 /// The same limits as the table's CHECKs, with a Spanish message and a pointer per field. The
-/// chosen models must be in `models` (OpenRouter's catalogue, or the built-in table when that is
-/// all there is); a model the tenant already has saved is accepted unchanged, so a model that
-/// disappeared upstream does not block every other change of the page.
+/// three models are NOT taken from the request: they stay as saved (`current`), because the client
+/// administrator does not choose them (S26); whatever the request sends in those fields is
+/// ignored (never a 403: a page loaded before the team changed a model must still save).
 fn validate_settings(
     dto: &VantiosSettingsDto,
-    models: &ModelList,
     current: &AiSettings,
 ) -> Result<AiSettings, ApiError> {
     let mut errors = Vec::new();
@@ -249,43 +297,6 @@ fn validate_settings(
             "/displayName",
             "El nombre del asistente debe tener entre 1 y 60 caracteres.",
         ));
-    }
-    for (pointer, label, value, saved) in [
-        (
-            "/lightModel",
-            "liviano",
-            &dto.light_model,
-            &current.light_model,
-        ),
-        (
-            "/standardModel",
-            "estándar",
-            &dto.standard_model,
-            &current.standard_model,
-        ),
-        (
-            "/deepModel",
-            "profundo",
-            &dto.deep_model,
-            &current.deep_model,
-        ),
-    ] {
-        let id = value.trim();
-        if !(1..=200).contains(&len(value)) {
-            errors.push(field_error(
-                pointer,
-                format!("El modelo {label} debe tener entre 1 y 200 caracteres."),
-            ));
-        } else if id != saved && !models.contains(id) {
-            let origin = match models.source {
-                VantiosModelSource::Openrouter => "el catálogo de OpenRouter",
-                VantiosModelSource::Fallback => "la lista de modelos disponibles",
-            };
-            errors.push(field_error(
-                pointer,
-                format!("El modelo {label} «{id}» no está en {origin}. Elegí uno de la lista."),
-            ));
-        }
     }
     if dto.user_monthly_cap_cents.is_some_and(|c| c < 0) {
         errors.push(field_error(
@@ -358,9 +369,9 @@ fn validate_settings(
     Ok(AiSettings {
         enabled: dto.enabled,
         assistant_name: dto.display_name.trim().to_string(),
-        light_model: dto.light_model.trim().to_string(),
-        standard_model: dto.standard_model.trim().to_string(),
-        deep_model: dto.deep_model.trim().to_string(),
+        light_model: current.light_model.clone(),
+        standard_model: current.standard_model.clone(),
+        deep_model: current.deep_model.clone(),
         monthly_budget_cents: dto.monthly_budget_cents,
         alert_threshold_pct: i32::from(dto.warn_at_percent),
         cap_policy: match dto.on_limit {
@@ -414,13 +425,120 @@ async fn list_actions(
     Ok(Json(actions))
 }
 
-/// `GET /models`: what Setup offers for the three tiers, with prices (S14). A refresh of a copy
+/// `GET /models`: what Setup offers for the models (models grant, S26), with prices (S14). A refresh of a copy
 /// older than 24 h happens here, never in the chat.
 async fn list_models(
     State(state): State<AppState>,
-    _guard: VantiosAdmin,
+    _guard: VantiosModelsAdmin,
 ) -> Result<Json<VantiosModelCatalogDto>, ApiError> {
     Ok(Json(models::load(&state).await.dto()))
+}
+
+fn models_settings_dto(s: &AiSettings) -> VantiosModelsSettingsDto {
+    VantiosModelsSettingsDto {
+        standard_model: s.standard_model.clone(),
+        light_model: s.light_model.clone(),
+    }
+}
+
+/// The chosen models must be in `models` (OpenRouter's catalogue, or the built-in table when that
+/// is all there is); a model the tenant already has saved is accepted unchanged, so a model that
+/// disappeared upstream does not block the other one.
+fn validate_models(
+    dto: &VantiosModelsSettingsDto,
+    models: &ModelList,
+    current: &AiSettings,
+) -> Result<(String, String), ApiError> {
+    let mut errors = Vec::new();
+    for (pointer, label, value, saved) in [
+        (
+            "/standardModel",
+            "principal",
+            &dto.standard_model,
+            &current.standard_model,
+        ),
+        (
+            "/lightModel",
+            "de ahorro",
+            &dto.light_model,
+            &current.light_model,
+        ),
+    ] {
+        let id = value.trim();
+        if !(1..=200).contains(&id.chars().count()) {
+            errors.push(field_error(
+                pointer,
+                format!("El modelo {label} debe tener entre 1 y 200 caracteres."),
+            ));
+        } else if id != saved && !models.contains(id) {
+            let origin = match models.source {
+                VantiosModelSource::Openrouter => "el catálogo de OpenRouter",
+                VantiosModelSource::Fallback => "la lista de modelos disponibles",
+            };
+            errors.push(field_error(
+                pointer,
+                format!("El modelo {label} «{id}» no está en {origin}. Elegí uno de la lista."),
+            ));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(ApiError::validation(errors));
+    }
+    Ok((
+        dto.standard_model.trim().to_string(),
+        dto.light_model.trim().to_string(),
+    ))
+}
+
+/// `GET /models-settings`: the two models in use.
+async fn read_models(
+    State(state): State<AppState>,
+    guard: VantiosModelsAdmin,
+) -> Result<Json<VantiosModelsSettingsDto>, ApiError> {
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let settings = tx.ai_settings().await.map_err(|e| internal(&e))?;
+    Ok(Json(models_settings_dto(&settings)))
+}
+
+/// `PUT /models-settings`: writes the standard and light models, nothing else (the deep model and
+/// every other setting stay as they are), audited like any other VantiOS setting.
+async fn write_models(
+    State(state): State<AppState>,
+    guard: VantiosModelsAdmin,
+    body: Bytes,
+) -> Result<Json<VantiosModelsSettingsDto>, ApiError> {
+    let dto: VantiosModelsSettingsDto = parse_json(&body)?;
+    // Before the transaction: a refresh of the catalogue may take a while and holds no connection.
+    let models = models::load(&state).await;
+    let actor = guard.principal.user.id;
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck_models(&mut tx, actor).await?;
+    let current = tx.ai_settings().await.map_err(|e| internal(&e))?;
+    let (standard_model, light_model) = validate_models(&dto, &models, &current)?;
+    let next = AiSettings {
+        standard_model,
+        light_model,
+        ..current.clone()
+    };
+    if current != next {
+        tx.upsert_ai_settings(&next, Some(actor))
+            .await
+            .map_err(|e| internal(&e))?;
+        let before = serde_json::to_value(models_settings_dto(&current)).unwrap_or(Value::Null);
+        let after = serde_json::to_value(models_settings_dto(&next)).unwrap_or(Value::Null);
+        audit(
+            &mut tx,
+            actor,
+            "update",
+            "settings",
+            "vantios-models",
+            Some(&before),
+            &after,
+        )
+        .await?;
+    }
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(models_settings_dto(&next)))
 }
 
 async fn read_settings(
@@ -453,13 +571,11 @@ async fn write_settings(
 ) -> Result<Json<VantiosSettingsDto>, ApiError> {
     let dto: VantiosSettingsDto = parse_json(&body)?;
     require_cap_field(&body)?;
-    // Before the transaction: a refresh of the catalogue may take a while and holds no connection.
-    let models = models::load(&state).await;
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     recheck_manage(&mut tx, actor).await?;
     let current = tx.ai_settings().await.map_err(|e| internal(&e))?;
-    let next = validate_settings(&dto, &models, &current)?;
+    let next = validate_settings(&dto, &current)?;
     if current != next {
         tx.upsert_ai_settings(&next, Some(actor))
             .await
@@ -917,6 +1033,9 @@ async fn read_usage(
         .map_err(|e| internal(&e))?;
     let everyone = tx.ai_usage_by_user().await.map_err(|e| internal(&e))?;
     let sources = tx.ai_usage_by_source().await.map_err(|e| internal(&e))?;
+    let by_day = tx.ai_usage_by_day().await.map_err(|e| internal(&e))?;
+    let by_model = tx.ai_usage_by_model().await.map_err(|e| internal(&e))?;
+    let (month_start, today, days_in_month) = buenos_aires_month_calendar(chrono::Utc::now());
     let users: Vec<VantiosUsageUserDto> = everyone
         .into_iter()
         .map(|u| user_usage(u, settings.user_monthly_cap_cents))
@@ -944,6 +1063,28 @@ async fn read_usage(
                 cost_cents: cents(s.cost_micro_usd),
             })
             .collect(),
+        month_start,
+        today,
+        days_in_month,
+        by_day: by_day
+            .into_iter()
+            .map(|d| VantiosUsageDayDto {
+                day: d.day,
+                cost_micro_usd: d.cost_micro_usd,
+                cost_cents: cents(d.cost_micro_usd),
+            })
+            .collect(),
+        by_model: by_model
+            .into_iter()
+            .map(|m| VantiosUsageModelDto {
+                model: m.model,
+                calls: m.calls,
+                tokens_in: m.tokens_in,
+                tokens_out: m.tokens_out,
+                cost_micro_usd: m.cost_micro_usd,
+                cost_cents: cents(m.cost_micro_usd),
+            })
+            .collect(),
     }))
 }
 
@@ -965,7 +1106,7 @@ mod tests {
     }
 
     fn validate(dto: &VantiosSettingsDto) -> Result<AiSettings, ApiError> {
-        validate_settings(dto, &fallback(), &AiSettings::default())
+        validate_settings(dto, &AiSettings::default())
     }
 
     fn pointers(err: &ApiError) -> Vec<&str> {
@@ -984,7 +1125,6 @@ mod tests {
     fn each_settings_limit_names_its_field_in_spanish() {
         let mut dto = settings();
         dto.display_name = "  ".into();
-        dto.light_model = "x".repeat(201);
         dto.monthly_budget_cents = -1;
         dto.warn_at_percent = 0;
         dto.retention_days = 45;
@@ -996,7 +1136,6 @@ mod tests {
             pointers(&err),
             [
                 "/displayName",
-                "/lightModel",
                 "/monthlyBudgetCents",
                 "/warnAtPercent",
                 "/retentionDays",
@@ -1005,7 +1144,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            err.errors[3].detail,
+            err.errors[2].detail,
             "El aviso debe estar entre 1 % y 100 % del cupo."
         );
         dto.warn_at_percent = 101;
@@ -1088,29 +1227,66 @@ mod tests {
         assert_eq!(percent_of(1, 0), 100);
     }
 
+    fn models(standard: &str, light: &str) -> VantiosModelsSettingsDto {
+        VantiosModelsSettingsDto {
+            standard_model: standard.into(),
+            light_model: light.into(),
+        }
+    }
+
     #[test]
     fn a_model_outside_the_list_is_refused_in_spanish_unless_it_is_the_one_already_saved() {
-        let mut dto = settings();
-        dto.standard_model = "vendor/otro-modelo".into();
-        dto.deep_model = "openai/gpt-6-luna".into();
-        let err = validate(&dto).unwrap_err();
+        let saved = AiSettings::default();
+        let dto = models("vendor/otro-modelo", "openai/gpt-6-luna");
+        let err = validate_models(&dto, &fallback(), &saved).unwrap_err();
         assert_eq!(pointers(&err), ["/standardModel"]);
         assert_eq!(
             err.errors[0].detail,
-            "El modelo estándar «vendor/otro-modelo» no está en la lista de modelos disponibles. Elegí uno de la lista."
+            "El modelo principal «vendor/otro-modelo» no está en la lista de modelos disponibles. Elegí uno de la lista."
         );
         // With OpenRouter's catalogue the message names it.
         let mut live = fallback();
         live.source = VantiosModelSource::Openrouter;
-        let err = validate_settings(&dto, &live, &AiSettings::default()).unwrap_err();
+        let err = validate_models(&dto, &live, &saved).unwrap_err();
         assert!(err.errors[0].detail.contains("catálogo de OpenRouter"));
-        // The same id already saved passes: a model that left the catalogue must not block
-        // every other change.
+        // The same id already saved passes: a model that left the catalogue must not block the other.
         let saved = AiSettings {
             standard_model: "vendor/otro-modelo".into(),
             ..AiSettings::default()
         };
-        assert!(validate_settings(&dto, &live, &saved).is_ok());
+        assert_eq!(
+            validate_models(&dto, &live, &saved).unwrap().0,
+            "vendor/otro-modelo"
+        );
+        let blank = validate_models(&models(" ", &"x".repeat(201)), &live, &saved).unwrap_err();
+        assert_eq!(pointers(&blank), ["/standardModel", "/lightModel"]);
+        assert_eq!(
+            blank.errors[1].detail,
+            "El modelo de ahorro debe tener entre 1 y 200 caracteres."
+        );
+    }
+
+    #[test]
+    fn the_client_save_ignores_whatever_models_the_request_sends() {
+        let saved = AiSettings::default();
+        let mut dto = settings();
+        dto.display_name = "Otro".into();
+        dto.standard_model = "vendor/x".into();
+        dto.light_model = "vendor/z".into();
+        dto.deep_model = "vendor/y".into();
+        let next = validate_settings(&dto, &saved).unwrap();
+        assert_eq!(next.standard_model, saved.standard_model);
+        assert_eq!(next.light_model, saved.light_model);
+        assert_eq!(next.deep_model, saved.deep_model);
+        assert_eq!(next.assistant_name, "Otro");
+    }
+
+    #[test]
+    fn the_model_routes_need_the_models_grant_and_setup_manage_is_not_enough() {
+        assert!(require_models(&caps(&["tool.vantios-models:execute"])).is_ok());
+        let err = require_models(&caps(&["setup:manage", "tool.vantios:execute"])).unwrap_err();
+        assert_eq!(err.status, StatusCode::FORBIDDEN);
+        assert_eq!(err.detail, "missing capability tool.vantios-models:execute");
     }
 
     #[test]

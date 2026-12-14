@@ -113,6 +113,22 @@ describe('/api/setup/vantios/*', () => {
     ]);
   });
 
+  it('relays the models-settings read and write (models grant) and nothing around them', async () => {
+    await up(() => ({ body: '{"standardModel":"a","lightModel":"b"}' }));
+    const get = await call('GET', 'models-settings');
+    expect(get.status).toBe(200);
+    expect(await get.json()).toEqual({ standardModel: 'a', lightModel: 'b' });
+    const put = await call('PUT', 'models-settings', '{"standardModel":"c","lightModel":"d"}');
+    expect(put.status).toBe(200);
+    expect((await call('POST', 'models-settings', '{}')).status).toBe(405);
+    expect((await call('GET', 'models-settings/extra')).status).toBe(404);
+    expect(upstream().map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET /api/v1/admin/vantios/models-settings',
+      'PUT /api/v1/admin/vantios/models-settings',
+    ]);
+    expect(upstream()[1].body).toBe('{"standardModel":"c","lightModel":"d"}');
+  });
+
   it('keeps the RFC 9457 field errors of a 422 for the form', async () => {
     await up(() => ({
       status: 422,
