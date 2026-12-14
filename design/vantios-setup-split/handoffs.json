@@ -3,13 +3,13 @@
   "chosen": "03-panel-de-control.html",
   "handoffs": {
     "03-panel-de-control.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-14T02:37:16.485Z",
       "startedAt": "2026-12-14T02:37:21.661Z",
-      "implementedAt": null,
+      "implementedAt": "2026-12-14T03:01:46.974Z",
       "feature": "odd/tasks/vantios-chat.md",
-      "note": "T23: implementando con su versión celular 04"
+      "note": "T23 en feat/vantios-setup-split; e2e vantios 7/7. Ver en http://bravik.localhost:3000/setup/administracion/vantios-consumo"
     }
   }
 }
