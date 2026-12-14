@@ -1,5 +1,5 @@
 /**
- * Console feature permissions (non-object tools): chat, process, …
+ * Console feature permissions (non-object tools): chat, assistant runtime, …
  *
  * Keys are backend-owned `resource:action` (no dots in resource).
  * Configuración de pestañas (`tab.*`) stay separate; this matrix is the “qué puede hacer”
@@ -45,16 +45,6 @@ export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
       { action: 'return_control', label: 'Devolver control' },
       { action: 'manage_folders', label: 'Gestionar carpetas' },
       { action: 'configure_agent', label: 'Configurar agente' },
-    ],
-  },
-  {
-    id: 'process',
-    resource: 'process',
-    label: 'Arconte · Procesar',
-    tabSlugs: ['process'],
-    actions: [
-      { action: 'read', label: 'Leer' },
-      { action: 'run', label: 'Ejecutar' },
     ],
   },
   {

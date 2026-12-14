@@ -285,34 +285,9 @@ async function renderAssistantRuntimePage(): Promise<React.ReactElement> {
     return <AssistantRuntimeSettings initialItems={envelope.items} />;
   } catch (err: unknown) {
     if (err instanceof AssistantRuntimeConfigError) {
-      return (
-        <section className="space-y-4 p-6">
-          <header>
-            <h1 className="font-display text-2xl font-bold text-text-main">
-              Asistente del chat
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-text-muted">
-              Editá las instrucciones y los parámetros del asistente que
-              responde en el chat de Sellium.
-            </p>
-          </header>
-          <div
-            role="alert"
-            className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
-          >
-            <h2 className="text-base font-semibold">
-              No se pudo cargar la configuración
-            </h2>
-            <p className="mt-1">{err.message}</p>
-            <p className="mt-3 text-xs text-status-danger/80">
-              Definí las variables{' '}
-              <code>ASSISTANT_RUNTIME_TENANT_ID</code> y{' '}
-              <code>ASSISTANT_RUNTIME_BOT_ID</code> en el entorno del
-              servidor para habilitar esta vista.
-            </p>
-          </div>
-        </section>
-      );
+      // The cause (missing deployment settings) is for whoever deploys: server log only.
+      console.warn(`[setup] ${err.message}`);
+      return <AssistantRuntimeSettings notConfigured />;
     }
     return (
       <AssistantRuntimeSettings

@@ -119,11 +119,11 @@ describe('VantiOS actions in «Apps y acciones»', () => {
     expect(vantios.getByRole('switch', { name: /^Aprobar documento/ }).getAttribute('aria-checked')).toBe('false');
   });
 
-  it('shows the grant key and the screen permission only as a tooltip', async () => {
+  it('never shows the grant key nor the screen permission, not even as a tooltip', async () => {
     renderApps();
     await block();
-    expect(screen.getByTitle(/tool\.vantios-orders-ship:execute · además necesita orders:edit/)).toBeTruthy();
-    expect(screen.getByTitle(/tool\.vantios-arconte-approve:execute · además necesita tool\.arconte_approve:execute/)).toBeTruthy();
+    expect(screen.queryByTitle(/tool\.|orders:edit/)).toBeNull();
+    expect(document.querySelector('[title*="tool."]')).toBeNull();
     expect(document.body.textContent).not.toContain('tool.vantios-orders-ship');
   });
 

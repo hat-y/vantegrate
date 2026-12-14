@@ -12,8 +12,9 @@ export function SensiblePill() {
 }
 
 /**
- * Same switch as `SwitchRow`, for rows whose title carries a «sensible» pill and a tooltip (the
- * shared row only takes a plain string label). `title` is the only place a grant key is shown.
+ * Same switch as `SwitchRow`, for rows whose title carries a «sensible» pill (the shared row only
+ * takes a plain string label). Technical text (grant keys) is never shown: `title` is accepted for
+ * old callers but not rendered.
  */
 export function ActionSwitchRow({
   id,
@@ -23,7 +24,6 @@ export function ActionSwitchRow({
   onChange,
   disabled,
   sensitive = false,
-  title,
 }: {
   id: string;
   label: string;
@@ -32,11 +32,11 @@ export function ActionSwitchRow({
   onChange: (next: boolean) => void;
   disabled?: boolean;
   sensitive?: boolean;
+  /** Ignored: grant keys and the like are not user-facing text. */
   title?: string;
 }) {
   return (
     <div
-      title={title}
       className="flex items-center justify-between gap-4 border-t border-border-subtle py-3 first:border-t-0"
     >
       <div>

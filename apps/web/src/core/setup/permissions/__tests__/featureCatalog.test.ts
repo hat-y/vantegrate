@@ -21,7 +21,8 @@ describe('featureCatalog', () => {
   it('maps tab slugs to feature defs', () => {
     expect(findFeatureForTabSlug('comparator')).toBeUndefined();
     expect(findFeatureForTabSlug('chat-console')?.resource).toBe('chat');
-    expect(findFeatureForTabSlug('process')?.resource).toBe('process');
+    // «Arconte · Procesar» was retired with migration 0041: no tab opens a `process` feature.
+    expect(findFeatureForTabSlug('process')).toBeUndefined();
   });
 
   it('round-trips feature grants without wiping unrelated keys', () => {
@@ -95,7 +96,7 @@ describe('featureCatalog', () => {
     expect(grants).toContain('tab.sellium.chat-console:available');
     expect(grants).toContain('tab.sellium.chat-console:visible');
     expect(CONSOLE_FEATURE_CATALOG.some((f) => f.resource === 'process')).toBe(
-      true,
+      false,
     );
   });
 
@@ -109,5 +110,26 @@ describe('featureCatalog', () => {
       'manage_folders',
       'configure_agent',
     ]);
+  });
+
+  it('keeps the keys of the remaining features exactly as they were', () => {
+    expect(
+      CONSOLE_FEATURE_CATALOG.map((f) => [f.resource, f.tabSlugs, f.actions.map((a) => featureGrantKey(f.resource, a.action))]),
+    ).toEqual([
+      [
+        'chat',
+        ['chat-console'],
+        [
+          'chat:read',
+          'chat:send',
+          'chat:take_control',
+          'chat:return_control',
+          'chat:manage_folders',
+          'chat:configure_agent',
+        ],
+      ],
+      ['assistant_runtime', [], ['assistant_runtime:read']],
+    ]);
+    expect(CONSOLE_FEATURE_CATALOG.some((f) => f.label.includes('Procesar'))).toBe(false);
   });
 });

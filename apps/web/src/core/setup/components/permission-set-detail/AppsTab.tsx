@@ -11,7 +11,8 @@ import {
 } from '../../permissions/featureCatalog';
 import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
-import { SetupSection, SwitchRow, setupBtn, setupInput } from '../ui';
+import { SetupSection, setupBtn, setupInput } from '../ui';
+import { TabAccessRow } from './presentation/TabAccessRow';
 import { ActionSwitchRow } from './ActionSwitchRow';
 import {
   FEATURE_ACTION_HINT,
@@ -20,6 +21,13 @@ import {
   tabAccessOf,
   toggleGrant,
 } from './model';
+
+type TabRow = {
+  tab: TabCatalogEntry;
+  feature: ConsoleFeatureDef | undefined;
+  allActions: ReadonlyArray<{ action: string; label: string }>;
+  actions: ReadonlyArray<{ action: string; label: string }>;
+};
 
 export interface AppsTabProps {
   grants: ReadonlyArray<string>;
@@ -36,8 +44,9 @@ const CLOSE_NOTE =
   'Al quitar «Puede abrirla» también se quitó «La ve en su menú»: sin acceso a la pestaña no puede aparecer en el menú.';
 
 /**
- * «Apps y acciones»: a card per tab of each app with «Puede abrirla» / «La ve en su menú», the
- * actions of the tab as switches, and apart what VantiOS can do. Everything edits the same draft.
+ * «Apps y acciones»: one block per app (titled with the app name only); each of its tabs is a row
+ * with «Puede abrirla» / «La ve en su menú» followed by the actions of the tab, and apart what
+ * VantiOS can do. Everything edits the same draft.
  */
 export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions, onChange }: AppsTabProps) {
   const [query, setQuery] = useState('');
@@ -60,29 +69,34 @@ export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions
   const searching = q.length > 0;
   const hay = (parts: string[]) => parts.join(' ').toLowerCase().includes(q);
 
-  const cards = tabs
-    .map((tab) => {
-      const feature: ConsoleFeatureDef | undefined = findFeatureForTabSlug(tab.tabSlug);
-      const allActions = feature?.actions ?? [];
-      const actions = allActions.filter(
-        (a) =>
-          !searching ||
-          hay([a.label, FEATURE_ACTION_HINT[feature!.resource]?.[a.action] ?? '', tab.tabLabel]),
-      );
-      return { tab, feature, allActions, actions };
-    })
-    .filter((c) => !searching || c.actions.length > 0);
+  // One block per app, in the order the apps first appear; each of its tabs is a row inside it.
+  const apps: Array<{ appName: string; appLabel: string; rows: TabRow[] }> = [];
+  for (const tab of tabs) {
+    const feature: ConsoleFeatureDef | undefined = findFeatureForTabSlug(tab.tabSlug);
+    const allActions = feature?.actions ?? [];
+    const actions = allActions.filter(
+      (a) =>
+        !searching ||
+        hay([a.label, FEATURE_ACTION_HINT[feature!.resource]?.[a.action] ?? '', tab.tabLabel]),
+    );
+    if (searching && actions.length === 0) continue;
+    let block = apps.find((x) => x.appName === tab.appName);
+    if (!block) {
+      block = { appName: tab.appName, appLabel: tab.appLabel, rows: [] };
+      apps.push(block);
+    }
+    block.rows.push({ tab, feature, allActions, actions });
+  }
 
-  const setAll = (card: (typeof cards)[number], on: boolean) => {
-    if (!card.feature) return;
-    const keys = card.actions.map((a) => featureGrantKey(card.feature!.resource, a.action));
+  const setAll = (rows: TabRow[], on: boolean) => {
+    const keys = rows.flatMap((r) => (r.feature ? r.actions.map((a) => featureGrantKey(r.feature!.resource, a.action)) : []));
     onChange(setGrantsOn(grants, keys, on));
   };
 
   const vantiosShown = vantiosActions !== undefined;
   const vantiosRows = vantiosActions ? filterVantiosRows(vantiosActions, query) : null;
   const vantiosCount = vantiosRows ? vantiosRows.settings.length + vantiosRows.groups.length : 0;
-  const nothing = searching && cards.length === 0 && vantiosCount === 0;
+  const nothing = searching && apps.length === 0 && vantiosCount === 0;
 
   return (
     <div className="space-y-4">
@@ -113,25 +127,26 @@ export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions
         ) : null}
       </SetupSection>
 
-      {cards.map((card) => {
-        const { tab, feature, allActions, actions } = card;
-        const access = tabAccessOf(grants, tab);
-        const idBase = `tab-${tab.tabId}`;
-        const on = feature ? allActions.filter((a) => held.has(featureGrantKey(feature.resource, a.action))).length : 0;
-        const note = notes[tab.tabId];
+      {apps.map((block) => {
+        const withActions = block.rows.filter((r) => r.feature);
+        const total = withActions.reduce((n, r) => n + r.allActions.length, 0);
+        const on = withActions.reduce(
+          (n, r) => n + r.allActions.filter((a) => held.has(featureGrantKey(r.feature!.resource, a.action))).length,
+          0,
+        );
         return (
           <SetupSection
-            key={tab.tabId}
-            id={idBase}
-            title={`${tab.appLabel} · ${tab.tabLabel}`}
-            hint={feature ? `${on} de ${allActions.length} permitidas` : 'Sin acciones para configurar'}
+            key={block.appName}
+            id={`app-${block.appName}`}
+            title={block.appLabel}
+            hint={withActions.length > 0 ? `${on} de ${total} permitidas` : 'Sin acciones para configurar'}
             actions={
-              feature ? (
+              withActions.length > 0 ? (
                 <>
-                  <button type="button" className={setupBtn} onClick={() => setAll(card, true)}>
+                  <button type="button" className={setupBtn} onClick={() => setAll(block.rows, true)}>
                     Permitir todo
                   </button>
-                  <button type="button" className={setupBtn} onClick={() => setAll(card, false)}>
+                  <button type="button" className={setupBtn} onClick={() => setAll(block.rows, false)}>
                     Quitar todo
                   </button>
                 </>
@@ -139,57 +154,71 @@ export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions
             }
           >
             {searching ? null : (
-              <div className="space-y-1">
-                <p className="text-sm text-text-muted">Para verla en el menú, primero tiene que poder abrirla.</p>
-                <SwitchRow
-                  id={`${idBase}-open`}
-                  label="Puede abrirla"
-                  hint="Entra a la pestaña."
-                  checked={access.available}
-                  onChange={(next) => {
-                    const hadVisible = access.visible;
-                    onChange(setTabAccess(grants, tab, { available: next, visible: next && access.visible }));
-                    setNotes((prev) => ({ ...prev, [tab.tabId]: !next && hadVisible ? CLOSE_NOTE : '' }));
-                  }}
-                />
-                <SwitchRow
-                  id={`${idBase}-menu`}
-                  label="La ve en su menú"
-                  hint={access.available ? 'Aparece en el menú de la app.' : 'Primero tiene que poder abrirla.'}
-                  checked={access.visible}
-                  disabled={!access.available}
-                  onChange={(next) => {
-                    onChange(setTabAccess(grants, tab, { available: access.available, visible: next }));
-                    setNotes((prev) => ({ ...prev, [tab.tabId]: '' }));
-                  }}
-                />
-                {note ? (
-                  <p role="status" className="text-sm text-text-muted">
-                    {note}
-                  </p>
-                ) : null}
-                {feature && !access.available && on > 0 ? (
-                  <p className="flex items-start gap-2 text-sm text-text-main">
-                    <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-warning" aria-hidden="true" />
-                    <span>
-                      Hay {plural(on, 'acción permitida', 'acciones permitidas')}, pero no puede abrir la pestaña: no se van a poder usar.
-                    </span>
-                  </p>
-                ) : null}
-              </div>
+              <p className="text-sm text-text-muted">Para verla en el menú, primero tiene que poder abrirla.</p>
             )}
-            {feature
-              ? actions.map((a) => (
-                  <ActionSwitchRow
-                    key={a.action}
-                    id={`${idBase}-${a.action}`}
-                    label={a.label}
-                    hint={FEATURE_ACTION_HINT[feature.resource]?.[a.action]}
-                    checked={held.has(featureGrantKey(feature.resource, a.action))}
-                    onChange={(next) => onChange(toggleGrant(grants, featureGrantKey(feature.resource, a.action), next))}
-                  />
-                ))
-              : null}
+            <div>
+              {block.rows.map(({ tab, feature, allActions, actions }) => {
+                const access = tabAccessOf(grants, tab);
+                const idBase = `tab-${tab.tabId}`;
+                const allowed = feature
+                  ? allActions.filter((a) => held.has(featureGrantKey(feature.resource, a.action))).length
+                  : 0;
+                const note = notes[tab.tabId];
+                const actionRows = feature
+                  ? actions.map((a) => (
+                      <ActionSwitchRow
+                        key={a.action}
+                        id={`${idBase}-${a.action}`}
+                        label={a.label}
+                        hint={FEATURE_ACTION_HINT[feature.resource]?.[a.action]}
+                        checked={held.has(featureGrantKey(feature.resource, a.action))}
+                        onChange={(next) => onChange(toggleGrant(grants, featureGrantKey(feature.resource, a.action), next))}
+                      />
+                    ))
+                  : null;
+                if (searching) {
+                  return (
+                    <div key={tab.tabId} role="group" aria-label={tab.tabLabel} className="pt-2">
+                      <h3 className="text-base font-semibold text-text-main">{tab.tabLabel}</h3>
+                      {actionRows}
+                    </div>
+                  );
+                }
+                return (
+                  <TabAccessRow
+                    key={tab.tabId}
+                    id={idBase}
+                    label={tab.tabLabel}
+                    available={access.available}
+                    visible={access.visible}
+                    onAvailable={(next) => {
+                      const hadVisible = access.visible;
+                      onChange(setTabAccess(grants, tab, { available: next, visible: next && access.visible }));
+                      setNotes((prev) => ({ ...prev, [tab.tabId]: !next && hadVisible ? CLOSE_NOTE : '' }));
+                    }}
+                    onVisible={(next) => {
+                      onChange(setTabAccess(grants, tab, { available: access.available, visible: next }));
+                      setNotes((prev) => ({ ...prev, [tab.tabId]: '' }));
+                    }}
+                  >
+                    {note ? (
+                      <p role="status" className="pt-2 text-sm text-text-muted">
+                        {note}
+                      </p>
+                    ) : null}
+                    {feature && !access.available && allowed > 0 ? (
+                      <p className="flex items-start gap-2 pt-2 text-sm text-text-main">
+                        <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-warning" aria-hidden="true" />
+                        <span>
+                          Hay {plural(allowed, 'acción permitida', 'acciones permitidas')}, pero no puede abrir la pestaña: no se van a poder usar.
+                        </span>
+                      </p>
+                    ) : null}
+                    {actionRows ? <div className="mt-1 pl-4">{actionRows}</div> : null}
+                  </TabAccessRow>
+                );
+              })}
+            </div>
           </SetupSection>
         );
       })}

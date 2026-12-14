@@ -143,7 +143,8 @@ describe('AssistantRuntimeSettings — server-provided initial data', () => {
     await waitFor(() => {
       const alert = screen.getByRole('alert');
       expect(alert.textContent).toContain('El backend no responde');
-      expect(alert.textContent).toContain('BACKEND_UNAVAILABLE');
+      // Technical codes are never shown to the person using the page.
+      expect(alert.textContent).not.toContain('BACKEND_UNAVAILABLE');
     });
   });
 

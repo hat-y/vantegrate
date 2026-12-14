@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
+import { ChevronDown } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { SetupItem, SetupSection } from '../types';
@@ -20,7 +21,7 @@ function SidebarItem({ item, pathname }: { item: SetupItem; pathname: string }) 
           aria-disabled="true"
           className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm text-text-muted"
         >
-          <span className="min-w-0 truncate">{item.LABEL}</span>
+          <span className="min-w-0">{item.LABEL}</span>
           <span className="flex-shrink-0 rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold">
             Próximamente
           </span>
@@ -56,25 +57,101 @@ export interface SetupSidebarProps {
   searchActive?: boolean;
 }
 
+const STORAGE_KEY = 'setup-sidebar-groups';
+
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+function snapshot(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+function parseStored(raw: string | null): Record<string, boolean> {
+  try {
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    if (!parsed || typeof parsed !== 'object') return {};
+    return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
+function writeStored(state: Record<string, boolean>): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    /* private mode or full storage: the state just is not remembered */
+  }
+  listeners.forEach((l) => l());
+}
+
 /**
- * Sidebar of /setup: one heading per task area and its items, no icons. While searching it keeps
- * only the items Quick Find matched (so «Próximamente» rows disappear).
+ * Sidebar of /setup: one large collapsible header per task area and its items, no icons. The group
+ * of the open page starts open (the first one when none is), the rest are remembered in
+ * localStorage. While searching it keeps only the items Quick Find matched, shown whatever the
+ * state of their group (so «Próximamente» rows disappear).
  */
 export function SetupSidebar({ sections, matchedItemKeys, searchActive = false }: SetupSidebarProps) {
   const pathname = usePathname() ?? '';
+  const currentGroup =
+    sections.find((g) => g.items.some((i) => i.HREF && isActive(pathname, i.HREF)))?.ID ?? sections[0]?.ID;
+  // Server render and hydration see `null` (nothing stored); the stored state comes right after.
+  const raw = useSyncExternalStore(subscribe, snapshot, () => null);
+  const stored = useMemo(() => parseStored(raw), [raw]);
+  // The group of the open page is open when arriving at it; closing it only lasts this visit.
+  const [closedHere, setClosedHere] = useState<{ group: string | undefined; closed: boolean }>({
+    group: currentGroup,
+    closed: false,
+  });
+  const currentClosed = closedHere.group === currentGroup && closedHere.closed;
+  if (closedHere.group !== currentGroup) setClosedHere({ group: currentGroup, closed: false });
+
+  const isOpen = (id: string): boolean =>
+    id === currentGroup ? !currentClosed : (stored[id] ?? false);
+  const toggle = (id: string): void => {
+    if (id === currentGroup) {
+      setClosedHere({ group: currentGroup, closed: !currentClosed });
+      return;
+    }
+    writeStored({ ...stored, [id]: !isOpen(id) });
+  };
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-1">
       {sections.map((group) => {
         const items = group.items.filter((item) =>
           searchActive ? matchedItemKeys.has(`${group.ID}/${item.ID}`) : true,
         );
         if (items.length === 0) return null;
+        const open = searchActive || isOpen(group.ID);
+        const listId = `setup-nav-${group.ID}`;
         return (
           <nav key={group.ID} aria-label={group.LABEL}>
-            <h2 className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
-              {group.LABEL}
-            </h2>
-            <ul className="flex flex-col gap-px">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => toggle(group.ID)}
+              className={[
+                'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors hover:bg-surface-alt',
+                LINK_FOCUS,
+              ].join(' ')}
+            >
+              <span className="min-w-0">{group.LABEL}</span>
+              <ChevronDown
+                className={`size-4 shrink-0 text-text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+            <ul id={listId} hidden={!open} className="flex flex-col gap-px pb-2 pt-1">
               {items.map((item) => (
                 <SidebarItem key={item.ID} item={item} pathname={pathname} />
               ))}

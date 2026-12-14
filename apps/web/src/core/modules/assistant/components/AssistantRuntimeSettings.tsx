@@ -85,6 +85,11 @@ export interface AssistantRuntimeSettingsProps {
    * its error banner without re-issuing the request.
    */
   initialError?: { message: string; code?: string };
+  /**
+   * The server is not connected to the assistant (its deployment settings are missing): a calm
+   * empty state with no technical details. The page logs the cause on the server.
+   */
+  notConfigured?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,6 +118,7 @@ const DEFAULT_DRAFT_CONFIG: AssistantConfig = createDefaultAssistantConfig();
 export default function AssistantRuntimeSettings({
   initialItems,
   initialError,
+  notConfigured = false,
 }: AssistantRuntimeSettingsProps): React.ReactElement {
   // Sort + select from the server-provided items. Defensive against an
   // undefined prop so legacy callers (and tests) still work.
@@ -447,6 +453,25 @@ export default function AssistantRuntimeSettings({
   // Render branches
   // -------------------------------------------------------------------------
 
+  if (notConfigured) {
+    return (
+      <section className="p-6 space-y-4">
+        <PageHeader />
+        <div
+          role="status"
+          className="bg-surface border border-border-subtle rounded-xl p-8 text-sm text-text-main"
+        >
+          <p className="font-semibold">
+            El asistente del chat todavía no está conectado en este entorno.
+          </p>
+          <p className="mt-1 text-text-muted">
+            Pedile a quien administra la instalación que lo conecte.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   if (initialError) {
     return (
       <section className="p-6 space-y-4">
@@ -459,11 +484,6 @@ export default function AssistantRuntimeSettings({
             No se pudo cargar la configuración
           </h2>
           <p className="mt-1">{initialError.message}</p>
-          {initialError.code ? (
-            <p className="mt-2 text-xs text-status-danger/80">
-              Código: <span className="font-mono">{initialError.code}</span>
-            </p>
-          ) : null}
         </div>
       </section>
     );
@@ -510,11 +530,6 @@ export default function AssistantRuntimeSettings({
             Operación aplicada, pero la lista no se pudo refrescar.
           </p>
           <p className="mt-1">{refreshFailure.message}</p>
-          {refreshFailure.code ? (
-            <p className="mt-1 text-xs">
-              Código: <span className="font-mono">{refreshFailure.code}</span>
-            </p>
-          ) : null}
           <p className="mt-2 text-xs text-status-warning/80">
             Recargá la página para ver el estado actualizado.
           </p>

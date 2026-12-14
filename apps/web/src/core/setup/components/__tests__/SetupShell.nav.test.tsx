@@ -50,6 +50,7 @@ describe('Setup sidebar', () => {
     expect(screen.queryByRole('navigation', { name: 'VantiOS' })).toBeNull();
     cleanup();
     mount(['vantios'], []);
+    fireEvent.click(screen.getByRole('button', { name: 'VantiOS' }));
     const v = within(screen.getByRole('navigation', { name: 'VantiOS' }));
     expect(v.queryByRole('link', { name: 'Modelos' })).toBeNull();
     expect(v.getByRole('link', { name: 'General' })).toBeTruthy();

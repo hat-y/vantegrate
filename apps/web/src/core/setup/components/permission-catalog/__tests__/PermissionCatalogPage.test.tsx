@@ -170,7 +170,7 @@ describe('catálogo de permisos', () => {
   it('filters by app', async () => {
     await renderCatalog();
     const select = screen.getByLabelText('Filtrar por app') as HTMLSelectElement;
-    expect([...select.options].map((o) => o.text)).toEqual(['Todas las apps', 'Datos', 'Arconte', 'Sellium', 'Vantegrate']);
+    expect([...select.options].map((o) => o.text)).toEqual(['Todas las apps', 'Datos', 'Sellium', 'Vantegrate']);
     fireEvent.change(select, { target: { value: 'Sellium' } });
     expect(screen.queryByRole('button', { name: 'Eliminar pedidos' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Enviar en Sellium · Consola' })).toBeTruthy();
