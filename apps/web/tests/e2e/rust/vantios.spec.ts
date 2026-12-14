@@ -195,7 +195,7 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: the four VantiOS pages (General, Instrucciones) render, without permissions', async ({ browser }, info) => {
+  test('setup: the four VantiOS pages (General, Modelos, Instrucciones) render, without permissions', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     try {
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
@@ -204,7 +204,7 @@ test.describe('VantiOS chat', () => {
       const entries = page
         .getByRole('navigation', { name: 'Secciones de Configuración' })
         .locator('a[href^="/setup/administracion/vantios"]');
-      await expect(entries).toHaveText(['General', 'Instrucciones por cliente']);
+      await expect(entries).toHaveText(['General', 'Modelos', 'Instrucciones por cliente']);
       // General: no permissions, no actions table, nothing about grants (S19).
       await expect(page.getByText('Herramientas y permisos')).toHaveCount(0);
       await expect(page.getByText('Acciones que pueden cambiar datos')).toHaveCount(0);
@@ -226,6 +226,13 @@ test.describe('VantiOS chat', () => {
       await page.getByRole('button', { name: 'Descartar' }).click();
       await expect(bar).toHaveCount(0);
       await expect(name).toHaveValue(original);
+
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
+      await expect(page.getByRole('heading', { level: 1, name: 'Modelos' })).toBeVisible();
+      await expect(page.getByRole('tab')).toHaveCount(3);
+      await expect(page.getByRole('article').first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await shot(page, info, 'setup-2-modelos');
 
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-instrucciones'));
       await expect(page.getByRole('heading', { level: 1, name: 'Instrucciones por cliente' })).toBeVisible();

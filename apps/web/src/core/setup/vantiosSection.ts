@@ -21,6 +21,12 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
         'Encendé el asistente, elegí cómo se presenta y qué preguntas sugiere, y revisá la privacidad y la retención de las conversaciones.',
     },
     {
+      ID: 'vantios-modelos',
+      LABEL: 'Modelos',
+      DESCRIPTION:
+        'Elegí qué modelo usa cada nivel de VantiOS, compará precios y mirá cuánto cambiaría el gasto del mes.',
+    },
+    {
       ID: 'vantios-instrucciones',
       LABEL: 'Instrucciones por cliente',
       DESCRIPTION:
