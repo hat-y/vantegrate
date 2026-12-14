@@ -363,6 +363,84 @@ pre.raw{margin:8px 0 0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywh
  .split{grid-template-columns:minmax(0,1fr) 380px;gap:12px}
  .chat-b{padding-left:14px;padding-right:14px}
 }
+
+/* ================= Compacto: chat del tamaño del panel real (416 px) + inspector ================= */
+.setup{height:calc(100vh - 57px);height:calc(100dvh - 57px)}
+.main{overflow:hidden;padding:10px 20px 12px;gap:8px}
+.page{min-height:0;gap:8px;height:100%}
+.top2{gap:12px;min-width:0;height:32px;flex:none}
+.top2 .crumbs{white-space:nowrap}
+.top2 .crumbs a{color:var(--color-primary);font-weight:600}.top2 .crumbs a:hover{text-decoration:underline}
+.top2 .crumbs .sep{margin:0 2px 0 6px}
+.top2 h1{flex:0 1 150px;min-width:60px;font:600 14px/20px var(--font-display),'Outfit',system-ui,sans-serif}
+.hmeta{display:flex;align-items:center;gap:6px;flex:none;font-size:12px;line-height:16px;color:var(--color-text-muted);white-space:nowrap}
+.hmeta .av{width:22px;height:22px;font-size:10px}
+.hmeta b{color:var(--color-text-main);font-weight:600}
+.hstats{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:10px;font-size:11px;line-height:16px;color:var(--color-text-muted);white-space:nowrap;overflow:hidden}
+.hstats b{font:600 12px/16px var(--font-body),system-ui,sans-serif;color:var(--color-text-main);font-variant-numeric:tabular-nums}
+.hstats b.bad{color:var(--color-status-danger)}
+.acts{align-items:center;gap:6px}
+.acts .vr{margin:0 2px}
+#notes{flex:none}
+.note{padding:4px 10px}
+.split{flex:1 1 0;min-height:0;width:100%;max-width:836px;grid-template-columns:minmax(0,420px) minmax(0,400px);gap:16px}
+.chat-h,.insp-h{padding:8px 12px}
+.chat-h{gap:8px}
+.chat-h h2{font-size:14px;line-height:16px}
+.chat-h .hp{font-size:11px;line-height:14px}
+.chat-h .vav{width:28px;height:28px}
+.chat-b{padding:10px 12px 14px;gap:10px}
+.turn{gap:8px}
+.tsep{font-size:11px;line-height:14px}
+.msg{max-width:88%;gap:3px}
+.who2{font-size:11px;line-height:14px}
+.bub-u{padding:7px 11px;border-radius:14px 14px 4px 14px;font-size:14px;line-height:20px}
+.msg.a{gap:8px;max-width:100%;padding:4px;margin:-4px}
+.msg.a .abody{gap:4px}
+.vav{width:28px;height:28px}
+.vav .i{width:14px;height:14px}
+.bub-a{padding:7px 11px;border-radius:4px 14px 14px 14px}
+.bub-a.cardb{max-width:100%}
+.md{font-size:14px;line-height:20px}
+.md p+p,.md p+ul,.md ul+p{margin-top:6px}
+.md ul{padding-left:18px}
+.stp{padding:1px 8px}
+.ctx{padding:1px 8px;font-size:11px;line-height:16px}
+.ctx .lbl{display:none}
+.fbk{padding:6px 8px;font-size:13px;line-height:18px}
+.cc{padding:8px 10px}
+.cc dl{margin-top:6px}
+.cc .btns{margin-top:8px}
+.rtd{flex:none;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface-alt)}
+.rtd>summary{display:flex;align-items:center;gap:6px;padding:4px 12px;cursor:pointer;list-style:none;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.rtd>summary::-webkit-details-marker{display:none}
+.rtd>summary .i{transition:transform var(--duration-fast) var(--ease-standard)}
+.rtd[open]>summary .i{transform:rotate(90deg)}
+.route{display:flex;flex-wrap:wrap;align-items:center;gap:3px;padding:2px 12px 8px;max-height:96px;overflow-y:auto}
+.rt{font-size:11px;line-height:18px;padding:0 6px}
+.rt .mono{font-size:11px;line-height:16px}
+.insp-h{align-items:center}
+.insp-b{padding:10px 12px 16px}
+.lnk{font-size:12px}
+.lnk:focus-visible{outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,12px);z-index:120;padding:10px 16px;border-radius:var(--radius-lg);background:var(--color-deep-navy);color:var(--color-surface);font-size:13px;line-height:18px;font-weight:600;box-shadow:var(--shadow-modal);opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--duration-base) var(--ease-standard),transform var(--duration-base) var(--ease-standard),visibility 0s linear var(--duration-base)}
+.toast.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+.mback{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(6,10,42,.45)}
+.mback[hidden]{display:none}
+.modal{display:flex;flex-direction:column;gap:10px;width:min(760px,100%);max-height:min(640px,100%);padding:16px 20px;background:var(--color-surface);border-radius:var(--radius-2xl);box-shadow:var(--shadow-modal)}
+.modal header{display:flex;align-items:center;justify-content:space-between}
+.modal h2{font:600 18px/24px var(--font-display),'Outfit',system-ui,sans-serif}
+.modal footer{display:flex;justify-content:flex-end;gap:8px}
+.ib{width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-lg);color:var(--color-text-muted)}
+.ib:hover{background:var(--color-surface-alt)}
+pre.exp{flex:1;min-height:120px;margin:0;overflow:auto;padding:10px 12px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface-alt);font:400 12px/18px ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media (max-width:1320px){
+ .main{padding-left:16px;padding-right:16px}
+ .split{grid-template-columns:minmax(0,420px) minmax(0,380px);gap:12px}
+ .chat-b{padding-left:12px;padding-right:12px}
+ .hstats span:nth-child(n+4){display:none}
+ .top2 h1{flex-basis:110px}
+}
 </style>
 </head>
 <body>
@@ -392,6 +470,7 @@ pre.raw{margin:8px 0 0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywh
 <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
 <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
 <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
 </defs></svg>
 
@@ -421,35 +500,45 @@ pre.raw{margin:8px 0 0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywh
 <main class="main" id="main">
 <section class="page" id="p-detail" aria-labelledby="t-detail">
 <div class="top2">
-<div class="ttl"><nav class="crumbs" aria-label="Ruta"><a href="#conversaciones">Conversaciones</a><span class="sep" aria-hidden="true">›</span></nav><h1 id="t-detail" tabindex="-1" title="Facturas de noviembre y pedido de Almacén Don Raúl">Facturas de noviembre y pedido de Almacén Don Raúl</h1></div>
-<div class="acts"><button type="button" class="btn sm" id="back"><svg class="i" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Volver a la lista</button>
-<button type="button" class="btn sm" data-nav="prev" aria-label="Conversación anterior: Resumen de la factura de Distribuidora Pampa" title="Anterior: Resumen de la factura de Distribuidora Pampa"><svg class="i" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Anterior</button>
-<button type="button" class="btn sm" data-nav="next" aria-label="Conversación siguiente: Hola" title="Siguiente: Hola">Siguiente<svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button></div>
+<nav class="crumbs" aria-label="Ruta"><a href="#conversaciones" id="back">Conversaciones</a><span class="sep" aria-hidden="true">›</span></nav>
+<h1 id="t-detail" tabindex="-1" title="Facturas de noviembre y pedido de Almacén Don Raúl">Facturas de noviembre y pedido de Almacén Don Raúl</h1>
+<span class="hmeta" id="hmeta"></span>
+<span class="hstats" id="hstats"></span>
+<div class="acts"><button type="button" class="btn pri sm" id="copyBtn"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copiar para análisis</button>
+<button type="button" class="lnk" id="viewTxt" aria-haspopup="dialog">Ver texto</button><span class="vr" aria-hidden="true"></span>
+<button type="button" class="btn sm" data-nav="prev" aria-label="Conversación anterior: Resumen de la factura de Distribuidora Pampa" title="Anterior: Resumen de la factura de Distribuidora Pampa"><svg class="i" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg><span class="sr">Anterior</span></button>
+<button type="button" class="btn sm" data-nav="next" aria-label="Conversación siguiente: Hola" title="Siguiente: Hola"><span class="sr">Siguiente</span><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button></div>
 </div>
 <div class="notes" id="notes" role="status" aria-live="polite"><p class="note"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span>Quedó registrado que abriste esta conversación.<span style="font-weight:400"> Es de otra persona: cada apertura se guarda en el registro de auditoría con tu usuario y la hora (hoy 13 dic, 10:32).</span></span></p></div>
 
-<section class="hbar" aria-label="Resumen de la conversación">
-<div class="hrow" id="hinfo"></div>
-<div class="hrow" id="hstats"></div>
-<div class="hrow route" id="route"></div>
-</section>
 <p class="sr" id="live" role="status" aria-live="polite"></p>
 
 <div class="split">
 <section class="chat" aria-labelledby="chat-t">
-<header class="chat-h"><h2 id="chat-t">Conversación</h2><span class="hp" style="margin:0">tal como la vio la persona</span><span class="sp"></span>
+<header class="chat-h"><span class="vav" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span><div class="chat-t"><h2 id="chat-t">VantiOS</h2><p class="hp" style="margin:0">Como lo vio Marcela</p></div><span class="sp"></span>
 <button type="button" class="tgl" id="onlyp" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>Solo con problema</button>
-<span class="kh" aria-label="Atajos de teclado"><kbd>j</kbd><kbd>k</kbd>entre respuestas</span></header>
+<span class="kh" aria-label="Atajos de teclado: j y k pasan de una respuesta a otra" title="j / k: entre respuestas"><kbd>j</kbd><kbd>k</kbd></span></header>
 <div class="chat-b" id="chatb" tabindex="-1"></div>
 </section>
 <aside class="insp" aria-labelledby="inspT">
-<header class="insp-h"><div><h2 id="inspT" tabindex="-1"></h2><p class="hp" style="margin:0"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Detalle técnico de la respuesta elegida · la persona no lo ve</p></div><span id="inspS"></span></header>
+<header class="insp-h"><div><h2 id="inspT" tabindex="-1"></h2><p class="hp" style="margin:0"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Detalle técnico · la persona no lo ve</p></div><span id="inspS"></span></header>
+<details class="rtd"><summary><svg class="i s14" aria-hidden="true"><use href="#i-chev"/></svg>Ruta de herramientas</summary><div class="route" id="route"></div></details>
 <div class="insp-b" id="inspb"></div>
 </aside>
 </div>
 </section>
 </main>
 </div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="mback" id="mback" hidden>
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mT" aria-describedby="mD">
+<header><h2 id="mT">Texto para analizar</h2><button type="button" class="ib" id="mX" aria-label="Cerrar"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></header>
+<p class="hp" id="mD">Es la conversación completa en texto plano, lista para pegársela al agente: una sección por turno con la pregunta, las herramientas, la respuesta, el modelo y la valoración.</p>
+<pre class="exp" id="mPre" tabindex="0" aria-label="Texto exportado"></pre>
+<p class="note" style="margin:0"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span>Queda registrado que exportaste esta conversación.</span></p>
+<footer><button type="button" class="btn" id="mClose">Cerrar</button><button type="button" class="btn pri" id="mCopy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copiar para análisis</button></footer>
+</div></div>
 
 <script>
 (function(){
@@ -470,6 +559,7 @@ var LUNA='openai/gpt-6-luna',FLASH='google/gemini-2.5-flash';
 
 /* Capas del prompt (solo lectura): tokens de cada capa en ese turno */
 var CORE=412,PROFILE=286;
+var CONV_ID='0194f3b4-5c20-7d19-8a3e-2f6b91c0d4e7';
 
 var TURNS=[
  {n:1,time:'16:42',model:LUNA,inTok:3120,outTok:214,ttft:1.1,total:3.0,
@@ -715,28 +805,23 @@ function renderTurn(t){
  return out+'</section>';
 }
 
-/* ---------- encabezado compacto ---------- */
+/* ---------- encabezado de una línea ---------- */
 function renderHead(){
- var T=TURNS,inT=0,outT=0,cost=0,tools=0,errs=0,total=0,ups=0,downs=0;
- T.forEach(function(t){inT+=t.inTok;outT+=t.outTok;cost+=t.cost;total+=t.total;tools+=t.tools;if(t.err)errs++;if(t.fb)(t.fb.v==='up'?ups++:downs++)});
- $('#hinfo').innerHTML=
-  '<span class="pers"><span class="av" aria-hidden="true">MI</span><b>Marcela Ibáñez</b><span>Administración y compras · Bravik</span></span>'+
-  '<span>Empezó en <span class="app a">Arconte</span> › Facturas · pasó a <span class="app s">Sellium</span></span>'+
-  '<span>jue 10 dic 2026 · <b>16:42</b> a <b>16:58</b></span><span class="sp"></span>'+
-  '<span>Se borra el 8 jun 2027</span>';
+ var T=TURNS,cost=0,tools=0,errs=0,ups=0,downs=0;
+ T.forEach(function(t){cost+=t.cost;tools+=t.tools;if(t.err)errs++;if(t.fb)(t.fb.v==='up'?ups++:downs++)});
+ $('#hmeta').innerHTML='<span class="av" aria-hidden="true">MI</span><b>Marcela Ibáñez</b><span>· 10 dic 16:42</span>';
+ $('#hmeta').title='Administración y compras · Bravik · empezó en Arconte › Facturas y pasó a Sellium · se borra el 8 jun 2027 · '+CONV_ID;
  $('#hstats').innerHTML=
-  '<span class="stat"><b>'+T.length+'</b> turnos</span><span class="stat"><b>'+tools+'</b> herramientas</span>'+
-  '<span class="stat"><b>'+nf0.format(inT)+'</b> entrada · <b>'+nf0.format(outT)+'</b> salida (tokens)</span>'+
-  '<span class="stat">costo <b>'+usd(cost)+'</b></span><span class="stat">latencia media <b>'+secs(total/T.length)+'</b></span>'+
-  '<span class="stat"><b class="bad">'+errs+'</b> errores</span><span class="stat"><b>'+ups+'</b> 👍 · <b>'+downs+'</b> 👎</span><span class="sp"></span><span title="Identificador de la conversación"><span class="mono">0194f3b4-5c20-7d19-8a3e-2f6b91c0d4e7</span></span>';
- var route=[];
+  '<span><b>'+T.length+'</b> turnos</span><span><b class="bad">'+errs+'</b> error</span><span><b>'+usd(cost)+'</b></span>'+
+  '<span><b>'+ups+'</b> 👍 · <b>'+downs+'</b> 👎</span><span><b>'+tools+'</b> herram.</span>';
+ var route=[],n=0;
  T.forEach(function(t){t.steps.forEach(function(s){
   var tn='<span class="tn">T'+t.n+'</span>';
-  if(s.t==='tool')route.push('<button type="button" class="rt '+(s.empty?'w':'g')+'" data-go="'+t.n+'">'+tn+'<span class="mono">'+s.id+'</span>'+(s.empty?' · vacío':'')+'</button>');
-  if(s.t==='act')route.push('<button type="button" class="rt g" data-go="'+t.n+'" title="Acción confirmada por la persona">'+tn+'<span class="mono">'+s.id+'</span> · confirmada</button>');
+  if(s.t==='tool'){n++;route.push('<button type="button" class="rt '+(s.empty?'w':'g')+'" data-go="'+t.n+'">'+tn+'<span class="mono">'+s.id+'</span>'+(s.empty?' · vacío':'')+'</button>')}
+  if(s.t==='act'){n++;route.push('<button type="button" class="rt g" data-go="'+t.n+'" title="Acción confirmada por la persona">'+tn+'<span class="mono">'+s.id+'</span> · confirmada</button>')}
   if(s.t==='err')route.push('<button type="button" class="rt e" data-go="'+t.n+'">'+tn+ico('alert')+'<span class="mono">'+s.code+'</span></button>');
  })});
- $('#route').innerHTML='<b>Ruta</b>'+route.join('<span class="arr" aria-hidden="true">→</span>');
+ $('#route').innerHTML=route.join('<span class="arr" aria-hidden="true">→</span>');
 }
 
 $('#chatb').innerHTML=TURNS.map(renderTurn).join('');
@@ -806,8 +891,81 @@ document.addEventListener('keydown',function(e){
 });
 function stub(msg){var p=$('#stub');if(!p){p=document.createElement('p');p.id='stub';p.className='note warn';$('#notes').appendChild(p)}p.innerHTML=ico('alert')+'<span>'+msg+'</span>'}
 $$('[data-nav]').forEach(function(b){b.addEventListener('click',function(){stub('En esta propuesta solo se dibuja esta conversación. «'+(b.getAttribute('data-nav')==='prev'?'Anterior':'Siguiente')+'» abriría la vecina de la lista, con la misma auditoría de acceso.')})});
-$('#back').addEventListener('click',function(){stub('Volvería a la lista con los mismos filtros y el orden que tenías (propuesta 02, pantalla A).')});
+$('#back').addEventListener('click',function(e){e.preventDefault();stub('Volvería a la lista con los mismos filtros y el orden que tenías (propuesta 02, pantalla A).')});
 $('#navConv').addEventListener('click',function(e){e.preventDefault();stub('Volvería a la lista de Conversaciones.')});
+
+/* ---------- S30 · exportar para analizar ---------- */
+var NB=/\u00A0/g;
+function plain(md){return md.replace(/\*\*/g,'').replace(/`/g,'').replace(/\u258C/g,'').replace(/\n- /g,'\n· ').replace(/\s*\n+\s*/g,' ').trim()}
+function cut(s,n){return s.length>n?s.slice(0,n-1).replace(/\s+$/,'')+'…':s}
+function resumen(s){
+ var r=s.res;if(s.empty||r.total===0)return 'vacío (0 items)';
+ if(Array.isArray(r.items))return r.items.length+' items'+(r.total&&r.total!==r.items.length?' de '+r.total:'');
+ var ks=Object.keys(r).filter(function(k){return Array.isArray(r[k])&&r[k].length});
+ if(ks.length)return 'OK · '+ks.map(function(k){return r[k].length+' '+k}).join(', ');
+ return 'OK · campos: '+Object.keys(r).join(', ');
+}
+function exportText(){
+ var T=TURNS,L=[],inT=0,outT=0,cost=0;
+ T.forEach(function(t){inT+=t.inTok;outT+=t.outTok;cost+=t.cost});
+ L.push('CONVERSACIÓN DE VANTIOS PARA ANALIZAR');
+ L.push('Conversación: '+CONV_ID);
+ L.push('Cliente (tenant): Bravik');
+ L.push('Persona: Marcela Ibáñez · Administración y compras');
+ L.push('Fechas: jue 10 dic 2026, 16:42 a 16:58 · se borra el 8 jun 2027');
+ L.push('Núcleo: v4 · Perfil del cliente: v7 (publicado el 2 dic) · Bases: Arconte, Sellium');
+ L.push('Totales: '+T.length+' turnos · '+nf0.format(inT)+'/'+nf0.format(outT)+' tokens · costo '+usd(cost).replace(NB,' '));
+ T.forEach(function(t){
+  L.push('');
+  L.push('Turno '+t.n+' · Marcela Ibáñez · '+t.ctx.app+' › '+t.ctx.tab+(t.ctx.rec?' › '+t.ctx.rec:'')+' · '+t.time);
+  L.push('Pregunta: "'+t.q+'"');
+  t.steps.forEach(function(s){
+   if(s.t==='tool')L.push('Herramientas: '+s.id+' '+JSON.stringify(s.args)+' → '+resumen(s));
+   if(s.t==='act'){
+    var c=t.steps.filter(function(x){return x.t==='conf'})[0];
+    L.push('Herramientas: '+s.id+' '+JSON.stringify(s.args)+' → propuesta de acción'+(c?'; la confirmó '+c.who+' a las '+c.at+' ('+nf1.format(c.wait)+' s después); ejecutada: '+c.res.status:'; sin confirmar'));
+   }
+  });
+  var ans=t.steps.filter(function(s){return s.t==='ans'||s.t==='part'});
+  if(ans.length)L.push('Respuesta: "'+cut(plain(ans.map(function(s){return s.md}).join(' ')),400)+'"'+(ans.some(function(s){return s.t==='part'})?' (parcial, se cortó)':''));
+  L.push('Modelo: '+t.model+' · '+t.inTok+'/'+t.outTok+' tokens · primer token '+secs(t.ttft).replace(NB,' ')+' · total '+secs(t.total).replace(NB,' ')+' · costo '+usd(t.cost).replace(NB,' '));
+  t.steps.forEach(function(s){if(s.t==='err')L.push('Error: '+s.code)});
+  if(t.fb)L.push('Valoración: '+(t.fb.v==='up'?'👍':'👎')+(t.fb.comment?' "'+t.fb.comment+'"':' (sin comentario)')+(t.fb.tags?' ['+t.fb.tags.join(', ')+']':''));
+ });
+ return L.join('\n');
+}
+var toastT;
+function toast(msg){var el=$('#toast');el.textContent=msg;el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){el.classList.remove('on')},4000)}
+function fallbackCopy(txt){
+ var ta=document.createElement('textarea');ta.value=txt;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:0;left:0;opacity:0';
+ document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy')}catch(e){}
+ document.body.removeChild(ta);return ok;
+}
+function copyAnalysis(){
+ var txt=exportText(),done=function(ok){toast(ok?'Copiado. Pegalo en el chat con el agente para analizarlo.':'No se pudo copiar. Usá «Ver texto» y copialo a mano.');say(ok?'Conversación copiada para análisis.':'No se pudo copiar.')};
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(txt).then(function(){done(true)},function(){done(fallbackCopy(txt))})}
+ else done(fallbackCopy(txt));
+}
+$('#copyBtn').addEventListener('click',copyAnalysis);
+$('#mCopy').addEventListener('click',copyAnalysis);
+var mback=$('#mback'),opener=null;
+function focusables(){return $$('button,pre[tabindex]',mback).filter(function(x){return !x.disabled})}
+function openModal(){
+ opener=document.activeElement;$('#mPre').textContent=exportText();mback.hidden=false;$('#mClose').focus();
+}
+function closeModal(){mback.hidden=true;if(opener&&opener.focus)opener.focus()}
+$('#viewTxt').addEventListener('click',openModal);
+$('#mX').addEventListener('click',closeModal);$('#mClose').addEventListener('click',closeModal);
+mback.addEventListener('mousedown',function(e){if(e.target===mback)closeModal()});
+document.addEventListener('keydown',function(e){
+ if(mback.hidden)return;
+ if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeModal();return}
+ if(e.key==='Tab'){var f=focusables(),i=f.indexOf(document.activeElement);
+  if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}
+  else if(!e.shiftKey&&(i===f.length-1||i<0)){e.preventDefault();f[0].focus()}}
+},true);
+document.addEventListener('keydown',function(e){if(!mback.hidden&&(e.key==='j'||e.key==='k')){e.stopImmediatePropagation()}},true);
+window.__exportText=exportText;
 select(2,{});
 scrollToTurn(2,false);
 })();
