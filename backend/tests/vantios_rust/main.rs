@@ -203,6 +203,66 @@ pub(crate) async fn user_with_exact(grants: &[String]) -> String {
     token
 }
 
+/// A fresh acme user holding the platform grant `tool.vantios-models:execute` and nothing else (so
+/// no `setup:manage`), logged in on `base`. The grant can only be written as the owner (the API
+/// refuses it, `permission_sets_rust` proves that), so the fixture writes it the way `provision`
+/// does: with the superuser connection, which the trigger of migration 0053 does not restrict.
+pub(crate) async fn models_admin_at(base: &str, xff: Option<&str>) -> String {
+    let admin_token = admin().await;
+    let email = format!("{}@example.test", base_name("vos-models-"));
+    let body =
+        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Equipo" });
+    call(
+        Method::POST,
+        ACME,
+        "/api/v1/auth/register",
+        Some(&admin_token),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    let token = login_at(base, ACME, &email, xff).await;
+    let pool = sql().await;
+    let tenant = tenant_id(&pool).await;
+    let set = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO permission_sets (id, tenant_id, key, label) VALUES ($1, $2, $3, 'Equipo')",
+    )
+    .bind(set)
+    .bind(tenant)
+    .bind(base_name("vos-team-"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
+         VALUES ($1, $2, $3, 'tool', 'vantios-models', 1024)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(set)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id) VALUES ($1, $2, $3, $4)")
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(sub(&token))
+        .bind(set)
+        .execute(&pool)
+        .await
+        .unwrap();
+    token
+}
+
+pub(crate) async fn models_admin() -> String {
+    models_admin_at(&env("TENANCY_BASE_URL"), None).await
+}
+
+fn base_name(prefix: &str) -> String {
+    base(prefix)
+}
+
 /// Puts acme's VantiOS settings back to the defaults (no row) before a test.
 pub(crate) async fn reset_settings() {
     let pool = sql().await;

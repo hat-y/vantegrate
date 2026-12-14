@@ -1914,6 +1914,18 @@ export interface VantiosModelCatalogDto {
 	models: VantiosModelDto[];
 }
 
+/**
+ * `GET`/`PUT /api/v1/admin/vantios/models-settings` (Setup > VantiOS > Modelos, only with the
+ * platform grant `tool.vantios-models:execute`): the two models in use (S26). The deep model is
+ * kept in the database and neither read nor written here.
+ */
+export interface VantiosModelsSettingsDto {
+	/** Answers every turn. */
+	standardModel: string;
+	/** Answers when the budget is reached and the policy is to degrade. */
+	lightModel: string;
+}
+
 /** A write the assistant proposed and a person has to confirm. */
 export interface VantiosPendingActionDto {
 	id: string;

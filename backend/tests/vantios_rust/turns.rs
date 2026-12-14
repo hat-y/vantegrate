@@ -738,7 +738,7 @@ async fn a_listed_record_never_hands_the_model_a_field_the_caller_cannot_read() 
 async fn without_an_openrouter_configuration_the_model_list_is_the_builtin_table() {
     let limits = env("LIMITS_BASE_URL");
     let xff = format!("10.{}.{}.{}", rand_octet(), rand_octet(), rand_octet());
-    let token = login_at(&limits, ACME, &env("CONTRACT_USERNAME"), Some(&xff)).await;
+    let token = models_admin_at(&limits, Some(&xff)).await;
     let res = call_at(
         &limits,
         Method::GET,
