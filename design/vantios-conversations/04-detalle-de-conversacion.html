@@ -441,6 +441,77 @@ pre.exp{flex:1;min-height:120px;margin:0;overflow:auto;padding:10px 12px;border:
  .hstats span:nth-child(n+4){display:none}
  .top2 h1{flex-basis:110px}
 }
+
+/* ================= Tres columnas: lista | chat 420 | inspector (ocupa el resto) ================= */
+.main{position:relative}
+.split{max-width:none;grid-template-columns:280px 420px minmax(400px,1fr);gap:12px}
+.insp{container-type:inline-size;container-name:insp}
+.convs{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);overflow:hidden}
+.convs-h{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--color-border-subtle)}
+.convs-h h2{font:600 14px/20px var(--font-display),'Outfit',system-ui,sans-serif}
+.convs-h .sp{flex:1}
+.convs-f{display:flex;flex-direction:column;gap:8px;padding:8px 10px;border-bottom:1px solid var(--color-border-subtle)}
+.sbox{position:relative;display:flex;align-items:center}
+.sbox .i{position:absolute;left:10px;color:var(--color-text-muted);pointer-events:none}
+.sin{width:100%;height:32px;padding:0 10px 0 32px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);font-size:13px}
+.sin:hover{border-color:var(--color-text-muted)}
+.sin::placeholder{color:var(--color-text-placeholder)}
+.fch{display:flex;gap:6px;flex-wrap:wrap}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-main)}
+.fchip:hover{background:var(--color-surface-alt)}
+.fchip[aria-pressed=true]{background:var(--color-primary-soft);border-color:var(--color-primary);color:var(--color-primary)}
+.fchip .cnt{min-width:18px;padding:0 5px;border-radius:999px;background:var(--color-surface-alt);border:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;text-align:center;color:var(--color-text-muted)}
+.clist{flex:1;min-height:0;margin:0;padding:6px;list-style:none;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px}
+.clist[hidden],.cnone[hidden]{display:none}
+.citem{display:flex;flex-direction:column;gap:2px;width:100%;padding:7px 10px;text-align:left;border:1px solid transparent;border-radius:var(--radius-lg);background:transparent}
+.citem:hover{background:var(--color-surface-alt)}
+.citem[aria-current=true]{background:var(--color-primary-soft);border-color:var(--color-primary)}
+.citem:focus-visible{outline-offset:-2px}
+.c1r{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.c1r .pill{margin-top:1px}
+.ct{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:13px;line-height:18px;font-weight:600}
+.c2r{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.cnone{display:flex;flex-direction:column;align-items:center;gap:2px;margin:12px;padding:20px 12px;text-align:center;border:1px dashed var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-background);color:var(--color-text-muted);font-size:13px}
+.cnone b{color:var(--color-text-main)}
+.dbtn{display:none}
+.convs-h .hp{white-space:nowrap}
+.hstats{flex-wrap:wrap;height:16px;column-gap:10px}
+.ph{flex:1;min-height:0;overflow-y:auto;padding:16px;background:var(--color-background)}
+.ph[hidden]{display:none}
+.ph .empty{background:var(--color-surface);gap:6px}
+.ph .empty span{max-width:44ch;font-size:13px;line-height:18px}
+.chat-b[hidden],.insp-b[hidden]{display:none}
+.lnk:disabled{color:var(--color-text-muted);text-decoration:none;cursor:not-allowed}
+.top2 h1{flex:0 1 380px}
+.mgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+@container insp (min-width:560px){
+ .mgrid{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:24px;align-items:start}
+ .tms li{grid-template-columns:minmax(0,104px) minmax(24px,1fr) auto}
+ .insp-b{padding-left:16px;padding-right:16px}
+}
+@media (max-width:1599px){
+ .setup{grid-template-columns:56px minmax(0,1fr);background:linear-gradient(to right,var(--color-surface) 56px,var(--color-background) 56px)}
+ .side{padding:12px 8px;overflow-x:hidden}
+ .side .lb,.side .grp,.side .perm{display:none}
+ .side h2{justify-content:center;margin:0 0 4px}
+ .back{justify-content:center;margin-bottom:8px}
+ .nav{margin:0;padding:0;border-left:0;align-items:center}
+ .nav a{width:40px;height:36px;padding:0;justify-content:center}
+ .nav a[aria-current=page]::before{left:-8px}
+}
+@media (max-width:1320px){
+ .split{grid-template-columns:240px 420px minmax(400px,1fr);gap:12px}
+ .hstats span:nth-child(n+4){display:none}
+}
+@media (max-width:1180px){
+ .split{grid-template-columns:420px minmax(400px,1fr)}
+ .dbtn{display:inline-flex}
+ .convs{display:none}
+ .convs.open{display:flex;position:absolute;z-index:40;left:12px;top:50px;bottom:12px;width:300px;box-shadow:var(--shadow-modal)}
+}
+@media (max-width:960px){
+ .split{grid-template-columns:minmax(0,420px) minmax(0,1fr)}
+}
 </style>
 </head>
 <body>
@@ -484,15 +555,15 @@ pre.exp{flex:1;min-height:120px;margin:0;overflow:auto;padding:10px 12px;border:
 
 <div class="setup" id="setup">
 <aside class="side" aria-label="Configuración de VantiOS">
-<a class="back" href="#"><svg class="i s14" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Configuración</a>
+<a class="back" href="#" title="Configuración"><svg class="i s14" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg><span class="lb">Configuración</span></a>
 <p class="grp">Administración</p>
-<h2><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>VantiOS</h2>
+<h2><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span class="lb">VantiOS</span></h2>
 <nav aria-label="Páginas de VantiOS"><ul class="nav" id="nav">
-<li><a href="#general"><svg class="i s14" aria-hidden="true"><use href="#i-sliders"/></svg>General</a></li>
-<li><a href="#modelos"><svg class="i s14" aria-hidden="true"><use href="#i-cpu"/></svg>Modelos</a></li>
-<li><a href="#consumo"><svg class="i s14" aria-hidden="true"><use href="#i-chart"/></svg>Consumo y topes</a></li>
-<li><a href="#instrucciones"><svg class="i s14" aria-hidden="true"><use href="#i-file"/></svg>Instrucciones por cliente</a></li>
-<li><a href="#conversaciones" id="navConv" aria-current="page"><svg class="i s14" aria-hidden="true"><use href="#i-chat"/></svg>Conversaciones</a></li>
+<li><a href="#general" title="General"><svg class="i s14" aria-hidden="true"><use href="#i-sliders"/></svg><span class="lb">General</span></a></li>
+<li><a href="#modelos" title="Modelos"><svg class="i s14" aria-hidden="true"><use href="#i-cpu"/></svg><span class="lb">Modelos</span></a></li>
+<li><a href="#consumo" title="Consumo y topes"><svg class="i s14" aria-hidden="true"><use href="#i-chart"/></svg><span class="lb">Consumo y topes</span></a></li>
+<li><a href="#instrucciones" title="Instrucciones por cliente"><svg class="i s14" aria-hidden="true"><use href="#i-file"/></svg><span class="lb">Instrucciones por cliente</span></a></li>
+<li><a href="#conversaciones" id="navConv" aria-current="page" title="Conversaciones"><svg class="i s14" aria-hidden="true"><use href="#i-chat"/></svg><span class="lb">Conversaciones</span></a></li>
 </ul></nav>
 <p class="perm">Esta página pide un permiso propio: <code>tool.vantios-conversations:execute</code>, que se asigna en Conjuntos de permisos. Está incluido en el conjunto de administrador. Tenés ese permiso.</p>
 </aside>
@@ -500,30 +571,40 @@ pre.exp{flex:1;min-height:120px;margin:0;overflow:auto;padding:10px 12px;border:
 <main class="main" id="main">
 <section class="page" id="p-detail" aria-labelledby="t-detail">
 <div class="top2">
+<button type="button" class="btn sm dbtn" id="dbtn" aria-expanded="false" aria-controls="convs" aria-label="Conversaciones: abrir la lista"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg>Lista</button>
 <nav class="crumbs" aria-label="Ruta"><a href="#conversaciones" id="back">Conversaciones</a><span class="sep" aria-hidden="true">›</span></nav>
 <h1 id="t-detail" tabindex="-1" title="Facturas de noviembre y pedido de Almacén Don Raúl">Facturas de noviembre y pedido de Almacén Don Raúl</h1>
 <span class="hmeta" id="hmeta"></span>
 <span class="hstats" id="hstats"></span>
 <div class="acts"><button type="button" class="btn pri sm" id="copyBtn"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Copiar para análisis</button>
-<button type="button" class="lnk" id="viewTxt" aria-haspopup="dialog">Ver texto</button><span class="vr" aria-hidden="true"></span>
-<button type="button" class="btn sm" data-nav="prev" aria-label="Conversación anterior: Resumen de la factura de Distribuidora Pampa" title="Anterior: Resumen de la factura de Distribuidora Pampa"><svg class="i" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg><span class="sr">Anterior</span></button>
-<button type="button" class="btn sm" data-nav="next" aria-label="Conversación siguiente: Hola" title="Siguiente: Hola"><span class="sr">Siguiente</span><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button></div>
+<button type="button" class="lnk" id="viewTxt" aria-haspopup="dialog">Ver texto</button></div>
 </div>
-<div class="notes" id="notes" role="status" aria-live="polite"><p class="note"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span>Quedó registrado que abriste esta conversación.<span style="font-weight:400"> Es de otra persona: cada apertura se guarda en el registro de auditoría con tu usuario y la hora (hoy 13 dic, 10:32).</span></span></p></div>
+<div class="notes" id="notes" role="status" aria-live="polite"><p class="note" id="auditNote"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span>Quedó registrado que abriste esta conversación.<span style="font-weight:400"> Es de otra persona: cada apertura se guarda en el registro de auditoría con tu usuario y la hora (hoy 13 dic, 10:32).</span></span></p></div>
 
 <p class="sr" id="live" role="status" aria-live="polite"></p>
 
 <div class="split">
+<aside class="convs" id="convs" aria-label="Conversaciones de Bravik">
+<header class="convs-h"><h2>Conversaciones</h2><span class="hp" id="ccount" style="margin:0"></span><span class="sp"></span><span class="kh" title="[ y ]: entre conversaciones" aria-label="Atajos: corchetes pasan de una conversación a otra"><kbd>[</kbd><kbd>]</kbd></span></header>
+<div class="convs-f">
+<div class="sbox"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="cq">Buscar conversaciones</label><input type="search" id="cq" class="sin" placeholder="Buscar persona o título…" autocomplete="off"></div>
+<div class="fch" role="group" aria-label="Filtros rápidos"><button type="button" class="fchip" id="fErr" aria-pressed="false">Con error<span class="cnt" id="nErr"></span></button><button type="button" class="fchip" id="fDown" aria-pressed="false">Marcadas 👎<span class="cnt" id="nDown"></span></button></div>
+</div>
+<ul class="clist" id="clist" aria-label="Lista de conversaciones"></ul>
+<p class="cnone" id="cnone" hidden><b>No hay conversaciones así</b>Probá con otra búsqueda o sacá un filtro.</p>
+</aside>
 <section class="chat" aria-labelledby="chat-t">
-<header class="chat-h"><span class="vav" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span><div class="chat-t"><h2 id="chat-t">VantiOS</h2><p class="hp" style="margin:0">Como lo vio Marcela</p></div><span class="sp"></span>
+<header class="chat-h"><span class="vav" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span><div class="chat-t"><h2 id="chat-t">VantiOS</h2><p class="hp" id="chatwho" style="margin:0">Como lo vio Marcela</p></div><span class="sp"></span>
 <button type="button" class="tgl" id="onlyp" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-alert"/></svg>Solo con problema</button>
 <span class="kh" aria-label="Atajos de teclado: j y k pasan de una respuesta a otra" title="j / k: entre respuestas"><kbd>j</kbd><kbd>k</kbd></span></header>
 <div class="chat-b" id="chatb" tabindex="-1"></div>
+<div class="ph" id="chatph" hidden></div>
 </section>
 <aside class="insp" aria-labelledby="inspT">
 <header class="insp-h"><div><h2 id="inspT" tabindex="-1"></h2><p class="hp" style="margin:0"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>Detalle técnico · la persona no lo ve</p></div><span id="inspS"></span></header>
-<details class="rtd"><summary><svg class="i s14" aria-hidden="true"><use href="#i-chev"/></svg>Ruta de herramientas</summary><div class="route" id="route"></div></details>
+<details class="rtd" id="rtd"><summary><svg class="i s14" aria-hidden="true"><use href="#i-chev"/></svg>Ruta de herramientas</summary><div class="route" id="route"></div></details>
 <div class="insp-b" id="inspb"></div>
+<div class="ph" id="inspph" hidden></div>
 </aside>
 </div>
 </section>
@@ -751,7 +832,7 @@ function panelOf(t,id){
  }
  if(id==='model'){
   var raws=t.steps.filter(function(s){return s.t==='ans'}).map(function(s){return '<details class="res"><summary>'+ico('chev','s14')+'Ver el texto sin formato</summary><pre class="raw">'+raw(s.md)+'</pre></details>'});
-  return metrics(t)+timings(t)+raws.join('');
+  return '<div class="mgrid">'+metrics(t)+timings(t)+'</div>'+raws.join('');
  }
  if(id==='how')return how(t);
  return t.steps.filter(function(s){return s.t==='err'}).map(errCard).join('');
@@ -867,7 +948,7 @@ $('#inspb').addEventListener('keydown',function(e){
  i=e.key==='ArrowRight'?(i+1)%all.length:e.key==='ArrowLeft'?(i-1+all.length)%all.length:e.key==='Home'?0:all.length-1;
  tab=all[i].getAttribute('data-tab');renderInsp();$('#tab-'+tab).focus();
 });
-var onlyp=$('#onlyp');
+var onlyp=$('#onlyp'),curId='c1';
 function visible(){return TURNS.filter(function(t){return !$('#turn-'+t.n).hidden})}
 onlyp.addEventListener('click',function(){
  var on=onlyp.getAttribute('aria-pressed')!=='true';
@@ -884,13 +965,13 @@ document.addEventListener('keydown',function(e){
  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable))return;
  if(e.key==='j'||e.key==='k'){
   e.preventDefault();
+  if(curId!=='c1')return;
   var ns=visible().map(function(x){return x.n}),i=ns.indexOf(sel);
   i=e.key==='j'?Math.min(ns.length-1,i+1):Math.max(0,i-1);
   select(ns[i],{scroll:true,say:true});
  }
 });
 function stub(msg){var p=$('#stub');if(!p){p=document.createElement('p');p.id='stub';p.className='note warn';$('#notes').appendChild(p)}p.innerHTML=ico('alert')+'<span>'+msg+'</span>'}
-$$('[data-nav]').forEach(function(b){b.addEventListener('click',function(){stub('En esta propuesta solo se dibuja esta conversación. «'+(b.getAttribute('data-nav')==='prev'?'Anterior':'Siguiente')+'» abriría la vecina de la lista, con la misma auditoría de acceso.')})});
 $('#back').addEventListener('click',function(e){e.preventDefault();stub('Volvería a la lista con los mismos filtros y el orden que tenías (propuesta 02, pantalla A).')});
 $('#navConv').addEventListener('click',function(e){e.preventDefault();stub('Volvería a la lista de Conversaciones.')});
 
@@ -964,8 +1045,116 @@ document.addEventListener('keydown',function(e){
   if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}
   else if(!e.shiftKey&&(i===f.length-1||i<0)){e.preventDefault();f[0].focus()}}
 },true);
-document.addEventListener('keydown',function(e){if(!mback.hidden&&(e.key==='j'||e.key==='k')){e.stopImmediatePropagation()}},true);
+document.addEventListener('keydown',function(e){if(!mback.hidden&&(e.key==='j'||e.key==='k'||e.key==='['||e.key===']')){e.stopImmediatePropagation()}},true);
 window.__exportText=exportText;
+/* ---------- lista de conversaciones (mismas de Bravik que en 02) ---------- */
+var DOW=['dom','lun','mar','mié','jue','vie','sáb'];
+var dowOf=function(d){return DOW[(d+1)%7]}; /* 1-dic-2026 = martes; hoy = dom 13 */
+var CONVS=[
+ {id:'c1',d:10,h:'16:42',who:'Marcela Ibáñez',title:'Facturas de noviembre y pedido de Almacén Don Raúl',app:'Arconte',turns:TURNS.length,err:1,down:1,text:'facturas noviembre pedido almacén don raúl arconte sellium'},
+ {id:'c2',d:11,h:'11:05',who:'Diego Salvatierra',title:'Ventas de la semana por vendedor',app:'Sellium',turns:4,err:0,down:0,text:'ventas semana vendedor sellium.sales'},
+ {id:'c3',d:11,h:'09:18',who:'Lucía Ferreyra',title:'Resumen de la factura de Distribuidora Pampa',app:'Arconte',turns:2,err:0,down:0,text:'resumen factura distribuidora pampa arconte.get_doc'},
+ {id:'c4',d:10,h:'15:20',who:'Tomás Quiroga',title:'Hola',app:'Sellium',turns:1,err:0,down:0,text:'hola saludo'},
+ {id:'c5',d:10,h:'12:47',who:'Valeria Roldán',title:'Clientes sin compras en 60 días',app:'Sellium',turns:5,err:0,down:1,text:'clientes sin compras 60 días sellium.customers'},
+ {id:'c6',d:9,h:'17:31',who:'Diego Salvatierra',title:'Ventas de diciembre contra noviembre',app:'Sellium',turns:3,err:1,down:0,text:'ventas diciembre noviembre comparar sellium.sales rate_limited'},
+ {id:'c7',d:9,h:'10:02',who:'Marcela Ibáñez',title:'Facturas pendientes de aprobación',app:'Arconte',turns:2,err:0,down:0,text:'facturas pendientes aprobación arconte.insights'},
+ {id:'c8',d:7,h:'16:10',who:'Lucía Ferreyra',title:'Comparar dos remitos de Envases Cuyo',app:'Arconte',turns:3,err:0,down:1,text:'comparar remitos envases cuyo arconte.get_doc'},
+ {id:'c9',d:4,h:'14:55',who:'Bravik Tool Admin',title:'Prueba de VantiOS',app:'Sellium',turns:2,err:0,down:0,text:'prueba vantios'},
+ {id:'c10',d:4,h:'09:40',who:'Tomás Quiroga',title:'Stock de remeras talle M',app:'Sellium',turns:3,err:1,down:0,text:'stock remeras talle m sellium.products upstream_timeout'},
+ {id:'c11',d:3,h:'18:12',who:'Valeria Roldán',title:'Pedidos de la tienda online de la semana',app:'Sellium',turns:4,err:0,down:0,text:'pedidos tienda online semana sellium.orders'},
+ {id:'c12',d:2,h:'13:26',who:'Marcela Ibáñez',title:'Cómo subir una factura por mail',app:'Arconte',turns:2,err:0,down:0,text:'subir factura mail ayuda'}
+];
+CONVS.forEach(function(c){
+ c.ts=c.d*10000+parseInt(c.h.replace(':',''),10);
+ c.tag=c.err?'err':(c.down?'down':'ok');
+ c.when=dowOf(c.d)+' '+c.d+' dic '+c.h;
+ c.ini=c.who.split(' ').slice(0,2).map(function(w){return w.charAt(0)}).join('');
+ c.hay=(c.title+' '+c.who+' '+c.app+' '+c.text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+});
+CONVS.sort(function(a,b){return b.ts-a.ts});
+var cq=$('#cq'),fErr=$('#fErr'),fDown=$('#fDown'),clist=$('#clist'),convs=$('#convs'),dbtn=$('#dbtn');
+var CPILL={err:'<span class="pill bad">'+ico('alert')+'Error</span>',down:'<span class="pill warn">👎</span>',ok:'<span class="pill ok">'+ico('check')+'OK</span>'};
+function shown(){
+ var q=cq.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim(),e=fErr.getAttribute('aria-pressed')==='true',d=fDown.getAttribute('aria-pressed')==='true';
+ return CONVS.filter(function(c){return (!q||c.hay.indexOf(q)>-1)&&(!e||c.err)&&(!d||c.down)});
+}
+function renderList(){
+ var L=shown();
+ $('#nErr').textContent=CONVS.filter(function(c){return c.err}).length;
+ $('#nDown').textContent=CONVS.filter(function(c){return c.down}).length;
+ $('#ccount').textContent=L.length===CONVS.length?CONVS.length+' en total':L.length+' de '+CONVS.length;
+ clist.innerHTML=L.map(function(c){
+  return '<li><button type="button" class="citem" data-c="'+c.id+'"'+(c.id===curId?' aria-current="true"':'')+' aria-label="'+esc(c.title+', '+c.who+', '+c.when+', '+(c.err?'con error':c.down?'marcada con pulgar abajo':'sin problemas'))+'"><span class="c1r"><span class="ct">'+esc(c.title)+'</span>'+CPILL[c.tag]+'</span><span class="c2r">'+esc(c.who)+' · '+c.when+'</span></button></li>';
+ }).join('');
+ $('#cnone').hidden=L.length>0;
+ clist.hidden=L.length===0;
+}
+function markCurrent(){
+ $$('.citem',clist).forEach(function(b){if(b.getAttribute('data-c')===curId){b.setAttribute('aria-current','true');b.scrollIntoView({block:'nearest'})}else b.removeAttribute('aria-current')});
+}
+var HEAD_META=$('#hmeta').innerHTML,HEAD_STATS=$('#hstats').innerHTML,H1=$('#t-detail');
+var H1_TXT=H1.textContent,META_TTL=$('#hmeta').title;
+function openConv(id,o){
+ o=o||{};
+ var c=CONVS.filter(function(x){return x.id===id})[0];if(!c)return;
+ curId=id;markCurrent();
+ var main=id==='c1',first=c.who.split(' ')[0];
+ H1.textContent=c.title;H1.title=c.title;
+ $('#hmeta').innerHTML='<span class="av" aria-hidden="true">'+c.ini+'</span><b>'+esc(c.who)+'</b><span>· '+c.when+'</span>';
+ $('#hmeta').title=main?META_TTL:c.who+' · '+c.app+' · Bravik';
+ $('#hstats').innerHTML=main?HEAD_STATS:'<span><b>'+c.turns+'</b> turnos</span><span><b'+(c.err?' class="bad"':'')+'>'+c.err+'</b> error</span><span><b>'+c.down+'</b> 👎</span>';
+ if(main)$('#hmeta').innerHTML=HEAD_META;
+ $('#chatwho').textContent='Como lo vio '+first;
+ $('#chatb').hidden=!main;$('#inspb').hidden=!main;$('#chatph').hidden=main;$('#inspph').hidden=main;$('#rtd').hidden=!main;
+ ['copyBtn','viewTxt','onlyp'].forEach(function(k){$('#'+k).disabled=!main});
+ $('#auditNote').hidden=c.who==='Bravik Tool Admin';
+ if(main){
+  $('#inspT').textContent='Turno '+sel+' · '+TURNS[sel-1].time;$('#inspS').hidden=false;
+ }else{
+  $('#chatph').innerHTML='<div class="empty">'+ico('chat')+'<b>'+esc(c.title)+'</b><span>'+esc(c.who)+' · '+c.app+' · '+c.when+' · '+c.turns+' turno'+(c.turns===1?'':'s')+'</span><span>En esta propuesta solo se dibuja la conversación de Marcela. Acá se vería el chat tal como lo vio '+esc(first)+', con la misma auditoría de acceso.</span><button type="button" class="btn sm" data-c="c1" style="margin-top:8px">Volver a la de Marcela</button></div>';
+  $('#inspph').innerHTML='<div class="empty">'+ico('wrench')+'<b>Sin detalle técnico en la propuesta</b><span>Al elegir una respuesta del chat, acá aparecerían sus herramientas, el modelo y el costo.</span></div>';
+  $('#inspT').textContent='Sin detalle';$('#inspS').hidden=true;
+ }
+ closeDrawer(false);
+ say('Conversación: '+c.title+(main?'':'. En esta propuesta solo tiene datos la de Marcela.'));
+}
+function stepConv(dir){
+ var L=shown();if(!L.length)return;
+ var i=L.map(function(c){return c.id}).indexOf(curId);
+ i=i<0?0:Math.max(0,Math.min(L.length-1,i+dir));
+ openConv(L[i].id);
+}
+clist.addEventListener('click',function(e){var b=e.target.closest('[data-c]');if(b)openConv(b.getAttribute('data-c'))});
+$('#chatph').addEventListener('click',function(e){var b=e.target.closest('[data-c]');if(b)openConv(b.getAttribute('data-c'))});
+clist.addEventListener('keydown',function(e){
+ if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+ var all=$$('.citem',clist),i=all.indexOf(document.activeElement);if(i<0)return;
+ e.preventDefault();
+ var n=all[Math.max(0,Math.min(all.length-1,i+(e.key==='ArrowDown'?1:-1)))];
+ n.focus();openConv(n.getAttribute('data-c'));n.focus();
+});
+cq.addEventListener('input',renderList);
+cq.addEventListener('keydown',function(e){if(e.key==='ArrowDown'){var b=$('.citem',clist);if(b){e.preventDefault();b.focus()}}});
+[fErr,fDown].forEach(function(b){b.addEventListener('click',function(){b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')==='true'?'false':'true');renderList();say(shown().length+' conversaciones.')})});
+function closeDrawer(back){
+ if(!convs.classList.contains('open'))return;
+ convs.classList.remove('open');dbtn.setAttribute('aria-expanded','false');
+ if(back)dbtn.focus();
+}
+dbtn.addEventListener('click',function(){
+ var open=!convs.classList.contains('open');
+ convs.classList.toggle('open',open);dbtn.setAttribute('aria-expanded',open?'true':'false');
+ if(open)cq.focus();
+});
+document.addEventListener('mousedown',function(e){if(convs.classList.contains('open')&&!convs.contains(e.target)&&!dbtn.contains(e.target))closeDrawer(false)});
+convs.addEventListener('keydown',function(e){if(e.key==='Escape'&&convs.classList.contains('open')){e.stopPropagation();closeDrawer(true)}});
+document.addEventListener('keydown',function(e){
+ if(e.metaKey||e.ctrlKey||e.altKey||(e.key!=='['&&e.key!==']'))return;
+ var t=e.target,tag=t&&t.tagName;
+ if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable))return;
+ e.preventDefault();stepConv(e.key===']'?1:-1);
+});
+renderList();
 select(2,{});
 scrollToTurn(2,false);
 })();
