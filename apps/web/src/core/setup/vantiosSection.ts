@@ -27,6 +27,12 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
         'Elegí qué modelo usa cada nivel de VantiOS, compará precios y mirá cuánto cambiaría el gasto del mes.',
     },
     {
+      ID: 'vantios-consumo',
+      LABEL: 'Consumo y topes',
+      DESCRIPTION:
+        'Mirá cuánto gasta el equipo con VantiOS, quién lo usa y fijá el presupuesto mensual, el aviso y qué pasa al llegar al tope.',
+    },
+    {
       ID: 'vantios-instrucciones',
       LABEL: 'Instrucciones por cliente',
       DESCRIPTION:

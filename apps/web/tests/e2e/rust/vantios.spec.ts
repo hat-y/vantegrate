@@ -195,7 +195,7 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: the four VantiOS pages (General, Modelos, Instrucciones) render, without permissions', async ({ browser }, info) => {
+  test('setup: the four VantiOS pages (General, Modelos, Consumo y topes, Instrucciones) render, without permissions', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     try {
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
@@ -204,7 +204,7 @@ test.describe('VantiOS chat', () => {
       const entries = page
         .getByRole('navigation', { name: 'Secciones de Configuración' })
         .locator('a[href^="/setup/administracion/vantios"]');
-      await expect(entries).toHaveText(['General', 'Modelos', 'Instrucciones por cliente']);
+      await expect(entries).toHaveText(['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']);
       // General: no permissions, no actions table, nothing about grants (S19).
       await expect(page.getByText('Herramientas y permisos')).toHaveCount(0);
       await expect(page.getByText('Acciones que pueden cambiar datos')).toHaveCount(0);
@@ -234,6 +234,14 @@ test.describe('VantiOS chat', () => {
       await page.waitForLoadState('networkidle');
       await shot(page, info, 'setup-2-modelos');
 
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
+      await expect(page.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
+      await expect(page.getByLabel('Presupuesto mensual del cliente (USD)')).toBeVisible();
+      // The per-person cap is hidden in the code (L49).
+      await expect(page.getByLabel(/Tope mensual por persona/)).toHaveCount(0);
+      await page.waitForLoadState('networkidle');
+      await shot(page, info, 'setup-3-consumo');
+
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-instrucciones'));
       await expect(page.getByRole('heading', { level: 1, name: 'Instrucciones por cliente' })).toBeVisible();
       const layers = page.getByRole('list', { name: 'Capas del prompt, de arriba hacia abajo' });
@@ -242,6 +250,28 @@ test.describe('VantiOS chat', () => {
       await expect(page.getByLabel('Quiénes somos')).toBeVisible();
       await page.waitForLoadState('networkidle');
       await shot(page, info, 'setup-4-instructions');
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('setup mobile: Modelos and Consumo y topes fit a 390 px phone without horizontal scroll', async ({ browser }, info) => {
+    const { context, page } = await loginIn(browser, USERS.bravikAdmin, true);
+    try {
+      for (const [slug, heading] of [
+        ['vantios-consumo', 'Consumo y topes'],
+        ['vantios-modelos', 'Modelos'],
+        ['vantios', 'General'],
+      ] as const) {
+        await page.goto(tenantUrl('bravik', `/setup/administracion/${slug}`));
+        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow, `${slug} overflows horizontally`).toBeLessThanOrEqual(0);
+        await shot(page, info, `setup-mobile-${slug}`);
+      }
     } finally {
       await context.close();
     }

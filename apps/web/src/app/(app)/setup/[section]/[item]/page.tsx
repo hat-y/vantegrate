@@ -23,6 +23,7 @@ import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { VantiosSettingsPage } from '@/core/modules/vantios/setup/VantiosSettingsPage';
 import { VantiosModelsPage } from '@/core/modules/vantios/setup/VantiosModelsPage';
+import { VantiosUsagePage } from '@/core/modules/vantios/setup/VantiosUsagePage';
 import { VantiosInstructionsPage } from '@/core/modules/vantios/setup/VantiosInstructionsPage';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
@@ -129,6 +130,10 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-modelos') {
     return <VantiosModelsPage />;
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-consumo') {
+    return <VantiosUsagePage />;
   }
 
   if (

@@ -67,6 +67,7 @@ describe('setupSectionsFor and VantiOS', () => {
     expect(group?.items.map((i) => [i.ID, i.LABEL])).toEqual([
       ['vantios', 'General'],
       ['vantios-modelos', 'Modelos'],
+      ['vantios-consumo', 'Consumo y topes'],
       ['vantios-instrucciones', 'Instrucciones por cliente'],
     ]);
   });
@@ -80,7 +81,7 @@ describe('setupSectionsFor and VantiOS', () => {
   });
 });
 
-const VANTIOS_ITEMS = ['vantios', 'vantios-modelos', 'vantios-instrucciones'];
+const VANTIOS_ITEMS = ['vantios', 'vantios-modelos', 'vantios-consumo', 'vantios-instrucciones'];
 
 describe('VantiOS Setup pages', () => {
   it('are not found without the licence', async () => {
@@ -96,7 +97,7 @@ describe('VantiOS Setup pages', () => {
       expect(page).toBeTruthy();
       pages.add(page.type);
     }
-    expect(pages.size).toBe(3);
+    expect(pages.size).toBe(4);
   });
 
   it('need setup:manage: a user without it is sent away from every page', async () => {
