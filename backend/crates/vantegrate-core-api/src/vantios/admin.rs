@@ -284,8 +284,8 @@ fn too_long(max: usize, got: usize) -> String {
 
 /// The same limits as the table's CHECKs, with a Spanish message and a pointer per field. The
 /// three models are NOT taken from the request: they stay as saved (`current`), because the client
-/// administrator does not choose them (S26); [`reject_model_change`] has already refused a request
-/// that tried to change one.
+/// administrator does not choose them (S26); whatever the request sends in those fields is
+/// ignored (never a 403: a page loaded before the team changed a model must still save).
 fn validate_settings(
     dto: &VantiosSettingsDto,
     current: &AiSettings,
@@ -490,35 +490,6 @@ fn validate_models(
     ))
 }
 
-/// 403 when the client settings PUT carries a model that differs from the saved one (S26).
-/// Least breaking for the web client: the DTO keeps its three model fields (GET still returns
-/// them and a PUT that sends the saved values back keeps working), but changing one is refused,
-/// for everyone, with a pointer per field; models are written only through `/models-settings`.
-fn reject_model_change(dto: &VantiosSettingsDto, current: &AiSettings) -> Result<(), ApiError> {
-    let changed: Vec<FieldError> = [
-        ("/lightModel", &dto.light_model, &current.light_model),
-        ("/standardModel", &dto.standard_model, &current.standard_model),
-        ("/deepModel", &dto.deep_model, &current.deep_model),
-    ]
-    .into_iter()
-    .filter(|(_, sent, saved)| sent.trim() != saved.as_str())
-    .map(|(pointer, _, _)| {
-        field_error(
-            pointer,
-            "Los modelos los elige el equipo de Vantegrate: no se pueden cambiar desde este guardado.",
-        )
-    })
-    .collect();
-    if changed.is_empty() {
-        return Ok(());
-    }
-    let mut err = ApiError::forbidden(
-        "Los modelos los elige el equipo de Vantegrate (PUT /admin/vantios/models-settings).",
-    );
-    err.errors = changed;
-    Err(err)
-}
-
 /// `GET /models-settings`: the two models in use.
 async fn read_models(
     State(state): State<AppState>,
@@ -604,7 +575,6 @@ async fn write_settings(
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     recheck_manage(&mut tx, actor).await?;
     let current = tx.ai_settings().await.map_err(|e| internal(&e))?;
-    reject_model_change(&dto, &current)?;
     let next = validate_settings(&dto, &current)?;
     if current != next {
         tx.upsert_ai_settings(&next, Some(actor))
@@ -1297,21 +1267,18 @@ mod tests {
     }
 
     #[test]
-    fn the_client_save_keeps_the_saved_models_and_refuses_a_change_naming_each_field() {
+    fn the_client_save_ignores_whatever_models_the_request_sends() {
         let saved = AiSettings::default();
         let mut dto = settings();
-        assert!(reject_model_change(&dto, &saved).is_ok());
-        // Whatever the request says, the validated settings carry the saved models.
         dto.display_name = "Otro".into();
-        assert_eq!(
-            validate_settings(&dto, &saved).unwrap().standard_model,
-            saved.standard_model
-        );
         dto.standard_model = "vendor/x".into();
+        dto.light_model = "vendor/z".into();
         dto.deep_model = "vendor/y".into();
-        let err = reject_model_change(&dto, &saved).unwrap_err();
-        assert_eq!(err.status, StatusCode::FORBIDDEN);
-        assert_eq!(pointers(&err), ["/standardModel", "/deepModel"]);
+        let next = validate_settings(&dto, &saved).unwrap();
+        assert_eq!(next.standard_model, saved.standard_model);
+        assert_eq!(next.light_model, saved.light_model);
+        assert_eq!(next.deep_model, saved.deep_model);
+        assert_eq!(next.assistant_name, "Otro");
     }
 
     #[test]

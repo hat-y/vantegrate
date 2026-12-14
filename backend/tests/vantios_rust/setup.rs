@@ -492,63 +492,52 @@ async fn the_platform_grant_alone_writes_the_two_models_audits_once_and_leaves_d
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn the_client_settings_save_cannot_change_a_model_but_keeps_working_with_the_saved_ones() {
+async fn the_client_settings_save_ignores_the_model_fields_and_never_writes_them() {
     stub::ensure();
     reset_settings().await;
     let token = admin().await;
     let current = admin_call(Method::GET, "/settings", &token, None).await;
-    let audit_before = audit().await.len();
-
-    // Each model field, alone and together, with a model that even exists in the catalogue.
-    for fields in [
-        vec![("standardModel", "vendor/free-model")],
-        vec![("lightModel", "vendor/free-model")],
-        vec![("deepModel", "vendor/free-model")],
-        vec![
-            ("standardModel", "google/gemini-2.5-pro"),
-            ("deepModel", "vendor/free-model"),
-        ],
-    ] {
-        let mut body = current.body.clone();
-        body["displayName"] = json!("Cambio colado");
-        for (field, value) in &fields {
-            body[*field] = json!(value);
-        }
-        let res = admin_call(Method::PUT, "/settings", &token, Some(body)).await;
-        assert_eq!(res.status, 403, "{fields:?}: {}", res.body);
-        assert_eq!(code_of(&res), "FORBIDDEN");
-        let pointers: Vec<String> = res.body["errors"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|e| e["pointer"].as_str().unwrap().to_string())
-            .collect();
-        let expected: Vec<String> = fields.iter().map(|(f, _)| format!("/{f}")).collect();
-        assert_eq!(pointers, expected);
-        assert!(res.body["detail"].as_str().unwrap().contains("Vantegrate"));
-        // Nothing of the request was applied, not even the other fields.
-        assert_eq!(count_where("ai_tenant_settings", "true").await, 0);
-        assert_eq!(audit().await.len(), audit_before);
-    }
-
-    // Sending the saved models back (what the Setup page does) still saves the rest.
-    let mut ok = current.body.clone();
-    ok["displayName"] = json!("Vanti");
-    let saved = admin_call(Method::PUT, "/settings", &token, Some(ok)).await;
-    saved.assert_status(200);
-    assert_eq!(saved.body["displayName"], "Vanti");
-    assert_eq!(saved.body["standardModel"], current.body["standardModel"]);
-    assert_eq!(
-        stored_models().await,
-        Some((
-            "openai/gpt-6-luna".into(),
-            "google/gemini-2.5-flash-lite".into(),
-            "google/gemini-2.5-pro".into()
-        ))
+    let saved_models = (
+        "openai/gpt-6-luna".to_string(),
+        "google/gemini-2.5-flash-lite".to_string(),
+        "google/gemini-2.5-pro".to_string(),
     );
 
-    // A model written by the platform survives a client save that sends the OLD value back: refused,
-    // and sending the new one is accepted and keeps it.
+    // Different model values (a stale page, or a hand-made body) are not an error: the rest saves.
+    let mut body = current.body.clone();
+    body["displayName"] = json!("Vanti");
+    body["standardModel"] = json!("vendor/free-model");
+    body["lightModel"] = json!("vendor/free-model");
+    body["deepModel"] = json!("vendor/free-model");
+    let res = admin_call(Method::PUT, "/settings", &token, Some(body)).await;
+    res.assert_status(200);
+    assert_eq!(res.body["displayName"], "Vanti");
+    assert_eq!(res.body["standardModel"], saved_models.0);
+    assert_eq!(res.body["lightModel"], saved_models.1);
+    assert_eq!(res.body["deepModel"], saved_models.2);
+    assert_eq!(stored_models().await, Some(saved_models.clone()));
+    let read = admin_call(Method::GET, "/settings", &token, None).await;
+    assert_eq!(read.body["displayName"], "Vanti");
+    assert_eq!(read.body["standardModel"], saved_models.0);
+
+    // The audit row of that save records the other change, not a model one.
+    let pool = sql().await;
+    let (before, after): (Value, Value) = sqlx::query_as(
+        "SELECT before, after FROM setup_audit_trail WHERE tenant_id = $1 AND section = 'vantios' \
+         AND target_key = 'vantios' ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(tenant_id(&pool).await)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_ne!(before["displayName"], after["displayName"]);
+    for field in ["standardModel", "lightModel", "deepModel"] {
+        assert_eq!(before[field], after[field], "{field}");
+        assert_ne!(after[field], "vendor/free-model", "{field}");
+    }
+
+    // The platform team changes a model; a client page that loaded before still saves (200) and
+    // the team's model survives.
     let team = models_admin().await;
     admin_call(
         Method::PUT,
@@ -558,13 +547,18 @@ async fn the_client_settings_save_cannot_change_a_model_but_keeps_working_with_t
     )
     .await
     .assert_status(200);
-    let stale = admin_call(Method::PUT, "/settings", &token, Some(saved.body.clone())).await;
-    assert_eq!(stale.status, 403, "{}", stale.body);
+    let mut stale = read.body.clone();
+    stale["displayName"] = json!("Vanti 2");
+    let res = admin_call(Method::PUT, "/settings", &token, Some(stale)).await;
+    res.assert_status(200);
+    assert_eq!(res.body["displayName"], "Vanti 2");
+    assert_eq!(res.body["standardModel"], "vendor/free-model");
     let fresh = admin_call(Method::GET, "/settings", &token, None).await;
+    assert_eq!(fresh.body["displayName"], "Vanti 2");
     assert_eq!(fresh.body["standardModel"], "vendor/free-model");
-    admin_call(Method::PUT, "/settings", &token, Some(fresh.body.clone()))
-        .await
-        .assert_status(200);
+    let via_team = admin_call(Method::GET, "/models-settings", &team, None).await;
+    assert_eq!(via_team.body["standardModel"], "vendor/free-model");
+    assert_eq!(via_team.body["lightModel"], "vendor/free-model");
     assert_eq!(stored_models().await.unwrap().0, "vendor/free-model");
     reset_settings().await;
 }
