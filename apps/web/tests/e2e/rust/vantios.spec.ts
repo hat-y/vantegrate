@@ -300,10 +300,9 @@ test.describe('VantiOS chat', () => {
         grants: (team?.grants ?? []).filter((g) => g !== key),
       });
       expect(remove.status(), await remove.text()).toBe(403);
-      const users = (await (await bff(page, 'bravik', 'GET', '/api/setup/users')).json()) as {
-        id: string;
-        email: string;
-      }[];
+      const { users } = (await (await bff(page, 'bravik', 'GET', '/api/setup/users')).json()) as {
+        users: { id: string; email: string }[];
+      };
       const me = users.find((u) => u.email === USERS.bravikAdmin.email);
       expect(me, 'the administrator is listed').toBeTruthy();
       const assign = await bff(page, 'bravik', 'POST', `/api/setup/users/${me?.id}/permission-sets/vantegrate_team`, {});
