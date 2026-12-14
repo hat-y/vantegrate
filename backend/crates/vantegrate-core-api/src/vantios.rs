@@ -460,23 +460,31 @@ async fn run(
         .map_err(|e| internal(&e))?;
     // Where the person was and which prompt layers this run uses: what an administrator needs to
     // diagnose the turn later (S27, S30).
-    tx.insert_ai_run_context(
-        run_id,
-        thread.id,
-        &RunContextRow {
+    let stored = tx
+        .try_insert_ai_run_context(
             run_id,
-            app_label: chip.as_ref().map(|c| c.app_label.clone()),
-            tab_label: chip.as_ref().map(|c| c.tab_label.clone()),
-            record_id: chip
-                .as_ref()
-                .and_then(|c| c.record_id)
-                .map(|r| r.to_string()),
-            core_version: crate::vantios_prompt::NUCLEO_VERSION.to_string(),
-            profile_version: profile.as_ref().map(|p| p.version),
-        },
-    )
-    .await
-    .map_err(|e| internal(&e))?;
+            thread.id,
+            &RunContextRow {
+                run_id,
+                app_label: chip.as_ref().map(|c| c.app_label.clone()),
+                tab_label: chip.as_ref().map(|c| c.tab_label.clone()),
+                record_id: chip
+                    .as_ref()
+                    .and_then(|c| c.record_id)
+                    .map(|r| r.to_string()),
+                core_version: crate::vantios_prompt::NUCLEO_VERSION.to_string(),
+                profile_version: profile.as_ref().map(|p| p.version),
+            },
+        )
+        .await
+        .map_err(|e| internal(&e))?;
+    if !stored {
+        tracing::warn!(
+            thread_id = %thread.id,
+            run_id = %run_id,
+            "vantios: run context not stored"
+        );
+    }
     let title: String = text.chars().take(80).collect();
     tx.touch_ai_thread(thread.id, &title, chip.as_ref().map(|c| c.app.as_str()))
         .await

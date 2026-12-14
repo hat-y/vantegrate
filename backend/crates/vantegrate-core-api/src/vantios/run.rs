@@ -304,7 +304,10 @@ impl RunStore for DbRunStore {
         let saved = self.try_finalize(&done).await.map_err(|_| StoreFailed);
         // Diagnosis data (S27) is best effort and never part of the answer's transaction: failing
         // to keep what a tool returned must not fail the person's turn.
-        if let Err(error) = self.try_store_tool_calls(&done).await {
+        // Only after the answer was stored: otherwise they would be orphan rows.
+        if saved.is_ok()
+            && let Err(error) = self.try_store_tool_calls(&done).await
+        {
             tracing::warn!(
                 thread_id = %self.thread_id,
                 run_id = %self.run_id,

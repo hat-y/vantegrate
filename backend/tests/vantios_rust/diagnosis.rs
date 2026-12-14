@@ -959,3 +959,119 @@ async fn filtering_by_a_person_of_another_tenant_lists_nothing_and_the_open_audi
     keys.sort_unstable();
     assert_eq!(keys, ["ownerId", "threadId", "turns"]);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_failing_diagnostic_insert_does_not_break_the_persons_turn() {
+    stub::ensure();
+    reset_settings().await;
+    let tag = base("df");
+    let owner = user_with(&[]).await;
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, &owner, None).await;
+    let pool = sql().await;
+    // Only this thread's context insert fails (a trigger owned by the test), so parallel tests
+    // are not affected; it is dropped before the assertions.
+    let function = format!("fail_ctx_{}", thread.replace('-', ""));
+    sqlx::query(&format!(
+        "CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+         IF NEW.thread_id = '{thread}'::uuid THEN RAISE EXCEPTION 'diagnosis down'; END IF; \
+         RETURN NEW; END $$"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(&format!(
+        "CREATE TRIGGER {function} BEFORE INSERT ON ai_run_contexts \
+         FOR EACH ROW EXECUTE FUNCTION {function}()"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut res = post_run(
+        &base_url,
+        ACME,
+        &owner,
+        &thread,
+        &format!("[[S:plain]] hola {tag}"),
+        None,
+    )
+    .await;
+    let status = res.status();
+    let events = read_events(&mut res, |_| false).await;
+    sqlx::query(&format!("DROP TRIGGER {function} ON ai_run_contexts"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(&format!("DROP FUNCTION {function}()"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(status, 200);
+    assert!(
+        events.iter().any(|e| e.event == "RUN_FINISHED"),
+        "the turn completes: {:?}",
+        events.iter().map(|e| e.event.as_str()).collect::<Vec<_>>()
+    );
+    assert!(!events.iter().any(|e| e.event == "RUN_ERROR"));
+    let detail = call(
+        Method::GET,
+        ACME,
+        &format!("/api/v1/ai/threads/{thread}"),
+        Some(&owner),
+        None,
+    )
+    .await;
+    detail.assert_status(200);
+    let messages = detail.body["messages"].as_array().unwrap();
+    assert_eq!(
+        messages.len(),
+        2,
+        "question and answer stored: {}",
+        detail.body
+    );
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[1]["role"], "assistant");
+    assert!(!messages[1]["content"].as_str().unwrap().is_empty());
+    let contexts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ai_run_contexts WHERE thread_id = $1")
+            .bind(Uuid::parse_str(&thread).unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(contexts, 0, "the diagnostic row is the only thing lost");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_malformed_latency_in_one_payload_does_not_break_the_list() {
+    let tag = base("dm");
+    let owner = user_with(&[]).await;
+    let (thread, _) = converse(&owner, &format!("[[S:plain]] hola {tag}")).await;
+    let pool = sql().await;
+    for (seq, latency) in [
+        (900, json!("lento")),
+        (901, json!("1e999999")),
+        (902, json!({})),
+    ] {
+        sqlx::query(
+            "INSERT INTO ai_run_events (id, tenant_id, thread_id, run_id, seq, event, payload) \
+             SELECT $1, t.tenant_id, t.id, $2, $3, 'RUN_FINISHED', jsonb_build_object('latency_ms', $4::jsonb) \
+             FROM ai_threads t WHERE t.id = $5",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(seq)
+        .bind(latency)
+        .bind(Uuid::parse_str(&thread).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let reader = viewer().await;
+    let list = get(&reader, &format!("{ADMIN}?q={tag}")).await;
+    list.assert_status(200);
+    assert_eq!(ids(&list), [thread.as_str()], "{}", list.body);
+}

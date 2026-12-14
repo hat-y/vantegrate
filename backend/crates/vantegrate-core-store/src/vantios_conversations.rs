@@ -120,7 +120,9 @@ WITH s AS ( \
   CROSS JOIN LATERAL ( \
     SELECT count(*) FILTER (WHERE e.event = 'RUN_ERROR' \
                               AND COALESCE(e.payload->>'code', '') <> 'cancelled')::bigint AS errors, \
-           (avg((e.payload->>'latency_ms')::numeric) FILTER (WHERE e.event = 'RUN_FINISHED'))::bigint \
+           (avg(CASE WHEN e.payload->>'latency_ms' ~ '^[0-9]{1,15}(\\.[0-9]+)?$' \
+                 THEN (e.payload->>'latency_ms')::numeric END) \
+             FILTER (WHERE e.event = 'RUN_FINISHED'))::bigint \
              AS latency_ms \
     FROM ai_run_events e \
     WHERE e.tenant_id = t.tenant_id AND e.thread_id = t.id \
@@ -515,6 +517,35 @@ impl TenantTx {
         .execute(&mut **self)
         .await?;
         Ok(())
+    }
+
+    /// Best-effort variant of [`Self::insert_ai_run_context`]: the insert runs inside a SAVEPOINT,
+    /// so a failure is rolled back to it and the surrounding transaction stays usable (diagnosis
+    /// data never breaks the person's turn, S27). Returns whether the row was stored.
+    pub async fn try_insert_ai_run_context(
+        &mut self,
+        run_id: Uuid,
+        thread_id: Uuid,
+        c: &RunContextRow,
+    ) -> Result<bool, StoreError> {
+        sqlx::query("SAVEPOINT run_context")
+            .execute(&mut **self)
+            .await?;
+        if self
+            .insert_ai_run_context(run_id, thread_id, c)
+            .await
+            .is_ok()
+        {
+            sqlx::query("RELEASE SAVEPOINT run_context")
+                .execute(&mut **self)
+                .await?;
+            Ok(true)
+        } else {
+            sqlx::query("ROLLBACK TO SAVEPOINT run_context")
+                .execute(&mut **self)
+                .await?;
+            Ok(false)
+        }
     }
 
     /// Records what a tool call received and returned. A repeated `(run, call)` is kept as it was.
