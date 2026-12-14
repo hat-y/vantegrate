@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Modelos e Instrucciones por cliente · VantiOS · Configuración</title>
+<title>Instrucciones por cliente · VantiOS · Configuración</title>
 <style>
 :root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--color-vantios-ink:#0B105D;--color-vantios-arc:#FCA811;--color-vantios-fab:#FFFFFF;--color-vantios-fab-border:#E7E2D9;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-default:.25rem;--radius-lg:.5rem;--radius-xl:.75rem;--radius-2xl:12px;--shadow-custom:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);--duration-fast:150ms;--duration-base:200ms;--duration-slow:300ms;--ease-standard:cubic-bezier(.4,0,.2,1);--ring-focus:0 0 0 2px var(--color-focus)}
 *{box-sizing:border-box}
@@ -40,9 +40,6 @@ kbd{display:inline-flex;align-items:center;font:600 12px/16px var(--font-body),s
 .av{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;background:var(--color-primary-soft);color:var(--color-primary);border:1px solid var(--color-primary-soft);font-weight:700;flex:none}
 .av.sm{width:32px;height:32px;font-size:12px}
 
-.demo{display:flex;align-items:center;gap:12px;height:40px;padding:0 32px;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden}
-.demo>span{color:var(--color-text-muted);font-weight:600}
-.demo .hint{font-weight:400;overflow:hidden;text-overflow:ellipsis}
 .seg{display:inline-flex;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);overflow:hidden;background:var(--color-surface)}
 .seg button{border:0;border-right:1px solid var(--color-border-subtle);background:transparent;padding:5px 12px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
 .seg button:last-child{border-right:0}
@@ -51,7 +48,7 @@ kbd{display:inline-flex;align-items:center;font:600 12px/16px var(--font-body),s
 .seg button:focus-visible{outline-offset:-2px}
 
 /* ---- layout ---- */
-.setup{position:relative;display:grid;grid-template-columns:248px minmax(0,1fr);height:calc(100vh - 97px);height:calc(100dvh - 97px);background:linear-gradient(to right,var(--color-surface) 248px,var(--color-background) 248px)}
+.setup{position:relative;display:grid;grid-template-columns:248px minmax(0,1fr);height:calc(100vh - 57px);height:calc(100dvh - 57px);background:linear-gradient(to right,var(--color-surface) 248px,var(--color-background) 248px)}
 .side{overflow-y:auto;background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:16px 12px}
 .back{display:flex;align-items:center;gap:6px;padding:6px;margin-bottom:12px;border-radius:2px;font-size:12px;line-height:16px;color:var(--color-text-muted);font-weight:500}
 .back:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
@@ -130,13 +127,6 @@ h1:focus{outline:none}
 #chart .today{stroke:var(--color-text-main);stroke-width:1}
 #chart text.tl{fill:var(--color-text-main);font-weight:600}
 
-/* tiers breakdown */
-#tierbar{width:100%;height:24px;display:block;margin:4px 0 12px;border-radius:6px}
-#tierbar rect{stroke:var(--color-surface);stroke-width:2}
-.t-l{fill:var(--color-status-info)}.t-s{fill:var(--color-primary)}.t-d{fill:var(--color-secondary)}
-.sq{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:8px;vertical-align:-1px}
-.sq.l{background:var(--color-status-info)}.sq.s{background:var(--color-primary)}.sq.d{background:var(--color-secondary)}
-
 /* tables */
 .tw{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
@@ -199,79 +189,17 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .spin{width:14px;height:14px;border:2px solid var(--color-border-strong);border-top-color:var(--color-primary);border-radius:999px;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* save bar, toast */
-.savebar{position:absolute;left:248px;right:0;bottom:0;padding:0 32px 16px;pointer-events:none;display:flex;justify-content:flex-start;transform:translateY(24px);opacity:0;visibility:hidden;transition:transform var(--duration-slow) var(--ease-standard),opacity var(--duration-base) var(--ease-standard),visibility 0s linear var(--duration-slow);z-index:20}
-.savebar.on{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:transform var(--duration-slow) var(--ease-standard),opacity var(--duration-base) var(--ease-standard),visibility 0s}
-.sb{width:100%;max-width:1180px;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:var(--radius-xl);background:var(--color-primary-strong);color:var(--color-surface);box-shadow:var(--shadow-modal)}
-.sb .dot{width:8px;height:8px;border-radius:999px;background:var(--color-secondary);flex:none}
-.sb p{flex:1;font-weight:600}
-.sb .btn{border-color:var(--color-border-strong);background:transparent;color:var(--color-surface)}
-.sb .btn:hover{background:var(--color-primary)}
-.sb .btn.pri{background:var(--color-surface);border-color:var(--color-surface);color:var(--color-primary)}
-.sb .btn.pri:hover{background:var(--color-primary-soft)}
-.sb :focus-visible{outline-color:var(--color-surface)}
-.toast{position:fixed;z-index:60;right:24px;top:112px;display:flex;align-items:center;gap:10px;min-width:300px;max-width:400px;padding:12px 14px;border-radius:var(--radius-xl);background:var(--color-surface);border:1px solid var(--color-border-subtle);box-shadow:var(--shadow-modal);transform:translateX(24px);opacity:0;visibility:hidden;transition:transform var(--duration-slow) var(--ease-standard),opacity var(--duration-base) var(--ease-standard),visibility 0s linear var(--duration-slow)}
+/* toast */
+.toast{position:fixed;z-index:60;right:24px;top:72px;display:flex;align-items:center;gap:10px;min-width:300px;max-width:400px;padding:12px 14px;border-radius:var(--radius-xl);background:var(--color-surface);border:1px solid var(--color-border-subtle);box-shadow:var(--shadow-modal);transform:translateX(24px);opacity:0;visibility:hidden;transition:transform var(--duration-slow) var(--ease-standard),opacity var(--duration-base) var(--ease-standard),visibility 0s linear var(--duration-slow)}
 .toast.on{transform:none;opacity:1;visibility:visible;transition:transform var(--duration-slow) var(--ease-standard),opacity var(--duration-base) var(--ease-standard),visibility 0s}
 .toast .tic{width:24px;height:24px;border-radius:999px;display:grid;place-items:center;flex:none;background:var(--color-status-success);color:var(--color-surface)}
 .toast p{flex:1;font-weight:500}
 
 
 /* ================= Direction 02 · Editor con vista previa ================= */
-.chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface);font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-main);transition:background-color var(--duration-fast) var(--ease-standard)}
 .chip:hover{background:var(--color-surface-alt)}
 .chip[aria-pressed=true]{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
-.sticky-note{font-size:12px;line-height:16px;color:var(--color-text-muted)}
-
-/* tier table */
-.tiers th,.tiers td{padding:12px 14px}
-.tiers td{vertical-align:top}
-.tiers .tn{display:flex;flex-direction:column;gap:4px;min-width:200px}
-.tiers .tn b{font-size:14px;display:flex;align-items:center;gap:8px}
-.tiers .tn span.u{font-size:12px;line-height:16px;color:var(--color-text-muted);max-width:300px}
-.mdl{display:flex;flex-direction:column;gap:2px;min-width:0}
-.mdl b{font-weight:600}
-.mdl .mono{color:var(--color-text-muted);overflow-wrap:anywhere}
-.mdl .was{font-size:12px;line-height:16px;color:var(--color-text-muted);text-decoration:line-through}
-.tiers tr.dirty td{background:var(--color-primary-soft)}
-.tiers tr.dirty td:first-child{box-shadow:inset 3px 0 0 0 var(--color-primary)}
-.tiers .cst{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
-.tiers .cst b{font:700 16px/22px var(--font-display),'Outfit',system-ui,sans-serif;font-variant-numeric:tabular-nums}
-.dl{display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:16px;font-weight:600}
-.dl.dn{color:var(--color-status-success)}.dl.upc{color:var(--color-status-danger)}.dl.eq{color:var(--color-text-muted)}
-.tot{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--color-border-subtle);font-size:13px}
-.tot .big{font:700 20px/26px var(--font-display),'Outfit',system-ui,sans-serif;font-variant-numeric:tabular-nums}
-.tot .grow{flex:1}
-
-/* catalogue browser */
-.browser>header{align-items:center;flex-wrap:wrap}
-.toolbar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:12px}
-.sfield{position:relative;flex:1 1 240px;max-width:360px}
-.sfield .i{position:absolute;left:10px;top:10px;color:var(--color-text-muted);pointer-events:none}
-.sfield .inp{padding-left:32px}
-.for{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600}
-.count{font-size:12px;line-height:16px;color:var(--color-text-muted);margin-left:auto}
-.cwrap{border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);overflow:auto;max-height:440px}
-.cwrap table{min-width:760px}
-.cwrap th{position:sticky;top:0;z-index:2;padding:0}
-.cwrap th .sortb{display:flex;align-items:center;gap:4px;width:100%;padding:8px 12px;border:0;background:transparent;font:inherit;font-weight:500;letter-spacing:inherit;color:inherit;text-align:inherit}
-.cwrap th.r .sortb{justify-content:flex-end}
-.cwrap th .sortb:hover{color:var(--color-text-main)}
-.cwrap th[aria-sort=ascending],.cwrap th[aria-sort=descending]{color:var(--color-text-main)}
-.cwrap th .sortb .i{width:12px;height:12px;opacity:.35}
-.cwrap th[aria-sort=ascending] .sortb .i,.cwrap th[aria-sort=descending] .sortb .i{opacity:1}
-.cwrap th.plain{padding:8px 12px}
-.cwrap td{padding:8px 12px}
-.cwrap tr.sel td{background:var(--color-primary-soft)}
-.cwrap tr:hover td{background:var(--color-surface-alt)}
-.cwrap tr.sel:hover td{background:var(--color-primary-soft)}
-.badges{display:flex;gap:4px;flex-wrap:wrap}
-.nm{display:flex;flex-direction:column;min-width:0}
-.nm b{font-weight:600}
-.nm .mono{color:var(--color-text-muted)}
-.cwrap .btn{white-space:nowrap}
-.more{display:flex;justify-content:center;padding:10px;border-top:1px solid var(--color-border-subtle);background:var(--color-surface)}
-.cwrap .empty{margin:16px}
 
 /* instrucciones workspace */
 .work{display:grid;grid-template-columns:minmax(0,1fr) 396px;gap:20px;align-items:start}
@@ -299,7 +227,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .total b{color:var(--color-text-main);font-variant-numeric:tabular-nums}
 .pubrow{display:flex;gap:12px;align-items:flex-end;padding:14px 20px;border-top:1px solid var(--color-border-subtle)}
 .pubrow .f{margin:0;flex:1}
-.live{position:sticky;top:0;padding:0;overflow:hidden;display:flex;flex-direction:column;height:calc(100vh - 275px);height:calc(100dvh - 275px);min-height:440px;max-height:640px}
+.live{position:sticky;top:0;padding:0;overflow:hidden;display:flex;flex-direction:column;height:calc(100vh - 235px);height:calc(100dvh - 235px);min-height:440px;max-height:640px}
 .live .tablist{flex:none}
 .live .lp{flex:1;min-height:0;display:flex;flex-direction:column}
 .live .lp[hidden]{display:none}
@@ -346,7 +274,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .tl .btn{margin-top:6px}
 .hdr-actions{display:flex;align-items:center;gap:8px}
 
-@media (max-width:1320px){.work{grid-template-columns:minmax(0,1fr) 360px}.tiers th,.tiers td{padding-left:10px;padding-right:10px}}
+@media (max-width:1320px){.work{grid-template-columns:minmax(0,1fr) 360px}}
 </style>
 </head>
 <body>
@@ -357,22 +285,15 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
 <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 16v4M17 18h4"/></symbol>
 <symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
-<symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
-<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
-<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
 <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
 <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/></symbol>
-<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
 <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
 <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
-<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></symbol>
-<symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
 <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
 <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
 <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/></symbol>
-<symbol id="i-sort" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
 <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1Z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2Z"/></symbol>
 </defs></svg>
 
@@ -384,10 +305,6 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 <button type="button" class="user" aria-label="Cuenta de Bravik Tool Admin, Administrador"><span><b>Bravik Tool Admin</b><span class="r">Administrador</span></span><span class="av" aria-hidden="true">B</span></button></div>
 </div></header>
 
-<div class="demo" role="group" aria-label="Estados de demostración"><span>Estados de demo</span>
-<div class="seg" role="group" aria-label="Catálogo de modelos"><button type="button" data-cat="live" aria-pressed="true">OpenRouter en vivo</button><button type="button" data-cat="fallback" aria-pressed="false">Copia local</button></div>
-<span class="hint">Cambiá un modelo, escribí en el borrador o probalo en el chat: todo responde.</span></div>
-
 <div class="setup" id="setup">
 <aside class="side" aria-label="Configuración de VantiOS">
 <a class="back" href="#"><svg class="i s14" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Configuración</a>
@@ -395,53 +312,15 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 <h2><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>VantiOS</h2>
 <nav aria-label="Páginas de VantiOS"><ul class="nav" id="nav">
 <li><a href="#general" data-page="general"><svg class="i s14" aria-hidden="true"><use href="#i-sliders"/></svg>General</a></li>
-<li><a href="#modelos" data-page="modelos" aria-current="page"><svg class="i s14" aria-hidden="true"><use href="#i-cpu"/></svg>Modelos</a></li>
 <li><a href="#consumo" data-page="consumo"><svg class="i s14" aria-hidden="true"><use href="#i-chart"/></svg>Consumo y topes</a></li>
-<li><a href="#instrucciones" data-page="instrucciones"><svg class="i s14" aria-hidden="true"><use href="#i-file"/></svg>Instrucciones por cliente</a></li>
+<li><a href="#instrucciones" data-page="instrucciones" aria-current="page"><svg class="i s14" aria-hidden="true"><use href="#i-file"/></svg>Instrucciones por cliente</a></li>
 </ul></nav>
 </aside>
 
 <main class="main" id="main"><div class="wrap">
 
-<!-- ================= MODELOS ================= -->
-<section class="page" id="p-modelos" aria-labelledby="t-modelos">
-<p class="crumbs"><a href="#">Configuración</a><span class="sep" aria-hidden="true">›</span>Administración<span class="sep" aria-hidden="true">›</span>VantiOS<span class="sep" aria-hidden="true">›</span><b>Modelos</b></p>
-<div class="hd"><span class="mk" aria-hidden="true"><svg class="i s20"><use href="#i-cpu"/></svg></span><div class="grow"><h1 id="t-modelos" tabindex="-1">Modelos</h1><p>Qué modelo usa VantiOS en cada nivel. Cambiá uno, mirá cuánto mueve el gasto del mes y guardá.</p></div><span class="pill neutral" id="catPill"></span></div>
-<div class="notes" id="catNote" role="status" aria-live="polite"></div>
-
-<section class="card" aria-labelledby="h-tiers">
-<header><div><h2 id="h-tiers">Los tres niveles</h2><p class="hp">VantiOS elige el nivel según cada pedido. El costo es una proyección a fin de mes con los tokens reales de diciembre, al precio de cada modelo.</p></div></header>
-<div class="tw"><table class="tiers">
-<caption class="sr">Modelo elegido por nivel y costo mensual estimado</caption>
-<thead><tr><th scope="col">Nivel y para qué se usa</th><th scope="col">Modelo elegido</th><th scope="col" class="r">Entrada / salida<br><span class="sticky-note">US$ por 1 M tokens</span></th><th scope="col" class="r">Contexto</th><th scope="col" class="r">Costo del mes</th><th scope="col"><span class="sr">Acción</span></th></tr></thead>
-<tbody id="tierRows"></tbody></table></div>
-<div class="tot" id="tierTot"></div>
-</section>
-
-<section class="card browser" aria-labelledby="h-cat">
-<header><div><h2 id="h-cat">Catálogo de OpenRouter</h2><p class="hp" id="catSub">412 modelos con herramientas. Precio por 1 M de tokens y contexto en miles de tokens.</p></div>
-<div class="for"><span id="forLbl">Elegir para</span><div class="seg" role="group" aria-labelledby="forLbl" id="forSeg"></div></div></header>
-<div class="toolbar">
-<div class="sfield"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="q">Buscar modelo</label><input class="inp" id="q" type="search" placeholder="Buscar por nombre o id, por ejemplo «gemini»" autocomplete="off"></div>
-<div class="chips" role="group" aria-label="Filtros" id="chips"></div>
-<span class="count" id="count" role="status" aria-live="polite"></span>
-</div>
-<div class="cwrap" tabindex="0" role="region" aria-label="Tabla del catálogo, se desplaza">
-<table id="ctable"><thead><tr>
-<th scope="col" aria-sort="none" data-k="name"><button type="button" class="sortb">Modelo<svg class="i" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
-<th scope="col" class="r" aria-sort="none" data-k="inP"><button type="button" class="sortb">Entrada<svg class="i" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
-<th scope="col" class="r" aria-sort="ascending" data-k="outP"><button type="button" class="sortb">Salida<svg class="i" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
-<th scope="col" class="r" aria-sort="none" data-k="ctx"><button type="button" class="sortb">Contexto<svg class="i" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
-<th scope="col" class="plain">Se usa en</th><th scope="col" class="plain"><span class="sr">Acción</span></th></tr></thead>
-<tbody id="crows"></tbody></table>
-<div class="more" id="more"><button type="button" class="btn sm" id="moreBtn">Mostrar más</button></div>
-</div>
-<p class="fine">El precio sale de OpenRouter. Todos los modelos del catálogo aceptan herramientas, que es lo que VantiOS necesita.</p>
-</section>
-</section>
-
 <!-- ================= INSTRUCCIONES ================= -->
-<section class="page" id="p-instrucciones" aria-labelledby="t-instr" hidden>
+<section class="page" id="p-instrucciones" aria-labelledby="t-instr">
 <p class="crumbs"><a href="#">Configuración</a><span class="sep" aria-hidden="true">›</span>Administración<span class="sep" aria-hidden="true">›</span>VantiOS<span class="sep" aria-hidden="true">›</span><b>Instrucciones por cliente</b></p>
 <div class="hd"><span class="mk" aria-hidden="true"><svg class="i s20"><use href="#i-file"/></svg></span><div class="grow"><h1 id="t-instr" tabindex="-1">Instrucciones por cliente</h1><p>Lo que VantiOS tiene que saber de Bravik para responder como alguien de la casa. Escribís el borrador, lo probás al lado y recién ahí lo publicás.</p></div>
 <div class="hdr-actions"><span class="pill warn" id="stPill"><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Borrador v7 · sin publicar</span>
@@ -504,7 +383,6 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 
 </div></main>
 
-<div class="savebar" id="savebar" role="region" aria-label="Cambios sin guardar"><div class="sb"><span class="dot" aria-hidden="true"></span><p id="sbText"></p><button type="button" class="btn" id="discard">Descartar</button><button type="button" class="btn pri" id="save">Guardar</button></div></div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"><span class="tic" aria-hidden="true"><svg class="i s14"><use href="#i-check"/></svg></span><p id="toastMsg"></p></div>
@@ -516,8 +394,6 @@ var $=function(s,r){return (r||document).querySelector(s)};
 var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
 var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
 var nf=new Intl.NumberFormat('es-AR');
-var usd=function(n){return 'US$ '+n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})};
-var price=function(n){return n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})};
 var toastT;
 function toast(m){$('#toastMsg').textContent=m;var t=$('#toast');t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on')},3200)}
 
@@ -533,120 +409,6 @@ function tabs(list,onSel){
   });
   return sel;
 }
-
-/* ---------- MODELOS ---------- */
-var CAT=[
-['google/gemini-2.5-flash-lite','Gemini 2.5 Flash Lite','Google',.10,.40,1048],
-['openai/gpt-6-luna','GPT-6 Luna','OpenAI',.10,.50,null],
-['google/gemini-2.5-flash','Gemini 2.5 Flash','Google',.30,2.50,1048],
-['google/gemini-2.5-pro','Gemini 2.5 Pro','Google',1.25,10,1048],
-['deepseek/deepseek-v3.2','DeepSeek V3.2','DeepSeek',.27,.42,164],
-['deepseek/deepseek-r1','DeepSeek R1','DeepSeek',.55,2.19,128],
-['meta-llama/llama-4-scout','Llama 4 Scout','Meta',.08,.30,328],
-['meta-llama/llama-4-maverick','Llama 4 Maverick','Meta',.15,.60,1048],
-['meta-llama/llama-3.3-70b-instruct','Llama 3.3 70B Instruct','Meta',.10,.32,131],
-['mistralai/mistral-small-3.2','Mistral Small 3.2','Mistral',.06,.18,128],
-['mistralai/mistral-medium-3','Mistral Medium 3','Mistral',.40,2,131],
-['mistralai/mistral-large-2411','Mistral Large 2411','Mistral',2,6,131],
-['qwen/qwen3-235b-a22b','Qwen3 235B A22B','Qwen',.13,.60,131],
-['qwen/qwen3-coder','Qwen3 Coder','Qwen',.22,.95,262],
-['x-ai/grok-4-fast','Grok 4 Fast','xAI',.20,.50,2000],
-['x-ai/grok-4','Grok 4','xAI',3,15,256],
-['openai/gpt-5-mini','GPT-5 Mini','OpenAI',.25,2,400],
-['openai/gpt-5','GPT-5','OpenAI',1.25,10,400],
-['openai/gpt-4.1-mini','GPT-4.1 Mini','OpenAI',.40,1.60,1048],
-['openai/gpt-4.1','GPT-4.1','OpenAI',2,8,1048],
-['openai/o4-mini','o4 Mini','OpenAI',1.10,4.40,200],
-['anthropic/claude-haiku-4.5','Claude Haiku 4.5','Anthropic',1,5,200],
-['anthropic/claude-sonnet-4.5','Claude Sonnet 4.5','Anthropic',3,15,1000],
-['anthropic/claude-opus-4.1','Claude Opus 4.1','Anthropic',15,75,200],
-['cohere/command-r-plus-08-2024','Command R+ 08-2024','Cohere',2.50,10,128],
-['amazon/nova-lite-v1','Nova Lite 1.0','Amazon',.06,.24,300],
-['amazon/nova-pro-v1','Nova Pro 1.0','Amazon',.80,3.20,300],
-['z-ai/glm-4.6','GLM 4.6','Z.ai',.40,1.75,203],
-['moonshotai/kimi-k2','Kimi K2','Moonshot',.14,2.49,131],
-['nvidia/llama-3.3-nemotron-super-49b','Nemotron Super 49B','NVIDIA',.13,.40,131]
-].map(function(r){return {id:r[0],name:r[1],prov:r[2],inP:r[3],outP:r[4],ctx:r[5]}});
-var BUILTIN=['google/gemini-2.5-flash','google/gemini-2.5-flash-lite','google/gemini-2.5-pro','openai/gpt-6-luna'];
-var byId={};CAT.forEach(function(m){byId[m.id]=m});
-var TIERS=[
- {k:'light',n:'Ligero',pill:['info','Rápido'],use:'Saludos, búsquedas simples y respuestas cortas. También es el que se usa al llegar al presupuesto.',inM:70,outM:11},
- {k:'standard',n:'Estándar',pill:['ok','Por defecto'],use:'Consultas con herramientas, resúmenes de documentos y preguntas sobre listados.',inM:220,outM:40},
- {k:'deep',n:'Profundo',pill:['warn','Costoso'],use:'Análisis de varios documentos a la vez, informes y razonamiento paso a paso.',inM:26,outM:6}
-];
-var saved={light:'google/gemini-2.5-flash-lite',standard:'openai/gpt-6-luna',deep:'google/gemini-2.5-pro'};
-var draft={light:saved.light,standard:saved.standard,deep:saved.deep};
-var target='standard',catState='live',sortK='outP',sortDir=1,shown=12;
-var filt={cheap:false,big:false,prov:{}};
-var cost=function(t,id){var m=byId[id];return m?t.inM*m.inP+t.outM*m.outP:0};
-var dirtyKeys=function(){return TIERS.filter(function(t){return draft[t.k]!==saved[t.k]})};
-
-function ctxTxt(m){return m.ctx==null?'—':nf.format(m.ctx)+' mil'}
-function renderTiers(){
-  var h='',sumS=0,sumD=0;
-  TIERS.forEach(function(t){
-    var m=byId[draft[t.k]],s=byId[saved[t.k]],c=cost(t,draft[t.k]),cs=cost(t,saved[t.k]),d=c-cs,dirty=draft[t.k]!==saved[t.k];
-    sumS+=cs;sumD+=c;
-    var dl=!dirty?'<span class="dl eq">Sin cambios</span>':(d<0?'<span class="dl dn"><svg class="i s14" aria-hidden="true"><use href="#i-down"/></svg>'+usd(-d)+' menos al mes</span>':d>0?'<span class="dl upc"><svg class="i s14" aria-hidden="true"><use href="#i-up"/></svg>'+usd(d)+' más al mes</span>':'<span class="dl eq">Mismo costo</span>');
-    h+='<tr'+(dirty?' class="dirty"':'')+'><td><div class="tn"><b>'+t.n+' <span class="pill '+t.pill[0]+'">'+t.pill[1]+'</span></b><span class="u">'+t.use+'</span></div></td>'+
-    '<td><div class="mdl"><b>'+esc(m.name)+(dirty?' <span class="pill info">Sin guardar</span>':'')+'</b><span class="mono">'+esc(m.id)+'</span>'+(dirty?'<span class="was">Hoy: '+esc(s.name)+'</span>':'')+'</div></td>'+
-    '<td class="r num">'+price(m.inP)+' / '+price(m.outP)+'</td><td class="r num">'+ctxTxt(m)+'</td>'+
-    '<td class="r"><div class="cst" style="align-items:flex-end"><b>'+usd(c/1)+'</b>'+dl+'</div></td>'+
-    '<td class="r"><button type="button" class="btn sm" data-pick="'+t.k+'" aria-label="Cambiar el modelo de '+t.n+'">Cambiar</button></td></tr>';
-  });
-  $('#tierRows').innerHTML=h;
-  var dd=sumD-sumS;
-  $('#tierTot').innerHTML='<span>Estimado de diciembre con los modelos elegidos</span><span class="big num">'+usd(sumD)+'</span>'+
-   (dirtyKeys().length?(dd===0?'<span class="dl eq">Igual que hoy</span>':'<span class="dl '+(dd<0?'dn':'upc')+'"><svg class="i s14" aria-hidden="true"><use href="#i-'+(dd<0?'down':'up')+'"/></svg>'+usd(Math.abs(dd))+(dd<0?' menos':' más')+' que con los guardados ('+usd(sumS)+')</span>'):'')+
-   '<span class="grow"></span><span class="sticky-note">Presupuesto del mes: US$ 150,00</span>';
-  var n=dirtyKeys().length,sb=$('#savebar');
-  if(n){var tot=sumD-sumS;$('#sbText').textContent=n+(n===1?' cambio sin guardar':' cambios sin guardar')+' · '+(tot===0?'mismo costo':(tot<0?'−':'+')+usd(Math.abs(tot))+' por mes')}
-  sb.classList.toggle('on',n>0&&current==='modelos');
-}
-function renderFor(){
-  $('#forSeg').innerHTML=TIERS.map(function(t){return '<button type="button" data-for="'+t.k+'" aria-pressed="'+(t.k===target)+'">'+t.n+'</button>'}).join('');
-}
-function renderChips(){
-  var provs=['Google','OpenAI','Anthropic','DeepSeek','Meta','Mistral','xAI'];
-  $('#chips').innerHTML='<button type="button" class="chip" data-f="cheap" aria-pressed="'+filt.cheap+'">Salida hasta US$ 1</button><button type="button" class="chip" data-f="big" aria-pressed="'+filt.big+'">Contexto de 200 mil o más</button>'+
-   provs.map(function(p){return '<button type="button" class="chip" data-p="'+p+'" aria-pressed="'+!!filt.prov[p]+'">'+p+'</button>'}).join('');
-}
-function list(){
-  var q=$('#q').value.trim().toLowerCase(),src=catState==='live'?CAT:CAT.filter(function(m){return BUILTIN.indexOf(m.id)>=0});
-  var provOn=Object.keys(filt.prov).filter(function(k){return filt.prov[k]});
-  var r=src.filter(function(m){
-    if(q&&(m.name+' '+m.id).toLowerCase().indexOf(q)<0)return false;
-    if(filt.cheap&&!(m.outP<=1))return false;
-    if(filt.big&&!(m.ctx!=null&&m.ctx>=200))return false;
-    if(provOn.length&&provOn.indexOf(m.prov)<0)return false;
-    return true});
-  r.sort(function(a,b){var x=a[sortK],y=b[sortK];
-    if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;
-    return (typeof x==='string'?x.localeCompare(y,'es'):x-y)*sortDir});
-  return r;
-}
-function renderCat(){
-  var r=list(),vis=r.slice(0,shown),tn=TIERS.filter(function(t){return t.k===target})[0].n;
-  var h=vis.map(function(m){
-    var used=TIERS.filter(function(t){return draft[t.k]===m.id}),isSel=draft[target]===m.id;
-    return '<tr'+(used.length?' class="sel"':'')+'><td><div class="nm"><b>'+esc(m.name)+'</b><span class="mono">'+esc(m.id)+'</span></div></td><td class="r num">'+price(m.inP)+'</td><td class="r num">'+price(m.outP)+'</td><td class="r num">'+ctxTxt(m)+'</td>'+
-    '<td><div class="badges">'+used.map(function(t){return '<span class="pill ok"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>'+t.n+'</span>'}).join('')+'</div></td>'+
-    '<td class="r">'+(isSel?'<button type="button" class="btn sm" disabled>En '+tn+'</button>':'<button type="button" class="btn sm" data-use="'+esc(m.id)+'" aria-label="Usar '+esc(m.name)+' para '+tn+'">Usar para '+tn+'</button>')+'</td></tr>';
-  }).join('');
-  if(!r.length)h='<tr><td colspan="6"><div class="empty"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><b>Ningún modelo coincide</b>Probá sacar un filtro o buscar otra palabra.</div></td></tr>';
-  $('#crows').innerHTML=h;
-  $('#count').textContent=r.length?('Mostrando '+vis.length+' de '+r.length+' resultados'):'0 resultados';
-  $('#more').hidden=r.length<=shown;
-  $$('#ctable thead th[data-k]').forEach(function(th){th.setAttribute('aria-sort',th.getAttribute('data-k')===sortK?(sortDir>0?'ascending':'descending'):'none')});
-}
-function renderCatState(){
-  var live=catState==='live';
-  $('#catPill').innerHTML=live?'<span class="pill ok" style="margin:0"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Catálogo en vivo</span>':'<span class="pill warn" style="margin:0"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg>Copia interna</span>';
-  $('#catNote').innerHTML=live?'':'<div class="note warn"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>No pudimos leer OpenRouter. Mostramos la copia interna con 4 modelos; los precios pueden no estar al día.</span><button type="button" class="btn sm" id="retry">Reintentar</button></div>';
-  $('#catSub').textContent=live?'412 modelos con herramientas. Precio por 1 M de tokens y contexto en miles de tokens.':'Copia interna: 4 modelos. Precio por 1 M de tokens y contexto en miles de tokens.';
-  shown=12;renderCat();
-}
-function setCat(s){catState=s;$$('[data-cat]').forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-cat')===s)});renderCatState()}
 
 /* ---------- INSTRUCCIONES ---------- */
 var FIELDS={about:'Bravik es una distribuidora mayorista de insumos de limpieza y packaging con sede en Rosario y tres depósitos (Rosario, Córdoba y Mendoza). Vende a comercios y a cadenas de supermercados regionales; en promedio emite 1.800 facturas por mes. El equipo administrativo son 14 personas que usan Arconte para compras y Sellium para ventas y atención por chat.',
@@ -719,14 +481,8 @@ function addMsg(cls,txt,by){var d=document.createElement('div');d.className='msg
 function ask(q){if(!q.trim())return;addMsg('u',q);setTimeout(function(){addMsg('a',reply(q),'VantiOS · borrador v7')},350)}
 
 /* ---------- pages ---------- */
-var current='modelos';
 function show(p){
-  if(p!=='modelos'&&p!=='instrucciones'){toast('«'+(p==='general'?'General':'Consumo y topes')+'» tiene su propio artboard: mirá 03-panel-de-control.');return}
-  current=p;
-  $('#p-modelos').hidden=p!=='modelos';$('#p-instrucciones').hidden=p!=='instrucciones';
-  $$('#nav a').forEach(function(a){if(a.getAttribute('data-page')===p)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
-  $('#main').scrollTop=0;closeHist(false);renderTiers();
-  var h=$(p==='modelos'?'#t-modelos':'#t-instr');h.focus({preventScroll:true});
+  if(p!=='instrucciones')toast('Esa página no cambia en esta propuesta: acá solo se diseña Instrucciones por cliente.');
 }
 
 function init(){
@@ -734,20 +490,6 @@ function init(){
   $$('#etabs [role=tab]').forEach(function(b){b.setAttribute('data-l',b.textContent)});
   tabs($('#etabs'));tabs($('#ltabs'));
   $$('#nav a').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();show(a.getAttribute('data-page'))})});
-  $$('a.lnk[data-page]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();show(a.getAttribute('data-page'))})});
-  $$('[data-cat]').forEach(function(b){b.addEventListener('click',function(){setCat(b.getAttribute('data-cat'))})});
-  $('#catNote').addEventListener('click',function(e){if(e.target.id==='retry'){setCat('live');toast('Catálogo de OpenRouter actualizado.')}});
-  $('#tierRows').addEventListener('click',function(e){var b=e.target.closest('[data-pick]');if(!b)return;target=b.getAttribute('data-pick');renderFor();renderCat();$('#q').focus();$('#q').scrollIntoView({block:'center',behavior:'smooth'})});
-  $('#forSeg').addEventListener('click',function(e){var b=e.target.closest('[data-for]');if(!b)return;target=b.getAttribute('data-for');renderFor();renderCat()});
-  $('#chips').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
-    if(b.hasAttribute('data-f'))filt[b.getAttribute('data-f')]=!filt[b.getAttribute('data-f')];else{var p=b.getAttribute('data-p');filt.prov[p]=!filt.prov[p]}
-    shown=12;renderChips();renderCat()});
-  $('#q').addEventListener('input',function(){shown=12;renderCat()});
-  $$('#ctable thead th[data-k]').forEach(function(th){th.querySelector('button').addEventListener('click',function(){var k=th.getAttribute('data-k');if(sortK===k)sortDir=-sortDir;else{sortK=k;sortDir=1}renderCat()})});
-  $('#moreBtn').addEventListener('click',function(){shown+=12;renderCat()});
-  $('#crows').addEventListener('click',function(e){var b=e.target.closest('[data-use]');if(!b)return;draft[target]=b.getAttribute('data-use');renderTiers();renderCat()});
-  $('#discard').addEventListener('click',function(){draft={light:saved.light,standard:saved.standard,deep:saved.deep};renderTiers();renderCat();toast('Descartaste los cambios.')});
-  $('#save').addEventListener('click',function(){saved={light:draft.light,standard:draft.standard,deep:draft.deep};renderTiers();renderCat();toast('Modelos guardados. Rigen desde la próxima respuesta.')});
 
   order.forEach(function(k){$('#f-'+k).addEventListener('input',renderCounts)});
   $$('input[name=tone]').forEach(function(r){r.addEventListener('change',renderCounts)});
@@ -766,8 +508,7 @@ function init(){
   $('#form').addEventListener('submit',function(e){e.preventDefault();var i=$('#msg');ask(i.value);i.value=''});
   addMsg('a','Estoy leyendo el borrador v7. Preguntame lo que le preguntaría alguien de Bravik y ves cómo contesta con este tono y estas reglas.','VantiOS · borrador v7');
 
-  renderFor();renderChips();renderHist();renderCounts();renderTiers();setCat('live');
-  var h=location.hash.replace('#','');if(h==='instrucciones')show('instrucciones');
+  renderHist();renderCounts();
 }
 init();
 })();
