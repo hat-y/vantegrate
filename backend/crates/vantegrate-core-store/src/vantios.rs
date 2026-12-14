@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -44,6 +44,8 @@ pub struct AiSettings {
     pub mask_pii: bool,
     /// `{ "<app slug>": [up to 4 questions of up to 120 chars] }`.
     pub suggested_questions: BTreeMap<String, Vec<String>>,
+    /// Optional monthly cap per person, in USD cents (S15). `None`: no cap per person.
+    pub user_monthly_cap_cents: Option<i64>,
 }
 
 impl Default for AiSettings {
@@ -52,7 +54,8 @@ impl Default for AiSettings {
             enabled: true,
             assistant_name: "VantiOS".into(),
             light_model: "google/gemini-2.5-flash-lite".into(),
-            standard_model: "google/gemini-2.5-flash".into(),
+            // Platform default (S14, S18): the migration 0051 column default says the same.
+            standard_model: "openai/gpt-6-luna".into(),
             deep_model: "google/gemini-2.5-pro".into(),
             monthly_budget_cents: 5000,
             alert_threshold_pct: 80,
@@ -65,28 +68,31 @@ impl Default for AiSettings {
             users_can_delete_history: true,
             mask_pii: true,
             suggested_questions: BTreeMap::new(),
+            user_monthly_cap_cents: None,
         }
     }
 }
 
-type AiSettingsRow = (
-    bool,
-    String,
-    String,
-    String,
-    String,
-    i64,
-    i32,
-    String,
-    i32,
-    bool,
-    i32,
-    bool,
-    i32,
-    bool,
-    bool,
-    String,
-);
+#[derive(sqlx::FromRow)]
+struct AiSettingsRow {
+    enabled: bool,
+    assistant_name: String,
+    light_model: String,
+    standard_model: String,
+    deep_model: String,
+    monthly_budget_cents: i64,
+    alert_threshold_pct: i32,
+    cap_policy: String,
+    retention_days: i32,
+    attachments_enabled: bool,
+    max_attachment_mb: i32,
+    voice_enabled: bool,
+    max_voice_seconds: i32,
+    users_can_delete_history: bool,
+    mask_pii: bool,
+    suggested_questions: String,
+    user_monthly_cap_cents: Option<i64>,
+}
 
 /// The editable text of a profile version (layer 2 of the prompt).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -496,28 +502,30 @@ impl TenantTx {
             "SELECT enabled, assistant_name, light_model, standard_model, deep_model, \
                     monthly_budget_cents, alert_threshold_pct, cap_policy, retention_days, \
                     attachments_enabled, max_attachment_mb, voice_enabled, max_voice_seconds, \
-                    users_can_delete_history, mask_pii, suggested_questions::text \
+                    users_can_delete_history, mask_pii, suggested_questions::text, \
+                    user_monthly_cap_cents \
              FROM ai_tenant_settings",
         )
         .fetch_optional(&mut **self)
         .await?;
         Ok(row.map_or_else(AiSettings::default, |r| AiSettings {
-            enabled: r.0,
-            assistant_name: r.1,
-            light_model: r.2,
-            standard_model: r.3,
-            deep_model: r.4,
-            monthly_budget_cents: r.5,
-            alert_threshold_pct: r.6,
-            cap_policy: r.7,
-            retention_days: r.8,
-            attachments_enabled: r.9,
-            max_attachment_mb: r.10,
-            voice_enabled: r.11,
-            max_voice_seconds: r.12,
-            users_can_delete_history: r.13,
-            mask_pii: r.14,
-            suggested_questions: serde_json::from_str(&r.15).unwrap_or_default(),
+            enabled: r.enabled,
+            assistant_name: r.assistant_name,
+            light_model: r.light_model,
+            standard_model: r.standard_model,
+            deep_model: r.deep_model,
+            monthly_budget_cents: r.monthly_budget_cents,
+            alert_threshold_pct: r.alert_threshold_pct,
+            cap_policy: r.cap_policy,
+            retention_days: r.retention_days,
+            attachments_enabled: r.attachments_enabled,
+            max_attachment_mb: r.max_attachment_mb,
+            voice_enabled: r.voice_enabled,
+            max_voice_seconds: r.max_voice_seconds,
+            users_can_delete_history: r.users_can_delete_history,
+            mask_pii: r.mask_pii,
+            suggested_questions: serde_json::from_str(&r.suggested_questions).unwrap_or_default(),
+            user_monthly_cap_cents: r.user_monthly_cap_cents,
         }))
     }
 
@@ -532,9 +540,9 @@ impl TenantTx {
                  standard_model, deep_model, monthly_budget_cents, alert_threshold_pct, \
                  cap_policy, retention_days, attachments_enabled, max_attachment_mb, \
                  voice_enabled, max_voice_seconds, users_can_delete_history, mask_pii, \
-                 suggested_questions, updated_by) \
+                 suggested_questions, updated_by, user_monthly_cap_cents) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, \
-                 $17::text::jsonb, $18) \
+                 $17::text::jsonb, $18, $19) \
              ON CONFLICT (tenant_id) DO UPDATE SET \
                  enabled = EXCLUDED.enabled, assistant_name = EXCLUDED.assistant_name, \
                  light_model = EXCLUDED.light_model, standard_model = EXCLUDED.standard_model, \
@@ -550,6 +558,7 @@ impl TenantTx {
                  mask_pii = EXCLUDED.mask_pii, \
                  suggested_questions = EXCLUDED.suggested_questions, \
                  updated_by = EXCLUDED.updated_by, \
+                 user_monthly_cap_cents = EXCLUDED.user_monthly_cap_cents, \
                  updated_at = clock_timestamp()",
         )
         .bind(self.tenant_id)
@@ -570,6 +579,7 @@ impl TenantTx {
         .bind(s.mask_pii)
         .bind(serde_json::to_string(&s.suggested_questions).unwrap_or_else(|_| "{}".into()))
         .bind(updated_by)
+        .bind(s.user_monthly_cap_cents)
         .execute(&mut **self)
         .await?;
         Ok(())
@@ -868,13 +878,31 @@ impl TenantTx {
         Ok(id)
     }
 
-    /// Micro-USD spent by this tenant since the first instant of the current UTC month.
+    /// Micro-USD spent by this tenant since the start of the current Buenos Aires month ([`month_start`]).
     pub async fn ai_usage_month_to_date_micro_usd(&mut self) -> Result<i64, StoreError> {
         let (total,): (i64,) = sqlx::query_as(
             "SELECT COALESCE(SUM(cost_micro_usd), 0)::bigint FROM ai_usage_ledger \
-             WHERE created_at >= date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') \
-                                 AT TIME ZONE 'UTC'",
+             WHERE created_at >= $1",
         )
+        .bind(month_start(Utc::now()))
+        .fetch_one(&mut **self)
+        .await?;
+        Ok(total)
+    }
+
+    /// Micro-USD this one person spent in this tenant since the start of the current Buenos
+    /// Aires month (the same month as the tenant budget).
+    pub async fn ai_usage_month_to_date_micro_usd_for_user(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<i64, StoreError> {
+        let (total,): (i64,) = sqlx::query_as(
+            "SELECT COALESCE(SUM(cost_micro_usd), 0)::bigint FROM ai_usage_ledger \
+             WHERE tenant_id = $1 AND user_id = $2 AND created_at >= $3",
+        )
+        .bind(self.tenant_id)
+        .bind(user_id)
+        .bind(month_start(Utc::now()))
         .fetch_one(&mut **self)
         .await?;
         Ok(total)
@@ -925,8 +953,36 @@ pub struct AiThreadCursor {
     pub id: Uuid,
 }
 
-const MONTH_START: &str =
-    "date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'";
+/// Offset of `America/Argentina/Buenos_Aires` from UTC, in hours. Argentina has had no DST since
+/// 2009, so a fixed -3 is exact (the prompt and the actions already rely on it).
+const BUENOS_AIRES_OFFSET_HOURS: i64 = 3;
+
+/// First instant of the Buenos Aires calendar month that contains `now`: the 1st at 00:00 local
+/// time, i.e. 03:00 UTC. This is the month of the VantiOS budget, the per-person cap, the usage
+/// screen and the "next month" of `Retry-After`, so every limit resets together.
+pub fn month_start(now: DateTime<Utc>) -> DateTime<Utc> {
+    let local = now - Duration::hours(BUENOS_AIRES_OFFSET_HOURS);
+    Utc.with_ymd_and_hms(local.year(), local.month(), 1, 0, 0, 0)
+        .single()
+        .map_or(now, |first| {
+            first + Duration::hours(BUENOS_AIRES_OFFSET_HOURS)
+        })
+}
+
+/// First instant of the Buenos Aires month after the one that contains `now`.
+pub fn next_month_start(now: DateTime<Utc>) -> DateTime<Utc> {
+    let local = now - Duration::hours(BUENOS_AIRES_OFFSET_HOURS);
+    let (year, month) = if local.month() == 12 {
+        (local.year() + 1, 1)
+    } else {
+        (local.year(), local.month() + 1)
+    };
+    Utc.with_ymd_and_hms(year, month, 1, 0, 0, 0)
+        .single()
+        .map_or(now + Duration::hours(1), |first| {
+            first + Duration::hours(BUENOS_AIRES_OFFSET_HOURS)
+        })
+}
 
 impl TenantTx {
     /// The caller's own preferences, or the defaults when never saved.
@@ -1028,19 +1084,20 @@ impl TenantTx {
         Ok(rows.into_iter().collect())
     }
 
-    /// The five users who spent the most this month (UTC), by cost then tokens.
+    /// The five users who spent the most this month (Buenos Aires), by cost then tokens.
     pub async fn ai_usage_top_users(&mut self, n: i64) -> Result<Vec<AiUsageByUser>, StoreError> {
-        let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(&format!(
+        let rows: Vec<(Uuid, String, i64, i64)> = sqlx::query_as(
             "SELECT l.user_id, COALESCE(NULLIF(btrim(u.display_name), ''), u.email), \
                     SUM(l.tokens_in + l.tokens_out)::bigint, SUM(l.cost_micro_usd)::bigint \
              FROM ai_usage_ledger l \
              JOIN users u ON u.id = l.user_id AND u.tenant_id = l.tenant_id \
-             WHERE l.created_at >= {MONTH_START} \
+             WHERE l.created_at >= $2 \
              GROUP BY l.user_id, u.display_name, u.email \
              ORDER BY SUM(l.cost_micro_usd) DESC, SUM(l.tokens_in + l.tokens_out) DESC, l.user_id \
-             LIMIT $1"
-        ))
+             LIMIT $1",
+        )
         .bind(n)
+        .bind(month_start(Utc::now()))
         .fetch_all(&mut **self)
         .await?;
         Ok(rows
@@ -1054,13 +1111,19 @@ impl TenantTx {
             .collect())
     }
 
-    /// This month's (UTC) tokens and cost per ledger source, biggest cost first.
+    /// Every person with usage this month (Buenos Aires), by cost then tokens: no limit.
+    pub async fn ai_usage_by_user(&mut self) -> Result<Vec<AiUsageByUser>, StoreError> {
+        self.ai_usage_top_users(i64::MAX).await
+    }
+
+    /// This month's (Buenos Aires) tokens and cost per ledger source, biggest cost first.
     pub async fn ai_usage_by_source(&mut self) -> Result<Vec<AiUsageBySource>, StoreError> {
-        let rows: Vec<(String, i64, i64)> = sqlx::query_as(&format!(
+        let rows: Vec<(String, i64, i64)> = sqlx::query_as(
             "SELECT source, SUM(tokens_in + tokens_out)::bigint, SUM(cost_micro_usd)::bigint \
-             FROM ai_usage_ledger WHERE created_at >= {MONTH_START} \
-             GROUP BY source ORDER BY SUM(cost_micro_usd) DESC, source"
-        ))
+             FROM ai_usage_ledger WHERE created_at >= $1 \
+             GROUP BY source ORDER BY SUM(cost_micro_usd) DESC, source",
+        )
+        .bind(month_start(Utc::now()))
         .fetch_all(&mut **self)
         .await?;
         Ok(rows
@@ -1071,5 +1134,62 @@ impl TenantTx {
                 cost_micro_usd,
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod month_tests {
+    use super::*;
+
+    fn at(y: i32, mo: u32, d: u32, h: u32, mi: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(y, mo, d, h, mi, 0).unwrap()
+    }
+
+    #[test]
+    fn the_month_starts_on_the_1st_at_midnight_in_buenos_aires_which_is_03_00_utc() {
+        let december = at(2026, 12, 1, 3, 0);
+        // 02:30Z on 1 December is still 23:30 of 30 November in Buenos Aires.
+        assert_eq!(month_start(at(2026, 12, 1, 2, 30)), at(2026, 11, 1, 3, 0));
+        assert_eq!(month_start(at(2026, 12, 1, 2, 59)), at(2026, 11, 1, 3, 0));
+        // 03:00Z is 00:00 local: December.
+        assert_eq!(month_start(at(2026, 12, 1, 3, 0)), december);
+        assert_eq!(month_start(at(2026, 12, 31, 23, 59)), december);
+        // The last local hours of December are already January in UTC.
+        assert_eq!(month_start(at(2027, 1, 1, 2, 59)), december);
+        assert_eq!(month_start(at(2027, 1, 1, 3, 0)), at(2027, 1, 1, 3, 0));
+        // A month start is its own month start.
+        assert_eq!(month_start(december), december);
+    }
+
+    #[test]
+    fn the_next_month_start_is_the_following_1st_at_03_00_utc_across_the_year_end() {
+        assert_eq!(
+            next_month_start(at(2026, 12, 1, 2, 30)),
+            at(2026, 12, 1, 3, 0)
+        );
+        assert_eq!(
+            next_month_start(at(2026, 12, 1, 3, 0)),
+            at(2027, 1, 1, 3, 0)
+        );
+        assert_eq!(
+            next_month_start(at(2026, 12, 11, 10, 0)),
+            at(2027, 1, 1, 3, 0)
+        );
+        assert_eq!(
+            next_month_start(at(2027, 1, 1, 2, 59)),
+            at(2027, 1, 1, 3, 0)
+        );
+        assert_eq!(
+            next_month_start(at(2026, 2, 28, 12, 0)),
+            at(2026, 3, 1, 3, 0)
+        );
+        for now in [
+            at(2026, 12, 1, 2, 30),
+            at(2026, 6, 15, 9, 0),
+            at(2027, 1, 1, 2, 59),
+        ] {
+            assert!(next_month_start(now) > now);
+            assert_eq!(month_start(next_month_start(now)), next_month_start(now));
+        }
     }
 }

@@ -6,6 +6,7 @@ import {
   VantiosLimitAction,
   type PermissionSet,
   type VantiosActionDto,
+  type VantiosModelCatalogDto,
   type VantiosSettingsDto,
   type VantiosUsageDto,
 } from '@vantegrate/api-types';
@@ -21,7 +22,7 @@ const SETTINGS: VantiosSettingsDto = {
     { appSlug: 'sellium', text: '¿Cuántos pedidos quedaron sin despachar?' },
   ],
   lightModel: 'google/gemini-2.5-flash-lite',
-  standardModel: 'google/gemini-2.5-flash',
+  standardModel: 'openai/gpt-6-luna',
   deepModel: 'google/gemini-2.5-pro',
   monthlyBudgetCents: 15000,
   warnAtPercent: 80,
@@ -42,13 +43,47 @@ const USAGE: VantiosUsageDto = {
   percent: 27,
   warnAtPercent: 80,
   overWarning: false,
-  topUsers: [
-    { userId: 'u1', name: 'Lucía Fernández', tokens: 1_840_000, costMicroUsd: 12_600_000, costCents: 1260 },
-    { userId: 'u2', name: 'Martín Acosta', tokens: 1_310_000, costMicroUsd: 9_100_000, costCents: 910 },
+  topUsers: [],
+  users: [
+    { userId: 'u1', name: 'Lucía Fernández', tokens: 1_840_000, costMicroUsd: 12_600_000, costCents: 1260, capReached: false },
+    { userId: 'u2', name: 'Martín Acosta', tokens: 1_310_000, costMicroUsd: 9_100_000, costCents: 910, capReached: false },
   ],
   bySource: [
     { source: 'chat_web', tokens: 1, costMicroUsd: 1, costCents: 1850 },
     { source: 'playground', tokens: 1, costMicroUsd: 1, costCents: 480 },
+  ],
+};
+
+const MODELS: VantiosModelCatalogDto = {
+  source: 'openrouter' as VantiosModelCatalogDto['source'],
+  fetchedAt: '2026-12-13T12:00:00Z',
+  models: [
+    {
+      id: 'google/gemini-2.5-pro',
+      name: 'Google: Gemini 2.5 Pro',
+      contextLength: 1_048_576,
+      inputMicroUsdPerMtok: 1_250_000,
+      outputMicroUsdPerMtok: 10_000_000,
+      inputPriceDisplay: 'US$ 1,25',
+      outputPriceDisplay: 'US$ 10,00',
+    },
+    {
+      id: 'openai/gpt-6-luna',
+      name: 'OpenAI: GPT-6 Luna',
+      contextLength: 400_000,
+      inputMicroUsdPerMtok: 100_000,
+      outputMicroUsdPerMtok: 500_000,
+      inputPriceDisplay: 'US$ 0,10',
+      outputPriceDisplay: 'US$ 0,50',
+    },
+    {
+      id: 'vendor/free-model',
+      name: 'Vendor: Free',
+      inputMicroUsdPerMtok: 0,
+      outputMicroUsdPerMtok: 0,
+      inputPriceDisplay: 'US$ 0,00',
+      outputPriceDisplay: 'US$ 0,00',
+    },
   ],
 };
 
@@ -85,10 +120,14 @@ type Put = { url: string; body: VantiosSettingsDto };
 let puts: Put[];
 let putReply: (body: VantiosSettingsDto) => Response | Promise<Response>;
 let usage: VantiosUsageDto;
+let modelsReply: () => Response;
+let settings: VantiosSettingsDto;
 
 beforeEach(() => {
   puts = [];
   usage = USAGE;
+  settings = SETTINGS;
+  modelsReply = () => json(MODELS);
   putReply = (body) => json(body);
   vi.stubGlobal(
     'fetch',
@@ -99,7 +138,8 @@ beforeEach(() => {
         puts.push({ url, body });
         return putReply(body);
       }
-      if (url === '/api/setup/vantios/settings') return json(SETTINGS);
+      if (url === '/api/setup/vantios/settings') return json(settings);
+      if (url === '/api/setup/vantios/models') return modelsReply();
       if (url === '/api/setup/vantios/actions') return json(ACTIONS);
       if (url === '/api/setup/vantios/usage') return json(usage);
       if (url === '/api/setup/permission-sets') return json(SETS);
@@ -277,6 +317,182 @@ describe('Setup > VantiOS', () => {
     expect(screen.getByText('Chat web')).toBeTruthy();
     expect(screen.getByText('Prueba de borrador')).toBeTruthy();
     expect(screen.getByText(/Tu equipo usó el 85 % del tope mensual/)).toBeTruthy();
+  });
+
+  describe('Modelos: catálogo de OpenRouter', () => {
+    it('shows name, id and the price per 1M of every catalogue model in a searchable list', async () => {
+      await renderPage();
+      const search = (await screen.findByLabelText('Modelo estándar')) as HTMLInputElement;
+      expect(search.type).toBe('search');
+      expect(screen.getByTestId('standardModel-chosen').textContent).toContain('OpenAI: GPT-6 Luna');
+      expect(screen.getByTestId('standardModel-chosen').textContent).toContain('openai/gpt-6-luna');
+      // The three tiers each list the whole catalogue: name, id, prices as the server formats them.
+      expect(screen.getAllByText('Vendor: Free')).toHaveLength(3);
+      expect(screen.getAllByText('vendor/free-model')).toHaveLength(3);
+      expect(screen.getAllByText('Entrada US$ 1,25 · Salida US$ 10,00 por 1M de tokens').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Entrada US$ 0,00 · Salida US$ 0,00 por 1M de tokens').length).toBeGreaterThan(0);
+      expect(screen.queryByText(/lista básica/)).toBeNull();
+    });
+
+    it('filters by every word of the name or the id and picks a model, which is what gets saved', async () => {
+      await renderPage();
+      const search = (await screen.findByLabelText('Modelo profundo')) as HTMLInputElement;
+      fireEvent.change(search, { target: { value: 'FREE vendor' } });
+      // Only the deep tier's list is narrowed: one match there, the full catalogue in the others.
+      const sizes = screen
+        .getAllByRole('list', { name: 'Modelos disponibles' })
+        .map((l) => within(l).queryAllByRole('button').length);
+      expect(sizes.sort()).toEqual([1, 3, 3]);
+      fireEvent.change(search, { target: { value: 'no-existe-este-modelo' } });
+      expect(screen.getByText('Ningún modelo coincide con la búsqueda.')).toBeTruthy();
+      fireEvent.change(search, { target: { value: 'free' } });
+      const deepList = screen
+        .getAllByRole('list', { name: 'Modelos disponibles' })
+        .find((l) => within(l).queryAllByRole('button').length === 1) as HTMLElement;
+      fireEvent.click(within(deepList).getByRole('button', { name: /Vendor: Free/ }));
+      expect(bar()).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await screen.findByText('Configuración de VantiOS guardada');
+      expect(puts[0].body.deepModel).toBe('vendor/free-model');
+      expect(puts[0].body.standardModel).toBe('openai/gpt-6-luna');
+    });
+
+    it('shows a model that left the catalogue as chosen but not listed', async () => {
+      settings = { ...SETTINGS, lightModel: 'vendor/retirado' };
+      await renderPage();
+      await screen.findByLabelText('Modelo ligero');
+      expect(screen.getByTestId('lightModel-chosen').textContent).toContain('vendor/retirado');
+      expect(screen.getByText('Este modelo no está en el catálogo actual.')).toBeTruthy();
+    });
+
+    it('says so when the list is the built-in one (OpenRouter did not answer)', async () => {
+      modelsReply = () => json({ ...MODELS, source: 'fallback' });
+      await renderPage();
+      expect(await screen.findByText(/lista básica con precios de referencia/)).toBeTruthy();
+    });
+
+    it('falls back to typing the id when the catalogue cannot be loaded, and the server error shows under the field', async () => {
+      modelsReply = () => json({ message: 'boom' }, 500);
+      putReply = () =>
+        json(
+          {
+            code: 'VALIDATION_ERROR',
+            errors: [
+              {
+                pointer: '/standardModel',
+                detail: 'El modelo estándar «x/y» no está en el catálogo de OpenRouter. Elegí uno de la lista.',
+              },
+            ],
+          },
+          400,
+        );
+      await renderPage();
+      const input = (await screen.findByLabelText('Modelo estándar')) as HTMLInputElement;
+      expect(input.type).toBe('text');
+      expect(screen.getAllByText(/No se pudo cargar el catálogo de modelos/)).toHaveLength(3);
+      fireEvent.change(input, { target: { value: 'x/y' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      const error = await screen.findByText(/«x\/y» no está en el catálogo de OpenRouter/);
+      expect(input.getAttribute('aria-describedby')).toContain(error.id);
+      expect(bar()).not.toBeNull();
+    });
+  });
+
+  describe('Tope mensual por persona', () => {
+    const capInput = () => screen.getByLabelText('Tope mensual por persona (opcional)') as HTMLInputElement;
+
+    it('is empty (no cap) by default and is not sent when it stays empty', async () => {
+      await renderPage();
+      expect(capInput().value).toBe('');
+      expect(capInput().placeholder).toBe('Sin tope');
+      fireEvent.change(nameInput(), { target: { value: 'Otro' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await screen.findByText('Configuración de VantiOS guardada');
+      expect(puts[0].body.userMonthlyCapCents).toBeUndefined();
+    });
+
+    it('stores an es-AR amount as whole cents, shows the stored one, and empty clears it', async () => {
+      await renderPage();
+      fireEvent.change(capInput(), { target: { value: '1.234,5' } });
+      fireEvent.blur(capInput());
+      expect(capInput().value).toBe('1.234,50');
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await screen.findByText('Configuración de VantiOS guardada');
+      expect(puts[0].body.userMonthlyCapCents).toBe(123450);
+      expect(Number.isInteger(puts[0].body.userMonthlyCapCents)).toBe(true);
+      expect(capInput().value).toBe('1.234,50');
+      expect(bar()).toBeNull();
+
+      fireEvent.change(capInput(), { target: { value: '' } });
+      expect(bar()).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await waitFor(() => expect(puts).toHaveLength(2));
+      expect(puts[1].body.userMonthlyCapCents).toBeUndefined();
+      await waitFor(() => expect(bar()).toBeNull());
+    });
+
+    it('loads the stored cap as an amount and treats the null of the server as no cap', async () => {
+      settings = { ...SETTINGS, userMonthlyCapCents: 2500 };
+      await renderPage();
+      expect(capInput().value).toBe('25,00');
+      cleanup();
+      settings = { ...SETTINGS, userMonthlyCapCents: null as unknown as undefined };
+      await renderPage();
+      expect(capInput().value).toBe('');
+      expect(bar()).toBeNull();
+    });
+
+    it('refuses text that is not an amount and never sends it', async () => {
+      await renderPage();
+      fireEvent.change(capInput(), { target: { value: '12,345' } });
+      fireEvent.blur(capInput());
+      const error = screen.getByText(/Ingresá un monto válido, por ejemplo 25,00/);
+      expect(capInput().getAttribute('aria-describedby')).toContain(error.id);
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await waitFor(() => expect(puts).toHaveLength(0));
+      expect(bar()).not.toBeNull();
+    });
+  });
+
+  it('lists every person with their usage and their status against the cap', async () => {
+    const person = (n: number, name: string, costCents: number, capPercent: number, capReached: boolean) => ({
+      userId: `u${n}`,
+      name,
+      tokens: 1000 * n,
+      costMicroUsd: costCents * 10_000,
+      costCents,
+      capCents: 1000,
+      capPercent,
+      capReached,
+    });
+    usage = {
+      ...USAGE,
+      userCapCents: 1000,
+      users: [
+        person(1, 'Lucía Fernández', 1260, 126, true),
+        person(2, 'Martín Acosta', 910, 91, false),
+        person(3, 'Paula Sosa', 100, 10, false),
+        person(4, 'Raúl Díaz', 50, 5, false),
+        person(5, 'Sol Vera', 20, 2, false),
+        person(6, 'Tomás Gil', 10, 1, false),
+      ],
+    };
+    await renderPage();
+    const table = await screen.findByRole('table', { name: 'Consumo del mes por persona' });
+    expect(within(table).getAllByRole('row')).toHaveLength(7); // header + six people, not only five
+    const lucia = within(table).getByRole('rowheader', { name: 'Lucía Fernández' }).closest('tr') as HTMLElement;
+    expect(within(lucia).getByText('US$ 12,60')).toBeTruthy();
+    expect(within(lucia).getByText('Tope alcanzado (US$ 10,00)')).toBeTruthy();
+    const martin = within(table).getByRole('rowheader', { name: 'Martín Acosta' }).closest('tr') as HTMLElement;
+    expect(within(martin).getByText('91 % de US$ 10,00')).toBeTruthy();
+    expect(screen.getByText('Tope por persona: US$ 10,00 al mes.')).toBeTruthy();
+  });
+
+  it('shows "Sin tope" for each person when the client has no cap per person', async () => {
+    await renderPage();
+    const table = await screen.findByRole('table', { name: 'Consumo del mes por persona' });
+    expect(within(table).getAllByText('Sin tope')).toHaveLength(2);
+    expect(screen.getByText(/No hay tope por persona/)).toBeTruthy();
   });
 
   it('lists the 4 VantiOS grants read-only with who grants them and links to the permission sets', async () => {

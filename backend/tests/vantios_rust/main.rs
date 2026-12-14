@@ -323,6 +323,34 @@ pub(crate) async fn spend(micro: i64) {
     .unwrap();
 }
 
+/// The optional monthly cap per person of acme's settings, in cents (`None`: no cap). The settings
+/// row must exist (`set_settings`).
+pub(crate) async fn set_user_cap(cap_cents: Option<i64>) {
+    let pool = sql().await;
+    sqlx::query("UPDATE ai_tenant_settings SET user_monthly_cap_cents = $2 WHERE tenant_id = $1")
+        .bind(tenant_id(&pool).await)
+        .bind(cap_cents)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+/// Spends `micro` micro-USD of acme's month as that one person.
+pub(crate) async fn spend_as(user: Uuid, micro: i64) {
+    let pool = sql().await;
+    sqlx::query(
+        "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, source, model, cost_micro_usd) \
+         VALUES ($1, $2, $3, 'chat_web', 'test/spent', $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant_id(&pool).await)
+    .bind(user)
+    .bind(micro)
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
 pub(crate) async fn forget_spent() {
     let pool = sql().await;
     sqlx::query("DELETE FROM ai_usage_ledger WHERE tenant_id = $1 AND model = 'test/spent'")

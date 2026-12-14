@@ -101,14 +101,17 @@ async fn a_tool_turn_streams_in_order_stores_trace_and_ledger_and_replays_only_l
         .collect();
     assert_eq!(text, "Tenés Arconte.");
     let finished = &events[4].data;
-    assert_eq!(finished["model"], "google/gemini-2.5-flash");
+    assert_eq!(
+        finished["model"], "openai/gpt-6-luna",
+        "the platform default"
+    );
     assert!(finished["latency_ms"].is_u64());
     assert!(finished["ttft_ms"].is_u64(), "{finished}");
     assert_eq!(finished["message_id"], events[2].data["message_id"]);
 
     let calls = stub::since(calls_before);
     assert_eq!(calls.len(), 2, "one model call per round");
-    assert_eq!(calls[0].model(), "google/gemini-2.5-flash");
+    assert_eq!(calls[0].model(), "openai/gpt-6-luna");
     assert!(calls[0].tools().contains(&"nav.get_menu".to_string()));
     assert!(!calls[0].tools().iter().any(|t| t == "records.delete"));
     let system = calls[0].body["messages"][0]["role"].as_str().unwrap();
@@ -131,13 +134,15 @@ async fn a_tool_turn_streams_in_order_stores_trace_and_ledger_and_replays_only_l
     assert_eq!(trace[0]["callId"], events[0].data["call_id"]);
     assert!(trace[0]["sources"].is_array());
 
-    // One ledger row per model call; 1000 in (400 cached) + 20 out on flash:
-    // 600 * 0.30 + 400 * 0.03 + 20 * 2.50 = 242 micro-USD, integer.
+    // One ledger row per model call, priced with the CATALOGUE rate of the model called (S14), in
+    // integer micro-USD: 1000 in (400 cached) + 20 out on luna (stub `/models`: input 0.10, cache
+    // read 0.01, output 0.50 per 1M) = 600 * 0.10 + 400 * 0.01 + 20 * 0.50 = 74. The built-in
+    // table would say 110 (it has no cache price for luna), so 74 proves the catalogue was used.
     let ledger = ledger_of(&run).await;
     assert_eq!(ledger.len(), 2);
     for row in &ledger {
-        assert_eq!(row.0, "google/gemini-2.5-flash");
-        assert_eq!((row.1, row.2, row.3, row.4), (1000, 400, 20, 242));
+        assert_eq!(row.0, "openai/gpt-6-luna");
+        assert_eq!((row.1, row.2, row.3, row.4), (1000, 400, 20, 74));
         assert_eq!(row.5, "chat_web");
         assert_eq!(row.6, Some(sub(&token)));
     }
@@ -346,13 +351,21 @@ async fn a_field_the_caller_cannot_read_never_reaches_the_model() {
 
 /// A run the server refuses before streaming: its status, `Retry-After` and problem body.
 async fn refused_run(thread: &str, status: u16) -> (Option<reqwest::header::HeaderValue>, Value) {
+    refused_run_as(&admin().await, thread, status).await
+}
+
+async fn refused_run_as(
+    token: &str,
+    thread: &str,
+    status: u16,
+) -> (Option<reqwest::header::HeaderValue>, Value) {
     let res = reqwest::Client::new()
         .post(format!(
             "{}/api/v1/ai/threads/{thread}/runs",
             env("TENANCY_BASE_URL")
         ))
         .header("host", ACME)
-        .bearer_auth(admin().await)
+        .bearer_auth(token)
         .json(&json!({"text": "[[S:plain]] hola"}))
         .send()
         .await
@@ -420,6 +433,120 @@ async fn a_spent_budget_pauses_or_degrades_by_policy_and_a_disabled_tenant_is_re
     set_settings(false, 5000, "degrade").await;
     let (_, problem) = refused_run(&thread, 403).await;
     assert_eq!(problem["code"], "VANTIOS_DISABLED");
+
+    forget_spent().await;
+    reset_settings().await;
+}
+
+/// One plain run as `token` in `thread`: the model of `RUN_FINISHED` and the run id.
+async fn run_plain(token: &str, thread: &str) -> (String, String) {
+    let mut res = post_run(
+        &env("TENANCY_BASE_URL"),
+        ACME,
+        token,
+        thread,
+        "[[S:plain]] hola",
+        None,
+    )
+    .await;
+    assert_eq!(res.status(), 200);
+    let run = run_id(&res);
+    let events = read_events(&mut res, |_| false).await;
+    let last = events.last().unwrap();
+    assert_eq!(last.event, "RUN_FINISHED", "{:?}", last.data);
+    (last.data["model"].as_str().unwrap().to_string(), run)
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_person_over_their_own_cap_is_paused_with_their_own_error_and_the_others_are_not() {
+    stub::ensure();
+    reset_settings().await;
+    forget_spent().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let ana = user_with(&[]).await;
+    let beto = user_with(&[]).await;
+    let ana_thread = new_thread(&base_url, ACME, &ana, None).await;
+    let beto_thread = new_thread(&base_url, ACME, &beto, None).await;
+    // The client has 100 USD of budget; each person may spend 50 cents (500_000 micro-USD).
+    set_settings(true, 10_000, "pause").await;
+    set_user_cap(Some(50)).await;
+    spend_as(sub(&ana), 500_000).await;
+    spend_as(sub(&beto), 499_999).await;
+    let (ledger_before, calls_before) = (ledger_total().await, stub::count());
+
+    // Ana reached her cap: 429 with the person's code, Retry-After, nothing written, no model call.
+    let (retry_after, problem) = refused_run_as(&ana, &ana_thread, 429).await;
+    assert_eq!(problem["code"], "VANTIOS_USER_QUOTA_EXHAUSTED");
+    assert!(problem["detail"].as_str().unwrap().contains("tope"));
+    let seconds: u64 = retry_after.unwrap().to_str().unwrap().parse().unwrap();
+    assert!((1..=31 * 86_400).contains(&seconds), "{seconds}");
+    assert_eq!(ledger_total().await, ledger_before);
+    assert_eq!(stub::count(), calls_before);
+    assert!(
+        thread_detail(&ana_thread, &ana).await["messages"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Beto is one micro-USD under his: he runs on the standard model...
+    let (model, run) = run_plain(&beto, &beto_thread).await;
+    assert_eq!(model, "openai/gpt-6-luna");
+    assert_eq!(ledger_of(&run).await[0].6, Some(sub(&beto)));
+    // ...and that run took him over, so the next one is refused (his own month adds up).
+    let (_, problem) = refused_run_as(&beto, &beto_thread, 429).await;
+    assert_eq!(problem["code"], "VANTIOS_USER_QUOTA_EXHAUSTED");
+    // A person with no spending is unaffected by the others'.
+    let carla = user_with(&[]).await;
+    let carla_thread = new_thread(&base_url, ACME, &carla, None).await;
+    assert_eq!(
+        run_plain(&carla, &carla_thread).await.0,
+        "openai/gpt-6-luna"
+    );
+
+    forget_spent().await;
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_cap_per_person_degrades_by_policy_is_optional_and_the_tenant_budget_comes_first() {
+    stub::ensure();
+    reset_settings().await;
+    forget_spent().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let ana = user_with(&[]).await;
+    let beto = user_with(&[]).await;
+    let ana_thread = new_thread(&base_url, ACME, &ana, None).await;
+    let beto_thread = new_thread(&base_url, ACME, &beto, None).await;
+    set_settings(true, 10_000, "degrade").await;
+    set_user_cap(Some(50)).await;
+    spend_as(sub(&ana), 600_000).await;
+
+    // degrade: Ana gets the light model (and is charged for it), Beto the standard one.
+    let (model, run) = run_plain(&ana, &ana_thread).await;
+    assert_eq!(model, "google/gemini-2.5-flash-lite");
+    assert_eq!(ledger_of(&run).await[0].0, "google/gemini-2.5-flash-lite");
+    assert_eq!(run_plain(&beto, &beto_thread).await.0, "openai/gpt-6-luna");
+
+    // No cap per person (NULL): the same spending limits nobody.
+    set_user_cap(None).await;
+    assert_eq!(run_plain(&ana, &ana_thread).await.0, "openai/gpt-6-luna");
+
+    // A cap of 0 limits from the first call.
+    set_user_cap(Some(0)).await;
+    assert_eq!(
+        run_plain(&beto, &beto_thread).await.0,
+        "google/gemini-2.5-flash-lite"
+    );
+
+    // The tenant budget is checked first: spent with `pause`, its code wins over the person's.
+    set_user_cap(Some(50)).await;
+    set_settings(true, 1, "pause").await;
+    spend(10_000).await;
+    let (_, problem) = refused_run_as(&ana, &ana_thread, 429).await;
+    assert_eq!(problem["code"], "VANTIOS_QUOTA_EXHAUSTED");
 
     forget_spent().await;
     reset_settings().await;
@@ -604,4 +731,37 @@ async fn a_listed_record_never_hands_the_model_a_field_the_caller_cannot_read() 
     // Control: the same list for a user who may read it does carry the value.
     let seen = bodies_for(user_with(&grants(true)).await).await;
     assert!(seen.contains("SECRETO-88"));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, LIMITS_BASE_URL and OPENROUTER_STUB_ADDR"]
+async fn without_an_openrouter_configuration_the_model_list_is_the_builtin_table() {
+    let limits = env("LIMITS_BASE_URL");
+    let xff = format!("10.{}.{}.{}", rand_octet(), rand_octet(), rand_octet());
+    let token = login_at(&limits, ACME, &env("CONTRACT_USERNAME"), Some(&xff)).await;
+    let res = call_at(
+        &limits,
+        Method::GET,
+        ACME,
+        "/api/v1/admin/vantios/models",
+        Some(&token),
+        None,
+        Some(&xff),
+    )
+    .await;
+    res.assert_status(200);
+    assert_eq!(res.body["source"], "fallback");
+    assert!(res.body["fetchedAt"].is_string());
+    let ids: Vec<&str> = res.body["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&"openai/gpt-6-luna"), "{ids:?}");
+    assert!(ids.contains(&"google/gemini-2.5-flash-lite"), "{ids:?}");
+    assert!(
+        !ids.contains(&"vendor/free-model"),
+        "not the stub catalogue: {ids:?}"
+    );
 }

@@ -7,6 +7,7 @@ import type {
   VantiosLimitAction,
   PermissionSet,
   VantiosActionDto,
+  VantiosModelCatalogDto,
   VantiosSettingsDto,
   VantiosSuggestedQuestion,
   VantiosUsageDto,
@@ -17,12 +18,14 @@ import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
 import {
   ACTIONS_KEY,
   AdminApiError,
+  MODELS_KEY,
   PERMISSION_SETS_KEY,
   SETTINGS_KEY,
   USAGE_KEY,
   vantiosAdmin,
 } from './adminClient';
 import { formatCents, formatUsd, parseCents } from './money';
+import { ModelPicker, type CatalogState } from './ModelPicker';
 import { Field, Section, SwitchRow, btn, btnPrimary, inputClass } from './ui';
 
 // The api-types package has no runtime module: enum values are written as their wire strings.
@@ -34,12 +37,6 @@ const APPS = [
   { slug: 'sellium', label: 'Sellium' },
 ] as const;
 const MAX_QUESTIONS_PER_APP = 4;
-const KNOWN_MODELS = [
-  'google/gemini-2.5-flash-lite',
-  'google/gemini-2.5-flash',
-  'google/gemini-2.5-pro',
-  'openai/gpt-4o-mini',
-];
 const RETENTION_DAYS = [30, 90, 180, 365];
 const SOURCE_LABELS: Record<string, string> = {
   chat_web: 'Chat web',
@@ -66,6 +63,10 @@ const ACTION_APPS: Record<string, string> = {
 
 const BUDGET_ERROR = 'Ingresá un monto válido, por ejemplo 150,00.';
 const BUDGET_POINTER = '/monthlyBudgetCents';
+const CAP_ERROR = 'Ingresá un monto válido, por ejemplo 25,00, o dejalo vacío para no poner tope.';
+const CAP_POINTER = '/userMonthlyCapCents';
+/** The API stores the cap as a 32-bit number of cents. */
+const MAX_CAP_CENTS = 2_147_483_647;
 const SECTIONS = [
   ['general', 'General'],
   ['modelos', 'Modelos y consumo'],
@@ -75,30 +76,19 @@ const SECTIONS = [
 ] as const;
 
 const same = (a: VantiosSettingsDto, b: VantiosSettingsDto) => JSON.stringify(a) === JSON.stringify(b);
-const pointerOf = (field: string) => `/${field}`;
-
-function ModelSelect({
-  id,
-  value,
-  onChange,
-  aria,
-}: {
-  id: string;
-  value: string;
-  onChange: (v: string) => void;
-  aria: { 'aria-describedby': string; 'aria-invalid': boolean };
-}) {
-  const options = KNOWN_MODELS.includes(value) ? KNOWN_MODELS : [value, ...KNOWN_MODELS];
-  return (
-    <select id={id} className={inputClass} value={value} onChange={(e) => onChange(e.target.value)} {...aria}>
-      {options.map((m) => (
-        <option key={m} value={m}>
-          {m}
-        </option>
-      ))}
-    </select>
-  );
+/** The server sends `null` for "no cap per person"; the form keeps it absent so null and absent are the same value. */
+const normalize = (s: VantiosSettingsDto): VantiosSettingsDto => ({
+  ...s,
+  userMonthlyCapCents: s.userMonthlyCapCents ?? undefined,
+});
+/** `""` is no cap; an amount is whole cents; anything else is `'invalid'`. */
+function parseCap(text: string): number | undefined | 'invalid' {
+  if (text.trim() === '') return undefined;
+  const cents = parseCents(text);
+  return cents === null || cents > MAX_CAP_CENTS ? 'invalid' : cents;
 }
+const capText = (cents: number | undefined) => (cents === undefined ? '' : formatCents(cents));
+const pointerOf = (field: string) => `/${field}`;
 
 function UsageMeter({ usage, onLimit }: { usage: VantiosUsageDto; onLimit: VantiosLimitAction }) {
   const percent = Math.min(100, usage.percent);
@@ -148,22 +138,63 @@ function UsageMeter({ usage, onLimit }: { usage: VantiosUsageDto; onLimit: Vanti
       </div>
       <div className="grid gap-6 md:grid-cols-2">
         <div>
-          <h4 className="text-sm font-semibold text-text-main">Por persona (las que más usan)</h4>
-          {usage.topUsers.length === 0 ? (
+          <h4 className="text-sm font-semibold text-text-main">Por persona</h4>
+          {usage.users.length === 0 ? (
             <p className="mt-2 text-xs text-text-muted">Todavía no hay consumo este mes.</p>
           ) : (
-            <ul className="mt-2 divide-y divide-border-subtle text-sm">
-              {usage.topUsers.map((u) => (
-                <li key={u.userId} className="flex items-center justify-between gap-3 py-1.5">
-                  <span className="text-text-main">{u.name}</span>
-                  <span className="text-xs text-text-muted tabular-nums">
-                    {u.tokens.toLocaleString('es-AR')} tokens
-                  </span>
-                  <span className="font-mono tabular-nums text-text-main">{formatUsd(u.costCents)}</span>
-                </li>
-              ))}
-            </ul>
+            <table className="mt-2 w-full text-left text-sm">
+              <caption className="sr-only">Consumo del mes por persona</caption>
+              <thead className="text-xs text-text-muted">
+                <tr>
+                  <th scope="col" className="py-1 pr-2 font-medium">
+                    Persona
+                  </th>
+                  <th scope="col" className="py-1 pr-2 text-right font-medium">
+                    Tokens
+                  </th>
+                  <th scope="col" className="py-1 pr-2 text-right font-medium">
+                    Consumo
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Tope
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {usage.users.map((u) => (
+                  <tr key={u.userId}>
+                    <th scope="row" className="py-1.5 pr-2 font-normal text-text-main">
+                      {u.name}
+                    </th>
+                    <td className="py-1.5 pr-2 text-right text-xs text-text-muted tabular-nums">
+                      {u.tokens.toLocaleString('es-AR')}
+                    </td>
+                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-text-main">
+                      {formatUsd(u.costCents)}
+                    </td>
+                    <td className="py-1.5 text-xs">
+                      {u.capCents == null ? (
+                        <span className="text-text-muted">Sin tope</span>
+                      ) : u.capReached ? (
+                        <span className="font-semibold text-status-danger">
+                          Tope alcanzado ({formatUsd(u.capCents)})
+                        </span>
+                      ) : (
+                        <span className="text-text-muted">
+                          {u.capPercent ?? 0} % de {formatUsd(u.capCents)}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
+          <p className="mt-2 text-xs text-text-muted">
+            {usage.userCapCents == null
+              ? 'No hay tope por persona: cada una puede usar hasta el tope del equipo.'
+              : `Tope por persona: ${formatUsd(usage.userCapCents)} al mes.`}
+          </p>
         </div>
         <div>
           <h4 className="text-sm font-semibold text-text-main">Por origen</h4>
@@ -185,12 +216,19 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { showConfirm, dialog } = useConfirm();
-  const [saved, setSaved] = useState(initial);
-  const [draft, setDraft] = useState(initial);
+  const [saved, setSaved] = useState(() => normalize(initial));
+  const [draft, setDraft] = useState(() => normalize(initial));
   const [budgetText, setBudgetText] = useState(formatCents(initial.monthlyBudgetCents));
+  const [capInput, setCapInput] = useState(() => capText(normalize(initial).userMonthlyCapCents));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
+  const models = useQuery({ queryKey: MODELS_KEY, queryFn: vantiosAdmin.getModels, retry: false });
+  const catalogState: CatalogState = models.isPending
+    ? { status: 'pending' }
+    : models.isError
+      ? { status: 'error', retry: () => void models.refetch() }
+      : { status: 'ready', catalog: models.data satisfies VantiosModelCatalogDto };
   const usage = useQuery({ queryKey: USAGE_KEY, queryFn: vantiosAdmin.getUsage, retry: false });
   const actions = useQuery({ queryKey: ACTIONS_KEY, queryFn: vantiosAdmin.getActions, retry: false });
   const sets = useQuery({
@@ -200,7 +238,8 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
   });
 
   const budgetCents = parseCents(budgetText);
-  const dirty = !same(draft, saved) || budgetCents === null;
+  const capParsed = parseCap(capInput);
+  const dirty = !same(draft, saved) || budgetCents === null || capParsed === 'invalid';
 
   const clearErrors = (matches: (pointer: string) => boolean) =>
     setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([pointer]) => !matches(pointer))));
@@ -224,6 +263,17 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
   const onBudgetBlur = () => {
     if (budgetCents === null) setErrors((prev) => ({ ...prev, [BUDGET_POINTER]: BUDGET_ERROR }));
     else setBudgetText(formatCents(budgetCents));
+  };
+
+  const onCapChange = (text: string) => {
+    setCapInput(text);
+    clearErrors((pointer) => pointer === CAP_POINTER);
+    const parsed = parseCap(text);
+    if (parsed !== 'invalid') setDraft((d) => ({ ...d, userMonthlyCapCents: parsed }));
+  };
+  const onCapBlur = () => {
+    if (capParsed === 'invalid') setErrors((prev) => ({ ...prev, [CAP_POINTER]: CAP_ERROR }));
+    else setCapInput(capText(capParsed));
   };
 
   const toggleEnabled = async (next: boolean) => {
@@ -252,6 +302,7 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
   const discard = () => {
     setDraft(saved);
     setBudgetText(formatCents(saved.monthlyBudgetCents));
+    setCapInput(capText(saved.userMonthlyCapCents));
     setErrors({});
   };
 
@@ -262,13 +313,21 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
       document.getElementById('budget')?.focus();
       return;
     }
+    if (capParsed === 'invalid') {
+      setErrors((prev) => ({ ...prev, [CAP_POINTER]: CAP_ERROR }));
+      document.getElementById('userCap')?.focus();
+      return;
+    }
     setSaving(true);
     setErrors({});
     try {
-      const result = await vantiosAdmin.putSettings({ ...draft, monthlyBudgetCents: budgetCents });
+      const result = normalize(
+        await vantiosAdmin.putSettings({ ...draft, monthlyBudgetCents: budgetCents, userMonthlyCapCents: capParsed }),
+      );
       setSaved(result);
       setDraft(result);
       setBudgetText(formatCents(result.monthlyBudgetCents));
+      setCapInput(capText(result.userMonthlyCapCents));
       queryClient.setQueryData(SETTINGS_KEY, result);
       void queryClient.invalidateQueries({ queryKey: USAGE_KEY });
       toast({ title: 'Configuración de VantiOS guardada', type: 'success' });
@@ -438,8 +497,16 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
       <Section
         id="modelos"
         title="Modelos y consumo"
-        description="VantiOS elige el nivel según la complejidad de cada pedido. Los modelos se piden a OpenRouter."
+        description="VantiOS elige el nivel según la complejidad de cada pedido. Los modelos y sus precios vienen del catálogo de OpenRouter (solo los que pueden usar herramientas)."
       >
+        {models.data?.source === 'fallback' ? (
+          <p
+            role="status"
+            className="rounded-lg border border-status-warning/40 bg-status-warning/10 p-3 text-sm text-status-warning"
+          >
+            No se pudo consultar el catálogo de OpenRouter: se muestra una lista básica con precios de referencia.
+          </p>
+        ) : null}
         <div className="grid gap-4 md:grid-cols-3">
           {(
             [
@@ -453,11 +520,12 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
               <p className="text-xs text-text-muted">{hint}</p>
               <Field id={field} label={`Modelo ${title.toLowerCase()}`} error={errors[pointerOf(field)]}>
                 {(aria) => (
-                  <ModelSelect
+                  <ModelPicker
                     id={aria.id}
                     aria={aria}
                     value={draft[field]}
                     onChange={(v) => update({ [field]: v })}
+                    state={catalogState}
                   />
                 )}
               </Field>
@@ -469,7 +537,7 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
           <Field
             id="budget"
             label="Presupuesto mensual (USD)"
-            hint="Se guarda en centavos, sin redondeos. Se renueva el día 1 de cada mes."
+            hint="Se guarda en centavos, sin redondeos. Se renueva el día 1 de cada mes a las 00:00, hora de Buenos Aires."
             error={errors[BUDGET_POINTER]}
           >
             {(aria) => (
@@ -507,6 +575,30 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
                 value={draft.warnAtPercent}
                 onChange={(e) => update({ warnAtPercent: Number.parseInt(e.target.value, 10) || 0 })}
               />
+            )}
+          </Field>
+          <Field
+            id="userCap"
+            label="Tope mensual por persona (opcional)"
+            hint="En USD, se guarda en centavos. Vacío = sin tope por persona. Cada persona tiene el suyo: al llegar, se aplica «Al llegar al tope» solo a esa persona y el resto sigue."
+            error={errors[CAP_POINTER]}
+          >
+            {(aria) => (
+              <div className="flex items-center gap-2">
+                <span aria-hidden="true" className="text-sm text-text-muted">
+                  US$
+                </span>
+                <input
+                  {...aria}
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="Sin tope"
+                  className={inputClass}
+                  value={capInput}
+                  onChange={(e) => onCapChange(e.target.value)}
+                  onBlur={onCapBlur}
+                />
+              </div>
             )}
           </Field>
         </div>

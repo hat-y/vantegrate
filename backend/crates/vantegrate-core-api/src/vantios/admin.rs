@@ -13,7 +13,8 @@
 //! | `GET /versions`, `GET /versions/:n` | history; one version in full |
 //! | `POST /versions/:n/restore` | copies that version into the draft; no published/archived row is touched |
 //! | `GET /draft/diff`, `POST /draft/review` | line diff against the published version; checks before publishing |
-//! | `GET /usage` | the month so far: cost, budget, top 5 users, split by source |
+//! | `GET /models` | the selectable models with prices: OpenRouter's catalogue, or the built-in table |
+//! | `GET /usage` | the month so far: cost, budget, top 5 users, every user with their cap, split by source |
 //!
 //! The instructions of a client never give permissions (the core says so, and the review warns).
 
@@ -30,18 +31,20 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
-use vantegrate_core_store::vantios::{AiProfile, AiProfileContent, AiSettings};
+use vantegrate_core_store::vantios::{AiProfile, AiProfileContent, AiSettings, AiUsageByUser};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::vantios::{
     TOOL_USAGE, VantiosActionDto, VantiosActionPermissionSet, VantiosLimitAction,
-    VantiosProfileContentDto, VantiosProfileDiffDto, VantiosProfileDto, VantiosProfileStatus,
-    VantiosProfileVersionDto, VantiosProfileVersionSummaryDto, VantiosPublishResultDto,
-    VantiosReviewDto, VantiosSettingsDto, VantiosSuggestedQuestion, VantiosTone, VantiosUsageDto,
-    VantiosUsageSourceDto, VantiosUsageUserDto,
+    VantiosModelCatalogDto, VantiosModelSource, VantiosProfileContentDto, VantiosProfileDiffDto,
+    VantiosProfileDto, VantiosProfileStatus, VantiosProfileVersionDto,
+    VantiosProfileVersionSummaryDto, VantiosPublishResultDto, VantiosReviewDto, VantiosSettingsDto,
+    VantiosSuggestedQuestion, VantiosTone, VantiosUsageDto, VantiosUsageSourceDto,
+    VantiosUsageUserDto,
 };
 
 use super::actions_catalog::CATALOG;
+use super::models::{self, ModelList};
 use super::review;
 use crate::app::AppState;
 use crate::auth::parse_json;
@@ -53,7 +56,7 @@ use crate::vantios_prompt::NUCLEO_VERSION;
 
 const SECTION: &str = "vantios";
 const MICRO_PER_CENT: i128 = 10_000;
-const TOP_USERS: i64 = 5;
+const TOP_USERS: usize = 5;
 const MAX_FIELD_CHARS: usize = 2_000;
 const MAX_ADDENDUM_CHARS: usize = 600;
 const MAX_NOTE_CHARS: usize = 500;
@@ -63,6 +66,7 @@ const MAX_QUESTION_CHARS: usize = 120;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/settings", get(read_settings).put(write_settings))
+        .route("/models", get(list_models))
         .route("/actions", get(list_actions))
         .route("/profile", get(read_profile))
         .route("/draft", axum::routing::put(write_draft))
@@ -214,6 +218,7 @@ fn settings_dto(s: &AiSettings) -> VantiosSettingsDto {
         max_voice_seconds: u32::try_from(s.max_voice_seconds).unwrap_or(0),
         allow_user_history_delete: s.users_can_delete_history,
         redact_pii: s.mask_pii,
+        user_monthly_cap_cents: s.user_monthly_cap_cents.and_then(|c| i32::try_from(c).ok()),
     }
 }
 
@@ -228,8 +233,15 @@ fn too_long(max: usize, got: usize) -> String {
     format!("No puede superar los {max} caracteres (tiene {got}).")
 }
 
-/// The same limits as the table's CHECKs, with a Spanish message and a pointer per field.
-fn validate_settings(dto: &VantiosSettingsDto) -> Result<AiSettings, ApiError> {
+/// The same limits as the table's CHECKs, with a Spanish message and a pointer per field. The
+/// chosen models must be in `models` (OpenRouter's catalogue, or the built-in table when that is
+/// all there is); a model the tenant already has saved is accepted unchanged, so a model that
+/// disappeared upstream does not block every other change of the page.
+fn validate_settings(
+    dto: &VantiosSettingsDto,
+    models: &ModelList,
+    current: &AiSettings,
+) -> Result<AiSettings, ApiError> {
     let mut errors = Vec::new();
     let len = |s: &str| s.trim().chars().count();
     if !(1..=60).contains(&len(&dto.display_name)) {
@@ -238,17 +250,48 @@ fn validate_settings(dto: &VantiosSettingsDto) -> Result<AiSettings, ApiError> {
             "El nombre del asistente debe tener entre 1 y 60 caracteres.",
         ));
     }
-    for (pointer, label, value) in [
-        ("/lightModel", "liviano", &dto.light_model),
-        ("/standardModel", "estándar", &dto.standard_model),
-        ("/deepModel", "profundo", &dto.deep_model),
+    for (pointer, label, value, saved) in [
+        (
+            "/lightModel",
+            "liviano",
+            &dto.light_model,
+            &current.light_model,
+        ),
+        (
+            "/standardModel",
+            "estándar",
+            &dto.standard_model,
+            &current.standard_model,
+        ),
+        (
+            "/deepModel",
+            "profundo",
+            &dto.deep_model,
+            &current.deep_model,
+        ),
     ] {
+        let id = value.trim();
         if !(1..=200).contains(&len(value)) {
             errors.push(field_error(
                 pointer,
                 format!("El modelo {label} debe tener entre 1 y 200 caracteres."),
             ));
+        } else if id != saved && !models.contains(id) {
+            let origin = match models.source {
+                VantiosModelSource::Openrouter => "el catálogo de OpenRouter",
+                VantiosModelSource::Fallback => "la lista de modelos disponibles",
+            };
+            errors.push(field_error(
+                pointer,
+                format!("El modelo {label} «{id}» no está en {origin}. Elegí uno de la lista."),
+            ));
         }
+    }
+    if dto.user_monthly_cap_cents.is_some_and(|c| c < 0) {
+        errors.push(field_error(
+            "/userMonthlyCapCents",
+            "El tope mensual por persona no puede ser negativo.",
+        ));
     }
     if dto.monthly_budget_cents < 0 {
         errors.push(field_error(
@@ -333,6 +376,7 @@ fn validate_settings(dto: &VantiosSettingsDto) -> Result<AiSettings, ApiError> {
         users_can_delete_history: dto.allow_user_history_delete,
         mask_pii: dto.redact_pii,
         suggested_questions: suggested,
+        user_monthly_cap_cents: dto.user_monthly_cap_cents.map(i64::from),
     })
 }
 
@@ -370,6 +414,15 @@ async fn list_actions(
     Ok(Json(actions))
 }
 
+/// `GET /models`: what Setup offers for the three tiers, with prices (S14). A refresh of a copy
+/// older than 24 h happens here, never in the chat.
+async fn list_models(
+    State(state): State<AppState>,
+    _guard: VantiosAdmin,
+) -> Result<Json<VantiosModelCatalogDto>, ApiError> {
+    Ok(Json(models::load(&state).await.dto()))
+}
+
 async fn read_settings(
     State(state): State<AppState>,
     guard: VantiosAdmin,
@@ -385,11 +438,13 @@ async fn write_settings(
     body: Bytes,
 ) -> Result<Json<VantiosSettingsDto>, ApiError> {
     let dto: VantiosSettingsDto = parse_json(&body)?;
-    let next = validate_settings(&dto)?;
+    // Before the transaction: a refresh of the catalogue may take a while and holds no connection.
+    let models = models::load(&state).await;
     let actor = guard.principal.user.id;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     recheck_manage(&mut tx, actor).await?;
     let current = tx.ai_settings().await.map_err(|e| internal(&e))?;
+    let next = validate_settings(&dto, &models, &current)?;
     if current != next {
         tx.upsert_ai_settings(&next, Some(actor))
             .await
@@ -820,6 +875,21 @@ fn percent_of(spent_micro_usd: i64, budget_cents: i64) -> u32 {
     u32::try_from(i128::from(spent_micro_usd) * 100 / budget).unwrap_or(u32::MAX)
 }
 
+/// One person's month with the status against the per-person cap (S15).
+fn user_usage(u: AiUsageByUser, cap_cents: Option<i64>) -> VantiosUsageUserDto {
+    VantiosUsageUserDto {
+        user_id: u.user_id.to_string(),
+        name: u.name,
+        tokens: u.tokens,
+        cost_micro_usd: u.cost_micro_usd,
+        cost_cents: cents(u.cost_micro_usd),
+        cap_cents: cap_cents.and_then(|c| i32::try_from(c).ok()),
+        cap_percent: cap_cents.map(|c| percent_of(u.cost_micro_usd, c)),
+        cap_reached: cap_cents
+            .is_some_and(|c| i128::from(u.cost_micro_usd) >= i128::from(c) * MICRO_PER_CENT),
+    }
+}
+
 async fn read_usage(
     State(state): State<AppState>,
     guard: VantiosUsageViewer,
@@ -830,11 +900,12 @@ async fn read_usage(
         .ai_usage_month_to_date_micro_usd()
         .await
         .map_err(|e| internal(&e))?;
-    let top = tx
-        .ai_usage_top_users(TOP_USERS)
-        .await
-        .map_err(|e| internal(&e))?;
+    let everyone = tx.ai_usage_by_user().await.map_err(|e| internal(&e))?;
     let sources = tx.ai_usage_by_source().await.map_err(|e| internal(&e))?;
+    let users: Vec<VantiosUsageUserDto> = everyone
+        .into_iter()
+        .map(|u| user_usage(u, settings.user_monthly_cap_cents))
+        .collect();
     let percent = percent_of(spent, settings.monthly_budget_cents);
     let warn_at = u8::try_from(settings.alert_threshold_pct).unwrap_or(100);
     Ok(Json(VantiosUsageDto {
@@ -844,16 +915,11 @@ async fn read_usage(
         percent,
         warn_at_percent: warn_at,
         over_warning: percent >= u32::from(warn_at),
-        top_users: top
-            .into_iter()
-            .map(|u| VantiosUsageUserDto {
-                user_id: u.user_id.to_string(),
-                name: u.name,
-                tokens: u.tokens,
-                cost_micro_usd: u.cost_micro_usd,
-                cost_cents: cents(u.cost_micro_usd),
-            })
-            .collect(),
+        top_users: users.iter().take(TOP_USERS).cloned().collect(),
+        user_cap_cents: settings
+            .user_monthly_cap_cents
+            .and_then(|c| i32::try_from(c).ok()),
+        users,
         by_source: sources
             .into_iter()
             .map(|s| VantiosUsageSourceDto {
@@ -879,6 +945,14 @@ mod tests {
         settings_dto(&AiSettings::default())
     }
 
+    fn fallback() -> ModelList {
+        ModelList::fallback(chrono::Utc::now())
+    }
+
+    fn validate(dto: &VantiosSettingsDto) -> Result<AiSettings, ApiError> {
+        validate_settings(dto, &fallback(), &AiSettings::default())
+    }
+
     fn pointers(err: &ApiError) -> Vec<&str> {
         err.errors.iter().map(|e| e.pointer.as_str()).collect()
     }
@@ -886,7 +960,7 @@ mod tests {
     #[test]
     fn the_default_settings_are_valid_and_round_trip() {
         let dto = settings();
-        let back = validate_settings(&dto).unwrap();
+        let back = validate(&dto).unwrap();
         assert_eq!(back, AiSettings::default());
         assert_eq!(settings_dto(&back), dto);
     }
@@ -901,7 +975,7 @@ mod tests {
         dto.retention_days = 45;
         dto.max_attachment_mb = 101;
         dto.max_voice_seconds = 601;
-        let err = validate_settings(&dto).unwrap_err();
+        let err = validate(&dto).unwrap_err();
         assert_eq!(err.status, StatusCode::BAD_REQUEST);
         assert_eq!(
             pointers(&err),
@@ -920,7 +994,7 @@ mod tests {
             "El aviso debe estar entre 1 % y 100 % del cupo."
         );
         dto.warn_at_percent = 101;
-        assert!(pointers(&validate_settings(&dto).unwrap_err()).contains(&"/warnAtPercent"));
+        assert!(pointers(&validate(&dto).unwrap_err()).contains(&"/warnAtPercent"));
     }
 
     #[test]
@@ -932,13 +1006,13 @@ mod tests {
         };
         dto.suggested_questions = (0..4).map(|i| q("arconte", &format!("p{i}"))).collect();
         dto.suggested_questions.push(q("sellium", &"a".repeat(120)));
-        let ok = validate_settings(&dto).unwrap();
+        let ok = validate(&dto).unwrap();
         assert_eq!(ok.suggested_questions["arconte"].len(), 4);
         dto.suggested_questions.push(q("arconte", "quinta"));
         dto.suggested_questions.push(q("sellium", &"a".repeat(121)));
         dto.suggested_questions.push(q("Mala App", "hola"));
         dto.suggested_questions.push(q("sellium", "  "));
-        let err = validate_settings(&dto).unwrap_err();
+        let err = validate(&dto).unwrap_err();
         assert_eq!(
             pointers(&err),
             [
@@ -997,5 +1071,76 @@ mod tests {
         assert_eq!(percent_of(60_000_000, 5000), 120);
         assert_eq!(percent_of(0, 0), 0);
         assert_eq!(percent_of(1, 0), 100);
+    }
+
+    #[test]
+    fn a_model_outside_the_list_is_refused_in_spanish_unless_it_is_the_one_already_saved() {
+        let mut dto = settings();
+        dto.standard_model = "vendor/otro-modelo".into();
+        dto.deep_model = "openai/gpt-6-luna".into();
+        let err = validate(&dto).unwrap_err();
+        assert_eq!(pointers(&err), ["/standardModel"]);
+        assert_eq!(
+            err.errors[0].detail,
+            "El modelo estándar «vendor/otro-modelo» no está en la lista de modelos disponibles. Elegí uno de la lista."
+        );
+        // With OpenRouter's catalogue the message names it.
+        let mut live = fallback();
+        live.source = VantiosModelSource::Openrouter;
+        let err = validate_settings(&dto, &live, &AiSettings::default()).unwrap_err();
+        assert!(err.errors[0].detail.contains("catálogo de OpenRouter"));
+        // The same id already saved passes: a model that left the catalogue must not block
+        // every other change.
+        let saved = AiSettings {
+            standard_model: "vendor/otro-modelo".into(),
+            ..AiSettings::default()
+        };
+        assert!(validate_settings(&dto, &live, &saved).is_ok());
+    }
+
+    #[test]
+    fn the_cap_per_person_is_optional_and_never_negative() {
+        let mut dto = settings();
+        assert_eq!(dto.user_monthly_cap_cents, None);
+        assert_eq!(validate(&dto).unwrap().user_monthly_cap_cents, None);
+        dto.user_monthly_cap_cents = Some(2_500);
+        let ok = validate(&dto).unwrap();
+        assert_eq!(ok.user_monthly_cap_cents, Some(2_500));
+        assert_eq!(settings_dto(&ok).user_monthly_cap_cents, Some(2_500));
+        dto.user_monthly_cap_cents = Some(0);
+        assert_eq!(validate(&dto).unwrap().user_monthly_cap_cents, Some(0));
+        dto.user_monthly_cap_cents = Some(-1);
+        let err = validate(&dto).unwrap_err();
+        assert_eq!(pointers(&err), ["/userMonthlyCapCents"]);
+        assert_eq!(
+            err.errors[0].detail,
+            "El tope mensual por persona no puede ser negativo."
+        );
+    }
+
+    #[test]
+    fn each_person_shows_their_status_against_the_cap() {
+        let user = |cost| AiUsageByUser {
+            user_id: Uuid::nil(),
+            name: "Ana".into(),
+            tokens: 10,
+            cost_micro_usd: cost,
+        };
+        let none = user_usage(user(9_999_999), None);
+        assert_eq!(
+            (none.cap_cents, none.cap_percent, none.cap_reached),
+            (None, None, false)
+        );
+        // Cap of 100 cents = 1_000_000 micro-USD.
+        let under = user_usage(user(250_000), Some(100));
+        assert_eq!(
+            (under.cap_cents, under.cap_percent, under.cap_reached),
+            (Some(100), Some(25), false)
+        );
+        assert_eq!(under.cost_cents, 25);
+        let at = user_usage(user(1_000_000), Some(100));
+        assert_eq!((at.cap_percent, at.cap_reached), (Some(100), true));
+        let over = user_usage(user(1_500_000), Some(100));
+        assert_eq!((over.cap_percent, over.cap_reached), (Some(150), true));
     }
 }

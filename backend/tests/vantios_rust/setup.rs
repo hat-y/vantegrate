@@ -109,8 +109,9 @@ async fn every_admin_route_is_a_403_for_a_user_without_setup_manage_and_changes_
     let audit_before = audit().await.len();
     let calls_before = stub::count();
 
-    let routes: [(Method, &str, Option<Value>); 13] = [
+    let routes: [(Method, &str, Option<Value>); 14] = [
         (Method::GET, "/settings", None),
+        (Method::GET, "/models", None),
         (Method::GET, "/actions", None),
         (Method::PUT, "/settings", Some(json!({}))),
         (Method::GET, "/profile", None),
@@ -189,6 +190,12 @@ async fn settings_have_defaults_validate_with_spanish_field_errors_and_store_not
     assert_eq!(defaults.body["maxAttachmentMb"], 10);
     assert_eq!(defaults.body["maxVoiceSeconds"], 90);
     assert_eq!(defaults.body["suggestedQuestions"], json!([]));
+    // S14/S18: the platform default of the standard model, for a tenant that never saved settings;
+    // S15: no cap per person.
+    assert_eq!(defaults.body["standardModel"], "openai/gpt-6-luna");
+    assert_eq!(defaults.body["lightModel"], "google/gemini-2.5-flash-lite");
+    assert_eq!(defaults.body["deepModel"], "google/gemini-2.5-pro");
+    assert!(defaults.body["userMonthlyCapCents"].is_null());
     let audit_before = audit().await.len();
 
     let mut bad = defaults.body.clone();
@@ -250,6 +257,157 @@ async fn settings_have_defaults_validate_with_spanish_field_errors_and_store_not
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_model_list_has_the_tool_capable_catalogue_with_exact_prices_and_a_source() {
+    stub::ensure();
+    let token = admin().await;
+    let res = admin_call(Method::GET, "/models", &token, None).await;
+    res.assert_status(200);
+    assert_eq!(res.body["source"], "openrouter");
+    let fetched = res.body["fetchedAt"].as_str().unwrap();
+    assert!(fetched.contains('T'), "RFC 3339: {fetched}");
+    let models = res.body["models"].as_array().unwrap();
+    let ids: Vec<&str> = models.iter().map(|m| m["id"].as_str().unwrap()).collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    assert_eq!(ids, sorted, "sorted by id");
+    assert!(
+        !ids.contains(&"vendor/no-tools"),
+        "only models that call tools: {ids:?}"
+    );
+    let luna = models
+        .iter()
+        .find(|m| m["id"] == "openai/gpt-6-luna")
+        .unwrap();
+    assert_eq!(luna["name"], "OpenAI: GPT-6 Luna");
+    assert_eq!(luna["contextLength"], 400_000);
+    // "0.0000001" and "0.0000005" USD per token = 100000 and 500000 micro-USD per 1M tokens.
+    assert_eq!(luna["inputMicroUsdPerMtok"], 100_000);
+    assert_eq!(luna["outputMicroUsdPerMtok"], 500_000);
+    assert_eq!(luna["inputPriceDisplay"], "US$ 0,10");
+    assert_eq!(luna["outputPriceDisplay"], "US$ 0,50");
+    let free = models
+        .iter()
+        .find(|m| m["id"] == "vendor/free-model")
+        .unwrap();
+    assert_eq!(free["inputMicroUsdPerMtok"], 0);
+    assert_eq!(free["outputPriceDisplay"], "US$ 0,00");
+    let pro = models
+        .iter()
+        .find(|m| m["id"] == "google/gemini-2.5-pro")
+        .unwrap();
+    assert_eq!(pro["inputMicroUsdPerMtok"], 1_250_000);
+    assert_eq!(pro["outputMicroUsdPerMtok"], 10_000_000);
+    assert_eq!(pro["outputPriceDisplay"], "US$ 10,00");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_model_outside_the_catalogue_is_refused_in_spanish_and_stores_nothing() {
+    stub::ensure();
+    reset_settings().await;
+    let token = admin().await;
+    let current = admin_call(Method::GET, "/settings", &token, None).await;
+    let audit_before = audit().await.len();
+
+    let mut bad = current.body.clone();
+    bad["standardModel"] = json!("vendor/otro-modelo");
+    bad["deepModel"] = json!("vendor/no-tools");
+    bad["lightModel"] = json!("vendor/free-model");
+    let refused = admin_call(Method::PUT, "/settings", &token, Some(bad)).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(code_of(&refused), "VALIDATION_ERROR");
+    let errors = refused.body["errors"].as_array().unwrap();
+    let pointers: Vec<&str> = errors
+        .iter()
+        .map(|e| e["pointer"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        pointers,
+        ["/standardModel", "/deepModel"],
+        "free-model is in the catalogue"
+    );
+    assert_eq!(
+        errors[0]["detail"],
+        "El modelo estándar «vendor/otro-modelo» no está en el catálogo de OpenRouter. Elegí uno de la lista."
+    );
+    let after = admin_call(Method::GET, "/settings", &token, None).await;
+    assert_eq!(after.body, current.body);
+    assert_eq!(audit().await.len(), audit_before);
+    assert_eq!(count_where("ai_tenant_settings", "true").await, 0);
+
+    let mut good = current.body.clone();
+    good["standardModel"] = json!("vendor/free-model");
+    admin_call(Method::PUT, "/settings", &token, Some(good.clone()))
+        .await
+        .assert_status(200);
+    assert_eq!(
+        admin_call(Method::GET, "/settings", &token, None)
+            .await
+            .body["standardModel"],
+        "vendor/free-model"
+    );
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_cap_per_person_is_stored_in_cents_cleared_with_null_and_never_negative() {
+    stub::ensure();
+    reset_settings().await;
+    let token = admin().await;
+    let current = admin_call(Method::GET, "/settings", &token, None).await;
+    let pool = sql().await;
+    let stored = || async {
+        sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT user_monthly_cap_cents FROM ai_tenant_settings WHERE tenant_id = $1",
+        )
+        .bind(tenant_id(&sql().await).await)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    let mut next = current.body.clone();
+    next["userMonthlyCapCents"] = json!(1_250);
+    let saved = admin_call(Method::PUT, "/settings", &token, Some(next.clone())).await;
+    saved.assert_status(200);
+    assert_eq!(saved.body["userMonthlyCapCents"], 1_250);
+    assert_eq!(stored().await, Some(1_250));
+    assert_eq!(
+        admin_call(Method::GET, "/settings", &token, None)
+            .await
+            .body["userMonthlyCapCents"],
+        1_250
+    );
+
+    next["userMonthlyCapCents"] = json!(-1);
+    let refused = admin_call(Method::PUT, "/settings", &token, Some(next.clone())).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.body["errors"][0]["pointer"], "/userMonthlyCapCents");
+    assert_eq!(
+        refused.body["errors"][0]["detail"],
+        "El tope mensual por persona no puede ser negativo."
+    );
+    next["userMonthlyCapCents"] = json!(12.5);
+    assert_eq!(
+        admin_call(Method::PUT, "/settings", &token, Some(next.clone()))
+            .await
+            .status,
+        400,
+        "money is an integer"
+    );
+    assert_eq!(stored().await, Some(1_250), "a refused PUT stores nothing");
+
+    next["userMonthlyCapCents"] = Value::Null;
+    admin_call(Method::PUT, "/settings", &token, Some(next))
+        .await
+        .assert_status(200);
+    assert_eq!(stored().await, None, "null is no cap");
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn a_settings_change_is_stored_in_cents_audited_once_and_a_repeat_writes_nothing() {
     reset_settings().await;
     let token = admin().await;
@@ -267,7 +425,8 @@ async fn a_settings_change_is_stored_in_cents_audited_once_and_a_repeat_writes_n
     next["maxVoiceSeconds"] = json!(120);
     next["allowUserHistoryDelete"] = json!(false);
     next["redactPii"] = json!(false);
-    next["standardModel"] = json!("vendor/otro-modelo");
+    next["standardModel"] = json!("google/gemini-2.5-pro");
+    next["userMonthlyCapCents"] = json!(2_500);
     next["suggestedQuestions"] = json!([
         {"appSlug": "arconte", "text": "¿Qué falta aprobar?"},
         {"appSlug": "arconte", "text": "¿Qué vence esta semana?"},
@@ -1034,7 +1193,7 @@ async fn the_playground_answers_with_the_draft_as_a_narrower_set_and_stores_no_t
     .await
     .unwrap();
     assert_eq!(user, Some(sub(&token)));
-    assert_eq!(model, "google/gemini-2.5-flash");
+    assert_eq!(model, "openai/gpt-6-luna");
     assert_eq!(tokens_in, 1000);
     assert!(cost > 0);
     reset_profiles().await;
@@ -1234,12 +1393,13 @@ async fn usage_matches_the_ledger_with_the_top_five_users_and_the_split_by_sourc
         .await
         .unwrap();
     }
-    // Last month does not count.
+    // Last month does not count: one second before the Buenos Aires month starts (the 1st at
+    // 00:00 local time, 03:00 UTC).
     sqlx::query(
         "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, source, model, cost_micro_usd, created_at) \
          VALUES ($1, $2, $3, 'chat_web', 'test/usage', 9000000, \
-                 date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' \
-                 - interval '1 day')",
+                 date_trunc('month', clock_timestamp() AT TIME ZONE 'America/Argentina/Buenos_Aires') \
+                 AT TIME ZONE 'America/Argentina/Buenos_Aires' - interval '1 second')",
     )
     .bind(Uuid::now_v7())
     .bind(tenant)
@@ -1308,6 +1468,97 @@ async fn usage_matches_the_ledger_with_the_top_five_users_and_the_split_by_sourc
     let tight = admin_call(Method::GET, "/usage", &token, None).await;
     assert_eq!(tight.body["percent"], 92);
     assert_eq!(tight.body["overWarning"], true);
+    reset_ledger().await;
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn usage_lists_every_person_with_their_status_against_the_cap() {
+    reset_ledger().await;
+    set_settings(true, 5000, "degrade").await;
+    set_user_cap(Some(100)).await; // 100 cents = 1_000_000 micro-USD
+    let token = admin().await;
+    let mut users = Vec::new();
+    for _ in 0..7 {
+        users.push(sub(&user_with_exact(&[]).await));
+    }
+    // Seven people (more than the top five), biggest first: 1.5, 1.0, 0.5, 0.4, 0.3, 0.2, 0.1.
+    let costs = [
+        1_500_000i64,
+        1_000_000,
+        500_000,
+        400_000,
+        300_000,
+        200_000,
+        100_000,
+    ];
+    for (user, cost) in users.iter().zip(costs) {
+        spend_as(*user, cost).await;
+    }
+    // Another month does not count.
+    let pool = sql().await;
+    sqlx::query(
+        "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, source, model, cost_micro_usd, created_at) \
+         VALUES ($1, $2, $3, 'chat_web', 'test/spent', 9000000, \
+                 date_trunc('month', clock_timestamp() AT TIME ZONE 'America/Argentina/Buenos_Aires') \
+                 AT TIME ZONE 'America/Argentina/Buenos_Aires' - interval '1 second')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant_id(&pool).await)
+    .bind(users[6])
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let usage = admin_call(Method::GET, "/usage", &token, None).await;
+    usage.assert_status(200);
+    assert_eq!(usage.body["userCapCents"], 100);
+    assert_eq!(usage.body["topUsers"].as_array().unwrap().len(), 5);
+    let all = usage.body["users"].as_array().unwrap();
+    assert_eq!(
+        all.len(),
+        7,
+        "every person with usage this month, not only the top five"
+    );
+    let shape: Vec<(String, i64, i64, i64, bool)> = all
+        .iter()
+        .map(|u| {
+            (
+                u["userId"].as_str().unwrap().to_string(),
+                u["costMicroUsd"].as_i64().unwrap(),
+                u["capCents"].as_i64().unwrap(),
+                u["capPercent"].as_i64().unwrap(),
+                u["capReached"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (users[0].to_string(), 1_500_000, 100, 150, true),
+            (users[1].to_string(), 1_000_000, 100, 100, true),
+            (users[2].to_string(), 500_000, 100, 50, false),
+            (users[3].to_string(), 400_000, 100, 40, false),
+            (users[4].to_string(), 300_000, 100, 30, false),
+            (users[5].to_string(), 200_000, 100, 20, false),
+            (users[6].to_string(), 100_000, 100, 10, false),
+        ]
+    );
+    assert_eq!(
+        usage.body["topUsers"][0], all[0],
+        "the top list is the head of the full one"
+    );
+
+    // Without a cap nobody is "reached" and there are no percentages.
+    set_user_cap(None).await;
+    let open = admin_call(Method::GET, "/usage", &token, None).await;
+    assert!(open.body["userCapCents"].is_null());
+    let first = &open.body["users"][0];
+    assert!(first["capCents"].is_null() && first["capPercent"].is_null());
+    assert_eq!(first["capReached"], false);
+    assert_eq!(open.body["users"].as_array().unwrap().len(), 7);
+    forget_spent().await;
     reset_ledger().await;
     reset_settings().await;
 }

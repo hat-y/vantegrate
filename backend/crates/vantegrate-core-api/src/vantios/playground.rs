@@ -239,7 +239,11 @@ pub(super) async fn run(
         .map_err(|e| internal(&e))?;
     // A disabled VantiOS can still be tried from Setup (that is how it is configured); a spent
     // budget with the `pause` policy cannot, like the chat.
-    let model = match run::choose_model(&settings, spent) {
+    let user_spent = tx
+        .ai_usage_month_to_date_micro_usd_for_user(caller.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let model = match run::choose_model(&settings, spent, user_spent) {
         Ok(choice) => choice.model,
         Err(Gate::Disabled) => settings.standard_model.clone(),
         Err(gate) => return Err(run::gate_error(gate, chrono::Utc::now())),
@@ -313,9 +317,11 @@ pub(super) async fn run(
 
     let mut messages = composed.system_messages();
     messages.push(vantegrate_core_outbound::LlmMessage::User { content: text });
+    let price = super::models::price_for(&state, &model).await;
     let input = turn::RunInput {
         message_id: new_id(),
         model,
+        price,
         messages,
         tools: tools::tool_defs(&catalog),
         catalog: catalog.iter().map(|n| (*n).to_string()).collect(),

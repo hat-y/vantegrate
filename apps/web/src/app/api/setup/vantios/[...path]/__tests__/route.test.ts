@@ -100,6 +100,19 @@ describe('/api/setup/vantios/*', () => {
     ]);
   });
 
+  it('relays the read-only model catalogue and refuses writing it', async () => {
+    await up(() => ({ body: '{"source":"openrouter","models":[]}' }));
+    const get = await call('GET', 'models');
+    expect(get.status).toBe(200);
+    expect(await get.json()).toEqual({ source: 'openrouter', models: [] });
+    expect((await call('PUT', 'models', '{}')).status).toBe(405);
+    expect((await call('POST', 'models')).status).toBe(405);
+    expect((await call('GET', 'models/extra')).status).toBe(404);
+    expect(upstream().map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET /api/v1/admin/vantios/models',
+    ]);
+  });
+
   it('keeps the RFC 9457 field errors of a 422 for the form', async () => {
     await up(() => ({
       status: 422,

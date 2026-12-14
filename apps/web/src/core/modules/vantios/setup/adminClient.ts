@@ -1,6 +1,7 @@
 import type {
   PermissionSet,
   VantiosActionDto,
+  VantiosModelCatalogDto,
   VantiosProfileContentDto,
   VantiosProfileDiffDto,
   VantiosProfileDto,
@@ -70,6 +71,7 @@ const send = (method: string, body?: unknown): RequestInit => ({
 export const vantiosAdmin = {
   getSettings: () => request<VantiosSettingsDto>('settings'),
   putSettings: (dto: VantiosSettingsDto) => request<VantiosSettingsDto>('settings', send('PUT', dto)),
+  getModels: () => request<VantiosModelCatalogDto>('models'),
   getActions: () => request<VantiosActionDto[]>('actions'),
   getUsage: () => request<VantiosUsageDto>('usage'),
   getProfile: () => request<VantiosProfileDto>('profile'),
@@ -91,6 +93,7 @@ export const vantiosAdmin = {
 };
 
 export const SETTINGS_KEY = ['setup', 'vantios', 'settings'] as const;
+export const MODELS_KEY = ['setup', 'vantios', 'models'] as const;
 export const ACTIONS_KEY = ['setup', 'vantios', 'actions'] as const;
 export const USAGE_KEY = ['setup', 'vantios', 'usage'] as const;
 export const PROFILE_KEY = ['setup', 'vantios', 'profile'] as const;
