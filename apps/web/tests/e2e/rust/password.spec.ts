@@ -19,8 +19,8 @@ test.describe('temporary password', () => {
   }) => {
     await page.goto(tenantUrl(SLUG, '/login'));
     await page.getByLabel('Correo electrónico').fill(EMAIL);
-    await page.getByLabel('Contraseña').fill(TEMPORARY);
-    await page.getByRole('button', { name: 'Entrar' }).click();
+    await page.getByLabel('Contraseña', { exact: true }).fill(TEMPORARY);
+    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
 
     // The login works, but every page of the app leads to the change page.
     await page.waitForURL('**/account/password');
@@ -68,11 +68,11 @@ test.describe('temporary password', () => {
     await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
     await page.waitForURL('**/login');
     await page.getByLabel('Correo electrónico').fill(EMAIL);
-    await page.getByLabel('Contraseña').fill(TEMPORARY);
-    await page.getByRole('button', { name: 'Entrar' }).click();
+    await page.getByLabel('Contraseña', { exact: true }).fill(TEMPORARY);
+    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
     await expect(page.locator('main [role="alert"]')).toBeVisible();
-    await page.getByLabel('Contraseña').fill(NEW_PASSWORD);
-    await page.getByRole('button', { name: 'Entrar' }).click();
+    await page.getByLabel('Contraseña', { exact: true }).fill(NEW_PASSWORD);
+    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
     // Same landing as above: no forced change any more.
     await page.waitForURL((url) => url.pathname !== '/login' && url.pathname !== '/account/password');
     expect(new URL(page.url()).pathname).not.toBe('/account/password');

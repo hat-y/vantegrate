@@ -1,0 +1,10 @@
+{
+  "title": "Acceso a Vantegrate: login, olvidé mi contraseña y crear contraseña",
+  "brief": "Rediseño de las páginas públicas de acceso de cada cliente (login, «¿Olvidaste tu contraseña?» y crear o elegir contraseña desde el enlace del correo), con barra de fortaleza de contraseña.",
+  "feature": "odd/tasks/user-onboarding.md",
+  "artboards": [
+    { "file": "01-tarjeta-centrada.html", "title": "Tarjeta centrada", "tradeoff": "Clásica, enfocada y rápida de entender; poca presencia de marca", "width": 1440, "height": 900 },
+    { "file": "02-panel-dividido.html", "title": "Panel dividido con marca", "tradeoff": "Mucha presencia de marca y del cliente; en celular el panel de marca se resume", "width": 1440, "height": 900 },
+    { "file": "03-pasos-guiados.html", "title": "Pasos guiados", "tradeoff": "Una cosa por pantalla y muy claro para quien entra por primera vez; un paso más para iniciar sesión", "width": 1440, "height": 900 }
+  ]
+}

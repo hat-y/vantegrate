@@ -512,7 +512,7 @@ async fn a_new_password_must_meet_the_policy_and_a_refusal_does_not_spend_the_li
 
     for (body, pointer) in [
         (
-            json!({ "token": token, "newPassword": "short-1!" }),
+            json!({ "token": token, "newPassword": "Sh0rt!" }),
             "/newPassword",
         ),
         (json!({ "token": token, "newPassword": "" }), "/newPassword"),
@@ -551,8 +551,91 @@ async fn a_new_password_must_meet_the_policy_and_a_refusal_does_not_spend_the_li
         "the link is still alive"
     );
     assert_eq!(login_res(&acme(), &who, PASSWORD).await.status, 401);
-    // Exactly 12 characters is enough.
-    assert_eq!(redeem(&acme(), &token, "Twelve-ch-1!").await.status, 204);
+    // Eight characters are enough when the strength reaches «Media» (S6).
+    assert_eq!(redeem(&acme(), &token, "Zq7!mK2p").await.status, 204);
+}
+
+/// The `errors` entries of a PASSWORD_TOO_WEAK problem as `(level, hints)`.
+fn weakness(res: &Res) -> (i64, Vec<String>) {
+    let details: Vec<&str> = res.body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            assert_eq!(e["pointer"], "/newPassword", "{}", res.body);
+            e["detail"].as_str().unwrap()
+        })
+        .collect();
+    let level = details
+        .iter()
+        .find_map(|d| d.strip_prefix("level:"))
+        .expect("a level entry")
+        .parse()
+        .unwrap();
+    let hints = details
+        .iter()
+        .filter_map(|d| d.strip_prefix("hint:"))
+        .map(str::to_string)
+        .collect();
+    (level, hints)
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR (run-rust.sh)"]
+async fn a_weak_new_password_is_refused_with_level_and_hints_and_leaves_link_and_hash_alone() {
+    let admin = admin().await;
+    let who = email("weak");
+    invite(&admin, &who, &[]).await;
+    let token = token_in(&mailbox::wait_for_mails(&who, 1).await[0]);
+    let pool = sql().await;
+    let hash_of = |pool: sqlx::PgPool, who: String| async move {
+        sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE email = $1")
+            .bind(who)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = hash_of(pool.clone(), who.clone()).await;
+
+    // Common, sequential, a year of the client's name, and derived from the email: all level 0.
+    for weak in [
+        "12345678",
+        "password123",
+        "acme2024!",
+        &format!("{}Xx", who.split('@').next().unwrap()),
+    ] {
+        let res = redeem(&acme(), &token, weak).await;
+        res.assert_problem(400, "PASSWORD_TOO_WEAK");
+        let (level, hints) = weakness(&res);
+        assert!(level < 2, "{weak}: level {level}");
+        assert!(!hints.is_empty(), "{weak}: {}", res.body);
+        assert_eq!(hash_of(pool.clone(), who.clone()).await, before, "{weak}");
+        assert_eq!(
+            token_info(&acme(), &token).await.status,
+            200,
+            "the link survives {weak}"
+        );
+    }
+    let res = redeem(&acme(), &token, "12345678").await;
+    let (level, hints) = weakness(&res);
+    assert_eq!(level, 0);
+    assert!(hints.contains(&"avoid_common".to_string()), "{hints:?}");
+    assert!(hints.contains(&"avoid_sequence".to_string()), "{hints:?}");
+    assert_eq!(login_res(&acme(), &who, "12345678").await.status, 401);
+
+    // Any character is allowed (S7): spaces, accents and emoji in a passphrase.
+    assert_eq!(
+        redeem(&acme(), &token, "ñandú árbol 😀 secreto")
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        login_res(&acme(), &who, "ñandú árbol 😀 secreto")
+            .await
+            .status,
+        200
+    );
 }
 
 async fn call_raw(host: &str, path: &str, raw_body: &str) -> u16 {

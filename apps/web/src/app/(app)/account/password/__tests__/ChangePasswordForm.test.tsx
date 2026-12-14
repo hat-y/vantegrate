@@ -18,11 +18,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function fill(current: string, next: string, confirm = next) {
+const save = () => screen.getByRole('button', { name: 'Cambiar contraseña' }) as HTMLButtonElement;
+
+function type(current: string, next: string, confirm = next) {
   fireEvent.change(screen.getByLabelText('Contraseña actual'), { target: { value: current } });
   fireEvent.change(screen.getByLabelText('Nueva contraseña'), { target: { value: next } });
   fireEvent.change(screen.getByLabelText('Repetir nueva contraseña'), { target: { value: confirm } });
-  fireEvent.click(screen.getByRole('button', { name: 'Cambiar contraseña' }));
+}
+
+function fill(current: string, next: string, confirm = next) {
+  type(current, next, confirm);
+  fireEvent.click(save());
 }
 
 describe('ChangePasswordForm', () => {
@@ -34,15 +40,41 @@ describe('ChangePasswordForm', () => {
     expect(screen.queryByText(/Tu contraseña es temporal/)).toBeNull();
   });
 
-  it('refuses short, repeated and unconfirmed passwords without calling the server', async () => {
+  it('keeps the button disabled for weak, repeated and unconfirmed passwords and never calls the server', () => {
     render(<ChangePasswordForm forced />);
-    fill('Temporal-pass-123', 'corta');
-    expect((await screen.findByRole('alert')).textContent).toMatch(/al menos 12 caracteres/);
-    fill('Temporal-pass-123', 'Temporal-pass-123');
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/distinta de la actual/));
-    fill('Temporal-pass-123', 'Nueva-clave-segura-1', 'Nueva-clave-segura-2');
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/no coincide/));
+    expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe('Sin contraseña');
+    type('Temporal-pass-123', 'corta');
+    expect(screen.getByRole('meter').getAttribute('aria-valuetext')).toBe('Muy débil');
+    expect(save().disabled).toBe(true);
+    type('Temporal-pass-123', '12345678');
+    expect(save().disabled).toBe(true);
+    type('Temporal-pass-123', 'Temporal-pass-123');
+    expect(screen.getByRole('alert').textContent).toMatch(/distinta de la actual/);
+    expect(save().disabled).toBe(true);
+    type('Temporal-pass-123', 'Nueva-clave-segura-1', 'Nueva-clave-segura-2');
+    expect(screen.getByRole('alert').textContent).toMatch(/no coincide/);
+    expect(save().disabled).toBe(true);
+    fireEvent.click(save());
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('uses the email of the account: a password built from it is weaker', () => {
+    render(<ChangePasswordForm forced={false} email="laura.benitez@x.test" />);
+    type('actual', 'benitezXk9!Qz');
+    const withEmail = screen.getByRole('meter').getAttribute('aria-valuenow');
+    cleanup();
+    render(<ChangePasswordForm forced={false} />);
+    type('actual', 'benitezXk9!Qz');
+    expect(Number(withEmail)).toBeLessThan(Number(screen.getByRole('meter').getAttribute('aria-valuenow')));
+  });
+
+  it('accepts a 8-character password of level Media', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ success: true, revoked: 0 }) });
+    render(<ChangePasswordForm forced />);
+    type('Temporal-pass-123', 'Zq7!mK2p');
+    expect(save().disabled).toBe(false);
+    fireEvent.click(save());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/inicio'));
   });
 
   it('posts both passwords, then goes to the landing route', async () => {

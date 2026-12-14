@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acceso a Bravik · Panel dividido con marca</title>
+<style>
+:root{
+  --color-primary:#0B1058; --color-primary-strong:#060A2A; --color-primary-soft:#E8EAF5;
+  --color-secondary:#f59e0b; --color-deep-navy:#060A2A;
+  --color-sellium:#12B886; --color-sellium-strong:#0E8A66; --color-sellium-soft:#D1FAE5;
+  --color-background:#F7F5F1; --color-surface:#FFFFFF; --color-surface-alt:#F1F5F9;
+  --color-text-main:#0B1058; --color-text-muted:#5C6470;
+  --color-border-subtle:#E2E8F0; --color-border-strong:#CBD5E1;
+  --color-status-success:#047857; --color-status-success-soft:#D1FAE5;
+  --color-status-warning:#B45309; --color-status-warning-soft:#FEF3C7;
+  --color-status-danger:#B91C1C; --color-status-danger-soft:#FEE2E2;
+  --color-status-info:#1D4ED8; --color-status-info-soft:#DBEAFE;
+  --color-vantios-arc:#FCA811;
+  --color-focus:var(--color-primary);
+  --radius-lg:.5rem; --radius-xl:.75rem;
+  --shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);
+  --duration-base:200ms; --ease-standard:cubic-bezier(.4,0,.2,1);
+  --font-body:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:var(--font-body);font-size:16px;line-height:1.55;color:var(--color-text-main);background:var(--color-background);overflow-x:hidden}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px;border-radius:4px}
+.shell{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);min-height:100vh}
+
+/* ---------- Brand panel ---------- */
+.brand{position:sticky;top:0;height:100vh;background:linear-gradient(160deg,var(--color-primary) 0%,var(--color-deep-navy) 100%);color:var(--color-surface);display:flex;flex-direction:column;padding:48px;overflow:hidden}
+.brand-top{display:flex;align-items:center;gap:12px}
+.mark{width:44px;height:44px;flex:none}
+.brand-name{font-weight:700;font-size:20px;letter-spacing:-.015em;line-height:1.2}
+.tenant-chip{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:.02em;padding:4px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.35);color:var(--color-surface)}
+.brand-body{margin-top:auto;position:relative;z-index:1;max-width:420px}
+.brand h2{font-size:36px;line-height:1.15;font-weight:700;letter-spacing:-.025em;margin:0 0 16px}
+.brand p{margin:0;font-size:16px;color:var(--color-primary-soft)}
+.brand-foot{margin-top:32px;font-size:14px;color:var(--color-primary-soft);position:relative;z-index:1}
+.art{position:absolute;right:-60px;top:96px;width:520px;max-width:none;opacity:.95;pointer-events:none}
+.brand-compact{display:none}
+
+/* ---------- Form side ---------- */
+.side{display:flex;flex-direction:column;min-width:0}
+.demo{background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);padding:12px 24px;display:flex;flex-direction:column;gap:8px}
+.demo-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.demo-label{font-size:12px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);text-transform:uppercase;margin-right:4px}
+[role=tablist]{display:flex;flex-wrap:wrap;gap:4px}
+.tab,.chip{font:inherit;font-size:14px;min-height:36px;padding:0 12px;border-radius:var(--radius-lg);border:1px solid var(--color-border-subtle);background:var(--color-surface);color:var(--color-text-main);cursor:pointer;transition:background var(--duration-base) var(--ease-standard),border-color var(--duration-base) var(--ease-standard)}
+.tab:hover,.chip:hover{background:var(--color-surface-alt)}
+.tab[aria-selected=true]{background:var(--color-primary);color:var(--color-surface);border-color:var(--color-primary);font-weight:600}
+.chip{font-size:13px;min-height:32px;border-radius:999px;color:var(--color-text-muted)}
+.chip[aria-pressed=true]{background:var(--color-primary-soft);border-color:var(--color-primary);color:var(--color-text-main);font-weight:600}
+.stage{flex:1;display:flex;align-items:center;justify-content:center;padding:48px 24px}
+.card{width:100%;max-width:400px}
+h1{font-size:28px;line-height:1.2;font-weight:700;letter-spacing:-.02em;margin:0 0 8px}
+.lead{margin:0 0 24px;font-size:15px;color:var(--color-text-muted)}
+.field{margin-bottom:16px}
+label,.lbl{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
+.input-wrap{position:relative}
+input[type=email],input[type=password],input[type=text]{width:100%;height:44px;padding:0 14px;font:inherit;font-size:16px;color:var(--color-text-main);background:var(--color-surface-alt);border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);transition:border-color var(--duration-base) var(--ease-standard),background var(--duration-base) var(--ease-standard)}
+input::placeholder{color:var(--color-text-muted)}
+input:focus-visible{outline:2px solid var(--color-focus);outline-offset:1px;background:var(--color-surface);border-color:var(--color-primary)}
+input[aria-invalid=true]{border-color:var(--color-status-danger)}
+.has-toggle input{padding-right:84px}
+.toggle{position:absolute;right:4px;top:4px;height:36px;min-width:44px;padding:0 10px;font:inherit;font-size:13px;font-weight:600;color:var(--color-text-main);background:transparent;border:0;border-radius:6px;cursor:pointer}
+.toggle:hover{background:var(--color-border-subtle)}
+.row-between{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:-4px 0 20px}
+a.link,button.link{font:inherit;font-size:14px;font-weight:600;color:var(--color-primary);background:none;border:0;padding:8px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.btn{display:inline-flex;align-items:center;justify-content:center;width:100%;height:44px;font:inherit;font-size:15px;font-weight:600;border-radius:var(--radius-lg);border:1px solid var(--color-primary);background:var(--color-primary);color:var(--color-surface);cursor:pointer;transition:background var(--duration-base) var(--ease-standard)}
+.btn:hover:not(:disabled){background:var(--color-primary-strong)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.ghost{background:var(--color-surface);color:var(--color-text-main);border-color:var(--color-border-strong)}
+.btn.ghost:hover:not(:disabled){background:var(--color-surface-alt)}
+.back{display:flex;justify-content:center;margin-top:16px}
+.alert{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:var(--radius-lg);border:1px solid;margin-bottom:20px;font-size:14px;line-height:1.45}
+.alert svg{flex:none;margin-top:2px}
+.alert strong{display:block;font-weight:600}
+.alert.danger{background:var(--color-status-danger-soft);color:var(--color-status-danger);border-color:rgba(185,28,28,.25)}
+.alert.warning{background:var(--color-status-warning-soft);color:var(--color-status-warning);border-color:rgba(180,83,9,.25)}
+.alert.success{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:rgba(4,120,87,.25)}
+.alert.info{background:var(--color-status-info-soft);color:var(--color-status-info);border-color:rgba(29,78,216,.25)}
+.field-error{margin:4px 0 0;font-size:13px;color:var(--color-status-danger);font-weight:500}
+.help{margin:4px 0 0;font-size:13px;color:var(--color-text-muted)}
+.account{display:flex;gap:12px;align-items:center;padding:12px;margin-bottom:20px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl)}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--color-primary-soft);color:var(--color-primary);display:grid;place-items:center;font-weight:700;flex:none}
+.account b{display:block;font-size:14px;line-height:1.3;word-break:break-all}
+.account span{font-size:13px;color:var(--color-text-muted)}
+.sent{text-align:left}
+.sent-icon{width:48px;height:48px;border-radius:50%;background:var(--color-status-success-soft);color:var(--color-status-success);display:grid;place-items:center;margin-bottom:16px}
+.sent .spam{display:flex;gap:8px;align-items:flex-start;font-size:14px;color:var(--color-text-muted);background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);padding:12px;margin:16px 0 24px}
+
+/* Strength */
+.meter{margin:8px 0 0}
+.bars{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.bars i{height:6px;border-radius:3px;background:var(--color-border-subtle);transition:background var(--duration-base) var(--ease-standard)}
+.bars[data-level="1"] i:nth-child(-n+1){background:var(--color-status-danger)}
+.bars[data-level="2"] i:nth-child(-n+2){background:var(--color-status-warning)}
+.bars[data-level="3"] i:nth-child(-n+3){background:var(--color-status-info)}
+.bars[data-level="4"] i:nth-child(-n+4){background:var(--color-sellium-strong)}
+.bars[data-level="5"] i:nth-child(-n+5){background:var(--color-status-success)}
+.meter-row{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:13px}
+.meter-row .lvl{font-weight:700}
+.meter-row .min{color:var(--color-text-muted)}
+.hint{margin:8px 0 0;font-size:13px;color:var(--color-text-muted);line-height:1.45}
+.hint.ok{color:var(--color-status-success)}
+
+@media (max-width:1100px){.brand{padding:40px 32px}.brand h2{font-size:28px}.art{width:440px;right:-90px}}
+@media (max-width:820px){
+  .shell{display:block}
+  .brand{display:none}
+  .brand-compact{display:flex;align-items:center;gap:12px;padding:12px 16px;background:linear-gradient(160deg,var(--color-primary),var(--color-deep-navy));color:var(--color-surface)}
+  .brand-compact .mark{width:36px;height:36px}
+  .brand-compact .brand-name{font-size:16px}
+  .brand-compact .tenant-chip{margin-left:auto}
+  .demo{padding:12px 16px}
+  .stage{padding:24px 16px 40px;align-items:flex-start}
+  h1{font-size:24px}
+}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="brand" aria-label="Vantegrate">
+    <div class="brand-top">
+      <svg class="mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M50.1 19.3A22 22 0 1 1 16.4 47.6" stroke="#FCA811" stroke-width="4.2" stroke-linecap="round"/><path d="M18.2 18.8H24.6L32 39.2L39.4 18.8H45.8L34.9 47.6H29.1L18.2 18.8Z" fill="#0B105D"/></svg>
+      <span class="brand-name">Vantegrate</span>
+      <span class="tenant-chip">Bravik</span>
+    </div>
+    <svg class="art" viewBox="0 0 520 520" fill="none" aria-hidden="true">
+      <circle cx="300" cy="260" r="210" stroke="#FFFFFF" stroke-opacity=".12" stroke-width="2"/>
+      <circle cx="300" cy="260" r="150" stroke="#FFFFFF" stroke-opacity=".18" stroke-width="2"/>
+      <path d="M470 150A210 210 0 1 1 210 70" stroke="#FCA811" stroke-width="6" stroke-linecap="round"/>
+      <rect x="150" y="200" width="210" height="64" rx="16" fill="#FFFFFF" fill-opacity=".95"/>
+      <rect x="170" y="222" width="120" height="8" rx="4" fill="#0B105D" fill-opacity=".85"/>
+      <rect x="170" y="238" width="80" height="8" rx="4" fill="#E2E8F0"/>
+      <rect x="240" y="290" width="200" height="64" rx="16" fill="#12B886"/>
+      <rect x="260" y="312" width="110" height="8" rx="4" fill="#FFFFFF"/>
+      <rect x="260" y="328" width="140" height="8" rx="4" fill="#D1FAE5"/>
+      <circle cx="440" cy="190" r="18" fill="#FCA811"/>
+    </svg>
+    <div class="brand-body">
+      <h2>Las conversaciones, las facturas y tu equipo, en un solo lugar.</h2>
+      <p>Entrá con tu correo de Bravik para seguir donde lo dejaste.</p>
+    </div>
+    <p class="brand-foot">Acceso para el equipo de Bravik · bravik.vantegrate.com</p>
+  </aside>
+
+  <div class="side">
+    <div class="brand-compact">
+      <svg class="mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M50.1 19.3A22 22 0 1 1 16.4 47.6" stroke="#FCA811" stroke-width="4.2" stroke-linecap="round"/><path d="M18.2 18.8H24.6L32 39.2L39.4 18.8H45.8L34.9 47.6H29.1L18.2 18.8Z" fill="#0B105D"/></svg>
+      <span class="brand-name">Vantegrate</span>
+      <span class="tenant-chip">Bravik</span>
+    </div>
+
+    <div class="demo" aria-label="Controles de la demo">
+      <div class="demo-row">
+        <span class="demo-label" id="lblScreens">Pantalla</span>
+        <div role="tablist" aria-labelledby="lblScreens" id="tabs">
+          <button class="tab" role="tab" id="tab-login" aria-controls="s-login" aria-selected="true" tabindex="0">Iniciar sesión</button>
+          <button class="tab" role="tab" id="tab-forgot" aria-controls="s-forgot" aria-selected="false" tabindex="-1">Olvidé mi contraseña</button>
+          <button class="tab" role="tab" id="tab-reset" aria-controls="s-reset" aria-selected="false" tabindex="-1">Crear contraseña</button>
+        </div>
+      </div>
+      <div class="demo-row" id="stateBar">
+        <span class="demo-label">Estado</span>
+      </div>
+    </div>
+
+    <main class="stage">
+      <!-- 1. LOGIN -->
+      <section class="card" id="s-login" role="tabpanel" aria-labelledby="tab-login" data-state="normal">
+        <h1>Iniciá sesión en Bravik</h1>
+        <p class="lead">Usá tu correo y tu contraseña para entrar.</p>
+
+        <div role="status" class="alert success" data-for="reset-ok">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="9" stroke="currentColor" stroke-width="2"/><path d="M6 10.5l2.7 2.7L14 7.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div><strong>Listo, ya podés iniciar sesión</strong>Cambiaste tu contraseña. Entrá con la nueva.</div>
+        </div>
+        <div role="alert" class="alert danger" data-for="error">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="9" stroke="currentColor" stroke-width="2"/><path d="M10 5.5v5M10 13.5v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <div>El correo o la contraseña no son correctos</div>
+        </div>
+        <div role="alert" class="alert warning" data-for="locked">
+          <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" stroke="currentColor" stroke-width="2"/><path d="M7 9V6a3 3 0 0 1 6 0v3" stroke="currentColor" stroke-width="2"/></svg>
+          <div><strong>Demasiados intentos</strong>Por seguridad, esperá 15 minutos antes de volver a probar, o elegí una contraseña nueva con el enlace que te mandamos por correo.</div>
+        </div>
+
+        <form id="loginForm" novalidate>
+          <div class="field">
+            <label for="l-email">Correo electrónico</label>
+            <input id="l-email" type="email" autocomplete="username" placeholder="nombre@bravik.com" value="laura.benitez@bravik.com" aria-describedby="l-err">
+          </div>
+          <div class="field">
+            <label for="l-pass">Contraseña</label>
+            <div class="input-wrap has-toggle">
+              <input id="l-pass" type="password" autocomplete="current-password" value="correcta-1234">
+              <button type="button" class="toggle" data-toggle="l-pass" aria-pressed="false" aria-label="Mostrar contraseña">Mostrar</button>
+            </div>
+          </div>
+          <div class="row-between"><span></span><button type="button" class="link" data-go="forgot">¿Olvidaste tu contraseña?</button></div>
+          <button class="btn" type="submit" id="loginBtn">Iniciar sesión</button>
+        </form>
+      </section>
+
+      <!-- 2. OLVIDE -->
+      <section class="card" id="s-forgot" role="tabpanel" aria-labelledby="tab-forgot" data-state="form" hidden>
+        <div data-for="form">
+          <h1>¿Olvidaste tu contraseña?</h1>
+          <p class="lead">Escribí el correo con el que entrás a Bravik y te mandamos un enlace para elegir una nueva.</p>
+          <form id="forgotForm" novalidate>
+            <div class="field">
+              <label for="f-email">Correo electrónico</label>
+              <input id="f-email" type="email" autocomplete="email" placeholder="nombre@bravik.com">
+            </div>
+            <button class="btn" type="submit">Enviarme el enlace</button>
+          </form>
+        </div>
+        <div class="sent" data-for="sent">
+          <div class="sent-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="2"/><path d="M4 8l8 5 8-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <h1 tabindex="-1" id="sentTitle">Revisá tu correo</h1>
+          <p class="lead" role="status" style="margin-bottom:0">Si el correo está registrado, te enviamos un enlace para elegir una contraseña nueva. El enlace vence en 1 hora y sirve una sola vez.</p>
+          <p class="spam"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true" style="flex:none;margin-top:2px"><circle cx="10" cy="10" r="9" stroke="currentColor" stroke-width="2"/><path d="M10 9v5M10 6v.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>¿No te llegó? Revisá spam o correo no deseado. Puede tardar un par de minutos.</span></p>
+        </div>
+        <div class="back"><button type="button" class="link" data-go="login">← Volver a iniciar sesión</button></div>
+      </section>
+
+      <!-- 3. CREAR / ELEGIR -->
+      <section class="card" id="s-reset" role="tabpanel" aria-labelledby="tab-reset" data-state="invite" hidden>
+        <div data-for="expired">
+          <div class="sent-icon" style="background:var(--color-status-warning-soft);color:var(--color-status-warning)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+          <h1>Este enlace ya no sirve</h1>
+          <p class="lead">Venció o ya se usó. Los enlaces de invitación duran 48 horas y los de recuperación 1 hora, y se usan una sola vez.</p>
+          <button type="button" class="btn" data-go="forgot">Pedir un enlace nuevo</button>
+          <div class="back"><button type="button" class="link" data-go="login">← Volver a iniciar sesión</button></div>
+        </div>
+
+        <div data-for="invite recovery">
+          <h1 id="r-title">Creá tu contraseña</h1>
+          <p class="lead" id="r-lead">Bienvenida a Bravik. Elegí la contraseña con la que vas a entrar desde ahora.</p>
+          <div class="account">
+            <div class="avatar" aria-hidden="true">L</div>
+            <div><b>l•••••••••z@bravik.com</b><span>Cuenta de <strong>Bravik</strong> · bravik.vantegrate.com</span></div>
+          </div>
+          <form id="resetForm" novalidate>
+            <div class="field" style="margin-bottom:0">
+              <label for="r-pass" id="r-passLbl">Contraseña</label>
+              <div class="input-wrap has-toggle">
+                <input id="r-pass" type="password" autocomplete="new-password" aria-describedby="strengthText strengthHint">
+                <button type="button" class="toggle" data-toggle="r-pass" aria-pressed="false" aria-label="Mostrar contraseña">Mostrar</button>
+              </div>
+              <div class="meter">
+                <div class="bars" id="bars" data-level="0" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="meter-row"><span>Fortaleza: <span class="lvl" id="strengthText" aria-live="polite">—</span></span><span class="min">Mínimo para guardar: Media</span></div>
+                <p class="hint" id="strengthHint">Mínimo 8 caracteres. Sirven todos: letras, números, símbolos, espacios y acentos.</p>
+              </div>
+            </div>
+            <div class="field" style="margin-top:20px">
+              <label for="r-pass2">Repetí la contraseña</label>
+              <div class="input-wrap has-toggle">
+                <input id="r-pass2" type="password" autocomplete="new-password" aria-describedby="mismatch">
+                <button type="button" class="toggle" data-toggle="r-pass2" aria-pressed="false" aria-label="Mostrar contraseña">Mostrar</button>
+              </div>
+              <p class="field-error" id="mismatch" role="alert" hidden>Las contraseñas no coinciden.</p>
+            </div>
+            <button class="btn" type="submit" id="saveBtn" disabled>Guardar contraseña</button>
+            <p class="help" id="saveHelp" style="text-align:center;margin-top:8px">Se habilita cuando la fortaleza llega a Media y las dos contraseñas coinciden.</p>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+(function(){
+  var CLIENT = 'Bravik';
+  var EMAIL = 'laura.benitez@bravik.com';
+
+  /* ---------- Screens + states ---------- */
+  var screens = {login:'s-login', forgot:'s-forgot', reset:'s-reset'};
+  var STATES = {
+    login:[['normal','Normal'],['error','Datos incorrectos'],['locked','Demasiados intentos'],['reset-ok','Tras restablecer']],
+    forgot:[['form','Formulario'],['sent','Enviado']],
+    reset:[['invite','Invitación'],['recovery','Recuperación'],['expired','Enlace vencido']]
+  };
+  var current = 'login';
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[role=tab]'));
+  var stateBar = document.getElementById('stateBar');
+
+  function applyState(key){
+    var sec = document.getElementById(screens[key]);
+    var st = sec.dataset.state;
+    Array.prototype.forEach.call(sec.querySelectorAll('[data-for]'), function(el){
+      el.hidden = el.dataset.for.split(' ').indexOf(st) === -1;
+    });
+    if(key==='login'){
+      var email = document.getElementById('l-email');
+      email.setAttribute('aria-invalid', st==='error' ? 'true':'false');
+      document.getElementById('l-pass').setAttribute('aria-invalid', st==='error' ? 'true':'false');
+      document.getElementById('loginBtn').disabled = st==='locked';
+    }
+    if(key==='reset'){
+      var rec = st==='recovery';
+      document.getElementById('r-title').textContent = rec ? 'Elegí una contraseña nueva' : 'Creá tu contraseña';
+      document.getElementById('r-lead').textContent = rec
+        ? 'Elegí la contraseña con la que vas a entrar a Bravik desde ahora. Cerramos tus otras sesiones abiertas.'
+        : 'Te damos la bienvenida a Bravik. Elegí la contraseña con la que vas a entrar desde ahora.';
+      document.getElementById('r-passLbl').textContent = rec ? 'Contraseña nueva' : 'Contraseña';
+    }
+    renderStateBar(key);
+  }
+  function renderStateBar(key){
+    Array.prototype.slice.call(stateBar.querySelectorAll('button')).forEach(function(b){b.remove();});
+    var sec = document.getElementById(screens[key]);
+    STATES[key].forEach(function(s){
+      var b = document.createElement('button');
+      b.type='button'; b.className='chip'; b.textContent=s[1];
+      b.setAttribute('aria-pressed', String(sec.dataset.state===s[0]));
+      b.addEventListener('click', function(){ setState(key, s[0]); });
+      stateBar.appendChild(b);
+    });
+  }
+  function setState(key, st){
+    document.getElementById(screens[key]).dataset.state = st;
+    applyState(key);
+  }
+  function show(key, focusPanel){
+    current = key;
+    Object.keys(screens).forEach(function(k){ document.getElementById(screens[k]).hidden = k!==key; });
+    tabs.forEach(function(t){
+      var on = t.id==='tab-'+key;
+      t.setAttribute('aria-selected', String(on)); t.tabIndex = on?0:-1;
+    });
+    applyState(key);
+  }
+  tabs.forEach(function(t,i){
+    t.addEventListener('click', function(){ show(t.id.replace('tab-','')); });
+    t.addEventListener('keydown', function(e){
+      var n = null;
+      if(e.key==='ArrowRight') n=(i+1)%tabs.length;
+      if(e.key==='ArrowLeft') n=(i-1+tabs.length)%tabs.length;
+      if(e.key==='Home') n=0;
+      if(e.key==='End') n=tabs.length-1;
+      if(n!==null){ e.preventDefault(); tabs[n].focus(); show(tabs[n].id.replace('tab-','')); }
+    });
+  });
+  document.addEventListener('click', function(e){
+    var g = e.target.closest('[data-go]');
+    if(g){ show(g.dataset.go); var f=document.querySelector('#'+screens[g.dataset.go]+' input:not([hidden])'); if(f && g.dataset.go!=='login') f.focus(); }
+    var t = e.target.closest('[data-toggle]');
+    if(t){
+      var inp = document.getElementById(t.dataset.toggle);
+      var vis = inp.type==='password';
+      inp.type = vis ? 'text':'password';
+      t.textContent = vis ? 'Ocultar':'Mostrar';
+      t.setAttribute('aria-pressed', String(vis));
+      t.setAttribute('aria-label', vis ? 'Ocultar contraseña':'Mostrar contraseña');
+    }
+  });
+
+  document.getElementById('loginForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    var pass = document.getElementById('l-pass').value;
+    setState('login', pass==='correcta-1234' ? 'normal' : 'error');
+  });
+  document.getElementById('forgotForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    setState('forgot','sent');
+    document.getElementById('sentTitle').focus();
+  });
+
+  /* ---------- Password strength estimator (S6, S7) ---------- */
+  var COMMON = ['12345678','123456789','1234567890','12345','123456','1234','password','passw0rd','contrasena','contraseña','qwerty','qwertyuiop','abc123','abcd1234','iloveyou','admin','administrador','welcome','bienvenido','letmein','monkey','dragon','football','futbol','boca','river','argentina','buenosaires','bravik','vantegrate','sellium','arconte','vantios','11111111','00000000','asdfgh','asdfghjkl','zxcvbn','test','usuario','secreto','verano','invierno','messi'];
+  var ROWS = ['qwertyuiop','asdfghjklñ','zxcvbnm','1234567890','qazwsx'];
+  var LEVELS = [
+    {name:'Muy débil'},{name:'Débil'},{name:'Media'},{name:'Fuerte'},{name:'Muy fuerte'}
+  ];
+  var MIN = 8, MIN_LEVEL = 2; // índice de «Media»
+
+  function findAll(hay, needle){
+    var out=[], n=needle.length; if(!n) return out;
+    for(var i=0;i+n<=hay.length;i++){
+      var ok=true; for(var j=0;j<n;j++){ if(hay[i+j]!==needle[j]){ok=false;break;} }
+      if(ok) out.push(i);
+    }
+    return out;
+  }
+  function tokens(ctx){
+    var t=[], parts=(ctx.client+' '+ctx.email.split('@')[0]+' '+(ctx.email.split('@')[1]||'').split('.')[0]).toLowerCase().split(/[^a-z0-9ñáéíóú]+/);
+    parts.forEach(function(p){ if(p.length>=3 && t.indexOf(p)===-1) t.push(p); });
+    var full = ctx.email.split('@')[0].toLowerCase(); if(full.length>=3) t.push(full);
+    return t;
+  }
+  function analyze(pw, ctx){
+    var chars = Array.from(pw), n = chars.length;
+    var lc = chars.map(function(c){return c.toLowerCase();});
+    if(n===0) return {level:-1, n:0, issues:[]};
+    var covered = chars.map(function(){return false;}), issues = [], chunks = 0;
+    function mark(i,len,tag){ for(var k=i;k<i+len;k++) covered[k]=true; chunks++; if(issues.indexOf(tag)===-1) issues.push(tag); }
+    // nombre del cliente / email
+    tokens(ctx).forEach(function(tk){ findAll(lc,Array.from(tk)).forEach(function(i){ mark(i,Array.from(tk).length,'user'); }); });
+    // palabras comunes
+    COMMON.forEach(function(w){ if(w.length>=4) findAll(lc,Array.from(w)).forEach(function(i){ mark(i,Array.from(w).length,'common'); }); });
+    // secuencias consecutivas (abc, 123, cba) y filas de teclado
+    var i=0;
+    while(i<n-2){
+      var d = lc[i+1].codePointAt(0)-lc[i].codePointAt(0), j=i+1;
+      if(d===1||d===-1){ while(j<n && lc[j].codePointAt(0)-lc[j-1].codePointAt(0)===d) j++; if(j-i>=3){ mark(i,j-i,'seq'); i=j; continue; } }
+      i++;
+    }
+    ROWS.forEach(function(r){ var row=Array.from(r); for(var s=0;s+3<=row.length;s++){ [row.slice(s,s+3), row.slice(s,s+3).reverse()].forEach(function(p){ findAll(lc,p).forEach(function(x){ mark(x,3,'seq'); }); }); } });
+    // repeticiones
+    i=0; while(i<n){ var j2=i; while(j2<n && lc[j2]===lc[i]) j2++; if(j2-i>=3) mark(i,j2-i,'repeat'); i=j2; }
+    // años
+    for(i=0;i+4<=n;i++){ var y=lc.slice(i,i+4).join(''); if(/^(19|20)\d\d$/.test(y)) mark(i,4,'year'); }
+    // clases de caracteres (todo lo que no es letra ni dígito cuenta como símbolo, incluidos espacios y acentos)
+    var low=false, up=false, dig=false, sym=false;
+    chars.forEach(function(c){
+      if(/[a-z]/.test(c)) low=true; else if(/[A-Z]/.test(c)) up=true; else if(/[0-9]/.test(c)) dig=true; else sym=true;
+    });
+    var pool = (low?26:0)+(up?26:0)+(dig?10:0)+(sym?33:0);
+    var per = Math.log(pool||1)/Math.LN2;
+    var free = covered.filter(function(c){return !c;}).length;
+    var bits = 0.5*free*per + chunks*4;
+    var words = pw.split(/[\s\-_.,;]+/).filter(function(w){return w.length>=3;}).length;
+    if(words>=2) bits += Math.min(words-1,4)*4;
+    var uniq = new Set(lc).size; if(uniq/n<0.5) bits*=0.7;
+    // contraseña común exacta (con cola de números o símbolos)
+    var base = lc.join('').replace(/[\d\W_]+$/,'');
+    if(COMMON.indexOf(lc.join(''))!==-1 || (base.length>=4 && COMMON.indexOf(base)!==-1)){ bits=Math.min(bits,10); if(issues.indexOf('common')===-1) issues.push('common'); }
+    var level = bits<26?0 : bits<34?1 : bits<44?2 : bits<56?3 : 4;
+    if(n<MIN) level=0;
+    return {level:level, n:n, bits:bits, issues:issues, low:low, up:up, dig:dig, sym:sym, words:words};
+  }
+  function advice(a, ctx){
+    if(a.n<MIN) return 'Faltan '+(MIN-a.n)+' caracteres para llegar al mínimo de '+MIN+'.';
+    if(a.level>=MIN_LEVEL) return a.level>=3 ? 'Muy bien: es una contraseña difícil de adivinar.' : 'Alcanza para guardar. Sumale largo o una palabra más y queda más fuerte.';
+    var parts=[];
+    if(a.issues.indexOf('common')!==-1) parts.push('es muy común');
+    if(a.issues.indexOf('user')!==-1) parts.push('usa el nombre de '+ctx.client+' o tu correo');
+    if(a.issues.indexOf('seq')!==-1) parts.push('tiene secuencias fáciles (abc, 123, qwerty)');
+    if(a.issues.indexOf('year')!==-1) parts.push('lleva un año');
+    if(a.issues.indexOf('repeat')!==-1) parts.push('repite caracteres');
+    var s = 'Para guardar necesitás nivel Media. ';
+    if(parts.length) s += 'Ahora '+parts.join(', ')+'. ';
+    var add=[]; add.push('sumá largo (una frase de varias palabras funciona muy bien)');
+    if(!a.up||!a.low) add.push('mezclá mayúsculas y minúsculas');
+    if(!a.dig) add.push('agregá números');
+    if(!a.sym) add.push('agregá símbolos o espacios');
+    return s+add.slice(0,3).join(', ').replace(/^./,function(c){return c.toUpperCase();})+'.';
+  }
+
+  var pass=document.getElementById('r-pass'), pass2=document.getElementById('r-pass2');
+  var bars=document.getElementById('bars'), stext=document.getElementById('strengthText'), shint=document.getElementById('strengthHint');
+  var mismatch=document.getElementById('mismatch'), save=document.getElementById('saveBtn'), saveHelp=document.getElementById('saveHelp');
+  var ctx={client:CLIENT,email:EMAIL}, lastLabel='';
+  var DEFAULT_HINT='Mínimo 8 caracteres. Sirven todos: letras, números, símbolos, espacios y acentos.';
+
+  function update(){
+    var a = analyze(pass.value, ctx);
+    var label = a.level<0 ? '—' : LEVELS[a.level].name;
+    bars.dataset.level = String(a.level+1);
+    if(label!==lastLabel){ stext.textContent=label; lastLabel=label; }
+    var strongEnough = a.level>=MIN_LEVEL && a.n>=MIN;
+    shint.textContent = a.level<0 ? DEFAULT_HINT : advice(a, ctx);
+    shint.className = 'hint'+(strongEnough?' ok':'');
+    var bad = pass2.value.length>0 && pass2.value!==pass.value;
+    mismatch.hidden = !bad;
+    pass2.setAttribute('aria-invalid', String(bad));
+    var ok = strongEnough && pass2.value===pass.value;
+    save.disabled = !ok;
+    saveHelp.hidden = ok;
+  }
+  pass.addEventListener('input', update); pass2.addEventListener('input', update);
+  document.getElementById('resetForm').addEventListener('submit', function(e){
+    e.preventDefault(); if(save.disabled) return;
+    pass.value=''; pass2.value=''; update();
+    setState('login','reset-ok'); show('login');
+    document.getElementById('l-pass').value=''; document.getElementById('l-pass').focus();
+  });
+  window.__analyze = function(p){ var a=analyze(p,ctx); return a.level<0?'—':LEVELS[a.level].name; };
+
+  show('login');
+})();
+</script>
+</body>
+</html>

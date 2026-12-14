@@ -40,7 +40,9 @@ use crate::auth::{ClientIp, parse_json};
 use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
 use crate::permission_sets::{existing_key, iso};
-use crate::validation::{Fields, MAX_DISPLAY_NAME_CHARS, MAX_PASSWORD_LEN, MIN_NEW_PASSWORD_LEN};
+use crate::validation::{
+    Fields, MAX_DISPLAY_NAME_CHARS, MAX_PASSWORD_LEN, MIN_NEW_PASSWORD_LEN, require_strong_password,
+};
 
 /// How long an invitation link works.
 pub const INVITE_TTL_HOURS: u32 = 48;
@@ -554,7 +556,8 @@ async fn token_info(
 }
 
 /// `POST /api/v1/auth/password/reset` (204): spends the link and sets the password. The policy of
-/// `POST /auth/password` applies to the new password (at least 12 characters, not the email).
+/// `POST /auth/password` applies to the new password (at least 8 characters, not the email,
+/// strength «Media» or better: 400 `PASSWORD_TOO_WEAK` before the link is spent).
 /// Order: per-IP budget (429) -> body (400) -> link (410) -> hash -> one transaction that spends
 /// the link (a concurrent second use gets 410), stores the hash, clears `must_change_password`,
 /// revokes every refresh token of the user, ends their other unused links and writes the audit.
@@ -609,6 +612,7 @@ async fn reset(
             detail: "newPassword must not be the email address".into(),
         }]));
     }
+    require_strong_password(&req.new_password, &view.email, tenant.slug())?;
 
     let new_password = req.new_password;
     let new_hash = tokio::task::spawn_blocking(move || hash_password(&new_password))

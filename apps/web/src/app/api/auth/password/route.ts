@@ -12,6 +12,7 @@ import {
   type SessionTokens,
 } from '@/core/auth/sessionTokens';
 import { requestOrigin } from '@/core/auth/requestOrigin';
+import { weaknessFromErrors } from '@/core/auth/passwordStrength';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +46,8 @@ export const PASSWORD_MESSAGES = {
   tooLong: 'Las contraseñas pueden tener hasta 1024 bytes.',
   wrongCurrent: 'La contraseña actual no es correcta.',
   rejected:
-    'La nueva contraseña debe tener al menos 12 caracteres, ser distinta de la actual y no ser tu correo.',
+    'La nueva contraseña debe tener al menos 8 caracteres, ser distinta de la actual y no ser tu correo.',
+  weak: 'La contraseña es demasiado débil. Elegí una más larga o variada.',
   rateLimited: 'Demasiados intentos. Esperá unos minutos e intentá de nuevo.',
   generic: 'No se pudo cambiar la contraseña.',
   unreachable: 'No se pudo contactar el servicio de autenticación.',
@@ -64,6 +66,8 @@ function fail(
 interface UpstreamResult {
   status: number;
   message?: string;
+  code?: string;
+  weakness: { level: number; hints: string[] } | null;
   revoked?: number;
   pointers: string[];
   retryAfter: string | null;
@@ -91,11 +95,14 @@ async function call(
     const res = await adaptProblemResponse(raw);
     const body = (await res.json().catch(() => ({}))) as {
       message?: string;
-      errors?: { pointer?: string }[];
+      code?: string;
+      errors?: { pointer?: string; detail?: unknown }[];
     } & Partial<ChangePasswordResponse>;
     return {
       status: res.status,
       message: body.message,
+      code: body.code,
+      weakness: weaknessFromErrors(body.errors),
       revoked: body.revoked,
       pointers: (body.errors ?? []).map((e) => e.pointer).filter((p): p is string => !!p),
       retryAfter: res.headers.get('retry-after'),
@@ -175,6 +182,15 @@ export async function POST(req: Request) {
           { success: true, revoked: result.revoked ?? 0 },
           { headers: { 'Cache-Control': 'no-store' } },
         ),
+      );
+    }
+    if (result.status === 400 && result.code === 'PASSWORD_TOO_WEAK') {
+      return reply(
+        fail(PASSWORD_MESSAGES.weak, 400, {
+          code: 'PASSWORD_TOO_WEAK',
+          pointers: result.pointers,
+          ...(result.weakness ?? {}),
+        }),
       );
     }
     if (result.status === 400) {
