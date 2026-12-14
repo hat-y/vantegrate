@@ -149,7 +149,9 @@ fi
 # Invitation and recovery emails (user-onboarding S3): forward the caller's SMTP_* settings ONLY
 # when they are set (the real mailbox, always: there is no fake mode here); never printed. Without
 # them the API starts with the mailer not configured. The links point at this demo's web port.
-MAIL_ENV=("PUBLIC_WEB_URL_TEMPLATE=${PUBLIC_WEB_URL_TEMPLATE:-http://{slug}.localhost:$WEB_PORT}")
+# Default kept in its own variable: inside ${VAR:-...} the `}` of `{slug}` would close the expansion.
+DEFAULT_WEB_URL_TEMPLATE="http://{slug}.localhost:$WEB_PORT"
+MAIL_ENV=("PUBLIC_WEB_URL_TEMPLATE=${PUBLIC_WEB_URL_TEMPLATE:-$DEFAULT_WEB_URL_TEMPLATE}")
 for v in SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM SMTP_SECURITY SMTP_TIMEOUT_MS; do
   if [[ -n "${!v:-}" ]]; then MAIL_ENV+=("$v=${!v}"); fi
 done
