@@ -246,7 +246,6 @@ function PermissionSetDetailInner({
             description={description}
             onLabelChange={(next) => setMetaDraft({ label: next, description })}
             onDescriptionChange={(next) => setMetaDraft({ label, description: next })}
-            onOpenTab={changeTab}
           />
         ) : null}
         {tab === 'datos' ? (

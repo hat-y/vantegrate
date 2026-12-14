@@ -140,17 +140,15 @@ describe('matchSetupQuickFind: regrouped navigation (S11)', () => {
   });
 });
 
-describe('matchSetupQuickFind: permission catalogue (T6)', () => {
-  it('finds the catalogue in the real registry by name', () => {
-    for (const query of ['catálogo de permisos', 'solo lectura']) {
-      const match = matchSetupQuickFind(SETUP_REGISTRY, query);
-      expect(match.hits.map((h) => h.href)).toContain('/setup/administracion/permission-catalog');
+describe('matchSetupQuickFind: permission catalogue (retired)', () => {
+  it('no longer finds a catalogue in the registry or the grouped navigation', () => {
+    const grouped = setupNavFor(setupSectionsFor([], []));
+    for (const query of ['catálogo de permisos', 'solo lectura', 'quién puede']) {
+      for (const source of [SETUP_REGISTRY, grouped]) {
+        const hrefs = matchSetupQuickFind(source, query).hits.map((h) => h.href);
+        expect(hrefs).not.toContain('/setup/administracion/permission-catalog');
+      }
     }
-  });
-
-  it('finds it in the regrouped Setup navigation by what it answers', () => {
-    const match = matchSetupQuickFind(setupNavFor(setupSectionsFor([], [])), 'quién puede');
-    expect(match.hits.map((h) => h.href)).toEqual(['/setup/administracion/permission-catalog']);
   });
 
   it('does not steal the sets and groups search', () => {

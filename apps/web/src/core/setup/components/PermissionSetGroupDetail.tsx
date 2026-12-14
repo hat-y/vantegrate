@@ -24,7 +24,7 @@ import type { TabCatalogEntry } from '../permissions/tabCatalog';
 import { fieldErrorFor } from '../permissions/types';
 import type { MutingSetDto, PermissionSetGroupDto } from '../permissions/types';
 import { DefaultAppSelect } from './DefaultAppSelect';
-import { grantPhrase, type CatalogContext } from './permission-catalog/catalogRows';
+import { grantPhrase, type CatalogContext } from './permission-set-groups/grantPhrase';
 import { sameGrants } from './permission-set-detail/model';
 import { effectiveResult, unionOf } from './permission-set-groups/effective';
 import { ExceptionsSection } from './permission-set-groups/ExceptionsSection';

@@ -463,15 +463,15 @@ describe('group detail: «Personas del grupo (N)»', () => {
     expect(screen.getByText('beto@acme.test')).toBeTruthy();
   });
 
-  it('assigns with an optional expiration date and says so', async () => {
+  it('assigns without an expiration field and sends no expiration', async () => {
     renderDetail(withMuting);
     await screen.findByText('beto@acme.test');
-    fireEvent.change(screen.getByLabelText('Vence (opcional)'), { target: { value: '2030-05-10' } });
+    expect(screen.queryByLabelText(/Vence/)).toBeNull();
     fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
     expect(await screen.findByText('Le asignaste «Equipo» a Ana.')).toBeTruthy();
-    expect(screen.getByText('Vence el 10/05/2030.')).toBeTruthy();
+    expect(screen.queryByText(/Vence el/)).toBeNull();
     expect(writes()).toEqual([
-      { method: 'POST', url: `/api/setup/users/${ANA}/permission-set-groups/team`, body: { expirationDate: '2030-05-10T23:59:59Z' } },
+      { method: 'POST', url: `/api/setup/users/${ANA}/permission-set-groups/team`, body: {} },
     ]);
     await waitFor(() => expect(screen.getByRole('region', { name: 'Personas del grupo (2)' })).toBeTruthy());
   });

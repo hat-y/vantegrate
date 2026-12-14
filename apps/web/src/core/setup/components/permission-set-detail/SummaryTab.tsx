@@ -5,8 +5,6 @@ import { Check, Lock } from 'lucide-react';
 import { formatAuditDate } from '../../permissions/formatAuditDate';
 import type { PermissionSetDto } from '../../permissions/types';
 import { SetupField, SetupSection, setupInput } from '../ui';
-import type { EditorTab } from '../../permissions/detailPane';
-import { sensitiveSentences } from './presentation/sensitiveSummary';
 import type { Summary, SummaryLine } from './model';
 
 function Line({ line, negative }: { line: SummaryLine; negative?: boolean }) {
@@ -37,13 +35,10 @@ export interface SummaryTabProps {
   description: string;
   onLabelChange: (next: string) => void;
   onDescriptionChange: (next: string) => void;
-  /** Goes to another tab of the set (the link of the sensitive note). */
-  onOpenTab?: (tab: EditorTab) => void;
 }
 
 /** «Resumen»: what the draft lets the set do (generated, never typed) and the set's own data. */
-export function SummaryTab({ set, summary, label, description, onLabelChange, onDescriptionChange, onOpenTab }: SummaryTabProps) {
-  const sensitive = sensitiveSentences(summary);
+export function SummaryTab({ set, summary, label, description, onLabelChange, onDescriptionChange }: SummaryTabProps) {
   const modifiedBy = set.lastModifiedBy?.trim();
   const labelError = label.trim() ? undefined : 'El nombre no puede quedar vacío.';
   return (
@@ -75,20 +70,6 @@ export function SummaryTab({ set, summary, label, description, onLabelChange, on
             </ul>
           </div>
         </div>
-        {sensitive.sentences.length > 0 ? (
-          <div role="note" className="border-t border-border-subtle pt-3 text-sm text-text-muted">
-            <p className="max-w-[65ch]">{sensitive.sentences.join(' ')}</p>
-            {onOpenTab && sensitive.target ? (
-              <button
-                type="button"
-                onClick={() => onOpenTab(sensitive.target === 'datos' ? 'datos' : 'apps')}
-                className="mt-1 inline-flex min-h-9 items-center font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-              >
-                {sensitive.target === 'datos' ? 'Ver en Datos' : 'Ver en Apps y acciones'}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
       </SetupSection>
 
       <SetupSection id="datos-del-conjunto" title="Datos del conjunto">

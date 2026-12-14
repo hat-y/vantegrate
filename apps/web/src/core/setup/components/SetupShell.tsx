@@ -112,7 +112,11 @@ export function SetupShell({ sections, children }: SetupShellProps) {
           </div>
         </aside>
 
-        <div className="min-w-0 bg-background px-4 py-5 sm:px-6 lg:px-8 lg:py-6">{children}</div>
+        {/* From 640px the VantiOS button floats over the bottom-right corner (60px + halo, 28px from each
+            edge): the right and bottom padding keep every text and control out from under it. */}
+        <div className="min-w-0 bg-background px-4 py-5 sm:px-6 sm:pb-24 sm:pr-24 lg:px-8 lg:py-6 lg:pb-24 lg:pr-24">
+          {children}
+        </div>
       </div>
     </SetupQuickFindProvider>
   );

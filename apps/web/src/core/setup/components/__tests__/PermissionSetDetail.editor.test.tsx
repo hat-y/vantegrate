@@ -595,7 +595,7 @@ describe('Apps y acciones', () => {
 });
 
 describe('Resumen', () => {
-  it('generates a calm «Qué puede hacer» from the draft: one neutral list, no pills, no sensitive banner', async () => {
+  it('generates a calm «Qué puede hacer» from the draft: one neutral list, no pills, no sensitive banner or sentence', async () => {
     renderEditor();
     await openData();
     openTab('Resumen');
@@ -614,13 +614,10 @@ describe('Resumen', () => {
     expect(screen.getByRole('heading', { name: 'Puede' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'No puede' })).toBeTruthy();
     expect(document.body.textContent).toContain('Sellium · Consola de chat · puede abrirla, ver.');
-    // One short sentence, as a subtle note (not an alert) that leads to «Datos».
-    const note = screen.getByRole('note');
-    expect(note.textContent).toContain(
-      'Puede borrar registros y ver o modificar los de otras personas en Pedido.',
-    );
-    fireEvent.click(within(note).getByRole('button', { name: 'Ver en Datos' }));
-    expect(screen.getByRole('tab', { name: /^Datos/ }).getAttribute('aria-selected')).toBe('true');
+    // The sensitive sentence and its link are gone: nothing to read below the lists.
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(document.body.textContent).not.toContain('Puede borrar registros');
+    expect(screen.queryByRole('button', { name: 'Ver en Datos' })).toBeNull();
   });
 
   it('shows «Datos del conjunto» with Nombre and Descripción first and one secondary line', async () => {

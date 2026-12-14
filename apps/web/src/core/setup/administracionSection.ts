@@ -31,12 +31,6 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
           DESCRIPTION:
             'Empaquetá varios conjuntos de permisos y asigná el grupo a usuarios de una vez.',
         },
-        {
-          ID: 'permission-catalog',
-          LABEL: 'Catálogo de permisos',
-          DESCRIPTION:
-            'Todo lo que se puede otorgar, por app y objeto, y qué conjuntos lo dan. Solo lectura.',
-        },
       ],
     },
     {

@@ -4,7 +4,7 @@
  * exception removes is listed apart as «No pueden …», each with the exception that removes it.
  */
 import { buildSummary, norm, type Summary } from '../permission-set-detail/model';
-import { grantPhrase, lowerFirst, type CatalogContext } from '../permission-catalog/catalogRows';
+import { grantPhrase, lowerFirst, type CatalogContext } from './grantPhrase';
 
 export interface CutLine {
   key: string;

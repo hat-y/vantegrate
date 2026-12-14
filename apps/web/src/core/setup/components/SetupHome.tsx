@@ -32,7 +32,7 @@ const SHORTCUTS: { title: string; description: string; href: string }[] = [
   },
   {
     title: 'Mostrar u ocultar una pestaña',
-    description: 'El menú de cada app. También define qué pestañas existen para los conjuntos.',
+    description: 'El menú de cada app.',
     href: '/setup/administracion/navegacion',
   },
   {

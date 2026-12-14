@@ -47,7 +47,6 @@ describe('Setup sidebar', () => {
       ['Usuarios', '/setup/administracion/users'],
       ['Conjuntos de permisos', '/setup/administracion/permission-sets'],
       ['Grupos de conjuntos', '/setup/administracion/permission-set-groups'],
-      ['Catálogo de permisos', '/setup/administracion/permission-catalog'],
     ]);
   });
 
@@ -128,6 +127,12 @@ describe('Setup home', () => {
     expect(screen.getByRole('region', { name: 'Personas y acceso' })).toBeTruthy();
     expect(screen.getByText(/Las conversaciones nuevas se acomodan solas según estas reglas/)).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Arconte' })).toBeNull();
+  });
+
+  it('does not say that the menu tabs define the tabs of the permission sets', () => {
+    home();
+    expect(document.body.textContent).not.toContain('pestañas existen');
+    expect(screen.queryByText(/Catálogo de permisos/)).toBeNull();
   });
 
   it('shows the sidebar search results on the home and opens the first real one with Enter', () => {

@@ -316,23 +316,21 @@ describe('Setup › Usuarios: detalle', () => {
     expect(screen.queryByLabelText('Nombre')).toBeNull();
   });
 
-  it('lists the direct sets and groups of the person with their expiration', async () => {
+  it('lists the direct sets and groups of the person, without any expiration text or control', async () => {
     await openDetail('u1', 'Ana');
     const sets = await screen.findByRole('list', { name: 'Conjuntos asignados' });
     expect(within(sets).getByText('Ventas')).toBeTruthy();
-    expect(within(sets).getByText(/vence el 10\/05\/2030/)).toBeTruthy();
+    expect(screen.queryByText(/venc/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /vencimiento/i })).toBeNull();
+    expect(screen.queryByLabelText(/Vence/)).toBeNull();
     const groups = screen.getByRole('list', { name: 'Grupos asignados' });
     expect(within(groups).getByText('Equipo comercial')).toBeTruthy();
-    expect(within(groups).getByText(/sin vencimiento/)).toBeTruthy();
   });
 
-  it('assigns a set with an optional expiration date and reflects it', async () => {
+  it('assigns a set without sending any expiration and reflects it', async () => {
     await openDetail('u1', 'Ana');
     await screen.findByRole('list', { name: 'Conjuntos asignados' });
     fireEvent.change(screen.getByLabelText('Agregar conjunto'), { target: { value: 'soporte' } });
-    fireEvent.change(screen.getByLabelText('Vence el (opcional)', { selector: '#user-set-exp' }), {
-      target: { value: '2031-02-03' },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Agregar conjunto' }));
 
     expect(await screen.findByText('Agregamos «Soporte» a Ana.')).toBeTruthy();
@@ -340,7 +338,7 @@ describe('Setup › Usuarios: detalle', () => {
       {
         method: 'POST',
         url: '/api/setup/users/u1/permission-sets/soporte',
-        body: { expirationDate: '2031-02-03T23:59:59Z' },
+        body: {},
       },
     ]);
     const sets = screen.getByRole('list', { name: 'Conjuntos asignados' });
@@ -393,23 +391,12 @@ describe('Setup › Usuarios: detalle', () => {
     ]);
   });
 
-  it('changes the expiration of a set with PATCH and clears it with null', async () => {
+  it('shows «Personas y acceso» in the breadcrumbs, not the leftover «Administración»', async () => {
     await openDetail('u1', 'Ana');
-    const sets = await screen.findByRole('list', { name: 'Conjuntos asignados' });
-    fireEvent.click(within(sets).getByRole('button', { name: 'Cambiar vencimiento de Ventas' }));
-    fireEvent.change(screen.getByLabelText('Nuevo vencimiento de Ventas'), { target: { value: '2032-12-01' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar vencimiento' }));
-    expect(await screen.findByText('Actualizamos el vencimiento de «Ventas».')).toBeTruthy();
-    expect(fake.calls[0]).toEqual({
-      method: 'PATCH',
-      url: '/api/setup/users/u1/permission-sets/ventas',
-      body: { expirationDate: '2032-12-01T23:59:59Z' },
-    });
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Cambiar vencimiento de Ventas' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar vencimiento' }));
-    await waitFor(() => expect(fake.calls).toHaveLength(2));
-    expect(fake.calls[1].body).toEqual({ expirationDate: null });
+    const crumbs = screen.getByRole('navigation', { name: /migas|ruta|breadcrumb/i });
+    expect(within(crumbs).getByText('Personas y acceso')).toBeTruthy();
+    expect(within(crumbs).queryByText('Administración')).toBeNull();
+    expect(within(crumbs).getByText('Usuarios')).toBeTruthy();
   });
 
   it('a failed assignment shows an error toast whose Reintentar repeats it', async () => {

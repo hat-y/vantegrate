@@ -12,13 +12,9 @@ import {
   grantPermissionSetToUser,
   revokePermissionSetFromUser,
   revokePermissionSetGroupFromUser,
-  setPermissionSetExpiration,
-  setPermissionSetGroupExpiration,
 } from '../../permissions/client';
 import type { SetupApiError } from '../../permissions/types';
 import {
-  expirationFromDate,
-  formatExpiration,
   NO_ACCESS,
   userStateLabel,
   USER_ACCESS_QUERY_KEY,
@@ -40,8 +36,6 @@ const KIND = {
     empty: 'Sin conjuntos asignados.',
     grant: grantPermissionSetToUser,
     revoke: revokePermissionSetFromUser,
-    expire: setPermissionSetExpiration,
-    dateId: 'user-set-exp',
     selectId: 'user-set-add',
   },
   group: {
@@ -52,8 +46,6 @@ const KIND = {
     empty: 'Sin grupos asignados.',
     grant: grantPermissionSetGroupToUser,
     revoke: revokePermissionSetGroupFromUser,
-    expire: setPermissionSetGroupExpiration,
-    dateId: 'user-group-exp',
     selectId: 'user-group-add',
   },
 } as const;
@@ -162,7 +154,7 @@ export function UserDetail({
           <SetupBreadcrumbs
             crumbs={[
               { label: 'Configuración', href: '/setup' },
-              { label: 'Administración', href: '/setup/administracion' },
+              { label: 'Personas y acceso' },
               { label: 'Usuarios' },
               { label: user.displayName },
             ]}
@@ -263,9 +255,6 @@ function AssignmentBlock({
 }) {
   const k = KIND[kind];
   const [pick, setPick] = useState('');
-  const [date, setDate] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
-  const [editDate, setEditDate] = useState('');
 
   const free = options.filter((o) => !entries.some((e) => e.key === o.key));
   const chosen = pick || free[0]?.key || '';
@@ -275,22 +264,10 @@ function AssignmentBlock({
     if (!option) return;
     const ok = await run(
       `${kind}-add`,
-      () => k.grant(user.id, option.key, date ? expirationFromDate(date) : undefined),
+      () => k.grant(user.id, option.key),
       `Agregamos «${option.label}» a ${user.displayName}.`,
     );
-    if (ok) {
-      setPick('');
-      setDate('');
-    }
-  };
-
-  const saveExpiration = async (entry: AccessEntry, value: string | null) => {
-    const ok = await run(
-      `${kind}-${entry.key}`,
-      () => k.expire(user.id, entry.key, value ? expirationFromDate(value) : null),
-      `Actualizamos el vencimiento de «${entry.label}».`,
-    );
-    if (ok) setEditing(null);
+    if (ok) setPick('');
   };
 
   return (
@@ -306,71 +283,19 @@ function AssignmentBlock({
           className="divide-y divide-border-subtle rounded-lg border border-border-subtle"
         >
           {entries.map((entry) => (
-            <li key={entry.key} className="space-y-3 px-4 py-3">
+            <li key={entry.key} className="px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-text-main">{entry.label}</p>
-                  <p className="text-sm text-text-muted">
-                    {entry.expirationDate
-                      ? `vence el ${formatExpiration(entry.expirationDate)}`
-                      : 'sin vencimiento'}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={setupBtn}
-                    aria-label={`Cambiar vencimiento de ${entry.label}`}
-                    onClick={() => {
-                      setEditing(editing === entry.key ? null : entry.key);
-                      setEditDate(entry.expirationDate?.slice(0, 10) ?? '');
-                    }}
-                  >
-                    Cambiar vencimiento
-                  </button>
-                  <button
-                    type="button"
-                    className={setupBtn}
-                    aria-label={`Quitar ${entry.label}`}
-                    disabled={busy === `${kind}-${entry.key}`}
-                    onClick={() => onRevoke(entry)}
-                  >
-                    Quitar
-                  </button>
-                </div>
+                <p className="min-w-0 text-sm font-semibold text-text-main">{entry.label}</p>
+                <button
+                  type="button"
+                  className={setupBtn}
+                  aria-label={`Quitar ${entry.label}`}
+                  disabled={busy === `${kind}-${entry.key}`}
+                  onClick={() => onRevoke(entry)}
+                >
+                  Quitar
+                </button>
               </div>
-              {editing === entry.key ? (
-                <div className="flex flex-wrap items-end gap-3">
-                  <SetupField id={`exp-${kind}-${entry.key}`} label={`Nuevo vencimiento de ${entry.label}`}>
-                    {(aria) => (
-                      <input
-                        {...aria}
-                        type="date"
-                        value={editDate}
-                        onChange={(e) => setEditDate(e.target.value)}
-                        className={setupInput}
-                      />
-                    )}
-                  </SetupField>
-                  <button
-                    type="button"
-                    className={setupBtnPrimary}
-                    disabled={!editDate}
-                    onClick={() => void saveExpiration(entry, editDate)}
-                  >
-                    Guardar vencimiento
-                  </button>
-                  {entry.expirationDate ? (
-                    <button
-                      type="button"
-                      className={setupBtn}
-                      onClick={() => void saveExpiration(entry, null)}
-                    >
-                      Quitar vencimiento
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
             </li>
           ))}
         </ul>
@@ -392,17 +317,6 @@ function AssignmentBlock({
                   </option>
                 ))}
               </select>
-            )}
-          </SetupField>
-          <SetupField id={k.dateId} label="Vence el (opcional)">
-            {(aria) => (
-              <input
-                {...aria}
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className={setupInput}
-              />
             )}
           </SetupField>
           <button

@@ -6,12 +6,10 @@ import {
   listPermissionSets,
 } from '../permissions/client';
 
-/** A set or group a person holds directly, with when it stops applying (if it does). */
+/** A set or group a person holds directly. */
 export interface AccessEntry {
   key: string;
   label: string;
-  /** RFC 3339 instant, absent when it never expires. */
-  expirationDate?: string;
 }
 
 export interface UserAccess {
@@ -37,12 +35,12 @@ export async function loadUserAccess(): Promise<UserAccess> {
   const slot = (userId: string) => (byUser[userId] ??= { sets: [], groups: [] });
   sets.forEach((set, i) =>
     setRows[i].forEach((a) =>
-      slot(a.userId).sets.push({ key: set.key, label: set.label, expirationDate: a.expirationDate }),
+      slot(a.userId).sets.push({ key: set.key, label: set.label }),
     ),
   );
   groups.forEach((group, i) =>
     groupRows[i].forEach((a) =>
-      slot(a.userId).groups.push({ key: group.key, label: group.label, expirationDate: a.expirationDate }),
+      slot(a.userId).groups.push({ key: group.key, label: group.label }),
     ),
   );
   return {
@@ -53,17 +51,6 @@ export async function loadUserAccess(): Promise<UserAccess> {
 }
 
 export const NO_ACCESS = { sets: [], groups: [] } as { sets: AccessEntry[]; groups: AccessEntry[] };
-
-/** «2030-05-10» (date input) → the RFC 3339 instant the backend wants: the end of that day, UTC. */
-export function expirationFromDate(date: string): string {
-  return `${date}T23:59:59Z`;
-}
-
-/** RFC 3339 instant → `dd/mm/aaaa` (UTC day, the one that was chosen). */
-export function formatExpiration(instant: string): string {
-  const [y, m, d] = instant.slice(0, 10).split('-');
-  return `${d}/${m}/${y}`;
-}
 
 export function userStateLabel(user: Pick<AssignableUser, 'isActive'>): string {
   return user.isActive ? 'Activo' : 'Inactivo';

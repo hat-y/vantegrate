@@ -11,5 +11,9 @@ export function legacySetupRedirect(section: string, item?: string): string | nu
   if (sectionId === 'agentes' && RETIRED_AGENTES_STUBS.has(item.toLowerCase())) return '/setup';
   // The Arconte «Preguntas» toggle was reserved and had no effect; it left the Setup.
   if (sectionId === 'arconte' && item.toLowerCase() === 'preguntas') return '/setup/arconte/canales';
+  // The read-only permission catalogue left the Setup; the sets list is where permissions live now.
+  if (sectionId === 'administracion' && item.toLowerCase() === 'permission-catalog') {
+    return '/setup/administracion/permission-sets';
+  }
   return null;
 }

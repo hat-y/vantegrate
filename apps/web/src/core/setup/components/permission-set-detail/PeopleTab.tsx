@@ -18,7 +18,6 @@ import type {
   PermissionSetAssignmentDto,
   SetupApiError,
 } from '../../permissions/types';
-import { expirationFromDate, formatExpiration } from '../../users/access';
 import { plural } from '../permission-sets/permissionSetMeta';
 import { SetupSection, setupBtn, setupBtnPrimary, setupInput } from '../ui';
 
@@ -63,7 +62,6 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
   const [statusFilter, setStatusFilter] = useState<'all' | 'activo' | 'inactivo'>('activo');
   const [assignFilter, setAssignFilter] = useState<'all' | 'assigned' | 'unassigned'>('all');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [expires, setExpires] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
@@ -122,7 +120,6 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
       return next;
     });
 
-  const expiration = expires ? expirationFromDate(expires) : null;
   const nameOf = (u: AssignableUserDto) => u.displayName || u.email;
 
   /** Refreshes the list; a refresh that fails is reported on its own, never as a failed change. */
@@ -140,7 +137,7 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
   const assign = async (u: AssignableUserDto) => {
     setBusy(true);
     try {
-      await grantPermissionSetToUser(u.id, setKey, expiration);
+      await grantPermissionSetToUser(u.id, setKey);
     } catch (err) {
       toast({ title: messageOf(err, `No se pudo asignar a ${nameOf(u)}.`), type: 'error' });
       setBusy(false);
@@ -148,7 +145,6 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
     }
     toast({
       title: `Le asignaste «${setLabel}» a ${nameOf(u)}.`,
-      description: expiration ? `Vence el ${formatExpiration(expiration)}.` : undefined,
       type: 'success',
     });
     await refresh();
@@ -181,7 +177,7 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
       const failures: string[] = [];
       for (const u of targets) {
         try {
-          if (kind === 'assign') await grantPermissionSetToUser(u.id, setKey, expiration);
+          if (kind === 'assign') await grantPermissionSetToUser(u.id, setKey);
           else await revokePermissionSetFromUser(u.id, setKey);
           ok += 1;
         } catch {
@@ -234,7 +230,7 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
     return c.kind === 'bulk-assign'
       ? {
           title: `Asignar «${setLabel}»`,
-          message: `¿Querés asignarle «${setLabel}» a ${n}?${expiration ? ` Vence el ${formatExpiration(expiration)}.` : ''}`,
+          message: `¿Querés asignarle «${setLabel}» a ${n}?`,
           label: 'Asignar',
           destructive: false,
         }
@@ -300,24 +296,7 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
             <option value="unassigned">Sin asignar</option>
           </select>
         </div>
-        <div>
-          <label htmlFor="ps-assign-expires" className="mb-1 block text-sm font-semibold text-text-main">
-            Vence (opcional)
-          </label>
-          <input
-            id="ps-assign-expires"
-            type="date"
-            value={expires}
-            onChange={(e) => setExpires(e.target.value)}
-            disabled={loading}
-            aria-describedby="ps-assign-expires-hint"
-            className={`${setupInput} w-auto`}
-          />
-        </div>
       </div>
-      <p id="ps-assign-expires-hint" className="text-sm text-text-muted">
-        La fecha de vencimiento se usa en las próximas asignaciones. Sin fecha, el conjunto no vence.
-      </p>
 
       {selectedIds.size > 0 ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-primary-soft p-3">
@@ -409,9 +388,6 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
                       {assignment ? (
                         <span suppressHydrationWarning>
                           {formatAuditDate(assignment.grantedAt)}
-                          {assignment.expirationDate ? (
-                            <span className="block">Vence el {formatExpiration(assignment.expirationDate)}</span>
-                          ) : null}
                         </span>
                       ) : (
                         '—'

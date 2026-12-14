@@ -41,11 +41,6 @@ const NAV: NavGroupSpec[] = [
         label: 'Grupos de conjuntos',
         keywords: 'equipo grupo excepción',
       },
-      {
-        ref: 'administracion/permission-catalog',
-        label: 'Catálogo de permisos',
-        keywords: 'quién puede comparar roles permisos diferencias',
-      },
     ],
   },
   {
@@ -67,7 +62,6 @@ const NAV: NavGroupSpec[] = [
       {
         ref: 'administracion/navegacion',
         label: 'Apps y pestañas del menú',
-        hint: 'También define qué pestañas existen para los conjuntos de permisos.',
         keywords: 'ocultar mostrar pestaña menú',
       },
     ],

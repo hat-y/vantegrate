@@ -207,14 +207,12 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
     expect(titles.filter((t) => /arconte_|tool\.|:read|:edit|:delete|:execute/.test(t))).toEqual([]);
   });
 
-  it('Resumen lists them and the sensitive sentence names the sensitive ones', async () => {
+  it('Resumen lists them and adds no sensitive sentence', async () => {
     await openApps([...BASE_GRANTS, READ, DELETE, APPROVE, EXPORT]);
     fireEvent.click(screen.getByRole('tab', { name: /^Resumen/ }));
     const can = screen.getByRole('heading', { name: 'Puede' }).parentElement as HTMLElement;
     expect(can.textContent).toContain('Arconte · ver documentos, eliminar documentos, aprobar facturas, exportar facturas aprobadas.');
-    const note = screen.getByRole('note');
-    expect(note.textContent).toContain('En Arconte puede eliminar documentos, aprobar facturas y exportar facturas aprobadas.');
-    expect(note.textContent).not.toMatch(/VantiOS/);
-    expect(note.textContent).not.toMatch(/arconte_|tool\./);
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(document.body.textContent).not.toContain('En Arconte puede eliminar documentos');
   });
 });

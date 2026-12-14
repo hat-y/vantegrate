@@ -141,13 +141,14 @@ describe('«Personas» tab', () => {
     expect(screen.queryByRole('region', { name: 'Cambios sin guardar' })).toBeNull();
   });
 
-  it('sends the optional expiration through the existing client and shows it on the row', async () => {
+  it('has no expiration field and sends no expiration, even for an already expiring assignment', async () => {
     await renderPane();
-    fireEvent.change(screen.getByLabelText('Vence (opcional)'), { target: { value: '2031-02-03' } });
+    expect(screen.queryByLabelText(/Vence/)).toBeNull();
+    expect(screen.queryByText(/vencimiento/i)).toBeNull();
     fireEvent.click(within(rowOf('Ana')).getByRole('button', { name: 'Asignar' }));
-    expect(await screen.findByText('Vence el 03/02/2031.')).toBeTruthy();
-    expect(calls[0].body).toEqual({ expirationDate: '2031-02-03T23:59:59Z' });
-    await waitFor(() => expect(within(rowOf('Ana')).getByText('Vence el 03/02/2031')).toBeTruthy());
+    expect(await screen.findByText('Le asignaste «Ventas» a Ana.')).toBeTruthy();
+    expect(calls[0].body).toEqual({});
+    expect(screen.queryByText(/Vence el/)).toBeNull();
   });
 
   it('a failed assignment says it failed and changes nothing', async () => {

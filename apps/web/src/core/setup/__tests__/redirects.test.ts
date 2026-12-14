@@ -18,6 +18,10 @@ describe('legacySetupRedirect', () => {
     expect(legacySetupRedirect('arconte', 'preguntas')).toBe('/setup/arconte/canales');
   });
 
+  it('sends the retired permission catalogue to the permission sets list', () => {
+    expect(legacySetupRedirect('administracion', 'permission-catalog')).toBe('/setup/administracion/permission-sets');
+  });
+
   it('leaves every live item URL alone', () => {
     expect(legacySetupRedirect('administracion', 'users')).toBeNull();
     expect(legacySetupRedirect('agentes', 'general')).toBeNull();
