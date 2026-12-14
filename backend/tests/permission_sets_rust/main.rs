@@ -1173,280 +1173,111 @@ async fn too_many_grants_names_the_grants_field() {
     );
 }
 
-// ---- Platform-only grant `tool.vantios-models:execute` (S26) ---------------------------------
-// A tenant administrator can neither add nor remove it, nor hand it out by assigning, deleting or
-// grouping the set that holds it. Only the owner role (here: the superuser connection, standing in
-// for `provision`) writes it.
+// ---- `tool.vantios-models:execute` is a normal admin grant (S26) ------------------------------
 
 const MODELS_GRANT: &str = "tool.vantios-models:execute";
 
-/// Stored `(type, key, mask)` rows of the set, sorted.
-async fn stored_grants(
-    pool: &sqlx::PgPool,
-    tenant: Uuid,
-    set_key: &str,
-) -> Vec<(String, String, i32)> {
-    sqlx::query_as(
-        "SELECT g.resource_type, g.resource_key, g.actions_mask FROM permission_set_grants g \
-         JOIN permission_sets s ON s.id = g.permission_set_id \
-         WHERE s.tenant_id = $1 AND s.key = $2 ORDER BY 1, 2",
+/// The administrator set holds the grant after migrations and seed, and so does everyone who
+/// holds that set (the administrator's `/me`).
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL (run-rust.sh)"]
+async fn a_set_holding_setup_manage_has_the_models_grant_after_migrations_and_seed() {
+    let (h, pool) = (host("acme"), sql().await);
+    let t = admin(&h).await;
+    let tenant = tenant_id(&pool, "acme").await;
+    let managers_without: Vec<String> = sqlx::query_scalar(
+        "SELECT s.key FROM permission_sets s \
+         WHERE s.tenant_id = $1 AND s.key = 'system_administrator' \
+           AND EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                       AND g.resource_type = 'setup' AND g.resource_key = 'setup' \
+                       AND (g.actions_mask & 512) = 512) \
+           AND NOT EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                       AND g.resource_type = 'tool' AND g.resource_key = 'vantios-models' \
+                       AND g.actions_mask = 1024)",
     )
     .bind(tenant)
-    .bind(set_key)
-    .fetch_all(pool)
-    .await
-    .unwrap()
-}
-
-async fn set_exists(pool: &sqlx::PgPool, tenant: Uuid, set_key: &str) -> bool {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM permission_sets WHERE tenant_id = $1 AND key = $2)",
-    )
-    .bind(tenant)
-    .bind(set_key)
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
-/// What the operator does: a set holding the platform grant, written as the owner (superuser here).
-async fn platform_set(pool: &sqlx::PgPool, tenant: Uuid, set_key: &str) -> Uuid {
-    let id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO permission_sets (id, tenant_id, key, label) VALUES ($1, $2, $3, 'Platform')",
-    )
-    .bind(id)
-    .bind(tenant)
-    .bind(set_key)
-    .execute(pool)
+    .fetch_all(&pool)
     .await
     .unwrap();
-    for (t, k, m) in [("tool", "vantios-models", 1024), ("setup", "setup", 512)] {
-        sqlx::query(
-            "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(tenant)
-        .bind(id)
-        .bind(t)
-        .bind(k)
-        .bind(m)
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-    id
+    assert!(managers_without.is_empty(), "{managers_without:?}");
+    let res = call(
+        Method::GET,
+        &h,
+        "/api/v1/permission-sets/system_administrator",
+        Some(&t),
+        None,
+    )
+    .await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let grants = res.body["grants"].as_array().unwrap();
+    assert!(grants.contains(&json!(MODELS_GRANT)), "{grants:?}");
+    assert!(me(&h, &t).await.contains(&MODELS_GRANT.to_string()));
 }
 
+/// An administrator removes and re-adds the grant in a set through the API, like any other grant:
+/// 200, persisted, and `/me` of the person holding the set follows at once.
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
-async fn the_platform_grant_cannot_be_added_through_create_or_update() {
+#[ignore = "requires TENANCY_BASE_URL (run-rust.sh)"]
+async fn an_admin_can_remove_and_re_add_the_models_grant_in_a_set() {
     let (h, pool) = (host("acme"), sql().await);
-    let (tenant, t) = (tenant_id(&pool, "acme").await, admin(&h).await);
-
-    // Create with the key: 403 problem, nothing written.
-    let created = key("pg");
-    let res = set(&h, &t, &created, json!(["orders:read", MODELS_GRANT])).await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    assert_eq!(res.body["status"], 403);
-    assert!(res.body["detail"].as_str().unwrap().contains("Vantegrate"));
-    assert!(!set_exists(&pool, tenant, &created).await);
-
-    // Update an ordinary set to include it: 403 and the stored grants are exactly as before.
-    let plain = key("pg");
-    assert_eq!(
-        set(&h, &t, &plain, json!(["orders:read"])).await.status,
-        201
+    let t = admin(&h).await;
+    let (uid, user_token) = new_user(&h, &t).await;
+    let k = key("models");
+    let created = set(&h, &t, &k, json!(["orders:read", MODELS_GRANT])).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(created.body["grants"], json!(["orders:read", MODELS_GRANT]));
+    let assigned = assign(&h, &t, &uid, &k, Value::Null).await;
+    assert_eq!(assigned.status, 201, "{}", assigned.body);
+    assert!(
+        me(&h, &user_token)
+            .await
+            .contains(&MODELS_GRANT.to_string())
     );
-    let before = stored_grants(&pool, tenant, &plain).await;
-    let path = format!("/api/v1/permission-sets/{plain}");
-    let res = call(
-        Method::PUT,
-        &h,
-        &path,
-        Some(&t),
-        Some(json!({ "grants": ["customers:read", MODELS_GRANT] })),
-    )
-    .await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    assert_eq!(stored_grants(&pool, tenant, &plain).await, before);
 
-    // The refusal does not depend on being an administrator: it is the same for every caller that
-    // reaches the route, and a caller without `setup:manage` never gets this far (403 FORBIDDEN).
-    let (_, plain_user) = new_user(&h, &t).await;
-    let res = call(
-        Method::PUT,
-        &h,
-        &path,
-        Some(&plain_user),
-        Some(json!({ "grants": [MODELS_GRANT] })),
-    )
-    .await;
-    res.assert_problem(403, "FORBIDDEN");
-    assert_eq!(stored_grants(&pool, tenant, &plain).await, before);
-}
-
-#[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
-async fn the_platform_grant_cannot_be_removed_and_other_edits_of_that_set_keep_it() {
-    let (h, pool) = (host("acme"), sql().await);
-    let (tenant, t) = (tenant_id(&pool, "acme").await, admin(&h).await);
-    let team = key("pt");
-    platform_set(&pool, tenant, &team).await;
-    let before = stored_grants(&pool, tenant, &team).await;
-    assert_eq!(before.len(), 2);
-    let path = format!("/api/v1/permission-sets/{team}");
-
-    // Replacing the grants without the key is a removal: refused, nothing changes.
-    let res = call(
-        Method::PUT,
-        &h,
-        &path,
-        Some(&t),
-        Some(json!({ "grants": ["setup:manage"] })),
-    )
-    .await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    let res = call(
-        Method::PUT,
-        &h,
-        &path,
-        Some(&t),
-        Some(json!({ "grants": [] })),
-    )
-    .await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    assert_eq!(stored_grants(&pool, tenant, &team).await, before);
-
-    // Sending it back unchanged (what the editor does, which hides it) edits the rest and keeps it.
-    let res = call(
-        Method::PUT,
-        &h,
-        &path,
-        Some(&t),
-        Some(json!({ "grants": ["setup:manage", MODELS_GRANT, "orders:read"] })),
-    )
-    .await;
-    assert_eq!(res.status, 200, "{}", res.body);
-    let after = stored_grants(&pool, tenant, &team).await;
-    assert!(after.contains(&("tool".into(), "vantios-models".into(), 1024)));
-    assert!(after.iter().any(|(_, k, _)| k == "orders"));
-
-    // A label edit is allowed.
-    let res = call(
-        Method::PUT,
-        &h,
-        &path,
-        Some(&t),
-        Some(json!({ "label": "Equipo" })),
-    )
-    .await;
-    assert_eq!(res.status, 200, "{}", res.body);
-
-    // Deleting the set would remove the grant: refused, the set and its grants stay.
-    let res = call(Method::DELETE, &h, &path, Some(&t), None).await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    assert!(set_exists(&pool, tenant, &team).await);
-    assert!(stored_grants(&pool, tenant, &team).await.contains(&(
-        "tool".into(),
-        "vantios-models".into(),
-        1024
-    )));
-}
-
-#[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
-async fn the_set_holding_the_platform_grant_cannot_be_assigned_re_dated_revoked_or_grouped() {
-    let (h, pool) = (host("acme"), sql().await);
-    let (tenant, t) = (tenant_id(&pool, "acme").await, admin(&h).await);
-    let team = key("pt");
-    let team_id = platform_set(&pool, tenant, &team).await;
-    let (uid, _) = new_user(&h, &t).await;
-    let uid_uuid = Uuid::parse_str(&uid).unwrap();
-    let assignments = |pool: sqlx::PgPool| async move {
+    let stored = |pool: sqlx::PgPool, k: String| async move {
         sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM user_permission_sets WHERE permission_set_id = $1",
+            "SELECT count(*) FROM permission_set_grants g \
+             JOIN permission_sets s ON s.id = g.permission_set_id \
+             WHERE s.key = $1 AND g.resource_type = 'tool' AND g.resource_key = 'vantios-models'",
         )
-        .bind(team_id)
+        .bind(k)
         .fetch_one(&pool)
         .await
         .unwrap()
     };
-
-    // A tenant administrator cannot give themselves (or anyone) the set.
-    let res = assign(&h, &t, &uid, &team, Value::Null).await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    assert_eq!(assignments(pool.clone()).await, 0);
-
-    // The operator assigned it: the tenant cannot re-date it or revoke it either.
-    sqlx::query("INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id) VALUES ($1, $2, $3, $4)")
-        .bind(Uuid::now_v7()).bind(tenant).bind(uid_uuid).bind(team_id)
-        .execute(&pool).await.unwrap();
-    let path = format!("/api/v1/users/{uid}/permission-sets/{team}");
-    let res = call(
-        Method::PATCH,
+    let path = format!("/api/v1/permission-sets/{k}");
+    let removed = call(
+        Method::PUT,
         &h,
         &path,
         Some(&t),
-        Some(json!({ "expirationDate": iso(60_000) })),
+        Some(json!({ "grants": ["orders:read"] })),
     )
     .await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    let res = call(Method::DELETE, &h, &path, Some(&t), None).await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    let row: (i64, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
-        "SELECT count(*), max(expiration_date) FROM user_permission_sets WHERE permission_set_id = $1",
-    )
-    .bind(team_id).fetch_one(&pool).await.unwrap();
-    assert_eq!(row, (1, None));
+    assert_eq!(removed.status, 200, "{}", removed.body);
+    assert_eq!(removed.body["grants"], json!(["orders:read"]));
+    assert_eq!(stored(pool.clone(), k.clone()).await, 0);
+    assert!(
+        !me(&h, &user_token)
+            .await
+            .contains(&MODELS_GRANT.to_string())
+    );
 
-    // A group would hand the grant to its members: refused when created with it and when adding it.
-    let gk = key("pgg");
-    let res = call(
-        Method::POST,
+    let added = call(
+        Method::PUT,
         &h,
-        "/api/v1/permission-set-groups",
+        &path,
         Some(&t),
-        Some(json!({ "key": gk, "label": "G", "initialSets": [team] })),
+        Some(json!({ "grants": ["orders:read", MODELS_GRANT] })),
     )
     .await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM permission_set_groups WHERE tenant_id = $1 AND key = $2)",
-    )
-    .bind(tenant)
-    .bind(&gk)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!(!exists, "the refused group must not exist");
-
-    let ok = key("pgg");
-    let res = call(
-        Method::POST,
-        &h,
-        "/api/v1/permission-set-groups",
-        Some(&t),
-        Some(json!({ "key": ok, "label": "G" })),
-    )
-    .await;
-    assert_eq!(res.status, 201, "{}", res.body);
-    let res = call(
-        Method::POST,
-        &h,
-        &format!("/api/v1/permission-set-groups/{ok}/components"),
-        Some(&t),
-        Some(json!({ "setKey": team })),
-    )
-    .await;
-    res.assert_problem(403, "PLATFORM_GRANT");
-    let comps: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM permission_set_group_components WHERE permission_set_id = $1",
-    )
-    .bind(team_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(comps, 0);
+    assert_eq!(added.status, 200, "{}", added.body);
+    assert_eq!(added.body["grants"], json!(["orders:read", MODELS_GRANT]));
+    assert_eq!(stored(pool.clone(), k.clone()).await, 1);
+    assert!(
+        me(&h, &user_token)
+            .await
+            .contains(&MODELS_GRANT.to_string())
+    );
+    call(Method::DELETE, &h, &path, Some(&t), None).await;
 }

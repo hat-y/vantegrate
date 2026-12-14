@@ -335,7 +335,7 @@ async fn a_model_outside_the_catalogue_is_refused_in_spanish_and_stores_nothing(
     assert_eq!(count_where("ai_tenant_settings", "true").await, 0);
 }
 
-// ---- Models are a platform-only grant (S26) ---------------------------------------------------
+// ---- Models are a normal admin grant (S26) ---------------------------------------------------
 
 /// `models_settings` of acme straight from the table (superuser).
 async fn stored_models() -> Option<(String, String, String)> {
@@ -351,12 +351,20 @@ async fn stored_models() -> Option<(String, String, String)> {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn the_model_routes_need_the_platform_grant_and_a_setup_manager_without_it_gets_403() {
+async fn the_model_routes_need_the_models_grant_which_admins_hold_and_others_get_403() {
     stub::ensure();
     reset_settings().await;
-    let manager = admin().await; // setup:manage, never the platform grant
     let audit_before = audit().await.len();
     let wanted = "missing capability tool.vantios-models:execute";
+    // The Acme administrator (setup:manage) holds the grant like every other admin grant (S26).
+    let manager = admin().await;
+    for path in ["/models", "/models-settings"] {
+        admin_call(Method::GET, path, &manager, None)
+            .await
+            .assert_status(200);
+    }
+    // A set with setup:manage but without the grant gets 403 on the three routes.
+    let manager = user_with_exact(&grants(&["setup:manage"])).await;
     for (method, path, body) in [
         (Method::GET, "/models", None),
         (Method::GET, "/models-settings", None),
@@ -373,7 +381,7 @@ async fn the_model_routes_need_the_platform_grant_and_a_setup_manager_without_it
         assert_eq!(code_of(&res), "FORBIDDEN");
         assert_eq!(res.body["detail"], wanted, "{method} {path}");
     }
-    // A person with VantiOS and chat grants but neither is refused the same way.
+    // A person with VantiOS grants but not this one is refused the same way.
     let user = user_with(&grants(&["tool.vantios-usage:execute"])).await;
     assert_eq!(
         admin_call(Method::GET, "/models-settings", &user, None)
@@ -400,7 +408,7 @@ async fn the_model_routes_need_the_platform_grant_and_a_setup_manager_without_it
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
-async fn the_platform_grant_alone_writes_the_two_models_audits_once_and_leaves_deep_and_the_rest() {
+async fn the_models_grant_alone_writes_the_two_models_audits_once_and_leaves_deep_and_the_rest() {
     stub::ensure();
     reset_settings().await;
     // Existing settings with a distinctive deep model and budget the write must not touch.
@@ -412,7 +420,7 @@ async fn the_platform_grant_alone_writes_the_two_models_audits_once_and_leaves_d
     .execute(&pool)
     .await
     .unwrap();
-    let token = models_admin().await; // holds ONLY the platform grant: no setup:manage
+    let token = models_admin().await; // holds ONLY the models grant: no setup:manage
     let actor = sub(&token);
 
     let read = admin_call(Method::GET, "/models-settings", &token, None).await;
@@ -536,9 +544,9 @@ async fn the_client_settings_save_ignores_the_model_fields_and_never_writes_them
         assert_ne!(after[field], "vendor/free-model", "{field}");
     }
 
-    // The platform team changes a model; a client page that loaded before still saves (200) and
+    // A holder of the grant changes a model; a client page that loaded before still saves (200) and
     // the team's model survives.
-    let team = models_admin().await;
+    let team = models_admin().await; // the grant alone
     admin_call(
         Method::PUT,
         "/models-settings",

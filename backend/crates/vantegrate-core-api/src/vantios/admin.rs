@@ -14,8 +14,8 @@
 //! | `GET /versions`, `GET /versions/:n` | history; one version in full |
 //! | `POST /versions/:n/restore` | copies that version into the draft; no published/archived row is touched |
 //! | `GET /draft/diff`, `POST /draft/review` | line diff against the published version; checks before publishing |
-//! | `GET /models` | the selectable models with prices: OpenRouter's catalogue, or the built-in table. Needs the platform grant (below) |
-//! | `GET`/`PUT /models-settings` | the standard and light models (S26). Needs the licence and the PLATFORM-ONLY grant `tool.vantios-models:execute` (no `setup:manage`), re-read inside the write's transaction; the deep model is kept in the table and neither read nor written here |
+//! | `GET /models` | the selectable models with prices: OpenRouter's catalogue, or the built-in table. Needs the models grant (below) |
+//! | `GET`/`PUT /models-settings` | the standard and light models (S26). Needs the licence and the grant `tool.vantios-models:execute` (a normal grant, included in the administrator sets; no `setup:manage` needed), re-read inside the write's transaction; the deep model is kept in the table and neither read nor written here |
 //! | `GET /usage` | the month so far: cost, budget, top 5 users, every user with their cap, split by source, per day and per model |
 //!
 //! The instructions of a client never give permissions (the core says so, and the review warns).
@@ -108,9 +108,9 @@ impl FromRequestParts<AppState> for VantiosAdmin {
     }
 }
 
-/// Route guard of the model routes (S26): the `vantios` licence, then the PLATFORM-ONLY grant
+/// Route guard of the model routes (S26): the `vantios` licence, then the grant
 /// `tool.vantios-models:execute` (403 `FORBIDDEN`). `setup:manage` alone is not enough, and the
-/// grant alone is: the Vantegrate team's set also carries `setup:manage` only to reach Setup.
+/// grant alone is: it is a normal grant that the administrator sets carry and Permission sets assign.
 pub struct VantiosModelsAdmin {
     pub principal: Principal,
 }
@@ -176,7 +176,7 @@ async fn recheck_manage(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> 
     require_manage(&caps)
 }
 
-/// The platform grant in these capabilities, or 403.
+/// The models grant in these capabilities, or 403.
 pub(super) fn require_models(caps: &CapabilitySet) -> Result<(), ApiError> {
     if caps.allows(ResourceType::Tool, TOOL_MODELS, Action::Execute) {
         Ok(())
@@ -425,7 +425,7 @@ async fn list_actions(
     Ok(Json(actions))
 }
 
-/// `GET /models`: what Setup offers for the models (platform grant, S26), with prices (S14). A refresh of a copy
+/// `GET /models`: what Setup offers for the models (models grant, S26), with prices (S14). A refresh of a copy
 /// older than 24 h happens here, never in the chat.
 async fn list_models(
     State(state): State<AppState>,
@@ -1282,7 +1282,7 @@ mod tests {
     }
 
     #[test]
-    fn the_model_routes_need_the_platform_grant_and_setup_manage_is_not_enough() {
+    fn the_model_routes_need_the_models_grant_and_setup_manage_is_not_enough() {
         assert!(require_models(&caps(&["tool.vantios-models:execute"])).is_ok());
         let err = require_models(&caps(&["setup:manage", "tool.vantios:execute"])).unwrap_err();
         assert_eq!(err.status, StatusCode::FORBIDDEN);

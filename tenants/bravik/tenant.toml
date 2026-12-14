@@ -162,22 +162,3 @@ display_name = "Operador de Arconte"
 profile = "default"
 role = "operator"
 permission_sets = ["arconte_operator"]
-
-# The Vantegrate team's account in this tenant (S26). The platform-only grant
-# `tool.vantios-models:execute` (choose the models VantiOS runs on, Setup > VantiOS > Modelos) cannot
-# be assigned from Permission sets: no tenant administrator can add it to a set, remove it, or assign
-# the set that holds it (403 PLATFORM_GRANT, and a database trigger for the app role). Only the
-# operator's `provision` / `seed-dev` (the owner role) writes it, here:
-#   [vantegrate_team]
-#   users = ["<email>", ...]    # each one must also be declared in [[users]] above
-# It creates/updates the permission set `vantegrate_team` («Equipo Vantegrate»: `setup:manage` so the
-# account reaches Setup, plus the platform grant) and assigns it to exactly these users on every run;
-# taking an email out of the list revokes it. Absent or empty = nobody.
-[[users]]
-email = "equipo@bravik.example.test"
-display_name = "Equipo Vantegrate"
-profile = "default"
-role = "operator"
-
-[vantegrate_team]
-users = ["equipo@bravik.example.test"]

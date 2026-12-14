@@ -58,12 +58,6 @@ pub struct TenantFixture {
     pub permission_set_groups: Vec<GroupFixture>,
     #[serde(default)]
     pub muting_permission_sets: Vec<MutingSetFixture>,
-    /// The Vantegrate team's accounts in this tenant (S26): `[vantegrate_team] users = [..]`.
-    /// `provision` keeps the set `vantegrate_team` («Equipo Vantegrate»: `setup:manage` and the
-    /// platform-only grant `tool.vantios-models:execute`) assigned to exactly these users, so
-    /// removing one from the list revokes it. Absent = nobody.
-    #[serde(default)]
-    pub vantegrate_team: Option<VantegrateTeamFixture>,
     /// Module licences (T35, S31) of this tenant, provisioned by the seed like the operator would.
     /// Absent = every module (dev fixtures exercise everything); `[]` = none.
     #[serde(default)]
@@ -188,15 +182,6 @@ pub struct PermissionSetFixture {
     pub description: String,
     #[serde(default)]
     pub grants: Vec<String>,
-}
-
-/// `[vantegrate_team]`: emails of the Vantegrate accounts of this tenant. Each must also be
-/// declared in `[[users]]` (profile, role); the platform grant is assigned on top of that.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VantegrateTeamFixture {
-    #[serde(default)]
-    pub users: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -418,37 +403,6 @@ fn check_references(f: &TenantFixture) -> Result<(), String> {
         must(&groups, &muting.group, "permission set group")?;
         check_grants(&muting.grants)?;
     }
-    for email in f.vantegrate_team.iter().flat_map(|t| &t.users) {
-        let canonical = canonical_email(email)
-            .ok_or_else(|| format!("vantegrate_team user '{email}' is not a valid email"))?;
-        if !f
-            .users
-            .iter()
-            .any(|u| canonical_email(&u.email).as_deref() == Some(canonical.as_str()))
-        {
-            return Err(format!(
-                "vantegrate_team user '{email}' must also be declared in [[users]]"
-            ));
-        }
-    }
-    // The team's set is written by `[vantegrate_team]` alone: a file cannot declare it, nor list a
-    // platform-only grant in any other set (that would hand it to whoever holds that set).
-    let reserved = vantegrate_core_types::vantios::VANTEGRATE_TEAM_SET_KEY;
-    if f.permission_sets.iter().any(|set| set.key == reserved) {
-        return Err(format!(
-            "permission set key '{reserved}' is reserved for [vantegrate_team]"
-        ));
-    }
-    if let Some(bad) = f
-        .permission_sets
-        .iter()
-        .find(|set| set.grants.iter().any(|g| is_platform_grant_string(g)))
-    {
-        return Err(format!(
-            "permission set '{}' lists a platform-only grant: it is only given through [vantegrate_team]",
-            bad.key
-        ));
-    }
     for user in &f.users {
         if let Some(p) = &user.profile {
             must(&profiles, p, "profile")?;
@@ -465,12 +419,6 @@ fn check_references(f: &TenantFixture) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-fn is_platform_grant_string(grant: &str) -> bool {
-    parse_permission(grant).is_ok_and(|g| {
-        vantegrate_core_types::grants::is_platform_only(g.resource_type, &g.resource_key)
-    })
 }
 
 fn check_grants(grants: &[String]) -> Result<(), String> {
@@ -632,14 +580,6 @@ async fn apply_tenant(
                     .await?;
             }
         }
-        // S26: the Vantegrate team's set and who holds it (assigned and revoked from the file).
-        let team: Vec<String> = fixture
-            .vantegrate_team
-            .iter()
-            .flat_map(|t| &t.users)
-            .filter_map(|e| canonical_email(e))
-            .collect();
-        tx.reconcile_vantegrate_team(&team).await?;
         // S27: the core system objects exist in every tenant.
         if let SeedOutcome::Conflict(api) = tx.seed_builtin_objects(None).await? {
             return Err(StoreError::SeedConflict(api));
@@ -1033,16 +973,8 @@ mod tests {
                 "admin@bravik.example.test",
                 "operator@bravik.example.test",
                 "arconte@bravik.example.test",
-                "equipo@bravik.example.test",
             ]
         );
-        // S26: the demo's Vantegrate account, given the platform grant by `[vantegrate_team]`.
-        assert_eq!(
-            demo.vantegrate_team.as_ref().map(|t| t.users.as_slice()),
-            Some(["equipo@bravik.example.test".to_string()].as_slice())
-        );
-        let team_user = &demo.users[3];
-        assert!(team_user.permission_sets.is_empty());
         let arconte_user = demo
             .users
             .iter()

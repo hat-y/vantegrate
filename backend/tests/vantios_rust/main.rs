@@ -203,10 +203,9 @@ pub(crate) async fn user_with_exact(grants: &[String]) -> String {
     token
 }
 
-/// A fresh acme user holding the platform grant `tool.vantios-models:execute` and nothing else (so
-/// no `setup:manage`), logged in on `base`. The grant can only be written as the owner (the API
-/// refuses it, `permission_sets_rust` proves that), so the fixture writes it the way `provision`
-/// does: with the superuser connection, which the trigger of migration 0053 does not restrict.
+/// A fresh acme user holding the grant `tool.vantios-models:execute` and nothing else (so no
+/// `setup:manage`), logged in on `base`. Written with the superuser connection so it also works
+/// against the limits server of `turns.rs`, which has its own login.
 pub(crate) async fn models_admin_at(base: &str, xff: Option<&str>) -> String {
     let admin_token = admin().await;
     let email = format!("{}@example.test", base_name("vos-models-"));

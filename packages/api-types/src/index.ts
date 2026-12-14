@@ -1916,7 +1916,7 @@ export interface VantiosModelCatalogDto {
 
 /**
  * `GET`/`PUT /api/v1/admin/vantios/models-settings` (Setup > VantiOS > Modelos, only with the
- * platform grant `tool.vantios-models:execute`): the two models in use (S26). The deep model is
+ * grant `tool.vantios-models:execute`): the two models in use (S26). The deep model is
  * kept in the database and neither read nor written here.
  */
 export interface VantiosModelsSettingsDto {

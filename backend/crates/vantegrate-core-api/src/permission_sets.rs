@@ -52,13 +52,7 @@ pub(crate) async fn begin(state: &AppState, tenant: &TenantContext) -> Result<Te
         .map_err(|e| internal(&e))
 }
 
-/// A store error as an API error. A write that touched a platform-only grant (S26) is the 403
-/// `PLATFORM_GRANT` problem wherever it came from (the store's own check or the trigger of
-/// migration 0053), never a 500.
 pub(crate) fn internal(e: &StoreError) -> ApiError {
-    if e.is_platform_grant_violation() {
-        return ApiError::platform_grant();
-    }
     ApiError::internal(e)
 }
 
@@ -89,24 +83,6 @@ pub(crate) async fn keep_a_setup_manager(tx: &mut TenantTx, before: i64) -> Resu
         code::LAST_SETUP_MANAGER,
         "This change would leave the tenant without an active user holding setup:manage",
     ))
-}
-
-/// 403 `PLATFORM_GRANT` when the set holds a platform-only grant (S26): deleting, assigning,
-/// unassigning or grouping it would hand out or take away that grant. A missing set passes (the
-/// caller answers its own 404).
-pub(crate) async fn refuse_platform_set(tx: &mut TenantTx, key: &str) -> Result<(), ApiError> {
-    if let Some(id) = tx
-        .find_permission_set_id(key)
-        .await
-        .map_err(|e| internal(&e))?
-        && tx
-            .set_holds_platform_grant(id)
-            .await
-            .map_err(|e| internal(&e))?
-    {
-        return Err(ApiError::platform_grant());
-    }
-    Ok(())
 }
 
 /// A key that is not a valid set key (NUL and other control bytes included) can never name a
@@ -329,7 +305,6 @@ async fn remove(
 ) -> Result<Response, ApiError> {
     existing_key(&key)?;
     let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
-    refuse_platform_set(&mut tx, &key).await?;
     if !tx
         .delete_permission_set(&key)
         .await

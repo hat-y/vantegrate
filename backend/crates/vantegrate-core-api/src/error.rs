@@ -34,8 +34,6 @@ pub mod code {
     pub const ROLE_HAS_USERS: &str = "ROLE_HAS_USERS";
     /// A permission set key (path or body) names no set of the tenant (TS `PERMISSION_SET_NOT_FOUND`).
     pub const PERMISSION_SET_NOT_FOUND: &str = "PERMISSION_SET_NOT_FOUND";
-    /// The write touches a platform-only grant (S26): 403, whoever the caller is.
-    pub const PLATFORM_GRANT: &str = "PLATFORM_GRANT";
     /// The write would leave the tenant without an active user holding `setup:manage` (S26).
     pub const LAST_SETUP_MANAGER: &str = "LAST_SETUP_MANAGER";
     /// A set with that key already exists (TS `DUPLICATE_PERMISSION_SET`).
@@ -321,18 +319,6 @@ impl ApiError {
 
     pub fn forbidden(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, code::FORBIDDEN, detail)
-    }
-
-    /// 403 `PLATFORM_GRANT`: the grant (or the set that holds it) belongs to the platform operator.
-    /// 403 and not 422: the body is valid and the caller is authenticated and may manage Setup;
-    /// what is refused is the caller's authority over this one grant, which no input can change
-    /// (a client that retries with different input never succeeds).
-    pub fn platform_grant() -> Self {
-        Self::new(
-            StatusCode::FORBIDDEN,
-            code::PLATFORM_GRANT,
-            "Este permiso lo otorga solo Vantegrate al dar de alta al cliente: no se puede agregar, quitar ni asignar desde Conjuntos de permisos.",
-        )
     }
 
     pub fn conflict(code: &'static str, detail: impl Into<String>) -> Self {

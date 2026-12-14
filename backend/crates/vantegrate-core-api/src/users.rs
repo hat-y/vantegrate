@@ -99,14 +99,6 @@ async fn resolve(tx: &mut TenantTx, id: &str, key: &str) -> Result<(Uuid, Uuid),
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(|| ApiError::permission_set_not_found(key))?;
-    // A set with a platform-only grant (S26) is neither assigned, re-dated nor revoked here.
-    if tx
-        .set_holds_platform_grant(set_id)
-        .await
-        .map_err(|e| internal(&e))?
-    {
-        return Err(ApiError::platform_grant());
-    }
     let user_id = Uuid::parse_str(id).map_err(|_| ApiError::user_not_found())?;
     if !tx.user_exists(user_id).await.map_err(|e| internal(&e))? {
         return Err(ApiError::user_not_found());

@@ -110,20 +110,10 @@ async fn set_id(tx: &mut TenantTx, key: &str) -> Result<Uuid, ApiError> {
     if !is_valid_set_key(key) {
         return Err(ApiError::set_not_found(key));
     }
-    let id = tx
-        .find_permission_set_id(key)
+    tx.find_permission_set_id(key)
         .await
         .map_err(|e| internal(&e))?
-        .ok_or_else(|| ApiError::set_not_found(key))?;
-    // A group would hand the set's grants to everyone who holds the group (S26).
-    if tx
-        .set_holds_platform_grant(id)
-        .await
-        .map_err(|e| internal(&e))?
-    {
-        return Err(ApiError::platform_grant());
-    }
-    Ok(id)
+        .ok_or_else(|| ApiError::set_not_found(key))
 }
 
 fn render(row: GroupRow) -> Group {
