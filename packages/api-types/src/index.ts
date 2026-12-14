@@ -1785,6 +1785,42 @@ export interface VantiosActionDecisionDto {
 	resultSummary: string;
 }
 
+/** Risk class of a write action (S11): A reversible, B orders of Sellium, C export. */
+export enum VantiosActionGroup {
+	A = "A",
+	B = "B",
+	C = "C",
+}
+
+/** A permission set that holds the capability an action needs. */
+export interface VantiosActionPermissionSet {
+	key: string;
+	label: string;
+}
+
+/**
+ * One write action of VantiOS for Setup > VantiOS > Herramientas y permisos
+ * (`GET /api/v1/admin/vantios/actions`).
+ */
+export interface VantiosActionDto {
+	/** Tool name and the key stored in `enabledActions`. */
+	key: string;
+	/** App slug it belongs to (`arconte`, `console`, `records`, `orders`). */
+	app: string;
+	label: string;
+	description: string;
+	group: VantiosActionGroup;
+	/** The permission of the screen the person also needs, as `resource:action`. */
+	requiredCapability: string;
+	/** Whether the action can be undone from the app. */
+	reversible: boolean;
+	riskNote: string;
+	/** Switched on for this tenant. */
+	enabled: boolean;
+	/** The sets that hold the required capability (for Arconte, `setup:manage` also counts). */
+	permissionSets: VantiosActionPermissionSet[];
+}
+
 /** How a line changed between the published version and the draft. */
 export enum VantiosDiffKind {
 	Same = "same",
@@ -2051,6 +2087,11 @@ export interface VantiosSettingsDto {
 	maxVoiceSeconds: number;
 	allowUserHistoryDelete: boolean;
 	redactPii: boolean;
+	/**
+	 * Keys of the write actions the admin switched on (`arconte.approve_doc`, ...). Off by
+	 * default (S12); an unknown key is a 400. `GET /actions` lists the known ones.
+	 */
+	enabledActions: string[];
 }
 
 /** `GET /api/v1/ai/suggestions?app=<slug>`. */

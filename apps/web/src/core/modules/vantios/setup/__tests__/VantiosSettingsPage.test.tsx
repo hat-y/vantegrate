@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import {
   VantiosLimitAction,
   type PermissionSet,
+  type VantiosActionDto,
   type VantiosSettingsDto,
   type VantiosUsageDto,
 } from '@vantegrate/api-types';
@@ -32,6 +33,7 @@ const SETTINGS: VantiosSettingsDto = {
   maxVoiceSeconds: 90,
   allowUserHistoryDelete: true,
   redactPii: true,
+  enabledActions: [],
 };
 
 const USAGE: VantiosUsageDto = {
@@ -56,6 +58,26 @@ const SETS = [
   { id: '2', key: 'admin', label: 'Administrador', grants: ['tool.vantios:execute', 'tool.vantios-usage:execute'] },
 ] as unknown as PermissionSet[];
 
+const action = (over: Partial<VantiosActionDto> & Pick<VantiosActionDto, 'key' | 'app' | 'label'>): VantiosActionDto =>
+  ({
+    description: `Descripción de ${over.label}`,
+    group: 'A',
+    requiredCapability: 'orders:edit',
+    reversible: true,
+    riskNote: 'Nota de riesgo.',
+    enabled: false,
+    permissionSets: [],
+    ...over,
+  }) as VantiosActionDto;
+
+// In catalogue order, as the API sends it.
+const ACTIONS: VantiosActionDto[] = [
+  action({ key: 'arconte.approve_doc', app: 'arconte', label: 'Aprobar documento', reversible: false, riskNote: 'Queda listo para exportar.', permissionSets: [{ key: 'admin', label: 'Administrador' }] }),
+  action({ key: 'arconte.reprocess_doc', app: 'arconte', label: 'Reprocesar documento' }),
+  action({ key: 'orders.confirm', app: 'orders', label: 'Confirmar pedido', permissionSets: [{ key: 'ventas', label: 'Ventas' }] }),
+  action({ key: 'orders.ship', app: 'orders', label: 'Marcar pedido como enviado', reversible: false }),
+];
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
@@ -79,6 +101,7 @@ beforeEach(() => {
         return putReply(body);
       }
       if (url === '/api/setup/vantios/settings') return json(SETTINGS);
+      if (url === '/api/setup/vantios/actions') return json(ACTIONS);
       if (url === '/api/setup/vantios/usage') return json(usage);
       if (url === '/api/setup/permission-sets') return json(SETS);
       return json({ message: 'no existe' }, 404);
@@ -293,5 +316,96 @@ describe('Setup > VantiOS', () => {
     );
     expect((await screen.findByRole('alert')).textContent).toContain('No tenés permiso para configurar VantiOS');
     expect(screen.queryByLabelText('Nombre visible del asistente')).toBeNull();
+  });
+
+  describe('Herramientas y permisos: acciones', () => {
+    const actionSwitch = (label: string) => screen.getByRole('switch', { name: `Habilitar ${label}` });
+
+    it('lists the actions by app, all off, with the reversible pill and the sets that can use each one', async () => {
+      await renderPage();
+      const table = await screen.findByRole('table', { name: 'Acciones de escritura de VantiOS' });
+      expect(within(table).getByRole('rowheader', { name: 'Arconte' })).toBeTruthy();
+      expect(within(table).getByRole('rowheader', { name: 'Pedidos de Sellium' })).toBeTruthy();
+      expect(within(table).getByText('Descripción de Confirmar pedido')).toBeTruthy();
+      for (const a of ACTIONS) expect(actionSwitch(a.label).getAttribute('aria-checked')).toBe('false');
+      expect(within(table).getAllByText('Irreversible')).toHaveLength(2);
+      expect(within(table).getAllByText('Reversible')).toHaveLength(2);
+      const approveSets = within(table).getByRole('list', { name: 'Conjuntos que pueden Aprobar documento' });
+      expect(within(approveSets).getByText('Administrador')).toBeTruthy();
+      expect(within(table).getAllByText('Ningún conjunto todavía').length).toBeGreaterThan(0);
+      expect(bar()).toBeNull();
+    });
+
+    it('turning on a reversible action marks the form dirty without asking, and off again clears it', async () => {
+      await renderPage();
+      const sw = await screen.findByRole('switch', { name: 'Habilitar Confirmar pedido' });
+      fireEvent.click(sw);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(sw.getAttribute('aria-checked')).toBe('true');
+      expect(bar()).not.toBeNull();
+      fireEvent.click(sw);
+      expect(sw.getAttribute('aria-checked')).toBe('false');
+      expect(bar()).toBeNull();
+      expect(puts).toHaveLength(0);
+    });
+
+    it('asks for confirmation before enabling an irreversible action; cancelling leaves it off and clean', async () => {
+      await renderPage();
+      const sw = await screen.findByRole('switch', { name: 'Habilitar Marcar pedido como enviado' });
+      fireEvent.click(sw);
+      const dialog = await screen.findByRole('dialog', { name: '¿Habilitar «Marcar pedido como enviado»?' });
+      expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(sw.getAttribute('aria-checked')).toBe('false');
+      expect(bar()).toBeNull();
+
+      fireEvent.click(sw);
+      const again = await screen.findByRole('dialog', { name: '¿Habilitar «Marcar pedido como enviado»?' });
+      fireEvent.click(within(again).getByRole('button', { name: 'Habilitar acción' }));
+      await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+      expect(bar()).not.toBeNull();
+      expect(puts).toHaveLength(0);
+
+      // turning an irreversible one off needs no confirmation
+      fireEvent.click(sw);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(sw.getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('saves the enabled actions in catalogue order through the save bar', async () => {
+      await renderPage();
+      const ship = await screen.findByRole('switch', { name: 'Habilitar Marcar pedido como enviado' });
+      fireEvent.click(screen.getByRole('switch', { name: 'Habilitar Confirmar pedido' }));
+      fireEvent.click(ship);
+      fireEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Habilitar acción' }),
+      );
+      await waitFor(() => expect(ship.getAttribute('aria-checked')).toBe('true'));
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await screen.findByText('Configuración de VantiOS guardada');
+      expect(puts).toHaveLength(1);
+      expect(puts[0].body.enabledActions).toEqual(['orders.confirm', 'orders.ship']);
+      expect(bar()).toBeNull();
+    });
+
+    it('shows the field error the server gives for an action key and keeps the switches', async () => {
+      putReply = () =>
+        json(
+          {
+            code: 'VALIDATION_ERROR',
+            message: 'Revisá los datos ingresados.',
+            errors: [{ pointer: '/enabledActions/0', detail: '«orders.confirm» no es una acción de VantiOS.' }],
+          },
+          400,
+        );
+      await renderPage();
+      const sw = await screen.findByRole('switch', { name: 'Habilitar Confirmar pedido' });
+      fireEvent.click(sw);
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+      await screen.findByText('Revisá los campos marcados. Tus cambios siguen acá.');
+      expect(sw.getAttribute('aria-checked')).toBe('true');
+      expect(bar()).not.toBeNull();
+    });
   });
 });

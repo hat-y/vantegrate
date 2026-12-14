@@ -27,6 +27,7 @@ mod setup_audit;
 mod sharing;
 mod stored_objects;
 mod vantios;
+mod vantios_actions;
 mod vantios_grants;
 mod views;
 

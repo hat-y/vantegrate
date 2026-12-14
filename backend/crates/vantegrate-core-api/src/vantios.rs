@@ -11,6 +11,7 @@
 //! [`playground`]; the caller's own history, preferences and suggestions in [`user`].
 
 mod actions;
+pub(crate) mod actions_catalog;
 mod admin;
 mod playground;
 mod pricing;

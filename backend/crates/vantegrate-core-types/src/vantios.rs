@@ -243,6 +243,51 @@ pub struct VantiosSettingsDto {
     pub max_voice_seconds: u32,
     pub allow_user_history_delete: bool,
     pub redact_pii: bool,
+    /// Keys of the write actions the admin switched on (`arconte.approve_doc`, ...). Off by
+    /// default (S12); an unknown key is a 400. `GET /actions` lists the known ones.
+    pub enabled_actions: Vec<String>,
+}
+
+/// Risk class of a write action (S11): A reversible, B orders of Sellium, C export.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VantiosActionGroup {
+    A,
+    B,
+    C,
+}
+
+/// A permission set that holds the capability an action needs.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosActionPermissionSet {
+    pub key: String,
+    pub label: String,
+}
+
+/// One write action of VantiOS for Setup > VantiOS > Herramientas y permisos
+/// (`GET /api/v1/admin/vantios/actions`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosActionDto {
+    /// Tool name and the key stored in `enabledActions`.
+    pub key: String,
+    /// App slug it belongs to (`arconte`, `console`, `records`, `orders`).
+    pub app: String,
+    pub label: String,
+    pub description: String,
+    pub group: VantiosActionGroup,
+    /// The permission of the screen the person also needs, as `resource:action`.
+    pub required_capability: String,
+    /// Whether the action can be undone from the app.
+    pub reversible: bool,
+    pub risk_note: String,
+    /// Switched on for this tenant.
+    pub enabled: bool,
+    /// The sets that hold the required capability (for Arconte, `setup:manage` also counts).
+    pub permission_sets: Vec<VantiosActionPermissionSet>,
 }
 
 /// `draft` is editable; `published` is what the prompt uses; `archived` is history.
@@ -661,10 +706,11 @@ mod tests {
             "monthlyBudgetCents":15000,"warnAtPercent":80,"onLimit":"degrade",
             "retentionDays":90,"allowAttachments":false,"maxAttachmentMb":10,
             "allowVoice":false,"maxVoiceSeconds":90,
-            "allowUserHistoryDelete":true,"redactPii":true
+            "allowUserHistoryDelete":true,"redactPii":true,"enabledActions":["orders.ship"]
         }))
         .unwrap();
         assert_eq!(settings.monthly_budget_cents, 15000);
+        assert_eq!(settings.enabled_actions, ["orders.ship"]);
         assert!(
             serde_json::from_value::<VantiosSettingsDto>(json!({"monthlyBudgetCents": 150.5}))
                 .is_err()

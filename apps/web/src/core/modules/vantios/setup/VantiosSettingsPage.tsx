@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   VantiosLimitAction,
   PermissionSet,
+  VantiosActionDto,
   VantiosSettingsDto,
   VantiosSuggestedQuestion,
   VantiosUsageDto,
@@ -14,6 +15,7 @@ import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
 import {
+  ACTIONS_KEY,
   AdminApiError,
   PERMISSION_SETS_KEY,
   SETTINGS_KEY,
@@ -21,7 +23,7 @@ import {
   vantiosAdmin,
 } from './adminClient';
 import { formatCents, formatUsd, parseCents } from './money';
-import { Field, Section, SwitchRow, btn, btnPrimary, inputClass } from './ui';
+import { Field, Section, Switch, SwitchRow, btn, btnPrimary, inputClass } from './ui';
 
 // The api-types package has no runtime module: enum values are written as their wire strings.
 const DEGRADE = 'degrade' as VantiosLimitAction;
@@ -53,6 +55,14 @@ const GRANTS = [
   { grant: 'tool.vantios-voice:execute', label: 'Notas de voz', what: 'Dictar mensajes con el micrófono' },
   { grant: 'tool.vantios-usage:execute', label: 'Ver consumo', what: 'Ver cuánto gasta el equipo en esta pantalla' },
 ] as const;
+
+// Display order and name of the apps of the write actions (the key prefix of each action).
+const ACTION_APPS: Record<string, string> = {
+  arconte: 'Arconte',
+  console: 'Consola',
+  records: 'Registros',
+  orders: 'Pedidos de Sellium',
+};
 
 const BUDGET_ERROR = 'Ingresá un monto válido, por ejemplo 150,00.';
 const BUDGET_POINTER = '/monthlyBudgetCents';
@@ -182,6 +192,7 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
   const [saving, setSaving] = useState(false);
 
   const usage = useQuery({ queryKey: USAGE_KEY, queryFn: vantiosAdmin.getUsage, retry: false });
+  const actions = useQuery({ queryKey: ACTIONS_KEY, queryFn: vantiosAdmin.getActions, retry: false });
   const sets = useQuery({
     queryKey: PERMISSION_SETS_KEY,
     queryFn: vantiosAdmin.listPermissionSets,
@@ -238,6 +249,35 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
     update({ enabled: next });
   };
 
+  // The switch of an action. Turning on one that cannot be undone asks first; the change is a
+  // draft until the save bar is used. The list keeps the catalogue order, so toggling an action
+  // on and off again is no change.
+  const toggleAction = async (action: VantiosActionDto, next: boolean) => {
+    if (next && !action.reversible) {
+      const ok = await showConfirm({
+        title: `¿Habilitar «${action.label}»?`,
+        description: `${action.riskNote} El cambio se aplica al guardar.`,
+        message: (
+          <>
+            <p>
+              Esta acción <b>no se puede deshacer</b> desde la app. {action.riskNote}
+            </p>
+            <p className="mt-2">
+              VantiOS siempre pide confirmación a la persona antes de ejecutarla. El cambio se aplica al guardar.
+            </p>
+          </>
+        ),
+        confirmLabel: 'Habilitar acción',
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    const on = new Set(draft.enabledActions);
+    if (next) on.add(action.key);
+    else on.delete(action.key);
+    update({ enabledActions: (actions.data ?? []).filter((a) => on.has(a.key)).map((a) => a.key) });
+  };
+
   const discard = () => {
     setDraft(saved);
     setBudgetText(formatCents(saved.monthlyBudgetCents));
@@ -282,6 +322,9 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
     : [draft.retentionDays, ...RETENTION_DAYS];
   const setsGranting = (grant: string): PermissionSet[] =>
     (sets.data ?? []).filter((s) => s.grants.includes(grant));
+  const actionGroups = Object.entries(ACTION_APPS)
+    .map(([app, label]) => ({ app, label, items: (actions.data ?? []).filter((a) => a.app === app) }))
+    .filter((g) => g.items.length > 0);
 
   return (
     <form
@@ -547,8 +590,9 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
         }
       >
         <p className="rounded-lg border border-border-subtle bg-surface-alt p-3 text-sm text-text-main">
-          VantiOS nunca tiene más permisos que la persona que lo usa. Las herramientas de escritura siempre piden
-          confirmación y no se puede apagar.
+          VantiOS nunca tiene más permisos que la persona que lo usa. Las acciones que cambian datos están apagadas
+          hasta que las enciendas acá, necesitan además el permiso de la pantalla correspondiente y siempre piden
+          confirmación a la persona.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -597,6 +641,96 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
             </tbody>
           </table>
         </div>
+        <h3 className="font-display text-base font-semibold text-text-main">Acciones que pueden cambiar datos</h3>
+        <p className="-mt-2 text-xs text-text-muted">
+          Cada acción funciona solo si está encendida acá y la persona tiene el permiso de la pantalla (columna «Lo
+          pueden usar»).
+        </p>
+        {actions.isPending ? (
+          <p className="text-sm text-text-muted">Cargando acciones…</p>
+        ) : actions.isError ? (
+          <p role="alert" className="text-sm text-status-danger">
+            No se pudo cargar la lista de acciones.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">Acciones de escritura de VantiOS</caption>
+              <thead className="text-xs text-text-muted">
+                <tr>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Acción
+                  </th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Efecto
+                  </th>
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Lo pueden usar
+                  </th>
+                  <th scope="col" className="py-2 font-medium">
+                    Habilitada
+                  </th>
+                </tr>
+              </thead>
+              {actionGroups.map((group) => (
+                <tbody key={group.app} className="divide-y divide-border-subtle border-t border-border-subtle">
+                  <tr>
+                    <th
+                      scope="rowgroup"
+                      colSpan={4}
+                      className="bg-surface-alt px-2 py-1.5 text-xs font-semibold text-text-main"
+                    >
+                      {group.label}
+                    </th>
+                  </tr>
+                  {group.items.map((action) => (
+                    <tr key={action.key}>
+                      <td className="py-2 pr-3 align-top">
+                        <b className="text-text-main">{action.label}</b>
+                        <br />
+                        <code className="font-mono text-xs text-text-muted">{action.key}</code>
+                      </td>
+                      <td className="py-2 pr-3 align-top text-text-main">
+                        <p>{action.description}</p>
+                        <p className="mt-1 text-xs text-text-muted">{action.riskNote}</p>
+                        <span
+                          className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${
+                            action.reversible
+                              ? 'bg-surface-alt text-text-muted'
+                              : 'bg-status-warning/10 text-status-warning'
+                          }`}
+                        >
+                          {action.reversible ? 'Reversible' : 'Irreversible'}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-3 align-top">
+                        {action.permissionSets.length === 0 ? (
+                          <span className="text-xs text-text-muted">Ningún conjunto todavía</span>
+                        ) : (
+                          <ul className="flex flex-wrap gap-1.5" aria-label={`Conjuntos que pueden ${action.label}`}>
+                            {action.permissionSets.map((s) => (
+                              <li key={s.key} className="rounded-full bg-surface-alt px-2 py-0.5 text-xs text-text-main">
+                                {s.label}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <code className="mt-1 block font-mono text-xs text-text-muted">{action.requiredCapability}</code>
+                      </td>
+                      <td className="py-2 align-top">
+                        <Switch
+                          ariaLabel={`Habilitar ${action.label}`}
+                          checked={draft.enabledActions.includes(action.key)}
+                          onChange={(next) => void toggleAction(action, next)}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
+            </table>
+          </div>
+        )}
       </Section>
 
       <Section id="conocimiento" title="Conocimiento" description="Documentos que VantiOS consulta para responder.">

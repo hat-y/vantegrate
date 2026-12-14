@@ -44,6 +44,9 @@ pub struct AiSettings {
     pub mask_pii: bool,
     /// `{ "<app slug>": [up to 4 questions of up to 120 chars] }`.
     pub suggested_questions: BTreeMap<String, Vec<String>>,
+    /// Write actions the admin switched on (keys of the VantiOS actions catalogue). Off by
+    /// default; the table's CHECK refuses unknown keys.
+    pub enabled_actions: Vec<String>,
 }
 
 impl Default for AiSettings {
@@ -65,6 +68,7 @@ impl Default for AiSettings {
             users_can_delete_history: true,
             mask_pii: true,
             suggested_questions: BTreeMap::new(),
+            enabled_actions: Vec::new(),
         }
     }
 }
@@ -501,6 +505,12 @@ impl TenantTx {
         )
         .fetch_optional(&mut **self)
         .await?;
+        // A second query: the row tuple is already at sqlx's 16-column limit.
+        let enabled_actions: Vec<String> =
+            sqlx::query_scalar("SELECT enabled_actions FROM ai_tenant_settings")
+                .fetch_optional(&mut **self)
+                .await?
+                .unwrap_or_default();
         Ok(row.map_or_else(AiSettings::default, |r| AiSettings {
             enabled: r.0,
             assistant_name: r.1,
@@ -518,6 +528,7 @@ impl TenantTx {
             users_can_delete_history: r.13,
             mask_pii: r.14,
             suggested_questions: serde_json::from_str(&r.15).unwrap_or_default(),
+            enabled_actions,
         }))
     }
 
@@ -532,9 +543,9 @@ impl TenantTx {
                  standard_model, deep_model, monthly_budget_cents, alert_threshold_pct, \
                  cap_policy, retention_days, attachments_enabled, max_attachment_mb, \
                  voice_enabled, max_voice_seconds, users_can_delete_history, mask_pii, \
-                 suggested_questions, updated_by) \
+                 suggested_questions, updated_by, enabled_actions) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, \
-                 $17::text::jsonb, $18) \
+                 $17::text::jsonb, $18, $19) \
              ON CONFLICT (tenant_id) DO UPDATE SET \
                  enabled = EXCLUDED.enabled, assistant_name = EXCLUDED.assistant_name, \
                  light_model = EXCLUDED.light_model, standard_model = EXCLUDED.standard_model, \
@@ -549,6 +560,7 @@ impl TenantTx {
                  users_can_delete_history = EXCLUDED.users_can_delete_history, \
                  mask_pii = EXCLUDED.mask_pii, \
                  suggested_questions = EXCLUDED.suggested_questions, \
+                 enabled_actions = EXCLUDED.enabled_actions, \
                  updated_by = EXCLUDED.updated_by, \
                  updated_at = clock_timestamp()",
         )
@@ -570,6 +582,7 @@ impl TenantTx {
         .bind(s.mask_pii)
         .bind(serde_json::to_string(&s.suggested_questions).unwrap_or_else(|_| "{}".into()))
         .bind(updated_by)
+        .bind(&s.enabled_actions)
         .execute(&mut **self)
         .await?;
         Ok(())
