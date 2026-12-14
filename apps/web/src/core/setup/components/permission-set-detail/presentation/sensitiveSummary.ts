@@ -32,6 +32,7 @@ function kindsPhrase(kinds: Set<Kind>): string {
 export function sensitiveSentences(summary: Summary): SensitiveSentences {
   const byObject = new Map<string, Set<Kind>>();
   const irreversible: string[] = [];
+  const byApp = new Map<string, string[]>();
   for (const line of summary.can) {
     for (const part of line.parts) {
       if (!part.sensitive) continue;
@@ -40,8 +41,10 @@ export function sensitiveSentences(summary: Summary): SensitiveSentences {
         const set = byObject.get(line.title) ?? new Set<Kind>();
         set.add(kind);
         byObject.set(line.title, set);
-      } else {
+      } else if (line.title === 'VantiOS') {
         irreversible.push(part.text);
+      } else {
+        byApp.set(line.title, [...(byApp.get(line.title) ?? []), part.text]);
       }
     }
   }
@@ -54,9 +57,10 @@ export function sensitiveSentences(summary: Summary): SensitiveSentences {
     groups.set(phrase, group);
   }
   const sentences = [...groups.values()].map((g) => `Puede ${g.phrase} en ${joinNames(g.objects)}.`);
+  for (const [app, names] of byApp) sentences.push(`En ${app} puede ${joinNames(names)}.`);
   if (irreversible.length > 0) {
     sentences.push(`En VantiOS puede hacer acciones que no se pueden deshacer: ${irreversible.join(', ')}.`);
   }
-  const target: SensitiveTarget | null = byObject.size > 0 ? 'datos' : irreversible.length > 0 ? 'apps' : null;
+  const target: SensitiveTarget | null = byObject.size > 0 ? 'datos' : irreversible.length > 0 || byApp.size > 0 ? 'apps' : null;
   return { sentences, target };
 }

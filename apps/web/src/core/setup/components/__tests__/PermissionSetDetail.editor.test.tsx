@@ -463,7 +463,9 @@ describe('Apps y acciones', () => {
     expect(
       (tabRow('Arconte', 'Mesa de entrada').getByRole('switch', { name: 'La ve en su menú' }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(arconte.getByText('Sin acciones para configurar')).toBeTruthy();
+    // Arconte's own actions (not tied to a tab) sit once in the same block.
+    expect(arconte.getByText('0 de 5 permitidas')).toBeTruthy();
+    expect(arconte.getAllByRole('switch', { name: 'Ver documentos' })).toHaveLength(1);
     expect(arconte.getAllByText('Para verla en el menú, primero tiene que poder abrirla.')).toHaveLength(1);
 
     const sellium = tabRow('Sellium', 'Consola de chat');
@@ -514,7 +516,8 @@ describe('Apps y acciones', () => {
     const sellium = app('Sellium');
     fireEvent.click(sellium.getByRole('button', { name: 'Permitir todo' }));
     expect(sellium.getByText('6 de 6 permitidas')).toBeTruthy();
-    expect(app('Arconte').queryByRole('button', { name: 'Permitir todo' })).toBeNull();
+    // Arconte only has its own actions: «Permitir todo» there does not touch Sellium's keys.
+    expect(app('Arconte').getByText('0 de 5 permitidas')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body.grants).toEqual(

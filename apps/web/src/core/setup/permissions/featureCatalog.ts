@@ -60,6 +60,82 @@ export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
   },
 ];
 
+/**
+ * An action of an app that the backend checks but does not tie to a tab (Arconte's documents).
+ * `key` is the grant, written exactly as the backend reads it; `dependsOn` lists the grants that
+ * must be on before this one can be (turning those off clears this one, explicitly).
+ */
+export type AppActionDef = {
+  appName: string;
+  key: string;
+  label: string;
+  /** One line, user-facing: never a grant key. */
+  hint: string;
+  /** Deletes or sends data out, or cannot be undone: marked «sensible». */
+  sensitive: boolean;
+  dependsOn: ReadonlyArray<string>;
+};
+
+const ARCONTE_READ = 'arconte_documents:read';
+
+/** Arconte: the grants checked by backend/crates/vantegrate-core-api/src/arconte_documents.rs. */
+export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
+  {
+    appName: 'arconte',
+    key: ARCONTE_READ,
+    label: 'Ver documentos',
+    hint: 'Ver facturas, estadísticas y precios de compra.',
+    sensitive: false,
+    dependsOn: [],
+  },
+  {
+    appName: 'arconte',
+    key: 'arconte_documents:edit',
+    label: 'Editar y reprocesar',
+    hint: 'Corregir datos, subir y volver a leer documentos.',
+    sensitive: false,
+    dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'arconte',
+    key: 'arconte_documents:delete',
+    label: 'Eliminar documentos',
+    hint: 'Borra documentos. No se puede deshacer.',
+    sensitive: true,
+    dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'arconte',
+    key: 'tool.arconte_approve:execute',
+    label: 'Aprobar facturas',
+    hint: 'Aprueba una factura leída por Arconte.',
+    sensitive: true,
+    dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'arconte',
+    key: 'tool.arconte_export:execute',
+    label: 'Exportar facturas aprobadas',
+    hint: 'Genera la exportación de las facturas aprobadas.',
+    sensitive: true,
+    dependsOn: [ARCONTE_READ],
+  },
+];
+
+export function appActionsOf(
+  appName: string,
+  catalog: ReadonlyArray<AppActionDef> = APP_LEVEL_ACTIONS,
+): ReadonlyArray<AppActionDef> {
+  return catalog.filter((a) => a.appName === appName);
+}
+
+export function isAppActionGrantKey(
+  key: string,
+  catalog: ReadonlyArray<AppActionDef> = APP_LEVEL_ACTIONS,
+): boolean {
+  return catalog.some((a) => a.key === key);
+}
+
 export function featureGrantKey(resource: string, action: string): string {
   return `${resource}:${action}`;
 }

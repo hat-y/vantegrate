@@ -149,6 +149,12 @@ describe('catálogo de permisos', () => {
     expect(document.body.textContent).not.toContain('orders:delete');
   });
 
+  it('shows no grant keys as text or tooltips (S13)', async () => {
+    await renderCatalog();
+    const titles = [...document.querySelectorAll('[title]')].map((n) => n.getAttribute('title') ?? '');
+    expect(titles.filter((t) => /[a-z_.]+:[a-z_]+/.test(t))).toEqual([]);
+  });
+
   it('marks the sensitive permissions', async () => {
     await renderCatalog();
     expect(within(rowOf('Eliminar pedidos')).getByText('sensible')).toBeTruthy();

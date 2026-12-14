@@ -3,6 +3,7 @@ import {
   USERS,
   bff,
   createRecord,
+  login,
   loginAs,
   tenantUrl,
   unique,
@@ -127,4 +128,121 @@ test.describe('permissions', () => {
       await context.close();
     }
   });
+  test('Arconte permissions: a set with «Ver documentos» but not «Aprobar facturas» lists documents and is refused on approve', async ({
+    browser,
+  }) => {
+    const admin = await loginAs(browser, USERS.bravikAdmin);
+    let operator: Awaited<ReturnType<typeof loginAs>> | undefined;
+    const label = unique('E2E Solo ver documentos');
+    const setKey = label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    let operatorId: string | undefined;
+    let assigned = false;
+    try {
+      const { page } = admin;
+      // The admin creates the set in the UI and turns on only «Ver documentos» (Arconte, app level).
+      await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets'));
+      await page.getByRole('button', { name: 'Nuevo conjunto' }).click();
+      await page.getByLabel('Nombre', { exact: true }).fill(label);
+      await page.getByRole('button', { name: 'Crear conjunto' }).click();
+      await page.getByRole('tab', { name: /^Apps y acciones/ }).click();
+      const arconte = page.getByRole('region', { name: 'Arconte' });
+      await expect(arconte.getByRole('switch', { name: 'Aprobar facturas' })).toBeDisabled();
+      await arconte.getByRole('switch', { name: 'Ver documentos' }).click();
+      await expect(arconte.getByRole('switch', { name: 'Aprobar facturas' })).toBeEnabled();
+      // No grant keys on screen (S13).
+      await expect(page.getByText(/arconte_documents|tool\.arconte/)).toHaveCount(0);
+      await page.getByRole('button', { name: 'Guardar cambios' }).click();
+      await expect(page.getByText(/Guardaste los cambios/).first()).toBeVisible();
+
+      const sets = (await (await bff(page, 'bravik', 'GET', '/api/setup/permission-sets')).json()) as {
+        key: string;
+        label: string;
+        grants: string[];
+      }[];
+      const created = sets.find((x) => x.label === label);
+      expect(created, 'the set exists').toBeTruthy();
+      expect(created!.grants).toEqual(['arconte_documents:read']);
+      // Opening the app is a separate grant (app access, outside this editor): add it so the BFF lets
+      // the person in; the document grants stay exactly what the UI saved.
+      const withApp = await bff(page, 'bravik', 'PUT', `/api/setup/permission-sets/${created!.key}`, {
+        grants: [...created!.grants, 'app.arconte:visible'],
+      });
+      expect(withApp.status(), await withApp.text()).toBe(200);
+
+      const { users } = (await (await bff(page, 'bravik', 'GET', '/api/setup/users')).json()) as {
+        users: { id: string; email: string }[];
+      };
+      operatorId = users.find((u) => u.email === USERS.bravikOperator.email)?.id;
+      expect(operatorId, 'the operator is listed').toBeTruthy();
+      const assign = await bff(page, 'bravik', 'POST', `/api/setup/users/${operatorId}/permission-sets/${created!.key}`, {});
+      expect(assign.status(), await assign.text()).toBe(201);
+      assigned = true;
+
+      // The BFF and the API apply it: reading works, approving is refused. The operator signs in
+      // after the assignment (the session carries the grants it was opened with).
+      operator = await loginAs(browser, USERS.bravikOperator);
+      const op = operator.page;
+      const list = await bff(op, 'bravik', 'GET', '/api/arconte/documents');
+      expect(list.status(), `${await list.text()} grants=${(await grantsOf(op, 'bravik')).join(',')}`).toBe(200);
+      const unknown = '0198a000-0000-7000-8000-000000000000';
+      const denied = await bff(op, 'bravik', 'POST', `/api/arconte/documents/${unknown}/approve`, {});
+      expect(denied.status(), await denied.text()).toBe(403);
+      // The admin, who does hold the grant, gets past the check (the document does not exist).
+      const allowed = await bff(page, 'bravik', 'POST', `/api/arconte/documents/${unknown}/approve`, {});
+      expect(allowed.status(), await allowed.text()).toBe(404);
+    } finally {
+      // Restore the seed: the operator keeps no extra set and the e2e set is gone.
+      if (assigned && operatorId) {
+        await bff(admin.page, 'bravik', 'DELETE', `/api/setup/users/${operatorId}/permission-sets/${setKey}`).catch(
+          () => undefined,
+        );
+      }
+      await bff(admin.page, 'bravik', 'DELETE', `/api/setup/permission-sets/${setKey}`).catch(() => undefined);
+      await operator?.context.close();
+      await admin.context.close();
+    }
+  });
+
+  for (const width of [1280, 1440]) {
+    test(`«Apps y acciones» lines the switches up in columns at ${width}px, without overflow`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: { width, height: 900 } });
+      const page = await context.newPage();
+      try {
+        await login(page, USERS.bravikAdmin);
+        await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets?key=operator'));
+        await page.getByRole('tab', { name: /^Apps y acciones/ }).click();
+        await expect(page.getByRole('region', { name: 'Arconte' })).toBeVisible();
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow).toBeLessThanOrEqual(0);
+
+        // «Puede abrirla» and «Permitido» share one column; «La ve en su menú» is the next one.
+        const centers = async (names: string[]) => {
+          const xs: number[] = [];
+          for (const app of ['Arconte', 'Sellium']) {
+            for (const name of names) {
+              const found = page.getByRole('region', { name: app }).getByRole('switch', { name, exact: true });
+              for (const el of await found.all()) {
+                const box = await el.boundingBox();
+                if (box) xs.push(Math.round(box.x + box.width / 2));
+              }
+            }
+          }
+          return xs;
+        };
+        const first = await centers(['Puede abrirla', 'Ver documentos', 'Ver', 'Enviar']);
+        const second = await centers(['La ve en su menú']);
+        expect(first.length).toBeGreaterThan(5);
+        expect(new Set(first).size).toBe(1);
+        expect(new Set(second).size).toBe(1);
+        expect(second[0]).toBeGreaterThan(first[0]);
+      } finally {
+        await context.close();
+      }
+    });
+  }
 });

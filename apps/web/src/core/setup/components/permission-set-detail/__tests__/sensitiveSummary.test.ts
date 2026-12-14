@@ -53,4 +53,18 @@ describe('sensitiveSentences', () => {
   it('is empty when nothing is sensitive', () => {
     expect(sensitiveSentences(summary([line('Pedido', [['ver', false]])]))).toEqual({ sentences: [], target: null });
   });
+
+  it('names the sensitive actions of an app in its own sentence, apart from VantiOS', () => {
+    const out = sensitiveSentences(
+      summary([
+        line('Arconte', [['ver documentos', false], ['aprobar facturas', true], ['exportar facturas aprobadas', true]]),
+        line('VantiOS', [['cancelar pedido', true]]),
+      ]),
+    );
+    expect(out.sentences).toEqual([
+      'En Arconte puede aprobar facturas y exportar facturas aprobadas.',
+      'En VantiOS puede hacer acciones que no se pueden deshacer: cancelar pedido.',
+    ]);
+    expect(out.target).toBe('apps');
+  });
 });

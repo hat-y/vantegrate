@@ -20,8 +20,10 @@ import {
 import { fieldGrantKey, type FieldPermissionRow } from '../../permissions/fieldCatalog';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import {
+  APP_LEVEL_ACTIONS,
   featureGrantKey,
   findFeatureForTabSlug,
+  isAppActionGrantKey,
   isConsoleFeatureGrantKey,
 } from '../../permissions/featureCatalog';
 import {
@@ -371,7 +373,9 @@ export const FEATURE_ACTION_HINT: Record<string, Record<string, string>> = {
 /* ------------------------------- dirty ------------------------------- */
 
 function isAppsGrant(key: string): boolean {
-  return isTabGrantKey(key) || isConsoleFeatureGrantKey(key) || key.startsWith('tool.');
+  return (
+    isTabGrantKey(key) || isConsoleFeatureGrantKey(key) || isAppActionGrantKey(key) || key.startsWith('tool.')
+  );
 }
 
 function isDataGrant(key: string, catalog: SetupObjectCatalog): boolean {
@@ -466,6 +470,16 @@ export function buildSummary(input: {
     if (row.visible) parts.push({ text: 'la ve en su menú', sensitive: false });
     for (const a of doing) parts.push({ text: a.label.toLowerCase(), sensitive: false });
     can.push(line(`${row.appLabel} · ${row.tabLabel}`, parts));
+  }
+
+  // App-level actions (Arconte's documents): one line per app, after its tabs.
+  const appNames = [...new Set(tabs.map((t) => t.appName))];
+  for (const appName of appNames) {
+    const doing = APP_LEVEL_ACTIONS.filter((a) => a.appName === appName && held.has(a.key));
+    if (doing.length === 0) continue;
+    const appLabel = tabs.find((t) => t.appName === appName)!.appLabel;
+    can.push(line(appLabel, doing.map((a) => ({ text: a.label.toLowerCase(), sensitive: a.sensitive }))));
+    for (const a of doing) if (a.sensitive) sensitive.push(`${a.label.toLowerCase()} (${appLabel})`);
   }
 
   const vantios = actions.filter((a) => held.has(a.grantKey));

@@ -208,7 +208,6 @@ export function PermissionCatalogPage() {
                             type="button"
                             aria-pressed={selected?.key === r.key}
                             onClick={() => setSelected(r)}
-                            title={r.key}
                             className="text-left font-medium text-text-main hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                           >
                             {r.phrase}

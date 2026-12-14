@@ -8,7 +8,7 @@ import type { VantiosActionDto } from '@vantegrate/api-types';
 import { OBJECT_MATRIX_ACTIONS, type ObjectMatrixAction } from '../../permissions/grantsMatrix';
 import { fieldGrantKey } from '../../permissions/fieldCatalog';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
-import { CONSOLE_FEATURE_CATALOG, featureGrantKey } from '../../permissions/featureCatalog';
+import { APP_LEVEL_ACTIONS, CONSOLE_FEATURE_CATALOG, featureGrantKey } from '../../permissions/featureCatalog';
 import { tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
 import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import { PERM_PHRASE, SENSITIVE_PERMS } from '../permission-set-detail/model';
@@ -53,6 +53,8 @@ const OBJECT_ACTION_SET: ReadonlySet<string> = new Set(OBJECT_MATRIX_ACTIONS);
 /** The phrase of any grant key; a key the catalogs do not know is shown as it is. */
 export function grantPhrase(key: string, ctx: CatalogContext): string {
   const [left = '', action = ''] = key.split(':');
+  const appAction = APP_LEVEL_ACTIONS.find((a) => a.key === key);
+  if (appAction) return appAction.label;
   const tab = /^tab\.([^.]+)\.(.+)$/.exec(left);
   if (tab && (action === 'available' || action === 'visible')) {
     const entry = ctx.tabs.find((t) => tabGrantKey(t.appName, t.tabSlug, action) === key);
@@ -136,6 +138,19 @@ export function buildCatalogGroups(ctx: CatalogContext): CatalogGroup[] {
       const key = featureGrantKey(f.resource, a.action);
       add(app, object, { key, phrase: grantPhrase(key, ctx), sensitive: false, holds: (g) => g.has(key) });
     }
+  }
+
+  // App-level actions (Arconte's documents): listed where the organization has that app's tabs.
+  const appsWithTabs = new Set(ctx.tabs.map((t) => t.appName));
+  for (const a of APP_LEVEL_ACTIONS) {
+    if (!appsWithTabs.has(a.appName)) continue;
+    const appLabel = ctx.tabs.find((t) => t.appName === a.appName)!.appLabel;
+    add(appLabel, 'Documentos y facturas', {
+      key: a.key,
+      phrase: a.label,
+      sensitive: a.sensitive,
+      holds: (g) => g.has(a.key),
+    });
   }
 
   // As in the set editor, VantiOS is listed only where the organization has it (its actions load).
