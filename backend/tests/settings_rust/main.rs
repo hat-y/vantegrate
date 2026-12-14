@@ -8,6 +8,9 @@
 //! the end (`Saved::restore`); products it creates have unique names and stay (records are never
 //! hard-deleted).
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod audit;
 mod bot_environment;
 mod currency;
@@ -113,7 +116,7 @@ pub(crate) fn unique(prefix: &str) -> String {
 pub(crate) async fn plain_user(host: &str, admin_token: &str) -> String {
     let email = format!("{}@example.test", unique("cur-"));
     let pw = env("CONTRACT_PASSWORD");
-    let body = json!({ "email": email, "password": pw, "displayName": "Currency user" });
+    let body = json!({ "email": email, "displayName": "Currency user" });
     let res = call(
         Method::POST,
         host,
@@ -123,6 +126,7 @@ pub(crate) async fn plain_user(host: &str, admin_token: &str) -> String {
     )
     .await;
     res.assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, &pw).await;
     login(host, &email, &pw).await
 }
 

@@ -42,6 +42,7 @@ pub mod muting;
 pub mod navigation;
 pub mod navigation_admin;
 pub mod objects;
+pub mod onboarding;
 pub mod orders;
 pub mod orders_n8n;
 pub mod permission_sets;

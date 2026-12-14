@@ -36,6 +36,9 @@ pub struct NewUser {
     pub email: String,
     pub password_hash: String,
     pub display_name: String,
+    /// The user cannot use what is stored in `password_hash` (an invited user whose hash is an
+    /// unrecoverable random secret): they must set their own password first.
+    pub must_change_password: bool,
 }
 
 /// What [`TenantTx::rotate_refresh_token`] did with the presented token.
@@ -203,8 +206,9 @@ impl TenantTx {
         let tenant_id = self.tenant_id;
         let email = canonical_email(&user.email).ok_or(StoreError::InvalidEmail)?;
         Ok(sqlx::query_as(
-            "INSERT INTO users (id, tenant_id, email, password_hash, display_name) \
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING \
+            "INSERT INTO users (id, tenant_id, email, password_hash, display_name, \
+                                must_change_password) \
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING \
              RETURNING id, email, password_hash, display_name, is_active, must_change_password",
         )
         .bind(new_id())
@@ -212,6 +216,7 @@ impl TenantTx {
         .bind(email)
         .bind(&user.password_hash)
         .bind(&user.display_name)
+        .bind(user.must_change_password)
         .fetch_optional(&mut **self)
         .await?)
     }

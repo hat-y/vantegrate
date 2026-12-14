@@ -175,8 +175,7 @@ pub(crate) async fn admin(host: &str) -> String {
 /// A new user of the tenant (registered by the admin); returns its id.
 pub(crate) async fn new_user(host: &str, admin_token: &str) -> String {
     let email = format!("{}@example.test", base("n8n-user-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "n8n" });
+    let body = json!({ "email": email, "displayName": "n8n" });
     let res = api(host, "/api/v1/auth/register", admin_token, body).await;
     res.assert_status(201);
     res.body["id"]

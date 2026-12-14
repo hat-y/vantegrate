@@ -7,6 +7,9 @@
 //!
 //! Run: `cargo test -p vantegrate-integration-tests --test api_contracts -- --ignored`
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod adapter;
 mod auth;
 mod custom_objects;

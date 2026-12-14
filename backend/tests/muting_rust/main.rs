@@ -8,6 +8,9 @@
 //! (`TENANCY_ADMIN_DATABASE_URL`, every query filters the tenant), `CONTRACT_USERNAME`/
 //! `CONTRACT_PASSWORD` (the fixture admin).
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod effects;
 mod guard;
 
@@ -94,10 +97,11 @@ fn key(prefix: &str) -> String {
 /// A new user of the host's tenant without any capability: `(id, token)`.
 async fn new_user(host: &str, admin: &str) -> (String, String) {
     let email = format!("{}@example.test", key("mu"));
-    let body = json!({ "email": email, "password": USER_PASSWORD, "displayName": "Muting User" });
+    let body = json!({ "email": email, "displayName": "Muting User" });
     let path = "/api/v1/auth/register";
     let res = call(Method::POST, host, path, Some(admin), Some(body)).await;
     assert_eq!(res.status, 201, "{}", res.body);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, USER_PASSWORD).await;
     (
         res.body["id"].as_str().unwrap().to_string(),
         login(host, &email, USER_PASSWORD).await,

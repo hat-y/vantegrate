@@ -88,10 +88,11 @@ async fn every_route_needs_setup_manage_and_a_rejected_call_writes_nothing() {
         ),
     ];
     let before = listing(&admin).await;
-    let audit_before: i64 = sqlx::query_scalar("SELECT count(*) FROM setup_audit_trail")
-        .fetch_one(&sql().await)
-        .await
-        .unwrap();
+    let audit_before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM setup_audit_trail WHERE section = 'navigation'")
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
     for (method, path, body) in routes {
         let body = (!body.is_null()).then_some(body);
         call(method.clone(), &path, None, body.clone())
@@ -109,10 +110,11 @@ async fn every_route_needs_setup_manage_and_a_rejected_call_writes_nothing() {
     }
     assert_eq!(listing(&admin).await, before);
     assert_eq!(count("meta_apps", &app).await, 0);
-    let audit_after: i64 = sqlx::query_scalar("SELECT count(*) FROM setup_audit_trail")
-        .fetch_one(&sql().await)
-        .await
-        .unwrap();
+    let audit_after: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM setup_audit_trail WHERE section = 'navigation'")
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
     assert_eq!(audit_after, audit_before, "no audit row for a refused call");
     sweep().await;
 }

@@ -7,6 +7,9 @@
 //! tenant's bucket prefix and one of them flips globex's `media` licence. Products are unique per
 //! test, so nothing assumes absolute counts of anything else.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod access;
 mod catalog;
 mod storage;
@@ -203,11 +206,12 @@ fn sub(token: &str) -> Uuid {
 pub(crate) async fn new_user(host: &str, admin_token: &str) -> String {
     let email = format!("{}@example.test", base("media-user-"));
     let password = env("CONTRACT_PASSWORD");
-    let body = json!({ "email": email, "password": password, "displayName": "Media user" });
+    let body = json!({ "email": email, "displayName": "Media user" });
     let path = "/api/v1/auth/register";
     call(Method::POST, host, path, Some(admin_token), Some(body))
         .await
         .assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, &password).await;
     login(host, &email, &password).await
 }
 

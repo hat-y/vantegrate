@@ -4,6 +4,9 @@
 //! `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`. Every test makes its own customer and products, so
 //! the tests run in parallel on the shared tenants and never assume absolute counts.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod access;
 mod create;
 mod filter;
@@ -141,10 +144,11 @@ pub(crate) async fn sql() -> sqlx::PgPool {
 pub(crate) async fn new_user(host: &str, admin_token: &str) -> String {
     let email = format!("{}@example.test", base("ord-user-"));
     let password = env("CONTRACT_PASSWORD");
-    let body = json!({ "email": email, "password": password, "displayName": "Ord user" });
+    let body = json!({ "email": email, "displayName": "Ord user" });
     let path = "/api/v1/auth/register";
     let res = call(Method::POST, host, path, Some(admin_token), Some(body)).await;
     res.assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, &password).await;
     login(host, &email, &password).await
 }
 

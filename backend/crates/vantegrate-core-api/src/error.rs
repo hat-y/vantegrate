@@ -107,6 +107,14 @@ pub mod code {
     pub const DUPLICATE_FOLDER_KEY: &str = "DUPLICATE_FOLDER_KEY";
     /// No chat folder rule with that id in the tenant (T62).
     pub const FOLDER_RULE_NOT_FOUND: &str = "FOLDER_RULE_NOT_FOUND";
+    /// The user was saved but the email with their link could not be sent (503): the mailer is
+    /// not configured or the SMTP server refused (user-onboarding S3).
+    pub const EMAIL_NOT_SENT: &str = "EMAIL_NOT_SENT";
+    /// A password link is unknown, already used, replaced, of another tenant or of an inactive
+    /// user (410; deliberately one answer for all of them).
+    pub const LINK_INVALID: &str = "LINK_INVALID";
+    /// A password link is past its expiry (410).
+    pub const LINK_EXPIRED: &str = "LINK_EXPIRED";
     /// The user to assign is inactive.
     pub const USER_INACTIVE: &str = "USER_INACTIVE";
     /// An app slug is already taken (navigation admin, ADR-0001 D40).

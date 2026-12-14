@@ -71,6 +71,7 @@ async fn new_user(env: &Env, tenant: &TenantContext, email: &str) -> Uuid {
             email: email.into(),
             password_hash: "x".into(),
             display_name: "U".into(),
+            must_change_password: false,
         })
         .await
         .unwrap()

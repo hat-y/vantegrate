@@ -7,6 +7,9 @@
 //! `setup:manage`). Every test creates roles with fresh keys, so tests are independent.
 //! Run through `scripts/contracts/run-rust.sh`.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
@@ -274,10 +277,12 @@ async fn a_role_with_child_roles_or_assigned_users_cannot_be_deleted() {
         &host,
         "/api/v1/auth/register",
         Some(&t),
-        Some(json!({ "email": email, "password": "Role-User-Pass-1!", "displayName": "U", "roleKey": used })),
+        Some(json!({ "email": email, "displayName": "U", "roleKey": used })),
     )
     .await;
     assert_eq!(registered.status, 201, "{}", registered.body);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), &host, &email, "Role-User-Pass-1!")
+        .await;
     let res = call(
         Method::DELETE,
         &host,
@@ -614,7 +619,6 @@ async fn keys_with_nul_bytes_are_never_a_server_error() {
         Some(&t),
         Some(json!({
             "email": format!("{}@example.test", key("nulreg")),
-            "password": "Register-Pass-1!",
             "displayName": "Nul Role",
             "roleKey": "a\u{0}b",
         })),

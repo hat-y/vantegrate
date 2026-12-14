@@ -6,6 +6,9 @@
 //! storage and build group fixtures, `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` (the fixture admin).
 //! The shared `api_contracts::permission_sets` tests cover the routes that also exist on TS.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
@@ -83,7 +86,7 @@ fn key(prefix: &str) -> String {
 /// A new user of the host's tenant without any capability: `(id, token)`.
 async fn new_user(host: &str, admin: &str) -> (String, String) {
     let email = format!("{}@example.test", key("psu"));
-    let body = json!({ "email": email, "password": USER_PASSWORD, "displayName": "PS User" });
+    let body = json!({ "email": email, "displayName": "PS User" });
     let res = call(
         Method::POST,
         host,
@@ -93,6 +96,7 @@ async fn new_user(host: &str, admin: &str) -> (String, String) {
     )
     .await;
     assert_eq!(res.status, 201, "{}", res.body);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, USER_PASSWORD).await;
     (
         res.body["id"].as_str().unwrap().to_string(),
         login(host, &email, USER_PASSWORD).await,

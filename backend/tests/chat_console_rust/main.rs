@@ -7,6 +7,9 @@
 //! tag (display name and session key) and the assertions look at that tag only; counts are
 //! compared before/after.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
@@ -164,8 +167,7 @@ pub(crate) async fn tenant_id(pool: &PgPool, host: &str) -> Uuid {
 pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     let admin_token = admin(host).await;
     let email = format!("{}@example.test", base("chat-user-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Chat Op" });
+    let body = json!({ "email": email, "displayName": "Chat Op" });
     call(
         Method::POST,
         host,
@@ -175,6 +177,13 @@ pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     )
     .await
     .assert_status(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        host,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     let token = login(host, &email).await;
     if !grants.is_empty() {
         let key = base("chat-set-");

@@ -258,9 +258,11 @@ async fn me_default_app_skips_an_app_whose_module_is_not_licensed() {
     let (g_first, g_second, set_key) = (format!("{tag}-a"), format!("{tag}-b"), format!("{tag}-s"));
     let email = format!("{tag}@example.test");
     let password = env("CONTRACT_PASSWORD");
-    let body = json!({ "email": email, "password": password, "displayName": "Licencias" });
+    let body = json!({ "email": email, "displayName": "Licencias" });
     let reg = call(Method::POST, "/api/v1/auth/register", Some(&t), Some(body)).await;
     reg.assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), HOST, &email, &password).await;
+
     let uid = reg.body["id"].as_str().unwrap().to_string();
     let login = json!({ "email": email, "password": password });
     let token = call(Method::POST, "/api/v1/auth/login", None, Some(login))

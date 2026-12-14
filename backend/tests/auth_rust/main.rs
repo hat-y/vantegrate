@@ -6,6 +6,9 @@
 //! `CONTRACT_USERNAME`, `CONTRACT_PASSWORD` and the server's `JWT_SECRET`.
 //! Run through `scripts/contracts/run-rust.sh`.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 use base64::Engine;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -501,8 +504,15 @@ async fn register(host: &str, token: &str, body: Value) -> Res {
     .await
 }
 
+/// The invitation body of `register` (S5): no password; the user sets theirs from the email.
 fn new_user_body(email: &str) -> Value {
-    json!({ "email": email, "password": NEW_USER_PASSWORD, "displayName": "Registered User" })
+    json!({ "email": email, "displayName": "Registered User" })
+}
+
+/// Redeems the invitation mail of `who` (read from the SMTP sink) with `NEW_USER_PASSWORD`.
+async fn activate(host: &str, who: &str) {
+    let base = std::env::var("TENANCY_BASE_URL").expect("TENANCY_BASE_URL");
+    onboarding::redeem_latest(&base, host, who, NEW_USER_PASSWORD).await;
 }
 
 fn unique_email(prefix: &str) -> String {
@@ -710,7 +720,7 @@ async fn bad_bodies_are_400_validation_error_problems_with_pointers() {
     let auth = vec![bearer(&token)];
     assert_validation(
         &post("/api/v1/auth/register", "{}", auth.clone()).await,
-        &["/email", "/password", "/displayName"],
+        &["/email", "/displayName"],
     );
     assert_validation(
         &post(
@@ -737,9 +747,6 @@ async fn nul_in_user_text_is_a_400_validation_error_never_a_500() {
     let res = register(ACME, &token, new_user_body(nul_email)).await;
     assert_validation(&res, &["/email"]);
     let mut body = new_user_body(&unique_email("nul"));
-    body["password"] = json!("Good-Pass-1!\u{0}");
-    assert_validation(&register(ACME, &token, body).await, &["/password"]);
-    let mut body = new_user_body(&unique_email("nul"));
     body["displayName"] = json!("Display\u{0}Name");
     assert_validation(&register(ACME, &token, body).await, &["/displayName"]);
 }
@@ -757,20 +764,35 @@ async fn over_long_email_password_and_display_name_are_400_validation_errors() {
         &["/password"],
     );
     let mut body = new_user_body(&long_email);
-    body["password"] = json!(long_password);
     body["displayName"] = json!("d".repeat(201));
     assert_validation(
         &register(ACME, &token, body).await,
-        &["/email", "/password", "/displayName"],
+        &["/email", "/displayName"],
     );
-    // The limits themselves are accepted: 254-byte email, 1024-byte password, 200-char name.
-    let edge_email = format!("{}@example.test", "b".repeat(254 - "@example.test".len()));
+    // The limits themselves are accepted: a 254-byte email that can receive mail (64-character
+    // local part, 63-character labels) and a 200-char name.
+    let edge_email = format!(
+        "{}@{}.{}.{}",
+        "b".repeat(64),
+        "c".repeat(63),
+        "c".repeat(63),
+        "c".repeat(61)
+    );
     assert_eq!(edge_email.len(), 254);
     let mut body = new_user_body(&edge_email);
-    body["password"] = json!("p".repeat(1024));
     body["displayName"] = json!("ñ".repeat(200));
     let created = register(ACME, &token, body).await;
     assert_eq!(created.status, 201, "{}", created.body);
+    // A 254-byte email nobody could mail (241-character local part) is a 400 and nothing is stored.
+    let undeliverable = unique_email(&"u".repeat(200));
+    let refused = register(ACME, &token, new_user_body(&undeliverable)).await;
+    assert_validation(&refused, &["/email"]);
+    assert_eq!(
+        login_as(ACME, &undeliverable, NEW_USER_PASSWORD)
+            .await
+            .status,
+        401
+    );
 }
 
 #[tokio::test]
@@ -837,6 +859,7 @@ async fn logout_all_is_scoped_to_the_user_and_the_tenant() {
     ] {
         let res = register(host, token, new_user_body(who)).await;
         assert_eq!(res.status, 201, "{host} {who}: {}", res.body);
+        activate(host, who).await;
     }
     let session = |host: &'static str, who: String| async move {
         login_as(host, &who, NEW_USER_PASSWORD).await
@@ -899,16 +922,22 @@ async fn register_is_per_tenant_case_insensitive_and_stores_an_argon2id_hash() {
 
     // Stored under the Host's tenant with an argon2id PHC hash, never the plaintext.
     let mut tx = tenant_tx(&pool, acme).await;
-    let row = sqlx::query("SELECT tenant_id, password_hash, is_active FROM users WHERE id = $1")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let row = sqlx::query(
+        "SELECT tenant_id, password_hash, is_active, must_change_password FROM users WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     drop(tx);
     assert_eq!(row.get::<Uuid, _>("tenant_id"), acme);
     let hash: String = row.get("password_hash");
     assert!(hash.starts_with("$argon2id$") && !hash.contains(NEW_USER_PASSWORD));
     assert!(row.get::<bool, _>("is_active"));
+    assert!(
+        row.get::<bool, _>("must_change_password"),
+        "invited: no usable password until the link is used"
+    );
 
     // Same tenant, different case: conflict. The first user is untouched.
     let dup = register(ACME, &acme_admin, new_user_body(&who.to_uppercase())).await;
@@ -988,6 +1017,7 @@ async fn emails_are_canonical_ascii_lowercase_and_non_ascii_is_rejected() {
     assert_eq!(created.body["email"], who);
     let dup = register(ACME, &admin_token, new_user_body(&who)).await;
     assert_eq!(dup.status, 409, "{}", dup.body);
+    activate(ACME, &who).await; // the invitation went to the canonical address
     let ok = login_as(ACME, &who.to_uppercase(), NEW_USER_PASSWORD).await;
     assert_eq!(ok.status, 200, "{}", ok.body);
 }
@@ -1074,6 +1104,7 @@ async fn a_user_without_a_role_or_sets_has_a_null_role_and_no_permissions() {
         register(ACME, &token, new_user_body(&who)).await.status,
         201
     );
+    activate(ACME, &who).await;
     let session = login_as(ACME, &who, NEW_USER_PASSWORD).await;
     let user = me_of(ACME, session.body["accessToken"].as_str().unwrap()).await;
     assert!(user["role_key"].is_null(), "{user}");
@@ -1160,6 +1191,7 @@ async fn register_assigns_an_existing_role_of_the_tenant_and_refuses_unknown_one
     let created = register(ACME, &token, body).await;
     assert_eq!(created.status, 201, "{}", created.body);
     assert_eq!(created.body["roleKey"], "sales_manager");
+    activate(ACME, &who).await;
     let session = login_as(ACME, &who, NEW_USER_PASSWORD).await;
     let user = me_of(ACME, session.body["accessToken"].as_str().unwrap()).await;
     assert_eq!(user["role_key"], "sales_manager");

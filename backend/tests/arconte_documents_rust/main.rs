@@ -6,6 +6,9 @@
 //! Run with `--test-threads=1`: one test flips globex's `arconte` licence and one resets the
 //! settings of acme.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
@@ -144,8 +147,7 @@ pub(crate) fn token(prefix: &str) -> String {
 pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     let admin_token = admin(host).await;
     let email = format!("{}@example.test", token("arcdoc-user-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Arc" });
+    let body = json!({ "email": email, "displayName": "Arc" });
     raw(
         Method::POST,
         host,
@@ -155,6 +157,13 @@ pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     )
     .await
     .ok(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        host,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     let body = json!({ "email": email, "password": env("CONTRACT_PASSWORD") });
     let login = raw(Method::POST, host, "/api/v1/auth/login", None, Some(body))
         .await

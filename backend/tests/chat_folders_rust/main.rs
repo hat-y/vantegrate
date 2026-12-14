@@ -8,6 +8,9 @@
 //! compared before/after, and a test removes the enabled rules it created (an enabled rule would
 //! file conversations of the other suites).
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
@@ -173,8 +176,7 @@ pub(crate) async fn set_licence(host: &str, licensed: bool) {
 pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     let admin_token = admin(host).await;
     let email = format!("{}@example.test", base("folder-user-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Folder Op" });
+    let body = json!({ "email": email, "displayName": "Folder Op" });
     call(
         Method::POST,
         host,
@@ -184,6 +186,13 @@ pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     )
     .await
     .assert_status(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        host,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     let token = login(host, &email).await;
     if !grants.is_empty() {
         let key = base("folder-set-");

@@ -6,6 +6,12 @@
 - **Mobile (iOS/Android):** `ASWebAuthenticationSession` / Custom Tabs + Keychain / Keystore.
 - **Claims JWT mínimos:** `sub`, `tenant_id`, `profile_id`, `org_slug`. Soporte SSO corporativo B2B (OIDC/SAML) por tenant.
 
+### Alta de usuarios, invitación y recuperación (enlaces de un solo uso)
+Nadie elige ni ve la contraseña de otra persona. El alta y la recuperación usan **enlaces de un solo uso** enviados por correo (SMTP configurado solo por entorno: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_SECURITY`; vacío = sin envío y las acciones del admin responden 503 `EMAIL_NOT_SENT`; la base de los enlaces es `PUBLIC_WEB_URL_TEMPLATE`).
+- `POST /api/v1/admin/users` (`setup:manage`): crea al usuario sin contraseña usable (`must_change_password`), le asigna los conjuntos y envía la invitación (48 h). `POST /api/v1/auth/register` hace lo mismo (rechaza `password`). `POST /api/v1/admin/users/{id}/password-link` reenvía la invitación o envía un enlace de recuperación (1 h); el admin nunca ve el token.
+- Públicos (el tenant sale del Host): `POST /api/v1/auth/password/forgot` (siempre 202 igual, con límite por IP y por email+tenant, el envío ocurre después de responder), `GET /api/v1/auth/password/token/{token}` y `POST /api/v1/auth/password/reset` (410 `LINK_INVALID` / `LINK_EXPIRED`; fija la contraseña con el mínimo de contraseña nueva, quita `must_change_password` y revoca todas las sesiones).
+- Tabla `password_tokens` (migración 0054, RLS forzado por `tenant_id`): solo se guarda el SHA-256 del token de 32 bytes; un enlace nuevo del mismo propósito vence a los anteriores sin usar.
+
 ## 2. Roles y Permisos (Minimal Profile + Permission Sets)
 Basado en [Salesforce Admins Blog (2026)](https://admin.salesforce.com/blog/2026/the-salesforce-admins-guide-to-profiles-and-permissions):
 - 1 `Profile` mínimo por usuario: solo app por defecto y política de sesión, **sin grants**.

@@ -9,6 +9,9 @@
 //! `--test-threads=1`: one test flips globex's `assistant-runtime` licence and the stubs' logs are
 //! read by position. Every bot key is unique to its test (the tenants are shared).
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
@@ -153,8 +156,7 @@ pub(crate) fn unique(prefix: &str) -> String {
 pub(crate) async fn plain_user(host: &str) -> String {
     let admin_token = admin(host).await;
     let email = format!("{}@example.test", unique("arc-user"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Arc Op" });
+    let body = json!({ "email": email, "displayName": "Arc Op" });
     call(
         Method::POST,
         host,
@@ -164,6 +166,13 @@ pub(crate) async fn plain_user(host: &str) -> String {
     )
     .await
     .assert_status(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        host,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     login(host, &email).await
 }
 

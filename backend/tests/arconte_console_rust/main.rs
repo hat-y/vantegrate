@@ -10,6 +10,9 @@
 //! Needs `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`. Run with `--test-threads=1`: every test sets
 //! acme's Arconte settings and resets them at its end.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod console;
 mod media_stub;
 #[path = "../arconte_intake_rust/stub.rs"]
@@ -152,8 +155,7 @@ pub(crate) fn sub(token: &str) -> Uuid {
 pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     let admin_token = admin(host).await;
     let email = format!("{}@example.test", unique("arccon-user-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Arc" });
+    let body = json!({ "email": email, "displayName": "Arc" });
     api(
         Method::POST,
         host,
@@ -163,6 +165,13 @@ pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     )
     .await
     .ok(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        host,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     let body = json!({ "email": email, "password": env("CONTRACT_PASSWORD") });
     let login = api(Method::POST, host, "/api/v1/auth/login", None, Some(body))
         .await

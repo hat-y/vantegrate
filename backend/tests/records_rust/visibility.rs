@@ -25,7 +25,7 @@ pub(crate) async fn actor(
     actions: &[&str],
 ) -> (String, Uuid) {
     let email = format!("{}@example.test", base("vis-user-"));
-    let mut body = json!({ "email": email, "password": password(), "displayName": "Vis user" });
+    let mut body = json!({ "email": email, "displayName": "Vis user" });
     if let Some(role) = role {
         body["roleKey"] = json!(role);
     }
@@ -38,6 +38,7 @@ pub(crate) async fn actor(
     )
     .await;
     res.assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, &password()).await;
     let token = login(host, &email, &password()).await;
     if !actions.is_empty() {
         grant_on(host, admin, &token, &resource(obj), actions).await;
