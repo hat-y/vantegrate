@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The VantiOS Setup entries: only tenants holding the `vantios` licence see the VantiOS group in
 // Administración (sidebar and pages), its items (General, Consumo y topes and Instrucciones por
-// cliente, plus Modelos only for an account holding the platform-only grant, S26) open their
+// cliente, plus Modelos only for an account holding the models grant, S26) open their
 // pages, and every one of them needs `setup:manage` (S22).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,7 +68,7 @@ describe('setupSectionsFor and VantiOS', () => {
     expect(vantiosGroup(['arconte'])).toBeUndefined();
     const group = vantiosGroup(['vantios'], ['setup:manage']);
     expect(group?.LABEL).toBe('VantiOS');
-    // The client administrator: no Modelos.
+    // Without the models grant in /me: no Modelos.
     expect(group?.items.map((i) => [i.ID, i.LABEL])).toEqual([
       ['vantios', 'General'],
       ['vantios-consumo', 'Consumo y topes'],
@@ -76,7 +76,7 @@ describe('setupSectionsFor and VantiOS', () => {
     ]);
   });
 
-  it('lists Modelos only when /me has the platform-only grant, in its place', () => {
+  it('lists Modelos only when /me has the models grant, in its place', () => {
     const withGrant = vantiosGroup(['vantios'], ['setup:manage', MODELS_GRANT]);
     expect(withGrant?.items.map((i) => [i.ID, i.LABEL])).toEqual([
       ['vantios', 'General'],
@@ -120,12 +120,12 @@ describe('VantiOS Setup pages', () => {
     expect(pages.size).toBe(3);
   });
 
-  it('Modelos is a 404 for a client administrator (setup:manage, no platform grant), even with the licence', async () => {
+  it('Modelos is a 404 for an account with setup:manage but without the models grant, even with the licence', async () => {
     await start(['vantios'], ['setup:manage', 'tool.vantios:execute']);
     await expect(item('vantios-modelos')).rejects.toThrow('NOT_FOUND');
   });
 
-  it('Modelos opens for the Vantegrate team account and only that page changes', async () => {
+  it('Modelos opens for an account with the models grant and only that page changes', async () => {
     await start(['vantios'], ['setup:manage', MODELS_GRANT]);
     const models = (await item('vantios-modelos')) as React.ReactElement;
     const usage = (await item('vantios-consumo')) as React.ReactElement;

@@ -4,15 +4,15 @@ import type { SetupSection } from '@/core/setup/types';
 export const VANTIOS_MODULE_KEY = 'vantios';
 
 /**
- * Platform-only grant (S26) that shows Modelos and lets the page change them. A tenant
- * administrator cannot give it to themselves: only Vantegrate's `provision` writes it.
+ * Grant (S26) that shows Modelos and lets the page change them. A normal grant: included in the
+ * administrator sets and assigned in Permission sets like any other.
  */
 export const VANTIOS_MODELS_PERMISSION = 'tool.vantios-models:execute';
 
 type SetupGroup = NonNullable<SetupSection['groups']>[number];
 
 /**
- * Setup → Administración → VantiOS: General, Modelos (only with the platform grant, S26), Consumo y topes and Instrucciones por cliente (S20).
+ * Setup → Administración → VantiOS: General, Modelos (only with the models grant, S26), Consumo y topes and Instrucciones por cliente (S20).
  * The items are views of `/api/v1/admin/vantios/*` (see `core/modules/vantios/setup`). Shown only to tenants that hold the VantiOS licence
  * (see `./sections.ts`); the whole Setup area already requires `setup:manage`.
  */
@@ -30,7 +30,7 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
       ID: 'vantios-modelos',
       LABEL: 'Modelos',
       DESCRIPTION:
-        'Elegí el modelo principal y el de ahorro de VantiOS, compará precios y mirá cuánto cambiaría el gasto del mes. Solo para el equipo de Vantegrate.',
+        'Elegí el modelo principal y el de ahorro de VantiOS, compará precios y mirá cuánto cambiaría el gasto del mes.',
       REQUIRES_PERMISSION: VANTIOS_MODELS_PERMISSION,
     },
     {

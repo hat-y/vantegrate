@@ -83,7 +83,7 @@ export default async function SetupItemPage({
   const { section, item } = await params;
   const query = await searchParams;
   const me = await fetchMe();
-  // Items that need a platform-only grant (Modelos) are not in the list without it: 404.
+  // Items that need a grant (Modelos) are not in the list without it: 404.
   const knownSection = setupSectionsFor(
     me.kind === 'ok' ? me.modules : [],
     me.kind === 'ok' ? me.user.permissions : [],

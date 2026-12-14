@@ -101,7 +101,7 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(screen.queryByText(/Profundo/)).toBeNull();
   });
 
-  it('for a client administrator (no platform grant) has no link to Modelos and never asks for the catalogue', async () => {
+  it('for an account without the models grant has no link to Modelos and never asks for the catalogue', async () => {
     await renderPage(false);
     const table = await screen.findByRole('table', { name: 'Gasto por modelo' });
     expect(screen.queryByRole('link', { name: 'Modelos' })).toBeNull();

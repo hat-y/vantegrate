@@ -426,7 +426,7 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
   const editor = useSettingsEditor(initial);
   const { draft, saved } = editor;
   const usageQuery = useQuery({ queryKey: USAGE_KEY, queryFn: vantiosAdmin.getUsage, retry: false });
-  // The catalogue (model names) needs the platform-only grant: without it the ids are shown as they are.
+  // The catalogue (model names) needs the models grant: without it the ids are shown as they are.
   const models = useQuery({
     queryKey: MODELS_KEY,
     queryFn: vantiosAdmin.getModels,

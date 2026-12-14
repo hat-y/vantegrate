@@ -31,8 +31,8 @@ export interface SetupItem {
   HREF?: string;
   /**
    * `resource:action` that `/me` must list for the entry to exist at all (menu, home and page):
-   * without it the item is not shown and its URL is a 404. Used for platform-only grants, which
-   * a tenant administrator cannot assign to themselves (S26).
+   * without it the item is not shown and its URL is a 404. Used for entries gated by a normal grant
+   * (Modelos: `tool.vantios-models:execute`, S26).
    */
   REQUIRES_PERMISSION?: string;
 }

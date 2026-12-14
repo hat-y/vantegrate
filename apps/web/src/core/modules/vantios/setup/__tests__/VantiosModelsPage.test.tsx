@@ -219,7 +219,7 @@ describe('Setup > VantiOS > Modelos', () => {
     expect(screen.queryByRole('tab')).toBeNull();
   });
 
-  it('says the models are chosen by Vantegrate when the account lacks the platform grant (403 of models-settings)', async () => {
+  it('says the account lacks the permission when it lacks the models grant (403 of models-settings)', async () => {
     api.modelsSettingsReply = () => json({ code: 'FORBIDDEN', detail: 'missing capability tool.vantios-models:execute' }, 403);
     render(
       <QueryTestWrapper>
@@ -228,7 +228,7 @@ describe('Setup > VantiOS > Modelos', () => {
         </ToastProvider>
       </QueryTestWrapper>,
     );
-    expect((await screen.findByRole('alert')).textContent).toContain('los elige el equipo de Vantegrate');
+    expect((await screen.findByRole('alert')).textContent).toContain('no tiene permiso para ver ni cambiar los modelos de VantiOS');
     expect(screen.queryByRole('tab')).toBeNull();
     expect(api.urls).not.toContain('/api/setup/vantios/models');
   });

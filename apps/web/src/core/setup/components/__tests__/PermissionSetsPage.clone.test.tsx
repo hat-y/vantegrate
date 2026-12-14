@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Cloning a permission set (S26): a copy never carries a platform-only grant, because the API
-// refuses (403 PLATFORM_GRANT) any create that includes one, and the copy would fail as a whole.
+// Cloning a permission set (S26): `tool.vantios-models:execute` is a normal grant, so the copy
+// carries every grant of the source, that one included.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -36,8 +36,8 @@ const AT = '2026-01-01T00:00:00.000Z';
 const MODELS = 'tool.vantios-models:execute';
 const team: PermissionSet = {
   id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a12',
-  key: 'vantegrate_team',
-  label: 'Equipo Vantegrate',
+  key: 'administrators',
+  label: 'Administradores',
   grants: ['orders:edit', 'setup:manage', MODELS, 'tool.vantios:execute'],
   createdAt: AT,
   updatedAt: AT,
@@ -68,15 +68,15 @@ afterEach(() => {
 });
 
 describe('cloning a permission set', () => {
-  it('does not carry the platform grant into the copy', async () => {
+  it('carries every grant of the source into the copy, the models grant included', async () => {
     render(
       <ToastProvider>
-        <PermissionSetsPage initialSets={[{ ...team, description: null }]} initialKey="vantegrate_team" />
+        <PermissionSetsPage initialSets={[{ ...team, description: null }]} initialKey="administrators" />
       </ToastProvider>,
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Clonar' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(posts).toHaveLength(1));
-    expect(posts[0].grants).toEqual(['orders:edit', 'setup:manage', 'tool.vantios:execute']);
+    expect(posts[0].grants).toEqual(['orders:edit', 'setup:manage', MODELS, 'tool.vantios:execute']);
   });
 });

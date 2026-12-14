@@ -89,8 +89,8 @@ export function canUseVantios(me: MeResult): boolean {
 }
 
 /**
- * Setup › VantiOS › Modelos: the tenant is licensed AND `/me` lists the platform-only grant
- * `tool.vantios-models:execute`, which only Vantegrate's `provision` writes (S26).
+ * Setup › VantiOS › Modelos: the tenant is licensed AND `/me` lists the grant
+ * `tool.vantios-models:execute` (included in the administrator sets, S26).
  */
 export function canChooseVantiosModels(me: MeResult): boolean {
   return (

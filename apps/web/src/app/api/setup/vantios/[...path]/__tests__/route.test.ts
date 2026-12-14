@@ -113,7 +113,7 @@ describe('/api/setup/vantios/*', () => {
     ]);
   });
 
-  it('relays the models-settings read and write (platform grant) and nothing around them', async () => {
+  it('relays the models-settings read and write (models grant) and nothing around them', async () => {
     await up(() => ({ body: '{"standardModel":"a","lightModel":"b"}' }));
     const get = await call('GET', 'models-settings');
     expect(get.status).toBe(200);

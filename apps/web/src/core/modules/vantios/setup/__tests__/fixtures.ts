@@ -30,7 +30,7 @@ export const SETTINGS: VantiosSettingsDto = {
   redactPii: true,
 };
 
-/** The two models of Setup › VantiOS › Modelos (the platform grant, S26): deep is never exposed. */
+/** The two models of Setup › VantiOS › Modelos (grant `tool.vantios-models:execute`, S26): deep is never exposed. */
 export const MODELS_SETTINGS: VantiosModelsSettingsDto = {
   standardModel: 'openai/gpt-6-luna',
   lightModel: 'google/gemini-2.5-flash-lite',
@@ -135,7 +135,7 @@ export type Api = {
   modelsReply: () => Response;
   putReply: (body: VantiosSettingsDto) => Response | Promise<Response>;
   puts: VantiosSettingsDto[];
-  /** `GET /models-settings`: the answer (403 when the account lacks the platform grant). */
+  /** `GET /models-settings`: the answer (403 when the account lacks the models grant). */
   modelsSettingsReply: () => Response;
   modelsPutReply: (body: VantiosModelsSettingsDto) => Response | Promise<Response>;
   /** Bodies of `PUT /models-settings`. */

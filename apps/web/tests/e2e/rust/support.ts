@@ -29,12 +29,6 @@ export const USERS = {
     email: 'admin@bravik.example.test',
     displayName: 'Bravik Tool Admin',
   },
-  /** The Vantegrate team account of the demo tenant: `[vantegrate_team]` of tenants/bravik/tenant.toml (S26). */
-  bravikTeam: {
-    slug: 'bravik',
-    email: 'equipo@bravik.example.test',
-    displayName: 'Equipo Vantegrate',
-  },
   bravikOperator: {
     slug: 'bravik',
     email: 'operator@bravik.example.test',

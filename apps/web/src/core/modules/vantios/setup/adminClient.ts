@@ -75,7 +75,7 @@ export const vantiosAdmin = {
   putSettings: (dto: VantiosSettingsDto) =>
     request<VantiosSettingsDto>('settings', send('PUT', { ...dto, userMonthlyCapCents: dto.userMonthlyCapCents ?? null })),
   getModels: () => request<VantiosModelCatalogDto>('models'),
-  /** Needs the platform-only grant `tool.vantios-models:execute` (S26). */
+  /** Needs the grant `tool.vantios-models:execute` (S26). */
   getModelsSettings: () => request<VantiosModelsSettingsDto>('models-settings'),
   putModelsSettings: (dto: VantiosModelsSettingsDto) =>
     request<VantiosModelsSettingsDto>('models-settings', send('PUT', dto)),

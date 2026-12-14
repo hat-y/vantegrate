@@ -223,7 +223,7 @@ function CatalogNote({ catalog, retry }: { catalog: VantiosModelCatalogDto; retr
 
 /**
  * The state of the Modelos page: the saved models, the draft being edited and the save, which goes
- * to `PUT /admin/vantios/models-settings` (the platform grant, S26) and never touches the rest of
+ * to `PUT /admin/vantios/models-settings` (grant `tool.vantios-models:execute`, S26) and never touches the rest of
  * the settings.
  */
 function useModelsEditor(initial: VantiosModelsSettingsDto) {
@@ -463,7 +463,7 @@ function ModelsForm({ initial, budgetCents }: { initial: VantiosModelsSettingsDt
 }
 
 /**
- * The saved models, or the reason they cannot be shown. The route needs the platform-only grant
+ * The saved models, or the reason they cannot be shown. The route needs the grant `tool.vantios-models:execute`
  * (S26): a 403 here means this account does not hold it (the menu never offers the page then).
  */
 function ModelsLoader({ budgetCents }: { budgetCents: number }) {
@@ -473,7 +473,7 @@ function ModelsLoader({ budgetCents }: { budgetCents: number }) {
   if (forbidden) {
     return (
       <p role="alert" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">
-        Los modelos de VantiOS los elige el equipo de Vantegrate. Tu cuenta no tiene ese permiso.
+        Tu cuenta no tiene permiso para ver ni cambiar los modelos de VantiOS. Pedile a un administrador que te lo asigne en Conjuntos de permisos.
       </p>
     );
   }
@@ -497,7 +497,7 @@ function ModelsLoader({ budgetCents }: { budgetCents: number }) {
  * Setup → VantiOS → Modelos (artboard 03, S20-S21, S26): the principal and the savings model, each
  * against the closest ones of the real OpenRouter catalogue, and what changing it would cost this
  * month. "Usar para <modelo>" only marks an unsaved change; Guardar applies it. Only for whoever
- * holds the platform-only grant `tool.vantios-models:execute` (Vantegrate's team); the budget is
+ * holds the grant `tool.vantios-models:execute`; the budget is
  * read from the settings only to warn when a model would pass it.
  */
 export function VantiosModelsPage() {

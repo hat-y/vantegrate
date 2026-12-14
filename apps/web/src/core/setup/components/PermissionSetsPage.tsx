@@ -15,7 +15,6 @@ import {
   createPermissionSet,
   deletePermissionSet,
 } from '../permissions/client';
-import { withoutPlatformGrants } from '../permissions/platformGrants';
 import type { PermissionSetDto, SetupApiError } from '../permissions/types';
 
 export interface PermissionSetsPageProps {
@@ -231,8 +230,7 @@ export function PermissionSetsPage({
     setKey(uniqueCloneKey(source.key, sets));
     setDescription(source.description ?? '');
     setKeyTouched(true);
-    // A copy never carries a platform-only grant: the API would refuse the whole copy (S26).
-    setCloneGrants(withoutPlatformGrants(source.grants));
+    setCloneGrants([...source.grants]);
     setMode({ kind: 'create', cloneFrom: source });
     router.push('/setup/administracion/permission-sets?new=1');
   };

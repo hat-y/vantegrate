@@ -7,7 +7,7 @@ import { VANTIOS_MODULE_KEY, VANTIOS_SETUP_GROUP } from './vantiosSection';
  * The Setup sections a tenant sees: the platform registry plus the sections of the modules the
  * tenant is licensed for (`modules` of `GET /api/v1/auth/me`). The Setup area itself is already
  * gated by `setup:manage`, so a section needs no extra permission check here, except the items
- * that name a `REQUIRES_PERMISSION` (platform-only grants): they exist only for someone whose
+ * that name a `REQUIRES_PERMISSION` (grants): they exist only for someone whose
  * `/me` permissions (`permissions`) list it. A caller that does not pass the permissions sees none
  * of them (fail-closed).
  */
