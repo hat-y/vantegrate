@@ -48,26 +48,26 @@ async function loginIn(browser: Browser, user: SeedUser, mobile = false) {
   return { context, page };
 }
 
-/** A real pointer click on Guardar: the save bar must never sit under the floating VantiOS button. */
+/** A real pointer click on «Guardar cambios»: the save bar must never sit under the floating VantiOS button. */
 async function clickSave(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await page.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
 }
 
-/** The operator set's "VantiOS · Acciones" pane, through its deep link (`?key=…&pane=vantios`). */
+/** The operator set's «Apps y acciones» tab, through its deep link (`?key=…&pane=vantios`). */
 async function openVantiosPane(page: Page): Promise<void> {
   await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets?key=operator&pane=vantios'));
-  await expect(page.getByRole('heading', { name: 'VantiOS · Acciones' }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lo que VantiOS puede hacer por esta persona' }).first()).toBeVisible();
 }
 
 /** Takes orders.confirm away from the operator set again, leaving the seed as it was. */
 async function revokeOperatorConfirm(page: Page): Promise<void> {
   await openVantiosPane(page);
-  const confirmBox = page.getByRole('checkbox', { name: 'Confirmar pedido · VantiOS' });
+  const confirmBox = page.getByRole('switch', { name: 'Confirmar pedido' });
   await expect(confirmBox).toBeChecked();
-  await page.getByRole('button', { name: 'Editar', exact: true }).click();
-  await confirmBox.uncheck();
+  await confirmBox.click();
+  await expect(confirmBox).not.toBeChecked();
   await clickSave(page);
-  await expect(page.getByText('Acciones de VantiOS guardadas.')).toBeVisible();
+  await expect(page.getByText('Guardaste los cambios de «Operador».')).toBeVisible();
   await expect(confirmBox).not.toBeChecked();
 }
 
@@ -202,7 +202,7 @@ test.describe('VantiOS chat', () => {
       await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
       // The group has exactly these four entries, in this order: Modelos comes with the admin grant (S26).
       const entries = page
-        .getByRole('navigation', { name: 'Secciones de Configuración' })
+        .getByRole('navigation', { name: 'VantiOS', exact: true })
         .locator('a[href^="/setup/administracion/vantios"]');
       await expect(entries).toHaveText(['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']);
       // General: no permissions, no actions table, nothing about grants (S19).
@@ -347,7 +347,7 @@ test.describe('VantiOS chat', () => {
 
       // The editor lists it in the VantiOS pane as any other VantiOS grant.
       await page.goto(tenantUrl('bravik', `/setup/administracion/permission-sets?key=${setKey}&pane=vantios`));
-      await expect(page.getByRole('checkbox', { name: 'VantiOS · Modelos' })).not.toBeChecked();
+      await expect(page.getByRole('switch', { name: 'VantiOS · Modelos' })).not.toBeChecked();
       await expect(page.getByText('Ver y cambiar los modelos de VantiOS')).toBeVisible();
     } finally {
       // Restore the seed whatever happened above: the operator keeps no extra set.
@@ -396,21 +396,22 @@ test.describe('VantiOS chat', () => {
       await page.waitForLoadState('networkidle');
       await expect(page.getByRole('table')).toHaveCount(0);
       await expect(page.locator('code').filter({ hasText: /^tool\.vantios/ })).toHaveCount(0);
-      await expect(page.getByRole('link', { name: /Conjuntos de permisos/ })).toHaveCount(0);
+      // The Setup sidebar (a nav) lists the page; the VantiOS content itself must not link to it.
+      await expect(page.locator('a:not(nav a)').filter({ hasText: /Conjuntos de permisos/ })).toHaveCount(0);
 
       // Open the operator set (holds orders:edit, no VantiOS grant) in Permission Sets.
       await openVantiosPane(page);
-      await expect(page.getByRole('button', { name: 'Operador', exact: true })).toBeVisible();
-      const confirmBox = page.getByRole('checkbox', { name: 'Confirmar pedido · VantiOS' });
+      await expect(page.getByRole('heading', { level: 1, name: 'Operador', exact: true })).toBeVisible();
+      const confirmBox = page.getByRole('switch', { name: 'Confirmar pedido' });
       await expect(confirmBox).not.toBeChecked();
-      await expect(confirmBox).toBeDisabled(); // read-only until Editar
-      await page.getByRole('button', { name: 'Editar', exact: true }).click();
-      await confirmBox.check();
+      await expect(page.getByRole('region', { name: 'Cambios sin guardar' })).toHaveCount(0); // nothing to save until a change
+      await confirmBox.click();
+      await expect(confirmBox).toBeChecked();
       await shot(page, info, 'permission-set-vantios-pane');
       await clickSave(page);
       granted = true;
-      await expect(page.getByText('Acciones de VantiOS guardadas.')).toBeVisible();
-      await page.getByRole('button', { name: 'Editar', exact: true }).waitFor();
+      await expect(page.getByText('Guardaste los cambios de «Operador».')).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Cambios sin guardar' })).toHaveCount(0);
       await expect(confirmBox).toBeChecked();
 
       // Restore the seed: untick and save again.

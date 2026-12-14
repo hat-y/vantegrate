@@ -1,14 +1,25 @@
 // @vitest-environment jsdom
-// The VantiOS group of the permission set editor (S13): each write action of the assistant is its
-// own grant `tool.vantios-<app>-<action>:execute`, assigned here and nowhere else.
-import React from 'react';
+// What VantiOS can do, in «Apps y acciones» (S13): each write action of the assistant is its own
+// grant `tool.vantios-<app>-<action>:execute`, assigned in the set editor and nowhere else.
+import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PermissionSet, VantiosActionDto } from '@vantegrate/api-types';
+import { ToastProvider } from '@/core/components/ui/Toast';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: () => {}, replace: () => {} }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...p }: { children: React.ReactNode; href: string }) =>
+    React.createElement('a', { href, ...p }, children),
+}));
+
 import { PermissionSetDetail } from '../PermissionSetDetail';
-import type { DetailPane } from '../../permissions/detailPane';
-import { parseDetailPane, detailPaneSearchParams } from '../../permissions/detailPane';
+import type { PermissionSetDto } from '../../permissions/types';
+import { detailPaneSearchParams, parseDetailPane, tabOfPane } from '../../permissions/detailPane';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const aSet: PermissionSet = {
@@ -55,20 +66,17 @@ const ACTIONS: VantiosActionDto[] = [
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-type Put = { url: string; body: { grants: string[] } };
-let puts: Put[];
-let actionsReply: () => Response;
+let puts: { grants: string[] }[];
 
 beforeEach(() => {
   puts = [];
-  actionsReply = () => json(ACTIONS);
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/api/setup/vantios/actions') return actionsReply();
+      if (url === '/api/setup/vantios/actions') return json(ACTIONS);
       if (url === '/api/setup/permission-sets/ventas' && init?.method === 'PUT') {
         const body = JSON.parse(String(init.body)) as { grants: string[] };
-        puts.push({ url, body });
+        puts.push(body);
         return json({ ...aSet, grants: body.grants });
       }
       if (url === '/api/setup/object-catalog') return json({ objects: [], fields: [] });
@@ -82,95 +90,71 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderDetail(pane: DetailPane, onPaneChange = vi.fn(), onSetUpdated = vi.fn()) {
+function Host() {
+  const [set, setSet] = useState<PermissionSetDto>({ ...aSet, description: null });
+  return <PermissionSetDetail set={set} onSetUpdated={setSet} onClone={() => {}} onDelete={() => {}} pane={{ id: 'vantios' }} />;
+}
+function renderApps() {
   render(
     <QueryTestWrapper>
-      <PermissionSetDetail
-        set={{ ...aSet, description: null }}
-        pending={false}
-        onPending={(fn) => void fn()}
-        onSetUpdated={onSetUpdated}
-        onClone={() => {}}
-        onDelete={() => {}}
-        onError={() => {}}
-        onStatus={() => {}}
-        pane={pane}
-        onPaneChange={onPaneChange}
-      />
+      <ToastProvider>
+        <Host />
+      </ToastProvider>
     </QueryTestWrapper>,
   );
-  return { onPaneChange, onSetUpdated };
 }
+const block = async () =>
+  within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' }));
 
-describe('PermissionSetDetail VantiOS group', () => {
-  it('lists the VantiOS actions by app with label, description, grant and the screen permission, checked from the set', async () => {
-    renderDetail({ id: 'vantios' });
-    expect(await screen.findByRole('heading', { name: 'VantiOS · Acciones' })).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: 'Arconte' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Pedidos de Sellium' })).toBeTruthy();
-    expect(screen.getByText('Descripción de Confirmar pedido')).toBeTruthy();
-    expect(screen.getByText('tool.vantios-orders-ship:execute')).toBeTruthy();
-    expect(screen.getByText('tool.arconte_approve:execute')).toBeTruthy();
-    const box = (label: string) => screen.getByRole('checkbox', { name: `${label} · VantiOS` }) as HTMLInputElement;
-    expect(box('Confirmar pedido').checked).toBe(true);
-    expect(box('Marcar pedido como enviado').checked).toBe(false);
-    expect(box('Aprobar documento').checked).toBe(false);
-    // Read-only until Editar.
-    expect(box('Confirmar pedido').disabled).toBe(true);
+describe('VantiOS actions in «Apps y acciones»', () => {
+  it('opens the old VantiOS deep link on that tab and lists the actions by app, checked from the set', async () => {
+    renderApps();
+    const vantios = await block();
+    expect(screen.getByRole('tab', { name: 'Apps y acciones', selected: true })).toBeTruthy();
+    expect(vantios.getByRole('heading', { name: 'Arconte' })).toBeTruthy();
+    expect(vantios.getByRole('heading', { name: 'Pedidos de Sellium' })).toBeTruthy();
+    expect(vantios.getByText('Descripción de Confirmar pedido')).toBeTruthy();
+    expect(vantios.getByRole('switch', { name: 'Confirmar pedido' }).getAttribute('aria-checked')).toBe('true');
+    expect(vantios.getByRole('switch', { name: /^Marcar pedido como enviado/ }).getAttribute('aria-checked')).toBe('false');
+    expect(vantios.getByRole('switch', { name: /^Aprobar documento/ }).getAttribute('aria-checked')).toBe('false');
   });
 
-  it('saves only the VantiOS action grants, keeping every other grant of the set', async () => {
-    const { onSetUpdated } = renderDetail({ id: 'vantios' });
-    await screen.findByRole('checkbox', { name: 'Confirmar pedido · VantiOS' });
-    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Marcar pedido como enviado · VantiOS' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Confirmar pedido · VantiOS' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+  it('shows the grant key and the screen permission only as a tooltip', async () => {
+    renderApps();
+    await block();
+    expect(screen.getByTitle(/tool\.vantios-orders-ship:execute · además necesita orders:edit/)).toBeTruthy();
+    expect(screen.getByTitle(/tool\.vantios-arconte-approve:execute · además necesita tool\.arconte_approve:execute/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain('tool.vantios-orders-ship');
+  });
+
+  it('saves only the VantiOS action grants it changed, keeping every other grant', async () => {
+    renderApps();
+    const vantios = await block();
+    fireEvent.click(vantios.getByRole('switch', { name: /^Marcar pedido como enviado/ }));
+    fireEvent.click(vantios.getByRole('switch', { name: 'Confirmar pedido' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
-    expect(puts[0].body.grants).toEqual([
-      'orders:edit',
-      'tool.vantios-orders-ship:execute',
-      'tool.vantios:execute',
-    ]);
-    await waitFor(() => expect(onSetUpdated).toHaveBeenCalled());
+    expect(puts[0].grants).toEqual(['orders:edit', 'tool.vantios-orders-ship:execute', 'tool.vantios:execute']);
   });
 
-  it('cancelling an edit sends nothing and restores the checkboxes', async () => {
-    renderDetail({ id: 'vantios' });
-    await screen.findByRole('checkbox', { name: 'Confirmar pedido · VantiOS' });
-    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
-    const ship = screen.getByRole('checkbox', { name: 'Marcar pedido como enviado · VantiOS' }) as HTMLInputElement;
+  it('discarding sends nothing and restores the switches', async () => {
+    renderApps();
+    const vantios = await block();
+    const ship = vantios.getByRole('switch', { name: /^Marcar pedido como enviado/ });
     fireEvent.click(ship);
-    expect(ship.checked).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(ship.checked).toBe(false);
+    expect(ship.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Descartar' }));
+    expect(ship.getAttribute('aria-checked')).toBe('false');
     expect(puts).toHaveLength(0);
   });
 
-  it('offers the VantiOS group from the overview only where the organization has it', async () => {
-    const { onPaneChange } = renderDetail({ id: 'overview' });
-    const link = await screen.findByRole('button', { name: /VantiOS/ });
-    fireEvent.click(link);
-    expect(onPaneChange).toHaveBeenCalledWith({ id: 'vantios' });
-    cleanup();
-
-    actionsReply = () => json({ message: 'module not licensed', code: 'MODULE_NOT_LICENSED' }, 403);
-    renderDetail({ id: 'overview' });
-    await screen.findByText('Configuración de objetos');
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(1));
-    expect(screen.queryByRole('button', { name: /VantiOS/ })).toBeNull();
-  });
-
-  it('shows a notice instead of the list when the actions are not available', async () => {
-    actionsReply = () => json({ message: 'module not licensed' }, 403);
-    renderDetail({ id: 'vantios' });
-    const alert = await screen.findByRole('alert');
-    expect(within(alert.parentElement as HTMLElement).queryAllByRole('checkbox')).toHaveLength(0);
-    expect(alert.textContent).toContain('no están disponibles');
-  });
-
-  it('keeps the vantios pane in the URL', () => {
+  it('keeps the old panes mapped to the four tabs in the URL', () => {
     expect(parseDetailPane({ pane: 'vantios' })).toEqual({ id: 'vantios' });
     expect(detailPaneSearchParams({ id: 'vantios' })).toEqual({ pane: 'vantios' });
+    expect(parseDetailPane({ pane: 'apps' })).toEqual({ id: 'apps' });
+    expect(tabOfPane({ id: 'object', resource: 'orders' })).toBe('datos');
+    expect(tabOfPane({ id: 'tab', tabId: 'x' })).toBe('apps');
+    expect(tabOfPane({ id: 'assignments' })).toBe('personas');
+    expect(tabOfPane({ id: 'overview' })).toBe('resumen');
   });
 });
