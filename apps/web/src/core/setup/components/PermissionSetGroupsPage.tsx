@@ -1,15 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
-import Link from 'next/link';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import {
   PermissionSetGroupDetail,
   groupDetailPaneSearchParams,
-  parseGroupDetailPane,
   type GroupDetailPane,
-  type GroupNavContext,
 } from './PermissionSetGroupDetail';
 import {
   createPermissionSetGroup,
@@ -21,6 +19,7 @@ import type {
   SetupApiError,
 } from '../permissions/types';
 import { DefaultAppSelect } from './DefaultAppSelect';
+import { SetupField, SetupPageHeader, setupBtn, setupBtnPrimary, setupInput } from './ui';
 
 export interface PermissionSetGroupsPageProps {
   initialGroups: PermissionSetGroupDto[];
@@ -114,17 +113,19 @@ function errorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+const LIST_HREF = '/setup/administracion/permission-set-groups';
+const BASE_CRUMBS = [{ label: 'Configuración', href: '/setup' }, { label: 'Personas y acceso' }];
+
 /**
- * Setup → User → Grupos de conjuntos de permisos.
+ * Setup → Personas y acceso → Grupos de conjuntos.
  *
- * List → Nuevo (metadata) → Detail → Conjuntos de permisos components / Assignments.
+ * List (search, clone, delete with a confirmation) → Nuevo / Clonar → the group's own screen.
  */
 export function PermissionSetGroupsPage({
   initialGroups,
   initialError = null,
   startCreate = false,
   initialKey = null,
-  initialPane = { id: 'overview' },
 }: PermissionSetGroupsPageProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -133,37 +134,22 @@ export function PermissionSetGroupsPage({
   const [mode, setMode] = useState<Mode>(() => {
     if (startCreate) return { kind: 'create' };
     if (initialKey) {
-      const found = initialGroups.find((g) => g.key === initialKey);
+      const found = initialGroups.find((item) => item.key === initialKey);
       if (found) return { kind: 'detail', group: found };
     }
     return { kind: 'list' };
   });
-  const [pending, startTransition] = useTransition();
+  const [saving, setSaving] = useState(false);
   const [listFind, setListFind] = useState('');
-  const detailPane = useMemo(
-    () => parseGroupDetailPane({ pane: searchParams.get('pane') }),
-    [searchParams],
-  );
-  const [detailNav, setDetailNav] = useState<GroupNavContext>({
-    pane: detailPane,
-    goOverview: () => {},
-  });
+  const [deleting, setDeleting] = useState<PermissionSetGroupDto | null>(null);
 
-  const handleNavContextChange = useCallback((ctx: GroupNavContext) => {
-    setDetailNav((prev) => {
-      if (prev.pane.id === ctx.pane.id && prev.goOverview === ctx.goOverview) {
-        return prev;
-      }
-      return ctx;
-    });
-  }, []);
-
-  const notifySuccess = (title: string) => {
-    toast({ title, type: 'success' });
-  };
-  const notifyError = (title: string) => {
-    toast({ title, type: 'error' });
-  };
+  // The crumb «Grupos de conjuntos» is a link: when the URL loses its `key`, the list is back.
+  const urlKey = searchParams.get('key');
+  const [seenUrlKey, setSeenUrlKey] = useState(urlKey);
+  if (seenUrlKey !== urlKey) {
+    setSeenUrlKey(urlKey);
+    if (!urlKey && mode.kind === 'detail') setMode({ kind: 'list' });
+  }
 
   useEffect(() => {
     if (initialError?.message) {
@@ -181,45 +167,13 @@ export function PermissionSetGroupsPage({
   const [defaultAppError, setDefaultAppError] = useState<string | null>(null);
 
   const filteredGroups = useMemo(
-    () => groups.filter((g) => matchesFind(g, listFind)),
+    () => groups.filter((item) => matchesFind(item, listFind)),
     [groups, listFind],
   );
 
-  const detailHeading = useMemo(() => {
-    if (mode.kind !== 'detail') return null;
-    const groupLabel = mode.group.label;
-    switch (detailPane.id) {
-      case 'components':
-        return {
-          title: 'Conjuntos de permisos',
-          subtitle: `Componentes del grupo de conjuntos de permisos “${groupLabel}”.`,
-          crumb: 'Conjuntos de permisos',
-        };
-      case 'assignments':
-        return {
-          title: 'Administrar asignaciones',
-          subtitle: `Usuarios del sistema para asignar o quitar el grupo de conjuntos de permisos “${groupLabel}”.`,
-          crumb: 'Asignaciones',
-        };
-      default:
-        return {
-          title: groupLabel,
-          subtitle:
-            'Resumen del grupo. Editá la metadata, administrá asignaciones o gestioná sus conjuntos de permisos.',
-          crumb: groupLabel,
-        };
-    }
-  }, [mode, detailPane]);
-
-  const runPending = (fn: () => Promise<void>) => {
-    startTransition(() => {
-      void fn();
-    });
-  };
-
   const goList = () => {
     setMode({ kind: 'list' });
-    router.push('/setup/administracion/permission-set-groups');
+    router.push(LIST_HREF);
   };
 
   const openCreate = () => {
@@ -231,7 +185,7 @@ export function PermissionSetGroupsPage({
     setDefaultApp(null);
     setDefaultAppError(null);
     setMode({ kind: 'create' });
-    router.push('/setup/administracion/permission-set-groups?new=1');
+    router.push(`${LIST_HREF}?new=1`);
   };
 
   const openClone = (source: PermissionSetGroupDto) => {
@@ -243,429 +197,295 @@ export function PermissionSetGroupsPage({
     setDefaultApp(source.defaultAppSlug ?? null);
     setDefaultAppError(null);
     setMode({ kind: 'create', cloneFrom: source });
-    router.push('/setup/administracion/permission-set-groups?new=1');
+    router.push(`${LIST_HREF}?new=1`);
   };
 
-  const pushDetailUrl = useCallback(
-    (groupKey: string, pane: GroupDetailPane) => {
-      const params = new URLSearchParams();
-      params.set('key', groupKey);
-      for (const [k, v] of Object.entries(groupDetailPaneSearchParams(pane))) {
-        params.set(k, v);
-      }
-      router.replace(
-        `/setup/administracion/permission-set-groups?${params.toString()}`,
-      );
-    },
-    [router],
-  );
+  const pushDetailUrl = (groupKey: string, pane: GroupDetailPane) => {
+    const params = new URLSearchParams();
+    params.set('key', groupKey);
+    for (const [k, v] of Object.entries(groupDetailPaneSearchParams(pane))) {
+      params.set(k, v);
+    }
+    router.replace(`${LIST_HREF}?${params.toString()}`);
+  };
 
   const openDetail = (group: PermissionSetGroupDto) => {
-    const pane: GroupDetailPane = { id: 'overview' };
-    setDetailNav((prev) => ({ ...prev, pane }));
     setMode({ kind: 'detail', group });
-    pushDetailUrl(group.key, pane);
+    pushDetailUrl(group.key, { id: 'overview' });
   };
 
-  const handleDetailPaneChange = useCallback(
-    (pane: GroupDetailPane) => {
-      if (mode.kind !== 'detail') return;
-      pushDetailUrl(mode.group.key, pane);
-    },
-    [mode, pushDetailUrl],
-  );
-
-  const handleCreateSave = () => {
+  const handleCreateSave = async () => {
+    if (saving) return;
     setDefaultAppError(null);
-    runPending(async () => {
-      try {
-        const created = await createPermissionSetGroup({
-          key,
-          label,
-          description: description.trim() || null,
-          initialSets: cloneSetKeys,
-          ...(defaultApp ? { defaultAppSlug: defaultApp } : {}),
-        });
-        const normalized = normalizeGroup(created, {
-          label,
-          description: description.trim() || null,
-          componentSets: created.componentSets,
-        });
-        setGroups((prev) =>
-          [...prev, normalized].sort((a, b) => a.key.localeCompare(b.key)),
-        );
-        openDetail(normalized);
-        notifySuccess(
+    setSaving(true);
+    try {
+      const created = await createPermissionSetGroup({
+        key,
+        label,
+        description: description.trim() || null,
+        initialSets: cloneSetKeys,
+        ...(defaultApp ? { defaultAppSlug: defaultApp } : {}),
+      });
+      const normalized = normalizeGroup(created, {
+        label,
+        description: description.trim() || null,
+        componentSets: created.componentSets,
+      });
+      setGroups((prev) => [...prev, normalized].sort((a, b) => a.key.localeCompare(b.key)));
+      openDetail(normalized);
+      toast({
+        title:
           cloneSetKeys.length > 0
-            ? 'Grupo de conjuntos de permisos clonado.'
-            : 'Grupo de conjuntos de permisos creado.',
-        );
-      } catch (err) {
-        const appError = fieldErrorFor(err, '/defaultAppSlug');
-        if (appError) setDefaultAppError(appError);
-        else notifyError(errorMessage(err, 'No se pudo crear.'));
-      }
-    });
+            ? `Clonaste el grupo «${normalized.label}».`
+            : `Creaste el grupo «${normalized.label}».`,
+        type: 'success',
+      });
+    } catch (err) {
+      const appError = fieldErrorFor(err, '/defaultAppSlug');
+      if (appError) setDefaultAppError(appError);
+      else toast({ title: errorMessage(err, 'No se pudo crear el grupo.'), type: 'error' });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleDelete = (group: PermissionSetGroupDto) => {
-    if (
-      !window.confirm(
-        `¿Eliminar el grupo de conjuntos de permisos “${group.label}”? Esta acción no se puede deshacer.`,
-      )
-    ) {
+  const confirmDelete = async () => {
+    const target = deleting;
+    setDeleting(null);
+    if (!target) return;
+    try {
+      await deletePermissionSetGroup(target.key);
+    } catch (err) {
+      toast({ title: errorMessage(err, `No se pudo eliminar «${target.label}».`), type: 'error' });
       return;
     }
-    runPending(async () => {
-      try {
-        await deletePermissionSetGroup(group.key);
-        setGroups((prev) => prev.filter((g) => g.key !== group.key));
-        goList();
-        notifySuccess('Grupo de conjuntos de permisos eliminado.');
-      } catch (err) {
-        notifyError(errorMessage(err, 'No se pudo eliminar.'));
-      }
-    });
+    setGroups((prev) => prev.filter((item) => item.key !== target.key));
+    if (mode.kind === 'detail' && mode.group.key === target.key) goList();
+    toast({ title: `Eliminaste el grupo «${target.label}».`, type: 'success' });
   };
-
-  const fieldClass =
-    'w-full rounded-lg border border-border-subtle bg-surface px-3.5 py-2.5 text-sm text-text-main placeholder:text-text-muted/70 transition-[border-color,box-shadow] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-60';
 
   return (
     <div className="space-y-6">
-      <header>
-        <nav className="mb-2 text-xs text-text-muted" aria-label="Migas">
-          <Link href="/setup" className="hover:text-primary">
-            Configuración
-          </Link>
-          <span className="mx-1.5">/</span>
-          <Link href="/setup/administracion" className="hover:text-primary">
-            Administración
-          </Link>
-          <span className="mx-1.5">/</span>
-          <span className="text-text-muted">Usuario</span>
-          <span className="mx-1.5">/</span>
-          {mode.kind === 'detail' || mode.kind === 'create' ? (
-            <>
-              <button
-                type="button"
-                onClick={() => goList()}
-                className="hover:text-primary"
-              >
-                Grupos de conjuntos de permisos
-              </button>
-              <span className="mx-1.5">/</span>
-              {mode.kind === 'create' ? (
-                <span className="font-semibold text-text-main">
-                  {mode.cloneFrom ? 'Clonar' : 'Nuevo'}
-                </span>
-              ) : detailPane.id === 'overview' ? (
-                <span className="font-semibold text-text-main">
-                  {mode.group.label}
-                </span>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => detailNav.goOverview()}
-                    className="hover:text-primary"
-                  >
-                    {mode.group.label}
-                  </button>
-                  <span className="mx-1.5">/</span>
-                  <span className="font-semibold text-text-main">
-                    {detailHeading?.crumb ?? mode.group.label}
-                  </span>
-                </>
-              )}
-            </>
-          ) : (
-            <span className="font-semibold text-text-main">
-              Grupos de conjuntos de permisos
-            </span>
-          )}
-        </nav>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl font-bold text-text-main">
-              {mode.kind === 'create'
-                ? mode.cloneFrom
-                  ? 'Clonar grupo de conjuntos de permisos'
-                  : 'Nuevo grupo de conjuntos de permisos'
-                : mode.kind === 'detail'
-                  ? (detailHeading?.title ?? mode.group.label)
-                  : 'Grupos de conjuntos de permisos'}
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-text-muted">
-              {mode.kind === 'list'
-                ? 'Empaquetá conjuntos de permisos y asigná el grupo a usuarios.'
-                : mode.kind === 'create'
-                  ? mode.cloneFrom
-                    ? 'Se crea una copia con los mismos conjuntos de permisos componentes.'
-                    : 'Definí Etiqueta, Nombre de API y una Descripción. Los conjuntos de permisos se agregan después.'
-                  : (detailHeading?.subtitle ?? '')}
-            </p>
-          </div>
-          {mode.kind === 'list' ? (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 transition-opacity"
-            >
-              Nuevo
-            </button>
-          ) : mode.kind === 'create' ||
-            (mode.kind === 'detail' && detailPane.id === 'overview') ? (
-            <button
-              type="button"
-              onClick={() => goList()}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-text-main hover:bg-surface-alt transition-colors"
-            >
-              Volver al listado
-            </button>
-          ) : null}
-        </div>
-      </header>
-
       {mode.kind === 'list' ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="min-w-[14rem] flex-1">
-              <label
-                htmlFor="psg-list-find"
-                className="mb-1 block text-xs font-semibold text-text-main"
-              >
-                Buscar
-              </label>
-              <input
-                id="psg-list-find"
-                type="search"
-                value={listFind}
-                onChange={(e) => setListFind(e.target.value)}
-                placeholder="Buscar grupo de conjuntos de permisos…"
-                className="w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
-              />
-            </div>
-            <p className="text-[11px] text-text-muted">
-              {filteredGroups.length} de {groups.length}
-            </p>
-          </div>
-
-          {groups.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
-              <h2 className="text-sm font-semibold text-text-main">
-                No hay grupos de conjuntos de permisos
-              </h2>
-              <p className="mx-auto mt-1 max-w-md text-xs text-text-muted">
-                Creá uno para empaquetar conjuntos de permisos y asignarlos juntos.
-              </p>
-              <button
-                type="button"
-                onClick={openCreate}
-                className="mt-4 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 transition-opacity"
-              >
-                Nuevo
+        <>
+          <SetupPageHeader
+            crumbs={[...BASE_CRUMBS, { label: 'Grupos de conjuntos' }]}
+            title="Grupos de conjuntos"
+            description="Da varios permisos de una vez a un equipo: un grupo suma conjuntos, puede restar algunos permisos y se asigna a las personas."
+            actions={
+              <button type="button" onClick={openCreate} className={setupBtnPrimary}>
+                Nuevo grupo
               </button>
+            }
+          />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="min-w-56 flex-1 sm:max-w-md">
+                <label htmlFor="psg-list-find" className="mb-1 block text-sm font-semibold text-text-main">
+                  Buscar
+                </label>
+                <input
+                  id="psg-list-find"
+                  type="search"
+                  value={listFind}
+                  onChange={(e) => setListFind(e.target.value)}
+                  placeholder="Nombre, nombre de API o descripción"
+                  className={setupInput}
+                />
+              </div>
+              <p className="text-sm text-text-muted" role="status">
+                {filteredGroups.length} de {groups.length}
+              </p>
             </div>
-          ) : filteredGroups.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-8 text-center text-xs text-text-muted">
-              Ningún grupo coincide con “{listFind}”.
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface shadow-card">
-              <table className="w-full min-w-[36rem] text-left text-sm">
-                <caption className="sr-only">Grupos de conjuntos de permisos</caption>
-                <thead>
-                  <tr className="border-b border-border-subtle bg-surface-alt">
-                    <th className="px-4 py-3 font-semibold text-text-main">
-                      Nombre
-                    </th>
-                    <th className="px-4 py-3 font-semibold text-text-main">
-                      Nombre de API
-                    </th>
-                    <th className="px-4 py-3 font-semibold text-text-main">
-                      Componentes
-                    </th>
-                    <th className="px-4 py-3 font-semibold text-text-main">
-                      Descripción
-                    </th>
-                    <th className="px-4 py-3 text-right font-semibold text-text-main">
-                      Acciones
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredGroups.map((group) => (
-                    <tr
-                      key={group.id}
-                      className="border-b border-border-subtle last:border-b-0"
-                    >
-                      <th scope="row" className="px-4 py-3 font-medium">
-                        <button
-                          type="button"
-                          onClick={() => openDetail(group)}
-                          className="text-primary hover:underline"
-                        >
-                          {group.label}
-                        </button>
-                      </th>
-                      <td className="px-4 py-3 font-mono text-[11px] text-text-muted">
-                        {group.key}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-text-main">
-                        {group.componentSets.length}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-text-muted">
-                        <span className="line-clamp-2">
-                          {group.description || '—'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={pending}
-                          onClick={() => openClone(group)}
-                          className="text-xs font-semibold text-primary hover:underline disabled:opacity-40"
-                        >
-                          Clonar
-                        </button>
-                      </td>
+
+            {groups.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
+                <h2 className="text-sm font-semibold text-text-main">Todavía no hay grupos</h2>
+                <p className="mx-auto mt-1 max-w-md text-sm text-text-muted">
+                  Creá uno para dar varios conjuntos de permisos juntos a un equipo.
+                </p>
+                <button type="button" onClick={openCreate} className={`${setupBtnPrimary} mt-4`}>
+                  Nuevo grupo
+                </button>
+              </div>
+            ) : filteredGroups.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-8 text-center text-sm text-text-muted">
+                Ningún grupo coincide con “{listFind}”.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
+                <table className="w-full min-w-[36rem] text-left text-sm">
+                  <caption className="sr-only">Grupos de conjuntos</caption>
+                  <thead>
+                    <tr className="border-b border-border-subtle text-xs font-medium text-text-muted">
+                      <th scope="col" className="px-4 py-3">Nombre</th>
+                      <th scope="col" className="px-4 py-3">Nombre de API</th>
+                      <th scope="col" className="px-4 py-3">Conjuntos</th>
+                      <th scope="col" className="px-4 py-3">Para qué sirve</th>
+                      <th scope="col" className="px-4 py-3 text-right">Acciones</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                  </thead>
+                  <tbody>
+                    {filteredGroups.map((group) => (
+                      <tr key={group.id} className="border-b border-border-subtle last:border-b-0">
+                        <th scope="row" className="px-4 py-3 font-medium">
+                          <button
+                            type="button"
+                            onClick={() => openDetail(group)}
+                            className="text-primary hover:underline"
+                          >
+                            {group.label}
+                          </button>
+                        </th>
+                        <td className="px-4 py-3 font-mono text-xs text-text-muted">{group.key}</td>
+                        <td className="px-4 py-3 text-text-main">{group.componentSets.length}</td>
+                        <td className="px-4 py-3 text-text-muted">
+                          <span className="line-clamp-2">{group.description || '—'}</span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <span className="inline-flex gap-2">
+                            <button type="button" onClick={() => openClone(group)} className={setupBtn}>
+                              Clonar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleting(group)}
+                              className={`${setupBtn} text-status-danger`}
+                              aria-label={`Eliminar «${group.label}»`}
+                            >
+                              Eliminar
+                            </button>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
       ) : null}
 
       {mode.kind === 'create' ? (
-        <section className="w-full rounded-xl border border-border-subtle bg-surface shadow-card">
-          <div className="space-y-5 px-6 py-6 sm:px-8 sm:py-7">
-            <div className="grid gap-5">
-              <div>
-                <label
-                  htmlFor="psg-label"
-                  className="mb-1.5 block text-xs font-semibold text-text-main"
-                >
-                  Etiqueta
-                  <span className="text-status-danger"> *</span>
-                </label>
+        <>
+          <SetupPageHeader
+            crumbs={[
+              ...BASE_CRUMBS,
+              { label: 'Grupos de conjuntos', href: LIST_HREF },
+              { label: mode.cloneFrom ? 'Clonar' : 'Nuevo' },
+            ]}
+            title={mode.cloneFrom ? 'Clonar grupo' : 'Nuevo grupo'}
+            description={
+              mode.cloneFrom
+                ? 'Se crea una copia con los mismos conjuntos. No se copian las personas.'
+                : 'Ponele nombre ahora; los conjuntos y las excepciones se agregan después.'
+            }
+          />
+          <section className="max-w-2xl space-y-4 rounded-xl border border-border-subtle bg-surface p-5">
+            <SetupField id="psg-label" label="Etiqueta">
+              {(aria) => (
                 <input
-                  id="psg-label"
+                  {...aria}
                   value={label}
                   onChange={(e) => {
                     setLabel(e.target.value);
                     if (!keyTouched) setKey(slugifyKey(e.target.value));
                   }}
-                  disabled={pending}
-                  className={fieldClass}
-                  placeholder="Sales Bundle"
+                  disabled={saving}
+                  className={setupInput}
+                  placeholder="Equipo de ventas"
                   autoFocus
                 />
-              </div>
-              <div>
-                <label
-                  htmlFor="psg-key"
-                  className="mb-1.5 block text-xs font-semibold text-text-main"
-                >
-                  Nombre de API
-                  <span className="text-status-danger"> *</span>
-                </label>
+              )}
+            </SetupField>
+            <SetupField
+              id="psg-key"
+              label="Nombre de API"
+              hint="Identificador único: minúsculas, números, _ o - (máx. 40)."
+            >
+              {(aria) => (
                 <input
-                  id="psg-key"
+                  {...aria}
                   value={key}
                   onChange={(e) => {
                     setKeyTouched(true);
                     setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''));
                   }}
-                  disabled={pending}
-                  className={`${fieldClass} font-mono text-[13px]`}
-                  placeholder="sales_bundle"
+                  disabled={saving}
+                  className={`${setupInput} font-mono`}
+                  placeholder="equipo_de_ventas"
                   autoComplete="off"
                 />
-                <p className="mt-1.5 text-[11px] leading-relaxed text-text-muted">
-                  Identificador único: minúsculas, números, _ o - (máx. 40).
-                </p>
-              </div>
-              <div>
-                <label
-                  htmlFor="psg-desc"
-                  className="mb-1.5 block text-xs font-semibold text-text-main"
-                >
-                  Descripción
-                </label>
+              )}
+            </SetupField>
+            <SetupField id="psg-desc" label="Descripción">
+              {(aria) => (
                 <textarea
-                  id="psg-desc"
+                  {...aria}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  disabled={pending}
-                  rows={4}
-                  className={`${fieldClass} resize-y leading-relaxed`}
-                  placeholder="Qué conjuntos de permisos agrupa y a quién está dirigido."
+                  disabled={saving}
+                  rows={3}
+                  className={`${setupInput} min-h-20 resize-y`}
+                  placeholder="Qué conjuntos agrupa y a quién está dirigido."
                 />
-              </div>
-            </div>
+              )}
+            </SetupField>
             <DefaultAppSelect
               id="psg-default-app"
               value={defaultApp}
               onChange={setDefaultApp}
-              disabled={pending}
+              disabled={saving}
               error={defaultAppError}
             />
             {mode.cloneFrom ? (
-              <p className="text-[12px] text-text-muted">
+              <p className="text-sm text-text-muted">
                 Se copiará{cloneSetKeys.length === 1 ? '' : 'n'} {cloneSetKeys.length}{' '}
-                {cloneSetKeys.length === 1 ? 'conjunto' : 'conjuntos'} de permisos del grupo original.
+                {cloneSetKeys.length === 1 ? 'conjunto' : 'conjuntos'} del grupo original.
               </p>
             ) : null}
-          </div>
-          <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-6 py-4 sm:px-8">
-            <button
-              type="button"
-              onClick={() => goList()}
-              disabled={pending}
-              className="rounded-lg border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-text-main hover:bg-surface-alt disabled:opacity-40 transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleCreateSave}
-              disabled={pending || !label.trim() || !key.trim()}
-              className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-90 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted disabled:opacity-100 disabled:shadow-none transition-colors"
-            >
-              {pending ? 'Guardando…' : 'Guardar'}
-            </button>
-          </div>
-        </section>
+            <div className="flex items-center justify-end gap-2 border-t border-border-subtle pt-4">
+              <button type="button" onClick={goList} disabled={saving} className={setupBtn}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCreateSave()}
+                disabled={saving || !label.trim() || !key.trim()}
+                className={setupBtnPrimary}
+              >
+                {saving ? 'Guardando…' : 'Guardar'}
+              </button>
+            </div>
+          </section>
+        </>
       ) : null}
 
       {mode.kind === 'detail' ? (
         <PermissionSetGroupDetail
           group={mode.group}
-          pending={pending}
-          onPending={runPending}
           onGroupUpdated={(next) => {
             const normalized = normalizeGroup(next, mode.group);
-            setGroups((prev) =>
-              prev.map((g) => (g.key === normalized.key ? normalized : g)),
-            );
+            setGroups((prev) => prev.map((item) => (item.key === normalized.key ? normalized : item)));
             setMode({ kind: 'detail', group: normalized });
           }}
           onClone={() => openClone(mode.group)}
-          onDelete={() => handleDelete(mode.group)}
-          onError={(message) => {
-            if (message) notifyError(message);
-          }}
-          onStatus={(message) => {
-            if (message) notifySuccess(message);
-          }}
-          onNavContextChange={handleNavContextChange}
-          pane={detailPane}
-          onPaneChange={handleDetailPaneChange}
+          onDelete={() => setDeleting(mode.group)}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => void confirmDelete()}
+        title={`Eliminar «${deleting?.label ?? ''}»`}
+        description="Elimina el grupo de conjuntos de permisos."
+        message={`¿Querés eliminar el grupo «${deleting?.label ?? ''}»? Las personas que lo tienen dejan de recibir los permisos que daba. Los conjuntos que incluye no se borran. No se puede deshacer.`}
+        confirmLabel="Eliminar"
+        destructive
+      />
     </div>
   );
 }
