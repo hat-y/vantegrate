@@ -2162,6 +2162,19 @@ export interface VantiosThreadListDto {
 	items: VantiosThreadDto[];
 	/** Pass it as `?cursor=` for the next page; `None` on the last one. */
 	nextCursor?: string;
+	/**
+	 * Whether the tenant lets people delete their whole history (`usersCanDeleteHistory`), so the
+	 * panel can hide "Borrar mi historial" instead of offering a button that answers 403.
+	 */
+	canDeleteHistory: boolean;
+}
+
+/**
+ * `PATCH /api/v1/ai/threads/:id`: the new name of the caller's own conversation (1 to 120
+ * characters once trimmed).
+ */
+export interface VantiosThreadRenameRequest {
+	title: string;
 }
 
 /** What one user spent this month. */

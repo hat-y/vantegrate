@@ -16,6 +16,7 @@ mod admin;
 mod models;
 mod playground;
 mod pricing;
+pub mod retention;
 mod review;
 mod run;
 mod tools;
@@ -116,8 +117,18 @@ impl FromRequestParts<AppState> for VantiosUser {
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/threads", post(create_thread).get(user::list_threads))
-        .route("/threads/{id}", get(read_thread))
+        .route(
+            "/threads",
+            post(create_thread)
+                .get(user::list_threads)
+                .delete(user::delete_history),
+        )
+        .route(
+            "/threads/{id}",
+            get(read_thread)
+                .patch(user::rename_thread)
+                .delete(user::delete_thread),
+        )
         .route("/prefs", get(user::read_prefs).put(user::write_prefs))
         .route("/suggestions", get(user::suggestions))
         .route("/threads/{id}/runs", post(run))

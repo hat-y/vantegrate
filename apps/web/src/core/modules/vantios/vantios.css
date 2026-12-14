@@ -1082,6 +1082,31 @@
   padding: 0;
   list-style: none;
 }
+.vantios-hrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.vantios-hrow .vantios-hitem {
+  flex: 1;
+  min-width: 0;
+}
+.vantios-hacts {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.vantios-hrename {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-lg-token);
+  background: var(--color-surface-alt);
+  color: var(--color-text-main);
+  font: inherit;
+  font-size: 13px;
+}
 .vantios-hitem {
   display: flex;
   align-items: flex-start;

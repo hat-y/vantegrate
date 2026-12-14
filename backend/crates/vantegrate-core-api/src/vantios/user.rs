@@ -7,13 +7,15 @@ use std::collections::HashMap;
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
 use chrono::DateTime;
 use uuid::Uuid;
 use vantegrate_core_store::vantios::{AiThreadCursor, AiUserPrefs};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::vantios::{
-    VantiosSuggestionsDto, VantiosThreadDto, VantiosThreadListDto, VantiosUserPrefsDto,
+    VantiosSuggestionsDto, VantiosThreadDto, VantiosThreadListDto, VantiosThreadRenameRequest,
+    VantiosUserPrefsDto,
 };
 
 use super::VantiosUser;
@@ -24,6 +26,7 @@ use crate::permission_sets::{begin, internal};
 
 const DEFAULT_LIMIT: i64 = 20;
 const MAX_LIMIT: i64 = 50;
+const MAX_TITLE_CHARS: usize = 120;
 
 fn bad(pointer: &str, detail: &str) -> ApiError {
     ApiError::validation(vec![FieldError {
@@ -74,6 +77,11 @@ pub(super) async fn list_threads(
     if more {
         threads.truncate(usize::try_from(limit).unwrap_or(0));
     }
+    let can_delete_history = tx
+        .ai_settings()
+        .await
+        .map_err(|e| internal(&e))?
+        .users_can_delete_history;
     let next_cursor = threads.last().filter(|_| more).map(|t| {
         encode_cursor(&AiThreadCursor {
             updated_at: t.updated_at,
@@ -81,18 +89,90 @@ pub(super) async fn list_threads(
         })
     });
     Ok(Json(VantiosThreadListDto {
-        items: threads
-            .into_iter()
-            .map(|t| VantiosThreadDto {
-                id: t.id.to_string(),
-                title: t.title,
-                app_slug: t.app_slug,
-                created_at: t.created_at.to_rfc3339(),
-                updated_at: t.updated_at.to_rfc3339(),
-            })
-            .collect(),
+        items: threads.into_iter().map(thread_dto).collect(),
         next_cursor,
+        can_delete_history,
     }))
+}
+
+fn thread_dto(t: vantegrate_core_store::vantios::AiThread) -> VantiosThreadDto {
+    VantiosThreadDto {
+        id: t.id.to_string(),
+        title: t.title,
+        app_slug: t.app_slug,
+        created_at: t.created_at.to_rfc3339(),
+        updated_at: t.updated_at.to_rfc3339(),
+    }
+}
+
+/// `PATCH /threads/:id`: renames the caller's own conversation. Another person's thread, another
+/// tenant's and a deleted one are all 404.
+pub(super) async fn rename_thread(
+    State(state): State<AppState>,
+    guard: VantiosUser,
+    Path(id): Path<Uuid>,
+    body: Bytes,
+) -> Result<Json<VantiosThreadDto>, ApiError> {
+    let dto: VantiosThreadRenameRequest = parse_json(&body)?;
+    let title = dto.title.trim();
+    let chars = title.chars().count();
+    if chars == 0 || chars > MAX_TITLE_CHARS {
+        return Err(bad(
+            "/title",
+            "El nombre debe tener entre 1 y 120 caracteres.",
+        ));
+    }
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let thread = tx
+        .rename_ai_thread(id, guard.principal.user.id, title)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(ApiError::not_found)?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(thread_dto(thread)))
+}
+
+/// `DELETE /threads/:id`: the caller's own conversation disappears now (soft delete); the
+/// retention job removes it for good. Its pending actions stop being confirmable.
+pub(super) async fn delete_thread(
+    State(state): State<AppState>,
+    guard: VantiosUser,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    if !tx
+        .soft_delete_ai_thread(id, guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Err(ApiError::not_found());
+    }
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /threads`: the caller's whole history, when the tenant allows it
+/// (`users_can_delete_history`); 403 otherwise. Nobody else's conversations are touched.
+pub(super) async fn delete_history(
+    State(state): State<AppState>,
+    guard: VantiosUser,
+) -> Result<StatusCode, ApiError> {
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    if !tx
+        .ai_settings()
+        .await
+        .map_err(|e| internal(&e))?
+        .users_can_delete_history
+    {
+        return Err(ApiError::forbidden(
+            "Tu organización no permite borrar el historial de VantiOS.",
+        ));
+    }
+    tx.soft_delete_ai_threads_of(guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn prefs_dto(p: AiUserPrefs) -> VantiosUserPrefsDto {

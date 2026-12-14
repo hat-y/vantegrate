@@ -169,6 +169,34 @@ impl TenantTx {
         job_from_row(&row)
     }
 
+    /// Enqueues a plain job unless the tenant's queue already has one pending or running, or one
+    /// created less than `gap` ago: how a periodic job (a daily purge) is scheduled by every API
+    /// instance without running twice. Serialized per (tenant, queue) by a transaction advisory
+    /// lock, so two instances ticking at once enqueue one job. `None` when nothing was enqueued.
+    pub async fn enqueue_job_unless_recent(
+        &mut self,
+        j: &NewJob<'_>,
+        gap: Duration,
+    ) -> Result<Option<Job>, StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("job-schedule:{}:{}", self.tenant_id, j.queue))
+            .execute(&mut **self)
+            .await?;
+        let (exists,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM jobs WHERE queue = $1 AND ( \
+                 state IN ('pending', 'running') \
+                 OR created_at > clock_timestamp() - make_interval(secs => $2)))",
+        )
+        .bind(j.queue)
+        .bind(secs(gap))
+        .fetch_one(&mut **self)
+        .await?;
+        if exists {
+            return Ok(None);
+        }
+        self.enqueue_job(j).await.map(Some)
+    }
+
     /// Adds `item` to the open pending batch of (this tenant, queue, group), or starts one. The
     /// item is appended at the END of the payload array (arrival order). A batch that reaches
     /// `max_batch` is closed and due now; the next item starts a new job, which the claim query
