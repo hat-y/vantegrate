@@ -76,7 +76,7 @@ export function SetupShell({ sections, children }: SetupShellProps) {
   return (
     <SetupQuickFindProvider value={quickFindValue}>
       <div className="grid grid-cols-1 lg:min-h-[calc(100vh-7.5rem)] lg:grid-cols-[248px_minmax(0,1fr)]">
-        <aside className="border-b border-border-subtle bg-surface lg:sticky lg:top-[7.5rem] lg:max-h-[calc(100vh-7.5rem)] lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r">
+        <aside className="border-b border-border-subtle bg-surface lg:sticky lg:top-0 lg:h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r">
           <div className="px-3 pb-5 pt-4">
             <Link
               href="/setup"

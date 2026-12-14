@@ -229,12 +229,6 @@ function PermissionSetDetailInner({
           </>
         }
       />
-      <p className="-mt-4 text-sm text-text-muted" suppressHydrationWarning>
-        <span className="font-mono text-text-main">{set.key}</span>
-        {modifiedBy ? ` · Modificado por ${modifiedBy}` : ''}
-        {set.updatedAt ? ` · ${formatAuditDate(set.updatedAt)}` : ''}
-      </p>
-
       <SetupTabs
         label="Secciones del conjunto"
         prefix="ps"
