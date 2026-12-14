@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "02-panel-dividido.html",
+  "handoffs": {
+    "02-panel-dividido.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-14T15:23:38.481Z",
+      "startedAt": "2026-12-14T15:23:46.518Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/user-onboarding.md",
+      "note": "T6 política de contraseña + T7 páginas de acceso en feat/auth-pages"
+    }
+  }
+}
