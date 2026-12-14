@@ -1,0 +1,125 @@
+name: provision
+
+# Re-apply a production tenant file (deploy/tenants/<slug>.toml) with `vantegrate-core-api provision`
+# on the shared OCI VM: licences (tenant_modules), profiles, permission sets and their grants,
+# groups, navigation and new users. Manual dispatch only, behind the `production` environment
+# approval, with the same VM secrets as backend-cd.yml. Idempotent (docs/runbooks/provisioning.md):
+# existing users are never touched; whatever was edited by hand in Setup for the items the file
+# declares is replaced by the file.
+#
+# One-time passwords that `provision` prints for NEW users go to stdout; this workflow discards
+# stdout so they never reach the Actions log. New users get their password through «Enviar enlace»
+# in Setup › Usuarios (or a manual run on the VM when that is not deployed yet).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant:
+        description: "Tenant slug (deploy/tenants/<slug>.toml)"
+        type: choice
+        options: [bravik]
+        default: bravik
+      restart_api:
+        description: "Recreate core-api afterwards so caches pick up licences and grants."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-cd # never run while a backend deploy is touching the VM
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    name: Provision ${{ inputs.tenant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+    steps:
+      - name: Validate required secrets
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          for v in VM_HOST VM_USER SSH_PRIVATE_KEY; do
+            test -n "${!v}" || { echo "::error::secret ${v} is not set"; exit 1; }
+          done
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Check the tenant file
+        env:
+          SLUG: ${{ inputs.tenant }}
+        run: |
+          set -euo pipefail
+          FILE="deploy/tenants/${SLUG}.toml"
+          test -f "${FILE}" || { echo "::error::${FILE} not found"; exit 1; }
+          if grep -v '^[[:space:]]*#' "${FILE}" | grep -q 'CHANGE-ME'; then echo "::error::${FILE} still has a CHANGE-ME placeholder"; exit 1; fi
+          echo "modules: $(grep -E '^modules' "${FILE}")"
+
+      - name: Copy the tenant file to the VM
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "deploy/tenants/${{ inputs.tenant }}.toml"
+          target: "~/vantegrate-core-sync/"
+
+      - name: Run provision
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        env:
+          SLUG: ${{ inputs.tenant }}
+          RESTART_API: ${{ inputs.restart_api }}
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: false
+          command_timeout: 10m
+          envs: SLUG,RESTART_API
+          script: |
+            set -euo pipefail
+            DIR=/opt/vantegrate-core
+            SRC=~/vantegrate-core-sync/deploy/tenants/${SLUG}.toml
+            test -f "${SRC}" || { echo "::error::synced tenant file not found at ${SRC}"; exit 1; }
+            sudo test -f "${DIR}/vars.env" || { echo "::error::${DIR}/vars.env missing (run backend-cd first)"; exit 1; }
+            sudo mkdir -p "${DIR}/tenants"
+            sudo cp "${SRC}" "${DIR}/tenants/${SLUG}.toml"
+            # The API image runs as a non-root user; the file holds no secrets (it is in the repo).
+            sudo chmod 0644 "${DIR}/tenants/${SLUG}.toml"
+            cd "${DIR}"
+            COMPOSE="sudo docker compose --env-file ${DIR}/vars.env -f ${DIR}/docker-compose.prod.yml"
+            # stdout carries one-time passwords of new users: count the lines, never print them.
+            OUT=$(mktemp)
+            trap 'shred -u "${OUT}" 2>/dev/null || rm -f "${OUT}"' EXIT
+            ${COMPOSE} --profile tools run --rm -T provision --file "/tenants/${SLUG}.toml" > "${OUT}"
+            NEW_USERS=$(grep -c . "${OUT}" || true)
+            echo "provision ${SLUG}: done; new users created: ${NEW_USERS} (passwords discarded, send them a link from Setup)"
+            if [ "${RESTART_API}" = "true" ]; then
+              ${COMPOSE} up -d --no-deps --force-recreate core-api
+              CID=$(${COMPOSE} ps -q core-api)
+              for i in $(seq 1 30); do
+                STATUS=$(sudo docker inspect --format='{{.State.Health.Status}}' "${CID}" 2>/dev/null || echo starting)
+                if [ "${STATUS}" = "healthy" ]; then echo "core-api healthy after ${i} attempt(s)"; break; fi
+                if [ "$i" -eq 30 ]; then
+                  echo "::error::core-api not healthy after 90s; last logs:"
+                  sudo docker logs "${CID}" --tail 30 || true
+                  exit 1
+                fi
+                sleep 3
+              done
+            fi
+
+      - name: Smoke test (public readyz)
+        if: vars.BACKEND_PUBLIC_HOST != ''
+        env:
+          HOST: ${{ vars.BACKEND_PUBLIC_HOST }}
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 10 "https://${HOST}/readyz"

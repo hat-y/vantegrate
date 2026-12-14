@@ -53,3 +53,10 @@ sigue activa. Los usuarios de `seed-dev` y los creados con `register` no tienen 
 contraseña impresa, segundo run sin cambios ni salida, rechazo de `dev_fixture` y `CHANGE-ME`,
 usuarios existentes intactos, usuarios aprovisionados con `mustChangePassword` y bloqueados con 403
 `PASSWORD_CHANGE_REQUIRED` hasta cambiar la contraseña).
+
+## Desde GitHub (workflow `provision`)
+
+Actions › provision › Run workflow (tenant `bravik`), con aprobación del entorno `production`.
+Copia `deploy/tenants/<slug>.toml` a `/opt/vantegrate-core/tenants/`, corre `provision` y recrea
+`core-api`. Descarta el stdout (las contraseñas de usuarios nuevos nunca llegan al log): a los
+usuarios nuevos se les manda el enlace desde Setup › Usuarios.
