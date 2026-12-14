@@ -8,10 +8,9 @@ import Modal from '@/core/components/ui/Modal';
 import { listPermissionSets } from '../permissions/client';
 import { fieldErrorFor, type SetupApiError } from '../permissions/types';
 import { inviteUser } from '../users/client';
+import { setupInput } from './ui';
 
-const INPUT_CLASS =
-  'w-full px-3 py-2.5 bg-surface border border-border-subtle rounded-lg text-sm text-text-main placeholder:text-text-placeholder focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary';
-const LABEL_CLASS = 'block text-xs font-semibold text-text-muted uppercase tracking-wider mb-1.5';
+const LABEL_CLASS = 'block text-sm font-semibold text-text-main mb-1';
 
 export const DUPLICATE_EMAIL_MESSAGE = 'Ya existe un usuario con ese correo.';
 export const EMAIL_NOT_SENT_MESSAGE =
@@ -130,7 +129,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
             autoComplete="off"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className={INPUT_CLASS}
+            className={setupInput}
             required
           />
         </div>
@@ -149,7 +148,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
             }}
             aria-invalid={emailError ? true : undefined}
             aria-describedby={emailError ? `${formId}-email-error` : undefined}
-            className={INPUT_CLASS}
+            className={setupInput}
             required
           />
           {emailError ? (
