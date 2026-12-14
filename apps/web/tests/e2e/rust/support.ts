@@ -34,6 +34,11 @@ export const USERS = {
     email: 'operator@bravik.example.test',
     displayName: 'Bravik Tool Operator',
   },
+  bravikSeller: {
+    slug: 'bravik',
+    email: 'vendedor@bravik.example.test',
+    displayName: 'Vendedor de Bravik',
+  },
 } as const satisfies Record<string, { slug: TenantSlug; email: string; displayName: string }>;
 
 export type SeedUser = (typeof USERS)[keyof typeof USERS];
