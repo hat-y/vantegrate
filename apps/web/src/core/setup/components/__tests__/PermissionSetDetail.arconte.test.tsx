@@ -180,6 +180,24 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
     expect(grants).toEqual([...BASE_GRANTS].sort());
   });
 
+  it('«Permitir todo» turns on all five Arconte actions, including the sensitive ones, without touching VantiOS', async () => {
+    await openApps();
+    fireEvent.click(arconte().getByRole('button', { name: 'Permitir todo' }));
+    for (const [label] of CONTROLS) expect(on(label)).toBe(true);
+    const all = await save();
+    for (const key of [READ, EDIT, DELETE, APPROVE, EXPORT]) expect(all).toContain(key);
+    expect(all).toContain(VANTIOS_APPROVE);
+  });
+
+  it('«Quitar todo» removes all five Arconte actions without touching VantiOS', async () => {
+    await openApps([...BASE_GRANTS, READ, EDIT, DELETE, APPROVE, EXPORT]);
+    fireEvent.click(arconte().getByRole('button', { name: 'Quitar todo' }));
+    for (const [label] of CONTROLS) expect(on(label)).toBe(false);
+    const none = await save();
+    for (const key of [READ, EDIT, DELETE, APPROVE, EXPORT]) expect(none).not.toContain(key);
+    expect(none).toContain(VANTIOS_APPROVE);
+  });
+
   it('shows no grant keys in text or tooltips (S13)', async () => {
     await openApps([...BASE_GRANTS, READ, APPROVE]);
     const text = document.body.textContent ?? '';
