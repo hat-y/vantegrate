@@ -34,8 +34,8 @@ PR, merge it, and the initial admin receives an invitation e-mail. One reviewed 
 - [x] T1 — S1a — API `ask` endpoint for on-demand TLS (vantegrate backend, tests) — inline — commit: cf4b7cf
 - [x] T2 — S2, S5 — `provision` invites the new users by e-mail; compose `provision` service gets the mailer
   env — inline — commit: a8a69e3
-- [ ] T3 — S3 — `tenant-provision` workflow on merge of `deploy/tenants/*.toml` (+ `deploy/**` in
-  backend checks) — inline — commit: _
+- [x] T3 — S3 — existing `provision.yml` also runs on merge of `deploy/tenants/*.toml` (+ `deploy/**` in
+  backend checks) — inline — commit: f9830bd
 - [ ] T4 — S1b — wildcard `on_demand` block in braviktools-back Caddy template (other repository; needs
   explicit consent) and keep the Clisa host there meanwhile — pending consent — commit: _
 - [ ] T5 — S4 — runbook `docs/runbooks/provisioning.md` describes the new flow — inline — commit: _
@@ -52,3 +52,4 @@ PR, merge it, and the initial admin receives an invitation e-mail. One reviewed 
 - L4 (evidence): Clisa's host was added by hand to `/opt/platform/Caddyfile` on 2026-12-14 (backup
   `.bak-pre-clisa-20261214-204257`); it is lost on the next `platform.sh apply` until T4 lands in
   braviktools-back.
+- L5 (evidence): `.github/workflows/provision.yml` already existed (manual dispatch, choice list `[bravik]`, discarded stdout). T3 adapts it instead of adding a new workflow; a unit test loads every `deploy/tenants/*.toml` and `backend.yml` runs on `deploy/tenants/**`.
