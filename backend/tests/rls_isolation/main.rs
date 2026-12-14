@@ -29,6 +29,7 @@ mod sharing;
 mod stored_objects;
 mod vantios;
 mod vantios_actions;
+mod vantios_conversations;
 mod vantios_grants;
 mod vantios_retention;
 mod views;
@@ -664,12 +665,15 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
+            "ai_message_feedback",
             "ai_messages",
             "ai_pending_actions",
+            "ai_run_contexts",
             "ai_run_events",
             "ai_tenant_profiles",
             "ai_tenant_settings",
             "ai_threads",
+            "ai_tool_calls",
             "ai_usage_ledger",
             "ai_user_prefs",
             "arconte_document_counters",

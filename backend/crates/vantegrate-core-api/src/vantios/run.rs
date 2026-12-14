@@ -10,6 +10,7 @@ use vantegrate_core_store::TenantContext;
 use vantegrate_core_store::vantios::{
     AiMessage, AiProfile, AiSettings, AiUsageEntry, next_month_start,
 };
+use vantegrate_core_store::vantios_conversations::ToolCallRow;
 use vantegrate_core_types::vantios::VantiosToolTraceDto;
 
 use super::turn::{Finalized, RunStore, StoreFailed};
@@ -252,6 +253,36 @@ impl DbRunStore {
     }
 }
 
+impl DbRunStore {
+    async fn try_store_tool_calls(&self, done: &Finalized) -> Result<(), ApiError> {
+        if done.tool_calls.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self
+            .state
+            .store
+            .begin_tenant(&self.tenant)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        for call in &done.tool_calls {
+            tx.insert_ai_tool_call(
+                self.thread_id,
+                &ToolCallRow {
+                    run_id: self.run_id,
+                    call_id: call.call_id.clone(),
+                    tool: call.tool.clone(),
+                    arguments: call.arguments.clone(),
+                    result: call.result.clone(),
+                    result_truncated: call.result_truncated,
+                },
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        }
+        tx.commit().await.map_err(|e| ApiError::internal(&e))
+    }
+}
+
 fn trace_json(trace: &[VantiosToolTraceDto]) -> Value {
     serde_json::to_value(trace).unwrap_or_else(|_| Value::Array(Vec::new()))
 }
@@ -270,7 +301,18 @@ impl RunStore for DbRunStore {
     }
 
     async fn finalize(&mut self, done: Finalized) -> Result<(), StoreFailed> {
-        self.try_finalize(&done).await.map_err(|_| StoreFailed)
+        let saved = self.try_finalize(&done).await.map_err(|_| StoreFailed);
+        // Diagnosis data (S27) is best effort and never part of the answer's transaction: failing
+        // to keep what a tool returned must not fail the person's turn.
+        if let Err(error) = self.try_store_tool_calls(&done).await {
+            tracing::warn!(
+                thread_id = %self.thread_id,
+                run_id = %self.run_id,
+                ?error,
+                "vantios: tool call details not stored"
+            );
+        }
+        saved
     }
 }
 
