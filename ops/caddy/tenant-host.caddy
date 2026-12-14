@@ -45,6 +45,10 @@
 #   (/api/chat/messages vs /messages/{id}, /api/chat/display-name vs /display-name/{id})
 #   split by path alone.
 #
+# /internal/* (the API's `/internal/tenant-status`, Caddy's on-demand TLS `ask`) is deliberately NOT
+# in @rust below and must never be added: it is called only by Caddy itself over the docker network
+# (http://core-api:3000/internal/tenant-status), so the public hosts fall through to the web.
+#
 # /health is served by the web (its smoke route); the API's own probes are /readyz and /livez.
 
 bravik.my.vantegrateos.com {
