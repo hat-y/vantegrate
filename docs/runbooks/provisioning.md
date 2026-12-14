@@ -1,5 +1,36 @@
 # Runbook: provisionar un tenant de producción
 
+## Alta de un cliente nuevo (flujo normal)
+
+1. Escribir `deploy/tenants/<slug>.toml` (ver «Archivo de tenant»): licencias, perfiles, permission
+   sets y el admin inicial con su email real. Copiar uno existente (`clisa.toml`) es lo más rápido.
+2. Abrir un PR. El check `backend` carga todos los archivos de `deploy/tenants/` y falla si alguno
+   no es válido (slug distinto del nombre del archivo, módulo desconocido, `CHANGE-ME`, etc.).
+3. Mergear. El workflow `provision` corre solo para cada archivo agregado o modificado, detrás del
+   environment `production` (si tiene aprobación, aprobarlo en Actions), copia el archivo a la VM,
+   corre `provision` y reinicia `core-api` para que tome licencias y permisos. El log muestra solo
+   `invitations sent: N`.
+4. El admin recibe el mail de invitación (48 h) con el link a `https://<slug>.my.vantegrateos.com`.
+   Si vence sin usarse, volver a correr el workflow (Actions › provision › Run workflow, `tenant`
+   = slug) reenvía la invitación.
+5. Dominio: mientras no esté el comodín `*.my.vantegrateos.com` con TLS on demand (T4 de
+   `odd/tasks/tenant-onboarding-automation.md`), sumar el host a la línea de tenants de
+   Vantegrate en el template de Caddy de braviktools-back (`scripts/platform/templates/Caddyfile`)
+   y en `ops/caddy/tenant-host.caddy`. El DNS ya es comodín.
+
+Cuidados:
+
+- El workflow necesita en la VM el binario y el compose que invitan por mail: desplegar con
+  `backend-cd` antes del primer merge de un tenant. Con un binario viejo no se filtra nada, pero
+  no sale ninguna invitación (`invitations sent: 0`).
+- `provision` comparte la cola de concurrencia `backend-cd`: GitHub deja una sola corrida pendiente
+  por grupo. Si se mergean dos tenants seguidos, o un tenant mientras corre un deploy, revisar en
+  Actions que cada `provision` haya terminado; si alguno quedó cancelado, lanzarlo a mano.
+- Cada corrida reaplica el archivo: lo editado a mano en Setup para lo que el archivo declara se
+  pierde. Los cambios permanentes de permisos van en el archivo, por PR.
+
+## Comando
+
 Comando (T15, ADR-0001 D67):
 
 ```
