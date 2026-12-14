@@ -8,6 +8,7 @@
 
 #[path = "../common/onboarding.rs"]
 mod onboarding;
+mod profile;
 
 use base64::Engine;
 use reqwest::{Method, StatusCode};

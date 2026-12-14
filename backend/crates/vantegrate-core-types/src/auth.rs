@@ -131,11 +131,32 @@ pub struct MeUser {
     pub role_key: Option<String>,
     #[serde(rename = "displayName")]
     pub display_name: String,
+    /// Readable role shown under the name (user-profile S1): the label of the user's role, else
+    /// the label of their main permission set, else `null`.
+    #[serde(rename = "roleLabel")]
+    pub role_label: Option<String>,
     pub permissions: Vec<String>,
     /// A temporary password is still in place (S29): every route except `/me`, `/logout`,
     /// `/refresh` and `POST /auth/password` answers 403 `PASSWORD_CHANGE_REQUIRED`.
     #[serde(rename = "mustChangePassword")]
     pub must_change_password: bool,
+}
+
+/// `PUT /api/v1/me/display-name` and `PUT /api/v1/admin/users/{id}/display-name` request (user-profile
+/// S2): trimmed, 1..=120 characters, no control characters.
+#[typeshare]
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct DisplayNameRequest {
+    #[serde(default, rename = "displayName")]
+    pub display_name: String,
+}
+
+/// Response of both display-name routes: the name as stored (trimmed).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayNameResponse {
+    #[serde(rename = "displayName")]
+    pub display_name: String,
 }
 
 /// `POST /api/v1/auth/password` request: the logged-in user replaces their own password.
@@ -180,6 +201,7 @@ mod tests {
                 email: "a@x.test".into(),
                 role_key: None,
                 display_name: "A".into(),
+                role_label: Some("Operador".into()),
                 permissions: vec![],
                 must_change_password: false,
             },
@@ -188,7 +210,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(me).unwrap(),
-            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissions":[],"mustChangePassword":false},"modules":["arconte"],"defaultAppSlug":"sellium"})
+            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","roleLabel":"Operador","permissions":[],"mustChangePassword":false},"modules":["arconte"],"defaultAppSlug":"sellium"})
         );
         assert_eq!(
             serde_json::to_value(LogoutResponse { ok: true }).unwrap(),

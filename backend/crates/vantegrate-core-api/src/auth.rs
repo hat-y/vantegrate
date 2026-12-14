@@ -670,11 +670,17 @@ async fn me(
     SessionPrincipal(principal): SessionPrincipal,
 ) -> Result<Json<MeResponse>, ApiError> {
     let default_app_slug = default_app_of(&state, &principal).await?;
+    let role_label = crate::permission_sets::begin(&state, &principal.tenant)
+        .await?
+        .role_display_label(principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
     Ok(Json(MeResponse {
         user: MeUser {
             email: principal.user.email.clone(),
             role_key: principal.role_key.clone(),
             display_name: principal.user.display_name.clone(),
+            role_label,
             permissions: principal.capabilities.permissions(),
             must_change_password: principal.user.must_change_password,
         },
