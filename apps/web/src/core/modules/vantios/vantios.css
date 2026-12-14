@@ -5,7 +5,7 @@
   Docking contract (AppShell is not edited by this module): while the panel is open the module
   sets `data-vantios-docked="true"` on <html> and `--vantios-panel-top` (bottom edge of the top
   bar + tab rail, in px). The rule below makes the shell's <main> leave room for the panel instead
-  of sitting under it. Below 640px the panel is a full-screen fallback and nothing is docked.
+  of sitting under it. Below 640px nothing is docked: a bottom tab opens a full-height sheet (T10).
 */
 
 :root {
@@ -203,14 +203,198 @@
     visibility 0s;
 }
 
+/* ---- mobile (< 640px): bottom tab + full-height bottom sheet. Artboards 02 and 05. ---- */
+.vantios-scrim,
+.vantios-tabbar {
+  display: none;
+}
 @media (max-width: 639px) {
-  /* Full-screen fallback until the mobile sheet (T10). */
+  :root {
+    --vantios-tab-h: 64px;
+  }
+  /* Room for the tab so it never covers content and nothing moves when it mounts. */
+  html[data-vantios-tab] main {
+    margin-bottom: calc(var(--vantios-tab-h) + env(safe-area-inset-bottom));
+  }
+  .vantios-tabbar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: var(--z-sticky);
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    height: calc(var(--vantios-tab-h) + env(safe-area-inset-bottom));
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: var(--color-surface);
+    border-top: 1px solid var(--color-border-subtle);
+    box-shadow: 0 -4px 16px -10px var(--vantios-ink-shadow);
+  }
+  .vantios-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    min-width: 88px;
+    height: var(--vantios-tab-h);
+    padding: 0 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-main);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .vantios-tab:active {
+    transform: scale(0.94);
+  }
+  .vantios-tab:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  .vantios-disc {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    width: 60px;
+    height: 60px;
+    margin-top: -22px;
+    border-radius: 50%;
+    background: var(--color-vantios-fab);
+    border: 1px solid var(--color-vantios-fab-border);
+    box-shadow: 0 6px 18px -6px var(--vantios-ink-shadow);
+    animation: vantios-levitate 3.2s ease-in-out infinite;
+  }
+  .vantios-disc::before {
+    content: '';
+    position: absolute;
+    inset: -12px;
+    z-index: -1;
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--color-vantios-arc) 34%, transparent),
+      transparent
+    );
+    animation: vantios-halo 3.2s ease-in-out infinite;
+  }
+
+  .vantios-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal);
+    display: block;
+    background: color-mix(in srgb, var(--color-primary-strong) 55%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 340ms var(--vantios-ease-out);
+  }
+  .vantios-scrim[data-open='true'] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .vantios-scrim[data-dragging='true'] {
+    transition: none;
+  }
+
   .vantios-panel {
-    top: 0;
-    width: 100vw;
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
+    inset: 0;
+    z-index: var(--z-modal);
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--vantios-kb, 0px)
+      env(safe-area-inset-left);
+    border-left: 0;
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -12px 32px -12px var(--vantios-ink-shadow);
     overscroll-behavior: contain;
+    transform: translateY(100%);
+    will-change: transform;
+    transition:
+      transform 340ms var(--vantios-ease-out),
+      visibility 0s linear 340ms;
+  }
+  .vantios-panel[data-open='true'] {
+    transform: translateY(0);
+    transition:
+      transform 340ms var(--vantios-ease-out),
+      visibility 0s;
+  }
+  .vantios-panel[data-dragging='true'] {
+    transition: none;
+  }
+  .vantios-grab {
+    position: absolute;
+    top: calc(env(safe-area-inset-top) - 12px);
+    left: 0;
+    right: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    touch-action: none;
+    cursor: grab;
+  }
+  .vantios-grab i {
+    display: block;
+    width: 40px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--color-border-strong);
+  }
+  .vantios-panel::before {
+    content: '';
+    flex: none;
+    height: 12px;
+  }
+  .vantios-ph {
+    padding: 8px 4px 8px 16px;
+    gap: 10px;
+  }
+  .vantios-ph .vantios-ib:first-child {
+    margin-left: -12px;
+  }
+  .vantios-who b {
+    font-size: 16px;
+    line-height: 20px;
+  }
+  .vantios-ctx {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .vantios-panel .vantios-ib {
+    width: 44px;
+    height: 44px;
+  }
+  .vantios-panel .vantios-sug {
+    min-height: 48px;
+  }
+  .vantios-panel .vantios-cchip button {
+    width: 44px;
+    height: 44px;
+    margin: -8px -6px -8px 0;
+  }
+  .vantios-panel .vantios-comp {
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .vantios-panel[data-keyboard='true'] .vantios-comp {
+    padding-bottom: 8px;
+  }
+  .vantios-panel[data-keyboard='true'] .vantios-foot {
+    display: none;
+  }
+  .vantios-panel .vantios-comp textarea {
+    min-height: 44px;
+    font-size: 16px; /* iOS zooms into smaller inputs */
+  }
+  .vantios-panel .vantios-send {
+    width: 44px;
+    height: 44px;
   }
 }
 
@@ -963,6 +1147,8 @@
 @media (prefers-reduced-motion: reduce) {
   .vantios-fab-wrap,
   .vantios-fab::before,
+  .vantios-disc,
+  .vantios-disc::before,
   .vantios-spin,
   .vantios-caret,
   .vantios-md[data-streaming='true'] > :last-child::after {
@@ -971,6 +1157,7 @@
   .vantios-panel,
   .vantios-panel[data-open='true'],
   .vantios-fab-wrap,
+  .vantios-scrim,
   .vantios-fab,
   .vantios-sug,
   .vantios-box,

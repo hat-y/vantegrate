@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { Clock, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Clock, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { VantiosRunContext } from '@vantegrate/api-types';
 import { useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
 import type { ViewContext } from './chatTypes';
@@ -11,6 +12,7 @@ import { MessageRow } from './MessageRow';
 import { VantiosMark, ViewIcon, viewLabel } from './parts';
 import { useVantiosPrefs } from './prefs';
 import { isVantiosShortcut } from './sse';
+import { useSheetDrag, useSheetEffects } from './mobileSheet';
 import { useVantiosChat } from './useVantiosChat';
 import { HistoryView, PrefsView } from './Views';
 import './vantios.css';
@@ -60,6 +62,19 @@ function chromeBottom(): number {
   return Math.max(railBottom, header ? header.getBoundingClientRect().bottom : 0);
 }
 
+const MOBILE_QUERY = '(max-width: 639px)';
+
+function subscribeMobile(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const list = window.matchMedia(MOBILE_QUERY);
+  list.addEventListener('change', onChange);
+  return () => list.removeEventListener('change', onChange);
+}
+const readMobile = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(MOBILE_QUERY).matches
+    : false;
+
 export interface VantiosChatProps {
   username: string;
   /** Photo of the user, same as the top bar. Falls back to the initial. */
@@ -72,6 +87,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
   const [prefs, updatePrefs] = useVantiosPrefs();
   const [open, setOpen] = useState(false);
   const [panelView, setPanelView] = useState<PanelView>('chat');
+  const mobile = useSyncExternalStore(subscribeMobile, readMobile, () => false);
   const [chipOverride, setChipOverride] = useState<{ key: string; on: boolean } | null>(null);
 
   const route = routeOf(pathname);
@@ -107,6 +123,13 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
   const pinnedRef = useRef(true);
   const lastFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
+  const sheetRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  const [portalEl, setPortalEl] = useState<HTMLElement | null>(null);
+  const closeSheet = useCallback(() => setOpen(false), []);
+  const drag = useSheetDrag(sheetRef, scrimRef, closeSheet);
+  // Mobile: the sheet lives in its own node under <body> so the rest of the app can go inert.
+  useSheetEffects({ mobile, open, sheetRef, portalEl, setPortalEl });
 
   // ⌘J / Ctrl+J toggles, Esc closes (or leaves history / preferences first).
   useEffect(() => {
@@ -140,7 +163,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
 
   // Docking: <html data-vantios-docked> + the height of the shell chrome. See vantios.css.
   useEffect(() => {
-    if (!open) return;
+    if (!open || mobile) return;
     const root = document.documentElement;
     const place = () => {
       const bottom = chromeBottom();
@@ -154,7 +177,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
       root.removeAttribute(DOCKED_ATTRIBUTE);
       root.style.removeProperty('--vantios-panel-top');
     };
-  }, [open]);
+  }, [open, mobile]);
 
   // Keep the newest text in view unless the person scrolled up to read.
   useEffect(() => {
@@ -189,8 +212,30 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
   const suggestions = chip ? (SUGGESTIONS[chip.app] ?? VIEW_SUGGESTIONS) : GLOBAL_SUGGESTIONS;
   const showWelcome = chat.messages.length === 0;
 
+  const wrapPortal = (node: React.ReactElement) =>
+    mobile && portalEl ? createPortal(node, portalEl) : node;
+
   return (
     <>
+      {mobile ? (
+        <nav className="vantios-tabbar" aria-label="VantiOS" inert={open}>
+          <button
+            ref={fabRef}
+            type="button"
+            className="vantios-tab"
+            aria-label="Abrir VantiOS"
+            aria-haspopup="dialog"
+            aria-controls="vantios-panel"
+            aria-expanded={open}
+            onClick={() => setOpen(true)}
+          >
+            <span className="vantios-disc">
+              <VantiosMark size={52} />
+            </span>
+            VantiOS
+          </button>
+        </nav>
+      ) : (
       <div className="vantios-fab-wrap" inert={open}>
         <button
           ref={fabRef}
@@ -208,17 +253,50 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
           Preguntale a VantiOS<kbd className="vantios-kbd">⌘J</kbd>
         </span>
       </div>
+      )}
 
+      {mobile && portalEl
+        ? createPortal(
+            <div
+              ref={scrimRef}
+              className="vantios-scrim"
+              data-open={open ? 'true' : 'false'}
+              aria-hidden="true"
+            />,
+            portalEl,
+          )
+        : null}
+      {(!mobile || portalEl) && wrapPortal(
       <aside
         id="vantios-panel"
+        ref={sheetRef}
         className="vantios-panel"
         aria-label="VantiOS"
+        role={mobile ? 'dialog' : undefined}
+        aria-modal={mobile ? true : undefined}
+        data-mobile={mobile ? 'true' : undefined}
         data-open={open ? 'true' : 'false'}
         inert={!open}
         aria-hidden={!open}
       >
+        {mobile ? (
+          <div className="vantios-grab" data-testid="vantios-grabber" {...drag}>
+            <i />
+          </div>
+        ) : null}
         <header className="vantios-ph">
-          <VantiosMark size={34} className="vantios-mark-ring" />
+          {mobile && panelView !== 'chat' ? (
+            <button
+              type="button"
+              className="vantios-ib"
+              aria-label="Volver a la conversación"
+              onClick={() => setPanelView('chat')}
+            >
+              <ArrowLeft size={18} aria-hidden="true" />
+            </button>
+          ) : (
+            <VantiosMark size={mobile ? 40 : 34} className="vantios-mark-ring" />
+          )}
           <div className="vantios-who">
             <b>VantiOS</b>
             <span className="vantios-ctx">
@@ -347,7 +425,8 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             onStop={chat.stop}
           />
         </div>
-      </aside>
+      </aside>,
+      )}
     </>
   );
 }
