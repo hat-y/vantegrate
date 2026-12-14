@@ -814,6 +814,8 @@ async fn the_playground_answers_with_the_draft_as_a_narrower_set_and_stores_no_t
             "records.get",
             "arconte.list_docs",
             "arconte.get_doc",
+            "arconte.insights",
+            "arconte.purchase_prices",
         ]
         .map(String::from)
         .to_vec(),

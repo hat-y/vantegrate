@@ -706,7 +706,7 @@ async fn list_documents(
 
 // ── Insights (T10) ─────────────────────────────────────────────────────────────────────────────
 
-const INSIGHT_PERIODS: [i64; 4] = [30, 60, 90, 365];
+pub(crate) const INSIGHT_PERIODS: [i64; 4] = [30, 60, 90, 365];
 const TOP_SUPPLIERS: i64 = 6;
 
 fn slice(
@@ -765,15 +765,11 @@ fn hours_saved(untouched: i64, minutes: i32) -> String {
     format!("{}.{}", tenths / 10, tenths % 10)
 }
 
-async fn get_insights(
-    State(state): State<AppState>,
-    ArconteAccess(principal): ArconteAccess,
-    Query(query): Query<HashMap<String, String>>,
-) -> Result<Json<ArconteInsights>, ApiError> {
-    require(&principal, Cap::Read)?;
+/// The `days` query/argument of insights and purchase prices: one of [`INSIGHT_PERIODS`] or absent.
+fn insight_days(raw: Option<&str>) -> Result<Option<i64>, ApiError> {
     let mut f = Fields::new();
     let mut requested = None;
-    if let Some(v) = query.get("days").filter(|v| !v.is_empty()) {
+    if let Some(v) = raw.filter(|v| !v.is_empty()) {
         match v.parse::<i64>() {
             Ok(n) if INSIGHT_PERIODS.contains(&n) => requested = Some(n),
             _ => {
@@ -785,8 +781,27 @@ async fn get_insights(
         }
     }
     f.finish()?;
+    Ok(requested)
+}
+
+async fn get_insights(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<ArconteInsights>, ApiError> {
+    require(&principal, Cap::Read)?;
+    let requested = insight_days(query.get("days").map(String::as_str))?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let settings = load_settings(&mut tx).await?;
+    Ok(Json(insights_in(&mut tx, requested).await?))
+}
+
+/// The Estadísticas figures for `requested` days (the tenant default when `None`), computed by SQL
+/// inside `tx`. The caller has already passed the Arconte gate and `Cap::Read`.
+pub(crate) async fn insights_in(
+    tx: &mut TenantTx,
+    requested: Option<i64>,
+) -> Result<ArconteInsights, ApiError> {
+    let settings = load_settings(tx).await?;
     let days = requested.unwrap_or_else(|| i64::from(settings.default_days));
     let weekly = days > 90;
     // Period and buckets in the business timezone (see ARCONTE_BUSINESS_TIMEZONE).
@@ -811,7 +826,7 @@ async fn get_insights(
         .first()
         .and_then(|t| t.2.clone())
         .unwrap_or_else(|| "0".to_string());
-    Ok(Json(ArconteInsights {
+    Ok(ArconteInsights {
         days: days as i32,
         granularity: if weekly { "week" } else { "day" }.to_string(),
         received: row.received,
@@ -837,7 +852,7 @@ async fn get_insights(
             .collect(),
         by_status: fixed_slices(&STATUSES, row.by_status),
         by_source: fixed_slices(&SOURCES, row.by_source),
-    }))
+    })
 }
 
 async fn get_purchase_prices(
@@ -846,22 +861,18 @@ async fn get_purchase_prices(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<ArcontePurchasePrices>, ApiError> {
     require(&principal, Cap::Read)?;
-    let mut f = Fields::new();
-    let mut requested = None;
-    if let Some(v) = query.get("days").filter(|v| !v.is_empty()) {
-        match v.parse::<i64>() {
-            Ok(n) if INSIGHT_PERIODS.contains(&n) => requested = Some(n),
-            _ => {
-                f.reject(
-                    "/query/days",
-                    "El período debe ser de 30, 60, 90 o 365 días.",
-                );
-            }
-        }
-    }
-    f.finish()?;
+    let requested = insight_days(query.get("days").map(String::as_str))?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    let settings = load_settings(&mut tx).await?;
+    Ok(Json(purchase_prices_in(&mut tx, requested).await?))
+}
+
+/// The priced lines of approved documents for `requested` days (the tenant default when `None`).
+/// The caller has already passed the Arconte gate and `Cap::Read`.
+pub(crate) async fn purchase_prices_in(
+    tx: &mut TenantTx,
+    requested: Option<i64>,
+) -> Result<ArcontePurchasePrices, ApiError> {
+    let settings = load_settings(tx).await?;
     let days = requested.unwrap_or_else(|| i64::from(settings.default_days));
     let (_, since_day, _) = tx
         .arconte_insight_period(days)
@@ -871,10 +882,10 @@ async fn get_purchase_prices(
         .arconte_purchase_prices(since_day)
         .await
         .map_err(|e| internal(&e))?;
-    Ok(Json(ArcontePurchasePrices {
+    Ok(ArcontePurchasePrices {
         days: days as i32,
         lines: rows.into_iter().map(purchase_price).collect(),
-    }))
+    })
 }
 
 fn purchase_price(row: ArcontePurchasePriceRow) -> ArcontePurchasePrice {

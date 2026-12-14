@@ -6,6 +6,7 @@
 //! Product record's `stock` (same truncate/clamp as `ensure_product_stock`). Minimum = the
 //! record's `minStock` (same clamp); 0 or absent = no minimum.
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::records::Visibility;
@@ -28,8 +29,66 @@ fn clamped(key: &str) -> String {
     )
 }
 
+/// Month boundaries of the sales report: the business timezone (no DST since 2009), never UTC.
+pub const SALES_TIMEZONE: &str = "America/Argentina/Buenos_Aires";
+
+/// How the sales report buckets orders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SalesGroup {
+    /// Calendar month of the creation instant in [`SALES_TIMEZONE`] (`YYYY-MM`); cancelled orders
+    /// are not sales and are left out.
+    Month,
+    /// The order status (a missing status is `borrador`); every status is listed.
+    Status,
+}
+
+/// One bucket of the sales report: orders and the sum of their lines, per currency.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct SalesRow {
+    pub bucket: String,
+    /// The `currency` of the Order record when it has one (orders do not require it).
+    pub currency: Option<String>,
+    pub orders: i64,
+    /// `qty * unit_price_cents` summed and divided by 100, as NUMERIC text with two decimals.
+    pub total: String,
+}
+
 const ACTIVE_PRODUCT: &str =
     "COALESCE(NULLIF(r.data ->> 'status', ''), 'activo') IN ('activo', 'active')";
+
+/// The statement of [`TenantTx::sales_report`]. Placeholders: `$1` Order object, `$2..$4` the
+/// [`Visibility::args`], `$5` now, `$6` months, `$7` timezone, `$8` tenant. Public so a test can
+/// EXPLAIN exactly what runs.
+pub fn sales_report_sql(group: SalesGroup) -> String {
+    let visible = Visibility::sql(2, 3, 4);
+    let (bucket, filter) = match group {
+        SalesGroup::Month => (
+            "to_char(date_trunc('month', o.created_at AT TIME ZONE $7), 'YYYY-MM')",
+            "AND COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado'",
+        ),
+        SalesGroup::Status => ("o.status", ""),
+    };
+    format!(
+        "WITH o AS ( \
+                SELECT r.id, r.tenant_id, r.created_at, \
+                       COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') AS status, \
+                       NULLIF(upper(btrim(r.data ->> 'currency')), '') AS currency \
+                FROM custom_object_records r \
+                WHERE r.tenant_id = $8 AND r.object_id = $1 AND r.deleted_at IS NULL \
+                  AND r.created_at >= (date_trunc('month', $5 AT TIME ZONE $7) \
+                        - make_interval(months => $6 - 1)) AT TIME ZONE $7 \
+                  {filter} AND {visible} \
+             ) \
+             SELECT {bucket} AS bucket, o.currency, count(*) AS orders, \
+                    round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total \
+             FROM o \
+             LEFT JOIN LATERAL ( \
+                SELECT sum(i.qty::bigint * i.unit_price_cents) AS cents FROM order_items i \
+                WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id \
+             ) l ON true \
+             GROUP BY 1, 2 ORDER BY 1, 2"
+    )
+}
 
 impl TenantTx {
     async fn count_visible(
@@ -131,5 +190,34 @@ impl TenantTx {
                 })
                 .collect(),
         ))
+    }
+
+    /// Orders of the last `months` calendar months (this one included, in [`SALES_TIMEZONE`] as of
+    /// `now`) the caller may read: count and sum of order lines per bucket and currency, computed
+    /// here and never by the caller. `visibility` is the Order list predicate. Index use: records
+    /// by `(tenant_id, object_id, created_at)`, lines by `(tenant_id, order_id)`.
+    pub async fn sales_report(
+        &mut self,
+        order_object: Uuid,
+        visibility: Visibility,
+        now: DateTime<Utc>,
+        months: i32,
+        group: SalesGroup,
+    ) -> Result<Vec<SalesRow>, StoreError> {
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut **self)
+            .await?;
+        let (user, write, owd) = visibility.args();
+        Ok(sqlx::query_as(&sales_report_sql(group))
+            .bind(order_object)
+            .bind(user)
+            .bind(write)
+            .bind(owd)
+            .bind(now)
+            .bind(months)
+            .bind(SALES_TIMEZONE)
+            .bind(self.tenant_id)
+            .fetch_all(&mut **self)
+            .await?)
     }
 }

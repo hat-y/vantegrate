@@ -12,6 +12,7 @@ use uuid::Uuid;
 use vantegrate_core_outbound::LlmToolDef;
 use vantegrate_core_store::arconte_documents::ArconteDocumentFilter;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
+use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_types::chat::TOOL_READ;
 use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::navigation::NavigationDto;
@@ -20,7 +21,9 @@ use vantegrate_core_types::vantios::VantiosToolStatus;
 use super::actions::format_money;
 use super::turn::{ConfirmRequest, ToolExecutor, ToolOutput};
 use crate::app::AppState;
-use crate::arconte_documents::{Cap, approvable, require};
+use crate::arconte_documents::{
+    Cap, INSIGHT_PERIODS, approvable, insights_in, purchase_prices_in, require,
+};
 use crate::capability::Principal;
 use crate::chat_console::ensure_in_scope;
 use crate::chat_summary::build_prompt;
@@ -35,6 +38,11 @@ use crate::vantios_prompt::wrap_untrusted;
 const MAX_TOOL_CONTENT_CHARS: usize = 12_000;
 const MAX_LIST_ITEMS: u32 = 20;
 const MAX_ARG_CHARS: usize = 200;
+/// Most price lines handed to the model; the result says how many there were.
+const MAX_PRICE_LINES: usize = 50;
+/// Budget of JSON for the price lines, under the clip of every tool result.
+const MAX_PRICE_BYTES: usize = 11_000;
+const MAX_SALES_MONTHS: i64 = 12;
 const MAX_CONVERSATION_MESSAGES: i64 = 40;
 /// How long a proposed write waits for its owner.
 pub const PENDING_TTL_MINUTES: i64 = 15;
@@ -51,6 +59,10 @@ pub fn tool_label(tool: &str) -> &'static str {
         "arconte.get_doc" => "Abriendo el documento...",
         "console.read_panel" => "Mirando la consola de chat...",
         "console.summarize_thread" => "Leyendo la conversación...",
+        "arconte.insights" => "Calculando estadísticas de Arconte...",
+        "arconte.purchase_prices" => "Revisando precios de compra...",
+        "sellium.panel" => "Mirando el panel de Sellium...",
+        "sellium.sales" => "Calculando ventas de Sellium...",
         APPROVE_DOC => "Preparando la aprobación...",
         _ => "Usando una herramienta...",
     }
@@ -111,6 +123,30 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
                 "conversation_id": {"type": "string", "description": "UUID de la conversación."},
             }, "required": ["conversation_id"]}),
         ),
+        "arconte.insights" => (
+            "Estadísticas de Arconte de los últimos 30, 60, 90 o 365 días: documentos recibidos, leídos, sin tocar, con alertas, importes por moneda, horas ahorradas, proveedores principales. Los números ya vienen calculados: no los sumes ni los recalcules.",
+            json!({"type": "object", "properties": {
+                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Período en días. Si falta, el del cliente."},
+            }}),
+        ),
+        "arconte.purchase_prices" => (
+            "Precios de compra por línea de los documentos aprobados de Arconte en los últimos 30, 60, 90 o 365 días (los más nuevos primero; se devuelven como mucho 50 líneas y se avisa el total).",
+            json!({"type": "object", "properties": {
+                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Período en días. Si falta, el del cliente."},
+                "supplier": {"type": "string", "description": "Texto del nombre o CUIT del proveedor para filtrar."},
+            }}),
+        ),
+        "sellium.panel" => (
+            "Cifras del panel de Sellium: conversaciones por vista, pedidos por confirmar, productos con stock bajo, clientes y productos activos. Una sección en null no está disponible para este usuario.",
+            json!({"type": "object", "properties": {}}),
+        ),
+        "sellium.sales" => (
+            "Ventas de Sellium: cantidad de pedidos y suma de sus importes por mes calendario (hora de Buenos Aires, sin cancelados) o por estado, de los últimos meses. Solo cuenta los pedidos que el usuario puede ver. Los números ya vienen calculados: no los sumes.",
+            json!({"type": "object", "properties": {
+                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Meses hacia atrás, el actual incluido. Por defecto 6."},
+                "group_by": {"type": "string", "enum": ["month", "status"], "description": "Agrupar por mes o por estado. Por defecto month."},
+            }}),
+        ),
         APPROVE_DOC => (
             "Propone aprobar un documento de Arconte. No lo aprueba: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
@@ -158,6 +194,10 @@ impl ToolExecutor for DbTools {
             "records.get" => self.get_record(args).await,
             "arconte.list_docs" => self.list_docs(args).await,
             "arconte.get_doc" => self.get_doc(args).await,
+            "arconte.insights" => self.insights(args).await,
+            "arconte.purchase_prices" => self.purchase_prices(args).await,
+            "sellium.panel" => self.sellium_panel().await,
+            "sellium.sales" => self.sellium_sales(args).await,
             "console.read_panel" => self.read_panel().await,
             "console.summarize_thread" => self.conversation(args).await,
             _ => Err(Failed::new("Esa herramienta no existe.")),
@@ -239,6 +279,18 @@ fn text_arg(args: &Value, key: &str) -> Option<String> {
         return None;
     }
     Some(value.to_string())
+}
+
+/// `days` of the statistics tools: absent = the tenant default, else one of the REST periods.
+fn days_arg(args: &Value) -> Result<Option<i64>, Failed> {
+    match args.get("days") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .filter(|n| INSIGHT_PERIODS.contains(n))
+            .map(Some)
+            .ok_or_else(|| Failed::new("El período debe ser de 30, 60, 90 o 365 días.")),
+    }
 }
 
 fn limit_arg(args: &Value, default: u32) -> u32 {
@@ -511,6 +563,142 @@ impl DbTools {
         })
     }
 
+    async fn insights(&self, args: &Value) -> Result<Found, Failed> {
+        require_arconte(&self.principal, Cap::Read)?;
+        let requested = days_arg(args)?;
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let dto = insights_in(&mut tx, requested).await?;
+        let data = serde_json::to_value(&dto).map_err(|e| ApiError::internal(&e))?;
+        Ok(Found {
+            summary: format!("Estadísticas de {} días", dto.days),
+            source: "Estadísticas de Arconte".into(),
+            data: data.to_string(),
+        })
+    }
+
+    async fn purchase_prices(&self, args: &Value) -> Result<Found, Failed> {
+        require_arconte(&self.principal, Cap::Read)?;
+        let requested = days_arg(args)?;
+        let supplier = text_arg(args, "supplier").map(|s| s.to_lowercase());
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let dto = purchase_prices_in(&mut tx, requested).await?;
+        let mut lines = dto.lines;
+        if let Some(needle) = &supplier {
+            lines.retain(|l| {
+                [&l.supplier_name, &l.supplier_tax_id]
+                    .into_iter()
+                    .flatten()
+                    .any(|v| v.to_lowercase().contains(needle))
+            });
+        }
+        let total = lines.len();
+        // At most MAX_PRICE_LINES lines and MAX_PRICE_BYTES of JSON: more would be clipped mid-line.
+        let mut shown_lines: Vec<Value> = Vec::new();
+        let mut bytes = 0;
+        for l in lines.iter().take(MAX_PRICE_LINES) {
+            let line = json!({
+                "codigo": l.code,
+                "fecha": l.issue_date,
+                "proveedor": l.supplier_name,
+                "moneda": l.currency,
+                "descripcion": l.description,
+                "cantidad": l.quantity,
+                "unidad": l.unit,
+                "precio_unitario": l.unit_price,
+                "importe": l.amount,
+            });
+            bytes += line.to_string().len() + 1;
+            if bytes > MAX_PRICE_BYTES {
+                break;
+            }
+            shown_lines.push(line);
+        }
+        let shown = shown_lines.len();
+        let note = if shown < total {
+            format!("Se muestran {shown} de {total} líneas (las más nuevas); hay más sin mostrar.")
+        } else {
+            format!("Se muestran las {total} líneas.")
+        };
+        Ok(Found {
+            summary: format!("{shown} de {total} líneas de compra"),
+            source: "Precios de compra de Arconte".into(),
+            data: json!({"dias": dto.days, "total_lineas": total, "mostradas": shown, "nota": note, "lineas": shown_lines}).to_string(),
+        })
+    }
+
+    async fn sellium_panel(&self) -> Result<Found, Failed> {
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let dto = crate::sellium_panel::panel_in(&mut tx, &self.principal).await?;
+        let data = serde_json::to_value(&dto).map_err(|e| ApiError::internal(&e))?;
+        Ok(Found {
+            summary: "Panel de Sellium".into(),
+            source: "Panel de Sellium".into(),
+            data: data.to_string(),
+        })
+    }
+
+    async fn sellium_sales(&self, args: &Value) -> Result<Found, Failed> {
+        if !self
+            .principal
+            .modules
+            .iter()
+            .any(|m| m == vantegrate_core_types::modules::SELLIUM_ORDERS)
+        {
+            return Err(Failed::new("No tenés acceso a eso."));
+        }
+        let months = match args.get("months") {
+            None | Some(Value::Null) => 6,
+            Some(v) => v
+                .as_i64()
+                .filter(|n| (1..=MAX_SALES_MONTHS).contains(n))
+                .ok_or_else(|| Failed::new("Los meses deben ser entre 1 y 12."))?,
+        };
+        let group = match args.get("group_by").and_then(Value::as_str) {
+            None | Some("month") => SalesGroup::Month,
+            Some("status") => SalesGroup::Status,
+            Some(_) => return Err(Failed::new("Agrupá por month o por status.")),
+        };
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let (object, visibility) =
+            crate::sellium_panel::readable(&mut tx, &self.principal, "Order")
+                .await?
+                .ok_or_else(|| Failed::new("No tenés acceso a eso."))?;
+        let rows = tx
+            .sales_report(
+                object.id,
+                visibility,
+                chrono::Utc::now(),
+                months as i32,
+                group,
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let (key, scope) = match group {
+            SalesGroup::Month => (
+                "mes",
+                "mes calendario (hora de Buenos Aires), sin pedidos cancelados",
+            ),
+            SalesGroup::Status => ("estado", "estado del pedido, todos los estados"),
+        };
+        let results: Vec<Value> = rows
+            .iter()
+            .map(|r| {
+                json!({key: r.bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
+            })
+            .collect();
+        Ok(Found {
+            summary: format!("{} filas de ventas", results.len()),
+            source: "Ventas de Sellium".into(),
+            data: json!({
+                "meses": months,
+                "agrupado_por": scope,
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; moneda null = el pedido no registra moneda.",
+                "resultados": results,
+            })
+            .to_string(),
+        })
+    }
+
     async fn read_panel(&self) -> Result<Found, Failed> {
         self.principal
             .require(ResourceType::Tool, TOOL_READ, Action::Execute)?;
@@ -574,6 +762,10 @@ mod tests {
             "arconte.get_doc",
             "console.read_panel",
             "console.summarize_thread",
+            "arconte.insights",
+            "arconte.purchase_prices",
+            "sellium.panel",
+            "sellium.sales",
         ];
         let defs = tool_defs(&catalog);
         assert_eq!(defs.len(), catalog.len());
