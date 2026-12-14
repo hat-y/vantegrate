@@ -14,6 +14,13 @@ fn strings(g: &[&str]) -> Vec<String> {
 }
 
 /// What each action changes, read straight from the database.
+/// The part of a probed state that only the action itself can change. A document's status is
+/// moved on by the background `arconte.read` job after a reprocess (here it ends in `error`,
+/// with no n8n behind it), so after the action only its job count must stay put.
+fn settled(state: &str) -> &str {
+    state.find(" jobs=").map_or(state, |at| &state[at + 1..])
+}
+
 enum Probe {
     Doc(Uuid),
     Conversation(Uuid),
@@ -88,7 +95,12 @@ struct Scenario {
     audit_target: String,
 }
 
-async fn seed_conversation(name: &str, closed: bool, hitl: bool, assigned: Option<Uuid>) -> Uuid {
+pub(crate) async fn seed_conversation(
+    name: &str,
+    closed: bool,
+    hitl: bool,
+    assigned: Option<Uuid>,
+) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO console_conversations (id, tenant_id, channel, session_key, display_name, \
@@ -362,7 +374,7 @@ async fn propose(s: &Scenario, token: &str) -> Proposal {
     }
 }
 
-async fn offered(token: &str) -> Vec<String> {
+pub(crate) async fn offered(token: &str) -> Vec<String> {
     stub::ensure();
     let base_url = env("TENANCY_BASE_URL");
     let thread = new_thread(&base_url, ACME, token, None).await;
@@ -372,7 +384,7 @@ async fn offered(token: &str) -> Vec<String> {
     stub::since(before)[0].tools()
 }
 
-async fn confirm(token: &str, action: &str) -> Res {
+pub(crate) async fn confirm(token: &str, action: &str) -> Res {
     call(
         Method::POST,
         ACME,
@@ -383,7 +395,7 @@ async fn confirm(token: &str, action: &str) -> Res {
     .await
 }
 
-async fn pending_status(id: &str) -> String {
+pub(crate) async fn pending_status(id: &str) -> String {
     sqlx::query_scalar("SELECT status FROM ai_pending_actions WHERE id = $1")
         .bind(Uuid::parse_str(id).unwrap())
         .fetch_one(&sql().await)
@@ -577,7 +589,7 @@ async fn the_owner_confirms_once_and_the_action_is_audited_as_coming_from_vantio
             assert_eq!(again.status, 409, "{tool} {verb}: {}", again.body);
             assert_eq!(again.body["code"], "AI_ACTION_NOT_PENDING");
         }
-        assert_eq!(s.probe.state().await, after, "{tool}");
+        assert_eq!(settled(&s.probe.state().await), settled(&after), "{tool}");
         assert_eq!(audit_of(&s.audit_target).await.len(), audit.len(), "{tool}");
         let history = call(
             Method::GET,

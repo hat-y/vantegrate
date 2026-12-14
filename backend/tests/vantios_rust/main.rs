@@ -10,10 +10,12 @@
 mod licence_guard;
 
 mod actions;
+mod orders;
 mod permissions;
 mod setup;
 mod stats;
 mod stub;
+mod threads;
 mod turns;
 mod writes;
 

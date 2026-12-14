@@ -27,15 +27,15 @@ async fn offered(token: &str) -> Vec<String> {
     stub::since(before)[0].tools()
 }
 
-struct Asked {
-    events: Vec<Ev>,
+pub(crate) struct Asked {
+    pub events: Vec<Ev>,
     /// The JSON inside the untrusted wrapper, when the tool succeeded.
-    result: Option<Value>,
-    raw: String,
+    pub result: Option<Value>,
+    pub raw: String,
 }
 
 impl Asked {
-    fn data(&self) -> &Value {
+    pub fn data(&self) -> &Value {
         self.result
             .as_ref()
             .unwrap_or_else(|| panic!("tool failed: {}", self.raw))
@@ -43,7 +43,7 @@ impl Asked {
 }
 
 /// A turn in which the model calls `tool` with `args` once.
-async fn ask(token: &str, tool: &str, args: Value) -> Asked {
+pub(crate) async fn ask(token: &str, tool: &str, args: Value) -> Asked {
     stub::ensure();
     reset_settings().await;
     let base_url = env("TENANCY_BASE_URL");
@@ -69,7 +69,7 @@ async fn ask(token: &str, tool: &str, args: Value) -> Asked {
     }
 }
 
-fn tool_event<'a>(a: &'a Asked, name: &str) -> &'a Ev {
+pub(crate) fn tool_event<'a>(a: &'a Asked, name: &str) -> &'a Ev {
     a.events
         .iter()
         .find(|e| e.event == name)
@@ -790,6 +790,126 @@ async fn sales_sum_only_the_orders_the_caller_can_see_by_buenos_aires_month_and_
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn orders_without_a_currency_are_sold_in_the_tenants_default_currency() {
+    let pool = sql().await;
+    let tenant = tenant_of("acme").await;
+    let previous: Option<String> =
+        sqlx::query_scalar("SELECT default_currency FROM tenant_settings WHERE tenant_id = $1")
+            .bind(tenant)
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+    let set_default = |currency: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO tenant_settings (tenant_id, default_currency) VALUES ($1, $2) \
+                 ON CONFLICT (tenant_id) DO UPDATE SET default_currency = $2",
+            )
+            .bind(tenant)
+            .bind(currency)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    let seller = user_with(&grants(&["orders:read"])).await;
+    let seller_id = sub(&seller);
+    let p = product("acme", seller_id).await;
+    let now = ba_month_start(Utc::now()) + Duration::seconds(30);
+    let make = |currency, lines| SeedOrder {
+        slug: "acme",
+        owner: seller_id,
+        product: p,
+        at: now,
+        status: Some("confirmado"),
+        currency,
+        lines,
+    };
+    // 30.00 without currency, 10.00 in USD, 5.00 with a blank currency (also "none").
+    let ids = vec![
+        p,
+        order(make(None, &[(2, 1500)])).await,
+        order(make(Some("USD"), &[(1, 1000)])).await,
+        order(make(Some("  "), &[(1, 500)])).await,
+    ];
+    let rows = |a: &Asked, key: &str, expected: &str| -> Vec<(String, i64, String)> {
+        a.data()["resultados"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                assert_eq!(r[key], expected, "{}", a.raw);
+                (
+                    r["moneda"]
+                        .as_str()
+                        .expect("never a null currency")
+                        .to_string(),
+                    r["pedidos"].as_i64().unwrap(),
+                    r["total"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+
+    // Default ARS (no row, or the ARS row): the two orders without currency are ARS.
+    set_default("ARS").await;
+    let ars = ask(&seller, "sellium.sales", json!({"months": 1})).await;
+    assert_eq!(
+        rows(&ars, "mes", &ba_month(now)),
+        [
+            ("ARS".to_string(), 2, "35.00".to_string()),
+            ("USD".to_string(), 1, "10.00".to_string())
+        ],
+        "{}",
+        ars.raw
+    );
+    // Default USD (Setup › Moneda): the same two orders move to USD and join the explicit one;
+    // nothing is left under a null currency, by month or by status.
+    set_default("USD").await;
+    let usd = ask(&seller, "sellium.sales", json!({"months": 1})).await;
+    assert_eq!(
+        rows(&usd, "mes", &ba_month(now)),
+        [("USD".to_string(), 3, "45.00".to_string())],
+        "{}",
+        usd.raw
+    );
+    let by_status = ask(
+        &seller,
+        "sellium.sales",
+        json!({"months": 1, "group_by": "status"}),
+    )
+    .await;
+    assert_eq!(
+        rows(&by_status, "estado", "confirmado"),
+        [("USD".to_string(), 3, "45.00".to_string())],
+        "{}",
+        by_status.raw
+    );
+    assert!(!usd.raw.contains("null"), "{}", usd.raw);
+
+    match previous {
+        Some(c) => {
+            sqlx::query("UPDATE tenant_settings SET default_currency = $2 WHERE tenant_id = $1")
+                .bind(tenant)
+                .bind(c)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        None => {
+            sqlx::query("UPDATE tenant_settings SET default_currency = 'ARS' WHERE tenant_id = $1")
+                .bind(tenant)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    }
+    forget_records(&ids).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn another_tenants_orders_never_move_the_sales() {
     // Another tenant's order, alone, never moves the acme figures.
     let admin_token = admin().await;
@@ -842,6 +962,7 @@ async fn the_sales_query_reads_records_and_order_lines_by_index() {
             .bind(6_i32)
             .bind(SALES_TIMEZONE)
             .bind(tenant)
+            .bind("ARS")
             .fetch_all(&mut *tx)
             .await
             .unwrap();

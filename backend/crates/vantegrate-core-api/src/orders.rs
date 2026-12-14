@@ -33,7 +33,9 @@ use vantegrate_core_types::orders::{OrderDto, OrderLineDto};
 
 use crate::app::AppState;
 use crate::capability::Principal;
-use crate::custom_objects::{object_body, parse_id, reject_unknown};
+use crate::custom_objects::{
+    load_by_api_name, object_body, object_not_found, parse_id, reject_unknown,
+};
 use crate::error::ApiError;
 use crate::permission_sets::internal;
 use crate::records::{open, record_id, record_not_found, shape};
@@ -467,7 +469,7 @@ async fn insert_line(
 // ── Actions ────────────────────────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OrderAction {
+pub(crate) enum OrderAction {
     Confirm,
     Ship,
     Deliver,
@@ -478,7 +480,7 @@ enum OrderAction {
 }
 
 impl OrderAction {
-    fn parse(raw: &str) -> Option<Self> {
+    pub(crate) fn parse(raw: &str) -> Option<Self> {
         Some(match raw {
             "confirm" => Self::Confirm,
             "ship" => Self::Ship,
@@ -491,7 +493,7 @@ impl OrderAction {
         })
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Confirm => "confirm",
             Self::Ship => "ship",
@@ -507,7 +509,7 @@ impl OrderAction {
 /// The TS state machine (`TRANSITIONS`, braviktools-back orders.service.ts:352): borrador ->
 /// confirmado | cancelado; confirmado -> enviado | cancelado | borrador (rollback); enviado ->
 /// entregado; entregado and cancelado are terminal. `None` = not allowed (409).
-fn next_status(action: OrderAction, from: &str) -> Option<&'static str> {
+pub(crate) fn next_status(action: OrderAction, from: &str) -> Option<&'static str> {
     match (action, from) {
         (OrderAction::Confirm, "borrador") => Some("confirmado"),
         (OrderAction::Cancel, "borrador" | "confirmado") => Some("cancelado"),
@@ -576,7 +578,7 @@ fn audit_entry<'a>(
     }
 }
 
-fn status_of(row: &RecordRow) -> String {
+pub(crate) fn status_of(row: &RecordRow) -> String {
     match row.data().get(STATUS) {
         Some(Value::String(s)) => s.clone(),
         _ => "borrador".into(),
@@ -606,6 +608,33 @@ pub(crate) async fn action(
         _ => None,
     };
     let (mut tx, object) = open(&state, &principal, ORDER, Action::Edit).await?;
+    let user = principal.user.id;
+    let updated = match (add, remove) {
+        (Some(line), _) => {
+            let row = lock_order(&mut tx, &principal, &object, id, action).await?;
+            add_item(&mut tx, &object, &row, &status_of(&row), &line, user).await?
+        }
+        (_, Some(item)) => {
+            let row = lock_order(&mut tx, &principal, &object, id, action).await?;
+            remove_item(&mut tx, &object, &row, &status_of(&row), item, user).await?
+        }
+        _ => transition_locked(&mut tx, &principal, &object, id, action, None, None).await?,
+    };
+    let res = respond(&mut tx, &principal, &object, &updated, None, StatusCode::OK).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(res)
+}
+
+/// The order row of an action, locked (`FOR UPDATE`): `orders:modify_all` first for `rollback`,
+/// then the record's write visibility (an order the caller cannot edit is the same 404 as a
+/// missing one). The order row lock comes first, for every action.
+async fn lock_order(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    id: Uuid,
+    action: OrderAction,
+) -> Result<RecordRow, ApiError> {
     if action == OrderAction::Rollback {
         principal.require(
             ResourceType::Object,
@@ -613,24 +642,219 @@ pub(crate) async fn action(
             Action::ModifyAll,
         )?;
     }
+    let visibility = record_visibility_predicate(
+        principal.user.id,
+        &principal.capabilities,
+        object,
+        AccessMode::Write,
+    );
+    tx.find_record(object.id, id, visibility, false, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(record_not_found)
+}
+
+/// Lock, state check and transition of one order, in the caller's transaction: what the REST
+/// action route and VantiOS' confirmation both run. `expect_from` is the status the proposal saw:
+/// when the order moved since (read under the lock) the answer is 409 `ORDER_CHANGED` and nothing
+/// is written. With an `origin` (VantiOS) a `setup_audit_trail` row tagged with it is written
+/// besides the record audit row.
+async fn transition_locked(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    object: &ObjectRow,
+    id: Uuid,
+    action: OrderAction,
+    expect_from: Option<&str>,
+    origin: Option<&Value>,
+) -> Result<RecordRow, ApiError> {
+    let row = lock_order(tx, principal, object, id, action).await?;
+    let from = status_of(&row);
+    if let Some(expected) = expect_from.filter(|e| *e != from) {
+        return Err(ApiError::conflict(
+            "ORDER_CHANGED",
+            format!("The order was '{expected}' when the action was proposed and is '{from}' now"),
+        ));
+    }
     let user = principal.user.id;
-    let visibility =
-        record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);
-    // The order row lock comes first, for every action.
+    let updated = transition(tx, object, &row, action, &from, user).await?;
+    if let Some(origin) = origin {
+        let mut after = json!({
+            "object": object.api_name,
+            "action": action.name(),
+            "from": from,
+            "status": status_of(&updated),
+        });
+        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+            members.extend(extra.clone());
+        }
+        tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
+            actor: user,
+            action: match action {
+                OrderAction::Confirm => "confirm_order",
+                OrderAction::Ship => "ship_order",
+                OrderAction::Deliver => "deliver_order",
+                OrderAction::Cancel => "cancel_order",
+                OrderAction::Rollback => "rollback_order",
+                OrderAction::AddItem | OrderAction::RemoveItem => "edit_order_items",
+            },
+            section: "orders",
+            target_type: "record",
+            target_key: &id.to_string(),
+            before: None,
+            after: Some(&after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    Ok(updated)
+}
+
+/// A confirmed VantiOS order action inside the confirming transaction: the active `Order` object,
+/// `orders:edit` on it, then exactly what the REST route runs ([`transition_locked`]) with the
+/// status the proposal saw. Returns the order record after the change.
+pub(crate) async fn transition_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: Uuid,
+    action: OrderAction,
+    expect_from: &str,
+    origin: &Value,
+) -> Result<RecordRow, ApiError> {
+    let object = load_by_api_name(tx, ORDER).await?;
+    if !object.is_active {
+        return Err(object_not_found());
+    }
+    principal.require(
+        ResourceType::Object,
+        &object.permission_resource,
+        Action::Edit,
+    )?;
+    transition_locked(
+        tx,
+        principal,
+        &object,
+        id,
+        action,
+        Some(expect_from),
+        Some(origin),
+    )
+    .await
+}
+
+/// What a proposal reads of an order: nothing is locked or written.
+pub(crate) struct OrderPreview {
+    pub status: String,
+    pub number: Option<String>,
+    pub customer_id: Option<Uuid>,
+    /// `data.currency` when the order carries one (the caller falls back to the tenant default).
+    pub currency: Option<String>,
+    pub lines: usize,
+    pub total_cents: i64,
+}
+
+/// The order a proposal is about, checked like the action itself: the active `Order` object,
+/// `orders:edit` (`orders:modify_all` too for a rollback) and the record's write visibility.
+pub(crate) async fn preview_action(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: Uuid,
+    action: OrderAction,
+) -> Result<OrderPreview, ApiError> {
+    let object = load_by_api_name(tx, ORDER).await?;
+    if !object.is_active {
+        return Err(object_not_found());
+    }
+    principal.require(
+        ResourceType::Object,
+        &object.permission_resource,
+        Action::Edit,
+    )?;
+    if action == OrderAction::Rollback {
+        principal.require(
+            ResourceType::Object,
+            &object.permission_resource,
+            Action::ModifyAll,
+        )?;
+    }
+    let visibility = record_visibility_predicate(
+        principal.user.id,
+        &principal.capabilities,
+        &object,
+        AccessMode::Write,
+    );
     let row = tx
-        .find_record(object.id, id, visibility, false, true)
+        .find_record(object.id, id, visibility, false, false)
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(record_not_found)?;
-    let from = status_of(&row);
-    let updated = match (add, remove) {
-        (Some(line), _) => add_item(&mut tx, &object, &row, &from, &line, user).await?,
-        (_, Some(item)) => remove_item(&mut tx, &object, &row, &from, item, user).await?,
-        _ => transition(&mut tx, &object, &row, action, &from, user).await?,
+    let lines = tx
+        .list_order_lines(row.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let data = row.data();
+    let text = |key: &str| {
+        data.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
     };
-    let res = respond(&mut tx, &principal, &object, &updated, None, StatusCode::OK).await?;
-    tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(res)
+    Ok(OrderPreview {
+        status: status_of(&row),
+        number: text(ORDER_NUMBER),
+        customer_id: text("customerId").and_then(|c| Uuid::parse_str(&c).ok()),
+        currency: text("currency").map(|c| c.to_uppercase()),
+        lines: lines.len(),
+        total_cents: lines.iter().fold(0i64, |sum, l| {
+            sum.saturating_add(i64::from(l.qty).saturating_mul(l.unit_price_cents))
+        }),
+    })
+}
+
+/// The `Name` of the customer of an order, only when the caller may read that customer record
+/// (the object, its read capability and the record's read visibility).
+pub(crate) async fn readable_customer_name(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    customer: Uuid,
+) -> Result<Option<String>, ApiError> {
+    let Some(object) = tx
+        .find_object_by_api_name("Customer")
+        .await
+        .map_err(|e| internal(&e))?
+    else {
+        return Ok(None);
+    };
+    if !object.is_active
+        || principal
+            .require(
+                ResourceType::Object,
+                &object.permission_resource,
+                Action::Read,
+            )
+            .is_err()
+    {
+        return Ok(None);
+    }
+    let visibility = record_visibility_predicate(
+        principal.user.id,
+        &principal.capabilities,
+        &object,
+        AccessMode::Read,
+    );
+    let row = tx
+        .find_record(object.id, customer, visibility, false, false)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(row.and_then(|r| {
+        r.data()
+            .get(crate::records::ALWAYS_READABLE)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string)
+    }))
 }
 
 async fn transition(

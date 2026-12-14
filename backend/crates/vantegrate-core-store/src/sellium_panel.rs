@@ -46,7 +46,7 @@ pub enum SalesGroup {
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct SalesRow {
     pub bucket: String,
-    /// The `currency` of the Order record when it has one (orders do not require it).
+    /// The `currency` of the Order record, or the tenant default when it has none.
     pub currency: Option<String>,
     pub orders: i64,
     /// `qty * unit_price_cents` summed and divided by 100, as NUMERIC text with two decimals.
@@ -57,7 +57,8 @@ const ACTIVE_PRODUCT: &str =
     "COALESCE(NULLIF(r.data ->> 'status', ''), 'activo') IN ('activo', 'active')";
 
 /// The statement of [`TenantTx::sales_report`]. Placeholders: `$1` Order object, `$2..$4` the
-/// [`Visibility::args`], `$5` now, `$6` months, `$7` timezone, `$8` tenant. Public so a test can
+/// [`Visibility::args`], `$5` now, `$6` months, `$7` timezone, `$8` tenant, `$9` the tenant's
+/// default currency (an order without `data.currency` counts under it). Public so a test can
 /// EXPLAIN exactly what runs.
 pub fn sales_report_sql(group: SalesGroup) -> String {
     let visible = Visibility::sql(2, 3, 4);
@@ -72,7 +73,7 @@ pub fn sales_report_sql(group: SalesGroup) -> String {
         "WITH o AS ( \
                 SELECT r.id, r.tenant_id, r.created_at, \
                        COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') AS status, \
-                       NULLIF(upper(btrim(r.data ->> 'currency')), '') AS currency \
+                       COALESCE(NULLIF(upper(btrim(r.data ->> 'currency')), ''), $9) AS currency \
                 FROM custom_object_records r \
                 WHERE r.tenant_id = $8 AND r.object_id = $1 AND r.deleted_at IS NULL \
                   AND r.created_at >= (date_trunc('month', $5 AT TIME ZONE $7) \
@@ -208,6 +209,8 @@ impl TenantTx {
             .execute(&mut **self)
             .await?;
         let (user, write, owd) = visibility.args();
+        // Setup › Moneda: orders that never recorded a currency are sold in it.
+        let default_currency = self.default_currency().await?;
         Ok(sqlx::query_as(&sales_report_sql(group))
             .bind(order_object)
             .bind(user)
@@ -217,6 +220,7 @@ impl TenantTx {
             .bind(months)
             .bind(SALES_TIMEZONE)
             .bind(self.tenant_id)
+            .bind(default_currency)
             .fetch_all(&mut **self)
             .await?)
     }

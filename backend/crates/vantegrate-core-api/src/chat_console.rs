@@ -799,6 +799,51 @@ pub(crate) async fn ensure_in_scope(
     Ok(())
 }
 
+/// The conversations the console list shows, for VantiOS' `console.list_threads`: the same
+/// licence scope as `GET /api/chat/conversations` (a tenant with Arconte and no Sellium chat only
+/// sees the conversations that carry a live Arconte document), newest first, narrowed by an
+/// optional `status` (`open`, `closed`, `needs_human`, `human`) and `search` (display name, phone
+/// or preview). The caller already asked for the licence and `tool.chat-console-read:execute`.
+pub(crate) async fn list_for_assistant(
+    tx: &mut TenantTx,
+    licence: &ConsoleLicence,
+    status: Option<&str>,
+    search: Option<&str>,
+    limit: i64,
+) -> Result<Vec<ChatConversation>, ApiError> {
+    let mut filter = ConversationFilter::default();
+    match status {
+        None => {}
+        Some("open") => filter.is_closed = Some(false),
+        Some("closed") => filter.is_closed = Some(true),
+        Some("needs_human") => {
+            filter.needs_human = Some(true);
+            filter.is_closed = Some(false);
+        }
+        Some("human") => {
+            filter.is_hitl = Some(true);
+            filter.is_closed = Some(false);
+        }
+        Some(_) => {
+            return Err(ApiError::validation(vec![field(
+                "/status",
+                "status must be open, closed, needs_human or human",
+            )]));
+        }
+    }
+    filter.search = search
+        .map(str::to_string)
+        .filter(|s| !s.trim().is_empty() && !s.contains('\0'));
+    if licence.arconte_only {
+        filter.arconte = Some(ArconteFilter::default());
+    }
+    let page = tx
+        .list_chat_conversations(&filter, limit)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(page.items)
+}
+
 /// Whether a list/counts/folders request runs in Arconte scope: always for a tenant without
 /// Sellium chat, and on demand (`scope=arconte`) for any other.
 fn arconte_scope(licence: &ConsoleLicence, params: &Params) -> Result<bool, ApiError> {

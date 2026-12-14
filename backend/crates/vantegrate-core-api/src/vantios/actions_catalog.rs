@@ -20,6 +20,9 @@ pub(crate) struct RequiredCapability {
     /// `None` = any object (records actions work on whichever object the record belongs to).
     pub resource_key: Option<&'static str>,
     pub action: Action,
+    /// A second action on the same resource the route also asks (`orders.rollback` needs
+    /// `orders:edit` AND `orders:modify_all`); `None` for every other action.
+    pub also: Option<Action>,
     /// The Arconte routes let `setup:manage` through whatever the grant says.
     pub setup_manage_bypasses: bool,
 }
@@ -34,7 +37,11 @@ impl RequiredCapability {
             ResourceType::App => "app.",
             ResourceType::Object | ResourceType::Field | ResourceType::Setup => "",
         };
-        format!("{prefix}{key}:{}", self.action.name())
+        let label = format!("{prefix}{key}:{}", self.action.name());
+        match self.also {
+            Some(also) => format!("{label} + {prefix}{key}:{}", also.name()),
+            None => label,
+        }
     }
 
     /// Whether a person's effective capabilities hold it (the same rule as [`Self::held_by`]).
@@ -46,7 +53,12 @@ impl RequiredCapability {
             return true;
         }
         match self.resource_key {
-            Some(key) => caps.allows(self.resource_type, key, self.action),
+            Some(key) => {
+                caps.allows(self.resource_type, key, self.action)
+                    && self
+                        .also
+                        .is_none_or(|also| caps.allows(self.resource_type, key, also))
+            }
             None => {
                 let suffix = format!(":{}", self.action.name());
                 self.resource_type == ResourceType::Object
@@ -59,18 +71,23 @@ impl RequiredCapability {
         }
     }
 
-    /// Whether a permission set with these grants holds the capability.
+    /// Whether a permission set with these grants holds the capability (every action it asks,
+    /// on the same resource: for `also`, a grant of the set on that action as well).
     pub fn held_by(&self, grants: &[Grant]) -> bool {
-        grants.iter().any(|g| {
-            let manages = self.setup_manage_bypasses
-                && g.resource_type == ResourceType::Setup
-                && g.resource_key == SETUP_KEY
-                && g.actions.contains(Action::Manage);
-            let exact = g.resource_type == self.resource_type
-                && self.resource_key.is_none_or(|k| k == g.resource_key)
-                && g.actions.contains(self.action);
-            manages || exact
-        })
+        let holds = |action: Action| {
+            grants.iter().any(|g| {
+                g.resource_type == self.resource_type
+                    && self.resource_key.is_none_or(|k| k == g.resource_key)
+                    && g.actions.contains(action)
+            })
+        };
+        let manages = self.setup_manage_bypasses
+            && grants.iter().any(|g| {
+                g.resource_type == ResourceType::Setup
+                    && g.resource_key == SETUP_KEY
+                    && g.actions.contains(Action::Manage)
+            });
+        manages || (holds(self.action) && self.also.is_none_or(holds))
     }
 }
 
@@ -92,6 +109,7 @@ const fn cap(resource_type: ResourceType, key: &'static str, action: Action) -> 
         resource_type,
         resource_key: Some(key),
         action,
+        also: None,
         setup_manage_bypasses: false,
     }
 }
@@ -105,14 +123,25 @@ const fn arconte(
         resource_type,
         resource_key: Some(key),
         action,
+        also: None,
         setup_manage_bypasses: true,
     }
 }
+
+/// The REST rollback of an order: `edit` and also `modify_all` on `orders`.
+const ORDERS_ROLLBACK: RequiredCapability = RequiredCapability {
+    resource_type: ResourceType::Object,
+    resource_key: Some("orders"),
+    action: Action::Edit,
+    also: Some(Action::ModifyAll),
+    setup_manage_bypasses: false,
+};
 
 const ANY_OBJECT_DELETE: RequiredCapability = RequiredCapability {
     resource_type: ResourceType::Object,
     resource_key: None,
     action: Action::Delete,
+    also: None,
     setup_manage_bypasses: false,
 };
 
@@ -249,7 +278,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
         label: "Volver pedido a borrador",
         description: "Devuelve un pedido confirmado a borrador y libera su stock.",
         group: B,
-        capability: cap(ResourceType::Object, "orders", Action::ModifyAll),
+        capability: ORDERS_ROLLBACK,
         reversible: true,
         risk_note: "Libera el stock reservado; el pedido se puede confirmar de nuevo.",
     },
@@ -287,7 +316,7 @@ pub(crate) fn is_known(key: &str) -> bool {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-    use vantegrate_core_types::grants::ActionMask;
+    use vantegrate_core_types::grants::{ActionMask, parse_permission};
 
     fn grant(resource_type: ResourceType, key: &str, action: Action) -> Grant {
         Grant {
@@ -352,5 +381,20 @@ mod tests {
         assert_eq!(approve.label(), "tool.arconte_approve:execute");
         assert_eq!(ship.label(), "orders:edit");
         assert_eq!(delete.label(), "<objeto>:delete");
+        // Rollback asks for edit AND modify_all, on the same resource (a set with only one of
+        // them, or with modify_all alone, does not hold it).
+        let rollback = find("orders.rollback").unwrap().capability;
+        let edit = grant(ResourceType::Object, "orders", Action::Edit);
+        let modify_all = grant(ResourceType::Object, "orders", Action::ModifyAll);
+        assert!(rollback.held_by(&[edit.clone(), modify_all.clone()]));
+        assert!(!rollback.held_by(&[edit]));
+        assert!(!rollback.held_by(&[modify_all]));
+        assert_eq!(rollback.label(), "orders:edit + orders:modify_all");
+        let caps = |keys: &[&str]| {
+            CapabilitySet::from_grants(keys.iter().map(|k| parse_permission(k).unwrap()))
+        };
+        assert!(rollback.held_by_caps(&caps(&["orders:edit", "orders:modify_all"])));
+        assert!(!rollback.held_by_caps(&caps(&["orders:modify_all"])));
+        assert!(!rollback.held_by_caps(&caps(&["orders:edit"])));
     }
 }

@@ -31,6 +31,10 @@ use crate::chat_console::{
 use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
 use crate::modules::console_licence;
+use crate::orders::{
+    ORDER_NUMBER, OrderAction, next_status, preview_action, readable_customer_name,
+    transition_in_tx,
+};
 use crate::permission_sets::begin;
 use crate::records::soft_delete_or_restore_in_tx;
 
@@ -43,9 +47,14 @@ pub const TAKE_CONTROL: &str = "console.take_control";
 pub const RETURN_CONTROL: &str = "console.return_control";
 pub const DELETE_RECORD: &str = "records.delete";
 pub const RESTORE_RECORD: &str = "records.restore";
+pub const CONFIRM_ORDER: &str = "orders.confirm";
+pub const CANCEL_ORDER: &str = "orders.cancel";
+pub const ROLLBACK_ORDER: &str = "orders.rollback";
+pub const SHIP_ORDER: &str = "orders.ship";
+pub const DELIVER_ORDER: &str = "orders.deliver";
 
 /// Every write tool VantiOS can propose today, in the order the catalogue offers them.
-pub(super) const WRITE_KEYS: [&str; 10] = [
+pub(super) const WRITE_KEYS: [&str; 15] = [
     APPROVE_DOC,
     REPROCESS_DOC,
     EXPORT_DOCS,
@@ -56,6 +65,11 @@ pub(super) const WRITE_KEYS: [&str; 10] = [
     RETURN_CONTROL,
     DELETE_RECORD,
     RESTORE_RECORD,
+    CONFIRM_ORDER,
+    CANCEL_ORDER,
+    ROLLBACK_ORDER,
+    SHIP_ORDER,
+    DELIVER_ORDER,
 ];
 
 /// Most documents one export proposal may name.
@@ -77,6 +91,11 @@ pub fn label(tool: &str) -> Option<&'static str> {
         RETURN_CONTROL => "Preparando la devolución de la conversación al bot...",
         DELETE_RECORD => "Preparando el borrado del registro...",
         RESTORE_RECORD => "Preparando la restauración del registro...",
+        CONFIRM_ORDER => "Preparando la confirmación del pedido...",
+        CANCEL_ORDER => "Preparando la cancelación del pedido...",
+        ROLLBACK_ORDER => "Preparando la vuelta a borrador del pedido...",
+        SHIP_ORDER => "Preparando el envío del pedido...",
+        DELIVER_ORDER => "Preparando la entrega del pedido...",
         _ => return None,
     })
 }
@@ -85,7 +104,30 @@ pub fn label(tool: &str) -> Option<&'static str> {
 pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
     let thread = json!({"type": "string", "description": "UUID de la conversación de la consola."});
     let object = json!({"type": "string", "description": "Nombre técnico del objeto, como figura en nav.get_menu."});
+    let order = json!({"type": "object", "properties": {
+        "id": {"type": "string", "description": "UUID del pedido de Sellium."},
+    }, "required": ["id"]});
     Some(match tool {
+        CONFIRM_ORDER => (
+            "Propone confirmar un pedido de Sellium en borrador (reserva su stock). No lo confirma: la persona tiene que confirmarlo en pantalla.",
+            order,
+        ),
+        CANCEL_ORDER => (
+            "Propone cancelar un pedido de Sellium en borrador o confirmado (devuelve su stock). No lo cancela: la persona tiene que confirmarlo en pantalla.",
+            order,
+        ),
+        ROLLBACK_ORDER => (
+            "Propone volver a borrador un pedido confirmado de Sellium (libera su stock). No lo cambia: la persona tiene que confirmarlo en pantalla.",
+            order,
+        ),
+        SHIP_ORDER => (
+            "Propone marcar como enviado un pedido confirmado de Sellium. No lo cambia: la persona tiene que confirmarlo en pantalla.",
+            order,
+        ),
+        DELIVER_ORDER => (
+            "Propone marcar como entregado un pedido enviado de Sellium. No lo cambia: la persona tiene que confirmarlo en pantalla.",
+            order,
+        ),
         REPROCESS_DOC => (
             "Propone volver a leer un documento de Arconte con el OCR. No lo reprocesa: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
@@ -248,6 +290,9 @@ impl DbTools {
             DELETE_RECORD | RESTORE_RECORD => {
                 self.draft_record(&mut tx, args, tool == DELETE_RECORD)
                     .await?
+            }
+            CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER => {
+                self.draft_order(&mut tx, args, tool).await?
             }
             _ => return Err(Failed::new("Esa herramienta no existe.")),
         };
@@ -568,6 +613,106 @@ impl DbTools {
     }
 }
 
+/// The order action a tool key stands for.
+fn order_action(tool: &str) -> Option<OrderAction> {
+    Some(match tool {
+        CONFIRM_ORDER => OrderAction::Confirm,
+        CANCEL_ORDER => OrderAction::Cancel,
+        ROLLBACK_ORDER => OrderAction::Rollback,
+        SHIP_ORDER => OrderAction::Ship,
+        DELIVER_ORDER => OrderAction::Deliver,
+        _ => return None,
+    })
+}
+
+/// `41250000` cents → `412500.00`: money stays integer until it is text.
+fn cents_text(cents: i64) -> String {
+    let abs = cents.unsigned_abs();
+    format!(
+        "{}{}.{:02}",
+        if cents < 0 { "-" } else { "" },
+        abs / 100,
+        abs % 100
+    )
+}
+
+fn status_phrase(status: &str) -> &str {
+    match status {
+        "borrador" => "en borrador",
+        other => other,
+    }
+}
+
+impl DbTools {
+    async fn draft_order(
+        &self,
+        tx: &mut TenantTx,
+        args: &Value,
+        tool: &str,
+    ) -> Result<Draft, Failed> {
+        let action = order_action(tool).ok_or_else(|| Failed::new("Esa herramienta no existe."))?;
+        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
+        let order = preview_action(tx, &self.principal, id, action).await?;
+        if next_status(action, &order.status).is_none() {
+            let (what, ok) = match action {
+                OrderAction::Confirm => ("confirmar", "en borrador"),
+                OrderAction::Cancel => ("cancelar", "en borrador o confirmado"),
+                OrderAction::Rollback => ("volver a borrador", "confirmado"),
+                OrderAction::Ship => ("marcar como enviado", "confirmado"),
+                _ => ("marcar como entregado", "enviado"),
+            };
+            return Err(Failed::new(&format!(
+                "No se puede {what} un pedido {}: tiene que estar {ok}.",
+                status_phrase(&order.status)
+            )));
+        }
+        if action == OrderAction::Confirm && order.lines == 0 {
+            return Err(Failed::new("El pedido no tiene productos."));
+        }
+        let customer = match order.customer_id {
+            Some(c) => readable_customer_name(tx, &self.principal, c)
+                .await?
+                .map(|n| clip_name(&n)),
+            None => None,
+        };
+        let currency = match order.currency.clone() {
+            Some(c) => c,
+            None => tx
+                .default_currency()
+                .await
+                .map_err(|e| ApiError::internal(&e))?,
+        };
+        let verb = match action {
+            OrderAction::Confirm => "Confirmar",
+            OrderAction::Cancel => "Cancelar",
+            OrderAction::Rollback => "Volver a borrador",
+            OrderAction::Ship => "Marcar como enviado",
+            _ => "Marcar como entregado",
+        };
+        let summary = [
+            customer,
+            Some(format_money(
+                Some(&currency),
+                &cents_text(order.total_cents),
+            )),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        Ok(Draft {
+            // Only the id and the status the person is shown: the confirmation refuses an order
+            // that moved on since.
+            payload: json!({"id": id.to_string(), "from": order.status}),
+            title: format!(
+                "{verb} el pedido {}",
+                order.number.as_deref().unwrap_or("sin número")
+            ),
+            summary,
+        })
+    }
+}
+
 fn document_summary(doc: &vantegrate_core_store::arconte_documents::ArconteDocumentRow) -> String {
     [
         doc.supplier_name.clone(),
@@ -676,6 +821,27 @@ pub(super) async fn execute(
                 "Tomaste el control de la conversación.".to_string()
             } else {
                 "La conversación volvió al bot.".to_string()
+            }
+        }
+        CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER => {
+            let id = payload_uuid(payload, "id")?;
+            let from = payload
+                .get("from")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid_payload)?;
+            let action = order_action(&action.tool_name).ok_or_else(invalid_payload)?;
+            let row = transition_in_tx(tx, principal, id, action, from, &origin).await?;
+            let number = row
+                .data()
+                .get(ORDER_NUMBER)
+                .and_then(Value::as_str)
+                .map_or_else(|| "sin número".to_string(), str::to_string);
+            match action {
+                OrderAction::Confirm => format!("Pedido {number} confirmado y su stock reservado."),
+                OrderAction::Cancel => format!("Pedido {number} cancelado."),
+                OrderAction::Rollback => format!("Pedido {number} vuelto a borrador."),
+                OrderAction::Ship => format!("Pedido {number} marcado como enviado."),
+                _ => format!("Pedido {number} marcado como entregado."),
             }
         }
         DELETE_RECORD | RESTORE_RECORD => {
