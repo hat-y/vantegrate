@@ -157,7 +157,7 @@ describe('muting BFF -> Rust /api/v1/muting-permission-sets', () => {
     me.reply = { status: 200, body: JSON.stringify(meBody(['orders:read'])) };
     const res = await c.call();
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'No tienes permiso para administrar la configuración.' });
+    expect(await res.json()).toEqual({ error: 'No tenés permiso para administrar la configuración.' });
     expect(upstream()).toHaveLength(0);
   });
 

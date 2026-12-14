@@ -105,7 +105,7 @@ const NAV: NavGroupSpec[] = [
   {
     ID: 'arconte',
     LABEL: 'Arconte',
-    entries: ['canales', 'fiscal', 'lectura', 'alertas', 'preguntas', 'pantallas'].map((id) => ({
+    entries: ['canales', 'fiscal', 'lectura', 'alertas', 'pantallas'].map((id) => ({
       ref: `arconte/${id}`,
     })),
   },

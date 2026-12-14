@@ -9,5 +9,7 @@ export function legacySetupRedirect(section: string, item?: string): string | nu
   const sectionId = section.toLowerCase();
   if (item === undefined) return '/setup';
   if (sectionId === 'agentes' && RETIRED_AGENTES_STUBS.has(item.toLowerCase())) return '/setup';
+  // The Arconte «Preguntas» toggle was reserved and had no effect; it left the Setup.
+  if (sectionId === 'arconte' && item.toLowerCase() === 'preguntas') return '/setup/arconte/canales';
   return null;
 }

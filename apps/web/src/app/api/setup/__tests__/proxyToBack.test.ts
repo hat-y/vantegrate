@@ -67,5 +67,6 @@ describe('setup proxyToBack', () => {
     await stub.close();
     const res = await proxyToBack({ cookieHeader: 'c=1', path: '/api/users', method: 'GET' });
     expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'No se pudo contactar el servidor. Intentá de nuevo.' });
   });
 });

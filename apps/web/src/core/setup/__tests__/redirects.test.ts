@@ -14,6 +14,10 @@ describe('legacySetupRedirect', () => {
     }
   });
 
+  it('sends the retired Arconte «Preguntas» toggle to Arconte’s first page', () => {
+    expect(legacySetupRedirect('arconte', 'preguntas')).toBe('/setup/arconte/canales');
+  });
+
   it('leaves every live item URL alone', () => {
     expect(legacySetupRedirect('administracion', 'users')).toBeNull();
     expect(legacySetupRedirect('agentes', 'general')).toBeNull();

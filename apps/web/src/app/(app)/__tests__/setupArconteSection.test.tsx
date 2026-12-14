@@ -57,7 +57,7 @@ const item = (section: string, id: string) =>
   });
 
 describe('setupSectionsFor', () => {
-  it('adds Arconte, with its six items, only with the licence', () => {
+  it('adds Arconte, with its five items, only with the licence', () => {
     expect(setupSectionsFor([]).map((s) => s.ID)).not.toContain('arconte');
     expect(setupSectionsFor(['sellium']).map((s) => s.ID)).not.toContain('arconte');
     const licensed = setupSectionsFor(['arconte']);
@@ -68,7 +68,6 @@ describe('setupSectionsFor', () => {
       'fiscal',
       'lectura',
       'alertas',
-      'preguntas',
       'pantallas',
     ]);
     expect(licensed.map((s) => s.ID)).toEqual(expect.arrayContaining(['administracion', 'agentes']));
@@ -94,13 +93,14 @@ describe('/setup with the Arconte licence', () => {
 
   it('opens each item as the settings page of its view, editable', async () => {
     await start(['arconte']);
-    for (const view of ['canales', 'fiscal', 'lectura', 'alertas', 'preguntas', 'pantallas']) {
+    for (const view of ['canales', 'fiscal', 'lectura', 'alertas', 'pantallas']) {
       const el = (await item('arconte', view)) as React.ReactElement<{ view: string; canManage: boolean }>;
       expect(el.type).toBe(ArconteSetupPage);
       expect(el.props.view).toBe(view);
       expect(el.props.canManage).toBe(true);
     }
     await expect(item('arconte', 'nada')).rejects.toThrow('NOT_FOUND');
+    await expect(item('arconte', 'preguntas')).rejects.toThrow('REDIRECT:/setup/arconte/canales');
   });
 
   it('keeps the setup:manage gate: without it the page redirects away', async () => {

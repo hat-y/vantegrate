@@ -20,6 +20,8 @@ import { proxyToBackend } from '@/core/lib/backend/proxy';
  * by these setup routes.
  */
 
+const SESSION_EXPIRED = 'Tu sesión venció. Iniciá sesión de nuevo.';
+
 export async function authorizeSetupAdmin(): Promise<
   { ok: true; cookieHeader: string } | { ok: false; response: NextResponse }
 > {
@@ -28,34 +30,34 @@ export async function authorizeSetupAdmin(): Promise<
   if (!sessionToken) {
     return {
       ok: false,
-      response: NextResponse.json({ error: 'No autorizado.' }, { status: 401 }),
+      response: NextResponse.json({ error: SESSION_EXPIRED }, { status: 401 }),
     };
   }
   const decoded = verifyToken(sessionToken);
   if (!decoded) {
     return {
       ok: false,
-      response: NextResponse.json({ error: 'Token inválido.' }, { status: 401 }),
+      response: NextResponse.json({ error: SESSION_EXPIRED }, { status: 401 }),
     };
   }
   const me = await fetchMe();
   if (me.kind === 'no-session' || me.kind === 'rejected') {
     return {
       ok: false,
-      response: NextResponse.json({ error: 'No autorizado.' }, { status: 401 }),
+      response: NextResponse.json({ error: SESSION_EXPIRED }, { status: 401 }),
     };
   }
   if (me.kind === 'error') {
     return {
       ok: false,
-      response: NextResponse.json({ error: 'No se pudo verificar tu sesión.' }, { status: 503 }),
+      response: NextResponse.json({ error: 'No se pudo verificar tu sesión. Intentá de nuevo.' }, { status: 503 }),
     };
   }
   if (!canManageSetup(me)) {
     return {
       ok: false,
       response: NextResponse.json(
-        { error: 'No tienes permiso para administrar la configuración.' },
+        { error: 'No tenés permiso para administrar la configuración.' },
         { status: 403 },
       ),
     };
@@ -84,8 +86,8 @@ export function proxyToBack(opts: {
     cookieHeader: opts.cookieHeader,
     timeoutMs: 60_000,
     messages: {
-      timeout: 'El backend no respondió a tiempo.',
-      unreachable: 'No se pudo contactar al backend.',
+      timeout: 'El servidor no respondió a tiempo. Intentá de nuevo.',
+      unreachable: 'No se pudo contactar el servidor. Intentá de nuevo.',
     },
   });
 }

@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * Setup → Consola → Carpetas
- * Org-wide folder CRUD + simple auto-rules (core setup chrome).
+ * Setup → Sellium → Carpetas y reglas
+ * Org-wide folder CRUD + simple auto-rules (core setup chrome). The chat console is one, the
+ * Sellium one; Arconte lists it too, so nothing here is Arconte-specific.
  */
 
 import { useMemo, useState, useTransition } from 'react';
@@ -12,6 +13,8 @@ import type {
   ChatFolderRuleDto as ChatFolderRule,
 } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
+import { useConfirm } from '@/core/components/ui/ConfirmDialog';
+import { SetupPageHeader, SetupSection } from './ui';
 
 function slugifyKey(label: string): string {
   return label
@@ -49,6 +52,7 @@ export function ChatFoldersPage({
   initialError = null,
 }: ChatFoldersPageProps) {
   const { toast } = useToast();
+  const { showConfirm, dialog } = useConfirm();
   const [folders, setFolders] = useState(initialFolders);
   const [rules, setRules] = useState(initialRules);
   const [pending, startTransition] = useTransition();
@@ -97,6 +101,32 @@ export function ChatFoldersPage({
       setNewKey('');
       toast({ title: 'Carpeta creada', type: 'success' });
     });
+  }
+
+  async function askArchiveFolder(folder: ChatFolder) {
+    const ok = await showConfirm({
+      title: `Archivar la carpeta «${folder.label}»`,
+      description: 'Las conversaciones de la carpeta pasan a «Sin carpeta».',
+      message:
+        'Las conversaciones de esta carpeta pasan a «Sin carpeta». Podés restaurar la carpeta después, pero las conversaciones no vuelven solas.',
+      confirmLabel: 'Sí, archivar',
+      cancelLabel: 'Cancelar',
+      destructive: true,
+    });
+    if (ok) archiveFolder(folder.id, true);
+  }
+
+  async function askDeleteRule(rule: ChatFolderRule) {
+    const ok = await showConfirm({
+      title: `Eliminar la regla «${rule.name}»`,
+      description: 'La regla deja de acomodar conversaciones nuevas.',
+      message:
+        'La regla deja de acomodar conversaciones nuevas. Las que ya están en una carpeta se quedan donde están.',
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'Cancelar',
+      destructive: true,
+    });
+    if (ok) deleteRule(rule.id);
   }
 
   function archiveFolder(id: string, archived: boolean) {
@@ -253,7 +283,10 @@ export function ChatFoldersPage({
         method: 'DELETE',
       });
       if (!res.ok && res.status !== 204) {
-        toast({ title: 'No se pudo eliminar la regla', type: 'error' });
+        toast({
+          title: await problemText(res, 'No se pudo eliminar la regla'),
+          type: 'error',
+        });
         return;
       }
       setRules((prev) => prev.filter((r) => r.id !== id));
@@ -265,43 +298,72 @@ export function ChatFoldersPage({
     return folders.find((f) => f.id === id)?.label ?? id;
   }
 
+  const CHANNEL_NAMES: Record<string, string> = {
+    Whatsapp: 'WhatsApp',
+    Instagram: 'Instagram',
+    TikTok: 'TikTok',
+    Web: 'la web',
+  };
+
+  /** «Cuando viene por WhatsApp y pide una persona.» */
   function describeRule(rule: ChatFolderRule): string {
     const parts: string[] = [];
-    if (rule.matchChannel) parts.push(`canal=${rule.matchChannel}`);
+    if (rule.matchChannel) {
+      parts.push(`viene por ${CHANNEL_NAMES[rule.matchChannel] ?? rule.matchChannel}`);
+    }
     if (rule.matchNeedsHuman != null) {
-      parts.push(`prioridad=${rule.matchNeedsHuman ? 'sí' : 'no'}`);
+      parts.push(rule.matchNeedsHuman ? 'pide una persona' : 'no pide una persona');
     }
     if (rule.matchIsHitl != null) {
-      parts.push(`HITL=${rule.matchIsHitl ? 'sí' : 'no'}`);
+      parts.push(
+        rule.matchIsHitl
+          ? 'una persona tomó el control'
+          : 'responde el asistente del chat',
+      );
     }
     if (rule.matchIsClosed != null) {
-      parts.push(`cerrada=${rule.matchIsClosed ? 'sí' : 'no'}`);
+      parts.push(rule.matchIsClosed ? 'está cerrada' : 'está abierta');
     }
-    return parts.length ? parts.join(' · ') : 'sin criterios';
+    if (parts.length === 0) return 'Sin criterios.';
+    const head = parts.slice(0, -1);
+    const sentence = head.length
+      ? `${head.join(', ')} y ${parts[parts.length - 1]}`
+      : parts[0];
+    return `Cuando ${sentence}.`;
+  }
+
+  function rulesOf(folderId: string): ChatFolderRule[] {
+    return rules.filter((r) => r.folderId === folderId);
   }
 
   return (
-    <div className="space-y-10 max-w-3xl" data-accent="sellium">
-      <header>
-        <h1 className="font-display text-2xl font-semibold text-text-main">
-          Carpetas de la consola de chat
-        </h1>
-        <p className="mt-2 text-sm text-text-muted">
-          Definí colas org-wide (Ventas, Soporte, VIP…). Los operadores filtran y
-          mueven conversaciones; las reglas automáticas asignan al coincidir.
-          {unfiledCount > 0 ? ` Hoy hay ${unfiledCount} sin carpeta.` : ''}
+    <div className="space-y-6 max-w-3xl" data-accent="sellium">
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: 'Sellium' },
+          { label: 'Carpetas y reglas' },
+        ]}
+        title="Carpetas y reglas"
+        description={`Las conversaciones nuevas se acomodan solas según estas reglas, de arriba hacia abajo.${
+          unfiledCount > 0 ? ` Hoy hay ${unfiledCount} sin carpeta.` : ''
+        }`}
+      />
+      <p className="max-w-[65ch] text-sm text-text-muted">
+        La consola de chat es una sola: es la de Sellium, y Arconte la lista también porque una
+        factura puede entrar por ese chat. Las carpetas y las reglas valen para las dos.
+      </p>
+      {initialError && (
+        <p className="text-sm text-status-danger" role="alert">
+          {initialError}
         </p>
-        {initialError && (
-          <p className="mt-3 text-sm text-red-600" role="alert">
-            {initialError}
-          </p>
-        )}
-      </header>
+      )}
 
-      <section className="space-y-4">
-        <h2 className="font-display text-lg font-semibold text-text-main">
-          Carpetas
-        </h2>
+      <SetupSection
+        id="carpetas"
+        title="Carpetas"
+        hint="Colas de toda la organización (Ventas, Soporte, VIP…). Quien atiende filtra y mueve conversaciones; las reglas acomodan al coincidir."
+      >
         <div className="flex flex-wrap gap-2 items-end">
           <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
             Nombre
@@ -345,6 +407,7 @@ export function ChatFoldersPage({
               .map((f, index, sorted) => (
               <li
                 key={f.id}
+                aria-label={`Carpeta ${f.label}`}
                 className={`flex items-center justify-between gap-3 px-4 py-3 ${
                   f.archivedAt ? 'opacity-60' : ''
                 }`}
@@ -386,13 +449,23 @@ export function ChatFoldersPage({
                   ) : (
                     <>
                       <p className="text-sm font-semibold text-text-main">{f.label}</p>
-                      <p className="text-[11px] text-text-muted font-mono">
-                        {f.key}
+                      <p className="text-xs text-text-muted">
                         {typeof f.conversationCount === 'number'
-                          ? ` · ${f.conversationCount} chats`
+                          ? `${f.conversationCount} conversaciones`
                           : ''}
                         {f.archivedAt ? ' · archivada' : ''}
                       </p>
+                      {rulesOf(f.id).length === 0 ? (
+                        <p className="text-sm text-text-muted">
+                          Sin reglas: solo entran las conversaciones que se mueven a mano.
+                        </p>
+                      ) : (
+                        rulesOf(f.id).map((r) => (
+                          <p key={r.id} className="text-sm text-text-main">
+                            {describeRule(r)}
+                          </p>
+                        ))
+                      )}
                     </>
                   )}
                 </div>
@@ -430,7 +503,10 @@ export function ChatFoldersPage({
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => archiveFolder(f.id, !f.archivedAt)}
+                    onClick={() =>
+                      f.archivedAt ? archiveFolder(f.id, false) : void askArchiveFolder(f)
+                    }
+                    aria-label={`${f.archivedAt ? 'Restaurar' : 'Archivar'} carpeta ${f.label}`}
                     className="text-xs font-semibold text-text-muted hover:text-primary"
                   >
                     {f.archivedAt ? 'Restaurar' : 'Archivar'}
@@ -440,16 +516,13 @@ export function ChatFoldersPage({
             ))
           )}
         </ul>
-      </section>
+      </SetupSection>
 
-      <section className="space-y-4">
-        <h2 className="font-display text-lg font-semibold text-text-main">
-          Reglas automáticas
-        </h2>
-        <p className="text-sm text-text-muted">
-          Al menos un criterio. Prioridad más alta gana. Un movimiento manual
-          prevalece hasta que otra evaluación coincida (last-write wins).
-        </p>
+      <SetupSection
+        id="reglas"
+        title="Reglas automáticas"
+        hint="Cada regla necesita al menos un criterio. Si dos coinciden, gana la de prioridad más alta. Si movés una conversación a mano, se queda ahí hasta que otra regla vuelva a coincidir."
+      >
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
@@ -491,7 +564,7 @@ export function ChatFoldersPage({
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Prioridad (needs human)
+            Pide una persona
             <select
               value={ruleNeedsHuman}
               onChange={(e) => setRuleNeedsHuman(e.target.value)}
@@ -503,7 +576,7 @@ export function ChatFoldersPage({
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            HITL
+            Una persona tomó el control
             <select
               value={ruleHitl}
               onChange={(e) => setRuleHitl(e.target.value)}
@@ -527,7 +600,7 @@ export function ChatFoldersPage({
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Prioridad de regla (número)
+            Prioridad (número)
             <input
               value={rulePriority}
               onChange={(e) => setRulePriority(e.target.value)}
@@ -547,7 +620,10 @@ export function ChatFoldersPage({
 
         <ul className="divide-y divide-border-subtle border border-border-subtle rounded-xl bg-surface">
           {rules.length === 0 ? (
-            <li className="p-4 text-sm text-text-muted">Sin reglas todavía.</li>
+            <li className="p-4 text-sm text-text-muted">
+              Todavía no hay reglas. Sin reglas, las conversaciones quedan en «Sin carpeta» hasta que
+              alguien las mueva.
+            </li>
           ) : (
             rules.map((r) => (
               <li
@@ -561,16 +637,17 @@ export function ChatFoldersPage({
                       → {folderName(r.folderId)}
                     </span>
                   </p>
-                  <p className="text-[11px] text-text-muted">
-                    prio {r.priority} · {describeRule(r)}
-                    {!r.enabled ? ' · deshabilitada' : ''}
+                  <p className="text-sm text-text-muted">
+                    {describeRule(r)} Prioridad {r.priority}
+                    {!r.enabled ? ' · desactivada' : ''}
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={pending}
-                  onClick={() => deleteRule(r.id)}
-                  className="text-xs font-semibold text-text-muted hover:text-red-600"
+                  onClick={() => void askDeleteRule(r)}
+                  aria-label={`Eliminar regla ${r.name}`}
+                  className="text-xs font-semibold text-text-muted hover:text-status-danger"
                 >
                   Eliminar
                 </button>
@@ -578,7 +655,8 @@ export function ChatFoldersPage({
             ))
           )}
         </ul>
-      </section>
+      </SetupSection>
+      {dialog}
     </div>
   );
 }

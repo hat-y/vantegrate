@@ -25,7 +25,6 @@ export const ARCONTE_SETUP_VIEWS = [
   'fiscal',
   'lectura',
   'alertas',
-  'preguntas',
   'pantallas',
 ] as const;
 export type ArconteSetupView = (typeof ARCONTE_SETUP_VIEWS)[number];
@@ -134,11 +133,6 @@ const ALERTS_SWITCH = sw(
   'Alertas sobre lo leído',
   'Apagadas, no se generan ni se cuentan en Estadísticas.',
 );
-const ASK_SWITCH = sw(
-  'Ask',
-  'Preguntas en lenguaje natural',
-  'Reservado. No hay un cuadro de preguntas en la pantalla.',
-);
 
 /** What a save of each view sends. */
 const VIEW_MEMBERS: Record<ArconteSetupView, string[]> = {
@@ -146,7 +140,6 @@ const VIEW_MEMBERS: Record<ArconteSetupView, string[]> = {
   fiscal: ['features', 'fiscalFormats'],
   lectura: ['features', 'confidenceThreshold', 'timeoutSec'],
   alertas: ['features', 'amountPercent', 'pricePercent', 'oldDays', 'dueSoonDays'],
-  preguntas: ['features'],
   pantallas: ['defaultDays', 'defaultExportFormat', 'manualMinutes'],
 };
 
@@ -392,8 +385,18 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
         return (
           <>
             {renderSwitch(FISCAL_SWITCH, true)}
-            <fieldset className="border-t border-border-subtle px-5 py-4" disabled={readOnly || !featureOn('FiscalCode')}>
+            <fieldset
+              className="border-t border-border-subtle px-5 py-4"
+              disabled={readOnly || !featureOn('FiscalCode')}
+              aria-describedby={featureOn('FiscalCode') ? undefined : 'arconte-fiscal-formats-reason'}
+            >
               <legend className="text-sm font-semibold text-text-main">Formatos que se cruzan</legend>
+              {featureOn('FiscalCode') ? null : (
+                <p id="arconte-fiscal-formats-reason" className="mt-1 text-xs leading-4 text-text-muted">
+                  Está deshabilitado porque «{FISCAL_SWITCH.label}» está apagado. Activalo arriba para elegir los
+                  formatos.
+                </p>
+              )}
               {Object.keys(FISCAL_FORMAT_LABEL).map((code) => (
                 <label key={code} className="mt-2 flex items-center gap-2 text-sm text-text-main">
                   <input
@@ -439,8 +442,6 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
             </div>
           </>
         );
-      case 'preguntas':
-        return renderSwitch(ASK_SWITCH, true);
       case 'pantallas':
         return (
           <div className="grid gap-5 p-5 sm:grid-cols-2">

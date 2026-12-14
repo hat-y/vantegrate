@@ -12,17 +12,15 @@ import {
   updateDefaultCurrency,
   type TenantCurrency,
 } from '../currency/client';
-import { SetupBreadcrumbs } from './SetupBreadcrumbs';
-
-const btnPrimary =
-  'rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-90 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted disabled:opacity-100 disabled:shadow-none transition-colors';
+import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
+import { SaveBar, SetupPageHeader, SetupSection, setupBtnPrimary, useUnsavedChangesGuard } from './ui';
 
 function isTenantCurrency(value: string): value is TenantCurrency {
   return (TENANT_CURRENCIES as readonly string[]).includes(value);
 }
 
 /**
- * Setup → Administración → Moneda.
+ * Setup → Empresa → Moneda.
  *
  * One job: the tenant default currency (ARS or USD). New products take it when
  * created without a currency; existing products and prices are untouched and
@@ -48,11 +46,12 @@ export function CurrencySettingsPage() {
       setPicked(null);
       toast({ title: 'Moneda por defecto actualizada.', type: 'success' });
     },
-    onError: (err: unknown) => {
+    onError: (err: unknown, currency) => {
       toast({
         title:
           err instanceof Error ? err.message : 'No se pudo guardar la moneda.',
         type: 'error',
+        action: { label: 'Reintentar', onClick: () => save.mutate(currency) },
       });
     },
   });
@@ -60,28 +59,21 @@ export function CurrencySettingsPage() {
   const stored = query.data?.currency ?? null;
   const selected: string | null = picked ?? stored;
   const dirty = picked !== null && picked !== stored;
+  const guard = useUnsavedChangesGuard(dirty);
   const forbidden =
     query.error instanceof CurrencyApiError && query.error.status === 403;
 
   return (
     <div className="space-y-6">
-      <header>
-        <SetupBreadcrumbs
-          crumbs={[
-            { label: 'Configuración', href: '/setup' },
-            { label: 'Administración', href: '/setup/administracion' },
-            { label: 'Moneda' },
-          ]}
-        />
-        <h1 className="font-display text-2xl font-bold text-text-main">
-          Moneda
-        </h1>
-        <p className="mt-1 max-w-2xl text-sm text-text-muted">
-          Moneda por defecto de la organización. Los productos nuevos la usan
-          cuando se crean sin moneda; los productos existentes y sus precios no
-          cambian y no se convierte ningún importe.
-        </p>
-      </header>
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: 'Empresa' },
+          { label: 'Moneda' },
+        ]}
+        title="Moneda"
+        description="Los productos nuevos usan esta moneda cuando se crean sin elegir una. Los productos y precios que ya existen no cambian y no se convierte ningún importe."
+      />
 
       {query.isPending ? (
         <p className="text-sm text-text-muted">Cargando moneda…</p>
@@ -101,52 +93,64 @@ export function CurrencySettingsPage() {
           <p>{query.error.message || 'No se pudo cargar la moneda.'}</p>
           <button
             type="button"
-            className={`${btnPrimary} mt-3`}
+            className={`${setupBtnPrimary} mt-3`}
             onClick={() => void query.refetch()}
           >
             Reintentar
           </button>
         </div>
       ) : (
-        <form
-          className="max-w-md space-y-4 rounded-xl border border-border-subtle bg-surface p-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (picked && dirty) save.mutate(picked);
-          }}
-        >
-          <fieldset className="space-y-2" disabled={save.isPending}>
-            <legend className="text-sm font-semibold text-text-main">
-              Moneda por defecto
-            </legend>
-            {TENANT_CURRENCIES.map((code) => (
-              <label
-                key={code}
-                className="flex items-center gap-2 text-sm text-text-main"
-              >
-                <input
-                  type="radio"
-                  name="default-currency"
-                  value={code}
-                  checked={selected === code}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (isTenantCurrency(value)) setPicked(value);
-                  }}
-                />
-                {CURRENCY_LABELS[code]}
-              </label>
-            ))}
-          </fieldset>
-          <button
-            type="submit"
-            className={btnPrimary}
-            disabled={!dirty || save.isPending}
+        <>
+          <SetupSection
+            id="moneda-defecto"
+            title="Moneda por defecto"
+            hint="Hoy es lo único que se configura de la empresa: pesos (ARS) o dólares (USD)."
           >
-            {save.isPending ? 'Guardando…' : 'Guardar'}
-          </button>
-        </form>
+            <fieldset className="space-y-2" disabled={save.isPending}>
+              <legend className="sr-only">Moneda por defecto</legend>
+              {TENANT_CURRENCIES.map((code) => (
+                <label
+                  key={code}
+                  className="flex items-center gap-2 text-sm text-text-main"
+                >
+                  <input
+                    type="radio"
+                    name="default-currency"
+                    value={code}
+                    checked={selected === code}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      if (isTenantCurrency(value)) setPicked(value);
+                    }}
+                  />
+                  {CURRENCY_LABELS[code]}
+                </label>
+              ))}
+            </fieldset>
+          </SetupSection>
+          <SaveBar
+            dirty={dirty}
+            saving={save.isPending}
+            onDiscard={() => setPicked(null)}
+            onSave={() => {
+              if (picked && dirty) save.mutate(picked);
+            }}
+          />
+        </>
       )}
+
+      <ConfirmDialog
+        open={guard.pendingHref !== null}
+        onClose={guard.stay}
+        onCancel={guard.stay}
+        onConfirm={guard.leave}
+        title="¿Salir sin guardar?"
+        description="Cambiaste la moneda y todavía no la guardaste."
+        message="Si salís ahora, se pierde el cambio de moneda."
+        confirmLabel="Salir sin guardar"
+        cancelLabel="Seguir editando"
+        destructive
+      />
     </div>
   );
 }

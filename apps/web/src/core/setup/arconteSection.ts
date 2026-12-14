@@ -54,12 +54,6 @@ export const ARCONTE_SETUP_SECTION: SetupSection = {
       LABEL: 'Uso',
       items: [
         {
-          ID: 'preguntas',
-          LABEL: 'Preguntas',
-          DESCRIPTION:
-            'Interruptor reservado. Arconte no muestra un cuadro de preguntas.',
-        },
-        {
           ID: 'pantallas',
           LABEL: 'Pantallas y exportación',
           DESCRIPTION:
