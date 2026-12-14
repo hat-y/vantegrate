@@ -3,7 +3,7 @@
 //!
 //! | Variable | TS origin | Default |
 //! |---|---|---|
-//! | `CHAT_OPENROUTER_URL`, falls back to `COMPARATOR_OPENROUTER_URL` | `chat/console/openrouter.ts:20` | not configured |
+//! | `CHAT_OPENROUTER_URL`, falls back to `COMPARATOR_OPENROUTER_URL` | `chat/console/openrouter.ts:20` | `https://openrouter.ai` when only the key is set |
 //! | `CHAT_OPENROUTER_KEY`, falls back to `COMPARATOR_OPENROUTER_KEY` (>= 20 chars) | `openrouter.ts:21,34` | not configured |
 //! | `CHAT_OPENROUTER_MODEL`, falls back to `COMPARATOR_OPENROUTER_MODEL` | `summarize.ts:84-87` | `openai/gpt-4o-mini` |
 //! | `CHAT_OPENROUTER_TIMEOUT_MS`, falls back to `COMPARATOR_TIMEOUT_MS` | `openrouter.ts:22-25` | 25000 (1000..=120000) |
@@ -51,6 +51,8 @@ pub struct OutboundConfigError {
     pub reason: String,
 }
 
+/// The public OpenRouter endpoint, used when a key is set without a URL (S24).
+pub const DEFAULT_OPENROUTER_URL: &str = "https://openrouter.ai";
 pub const DEFAULT_MODEL: &str = "openai/gpt-4o-mini";
 pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_millis(25_000);
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_millis(5_000);
@@ -211,6 +213,10 @@ impl OutboundConfig {
         let key = first(&get, &["CHAT_OPENROUTER_KEY", "COMPARATOR_OPENROUTER_KEY"])
             .map(|(_, k)| k)
             .filter(|k| k.len() >= MIN_API_KEY_LEN);
+        let url = url.or_else(|| {
+            key.is_some()
+                .then(|| ("CHAT_OPENROUTER_URL", DEFAULT_OPENROUTER_URL.to_string()))
+        });
         let openrouter = match (url, key) {
             (Some((name, raw)), Some(key)) => {
                 let mut base = http_url(name, &raw)?;

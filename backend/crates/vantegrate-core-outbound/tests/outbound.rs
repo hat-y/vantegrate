@@ -439,7 +439,6 @@ fn missing_configuration_means_not_configured_never_a_startup_error() {
     for vars in [
         vec![],
         vec![("CHAT_OPENROUTER_URL", "http://x.test")],
-        vec![("CHAT_OPENROUTER_KEY", API_KEY)],
         vec![
             ("CHAT_OPENROUTER_URL", "http://x.test"),
             ("CHAT_OPENROUTER_KEY", "too-short"),
@@ -460,6 +459,36 @@ fn missing_configuration_means_not_configured_never_a_startup_error() {
             ("UPSTREAM_NOT_CONFIGURED", 503)
         );
     }
+}
+
+#[test]
+fn a_key_alone_configures_the_public_openrouter_endpoint() {
+    // The demo run of S24: only CHAT_OPENROUTER_KEY was set, so neither the chat nor the live
+    // catalogue was configured and Modelos silently showed the built-in copy.
+    for name in ["CHAT_OPENROUTER_KEY", "COMPARATOR_OPENROUTER_KEY"] {
+        let or = cfg(&[(name, API_KEY)])
+            .unwrap()
+            .openrouter
+            .expect("configured");
+        assert_eq!(or.base_url.as_str(), "https://openrouter.ai/");
+        assert_eq!(or.model, "openai/gpt-4o-mini");
+    }
+    // An explicit URL still wins over the default.
+    let or = cfg(&[
+        ("CHAT_OPENROUTER_URL", "http://stub.test"),
+        ("CHAT_OPENROUTER_KEY", API_KEY),
+    ])
+    .unwrap()
+    .openrouter
+    .unwrap();
+    assert_eq!(or.base_url.host_str(), Some("stub.test"));
+    // A too-short key is still "not configured", with or without a URL.
+    assert!(
+        cfg(&[("CHAT_OPENROUTER_KEY", "short")])
+            .unwrap()
+            .openrouter
+            .is_none()
+    );
 }
 
 #[test]
