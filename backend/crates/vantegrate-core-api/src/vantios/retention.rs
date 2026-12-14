@@ -50,8 +50,8 @@ async fn handle(ctx: JobContext) -> Result<(), JobError> {
 }
 
 /// Enqueues the daily job of every active tenant that has none due. Returns how many were
-/// enqueued. A failure for one tenant is logged and does not stop the others.
-pub async fn enqueue_due(store: &Store) -> usize {
+/// enqueued. It stops between tenants once `stop` is true. A failure for one tenant is logged and does not stop the others.
+pub async fn enqueue_due(store: &Store, stop: &watch::Receiver<bool>) -> usize {
     let tenants = match store.list_active_tenants().await {
         Ok(t) => t,
         Err(e) => {
@@ -61,6 +61,9 @@ pub async fn enqueue_due(store: &Store) -> usize {
     };
     let mut enqueued = 0;
     for tenant in &tenants {
+        if *stop.borrow() {
+            break;
+        }
         let result = async {
             let mut tx = store.begin_tenant(tenant).await?;
             let job = tx
@@ -92,7 +95,7 @@ pub async fn enqueue_due(store: &Store) -> usize {
 /// Runs until `stop` turns true: one [`enqueue_due`] at start and then every [`TICK`].
 pub async fn schedule(store: Store, mut stop: watch::Receiver<bool>) {
     while !*stop.borrow() {
-        let n = enqueue_due(&store).await;
+        let n = enqueue_due(&store, &stop).await;
         if n > 0 {
             tracing::info!(tenants = n, "vantios retention: jobs enqueued");
         }

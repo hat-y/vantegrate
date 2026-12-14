@@ -14,22 +14,30 @@
 DO $$
 DECLARE
     child text;
-    fk record;
+    fks text[];
 BEGIN
     FOREACH child IN ARRAY ARRAY['ai_messages', 'ai_run_events', 'ai_pending_actions'] LOOP
-        FOR fk IN
-            SELECT c.conname
-            FROM pg_constraint c
-            WHERE c.conrelid = child::regclass
-              AND c.confrelid = 'ai_threads'::regclass
-              AND c.contype = 'f'
-        LOOP
-            EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', child, fk.conname);
-        END LOOP;
+        SELECT array_agg(c.conname::text) INTO fks
+        FROM pg_constraint c
+        WHERE c.conrelid = child::regclass
+          AND c.confrelid = 'ai_threads'::regclass
+          AND c.contype = 'f'
+          AND EXISTS (
+              SELECT 1
+              FROM pg_attribute a
+              WHERE a.attrelid = c.conrelid
+                AND a.attnum = ANY (c.conkey)
+                AND a.attname = 'thread_id'
+          );
+        IF coalesce(cardinality(fks), 0) <> 1 THEN
+            RAISE EXCEPTION '% must have exactly one foreign key on thread_id to ai_threads, found %',
+                child, coalesce(cardinality(fks), 0);
+        END IF;
+        EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', child, fks[1]);
         EXECUTE format(
             'ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (thread_id, tenant_id) '
             'REFERENCES ai_threads (id, tenant_id) ON DELETE CASCADE',
-            child, child || '_thread_fk'
+            child, fks[1]
         );
     END LOOP;
 END
