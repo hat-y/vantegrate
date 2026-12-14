@@ -9,6 +9,7 @@ Este repositorio aloja **Vantegrate Core**, un monorepo multi-tenant (modelo Bri
 4. **Identificadores y Dinero:** usa siempre **UUIDv7** para IDs, `TIMESTAMPTZ` UTC para fechas y `NUMERIC`/centavos (nunca `float`) para dinero.
 5. **Cero Valores Hardcodeados en UI:** prohibido escribir colores hex/RGB directos o saltarse las primitivas de `core/design-system/`.
 6. **Cero Tests Cosméticos:** nunca escribas unit tests con mocks tautológicos ni pruebes detalles privados de implementación.
+7. **Toda capacidad se otorga con Conjuntos de permisos:** prohibido crear listas de habilitación paralelas (switches por tenant, arrays `enabled_*`, flags en Setup); toda funcionalidad nueva, incluidas las acciones de IA, expone un grant `tool.<clave>:execute` que el admin asigna en Conjuntos de permisos, y las acciones de IA exigen su grant propio **y** la capacidad de la pantalla.
 
 ## Enrutamiento de Lectura Progresiva (Carga Solo lo que Necesites)
 Antes de modificar código, abre **únicamente** el documento de la capa que vas a tocar:

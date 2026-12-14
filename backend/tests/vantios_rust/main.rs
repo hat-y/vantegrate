@@ -212,7 +212,7 @@ pub(crate) async fn reset_settings() {
         .unwrap();
 }
 
-/// Every write action of the catalogue (Setup keeps them off until the admin turns each one on).
+/// Every write action of the catalogue of groups A and C.
 pub(crate) const ALL_ACTIONS: [&str; 10] = [
     "arconte.approve_doc",
     "arconte.reprocess_doc",
@@ -226,19 +226,28 @@ pub(crate) const ALL_ACTIONS: [&str; 10] = [
     "records.restore",
 ];
 
-/// Turns on exactly `keys` for acme (the row is created with the defaults when missing).
-pub(crate) async fn enable_actions(keys: &[&str]) {
-    let pool = sql().await;
-    let keys: Vec<String> = keys.iter().map(|k| (*k).to_string()).collect();
-    sqlx::query(
-        "INSERT INTO ai_tenant_settings (tenant_id, enabled_actions) VALUES ($1, $2) \
-         ON CONFLICT (tenant_id) DO UPDATE SET enabled_actions = $2",
-    )
-    .bind(tenant_id(&pool).await)
-    .bind(&keys)
-    .execute(&pool)
-    .await
-    .unwrap();
+/// The grant that lets a person use the write action `tool` (S13), spelled out here on purpose:
+/// the test does not read the names from the code under test.
+pub(crate) fn grant_of(tool: &str) -> String {
+    let key = match tool {
+        "arconte.approve_doc" => "arconte-approve",
+        "arconte.reprocess_doc" => "arconte-reprocess",
+        "arconte.export_docs" => "arconte-export",
+        "console.assign_thread" => "console-assign",
+        "console.close_thread" => "console-close",
+        "console.reopen_thread" => "console-reopen",
+        "console.take_control" => "console-take-control",
+        "console.return_control" => "console-return-control",
+        "records.delete" => "records-delete",
+        "records.restore" => "records-restore",
+        "orders.confirm" => "orders-confirm",
+        "orders.cancel" => "orders-cancel",
+        "orders.rollback" => "orders-rollback",
+        "orders.ship" => "orders-ship",
+        "orders.deliver" => "orders-deliver",
+        other => panic!("not a VantiOS action: {other}"),
+    };
+    format!("tool.vantios-{key}:execute")
 }
 
 /// Replaces every permission set of the user with one holding `tool.vantios:execute` + `grants`.

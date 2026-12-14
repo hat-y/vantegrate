@@ -5,7 +5,7 @@
 //!
 //! | Route | What |
 //! |---|---|
-//! | `GET`/`PUT /settings` | all `ai_tenant_settings` fields (incl. `enabledActions`); money in cents; Spanish field errors |
+//! | `GET`/`PUT /settings` | all `ai_tenant_settings` fields; money in cents; Spanish field errors |
 //! | `GET /actions` | the write-action catalogue, which are enabled and the permission sets that hold each capability |
 //! | `GET /profile` | published + draft + core version |
 //! | `PUT /draft` | creates or rewrites the single draft |
@@ -41,7 +41,7 @@ use vantegrate_core_types::vantios::{
     VantiosUsageSourceDto, VantiosUsageUserDto,
 };
 
-use super::actions_catalog::{self, CATALOG};
+use super::actions_catalog::CATALOG;
 use super::review;
 use crate::app::AppState;
 use crate::auth::parse_json;
@@ -214,7 +214,6 @@ fn settings_dto(s: &AiSettings) -> VantiosSettingsDto {
         max_voice_seconds: u32::try_from(s.max_voice_seconds).unwrap_or(0),
         allow_user_history_delete: s.users_can_delete_history,
         redact_pii: s.mask_pii,
-        enabled_actions: s.enabled_actions.clone(),
     }
 }
 
@@ -310,23 +309,9 @@ fn validate_settings(dto: &VantiosSettingsDto) -> Result<AiSettings, ApiError> {
         }
         list.push(text.to_string());
     }
-    for (i, key) in dto.enabled_actions.iter().enumerate() {
-        if !actions_catalog::is_known(key) {
-            errors.push(field_error(
-                format!("/enabledActions/{i}"),
-                format!("«{}» no es una acción de VantiOS.", clip(key)),
-            ));
-        }
-    }
     if !errors.is_empty() {
         return Err(ApiError::validation(errors));
     }
-    // Catalogue order without repeats: the same set of keys is always the same stored value.
-    let enabled_actions: Vec<String> = CATALOG
-        .iter()
-        .filter(|a| dto.enabled_actions.iter().any(|k| k == a.key))
-        .map(|a| a.key.to_string())
-        .collect();
     Ok(AiSettings {
         enabled: dto.enabled,
         assistant_name: dto.display_name.trim().to_string(),
@@ -348,23 +333,17 @@ fn validate_settings(dto: &VantiosSettingsDto) -> Result<AiSettings, ApiError> {
         users_can_delete_history: dto.allow_user_history_delete,
         mask_pii: dto.redact_pii,
         suggested_questions: suggested,
-        enabled_actions,
     })
 }
 
-/// A client-sent key shortened for an error message.
-fn clip(key: &str) -> String {
-    key.chars().take(60).collect()
-}
-
-/// `GET /actions`: the catalogue with the switch of this tenant and, per action, the permission
-/// sets that hold the capability the screen requires (the same set list the grants table uses).
+/// `GET /actions`: the catalogue as read-only information (S13). Per action: its own grant, the
+/// capability of the screen and the permission sets that hold BOTH, so admins see who can use it.
+/// Nothing is enabled here: access is assigned in Permission sets.
 async fn list_actions(
     State(state): State<AppState>,
     guard: VantiosAdmin,
 ) -> Result<Json<Vec<VantiosActionDto>>, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
-    let settings = tx.ai_settings().await.map_err(|e| internal(&e))?;
     let sets = tx.list_permission_sets().await.map_err(|e| internal(&e))?;
     let actions = CATALOG
         .iter()
@@ -374,13 +353,13 @@ async fn list_actions(
             label: a.label.to_string(),
             description: a.description.to_string(),
             group: a.group,
+            grant_key: a.grant_label(),
             required_capability: a.capability.label(),
             reversible: a.reversible,
             risk_note: a.risk_note.to_string(),
-            enabled: settings.enabled_actions.iter().any(|k| k == a.key),
             permission_sets: sets
                 .iter()
-                .filter(|s| a.capability.held_by(&s.grants))
+                .filter(|s| a.held_by_set(&s.grants))
                 .map(|s| VantiosActionPermissionSet {
                     key: s.key.clone(),
                     label: s.label.clone(),

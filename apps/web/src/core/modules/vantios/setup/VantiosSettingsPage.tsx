@@ -23,7 +23,7 @@ import {
   vantiosAdmin,
 } from './adminClient';
 import { formatCents, formatUsd, parseCents } from './money';
-import { Field, Section, Switch, SwitchRow, btn, btnPrimary, inputClass } from './ui';
+import { Field, Section, SwitchRow, btn, btnPrimary, inputClass } from './ui';
 
 // The api-types package has no runtime module: enum values are written as their wire strings.
 const DEGRADE = 'degrade' as VantiosLimitAction;
@@ -247,35 +247,6 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
       if (!ok) return;
     }
     update({ enabled: next });
-  };
-
-  // The switch of an action. Turning on one that cannot be undone asks first; the change is a
-  // draft until the save bar is used. The list keeps the catalogue order, so toggling an action
-  // on and off again is no change.
-  const toggleAction = async (action: VantiosActionDto, next: boolean) => {
-    if (next && !action.reversible) {
-      const ok = await showConfirm({
-        title: `¿Habilitar «${action.label}»?`,
-        description: `${action.riskNote} El cambio se aplica al guardar.`,
-        message: (
-          <>
-            <p>
-              Esta acción <b>no se puede deshacer</b> desde la app. {action.riskNote}
-            </p>
-            <p className="mt-2">
-              VantiOS siempre pide confirmación a la persona antes de ejecutarla. El cambio se aplica al guardar.
-            </p>
-          </>
-        ),
-        confirmLabel: 'Habilitar acción',
-        destructive: true,
-      });
-      if (!ok) return;
-    }
-    const on = new Set(draft.enabledActions);
-    if (next) on.add(action.key);
-    else on.delete(action.key);
-    update({ enabledActions: (actions.data ?? []).filter((a) => on.has(a.key)).map((a) => a.key) });
   };
 
   const discard = () => {
@@ -625,7 +596,7 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
                     ) : sets.isError ? (
                       <span className="text-xs text-text-muted">No se pudo cargar.</span>
                     ) : setsGranting(item.grant).length === 0 ? (
-                      <span className="text-xs text-text-muted">Ningún conjunto todavía</span>
+                      <span className="text-xs text-text-muted">Ningún conjunto de permisos la tiene todavía</span>
                     ) : (
                       <ul className="flex flex-wrap gap-1.5">
                         {setsGranting(item.grant).map((s) => (
@@ -643,9 +614,15 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
         </div>
         <h3 className="font-display text-base font-semibold text-text-main">Acciones que pueden cambiar datos</h3>
         <p className="-mt-2 text-xs text-text-muted">
-          Cada acción funciona solo si está encendida acá y la persona tiene el permiso de la pantalla (columna «Lo
-          pueden usar»).
+          Cada acción la usa solo quien tiene su permiso propio y además el permiso de la pantalla. Se asignan en
+          Conjuntos de permisos; esta tabla es solo informativa.
         </p>
+        <Link
+          href="/setup/administracion/permission-sets"
+          className="inline-block text-sm font-semibold text-primary underline"
+        >
+          Asignar en Conjuntos de permisos
+        </Link>
         {actions.isPending ? (
           <p className="text-sm text-text-muted">Cargando acciones…</p>
         ) : actions.isError ? (
@@ -664,11 +641,8 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
                   <th scope="col" className="py-2 pr-3 font-medium">
                     Efecto
                   </th>
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    Lo pueden usar
-                  </th>
                   <th scope="col" className="py-2 font-medium">
-                    Habilitada
+                    Quién la puede usar
                   </th>
                 </tr>
               </thead>
@@ -677,7 +651,7 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
                   <tr>
                     <th
                       scope="rowgroup"
-                      colSpan={4}
+                      colSpan={3}
                       className="bg-surface-alt px-2 py-1.5 text-xs font-semibold text-text-main"
                     >
                       {group.label}
@@ -688,7 +662,7 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
                       <td className="py-2 pr-3 align-top">
                         <b className="text-text-main">{action.label}</b>
                         <br />
-                        <code className="font-mono text-xs text-text-muted">{action.key}</code>
+                        <code className="font-mono text-xs text-text-muted">{action.grantKey}</code>
                       </td>
                       <td className="py-2 pr-3 align-top text-text-main">
                         <p>{action.description}</p>
@@ -703,9 +677,9 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
                           {action.reversible ? 'Reversible' : 'Irreversible'}
                         </span>
                       </td>
-                      <td className="py-2 pr-3 align-top">
+                      <td className="py-2 align-top">
                         {action.permissionSets.length === 0 ? (
-                          <span className="text-xs text-text-muted">Ningún conjunto todavía</span>
+                          <span className="text-xs text-text-muted">Ningún conjunto de permisos la tiene todavía</span>
                         ) : (
                           <ul className="flex flex-wrap gap-1.5" aria-label={`Conjuntos que pueden ${action.label}`}>
                             {action.permissionSets.map((s) => (
@@ -715,14 +689,10 @@ function SettingsForm({ initial }: { initial: VantiosSettingsDto }) {
                             ))}
                           </ul>
                         )}
-                        <code className="mt-1 block font-mono text-xs text-text-muted">{action.requiredCapability}</code>
-                      </td>
-                      <td className="py-2 align-top">
-                        <Switch
-                          ariaLabel={`Habilitar ${action.label}`}
-                          checked={draft.enabledActions.includes(action.key)}
-                          onChange={(next) => void toggleAction(action, next)}
-                        />
+                        <p className="mt-1 text-xs text-text-muted">
+                          Más el permiso de la pantalla:{' '}
+                          <code className="font-mono">{action.requiredCapability}</code>
+                        </p>
                       </td>
                     </tr>
                   ))}

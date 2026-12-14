@@ -1,12 +1,14 @@
-//! Per-action enablement of VantiOS (T14, S12): `ai_tenant_settings.enabled_actions` is empty for
-//! a tenant that never enabled anything, only the known keys pass the CHECK, and the 0049
-//! backfill keeps `arconte.approve_doc` (which worked in phase 1) for tenants holding the
-//! `vantios` licence and for nobody else. Real Postgres as the app role; everything rolls back.
+//! VantiOS actions as permissions (T18, S13): migration 0050 drops `ai_tenant_settings.enabled_actions`
+//! and `ai_actions_valid`, and its backfill gives `tool.vantios-arconte-approve:execute` to the
+//! permission sets that already hold `tool.arconte_approve:execute` in tenants licensed for
+//! `vantios` (and to nobody else, no other action), only with INSERTs, once, one tenant at a time.
+//! Real Postgres; everything rolls back on drop.
 
 use super::*;
-use sqlx::Acquire;
 
-async fn enter_tenant(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, tenant: Uuid) {
+type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
+
+async fn enter_tenant(tx: &mut Tx, tenant: Uuid) {
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
         .bind(tenant.to_string())
         .execute(&mut **tx)
@@ -15,89 +17,86 @@ async fn enter_tenant(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, tenan
 }
 
 fn backfill_sql() -> &'static str {
-    include_str!("../../migrations/0049_vantios_enabled_actions.sql")
+    include_str!("../../migrations/0050_vantios_action_grants.sql")
         .split("-- @backfill\n")
         .nth(1)
-        .expect("marker in migration 0049")
+        .expect("marker in migration 0050")
 }
 
-async fn run_backfill(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, tenant: Uuid) {
+async fn run_backfill(tx: &mut Tx) {
     sqlx::raw_sql(backfill_sql())
         .execute(&mut **tx)
         .await
         .unwrap();
-    // The migration clears the tenant context at the end; restore it to read back.
-    enter_tenant(tx, tenant).await;
 }
 
-/// The settings row of the tenant in context: `(row count, enabled_actions)`.
-async fn settings_of(
-    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
-    tenant: Uuid,
-) -> Option<Vec<String>> {
-    sqlx::query_scalar("SELECT enabled_actions FROM ai_tenant_settings WHERE tenant_id = $1")
+async fn insert_set(tx: &mut Tx, tenant: Uuid, grants: &[(&str, &str, i32)]) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO permission_sets (id, tenant_id, key, label) VALUES ($1, $2, $3, 'T')")
+        .bind(id)
         .bind(tenant)
-        .fetch_optional(&mut **tx)
+        .bind(format!("a-{}", id.simple()))
+        .execute(&mut **tx)
         .await
-        .unwrap()
+        .unwrap();
+    for (kind, key, mask) in grants {
+        sqlx::query(
+            "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, \
+             resource_key, actions_mask) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(id)
+        .bind(*kind)
+        .bind(*key)
+        .bind(*mask)
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+    }
+    id
 }
 
-#[tokio::test]
-#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
-async fn a_new_settings_row_has_no_enabled_actions_and_the_check_only_takes_known_keys() {
-    let acme = tenant_id(&pool(1).await, "acme").await;
-    // The migrator (table owner) can start from "no row": the app role cannot delete.
-    let pool = migrator_pool(1).await;
-    let mut tx = pool.begin().await.unwrap();
-    enter_tenant(&mut tx, acme).await;
-    sqlx::query("DELETE FROM ai_tenant_settings WHERE tenant_id = $1")
-        .bind(acme)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    assert_eq!(settings_of(&mut tx, acme).await, None);
-    sqlx::query("INSERT INTO ai_tenant_settings (tenant_id) VALUES ($1)")
-        .bind(acme)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    assert_eq!(settings_of(&mut tx, acme).await, Some(Vec::new()));
-    for (label, keys) in [
-        ("unknown key", vec!["orders.fly"]),
-        ("repeated key", vec!["orders.ship", "orders.ship"]),
-        ("empty key", vec![""]),
-    ] {
-        let mut attempt = tx.begin().await.unwrap();
-        let err = sqlx::query("UPDATE ai_tenant_settings SET enabled_actions = $1")
-            .bind(keys)
-            .execute(&mut *attempt)
-            .await
-            .expect_err(label);
-        assert_eq!(
-            err.as_database_error().and_then(|e| e.code()).as_deref(),
-            Some("23514"),
-            "{label}"
-        );
-    }
-    sqlx::query("UPDATE ai_tenant_settings SET enabled_actions = $1")
-        .bind(vec!["orders.ship", "arconte.approve_doc"])
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    assert_eq!(
-        settings_of(&mut tx, acme).await,
-        Some(vec![
-            "orders.ship".to_string(),
-            "arconte.approve_doc".to_string()
-        ])
-    );
-    // Rolled back on drop.
+/// The `vantios-*` grants of a set as `(key, mask)`.
+async fn action_grants_of(tx: &mut Tx, set: Uuid) -> Vec<(String, i32)> {
+    sqlx::query_as(
+        "SELECT resource_key, actions_mask FROM permission_set_grants \
+         WHERE permission_set_id = $1 AND resource_type = 'tool' \
+           AND resource_key LIKE 'vantios-%-%' ORDER BY resource_key",
+    )
+    .bind(set)
+    .fetch_all(&mut **tx)
+    .await
+    .unwrap()
+}
+
+fn approve_only() -> Vec<(String, i32)> {
+    vec![("vantios-arconte-approve".to_string(), 1024)]
 }
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0049_gives_approve_doc_to_a_licensed_tenant_once_whether_or_not_it_had_settings()
-{
+async fn migration_0050_removes_the_enabled_actions_column_and_its_check_function() {
+    let pool = pool(1).await;
+    let columns: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns \
+         WHERE table_name = 'ai_tenant_settings' AND column_name = 'enabled_actions'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(columns, 0, "the column is gone");
+    let functions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pg_proc WHERE proname = 'ai_actions_valid'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(functions, 0, "the CHECK function is gone");
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0050_gives_approve_only_to_sets_that_hold_arconte_approve_once() {
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let mut tx = pool.begin().await.unwrap();
@@ -110,92 +109,86 @@ async fn migration_0049_gives_approve_doc_to_a_licensed_tenant_once_whether_or_n
     .await
     .unwrap();
     assert_eq!(licensed, 1, "acme must hold the vantios licence");
-
-    // Whatever acme has now, put it in the two starting points of a real database: no row...
-    // (the app role cannot delete, so the "no row" start is the first run only when absent).
-    let had_row = settings_of(&mut tx, acme).await.is_some();
-    if !had_row {
-        run_backfill(&mut tx, acme).await;
-        assert_eq!(
-            settings_of(&mut tx, acme).await,
-            Some(vec!["arconte.approve_doc".to_string()]),
-            "a licensed tenant without settings gets a row with approve_doc"
-        );
-        let (enabled, budget): (bool, i64) = sqlx::query_as(
-            "SELECT enabled, monthly_budget_cents FROM ai_tenant_settings WHERE tenant_id = $1",
-        )
-        .bind(acme)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
-        assert_eq!(
-            (enabled, budget),
-            (true, 5000),
-            "the row carries the store defaults"
-        );
-    }
-    // ...and an existing row with other keys, or with none.
-    sqlx::query("UPDATE ai_tenant_settings SET enabled_actions = '{}'")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    let approver = insert_set(
+        &mut tx,
+        acme,
+        &[
+            ("tool", "arconte_approve", 1024),
+            ("tool", "arconte_export", 1024),
+        ],
+    )
+    .await;
+    let exporter = insert_set(&mut tx, acme, &[("tool", "arconte_export", 1024)]).await;
+    let manager = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
+    let orders = insert_set(&mut tx, acme, &[("object", "orders", 1)]).await;
+    let mut totals = Vec::new();
     for round in 0..2 {
-        run_backfill(&mut tx, acme).await;
+        run_backfill(&mut tx).await;
+        enter_tenant(&mut tx, acme).await;
         assert_eq!(
-            settings_of(&mut tx, acme).await,
-            Some(vec!["arconte.approve_doc".to_string()]),
-            "round {round}: added once, never repeated"
+            action_grants_of(&mut tx, approver).await,
+            approve_only(),
+            "round {round}"
         );
+        for (label, set) in [
+            ("export only", exporter),
+            ("setup:manage only", manager),
+            ("orders only", orders),
+        ] {
+            assert!(
+                action_grants_of(&mut tx, set).await.is_empty(),
+                "round {round}: {label} gets no action"
+            );
+        }
+        let total: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM permission_set_grants WHERE tenant_id = $1")
+                .bind(acme)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        totals.push(total);
     }
-    sqlx::query("UPDATE ai_tenant_settings SET enabled_actions = ARRAY['orders.ship']")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    run_backfill(&mut tx, acme).await;
-    assert_eq!(
-        settings_of(&mut tx, acme).await,
-        Some(vec![
-            "orders.ship".to_string(),
-            "arconte.approve_doc".to_string()
-        ]),
-        "an existing choice is kept and approve_doc is added"
-    );
+    assert_eq!(totals[0], totals[1], "the second run changes nothing");
     // Rolled back on drop.
 }
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL (migrated + seeded)"]
-async fn migration_0049_gives_nothing_to_a_tenant_without_the_vantios_licence() {
+async fn migration_0050_gives_nothing_in_a_tenant_without_the_licence_and_never_crosses_tenants() {
     let acme = tenant_id(&pool(1).await, "acme").await;
+    let globex = tenant_id(&pool(1).await, "globex").await;
     let pool = migrator_pool(1).await;
     let mut tx = pool.begin().await.unwrap();
-    enter_tenant(&mut tx, acme).await;
     // The app role cannot delete licences; the migrator (table owner) can, inside this transaction.
-    sqlx::query("DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'vantios'")
-        .bind(acme)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("DELETE FROM ai_tenant_settings WHERE tenant_id = $1")
-        .bind(acme)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    // RLS is forced on tenant_modules, so the delete needs globex's context; without it it matches
+    // no row and the test would silently keep globex licensed.
+    enter_tenant(&mut tx, globex).await;
+    let removed =
+        sqlx::query("DELETE FROM tenant_modules WHERE tenant_id = $1 AND module_key = 'vantios'")
+            .bind(globex)
+            .execute(&mut *tx)
+            .await
+            .unwrap()
+            .rows_affected();
+    assert_eq!(removed, 1, "globex held the vantios licence and lost it");
+    enter_tenant(&mut tx, acme).await;
+    let licensed_set = insert_set(&mut tx, acme, &[("tool", "arconte_approve", 1024)]).await;
+    enter_tenant(&mut tx, globex).await;
+    let unlicensed_set = insert_set(&mut tx, globex, &[("tool", "arconte_approve", 1024)]).await;
     for round in 0..2 {
-        run_backfill(&mut tx, acme).await;
-        assert_eq!(
-            settings_of(&mut tx, acme).await,
-            None,
-            "round {round}: no licence, no settings row and no actions"
+        run_backfill(&mut tx).await;
+        enter_tenant(&mut tx, globex).await;
+        assert!(
+            action_grants_of(&mut tx, unlicensed_set).await.is_empty(),
+            "round {round}: no licence, no grant"
         );
+        enter_tenant(&mut tx, acme).await;
+        assert_eq!(
+            action_grants_of(&mut tx, licensed_set).await,
+            approve_only()
+        );
+        // The unlicensed tenant's set is invisible from acme's context (RLS), so nothing crossed.
+        assert!(action_grants_of(&mut tx, unlicensed_set).await.is_empty());
     }
-    // A row that exists without the licence is not touched either.
-    sqlx::query("INSERT INTO ai_tenant_settings (tenant_id) VALUES ($1)")
-        .bind(acme)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    run_backfill(&mut tx, acme).await;
-    assert_eq!(settings_of(&mut tx, acme).await, Some(Vec::new()));
     // Rolled back on drop (including the licence removal).
 }

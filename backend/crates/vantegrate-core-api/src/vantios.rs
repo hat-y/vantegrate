@@ -193,15 +193,15 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
 }
 
 /// Everything this caller may be offered: the read tools and the write tools (which only propose)
-/// whose action the organization enabled (`enabled`, from its settings) AND the caller holds the
+/// whose action grant `tool.vantios-*` the caller holds (assigned in Permission sets, S13) AND the
 /// capability of the screen's REST route. The executors ask this same question again.
-pub fn catalog(principal: &Principal, enabled: &[String]) -> Vec<&'static str> {
+pub fn catalog(principal: &Principal) -> Vec<&'static str> {
     let mut tools = phase1_catalog(&principal.modules, &principal.capabilities);
     if tools.is_empty() {
         return tools;
     }
     for key in write_tools::WRITE_KEYS {
-        if actions::write_allowed(principal, enabled, key).is_ok() {
+        if actions::write_allowed(principal, key).is_ok() {
             tools.push(key);
         }
     }
@@ -459,7 +459,7 @@ async fn run(
     messages.extend(run::history_window(&past));
     messages.push(vantegrate_core_outbound::LlmMessage::User { content: text });
 
-    let catalog = catalog(&principal, &settings.enabled_actions);
+    let catalog = catalog(&principal);
     let input = turn::RunInput {
         message_id: new_id(),
         model: choice.model,
@@ -476,7 +476,6 @@ async fn run(
         chip,
         delimiter: new_data_delimiter(),
         thread_id: thread.id,
-        enabled_actions: settings.enabled_actions,
     };
     let (client_tx, client_rx) = mpsc::channel::<Result<Bytes, Infallible>>(CLIENT_BUFFER);
     // The run owns its task: it ends when the turn does (answer, error, deadline or the client

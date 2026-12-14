@@ -1792,32 +1792,36 @@ export enum VantiosActionGroup {
 	C = "C",
 }
 
-/** A permission set that holds the capability an action needs. */
+/** A permission set that holds BOTH the action's grant and the screen capability. */
 export interface VantiosActionPermissionSet {
 	key: string;
 	label: string;
 }
 
 /**
- * One write action of VantiOS for Setup > VantiOS > Herramientas y permisos
- * (`GET /api/v1/admin/vantios/actions`).
+ * One write action of VantiOS, read-only information for Setup > VantiOS and the Permission sets
+ * editor (`GET /api/v1/admin/vantios/actions`). Who may use it is decided in Permission sets
+ * (S13): it needs its own grant AND the screen capability.
  */
 export interface VantiosActionDto {
-	/** Tool name and the key stored in `enabledActions`. */
+	/** Tool name the model proposes (`arconte.approve_doc`). */
 	key: string;
 	/** App slug it belongs to (`arconte`, `console`, `records`, `orders`). */
 	app: string;
 	label: string;
 	description: string;
 	group: VantiosActionGroup;
+	/** The grant that enables it, as `tool.<key>:execute` (`tool.vantios-orders-confirm:execute`). */
+	grantKey: string;
 	/** The permission of the screen the person also needs, as `resource:action`. */
 	requiredCapability: string;
 	/** Whether the action can be undone from the app. */
 	reversible: boolean;
 	riskNote: string;
-	/** Switched on for this tenant. */
-	enabled: boolean;
-	/** The sets that hold the required capability (for Arconte, `setup:manage` also counts). */
+	/**
+	 * The sets that hold BOTH the grant and the capability (for Arconte, `setup:manage` counts
+	 * as the capability).
+	 */
 	permissionSets: VantiosActionPermissionSet[];
 }
 
@@ -2087,11 +2091,6 @@ export interface VantiosSettingsDto {
 	maxVoiceSeconds: number;
 	allowUserHistoryDelete: boolean;
 	redactPii: boolean;
-	/**
-	 * Keys of the write actions the admin switched on (`arconte.approve_doc`, ...). Off by
-	 * default (S12); an unknown key is a 400. `GET /actions` lists the known ones.
-	 */
-	enabledActions: string[];
 }
 
 /** `GET /api/v1/ai/suggestions?app=<slug>`. */

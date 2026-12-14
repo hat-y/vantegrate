@@ -182,6 +182,12 @@ export function PermissionSetsPage({
           subtitle: `Configuración de pestañas y permisos de funcionalidad · ${setLabel}`,
           crumb: detailNav.tabLabel ?? detailNav.pane.tabId,
         };
+      case 'vantios':
+        return {
+          title: 'VantiOS · Acciones',
+          subtitle: `Acciones de VantiOS que puede usar el conjunto de permisos “${setLabel}”.`,
+          crumb: 'VantiOS',
+        };
       case 'assignments':
         return {
           title: 'Administrar asignaciones',

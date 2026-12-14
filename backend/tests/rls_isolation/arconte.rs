@@ -386,9 +386,18 @@ async fn store_functions_insert_list_and_find_inside_the_tenant_for_the_creator_
     // Newest first, only the creator's, capped.
     let listed = tx.list_arconte_runs(me, 50).await.unwrap();
     let ids: Vec<Uuid> = listed.iter().map(|r| r.id).collect();
-    assert!(ids.starts_with(&[second.id, first.id]), "{ids:?}");
+    // Other tests in this file insert runs for the same user in parallel, so only the relative
+    // order of this test's own runs is pinned.
+    let mine: Vec<Uuid> = ids
+        .iter()
+        .copied()
+        .filter(|id| *id == first.id || *id == second.id)
+        .collect();
+    assert_eq!(mine, vec![second.id, first.id], "{ids:?}");
     assert!(!ids.contains(&theirs.id));
-    assert_eq!(tx.list_arconte_runs(me, 1).await.unwrap()[0].id, second.id);
+    let capped = tx.list_arconte_runs(me, 1).await.unwrap();
+    assert_eq!(capped.len(), 1);
+    assert_eq!(capped[0].created_by, me);
 
     let (run, results) = tx
         .find_arconte_run(first.id, me)

@@ -8,7 +8,8 @@ export type DetailPane =
   | { id: 'object-settings' }
   | { id: 'object'; resource: string }
   | { id: 'tab'; tabId: string }
-  | { id: 'assignments' };
+  | { id: 'assignments' }
+  | { id: 'vantios' };
 
 export type GroupDetailPane =
   | { id: 'overview' }
@@ -24,6 +25,7 @@ export function parseDetailPane(query: {
   const pane = query.pane?.trim() || 'overview';
   if (pane === 'object-settings') return { id: 'object-settings' };
   if (pane === 'assignments') return { id: 'assignments' };
+  if (pane === 'vantios') return { id: 'vantios' };
   if (pane === 'object' && query.resource?.trim()) {
     return { id: 'object', resource: query.resource.trim() };
   }
@@ -52,6 +54,8 @@ export function detailPaneSearchParams(
       return { pane: 'object-settings' };
     case 'assignments':
       return { pane: 'assignments' };
+    case 'vantios':
+      return { pane: 'vantios' };
     case 'object':
       return { pane: 'object', resource: pane.resource };
     case 'tab':
