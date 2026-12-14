@@ -18,11 +18,10 @@ use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::VantiosToolStatus;
 
-use super::actions::format_money;
-use super::turn::{ConfirmRequest, ToolExecutor, ToolOutput};
+use super::turn::{ToolExecutor, ToolOutput};
 use crate::app::AppState;
 use crate::arconte_documents::{
-    Cap, INSIGHT_PERIODS, approvable, insights_in, purchase_prices_in, require,
+    Cap, INSIGHT_PERIODS, PURCHASE_PRICE_LIMIT, insights_in, purchase_prices_for, require,
 };
 use crate::capability::Principal;
 use crate::chat_console::ensure_in_scope;
@@ -64,7 +63,7 @@ pub fn tool_label(tool: &str) -> &'static str {
         "sellium.panel" => "Mirando el panel de Sellium...",
         "sellium.sales" => "Calculando ventas de Sellium...",
         APPROVE_DOC => "Preparando la aprobación...",
-        _ => "Usando una herramienta...",
+        other => super::write_tools::label(other).unwrap_or("Usando una herramienta..."),
     }
 }
 
@@ -153,7 +152,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
                 "id": {"type": "string", "description": "UUID del documento."},
             }, "required": ["id"]}),
         ),
-        _ => return None,
+        other => super::write_tools::definition(other)?,
     };
     Some(LlmToolDef {
         name: name.to_string(),
@@ -172,17 +171,20 @@ pub struct DbTools {
     pub delimiter: String,
     /// The thread the run belongs to (pending actions hang from it).
     pub thread_id: Uuid,
+    /// The write actions the organization had enabled when the run started (a proposal reads
+    /// them again before storing anything).
+    pub enabled_actions: Vec<String>,
 }
 
 impl ToolExecutor for DbTools {
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
         // Defense in depth: the catalog already filtered what the model was offered, and the
         // executor asks the same question again with the caller's current capabilities.
-        if !crate::vantios::catalog(&self.principal).contains(&tool) {
+        if !crate::vantios::catalog(&self.principal, &self.enabled_actions).contains(&tool) {
             return Failed::new("No tenés acceso a esa herramienta.").output();
         }
-        if tool == APPROVE_DOC {
-            return match self.propose_approval(args).await {
+        if super::write_tools::is_write(tool) {
+            return match self.propose_write(tool, args).await {
                 Ok(output) => output,
                 Err(failed) => failed.output(),
             };
@@ -216,18 +218,18 @@ struct Found {
     data: String,
 }
 
-struct Failed {
+pub(super) struct Failed {
     summary: String,
 }
 
 impl Failed {
-    fn new(summary: &str) -> Self {
+    pub(super) fn new(summary: &str) -> Self {
         Self {
             summary: summary.to_string(),
         }
     }
 
-    fn output(self) -> ToolOutput {
+    pub(super) fn output(self) -> ToolOutput {
         ToolOutput {
             status: VantiosToolStatus::Error,
             content: format!("Error de la herramienta: {}", self.summary),
@@ -241,6 +243,9 @@ impl Failed {
 impl From<ApiError> for Failed {
     fn from(e: ApiError) -> Self {
         let summary = match e.status.as_u16() {
+            403 if e.code == "AI_ACTION_DISABLED" => {
+                "Esa acción no está habilitada para tu organización."
+            }
             403 => "No tenés acceso a eso.",
             404 => "No encontré lo que se pidió.",
             400 | 422 => "Los datos pedidos no son válidos.",
@@ -300,7 +305,7 @@ fn limit_arg(args: &Value, default: u32) -> u32 {
         .map_or(default, |n| n.clamp(1, MAX_LIST_ITEMS))
 }
 
-fn uuid_arg(args: &Value, key: &str, fallback: Option<Uuid>) -> Result<Uuid, Failed> {
+pub(super) fn uuid_arg(args: &Value, key: &str, fallback: Option<Uuid>) -> Result<Uuid, Failed> {
     match text_arg(args, key) {
         Some(raw) => Uuid::parse_str(&raw).map_err(|_| Failed::new("El id no es válido.")),
         None => fallback.ok_or_else(|| Failed::new("Falta el id.")),
@@ -328,7 +333,7 @@ impl DbTools {
         }
     }
 
-    fn object_name(&self, args: &Value) -> Result<String, Failed> {
+    pub(super) fn object_name(&self, args: &Value) -> Result<String, Failed> {
         text_arg(args, "object")
             .or_else(|| self.chip.as_ref().and_then(|c| c.object_api_name.clone()))
             .ok_or_else(|| Failed::new("Falta el objeto."))
@@ -508,61 +513,6 @@ impl DbTools {
         })
     }
 
-    /// Stores the approval of one document as a pending action. Nothing is approved here.
-    async fn propose_approval(&self, args: &Value) -> Result<ToolOutput, Failed> {
-        require_arconte(&self.principal, Cap::Approve)?;
-        require_arconte(&self.principal, Cap::Read)?;
-        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
-        let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        let doc = tx
-            .find_arconte_document(id, false)
-            .await
-            .map_err(|e| ApiError::internal(&e))?
-            .ok_or_else(|| Failed::new("No encontré ese documento."))?;
-        approvable(&doc).map_err(|_| Failed::new("Ese documento no se puede aprobar ahora."))?;
-        let title = format!("Aprobar {}", doc.code);
-        let summary = [
-            doc.supplier_name.clone(),
-            doc.total_amount
-                .as_deref()
-                .map(|t| format_money(doc.currency.as_deref(), t)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
-        let payload = json!({"id": doc.id.to_string()});
-        let expires_at = chrono::Utc::now() + chrono::Duration::minutes(PENDING_TTL_MINUTES);
-        let pending_action_id = tx
-            .insert_ai_pending_action(
-                self.thread_id,
-                self.principal.user.id,
-                APPROVE_DOC,
-                &payload,
-                &title,
-                &summary,
-                expires_at,
-            )
-            .await
-            .map_err(|e| ApiError::internal(&e))?
-            .ok_or_else(|| Failed::new("No pude preparar la acción."))?;
-        tx.commit().await.map_err(|e| ApiError::internal(&e))?;
-        Ok(ToolOutput {
-            status: VantiosToolStatus::Ok,
-            summary: "Esperando tu confirmación".into(),
-            content: format!(
-                "La acción «{title}» NO se ejecutó: quedó pendiente hasta que el usuario la confirme en pantalla. Avisale que tiene que confirmarla y no la repitas."
-            ),
-            sources: Vec::new(),
-            confirm: Some(Box::new(ConfirmRequest {
-                pending_action_id: pending_action_id.to_string(),
-                tool: APPROVE_DOC.into(),
-                title,
-                summary,
-            })),
-        })
-    }
-
     async fn insights(&self, args: &Value) -> Result<Found, Failed> {
         require_arconte(&self.principal, Cap::Read)?;
         let requested = days_arg(args)?;
@@ -579,18 +529,18 @@ impl DbTools {
     async fn purchase_prices(&self, args: &Value) -> Result<Found, Failed> {
         require_arconte(&self.principal, Cap::Read)?;
         let requested = days_arg(args)?;
-        let supplier = text_arg(args, "supplier").map(|s| s.to_lowercase());
+        let supplier = text_arg(args, "supplier");
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        let dto = purchase_prices_in(&mut tx, requested).await?;
-        let mut lines = dto.lines;
-        if let Some(needle) = &supplier {
-            lines.retain(|l| {
-                [&l.supplier_name, &l.supplier_tax_id]
-                    .into_iter()
-                    .flatten()
-                    .any(|v| v.to_lowercase().contains(needle))
-            });
-        }
+        // The supplier filter runs in SQL before the limit of lines: an old supplier is not cut
+        // off by newer lines of other suppliers.
+        let dto = purchase_prices_for(
+            &mut tx,
+            requested,
+            supplier.as_deref(),
+            PURCHASE_PRICE_LIMIT,
+        )
+        .await?;
+        let lines = dto.lines;
         let total = lines.len();
         // At most MAX_PRICE_LINES lines and MAX_PRICE_BYTES of JSON: more would be clipped mid-line.
         let mut shown_lines: Vec<Value> = Vec::new();
@@ -773,9 +723,14 @@ mod tests {
             assert_eq!(def.parameters["type"], "object", "{}", def.name);
             assert_ne!(tool_label(&def.name), "Usando una herramienta...");
         }
-        assert!(tool_defs(&["records.delete"]).is_empty());
+        assert!(tool_defs(&["records.create"]).is_empty());
         assert_eq!(tool_defs(&[APPROVE_DOC]).len(), 1);
         assert_ne!(tool_label(APPROVE_DOC), "Usando una herramienta...");
+        // Every write tool the catalogue can offer has a definition and a Spanish label.
+        for tool in super::super::write_tools::WRITE_KEYS {
+            assert_eq!(tool_defs(&[tool]).len(), 1, "{tool}");
+            assert_ne!(tool_label(tool), "Usando una herramienta...", "{tool}");
+        }
     }
 
     #[test]

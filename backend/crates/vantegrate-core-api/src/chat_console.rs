@@ -438,9 +438,9 @@ fn parse_folder(body: &Bytes) -> Result<Option<Uuid>, ApiError> {
 
 /// `{"userId": uuid|null, "group"?: text|null}`; an absent `group` keeps the current one.
 #[derive(Debug, PartialEq, Eq)]
-struct AssignInput {
-    user: Option<Uuid>,
-    group: Option<Option<String>>,
+pub(crate) struct AssignInput {
+    pub(crate) user: Option<Uuid>,
+    pub(crate) group: Option<Option<String>>,
 }
 
 fn parse_assign(body: &Bytes) -> Result<AssignInput, ApiError> {
@@ -771,7 +771,7 @@ fn actor_of(principal: &Principal) -> Actor {
 }
 
 /// Whether the conversation had activity inside the intervention window (TS `window.ts`).
-fn is_live(c: &ChatConversation, now: DateTime<Utc>) -> bool {
+pub(crate) fn is_live(c: &ChatConversation, now: DateTime<Utc>) -> bool {
     c.last_message_date >= now - Duration::hours(INTERVENTION_WINDOW_HOURS)
 }
 
@@ -1264,7 +1264,8 @@ fn control_snapshot(
     v
 }
 
-/// One immutable `setup_audit_trail` row, in the caller's transaction (before its commit).
+/// One immutable `setup_audit_trail` row, in the caller's transaction (before its commit). An
+/// `origin` (VantiOS: where the action came from) is added to the members of `after`.
 async fn audit(
     tx: &mut TenantTx,
     actor: Uuid,
@@ -1272,7 +1273,9 @@ async fn audit(
     id: Uuid,
     before: &serde_json::Value,
     after: &serde_json::Value,
+    origin: Option<&Value>,
 ) -> Result<(), ApiError> {
+    let after = with_origin(after, origin);
     tx.insert_setup_audit(&SetupAuditEntry {
         actor,
         action,
@@ -1280,10 +1283,19 @@ async fn audit(
         target_type: AUDIT_TARGET,
         target_key: &id.to_string(),
         before: Some(before),
-        after: Some(after),
+        after: Some(&after),
     })
     .await
     .map_err(|e| internal(&e))
+}
+
+/// `after` with the members of `origin` (an object) added.
+fn with_origin(after: &Value, origin: Option<&Value>) -> Value {
+    let mut out = after.clone();
+    if let (Some(Value::Object(extra)), Some(members)) = (origin, out.as_object_mut()) {
+        members.extend(extra.clone());
+    }
+    out
 }
 
 // ---- Mutations ----------------------------------------------------------------------------
@@ -1316,10 +1328,26 @@ async fn set_human_in_the_loop(
         Action::Execute,
     )?;
 
-    let actor = actor_of(&principal);
-    let now = Utc::now();
     let mut tx = begin(&state, &principal.tenant).await?;
-    ensure_in_scope(&mut tx, &licence, id).await?;
+    let dto = hitl_in_tx(&mut tx, &licence, &principal, id, on, unassign, None).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(dto))
+}
+
+/// Take or return control inside the caller's transaction (the caller commits): the REST route
+/// and VantiOS' confirmation both run exactly this, after checking the take/return capability.
+pub(crate) async fn hitl_in_tx(
+    tx: &mut TenantTx,
+    licence: &ConsoleLicence,
+    principal: &Principal,
+    id: Uuid,
+    on: bool,
+    unassign: bool,
+    origin: Option<&Value>,
+) -> Result<ChatConversationDto, ApiError> {
+    let actor = actor_of(principal);
+    let now = Utc::now();
+    ensure_in_scope(tx, licence, id).await?;
     let current = tx
         .lock_chat_conversation(id)
         .await
@@ -1369,7 +1397,7 @@ async fn set_human_in_the_loop(
         assignee = None;
     }
     audit(
-        &mut tx,
+        tx,
         principal.user.id,
         if on { "take_control" } else { "return_control" },
         id,
@@ -1379,6 +1407,7 @@ async fn set_human_in_the_loop(
             group,
         ),
         &control_snapshot(on, assignee, group),
+        origin,
     )
     .await?;
     // Non-fatal (as in TS): a rule failure is logged and the take/return still commits.
@@ -1389,9 +1418,7 @@ async fn set_human_in_the_loop(
     {
         tracing::warn!(conversation = %id, error = %rule_error, "chat folder rules failed after a human-in-the-loop change");
     }
-    let dto = one_conversation_dto(&mut tx, id, principal.user.id).await?;
-    tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(dto))
+    one_conversation_dto(tx, id, principal.user.id).await
 }
 
 /// Operator reply: stores a `human` message and queues it for the channel in one transaction
@@ -1835,9 +1862,24 @@ async fn assign(
     let id = conversation_id(&raw_id)?;
     let input = parse_assign(&body)?;
     let principal = guard.principal;
-    let actor = actor_of(&principal);
     let mut tx = begin(&state, &principal.tenant).await?;
-    ensure_in_scope(&mut tx, &licence, id).await?;
+    let dto = assign_in_tx(&mut tx, &licence, &principal, id, &input, None).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(dto))
+}
+
+/// The assignment inside the caller's transaction (the caller commits): the REST route and
+/// VantiOS' confirmation both run exactly this, after checking the transfer capability.
+pub(crate) async fn assign_in_tx(
+    tx: &mut TenantTx,
+    licence: &ConsoleLicence,
+    principal: &Principal,
+    id: Uuid,
+    input: &AssignInput,
+    origin: Option<&Value>,
+) -> Result<ChatConversationDto, ApiError> {
+    let actor = actor_of(principal);
+    ensure_in_scope(tx, licence, id).await?;
     let current = tx
         .lock_chat_conversation(id)
         .await
@@ -1863,7 +1905,7 @@ async fn assign(
     {
         AssignOutcome::Assigned(updated) => {
             audit(
-                &mut tx,
+                tx,
                 principal.user.id,
                 "assign",
                 id,
@@ -1875,6 +1917,7 @@ async fn assign(
                     updated.assigned_user_id,
                     updated.assignment_group_key.as_deref(),
                 ),
+                origin,
             )
             .await?;
         }
@@ -1885,9 +1928,7 @@ async fn assign(
             return Err(conflict(code::USER_INACTIVE, "the user is not active"));
         }
     }
-    let dto = one_conversation_dto(&mut tx, id, principal.user.id).await?;
-    tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(dto))
+    one_conversation_dto(tx, id, principal.user.id).await
 }
 
 /// Folder rules after a state change; non-fatal like after a HITL change (a failure is logged and
@@ -1913,9 +1954,26 @@ async fn set_closed(
     close: bool,
 ) -> Result<Json<ChatConversationDto>, ApiError> {
     let id = conversation_id(raw_id)?;
-    let actor = actor_of(&principal);
     let mut tx = begin(state, &principal.tenant).await?;
-    ensure_in_scope(&mut tx, &licence, id).await?;
+    let dto = set_closed_in_tx(&mut tx, &licence, &principal, id, close, None).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(dto))
+}
+
+/// Close or reopen inside the caller's transaction (the caller commits): the REST route and
+/// VantiOS' confirmation both run exactly this, after checking the close capability. The REST
+/// route writes console events only; with an `origin` (VantiOS) it also writes a `setup_audit_trail`
+/// row, which the route has never written and still does not.
+pub(crate) async fn set_closed_in_tx(
+    tx: &mut TenantTx,
+    licence: &ConsoleLicence,
+    principal: &Principal,
+    id: Uuid,
+    close: bool,
+    origin: Option<&Value>,
+) -> Result<ChatConversationDto, ApiError> {
+    let actor = actor_of(principal);
+    ensure_in_scope(tx, licence, id).await?;
     let current = tx
         .lock_chat_conversation(id)
         .await
@@ -1938,10 +1996,20 @@ async fn set_closed(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(conversation_not_found)?;
-    refile(&mut tx, id, if close { "closing" } else { "reopening" }).await?;
-    let dto = one_conversation_dto(&mut tx, id, principal.user.id).await?;
-    tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(dto))
+    if origin.is_some() {
+        audit(
+            tx,
+            principal.user.id,
+            if close { "close" } else { "reopen" },
+            id,
+            &serde_json::json!({"isClosed": current.is_closed}),
+            &serde_json::json!({"isClosed": close}),
+            origin,
+        )
+        .await?;
+    }
+    refile(tx, id, if close { "closing" } else { "reopening" }).await?;
+    one_conversation_dto(tx, id, principal.user.id).await
 }
 
 async fn close_conversation(

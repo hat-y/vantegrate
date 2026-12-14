@@ -21,18 +21,37 @@ use vantegrate_core_types::vantios::{
 };
 
 use super::VantiosUser;
+use super::actions_catalog;
 use super::tools::{APPROVE_DOC, require_arconte};
+use super::write_tools::{
+    self, ASSIGN_THREAD, CLOSE_THREAD, DELETE_RECORD, EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC,
+    RESTORE_RECORD, RETURN_CONTROL, TAKE_CONTROL,
+};
 use crate::app::AppState;
 use crate::arconte_documents::{Cap, approve_in_tx};
 use crate::capability::Principal;
 use crate::error::ApiError;
+use crate::modules::console_licence;
 use crate::permission_sets::{begin, internal};
 
 const NOT_PENDING: &str = "AI_ACTION_NOT_PENDING";
-const UNKNOWN_ACTION: &str = "AI_ACTION_UNSUPPORTED";
+pub(super) const UNKNOWN_ACTION: &str = "AI_ACTION_UNSUPPORTED";
+const DISABLED: &str = "AI_ACTION_DISABLED";
 
-/// The capabilities a tool needs, asked at the moment of running it.
-pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), ApiError> {
+/// What a confirmed write reports: the line the panel shows as the result.
+pub(super) struct WriteDone {
+    pub summary: String,
+}
+
+/// The gate of a write tool, asked both when it is offered/proposed and when it is confirmed: the
+/// `vantios` licence, the action enabled by the admin for this organization (`enabled`, the
+/// tenant's `enabled_actions`) AND the same capability (and licence, and visible app) that the REST
+/// route of the screen asks. A tool the catalogue does not implement is refused.
+pub(super) fn write_allowed(
+    principal: &Principal,
+    enabled: &[String],
+    tool: &str,
+) -> Result<(), ApiError> {
     if !principal
         .modules
         .iter()
@@ -40,15 +59,60 @@ pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), Api
     {
         return Err(ApiError::forbidden("module 'vantios' is not licensed"));
     }
+    let Some(entry) = actions_catalog::find(tool).filter(|_| write_tools::is_write(tool)) else {
+        return Err(ApiError::conflict(
+            UNKNOWN_ACTION,
+            "Esta acción ya no se puede ejecutar.",
+        ));
+    };
+    if !enabled.iter().any(|k| k == tool) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            DISABLED,
+            "Esta acción está desactivada para tu organización. Un administrador puede activarla en Setup › VantiOS.",
+        ));
+    }
     match tool {
-        APPROVE_DOC => {
-            require_arconte(principal, Cap::Approve)?;
+        // The Arconte routes: licence, the visible app, the action's grant (`setup:manage` passes);
+        // the document is read to word the card, so reading it is required too.
+        APPROVE_DOC | REPROCESS_DOC | EXPORT_DOCS => {
+            let cap = match tool {
+                APPROVE_DOC => Cap::Approve,
+                REPROCESS_DOC => Cap::Edit,
+                _ => Cap::Export,
+            };
+            require_arconte(principal, cap)?;
             require_arconte(principal, Cap::Read)
         }
+        ASSIGN_THREAD | CLOSE_THREAD | REOPEN_THREAD | TAKE_CONTROL | RETURN_CONTROL => {
+            console_licence(&principal.modules).ok_or_else(|| {
+                ApiError::module_not_licensed(vantegrate_core_types::modules::SELLIUM_CHAT)
+            })?;
+            require_catalogue_capability(principal, entry)
+        }
+        DELETE_RECORD | RESTORE_RECORD => require_catalogue_capability(principal, entry),
         _ => Err(ApiError::conflict(
             UNKNOWN_ACTION,
             "Esta acción ya no se puede ejecutar.",
         )),
+    }
+}
+
+/// The capability the catalogue declares for the action: 403 naming it when missing.
+fn require_catalogue_capability(
+    principal: &Principal,
+    entry: &actions_catalog::ActionSpec,
+) -> Result<(), ApiError> {
+    let cap = &entry.capability;
+    if cap.held_by_caps(&principal.capabilities) {
+        return Ok(());
+    }
+    match cap.resource_key {
+        Some(name) => principal.require(cap.resource_type, name, cap.action),
+        None => Err(ApiError::forbidden(format!(
+            "missing capability {}",
+            cap.label()
+        ))),
     }
 }
 
@@ -107,7 +171,8 @@ pub(super) async fn confirm(
         tx.commit().await.map_err(|e| internal(&e))?;
         return Err(not_pending());
     }
-    if !tx.ai_settings().await.map_err(|e| internal(&e))?.enabled {
+    let settings = tx.ai_settings().await.map_err(|e| internal(&e))?;
+    if !settings.enabled {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "VANTIOS_DISABLED",
@@ -128,17 +193,22 @@ pub(super) async fn confirm(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(ApiError::not_found)?;
-    write_allowed(&principal, &action.tool_name)?;
+    // The capability and the admin's switch are asked again NOW: whatever changed since the
+    // proposal wins, and a refusal drops the transaction (the action stays pending).
+    write_allowed(&principal, &settings.enabled_actions, &action.tool_name)?;
     let result_summary = execute(&mut tx, &principal, &action).await?;
     let at = approved_at_label(Utc::now());
-    tx.insert_ai_message(
-        action.thread_id,
-        "assistant",
-        &format!("Aprobado por {} · {at}", principal.user.display_name),
-        &json!([]),
-    )
-    .await
-    .map_err(|e| internal(&e))?;
+    let message = if action.tool_name == APPROVE_DOC {
+        format!("Aprobado por {} · {at}", principal.user.display_name)
+    } else {
+        format!(
+            "{} · confirmado por {} · {at}",
+            action.title, principal.user.display_name
+        )
+    };
+    tx.insert_ai_message(action.thread_id, "assistant", &message, &json!([]))
+        .await
+        .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(VantiosActionDecisionDto {
         status: VantiosPendingStatus::Confirmed,
@@ -218,6 +288,9 @@ async fn execute(
 ) -> Result<String, ApiError> {
     match action.tool_name.as_str() {
         APPROVE_DOC => approve_document(tx, principal, action).await,
+        tool if write_tools::is_write(tool) => {
+            Ok(write_tools::execute(tx, principal, action).await?.summary)
+        }
         _ => Err(ApiError::conflict(
             UNKNOWN_ACTION,
             "Esta acción ya no se puede ejecutar.",
@@ -238,11 +311,7 @@ async fn approve_document(
         .and_then(|v| v.as_str())
         .and_then(|s| Uuid::parse_str(s).ok())
         .ok_or_else(|| ApiError::conflict(UNKNOWN_ACTION, "La acción guardada no es válida."))?;
-    let origin = json!({
-        "initiatedFrom": "vantios",
-        "pendingActionId": action.id.to_string(),
-        "threadId": action.thread_id.to_string(),
-    });
+    let origin = write_tools::origin_of(action);
     let row = approve_in_tx(tx, principal.user.id, id, Some(origin)).await?;
     Ok(format!("Documento {} aprobado.", row.code))
 }

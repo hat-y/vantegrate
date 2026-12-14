@@ -15,7 +15,7 @@ fn grants(g: &[&str]) -> Vec<String> {
 }
 
 /// A document in `review`, returned as `(id, code)`.
-async fn review_doc(supplier: &str) -> (Uuid, String) {
+pub(crate) async fn review_doc(supplier: &str) -> (Uuid, String) {
     let id = Uuid::now_v7();
     let code: String = sqlx::query_scalar(
         "INSERT INTO arconte_documents (id, tenant_id, status, source, supplier_name, \
@@ -102,6 +102,7 @@ struct Proposal {
 async fn propose(token: &str, doc: Uuid) -> Proposal {
     stub::ensure();
     reset_settings().await;
+    enable_actions(&["arconte.approve_doc"]).await;
     let base_url = env("TENANCY_BASE_URL");
     let thread = new_thread(&base_url, ACME, token, None).await;
     let text = format!("[[S:approve|{doc}]] aprobá ese documento");
@@ -136,6 +137,7 @@ async fn decide(token: &str, action: &str, verb: &str, body: Option<Value>) -> R
 async fn the_write_tool_is_offered_only_with_the_write_capability() {
     stub::ensure();
     reset_settings().await;
+    enable_actions(&["arconte.approve_doc"]).await;
     let base_url = env("TENANCY_BASE_URL");
     let offered = |token: String| {
         let base_url = base_url.clone();
@@ -148,7 +150,8 @@ async fn the_write_tool_is_offered_only_with_the_write_capability() {
             stub::since(before)[0].tools()
         }
     };
-    let reader = offered(user_with(&grants(&["arconte_documents:read"])).await).await;
+    let reader =
+        offered(user_with(&grants(&["app.arconte:visible", "arconte_documents:read"])).await).await;
     assert!(reader.contains(&"arconte.list_docs".to_string()));
     assert!(
         !reader.contains(&"arconte.approve_doc".to_string()),

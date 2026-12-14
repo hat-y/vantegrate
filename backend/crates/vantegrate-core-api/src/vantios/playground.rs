@@ -330,6 +330,8 @@ pub(super) async fn run(
             chip: None,
             delimiter: new_data_delimiter(),
             thread_id: Uuid::nil(),
+            // The playground never writes: no action is enabled for it.
+            enabled_actions: Vec::new(),
         },
         allowed: catalog.iter().map(|n| (*n).to_string()).collect(),
     };
@@ -430,6 +432,7 @@ mod tests {
     fn the_playground_never_offers_a_write_tool_even_with_every_capability() {
         let everything = caps(&[
             "setup:manage",
+            "app.arconte:visible",
             "arconte_documents:read",
             "arconte_documents:edit",
             "tool.chat-console-read:execute",

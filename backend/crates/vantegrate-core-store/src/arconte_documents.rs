@@ -929,11 +929,16 @@ impl TenantTx {
     }
 
     /// Priced lines of approved and exported documents whose invoice date (or arrival day) is on
-    /// or after `since`. At most 2000, newest invoice first.
+    /// or after `since`, newest invoice first, at most `limit`. A `supplier` text keeps only the
+    /// documents whose supplier name or tax id contains it (case-insensitive, taken literally):
+    /// the filter runs in SQL BEFORE the limit, so an old supplier is not cut off by newer lines.
     pub async fn arconte_purchase_prices(
         &mut self,
         since: NaiveDate,
+        supplier: Option<&str>,
+        limit: i64,
     ) -> Result<Vec<ArcontePurchasePriceRow>, StoreError> {
+        let pattern = supplier.map(like_pattern);
         Ok(sqlx::query_as(
             "SELECT d.id AS document_id, d.code, d.supplier_name, d.supplier_tax_id, \
                     COALESCE(d.issue_date, (d.created_at AT TIME ZONE $2)::date) AS issue_date, \
@@ -947,13 +952,60 @@ impl TenantTx {
                AND l.description IS NOT NULL AND btrim(l.description) <> '' \
                AND l.unit_price IS NOT NULL \
                AND COALESCE(d.issue_date, (d.created_at AT TIME ZONE $2)::date) >= $1 \
+               AND ($3::text IS NULL OR d.supplier_name ILIKE $3 OR d.supplier_tax_id ILIKE $3) \
              ORDER BY 5 DESC, d.code, l.line_number \
-             LIMIT 2000",
+             LIMIT $4",
         )
         .bind(since)
         .bind(ARCONTE_BUSINESS_TIMEZONE)
+        .bind(pattern)
+        .bind(limit)
         .fetch_all(&mut **self)
         .await?)
+    }
+
+    /// What an export of `ids` (every approved document when empty) would carry, as the export
+    /// itself selects it: `(id)` of each document and, per currency, how many and their total.
+    pub async fn arconte_export_preview(
+        &mut self,
+        ids: &[Uuid],
+    ) -> Result<(Vec<Uuid>, Vec<(Option<String>, i64, String)>), StoreError> {
+        let mut q = QueryBuilder::new(
+            "SELECT id, currency, total_amount::text FROM arconte_documents \
+             WHERE deleted_at IS NULL AND ",
+        );
+        if ids.is_empty() {
+            q.push("status = 'approved'");
+        } else {
+            q.push("status IN ('approved', 'exported') AND id = ANY(")
+                .push_bind(ids.to_vec())
+                .push(")");
+        }
+        q.push(" ORDER BY issue_date, code LIMIT 500");
+        let rows: Vec<(Uuid, Option<String>, Option<String>)> =
+            q.build_query_as().fetch_all(&mut **self).await?;
+        let found = rows.iter().map(|r| r.0).collect();
+        let mut sums = Vec::new();
+        for currency in rows
+            .iter()
+            .map(|r| r.1.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            let in_currency: Vec<Uuid> = rows
+                .iter()
+                .filter(|r| r.1 == currency)
+                .map(|r| r.0)
+                .collect();
+            let total: String = sqlx::query_scalar(
+                "SELECT COALESCE(sum(total_amount), 0)::text FROM arconte_documents \
+                 WHERE id = ANY($1)",
+            )
+            .bind(&in_currency)
+            .fetch_one(&mut **self)
+            .await?;
+            sums.push((currency, in_currency.len() as i64, total));
+        }
+        Ok((found, sums))
     }
 }
 

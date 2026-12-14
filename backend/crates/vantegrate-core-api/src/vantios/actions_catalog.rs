@@ -4,12 +4,13 @@
 //!
 //! Setup > VantiOS lists it (`GET /admin/vantios/actions`) and validates `enabledActions` against
 //! it; migration 0049 repeats the keys in the `ai_actions_valid` CHECK (a test keeps both equal).
-//! It is NOT yet the run catalogue: T15/T16 wire "permission AND enabled" into the turn.
+//! The run catalogue offers a write tool only when the person holds the capability AND the tenant
+//! enabled the action (`vantios::catalog`, re-asked at confirm time in `actions`).
 
 use vantegrate_core_types::chat::{
     TOOL_CLOSE, TOOL_RETURN_CONTROL, TOOL_TAKE_CONTROL, TOOL_TRANSFER,
 };
-use vantegrate_core_types::grants::{Action, Grant, ResourceType, SETUP_KEY};
+use vantegrate_core_types::grants::{Action, CapabilitySet, Grant, ResourceType, SETUP_KEY};
 use vantegrate_core_types::vantios::VantiosActionGroup;
 
 /// What the REST route of the screen asks of the person.
@@ -34,6 +35,28 @@ impl RequiredCapability {
             ResourceType::Object | ResourceType::Field | ResourceType::Setup => "",
         };
         format!("{prefix}{key}:{}", self.action.name())
+    }
+
+    /// Whether a person's effective capabilities hold it (the same rule as [`Self::held_by`]).
+    /// `resource_key: None` means "on at least one object": an object grant, which has neither a
+    /// `tool.`/`tab.`/`app.` prefix nor a `.` (field grants are `<object>.<field>`).
+    pub fn held_by_caps(&self, caps: &CapabilitySet) -> bool {
+        if self.setup_manage_bypasses && caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage)
+        {
+            return true;
+        }
+        match self.resource_key {
+            Some(key) => caps.allows(self.resource_type, key, self.action),
+            None => {
+                let suffix = format!(":{}", self.action.name());
+                self.resource_type == ResourceType::Object
+                    && caps.permissions().iter().any(|p| {
+                        p.ends_with(&suffix)
+                            && !p.contains('.')
+                            && p != &format!("{SETUP_KEY}{suffix}")
+                    })
+            }
+        }
     }
 
     /// Whether a permission set with these grants holds the capability.
@@ -155,6 +178,7 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
         label: "Reabrir conversación",
         description: "Reabre una conversación cerrada de la consola.",
         group: A,
+        // Intentional: the REST reopen route is gated by chat-console-close, not a separate tool.
         capability: cap(ResourceType::Tool, TOOL_CLOSE, Action::Execute),
         reversible: true,
         risk_note: "La conversación vuelve a la bandeja abierta.",

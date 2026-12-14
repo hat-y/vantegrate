@@ -240,7 +240,14 @@ async fn the_model_is_only_offered_the_tools_the_caller_may_use() {
         "no arconte_documents:read, no Arconte tools: {none:?}"
     );
     assert!(!none.iter().any(|t| t == "console.summarize_thread"));
-    let reader = offered(user_with(&["arconte_documents:read".to_string()]).await).await;
+    let reader = offered(
+        user_with(&[
+            "app.arconte:visible".to_string(),
+            "arconte_documents:read".to_string(),
+        ])
+        .await,
+    )
+    .await;
     assert!(reader.contains(&"arconte.list_docs".to_string()));
     assert!(reader.contains(&"arconte.get_doc".to_string()));
     for write in [

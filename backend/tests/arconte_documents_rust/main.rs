@@ -13,6 +13,7 @@ mod access;
 mod export;
 mod insights;
 mod list;
+mod pins;
 mod settings;
 mod transitions;
 
