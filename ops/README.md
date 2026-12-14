@@ -86,3 +86,7 @@ Then `DATABASE_URL=postgres://vantegrate_app:<app password>@postgres:5432/vanteg
 ## Rollback
 
 CD stores the previous image in `/opt/vantegrate-core/.previous_image` and restores it if the deploy fails. Migrations are forward-only and run before the swap, so keep them expand/contract compatible with the previous image.
+
+## Settings from GitHub (workflow `configure-env`)
+
+`CHAT_OPENROUTER_KEY`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `SMTP_FROM` can live as secrets of the `production` environment (`gh secret set <NAME> --env production`, which prompts for the value) and be written into `/opt/vantegrate-core/vars.env` with Actions › configure-env › Run workflow. Only keys whose secret is set are written; the previous file is kept as `vars.env.bak`, core-api is recreated, and the old file is restored if it does not become healthy.
