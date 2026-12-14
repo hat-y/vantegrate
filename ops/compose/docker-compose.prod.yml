@@ -176,7 +176,10 @@ services:
   # One-shot production tenant provisioning (L187 decision 3; idempotent). The tenant file is
   # mounted from the host (deploy/tenants/<slug>.toml, copied to ./tenants by the operator; provision requires the file name <slug>.toml):
   #   docker compose ... --profile tools run --rm provision --file /tenants/<slug>.toml
-  # The first admin's one-time password is printed once on stdout.
+  # Every user it creates gets the invitation e-mail (same as Setup; 48 h link): it needs the SMTP
+  # settings and the link base of core-api, and a route out to the SMTP server (the `edge` network;
+  # `backend-db` is internal). It refuses to run, before touching the DB, without SMTP_USERNAME /
+  # SMTP_PASSWORD. stdout: `invited<TAB>email` per mail sent, no secrets.
   provision:
     image: ${CORE_API_IMAGE:?CORE_API_IMAGE is required (digest-pinned)}
     entrypoint: ["vantegrate-core-api", "provision"]
@@ -184,10 +187,20 @@ services:
     restart: "no"
     environment:
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL is required (role vantegrate_migrator)}
+      BASE_DOMAIN: ${BASE_DOMAIN:?BASE_DOMAIN is required (bare domain, e.g. vantegrate.com)}
+      PUBLIC_WEB_URL_TEMPLATE: ${PUBLIC_WEB_URL_TEMPLATE:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-}
+      SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-}
     volumes:
       - ./tenants:/tenants:ro
     networks:
       - backend-db
+      - edge
     depends_on:
       postgres:
         condition: service_healthy

@@ -458,8 +458,9 @@ STORAGE_S3_ACCESS_KEY_ID="$STORAGE_S3_ACCESS_KEY_ID" STORAGE_S3_SECRET_ACCESS_KE
 STORAGE_S3_PATH_STYLE=true \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test object_storage -- --ignored
 
-echo "[rust] provision_rust (provision command: tenant + roles + sets + licences + navigation + users with one-time passwords that log in, idempotent re-run without output, dev_fixture / CHANGE-ME / invalid files refused with nothing written, existing users untouched)"
+echo "[rust] provision_rust (provision command: tenant + roles + sets + licences + navigation + new users invited by e-mail (one mail each, link redeemable, no password anywhere), idempotent re-run without output or mail, failed send reported and re-invited by the next run, missing SMTP / link settings refused with nothing written, dev_fixture / CHANGE-ME / invalid files refused with nothing written, existing users untouched)"
 PROVISION_BIN="$BIN" PROVISION_MIGRATION_DATABASE_URL="$MIGRATOR_URL" \
+PROVISION_SMTP_HOST="$HOST" PROVISION_SMTP_PORT="$SMTP_SINK_PORT" \
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
   perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test provision_rust -- --ignored
 
