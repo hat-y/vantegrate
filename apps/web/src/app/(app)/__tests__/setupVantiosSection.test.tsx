@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The VantiOS Setup entries: only tenants holding the `vantios` licence see the VantiOS group in
-// Administración (sidebar and pages), its items open their pages, and every one of them needs `setup:manage` (S22).
+// Administración (sidebar and pages), its four items (General, Modelos, Consumo y topes and
+// Instrucciones por cliente) open their pages, and every one of them needs `setup:manage` (S22).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startStubBackend } from '@/core/lib/backend/__tests__/stubServer';
