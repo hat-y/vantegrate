@@ -354,6 +354,7 @@ async fn the_profile_goes_draft_publish_versions_restore_and_diff_without_touchi
     empty.assert_status(200);
     assert!(empty.body["published"].is_null() && empty.body["draft"].is_null());
     assert_eq!(empty.body["nucleoVersion"], "1.4");
+    assert_eq!(empty.body["tenantName"], "Acme Corp");
     for path in ["/draft/diff", "/draft/review"] {
         let method = if path.ends_with("diff") {
             Method::GET
@@ -1363,4 +1364,147 @@ async fn suggestions_come_from_the_settings_and_fall_back_to_the_built_in_ones()
     .await;
     assert_eq!(denied.status, 403);
     reset_settings().await;
+}
+
+// ---- T8 debt: playground isolation, publish audit, restore audit ------------------------------
+
+async fn audit_after(action: &str, key: &str) -> Vec<Value> {
+    let pool = sql().await;
+    sqlx::query_scalar(
+        "SELECT after FROM setup_audit_trail WHERE tenant_id = $1 AND section = 'vantios' \
+         AND action = $2 AND target_key = $3 ORDER BY created_at, id",
+    )
+    .bind(tenant_id(&pool).await)
+    .bind(action)
+    .bind(key)
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_profile_shows_the_callers_own_tenant_name() {
+    let globex_token = login_at(
+        &env("TENANCY_BASE_URL"),
+        "globex.localhost",
+        &env("CONTRACT_USERNAME"),
+        None,
+    )
+    .await;
+    let res = call(
+        Method::GET,
+        "globex.localhost",
+        &format!("{ADMIN}/profile"),
+        Some(&globex_token),
+        None,
+    )
+    .await;
+    res.assert_status(200);
+    assert_eq!(res.body["tenantName"], "Globex Corp");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_playground_with_another_tenants_permission_set_is_a_404_and_writes_nothing() {
+    stub::ensure();
+    reset_settings().await;
+    let token = admin().await;
+    // A set that exists only in globex.
+    let globex_token = login_at(
+        &env("TENANCY_BASE_URL"),
+        "globex.localhost",
+        &env("CONTRACT_USERNAME"),
+        None,
+    )
+    .await;
+    let foreign = base("vos-foreign-");
+    call(
+        Method::POST,
+        "globex.localhost",
+        "/api/v1/permission-sets",
+        Some(&globex_token),
+        Some(
+            json!({ "key": foreign, "label": "Solo globex", "grants": ["arconte_documents:read"] }),
+        ),
+    )
+    .await
+    .assert_status(201);
+
+    let counts = || async {
+        (
+            count_where("ai_threads", "true").await,
+            count_where("ai_messages", "true").await,
+            count_where("ai_run_events", "true").await,
+            count_where("ai_pending_actions", "true").await,
+            count_where("ai_usage_ledger", "true").await,
+        )
+    };
+    let before = counts().await;
+    let calls = stub::count();
+    let res = playground_post(&token, json!({"text": "hola", "asPermissionSet": foreign})).await;
+    assert_eq!(res.status(), 404);
+    assert_eq!(counts().await, before, "nothing was written");
+    assert_eq!(stub::count(), calls, "the model was never called");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_publish_audit_matches_the_row_published_even_when_the_draft_is_edited_meanwhile() {
+    reset_profiles().await;
+    let token = admin().await;
+    for round in 0..12 {
+        let mut body = draft_body(&format!("ronda {round} A"));
+        body["note"] = json!("a");
+        // 200 when the previous round's racing edit already opened a draft, 201 otherwise.
+        let first = admin_call(Method::PUT, "/draft", &token, Some(body)).await;
+        assert!(matches!(first.status.as_u16(), 200 | 201), "{}", first.body);
+        let mut edit = draft_body(&format!("ronda {round} B"));
+        edit["note"] = json!("b");
+        let (published, _edited) = tokio::join!(
+            admin_call(Method::POST, "/publish", &token, None),
+            admin_call(Method::PUT, "/draft", &token, Some(edit)),
+        );
+        published.assert_status(200);
+        let version = published.body["version"].as_i64().unwrap();
+        let row = admin_call(Method::GET, &format!("/versions/{version}"), &token, None).await;
+        row.assert_status(200);
+        let audited = audit_after("publish", &version.to_string()).await;
+        assert_eq!(audited.len(), 1, "round {round}: {audited:?}");
+        assert_eq!(
+            audited[0]["content"], row.body["content"],
+            "round {round}: the audit says what was published"
+        );
+        assert_eq!(audited[0]["version"], version);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn restoring_a_version_whose_content_equals_the_draft_is_still_audited_as_a_noop() {
+    reset_profiles().await;
+    let token = admin().await;
+    admin_call(Method::PUT, "/draft", &token, Some(draft_body("Base")))
+        .await
+        .assert_status(201);
+    admin_call(Method::POST, "/publish", &token, None)
+        .await
+        .assert_status(200);
+    // First restore: a new draft with the content of v1.
+    admin_call(Method::POST, "/versions/1/restore", &token, None)
+        .await
+        .assert_status(200);
+    let before = audit().await.len();
+    // The note of a restored draft is rewritten by the restore itself, so the second one is
+    // identical to the draft that now exists.
+    admin_call(Method::POST, "/versions/1/restore", &token, None)
+        .await
+        .assert_status(200);
+    let rows = audit().await;
+    assert_eq!(rows.len(), before + 1, "the no-op restore leaves a trace");
+    let last = rows.last().unwrap();
+    assert_eq!((last.0.as_str(), last.1.as_str()), ("restore", "profile"));
+    let after = audit_after("restore", &last.2).await;
+    assert_eq!(after.last().unwrap()["noop"], true);
+    assert_eq!(after.last().unwrap()["restoredFrom"], 1);
 }

@@ -11,43 +11,25 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use chrono::Utc;
+use chrono::{FixedOffset, Utc};
 use serde_json::json;
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
-use vantegrate_core_store::arconte_documents::ArconteDocumentRow;
-use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::vantios::AiPendingAction;
-use vantegrate_core_types::vantios::{VantiosActionDecisionDto, VantiosPendingStatus};
+use vantegrate_core_types::vantios::{
+    VantiosActionDecisionDto, VantiosPendingActionDto, VantiosPendingStatus,
+};
 
 use super::VantiosUser;
 use super::tools::{APPROVE_DOC, require_arconte};
 use crate::app::AppState;
-use crate::arconte_documents::{Cap, validation_has_error};
+use crate::arconte_documents::{Cap, approve_in_tx};
 use crate::capability::Principal;
-use crate::error::{ApiError, code};
+use crate::error::ApiError;
 use crate::permission_sets::{begin, internal};
 
 const NOT_PENDING: &str = "AI_ACTION_NOT_PENDING";
 const UNKNOWN_ACTION: &str = "AI_ACTION_UNSUPPORTED";
-
-/// `Ok` when an Arconte document can be approved in its current state (the rules of
-/// `POST /arconte/documents/:id/approve`).
-pub(super) fn approvable(row: &ArconteDocumentRow) -> Result<(), ApiError> {
-    if !matches!(row.status.as_str(), "review" | "validated") {
-        return Err(ApiError::conflict(
-            code::ARCONTE_INVALID_STATE,
-            "Solo se puede aprobar un documento en Revisión o Validado.",
-        ));
-    }
-    if validation_has_error(&row.validation) {
-        return Err(ApiError::conflict(
-            code::ARCONTE_VALIDATION_ERRORS,
-            "El documento tiene errores de validación sin resolver: corregilos antes de aprobar.",
-        ));
-    }
-    Ok(())
-}
 
 /// The capabilities a tool needs, asked at the moment of running it.
 pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), ApiError> {
@@ -89,6 +71,15 @@ pub(super) fn format_money(currency: Option<&str>, amount: &str) -> String {
         Some(other) => other.to_string(),
     };
     format!("{prefix} {sign}{grouped},{frac}")
+}
+
+/// The time shown in the follow-up message.
+fn approved_at_label(at: chrono::DateTime<Utc>) -> String {
+    // Argentina has no DST: a fixed UTC-3 is exact for America/Argentina/Buenos_Aires (as in
+    // `vantios_prompt`).
+    let offset = FixedOffset::west_opt(3 * 3600)
+        .unwrap_or_else(|| FixedOffset::east_opt(0).expect("UTC offset"));
+    at.with_timezone(&offset).format("%H:%M").to_string()
 }
 
 fn not_pending() -> ApiError {
@@ -139,7 +130,7 @@ pub(super) async fn confirm(
         .ok_or_else(ApiError::not_found)?;
     write_allowed(&principal, &action.tool_name)?;
     let result_summary = execute(&mut tx, &principal, &action).await?;
-    let at = Utc::now().format("%H:%M");
+    let at = approved_at_label(Utc::now());
     tx.insert_ai_message(
         action.thread_id,
         "assistant",
@@ -153,6 +144,32 @@ pub(super) async fn confirm(
         status: VantiosPendingStatus::Confirmed,
         result_summary,
     }))
+}
+
+/// The caller's own actions still waiting (not decided, not expired), newest first: how the panel
+/// recovers a proposal whose `ACTION_CONFIRM_REQUIRED` it never saw.
+pub(super) async fn list_pending(
+    State(state): State<AppState>,
+    guard: VantiosUser,
+) -> Result<Json<Vec<VantiosPendingActionDto>>, ApiError> {
+    let mut tx = begin(&state, &guard.principal.tenant).await?;
+    let actions = tx
+        .list_open_ai_pending_actions(guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(Json(
+        actions
+            .into_iter()
+            .map(|a| VantiosPendingActionDto {
+                id: a.id.to_string(),
+                tool: a.tool_name,
+                title: a.title,
+                summary: a.summary,
+                status: VantiosPendingStatus::Pending,
+                expires_at: a.expires_at.to_rfc3339(),
+            })
+            .collect(),
+    ))
 }
 
 pub(super) async fn reject(
@@ -208,8 +225,8 @@ async fn execute(
     }
 }
 
-/// The REST approval (`approve_document`): same state and validation rules, same store call; the
-/// audit row says the approval was initiated from VantiOS.
+/// The REST approval (`arconte_documents::approve_in_tx`): same locked read, state and validation
+/// rules, store call and audit row; the audit row says the approval was initiated from VantiOS.
 async fn approve_document(
     tx: &mut TenantTx,
     principal: &Principal,
@@ -221,52 +238,29 @@ async fn approve_document(
         .and_then(|v| v.as_str())
         .and_then(|s| Uuid::parse_str(s).ok())
         .ok_or_else(|| ApiError::conflict(UNKNOWN_ACTION, "La acción guardada no es válida."))?;
-    let row = tx
-        .find_arconte_document(id, true)
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(|| {
-            ApiError::new(
-                StatusCode::NOT_FOUND,
-                code::ARCONTE_DOCUMENT_NOT_FOUND,
-                "El documento no existe.",
-            )
-        })?;
-    approvable(&row)?;
-    if !tx
-        .approve_arconte_document(id, principal.user.id)
-        .await
-        .map_err(|e| internal(&e))?
-    {
-        return Err(ApiError::conflict(
-            code::ARCONTE_INVALID_STATE,
-            "Solo se puede aprobar un documento en Revisión o Validado.",
-        ));
-    }
-    let before = json!({"status": row.status});
-    let after = json!({
-        "status": "approved",
+    let origin = json!({
         "initiatedFrom": "vantios",
         "pendingActionId": action.id.to_string(),
         "threadId": action.thread_id.to_string(),
     });
-    tx.insert_setup_audit(&SetupAuditEntry {
-        actor: principal.user.id,
-        action: "approve_document",
-        section: "arconte",
-        target_type: "arconte_document",
-        target_key: &id.to_string(),
-        before: Some(&before),
-        after: Some(&after),
-    })
-    .await
-    .map_err(|e| internal(&e))?;
+    let row = approve_in_tx(tx, principal.user.id, id, Some(origin)).await?;
     Ok(format!("Documento {} aprobado.", row.code))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_approval_time_is_shown_in_buenos_aires() {
+        use chrono::TimeZone;
+        // 12:05 UTC is 09:05 in Buenos Aires (UTC-3, no DST); a fixed instant, never local time.
+        let noon = Utc.with_ymd_and_hms(2026, 12, 11, 12, 5, 0).unwrap();
+        assert_eq!(approved_at_label(noon), "09:05");
+        // The date rolls back too: 01:30 UTC is still the evening before there.
+        let night = Utc.with_ymd_and_hms(2026, 12, 12, 1, 30, 0).unwrap();
+        assert_eq!(approved_at_label(night), "22:30");
+    }
 
     #[test]
     fn money_is_formatted_es_ar_without_floats() {

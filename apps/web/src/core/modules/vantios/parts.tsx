@@ -6,23 +6,46 @@ import { AppIcon } from '@/core/components/AppIcon';
 import { Globe } from 'lucide-react';
 import type { ViewContext } from './chatTypes';
 
-/** The VantiOS mark: VdeLogo, already cropped to its disc, in a round clip. */
-export function VantiosMark({ size, className = '' }: { size: number; className?: string }) {
+/**
+ * The VantiOS mark as inline SVG (geometry of the brand-kit chat button). Colours come from the
+ * --color-vantios-* tokens via vantios.css; only the arc rotates (CSS `transform`, see
+ * `--vantios-mark-spin`).
+ */
+export function VantiosMark({
+  size,
+  className = '',
+  'aria-hidden': ariaHidden = true,
+}: {
+  size: number;
+  className?: string;
+  'aria-hidden'?: boolean;
+}) {
   return (
-    <span
-      aria-hidden="true"
-      className={`vantios-mark ${className}`}
-      style={{ width: size, height: size }}
+    <svg
+      viewBox="0 0 64 64"
+      width={size}
+      height={size}
+      fill="none"
+      aria-hidden={ariaHidden}
+      focusable="false"
+      className={`vantios-mark ${className}`.trim()}
+      data-testid="vantios-mark"
     >
-      <Image
-        src="/vantios/vdelogo.webp"
-        alt=""
-        width={size * 2}
-        height={size * 2}
-        unoptimized
-        draggable={false}
+      <circle className="vantios-mark-disc" cx="32" cy="32" r="30" strokeWidth="1.5" />
+      <g className="vantios-mark-arc">
+        <path
+          className="vantios-mark-arc-stroke"
+          d="M14.5 20.5A21.5 21.5 0 1 1 20.5 50.5"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+        <circle className="vantios-mark-arc-dot" cx="14.5" cy="20.5" r="2.6" />
+      </g>
+      <path
+        className="vantios-mark-v"
+        d="M19.2 19.2H24.6L32 39.4L39.4 19.2H44.8L34.6 46.8H29.4L19.2 19.2Z"
       />
-    </span>
+    </svg>
   );
 }
 

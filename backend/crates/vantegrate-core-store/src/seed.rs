@@ -79,6 +79,8 @@ const PROFILE_ADDENDUM_MAX: usize = 600;
 pub fn parse_vantios_profile(text: &str) -> Result<AiProfileContent, String> {
     let mut content = AiProfileContent::default();
     let mut sections: Vec<(String, Vec<&str>)> = Vec::new();
+    // Files written on Windows (CRLF, or a stray CR) and with a BOM parse like Unix ones.
+    let text = text.trim_start_matches('\u{feff}').replace('\r', "");
     for line in text.lines() {
         if let Some(title) = line.strip_prefix("## ") {
             sections.push((title.trim().to_string(), Vec::new()));
@@ -113,7 +115,10 @@ pub fn parse_vantios_profile(text: &str) -> Result<AiProfileContent, String> {
                 let (tone, note) = body.split_once('\n').unwrap_or((body.as_str(), ""));
                 let tone = tone.trim();
                 if !["cercano", "formal", "directo"].contains(&tone) {
-                    return Err(format!("tone '{tone}' is not cercano, formal or directo"));
+                    return Err(format!(
+                        "section 'Tono' must start with the tone (cercano, formal or directo) on \
+                         its own line, then the note; found '{tone}'"
+                    ));
                 }
                 let note = note.trim();
                 if note.chars().count() > PROFILE_TEXT_MAX {
@@ -901,6 +906,40 @@ mod tests {
         let ok = parse_vantios_profile("comentario\n## Glosario\nOC = orden").unwrap();
         assert_eq!(ok.glossary, "OC = orden");
         assert_eq!(ok.tone, "cercano");
+    }
+
+    #[test]
+    fn a_profile_seed_written_with_windows_line_endings_parses_like_the_unix_one() {
+        let unix = "comentario\n## Quiénes somos\nUna distribuidora\n\n## Tono\ndirecto\nFrases cortas\n## App: arconte\nMostrá el período\n";
+        let windows = unix.replace('\n', "\r\n");
+        let a = parse_vantios_profile(unix).unwrap();
+        let b = parse_vantios_profile(&windows).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(
+            (b.tone.as_str(), b.tone_note.as_str()),
+            ("directo", "Frases cortas")
+        );
+        assert_eq!(b.app_addenda["arconte"], "Mostrá el período");
+        // A stray carriage return inside a line never ends up in a stored value.
+        let stray = parse_vantios_profile("## Glosario\nOC = orden\r de compra\r\n").unwrap();
+        assert!(!stray.glossary.contains('\r'));
+    }
+
+    #[test]
+    fn a_tone_section_with_only_a_note_says_the_tone_must_come_first() {
+        let err = parse_vantios_profile("## Tono\nTratá de vos y frases cortas").unwrap_err();
+        assert_eq!(
+            err,
+            "section 'Tono' must start with the tone (cercano, formal or directo) on its own line, \
+             then the note; found 'Tratá de vos y frases cortas'"
+        );
+        let empty = parse_vantios_profile("## Tono\n").unwrap_err();
+        assert!(empty.contains("must start with the tone"), "{empty}");
+        // The tone alone is fine, with or without a note.
+        assert_eq!(
+            parse_vantios_profile("## Tono\nformal").unwrap().tone_note,
+            ""
+        );
     }
 
     #[test]

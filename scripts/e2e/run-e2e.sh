@@ -11,6 +11,11 @@
 # The exit code is Playwright's (or the first setup failure).
 # Env overrides: see lib-db.sh; E2E_API_PORT (3948), E2E_WEB_PORT (3950); extra arguments are passed
 # to `playwright test` (e.g. scripts/e2e/run-e2e.sh auth).
+# LLM stub (VantiOS chat): the API never inherits CHAT_OPENROUTER_URL / CHAT_OPENROUTER_KEY. Only when
+# BOTH E2E_LLM_STUB_URL and E2E_LLM_STUB_KEY are set they are handed to the API as CHAT_OPENROUTER_URL
+# and CHAT_OPENROUTER_KEY (the vantios spec serves the stub itself), e.g.
+#   E2E_LLM_STUB_URL=http://127.0.0.1:3961 E2E_LLM_STUB_KEY=e2e-stub-key-0123456789abcdef \
+#     scripts/e2e/run-e2e.sh vantios
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -126,9 +131,14 @@ echo "[e2e] starting the API on $HOST:$API_PORT as $APP_ROLE"
 # Each server runs in its own process group (setpgrp): cleanup signals the whole group.
 # The bot is wired to a dead address with a 10 min batch window: no bot job runs during the suite,
 # so the web-chat conversation stays quiet until the operator takes control.
+LLM_STUB_ENV=()
+if [[ -n "${E2E_LLM_STUB_URL:-}" && -n "${E2E_LLM_STUB_KEY:-}" ]]; then
+  LLM_STUB_ENV=("CHAT_OPENROUTER_URL=$E2E_LLM_STUB_URL" "CHAT_OPENROUTER_KEY=$E2E_LLM_STUB_KEY")
+fi
 env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY -u CHANNEL_SECRETS_KEY \
   -u CHAT_OPENROUTER_URL -u CHAT_OPENROUTER_KEY -u META_GRAPH_BASE_URL \
   -u STORAGE_S3_ENDPOINT -u STORAGE_S3_BUCKET -u STORAGE_S3_ACCESS_KEY_ID -u STORAGE_S3_SECRET_ACCESS_KEY \
+  ${LLM_STUB_ENV[@]+"${LLM_STUB_ENV[@]}"} \
   DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$API_PORT" BASE_DOMAIN=localhost LOG_FILTER=info \
   JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=8 SHUTDOWN_DRAIN_SECS=5 \
   LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \

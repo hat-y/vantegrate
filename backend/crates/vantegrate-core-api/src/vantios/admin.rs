@@ -506,10 +506,12 @@ async fn read_profile(
     let draft = tx.draft_ai_profile().await.map_err(|e| internal(&e))?;
     let shown: Vec<&AiProfile> = published.iter().chain(draft.iter()).collect();
     let names = names_of(&mut tx, &shown).await?;
+    let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
     Ok(Json(VantiosProfileDto {
         published: published.as_ref().map(|p| version_dto(p, &names)),
         draft: draft.as_ref().map(|p| version_dto(p, &names)),
         nucleo_version: NUCLEO_VERSION.to_string(),
+        tenant_name,
     }))
 }
 
@@ -530,6 +532,29 @@ async fn save_draft(
                     .await
                     .map_err(|e| internal(&e))?;
             } else {
+                // Nothing to write. A restore is still a decision somebody took on a version, so
+                // it leaves a row marked `noop`; an unchanged PUT does not.
+                if action == "restore" {
+                    let mut after = json!({
+                        "version": existing.version,
+                        "content": content_json(content),
+                        "noop": true,
+                    });
+                    if let (Some((key, value)), Some(map)) = (extra, after.as_object_mut()) {
+                        map.insert(key.to_string(), value);
+                    }
+                    let current = content_json(&existing.content);
+                    audit(
+                        tx,
+                        actor,
+                        action,
+                        "profile",
+                        &existing.version.to_string(),
+                        Some(&current),
+                        &after,
+                    )
+                    .await?;
+                }
                 return Ok(existing);
             }
             tx.draft_ai_profile()
@@ -593,9 +618,9 @@ async fn publish(
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     // R1-001: the permission is read again inside this transaction, right before the write.
     recheck_manage(&mut tx, actor).await?;
-    let before = tx.published_ai_profile().await.map_err(|e| internal(&e))?;
-    let draft = tx.draft_ai_profile().await.map_err(|e| internal(&e))?;
-    let version = tx
+    // Both rows come from the store call, read under the draft's lock: what the audit records is
+    // what was replaced and what went live, whatever edited the draft before.
+    let done = tx
         .publish_ai_profile_draft()
         .await
         .map_err(|e| internal(&e))?
@@ -606,12 +631,14 @@ async fn publish(
                 "No hay un borrador para publicar.",
             )
         })?;
-    let before_json = before
+    let version = done.published.version;
+    let before_json = done
+        .replaced
         .as_ref()
         .map(|p| json!({ "version": p.version, "content": content_json(&p.content) }));
     let after = json!({
         "version": version,
-        "content": draft.as_ref().map(|d| content_json(&d.content)),
+        "content": content_json(&done.published.content),
     });
     audit(
         &mut tx,

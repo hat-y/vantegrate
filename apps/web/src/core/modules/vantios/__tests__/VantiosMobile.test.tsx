@@ -77,6 +77,8 @@ describe('VantiOS mobile sheet', () => {
     render(<div data-testid="app"><VantiosChat username="Lucía Fernández" /></div>);
     expect(document.querySelector('.vantios-fab-wrap')).toBeNull();
     expect(tab().getAttribute('aria-expanded')).toBe('false');
+    expect(tab().querySelector('svg.vantios-mark')?.getAttribute('aria-hidden')).toBe('true');
+    expect(tab().querySelector('img')).toBeNull();
     expect(sheet().getAttribute('data-open')).toBe('false');
 
     await openSheet();

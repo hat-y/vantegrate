@@ -36,29 +36,40 @@
   outline-offset: 2px;
 }
 
-/* ---- mark: VdeLogo asset is already cropped to its disc ---- */
+/* ---- mark: inline SVG, tokens only. Spin speed is tunable: --vantios-mark-spin (one turn). ---- */
+:root {
+  --vantios-mark-spin: 1.6s;
+}
 .vantios-mark {
-  position: relative;
   display: block;
   flex: none;
-  overflow: hidden;
-  border-radius: 50%;
-  background: var(--color-vantios-fab);
-}
-.vantios-mark img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
   border-radius: 50%;
   pointer-events: none;
 }
-.vantios-mark-ring {
-  box-shadow: 0 0 0 1px var(--color-vantios-fab-border);
+.vantios-mark-disc {
+  fill: var(--color-vantios-fab);
+  stroke: var(--color-vantios-fab-border);
 }
-.vantios-mark-lg {
-  margin-bottom: 1rem;
-  box-shadow: 0 0 0 1px var(--color-vantios-fab-border), 0 8px 20px -10px var(--vantios-ink-shadow);
+.vantios-mark-arc {
+  /* The arc's own bbox is not centred on the disc; rotate about the disc centre (32,32 of 64). */
+  transform-box: view-box;
+  transform-origin: 32px 32px;
+  animation: vantios-mark-spin var(--vantios-mark-spin) linear infinite;
+  will-change: transform;
+}
+.vantios-mark-arc-stroke {
+  stroke: var(--color-vantios-arc);
+}
+.vantios-mark-arc-dot {
+  fill: var(--color-vantios-arc);
+}
+.vantios-mark-v {
+  fill: var(--color-vantios-ink);
+}
+@keyframes vantios-mark-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ---- FAB ---- */
@@ -711,6 +722,10 @@
   font-size: 12px;
   line-height: 16px;
 }
+.vantios-tool-name {
+  color: var(--color-text-main);
+  font-weight: 600;
+}
 .vantios-tool {
   padding: 0 6px;
   border-radius: 4px;
@@ -996,6 +1011,11 @@
   color: var(--color-text-main);
   line-height: 20px;
 }
+/* The rounded box draws the focus ring (:focus-within); the panel-wide :focus-visible outline
+   would add a second, square ring around the textarea. */
+.vantios-panel .vantios-box textarea:focus-visible {
+  outline: none;
+}
 .vantios-box textarea::placeholder {
   color: var(--color-text-placeholder);
 }
@@ -1150,6 +1170,7 @@
   .vantios-disc,
   .vantios-disc::before,
   .vantios-spin,
+  .vantios-mark-arc,
   .vantios-caret,
   .vantios-md[data-streaming='true'] > :last-child::after {
     animation: none;

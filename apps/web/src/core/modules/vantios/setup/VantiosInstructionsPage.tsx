@@ -779,15 +779,15 @@ function ProfileEditor({
  * editor with autosave, review before publishing, versions, and "Probar el borrador".
  */
 export function VantiosInstructionsPage({
-  tenantName = 'tu organización',
   debounceMs = 800,
 }: {
-  tenantName?: string;
   /** Pause after the last keystroke before the draft is saved and reviewed. */
   debounceMs?: number;
 }) {
   const query = useQuery({ queryKey: PROFILE_KEY, queryFn: vantiosAdmin.getProfile, retry: false });
   const forbidden = query.error instanceof AdminApiError && query.error.status === 403;
+  /** The tenant's own name, from the profile; generic until it loads. */
+  const tenantName = query.data?.tenantName || 'tu organización';
 
   return (
     <div className="space-y-6">

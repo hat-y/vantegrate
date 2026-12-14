@@ -371,3 +371,191 @@ async fn rejecting_leaves_the_record_unchanged_and_a_client_body_cannot_redirect
     assert_eq!(doc_status(other).await.0, "review");
     assert!(audit_rows(other).await.is_empty());
 }
+
+/// Nothing a refused confirmation may change: the action, the document and the audit stay as they
+/// were, and no assistant message is added.
+async fn assert_untouched(
+    p: &Proposal,
+    token: &str,
+    doc: Uuid,
+    status: &str,
+    messages_before: usize,
+) {
+    assert_eq!(pending_row(&p.action).await.0, "pending");
+    assert_eq!(doc_status(doc).await.0, status);
+    assert!(audit_rows(doc).await.is_empty());
+    assert_eq!(messages(&p.thread, token).await.len(), messages_before);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn two_simultaneous_confirms_approve_once_with_one_audit_row() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Proveedor simultáneo").await;
+    let p = propose(&token, doc).await;
+    let (a, b) = tokio::join!(
+        decide(&token, &p.action, "confirm", None),
+        decide(&token, &p.action, "confirm", None)
+    );
+    let mut statuses = [a.status.as_u16(), b.status.as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 409], "{} / {}", a.body, b.body);
+    let loser = if a.status == 409 { &a } else { &b };
+    assert_eq!(loser.body["code"], "AI_ACTION_NOT_PENDING");
+    assert_eq!(doc_status(doc).await.0, "approved");
+    assert_eq!(audit_rows(doc).await.len(), 1);
+    let approved_messages = messages(&p.thread, &token)
+        .await
+        .iter()
+        .filter(|(_, c)| c.starts_with("Aprobado por"))
+        .count();
+    assert_eq!(approved_messages, 1);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_document_that_changed_after_the_proposal_blocks_the_confirmation() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let pool = sql().await;
+
+    // Already approved by somebody else.
+    let (doc, _) = review_doc("Proveedor ya aprobado").await;
+    let p = propose(&token, doc).await;
+    let before = messages(&p.thread, &token).await.len();
+    sqlx::query("UPDATE arconte_documents SET status = 'approved' WHERE id = $1")
+        .bind(doc)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let res = decide(&token, &p.action, "confirm", None).await;
+    res.assert_status(409);
+    assert_eq!(res.body["code"], "ARCONTE_INVALID_STATE");
+    assert_untouched(&p, &token, doc, "approved", before).await;
+
+    // Validation errors appeared.
+    let (doc, _) = review_doc("Proveedor con errores").await;
+    let p = propose(&token, doc).await;
+    let before = messages(&p.thread, &token).await.len();
+    sqlx::query(
+        "UPDATE arconte_documents SET validation = '[{\"code\":\"TOTALS\",\"severity\":\"ERROR\"}]'::jsonb \
+         WHERE id = $1",
+    )
+    .bind(doc)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let res = decide(&token, &p.action, "confirm", None).await;
+    res.assert_status(409);
+    assert_eq!(res.body["code"], "ARCONTE_VALIDATION_ERRORS");
+    assert_untouched(&p, &token, doc, "review", before).await;
+
+    // Deleted.
+    let (doc, _) = review_doc("Proveedor borrado").await;
+    let p = propose(&token, doc).await;
+    let before = messages(&p.thread, &token).await.len();
+    sqlx::query("UPDATE arconte_documents SET deleted_at = now() WHERE id = $1")
+        .bind(doc)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let res = decide(&token, &p.action, "confirm", None).await;
+    res.assert_status(404);
+    assert_eq!(res.body["code"], "ARCONTE_DOCUMENT_NOT_FOUND");
+    assert_untouched(&p, &token, doc, "review", before).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn pending_actions_list_the_own_live_ones_newest_first() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let other = user_with(&grants(&APPROVER)).await;
+    let list = |t: String| async move {
+        let res = decide_list(&t).await;
+        res.assert_status(200);
+        res.body.as_array().unwrap().clone()
+    };
+    assert!(list(token.clone()).await.is_empty());
+    let (d1, _) = review_doc("Primero").await;
+    let (d2, c2) = review_doc("Segundo").await;
+    let (d3, _) = review_doc("Ajeno").await;
+    let first = propose(&token, d1).await;
+    let second = propose(&token, d2).await;
+    let _theirs = propose(&other, d3).await;
+    let ids: Vec<String> = list(token.clone())
+        .await
+        .iter()
+        .map(|a| a["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(ids, [second.action.clone(), first.action.clone()]);
+    let shown = &list(token.clone()).await[0];
+    assert_eq!(shown["title"], format!("Aprobar {c2}"));
+    assert_eq!(shown["tool"], "arconte.approve_doc");
+    assert_eq!(shown["status"], "pending");
+    // Decided and expired ones are gone.
+    decide(&token, &first.action, "reject", None)
+        .await
+        .assert_status(200);
+    // An expired one (inserted already past its time: a stored action never changes its deadline).
+    sqlx::query(
+        "INSERT INTO ai_pending_actions (id, tenant_id, thread_id, user_id, tool_name, payload, \
+           title, summary, expires_at) \
+         SELECT $1, t.tenant_id, t.id, t.user_id, 'arconte.approve_doc', '{}'::jsonb, \
+           'Vencida', '', now() - interval '1 minute' FROM ai_threads t WHERE t.id = $2",
+    )
+    .bind(Uuid::now_v7())
+    .bind(Uuid::parse_str(&second.thread).unwrap())
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let still: Vec<String> = list(token.clone())
+        .await
+        .iter()
+        .map(|a| a["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(still, std::slice::from_ref(&second.action));
+    decide(&token, &second.action, "reject", None)
+        .await
+        .assert_status(200);
+    assert!(list(token.clone()).await.is_empty());
+    // The gate is the VantiosUser one.
+    let none = user_with_exact(&grants(&["arconte_documents:read"])).await;
+    assert_eq!(decide_list(&none).await.status, 403);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_pending_action_of_a_deleted_thread_is_not_listed() {
+    let token = user_with(&grants(&APPROVER)).await;
+    let (doc, _) = review_doc("Hilo borrado").await;
+    let p = propose(&token, doc).await;
+    let listed = |res: Res| -> Vec<String> {
+        res.assert_status(200);
+        res.body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(
+        listed(decide_list(&token).await),
+        std::slice::from_ref(&p.action)
+    );
+    sqlx::query("UPDATE ai_threads SET deleted_at = now() WHERE id = $1")
+        .bind(Uuid::parse_str(&p.thread).unwrap())
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    assert!(listed(decide_list(&token).await).is_empty());
+}
+
+async fn decide_list(token: &str) -> Res {
+    call(
+        Method::GET,
+        ACME,
+        &format!("{AI}/actions/pending"),
+        Some(token),
+        None,
+    )
+    .await
+}

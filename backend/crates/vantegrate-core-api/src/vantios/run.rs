@@ -236,7 +236,15 @@ fn trace_json(trace: &[VantiosToolTraceDto]) -> Value {
 
 impl RunStore for DbRunStore {
     async fn persist_events(&mut self, events: &[SseEvent]) -> Result<(), StoreFailed> {
-        self.try_persist(events).await.map_err(|_| StoreFailed)
+        self.try_persist(events).await.map_err(|_| {
+            tracing::warn!(
+                thread_id = %self.thread_id,
+                run_id = %self.run_id,
+                events = events.len(),
+                "vantios: run events not persisted"
+            );
+            StoreFailed
+        })
     }
 
     async fn finalize(&mut self, done: Finalized) -> Result<(), StoreFailed> {

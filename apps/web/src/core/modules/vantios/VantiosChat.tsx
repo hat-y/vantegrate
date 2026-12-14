@@ -298,7 +298,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
               <ArrowLeft size={18} aria-hidden="true" />
             </button>
           ) : (
-            <VantiosMark size={mobile ? 40 : 34} className="vantios-mark-ring" />
+            <VantiosMark size={mobile ? 40 : 34} />
           )}
           <div className="vantios-who">
             <b>VantiOS</b>
@@ -363,7 +363,6 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             <div className="vantios-log" role="log" aria-live="polite" aria-relevant="additions">
               {showWelcome ? (
                 <div className="vantios-welcome vantios-stagger">
-                  <VantiosMark size={56} className="vantios-mark-ring vantios-mark-lg" />
                   <h2>Hola, {firstName}</h2>
                   <p>
                     {chip
