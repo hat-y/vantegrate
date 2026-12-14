@@ -8,6 +8,10 @@ export const btnPrimary =
   'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted disabled:opacity-100 disabled:shadow-none';
 export const inputClass =
   'min-h-9 w-full rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-sm text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary aria-[invalid=true]:border-status-danger disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted';
+/** The same controls at 44 px on a phone (DESIGN.md §3), 36 px from `sm` up. */
+export const btnTouch = btn.replace('min-h-9', 'min-h-11 sm:min-h-9');
+export const btnPrimaryTouch = btnPrimary.replace('min-h-9', 'min-h-11 sm:min-h-9');
+export const inputTouch = inputClass.replace('min-h-9', 'min-h-11 sm:min-h-9');
 export const sectionClass = 'space-y-4 rounded-xl border border-border-subtle bg-surface p-5';
 
 export function Section({
@@ -131,7 +135,7 @@ export function Switch({
       aria-label={ariaLabel}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="inline-flex min-h-9 min-w-24 items-center justify-center rounded-full border border-border-subtle px-3 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 aria-checked:border-primary aria-checked:bg-primary aria-checked:text-white aria-[checked=false]:bg-surface-alt aria-[checked=false]:text-text-muted"
+      className="inline-flex min-h-11 min-w-24 items-center justify-center rounded-full border border-border-subtle px-3 text-xs sm:min-h-9 font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 aria-checked:border-primary aria-checked:bg-primary aria-checked:text-white aria-[checked=false]:bg-surface-alt aria-[checked=false]:text-text-muted"
     >
       {checked ? 'Activado' : 'Desactivado'}
     </button>

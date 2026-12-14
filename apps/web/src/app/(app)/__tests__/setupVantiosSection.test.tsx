@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The VantiOS Setup entries: only tenants holding the `vantios` licence see the VantiOS group in
-// Administración (sidebar and pages), and its two items open the settings and instructions pages.
+// Administración (sidebar and pages), its items open their pages, and every one of them needs `setup:manage` (S22).
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startStubBackend } from '@/core/lib/backend/__tests__/stubServer';
@@ -29,11 +29,11 @@ import SetupItemPage from '../setup/[section]/[item]/page';
 import { setupSectionsFor } from '@/core/setup/sections';
 
 let stub: Awaited<ReturnType<typeof startStubBackend>>;
-async function start(modules: string[]) {
+async function start(modules: string[], permissions: string[] = ['setup:manage']) {
   stub = await startStubBackend(() => ({
     status: 200,
     body: JSON.stringify({
-      user: { email: 'a@b.c', role_key: 'viewer', displayName: 'A', permissions: ['setup:manage'] },
+      user: { email: 'a@b.c', role_key: 'viewer', displayName: 'A', permissions },
       modules,
     }),
   }));
@@ -65,7 +65,7 @@ describe('setupSectionsFor and VantiOS', () => {
     const group = vantiosGroup(['vantios']);
     expect(group?.LABEL).toBe('VantiOS');
     expect(group?.items.map((i) => [i.ID, i.LABEL])).toEqual([
-      ['vantios', 'VantiOS'],
+      ['vantios', 'General'],
       ['vantios-instrucciones', 'Instrucciones por cliente'],
     ]);
   });
@@ -79,16 +79,27 @@ describe('setupSectionsFor and VantiOS', () => {
   });
 });
 
+const VANTIOS_ITEMS = ['vantios', 'vantios-instrucciones'];
+
 describe('VantiOS Setup pages', () => {
   it('are not found without the licence', async () => {
     await start(['arconte']);
-    await expect(item('vantios')).rejects.toThrow('NOT_FOUND');
-    await expect(item('vantios-instrucciones')).rejects.toThrow('NOT_FOUND');
+    for (const id of VANTIOS_ITEMS) await expect(item(id)).rejects.toThrow('NOT_FOUND');
   });
 
-  it('open with the licence', async () => {
+  it('open with the licence, each one its own page', async () => {
     await start(['vantios']);
-    await expect(item('vantios')).resolves.toBeTruthy();
-    await expect(item('vantios-instrucciones')).resolves.toBeTruthy();
+    const pages = new Set<unknown>();
+    for (const id of VANTIOS_ITEMS) {
+      const page = (await item(id)) as React.ReactElement;
+      expect(page).toBeTruthy();
+      pages.add(page.type);
+    }
+    expect(pages.size).toBe(2);
+  });
+
+  it('need setup:manage: a user without it is sent away from every page', async () => {
+    await start(['vantios'], []);
+    for (const id of VANTIOS_ITEMS) await expect(item(id)).rejects.toThrow('REDIRECT:/inicio');
   });
 });

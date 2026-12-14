@@ -6,8 +6,8 @@ export const VANTIOS_MODULE_KEY = 'vantios';
 type SetupGroup = NonNullable<SetupSection['groups']>[number];
 
 /**
- * Setup → Administración → VantiOS. Both items are views of `/api/v1/admin/vantios/*`
- * (see `core/modules/vantios/setup`). Shown only to tenants that hold the VantiOS licence
+ * Setup → Administración → VantiOS: General, Modelos, Consumo y topes and Instrucciones por cliente (S20).
+ * The items are views of `/api/v1/admin/vantios/*` (see `core/modules/vantios/setup`). Shown only to tenants that hold the VantiOS licence
  * (see `./sections.ts`); the whole Setup area already requires `setup:manage`.
  */
 export const VANTIOS_SETUP_GROUP: SetupGroup = {
@@ -16,9 +16,9 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
   items: [
     {
       ID: 'vantios',
-      LABEL: 'VantiOS',
+      LABEL: 'General',
       DESCRIPTION:
-        'Encendé el asistente, elegí los modelos, fijá el presupuesto mensual y revisá el consumo, los permisos y la privacidad.',
+        'Encendé el asistente, elegí cómo se presenta y qué preguntas sugiere, y revisá la privacidad y la retención de las conversaciones.',
     },
     {
       ID: 'vantios-instrucciones',
