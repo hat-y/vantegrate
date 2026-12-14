@@ -1,0 +1,10 @@
+{
+  "title": "VantiOS · Modelos e Instrucciones por cliente",
+  "brief": "Nuevo diseño de las páginas Modelos e Instrucciones por cliente del Setup de VantiOS, con el mismo lenguaje visual que el panel de Consumo y topes (03-panel-de-control) que el usuario aprobó.",
+  "feature": "odd/tasks/vantios-chat.md",
+  "artboards": [
+    { "file": "01-guiado.html", "title": "Guiado y calmo", "tradeoff": "Una cosa a la vez y muy claro para un admin nuevo; más clics para revisar todo junto", "width": 1440, "height": 1000 },
+    { "file": "02-editor-con-vista-previa.html", "title": "Editor con vista previa", "tradeoff": "Editás y probás el borrador en la misma pantalla y el catálogo se explora completo; pantalla más cargada", "width": 1440, "height": 1000 },
+    { "file": "03-tarjetas-y-linea-de-tiempo.html", "title": "Tarjetas y línea de tiempo", "tradeoff": "Se lee como un documento y el historial de versiones queda a la vista; comparar modelos requiere abrir un modal", "width": 1440, "height": 1000 }
+  ]
+}
