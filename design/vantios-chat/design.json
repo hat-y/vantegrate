@@ -1,0 +1,49 @@
+{
+  "title": "VantiOS · Chat con IA",
+  "brief": "Chat VantiOS dentro de VantegrateOS: botón con VdeLogo.gif, panel acoplado en Desktop, bottom sheet en Mobile, animaciones de apertura, streaming con pasos de herramientas, confirmación humana, permisos transparentes y configuración en Setup",
+  "feature": "odd/tasks/vantios-chat.md",
+  "artboards": [
+    {
+      "file": "01-panel-desktop.html",
+      "title": "Panel acoplado · Desktop",
+      "tradeoff": "El panel achica la app en vez de taparla: ves la tabla mientras VantiOS responde, pero quedan ~1000 px para el contenido",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-mobile-sheet.html",
+      "title": "Bottom sheet · Mobile",
+      "tradeoff": "Pantalla completa para leer y dictar cómodo; se pierde de vista la app hasta cerrar el sheet",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "03-setup-vantios.html",
+      "title": "Setup de VantiOS",
+      "tradeoff": "Toda la configuración del tenant en una página por secciones; larga, pero un solo lugar para permisos, cupo y conocimiento",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-desktop-estados.html",
+      "title": "Desktop · chat abierto y todos sus estados",
+      "tradeoff": "Todo visible sin clics: la app con el panel respondiendo y 10 estados del panel; es largo y se recorre con scroll",
+      "width": 1440,
+      "height": 4544
+    },
+    {
+      "file": "05-mobile-estados.html",
+      "title": "Mobile · chat abierto y sus estados",
+      "tradeoff": "Cinco celulares lado a lado con el sheet abierto; para comparar estados, no para probar el gesto",
+      "width": 2190,
+      "height": 940
+    },
+    {
+      "file": "06-instrucciones-por-cliente.html",
+      "title": "Instrucciones por cliente (capas, versiones y prueba)",
+      "tradeoff": "El cliente ajusta contexto y reglas sin tocar seguridad ni permisos; borrador y publicación suman un paso antes de que el cambio llegue a todos",
+      "width": 1440,
+      "height": 3900
+    }
+  ]
+}

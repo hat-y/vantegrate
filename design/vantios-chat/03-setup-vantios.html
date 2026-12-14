@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuración · VantiOS</title>
+<style>
+:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--color-vantios-ink:#0B105D;--color-vantios-arc:#FCA811;--color-vantios-fab:#FFFFFF;--color-vantios-fab-border:#E7E2D9;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-default:.25rem;--radius-lg:.5rem;--radius-xl:.75rem;--radius-2xl:12px;--shadow-sm:0 1px 2px 0 rgba(0,0,0,.05);--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);--duration-fast:150ms;--duration-base:200ms;--duration-slow:300ms;--ease-standard:cubic-bezier(.4,0,.2,1);--ease-out:cubic-bezier(.2,.8,.2,1);--panel-w:416px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:400 14px/20px var(--font-body),'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);-webkit-font-smoothing:antialiased;overflow:hidden;position:fixed;inset:0;width:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i.s20{width:20px;height:20px}.i.s12{width:12px;height:12px}.i.s14{width:14px;height:14px}
+.mono{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px;line-height:16px}
+
+/* ---- shell (same as 01) ---- */
+.top{position:relative;z-index:30;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:var(--shadow-sm)}
+.top-in{height:56px;padding:0 32px;display:flex;align-items:center;gap:12px}
+.logo{display:block;width:142px;height:36px}
+.logo text{font-family:var(--font-display),'Outfit','Avenir Next',system-ui,sans-serif;font-weight:600;font-size:25px;fill:var(--color-text-main);letter-spacing:-.4px}
+.launch{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);box-shadow:var(--shadow-sm);font-weight:600}
+.launch .i{color:var(--color-primary)}
+.sech{flex:1;display:flex;justify-content:center}
+.search{display:flex;align-items:center;gap:8px;width:256px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);color:var(--color-text-muted);text-align:left}
+.search span{flex:1}
+kbd{display:inline-flex;align-items:center;gap:2px;font:600 12px/16px var(--font-body),system-ui,sans-serif;padding:0 6px;border:1px solid var(--color-border-subtle);border-radius:4px;background:var(--color-background);color:var(--color-text-muted)}
+.right{display:flex;align-items:center;gap:12px}
+.gear{width:36px;height:36px;display:grid;place-items:center;border:0;background:var(--color-primary-soft);border-radius:var(--radius-lg)}
+.vr{width:1px;height:16px;background:var(--color-border-subtle)}
+.user{display:flex;align-items:center;gap:12px;padding:6px;border:0;background:transparent;border-radius:var(--radius-lg);text-align:right}
+.user b{display:block;font-size:14px;line-height:14px;font-weight:700;margin-bottom:4px}
+.user span.r{display:block;font-size:11px;line-height:11px;color:var(--color-text-muted)}
+.av{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;background:var(--color-primary-soft);color:var(--color-primary);border:1px solid var(--color-primary-soft);font-weight:700;flex:none}
+
+/* ---- VantiOS mark: VdeLogo.gif cropped to its white disc ---- */
+.vmark{--s:56px;display:block;position:relative;width:var(--s);height:var(--s);border-radius:999px;overflow:hidden;flex:none;background:var(--color-vantios-fab)}
+.vmark img{position:absolute;width:calc(var(--s) * 1.957);height:auto;left:calc(var(--s) * -.478);top:calc(var(--s) * -.467);max-width:none;pointer-events:none}
+
+/* ---- demo bar ---- */
+.demo{display:flex;align-items:center;gap:12px;height:40px;padding:0 32px;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle);font-size:12px;line-height:16px}
+.demo>span{color:var(--color-text-muted);font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);overflow:hidden;background:var(--color-surface)}
+.seg button{border:0;border-right:1px solid var(--color-border-subtle);background:transparent;padding:5px 12px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--color-surface-alt)}
+.seg button[aria-pressed=true]{background:var(--color-primary);color:var(--color-surface)}
+.seg button:focus-visible{outline-offset:-2px}
+
+/* ---- layout ---- */
+.setup{position:relative;display:grid;grid-template-columns:248px minmax(0,1fr);height:calc(100vh - 97px);background:linear-gradient(to right,var(--color-surface) 248px,var(--color-background) 248px)}
+.side{overflow-y:auto;background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:16px 12px}
+.back{display:flex;align-items:center;gap:6px;padding:6px;margin-bottom:12px;border-radius:2px;font-size:12px;line-height:16px;color:var(--color-text-muted);font-weight:500}
+.back:hover{background:rgba(0,0,0,.04);color:var(--color-text-main)}
+.side h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:6px;font:600 13px/18px var(--font-body),system-ui,sans-serif}
+.nav{list-style:none;margin:0 0 0 10px;padding:0 0 0 4px;border-left:1px solid var(--color-border-subtle);display:flex;flex-direction:column;gap:1px}
+.nav a{position:relative;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border-radius:2px;font-size:13px;line-height:18px}
+.nav a:hover{background:rgba(0,0,0,.04)}
+.nav a[aria-current=true]{background:rgba(11,16,88,.08);color:var(--color-primary);font-weight:600}
+.nav a[aria-current=true]::before{content:"";position:absolute;left:-5px;top:0;bottom:0;width:2px;background:var(--color-primary)}
+.nav .i{color:var(--color-text-muted)}
+.nav a[aria-current=true] .i{color:var(--color-primary)}
+.side .perm{margin:16px 6px 0;padding:10px;border:1px dashed var(--color-border-strong);border-radius:var(--radius-lg);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.side .perm code{font-weight:600;color:var(--color-text-main)}
+.main{min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 32px 120px;scroll-padding-top:16px}
+.wrap{max-width:960px;display:flex;flex-direction:column;gap:20px}
+.crumbs{margin:0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.crumbs .sep{margin:0 6px}.crumbs b{font-weight:600;color:var(--color-text-main)}
+.hd{display:flex;align-items:center;gap:14px}
+.hd .vmark{--s:44px;box-shadow:0 0 0 1px var(--color-vantios-fab-border)}
+h1{margin:0;font:700 24px/32px var(--font-display),'Outfit',system-ui,sans-serif}
+.hd p{margin:2px 0 0;color:var(--color-text-muted)}
+.note{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid var(--color-status-info);background:var(--color-status-info-soft);color:var(--color-status-info);font-size:12px;line-height:16px;font-weight:500}
+.note.warn{border-color:var(--color-status-warning);background:var(--color-status-warning-soft);color:var(--color-status-warning)}
+.note.bad{border-color:var(--color-status-danger);background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.note[hidden]{display:none}
+.note .i{margin-top:0}
+.note.big{font-size:14px;line-height:20px;padding:12px 16px;font-weight:600}
+.note.big .i{margin-top:2px}
+
+.sec{scroll-margin-top:16px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);padding:20px 20px 8px}
+.sec>header{margin-bottom:12px;display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.sec h2{margin:0;font:600 18px/24px var(--font-display),'Outfit',system-ui,sans-serif}
+.sec header p{margin:2px 0 0;font-size:12px;line-height:16px;color:var(--color-text-muted);max-width:620px}
+.sub{margin:20px 0 4px;padding-top:16px;border-top:1px solid var(--color-border-subtle);font-size:14px;line-height:20px;font-weight:600}
+.sub:first-of-type{margin-top:0;padding-top:0;border-top:0}
+.row{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--color-border-subtle)}
+.sec>.row:first-of-type{border-top:0}
+.row .tx{flex:1;min-width:0}
+.row .lb{margin:0;font-weight:600}
+.row .hp,.hp{margin:2px 0 0;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.row.start{align-items:flex-start}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:4px 0 16px}
+.f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f.wide{grid-column:1/-1}
+.f>label,.f>.lab,legend{font-size:12px;line-height:16px;font-weight:600}
+.f input:not([type=radio]):not([type=checkbox]),.f select,.f textarea,.inp{width:100%;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);padding:0 10px;height:36px;font-size:14px}
+.f textarea{height:auto;min-height:92px;padding:8px 10px;resize:vertical;line-height:20px}
+.f input:read-only{background:var(--color-surface-alt);color:var(--color-text-muted)}
+.f input:hover,.f select:hover,.f textarea:hover{border-color:var(--color-text-muted)}
+.f input[aria-invalid=true]{border-color:var(--color-status-danger);background:var(--color-status-danger-soft)}
+.err{margin:0;font-size:12px;line-height:16px;font-weight:600;color:var(--color-status-danger)}
+.err[hidden]{display:none}
+.cnt{align-self:flex-end;font-size:12px;line-height:16px;color:var(--color-text-muted);font-variant-numeric:tabular-nums}
+.cnt.near{color:var(--color-status-warning);font-weight:600}
+.money{position:relative}
+.money span{position:absolute;left:10px;top:0;height:36px;display:flex;align-items:center;color:var(--color-text-muted);font-weight:600;pointer-events:none}
+.money input{padding-left:44px;text-align:right;font-variant-numeric:tabular-nums}
+.unit{position:relative}
+.unit input{padding-right:32px;text-align:right}
+.unit span{position:absolute;right:10px;top:0;height:36px;display:flex;align-items:center;color:var(--color-text-muted);pointer-events:none}
+
+/* switch */
+.sw{flex:none;display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;padding:0;min-height:24px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.sw .trk{position:relative;width:36px;height:20px;border-radius:999px;background:var(--color-text-muted);transition:background-color var(--duration-fast) var(--ease-standard)}
+.sw .trk::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:999px;background:var(--color-surface);box-shadow:var(--shadow-sm);transition:transform var(--duration-fast) var(--ease-out)}
+.sw[aria-checked=true]{color:var(--color-text-main)}
+.sw[aria-checked=true] .trk{background:var(--color-primary)}
+.sw[aria-checked=true] .trk::after{transform:translateX(16px)}
+.sw:disabled{cursor:not-allowed}
+.sw:disabled .trk{opacity:.55}
+.sw .t{width:76px;text-align:left}
+.chk{display:flex;align-items:center;gap:8px;padding:4px 0}
+.chk input{width:16px;height:16px;accent-color:var(--color-primary)}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);cursor:pointer;transition:border-color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard)}
+.radio:hover{border-color:var(--color-border-strong)}
+.radio:has(input:checked){border-color:var(--color-primary);background:var(--color-primary-soft)}
+.radio:has(input:focus-visible){outline:2px solid var(--color-focus);outline-offset:2px}
+.radio input{margin:3px 0 0;accent-color:var(--color-primary)}
+.radio b{display:block}
+.radio .hp{margin:0}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);font-weight:600;font-size:13px;line-height:20px;transition:background-color var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-out)}
+.btn:hover{background:var(--color-surface-alt)}
+.btn:active{transform:scale(.98)}
+.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.btn.pri:hover{background:var(--color-primary-strong)}
+.btn.dng{background:var(--color-status-danger);border-color:var(--color-status-danger);color:var(--color-surface)}
+.btn.dng:hover{background:var(--color-status-danger);filter:brightness(.92)}
+.btn.sm{padding:4px 10px;font-size:12px;line-height:16px}
+.btn:disabled{cursor:not-allowed;opacity:.7}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--color-primary);text-decoration:underline;text-underline-offset:3px}
+.btn.ghost:hover{background:var(--color-surface-alt)}
+.ibtn{width:32px;height:32px;display:grid;place-items:center;border:0;background:transparent;border-radius:var(--radius-lg);color:var(--color-text-muted);flex:none}
+.ibtn:hover{background:var(--color-surface-alt);color:var(--color-status-danger)}
+.spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.4);border-top-color:var(--color-surface);border-radius:999px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* pills & chips */
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:12px;line-height:16px;font-weight:600;white-space:nowrap}
+.pill.warn{background:var(--color-status-warning-soft);color:var(--color-status-warning)}
+.pill.ok{background:var(--color-status-success-soft);color:var(--color-status-success)}
+.pill.info{background:var(--color-status-info-soft);color:var(--color-status-info)}
+.pill.bad{background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-default);background:var(--color-primary-soft);border:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;font-weight:600;white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.lnk{font-size:12px;line-height:16px;font-weight:600;color:var(--color-primary);text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.lnk:hover{color:var(--color-primary-strong)}
+
+/* suggested questions */
+.sugs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding-bottom:16px}
+.sugb{border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);padding:12px;background:var(--color-background)}
+.sugb h4{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:13px;line-height:18px}
+.sugb h4 svg{width:20px;height:20px}
+.sugl{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:6px}
+.sugl li{display:flex;gap:4px;align-items:center;animation:rise 220ms var(--ease-out) both}
+.sugl .inp{flex:1;min-width:0}
+.sugl li.out{animation:fall 180ms var(--ease-standard) forwards}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes fall{to{opacity:0;transform:translateX(12px)}}
+
+/* tiers */
+.tiers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding-bottom:4px}
+.tier{border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--color-background)}
+.tier h4{margin:0;display:flex;align-items:center;justify-content:space-between;font-size:14px;line-height:20px}
+.tier .hp{min-height:48px}
+.tier select{width:100%;height:36px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);padding:0 8px}
+.tier label{font-size:12px;line-height:16px;font-weight:600}
+
+/* usage */
+.usage{border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);padding:16px;margin-bottom:16px;background:var(--color-surface)}
+.usage.warn{border-color:var(--color-status-warning);background:var(--color-status-warning-soft)}
+.usage.bad{border-color:var(--color-status-danger);background:var(--color-status-danger-soft)}
+.uh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
+.uh b{font:600 20px/28px var(--font-display),'Outfit',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.uh span{color:var(--color-text-muted);font-size:12px}
+.usage.warn .uh span,.usage.bad .uh span{color:var(--color-text-main)}
+.bar{position:relative;height:10px;border-radius:999px;background:var(--color-border-subtle);overflow:hidden}
+.usage.warn .bar,.usage.bad .bar{background:var(--color-surface)}
+.bar>i{position:absolute;inset:0;transform-origin:left center;transform:scaleX(0);background:var(--color-primary);border-radius:999px;transition:transform 700ms var(--ease-out)}
+.usage.warn .bar>i{background:var(--color-status-warning)}
+.usage.bad .bar>i{background:var(--color-status-danger)}
+.tickwrap{position:relative;height:16px;margin-top:2px}
+.tick{position:absolute;top:0;transform:translateX(-50%);font-size:11px;line-height:16px;color:var(--color-text-muted);white-space:nowrap}
+.tick::before{content:"";position:absolute;left:50%;top:-4px;width:1px;height:4px;background:var(--color-text-muted)}
+.usage.warn .tick,.usage.bad .tick{color:var(--color-text-main)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px}
+.two h5{margin:0 0 6px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.lst{list-style:none;margin:0;padding:0}
+.lst li{display:grid;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--color-border-subtle);font-variant-numeric:tabular-nums}
+.usage.warn .lst li,.usage.bad .lst li{border-color:var(--color-surface)}
+.lst li:first-child{border-top:0}
+.lst.u li{grid-template-columns:1fr auto auto}
+.lst.u .tk{color:var(--color-text-muted);font-size:12px;min-width:80px;text-align:right}
+.usage.warn .lst .tk,.usage.bad .lst .tk{color:var(--color-text-main)}
+.lst.s li{grid-template-columns:84px 1fr 78px}
+.lst.s .bar{height:6px}
+.lst .v{text-align:right;font-weight:600}
+.more{margin:6px 0 0;font-size:12px;color:var(--color-text-muted)}
+.usage.warn .more,.usage.bad .more{color:var(--color-text-main)}
+
+/* tables */
+.tw{overflow-x:auto;border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);margin-bottom:16px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted);text-align:left;padding:10px 12px;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface-alt);white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid var(--color-border-subtle);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.conf .why{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--color-text-muted);margin-top:2px}
+.lock{display:flex;align-items:center;gap:8px}
+
+/* knowledge */
+.docs{list-style:none;margin:0 0 12px;padding:0;border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl)}
+.doc{display:grid;grid-template-columns:36px minmax(0,1fr) 170px auto;gap:12px;align-items:center;padding:12px;border-top:1px solid var(--color-border-subtle);animation:rise 240ms var(--ease-out) both}
+.doc:first-child{border-top:0}
+.doc .ic{width:36px;height:36px;border-radius:var(--radius-lg);background:var(--color-primary-soft);display:grid;place-items:center;color:var(--color-primary)}
+.doc b{display:block}
+.doc .meta{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--color-text-muted);flex-wrap:wrap}
+.doc .acts{display:flex;gap:4px}
+.doc.out{animation:fall 180ms var(--ease-standard) forwards}
+.doc select{width:100%;height:32px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);padding:0 8px;font-size:13px}
+.doc .roles{grid-column:2/-1;margin-top:-4px}
+.prog{position:relative;width:140px;height:6px;border-radius:999px;background:var(--color-border-subtle);overflow:hidden}
+.prog i{position:absolute;inset:0;transform-origin:left center;transform:scaleX(0);background:var(--color-status-info);border-radius:999px;transition:transform 500ms var(--ease-standard)}
+.prog i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:shim 1.2s linear infinite}
+@keyframes shim{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.drop{display:flex;align-items:center;justify-content:center;gap:12px;padding:20px;margin-bottom:16px;border:1.5px dashed var(--color-border-strong);border-radius:var(--radius-xl);background:var(--color-background);text-align:center;color:var(--color-text-muted);transition:border-color var(--duration-fast) var(--ease-standard),background-color var(--duration-fast) var(--ease-standard)}
+.drop.over{border-color:var(--color-primary);background:var(--color-primary-soft);color:var(--color-text-main)}
+.emptydoc{padding:24px;text-align:center;color:var(--color-text-muted)}
+
+/* save bar, toast, dialog */
+.savebar{position:absolute;left:248px;right:0;bottom:0;padding:0 32px 16px;pointer-events:none;display:flex;justify-content:flex-start;transform:translateY(24px);opacity:0;visibility:hidden;transition:transform 260ms var(--ease-out),opacity 200ms var(--ease-standard),visibility 0s linear 260ms}
+.savebar.on{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:transform 260ms var(--ease-out),opacity 200ms var(--ease-standard),visibility 0s}
+.sb{width:100%;max-width:960px;display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px;border-radius:var(--radius-xl);background:var(--color-primary-strong);color:var(--color-surface);box-shadow:var(--shadow-modal)}
+.sb .dot{width:8px;height:8px;border-radius:999px;background:var(--color-secondary);flex:none}
+.sb p{margin:0;flex:1;font-weight:600}
+.sb .btn{border-color:rgba(255,255,255,.4);background:transparent;color:var(--color-surface)}
+.sb .btn:hover{background:rgba(255,255,255,.12)}
+.sb .btn.pri{background:var(--color-surface);border-color:var(--color-surface);color:var(--color-primary)}
+.sb .btn.pri:hover{background:var(--color-primary-soft)}
+.sb .btn.pri .spin{border-color:var(--color-border-strong);border-top-color:var(--color-primary)}
+.sb :focus-visible{outline-color:var(--color-surface)}
+.toast{position:fixed;z-index:80;right:24px;top:112px;display:flex;align-items:center;gap:10px;min-width:320px;max-width:440px;padding:12px 14px;border-radius:var(--radius-xl);background:var(--color-surface);border:1px solid var(--color-border-subtle);box-shadow:var(--shadow-modal);transform:translateX(24px);opacity:0;visibility:hidden;transition:transform 260ms var(--ease-out),opacity 200ms var(--ease-standard),visibility 0s linear 260ms}
+.toast.on{transform:none;opacity:1;visibility:visible;transition:transform 260ms var(--ease-out),opacity 200ms var(--ease-standard),visibility 0s}
+.toast .tic{width:24px;height:24px;border-radius:999px;display:grid;place-items:center;flex:none;background:var(--color-status-success);color:var(--color-surface)}
+.toast.bad{border-color:var(--color-status-danger)}
+.toast.bad .tic{background:var(--color-status-danger)}
+.toast p{margin:0;flex:1;font-weight:500}
+dialog{width:440px;border:0;border-radius:var(--radius-xl);padding:20px;box-shadow:var(--shadow-modal);color:var(--color-text-main);background:var(--color-surface)}
+dialog[open]{animation:dlg 220ms var(--ease-out)}
+dialog::backdrop{background:rgba(11,16,88,.38)}
+@keyframes dlg{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+dialog h3{margin:0 0 8px;font:600 18px/24px var(--font-display),'Outfit',system-ui,sans-serif}
+dialog p{margin:0 0 8px;color:var(--color-text-muted)}
+dialog .ft{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 14.06 8 20l-1.94-5.94L0 12l6.06-1.94L8 4l1.94 6.06L16 12z" transform="translate(4 0)"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+<symbol id="i-up2" viewBox="0 0 24 24"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></symbol>
+<symbol id="i-down2" viewBox="0 0 24 24"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="a-arconte" viewBox="0 0 200 200"><circle cx="100" cy="100" r="82" fill="#E5752A"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="92" y1="58" x2="108" y2="58"/><line x1="82" y1="76" x2="118" y2="76"/><line x1="72" y1="94" x2="128" y2="94"/></g><line x1="70" y1="112" x2="130" y2="112" stroke="#FFD89E" stroke-width="9" stroke-linecap="round"/><g stroke="#fff" stroke-width="9" stroke-linecap="round"><line x1="62" y1="130" x2="138" y2="130"/><line x1="56" y1="148" x2="144" y2="148"/></g></symbol>
+<symbol id="a-sellium" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#12B886"/><path d="M8 15.5c.8.9 2.2 1.5 4 1.5 2 0 3.3-.9 3.3-2.3 0-3.3-7-1.6-7-5 0-1.3 1.3-2.2 3.4-2.2 1.5 0 2.8.5 3.6 1.3M12 5.5v13" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/></symbol>
+<symbol id="u-photo" viewBox="0 0 36 36"><rect width="36" height="36" fill="#E8EAF5"/><circle cx="18" cy="14" r="6.5" fill="#B87D14"/><path d="M5 36c1.5-7.5 6.5-11 13-11s11.5 3.5 13 11z" fill="#0B1058"/><path d="M11.5 12.5c.5-4.5 3.4-7 6.7-7 3.7 0 6.6 2.5 6.4 7.3-1.6-2-4.6-3.1-7.8-2.6-2 .3-3.6 1.1-5.3 2.3z" fill="#2A1E12"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></symbol>
+<symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+</defs></svg>
+
+<header class="top"><div class="top-in">
+<svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/></svg>
+<button type="button" class="launch"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones</button>
+<div class="sech"><button type="button" class="search" aria-label="Buscar (⌘K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd>⌘K</kbd></button></div>
+<div class="right"><a class="gear" href="#" aria-current="page" aria-label="Configuración"><svg class="i s20" aria-hidden="true"><use href="#i-gear"/></svg></a><span class="vr" aria-hidden="true"></span>
+<button type="button" class="user" aria-label="Cuenta de Bravik Tool Admin, Administrador"><span><b>Bravik Tool Admin</b><span class="r">Administrador</span></span><span class="av" aria-hidden="true">B</span></button></div>
+</div></header>
+
+<div class="demo" role="group" aria-label="Estados de demostración"><span>Estados de demo</span>
+<div class="seg"><button type="button" data-demo="normal" aria-pressed="true">Normal</button><button type="button" data-demo="cupo" aria-pressed="false">Cupo al 85 %</button><button type="button" data-demo="error" aria-pressed="false">Error al guardar</button></div>
+<span id="demoHint" style="font-weight:400"></span></div>
+
+<div class="setup" id="setup">
+<aside class="side" aria-label="Secciones de VantiOS">
+<a class="back" href="#"><svg class="i s14" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Configuración</a>
+<h2><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>VantiOS</h2>
+<nav aria-label="En esta página"><ul class="nav" id="nav">
+<li><a href="#general" aria-current="true"><svg class="i s14" aria-hidden="true"><use href="#i-sliders"/></svg>General</a></li>
+<li><a href="#modelos"><svg class="i s14" aria-hidden="true"><use href="#i-chart"/></svg>Modelos y consumo</a></li>
+<li><a href="#herramientas"><svg class="i s14" aria-hidden="true"><use href="#i-tool"/></svg>Herramientas y permisos</a></li>
+<li><a href="#conocimiento"><svg class="i s14" aria-hidden="true"><use href="#i-book"/></svg>Conocimiento</a></li>
+<li><a href="#privacidad"><svg class="i s14" aria-hidden="true"><use href="#i-shield"/></svg>Privacidad y retención</a></li>
+</ul></nav>
+<p class="perm">Esta pantalla requiere el permiso <code>setup:manage</code>. Tenés ese permiso: podés editar y guardar.</p>
+</aside>
+
+<main class="main" id="main" aria-labelledby="t"><div class="wrap">
+<p class="crumbs"><a href="#">Configuración</a><span class="sep" aria-hidden="true">›</span><b>VantiOS</b></p>
+<div class="hd"><span class="vmark" aria-hidden="true"><img src="VdeLogo.gif" alt=""></span><div><h1 id="t">VantiOS</h1><p>El asistente de chat de Bravik: qué sabe, qué puede hacer y cuánto puede gastar.</p></div></div>
+<p class="note warn big" id="offBanner" role="status" hidden><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>VantiOS está desactivado. Nadie de tu equipo ve el chat hasta que lo vuelvas a activar.</span></p>
+<p class="note warn big" id="quotaBanner" role="status" hidden></p>
+
+<form id="f" novalidate autocomplete="off" onsubmit="return false">
+
+<!-- ===== General ===== -->
+<section class="sec" id="general" aria-labelledby="h-general"><header><div><h2 id="h-general">General</h2><p>Quién ve VantiOS y cómo se presenta. Los cambios se aplican a todo el tenant.</p></div></header>
+<div class="row"><div class="tx"><p class="lb" id="l-on">VantiOS habilitado</p><p class="hp">Muestra el botón flotante y el panel de chat en todas las apps.</p></div><button type="button" class="sw" id="swOn" role="switch" aria-checked="true" aria-labelledby="l-on"><span class="trk"></span><span class="t">Activado</span></button></div>
+<div class="fields" style="padding-top:12px;border-top:1px solid var(--color-border-subtle)">
+<div class="f"><label for="aname">Nombre visible del asistente</label><input id="aname" type="text" value="VantiOS" maxlength="30" aria-describedby="aname-h"><p class="hp" id="aname-h">Es el nombre que aparece en el encabezado del panel.</p></div>
+</div>
+<h3 class="sub">Instrucciones del oficio</h3>
+<p class="hp" style="margin:-2px 0 12px">Le dan contexto del negocio al asistente. No reemplazan los permisos: nunca le dan acceso a algo que la persona no puede ver.</p>
+<div class="fields" style="padding-top:0">
+<div class="f wide"><label for="rubro">Rubro</label><textarea id="rubro" class="ta" maxlength="2000">Somos una distribuidora mayorista de insumos de limpieza y papelería en Rosario. Compramos a unos 120 proveedores y vendemos a comercios y escuelas de Santa Fe y Entre Ríos.</textarea><div class="cnt" aria-hidden="true">0 / 2000</div></div>
+<div class="f"><label for="glos">Glosario</label><textarea id="glos" class="ta" maxlength="2000">OC: orden de compra
+NC: nota de crédito
+CAE: código de autorización electrónico de ARCA
+Remito X: comprobante de entrega sin valor fiscal</textarea><div class="cnt" aria-hidden="true">0 / 2000</div></div>
+<div class="f"><label for="reglas">Reglas</label><textarea id="reglas" class="ta" maxlength="2000">Respondé siempre en español rioplatense, con voseo.
+Mostrá los importes en pesos, con punto de miles y coma decimal.
+Nunca aprobes ni rechaces un documento sin que la persona lo confirme.</textarea><div class="cnt" aria-hidden="true">0 / 2000</div></div>
+</div>
+<h3 class="sub">Preguntas sugeridas</h3>
+<p class="hp" style="margin:-2px 0 12px">Aparecen como atajos cuando se abre un chat vacío, según la app donde esté la persona. Hasta 4 por app.</p>
+<div class="sugs">
+<div class="sugb"><h4><svg aria-hidden="true"><use href="#a-arconte"/></svg>Arconte</h4><ul class="sugl" id="sug-arconte" aria-label="Preguntas sugeridas de Arconte"></ul><button type="button" class="btn sm" data-add="arconte"><svg class="i s14" aria-hidden="true"><use href="#i-plus"/></svg>Agregar pregunta</button></div>
+<div class="sugb"><h4><svg aria-hidden="true"><use href="#a-sellium"/></svg>Sellium</h4><ul class="sugl" id="sug-sellium" aria-label="Preguntas sugeridas de Sellium"></ul><button type="button" class="btn sm" data-add="sellium"><svg class="i s14" aria-hidden="true"><use href="#i-plus"/></svg>Agregar pregunta</button></div>
+</div>
+</section>
+
+<!-- ===== Modelos y consumo ===== -->
+<section class="sec" id="modelos" aria-labelledby="h-modelos"><header><div><h2 id="h-modelos">Modelos y consumo</h2><p>VantiOS elige el nivel según la complejidad de cada pedido. Los modelos se piden a OpenRouter.</p></div></header>
+<div class="tiers">
+<div class="tier"><h4>Ligero <span class="pill info">Rápido</span></h4><p class="hp">Saludos, búsquedas simples y respuestas cortas. También es el que se usa al llegar al tope.</p><label for="m1">Modelo</label><select id="m1"><option selected>google/gemini-2.5-flash-lite</option><option>openai/gpt-4o-mini</option><option>google/gemini-2.5-flash</option></select></div>
+<div class="tier"><h4>Estándar <span class="pill ok">Por defecto</span></h4><p class="hp">Consultas con herramientas, resúmenes de documentos y preguntas sobre listados.</p><label for="m2">Modelo</label><select id="m2"><option>google/gemini-2.5-flash-lite</option><option selected>google/gemini-2.5-flash</option><option>openai/gpt-4o-mini</option><option>google/gemini-2.5-pro</option></select></div>
+<div class="tier"><h4>Profundo <span class="pill warn">Costoso</span></h4><p class="hp">Análisis de varios documentos a la vez, informes y razonamiento paso a paso.</p><label for="m3">Modelo</label><select id="m3"><option>google/gemini-2.5-flash</option><option selected>google/gemini-2.5-pro</option><option>openai/gpt-4o-mini</option></select></div>
+</div>
+<div class="fields" style="padding-top:16px">
+<div class="f"><label for="prov">Proveedor de modelos</label><input id="prov" value="OpenRouter" readonly aria-describedby="prov-h"><p class="hp" id="prov-h">VantiOS habla con el proveedor a través de una interfaz propia: más adelante se puede conectar otro (por ejemplo, Gemini directo) sin tocar el resto de la configuración.</p></div>
+</div>
+<h3 class="sub">Tope mensual</h3>
+<div class="fields" style="padding-top:4px">
+<div class="f"><label for="budget">Presupuesto mensual (USD)</label><div class="money"><span aria-hidden="true">US$</span><input id="budget" inputmode="decimal" value="150,00" aria-describedby="budget-h budget-e"></div><p class="err" id="budget-e" role="alert" hidden>Ingresá un monto válido, por ejemplo 150,00.</p><p class="hp" id="budget-h">Se guarda en centavos, sin redondeos. Se renueva el día 1 de cada mes.</p></div>
+<div class="f"><label for="thr">Avisar al llegar a</label><div class="unit"><input id="thr" type="number" inputmode="numeric" min="1" max="99" step="1" value="80" aria-describedby="thr-h"><span aria-hidden="true">%</span></div><p class="hp" id="thr-h">Se avisa a quienes tienen el permiso «Ver consumo» y se muestra un banner en el panel.</p></div>
+<fieldset class="f wide"><legend>Al llegar al tope</legend>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px">
+<label class="radio"><input type="radio" name="cap" value="light" checked><span><b>Pasar al modelo ligero</b><span class="hp">Sigue respondiendo, con menos capacidad, hasta fin de mes.</span></span></label>
+<label class="radio"><input type="radio" name="cap" value="pause"><span><b>Pausar VantiOS hasta el próximo mes</b><span class="hp">El chat avisa que está en pausa y no gasta más.</span></span></label>
+</div></fieldset>
+</div>
+<h3 class="sub">Consumo de este mes</h3>
+<div class="usage" id="usage" aria-live="polite">
+<div class="uh"><b id="uTxt">US$ 41,20 de US$ 150,00</b><span id="uPct">27,5 % del tope · diciembre 2026</span></div>
+<div class="bar" role="progressbar" aria-label="Consumo del mes" aria-valuemin="0" aria-valuemax="100" aria-valuenow="27" id="uBar"><i id="uFill"></i></div>
+<div class="tickwrap" aria-hidden="true"><span class="tick" id="uTick" style="left:80%">Aviso 80 %</span></div>
+<div class="two">
+<div><h5>Por persona (las 5 que más usan)</h5><ul class="lst u" id="uUsers"></ul><p class="more" id="uMore"></p></div>
+<div><h5>Por origen</h5><ul class="lst s" id="uSrc"></ul></div>
+</div></div>
+</section>
+
+<!-- ===== Herramientas y permisos ===== -->
+<section class="sec" id="herramientas" aria-labelledby="h-herr"><header><div><h2 id="h-herr">Herramientas y permisos</h2><p>Qué puede hacer VantiOS por cuenta de cada persona y quién puede usarlo.</p></div><a class="lnk" href="#">Editar en Conjuntos de permisos</a></header>
+<p class="note big" style="margin-bottom:16px"><svg class="i s20" aria-hidden="true"><use href="#i-shield"/></svg><span>VantiOS nunca tiene más permisos que la persona que lo usa.</span></p>
+<div class="tw"><table>
+<caption class="sr">Herramientas de VantiOS</caption>
+<thead><tr><th scope="col">Herramienta</th><th scope="col">App</th><th scope="col">Tipo</th><th scope="col">Pide confirmación</th><th scope="col">Quién la puede usar</th></tr></thead>
+<tbody id="tools"></tbody></table></div>
+<p class="hp" style="margin:-8px 0 16px">Las herramientas de escritura siempre piden confirmación: la persona ve qué se va a hacer y aprueba con un clic. No se puede apagar.</p>
+<h3 class="sub">Permisos del chat</h3>
+<div class="tw"><table>
+<caption class="sr">Permisos del chat de VantiOS</caption>
+<thead><tr><th scope="col">Permiso</th><th scope="col">Qué permite</th><th scope="col">Lo otorgan</th></tr></thead>
+<tbody>
+<tr><td><b>Usar VantiOS</b><br><span class="mono hp">tool.vantios:use</span></td><td>Abrir el panel y chatear</td><td><div class="chips"><span class="chip">Cuentas a pagar</span><span class="chip">Ventas</span><span class="chip">Soporte</span><span class="chip">Administrador</span><a class="lnk" href="#" aria-label="Editar Usar VantiOS en Conjuntos de permisos">Editar</a></div></td></tr>
+<tr><td><b>Adjuntar archivos</b><br><span class="mono hp">tool.vantios-attach:use</span></td><td>Subir PDF e imágenes al chat</td><td><div class="chips"><span class="chip">Cuentas a pagar</span><span class="chip">Administrador</span><a class="lnk" href="#" aria-label="Editar Adjuntar archivos en Conjuntos de permisos">Editar</a></div></td></tr>
+<tr><td><b>Notas de voz</b><br><span class="mono hp">tool.vantios-voice:use</span></td><td>Dictar mensajes con el micrófono</td><td><div class="chips"><span class="chip">Ventas</span><span class="chip">Soporte</span><span class="chip">Administrador</span><a class="lnk" href="#" aria-label="Editar Notas de voz en Conjuntos de permisos">Editar</a></div></td></tr>
+<tr><td><b>Ver consumo</b><br><span class="mono hp">tool.vantios-usage:read</span></td><td>Ver cuánto gasta el equipo en esta pantalla</td><td><div class="chips"><span class="chip">Administrador</span><a class="lnk" href="#" aria-label="Editar Ver consumo en Conjuntos de permisos">Editar</a></div></td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ===== Conocimiento ===== -->
+<section class="sec" id="conocimiento" aria-labelledby="h-con"><header><div><h2 id="h-con">Conocimiento</h2><p>Documentos que VantiOS consulta para responder. Solo los ven quienes tienen acceso según la visibilidad elegida.</p></div>
+<button type="button" class="btn pri" id="upBtn"><svg class="i" aria-hidden="true"><use href="#i-upload"/></svg>Subir documento</button></header>
+<ul class="docs" id="docs" aria-label="Documentos de conocimiento"></ul>
+<div class="drop" id="drop"><svg class="i s20" aria-hidden="true"><use href="#i-upload"/></svg><span>Arrastrá archivos acá o <button type="button" class="btn ghost sm" id="upBtn2" style="padding:0 2px">elegilos de tu computadora</button> · PDF, Markdown o texto, hasta 20 MB</span></div>
+<p class="sr" id="docLive" role="status" aria-live="polite"></p>
+</section>
+
+<!-- ===== Privacidad ===== -->
+<section class="sec" id="privacidad" aria-labelledby="h-priv"><header><div><h2 id="h-priv">Privacidad y retención</h2><p>Qué se guarda de las conversaciones y qué sale hacia el modelo.</p></div></header>
+<div class="row"><div class="tx"><label class="lb" for="ret">Conservar conversaciones</label><p class="hp">Pasado ese plazo, se borran automáticamente.</p></div><select id="ret" class="inp" style="width:160px"><option value="30">30 días</option><option value="90" selected>90 días</option><option value="180">180 días</option><option value="365">365 días</option></select></div>
+<div class="row"><div class="tx"><p class="lb" id="l-att">Permitir adjuntos</p><p class="hp">PDF de hasta 20 MB por archivo. Se leen con OCR y no se guardan una vez terminada la conversación.</p></div><button type="button" class="sw" role="switch" aria-checked="true" aria-labelledby="l-att"><span class="trk"></span><span class="t">Activado</span></button></div>
+<div class="row"><div class="tx"><p class="lb" id="l-voz">Permitir notas de voz</p><p class="hp">Hasta 90 segundos. Se transcriben una sola vez y el audio se descarta.</p></div><button type="button" class="sw" role="switch" aria-checked="true" aria-labelledby="l-voz"><span class="trk"></span><span class="t">Activado</span></button></div>
+<div class="row"><div class="tx"><p class="lb" id="l-del">Permitir que cada persona borre su propio historial</p><p class="hp">Desde el panel de VantiOS, en «Historial».</p></div><button type="button" class="sw" role="switch" aria-checked="true" aria-labelledby="l-del"><span class="trk"></span><span class="t">Activado</span></button></div>
+<div class="row start"><div class="tx"><p class="lb" id="l-pii">Ocultar datos personales antes de enviarlos al modelo</p><p class="hp">Se reemplazan por marcadores como [CUIT] y se restituyen al mostrar la respuesta.</p>
+<fieldset style="margin-top:6px" aria-labelledby="l-pii"><label class="chk"><input type="checkbox" id="pii1" checked> CUIT y CUIL</label><label class="chk"><input type="checkbox" id="pii2" checked> Correos electrónicos</label><label class="chk"><input type="checkbox" id="pii3" checked> Teléfonos</label></fieldset></div>
+<button type="button" class="sw" id="swPii" role="switch" aria-checked="true" aria-labelledby="l-pii"><span class="trk"></span><span class="t">Activado</span></button></div>
+<p class="note" style="margin:4px 0 16px"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg><span>Las acciones aprobadas desde VantiOS quedan siempre en la auditoría y no se borran con el historial.</span></p>
+</section>
+
+</form>
+</div></main>
+
+<div class="savebar" id="savebar"><div class="sb" role="region" aria-label="Cambios sin guardar"><span class="dot" aria-hidden="true"></span><p>Tenés cambios sin guardar</p><button type="button" class="btn" id="discard">Descartar</button><button type="button" class="btn pri" id="save">Guardar</button></div></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="tic" id="tic" aria-hidden="true"></span><p id="tmsg"></p><button type="button" class="btn sm" id="retry" hidden>Reintentar</button><button type="button" class="ibtn" id="tclose" aria-label="Cerrar aviso"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+
+<dialog id="dlg" aria-labelledby="dlg-t" aria-describedby="dlg-d">
+<h3 id="dlg-t">¿Desactivar VantiOS?</h3>
+<p id="dlg-d">Las personas de tu equipo van a perder el chat: el botón flotante desaparece de todas las apps y las conversaciones abiertas se cierran. El historial se conserva según la retención configurada.</p>
+<p>Podés volver a activarlo cuando quieras. El cambio se aplica al guardar.</p>
+<div class="ft"><button type="button" class="btn" id="dlgNo">Cancelar</button><button type="button" class="btn dng" id="dlgYes">Desactivar VantiOS</button></div>
+</dialog>
+
+<script>
+(function(){
+var main=document.getElementById('main');var $=function(s,r){return (r||document).querySelector(s)},$$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+var ico=function(n,c){return '<svg class="i '+(c||'')+'" aria-hidden="true"><use href="#i-'+n+'"/></svg>'};
+
+/* ---------- state ---------- */
+var sug={arconte:['¿Qué documentos tienen alertas hoy?','Resumime los desvíos de precio de la semana','¿Qué facturas vencen en los próximos 7 días?'],sellium:['¿Cuántos pedidos quedaron sin despachar?','¿Qué clientes tienen pedidos demorados?']};
+var docs=[
+ {id:1,name:'Manual de Arconte.pdf',st:'ok',frag:48,vis:'all',size:'2,4 MB',date:'subido el 3 de diciembre'},
+ {id:2,name:'Políticas de pago 2026.pdf',st:'idx',p:18,vis:'roles',size:'860 KB',date:'subido hace un momento'},
+ {id:3,name:'llms.txt',st:'ok',frag:12,vis:'all',size:'14 KB',date:'generado automáticamente'}
+];
+var nextId=4,demo='normal',failNext=false,saving=false;
+var TOOLS=[
+ ['arconte.list_alerts','Arconte','r',false,['Cuentas a pagar','Administrador','Auditoría']],
+ ['arconte.get_doc','Arconte','r',false,['Cuentas a pagar','Administrador','Auditoría']],
+ ['arconte.approve_doc','Arconte','w',true,['Administrador','Aprobadores de pago']],
+ ['arconte.reject_doc','Arconte','w',true,['Administrador','Aprobadores de pago']],
+ ['sellium.list_orders','Sellium','r',false,['Ventas','Administrador']],
+ ['chat-console.read','Sellium','r',true,['Ventas','Soporte','Administrador']],
+ ['kb.search','Conocimiento','r',false,['Todos los que usan VantiOS']]
+];
+
+/* ---------- money (integer cents, never floats) ---------- */
+function parseCents(s){s=String(s).trim();if(!/^(\d{1,3}(\.\d{3})+|\d+)(,\d{1,2})?$/.test(s))return null;var p=s.split(','),w=p[0].replace(/\./g,''),fr=((p[1]||'')+'00').slice(0,2);return parseInt(w,10)*100+parseInt(fr,10)}
+function fmt(c){var w=String(Math.floor(c/100)).replace(/\B(?=(\d{3})+(?!\d))/g,'.'),f=String(c%100);return w+','+(f.length<2?'0'+f:f)}
+function fmtTok(n){var m=Math.floor(n/10000);return String(Math.floor(m/100)).replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+String(m%100).replace(/^(\d)$/,'0$1')+' M'}
+function pct1(a,b){var t=Math.round(a*1000/b);return String(Math.floor(t/10))+','+(t%10)}
+
+/* ---------- usage ---------- */
+var BASE_USERS=[['Lucía Fernández',1840000,1260],['Martín Acosta',1310000,910],['Carolina Benítez',980000,705],['Bravik Tool Admin',720000,540],['Joaquín Ríos',550000,405]];
+var BASE_REST=[4,300];
+var BASE_SRC=[['Chat web',1850],['Desktop',970],['Mobile',620],['OCR de adjuntos',480],['Voz',200]];
+function scale(arr,k,tot,base){var out=arr.map(function(c){return Math.round(c*tot/base)});var d=tot-out.reduce(function(a,b){return a+b},0);out[0]+=d;return out}
+function renderUsage(){
+  var used=demo==='cupo'?12750:4120,bud=parseCents($('#budget').value),thr=parseInt($('#thr').value,10);
+  if(bud===null||!bud){bud=15000}
+  if(!(thr>0&&thr<100))thr=80;
+  var pn=Math.round(used*1000/bud)/10,box=$('#usage');
+  var allC=BASE_USERS.map(function(u){return u[2]}).concat([BASE_REST[1]]);
+  var sc=scale(allC,0,used,4120);
+  var ratio=used/4120;
+  var rows='';BASE_USERS.forEach(function(u,i){rows+='<li><span>'+esc(u[0])+'</span><span class="tk">'+fmtTok(Math.round(u[1]*ratio))+' tokens</span><span class="v">US$ '+fmt(sc[i])+'</span></li>'});
+  $('#uUsers').innerHTML=rows;
+  $('#uMore').textContent='y '+BASE_REST[0]+' personas más: US$ '+fmt(sc[5]);
+  var srcC=scale(BASE_SRC.map(function(s){return s[1]}),0,used,4120);var s='';
+  BASE_SRC.forEach(function(x,i){s+='<li><span>'+x[0]+'</span><span class="bar" aria-hidden="true"><i style="transform:scaleX('+(srcC[i]/used).toFixed(3)+')"></i></span><span class="v">US$ '+fmt(srcC[i])+'</span></li>'});
+  $('#uSrc').innerHTML=s;
+  $('#uTxt').textContent='US$ '+fmt(used)+' de US$ '+fmt(bud);
+  $('#uPct').textContent=pct1(used,bud)+' % del tope · diciembre 2026';
+  var over=used*100>=bud*100,warn=used*100>=bud*thr;
+  box.className='usage'+(over?' bad':warn?' warn':'');
+  var bar=$('#uBar');bar.setAttribute('aria-valuenow',String(Math.min(100,Math.round(pn))));
+  var fill=$('#uFill');requestAnimationFrame(function(){fill.style.transform='scaleX('+Math.min(1,used/bud).toFixed(4)+')'});
+  var tk=$('#uTick');tk.style.left=thr+'%';tk.textContent='Aviso '+thr+' %';
+  var qb=$('#quotaBanner');
+  if(warn){var after=$('input[name=cap]:checked').value==='light'?'VantiOS va a responder con el modelo ligero.':'VantiOS se pausa hasta el próximo mes.';
+    qb.hidden=false;qb.className='note big '+(over?'bad':'warn');qb.innerHTML=ico('warn','s20')+'<span>Tu equipo usó el '+pct1(used,bud)+' % del tope mensual (US$ '+fmt(used)+' de US$ '+fmt(bud)+'). Al llegar al 100 %, '+after+'</span>';}
+  else qb.hidden=true;
+}
+
+/* ---------- switches ---------- */
+function setSw(b,on){b.setAttribute('aria-checked',on?'true':'false');var t=$('.t',b);if(t)t.textContent=on?'Activado':'Desactivado'}
+document.addEventListener('click',function(e){
+  var b=e.target.closest('.sw');if(!b||b.disabled||b.id==='swOn')return;
+  setSw(b,b.getAttribute('aria-checked')!=='true');if(b.id==='swPii')syncPii();check();
+});
+function syncPii(){var on=$('#swPii').getAttribute('aria-checked')==='true';['#pii1','#pii2','#pii3'].forEach(function(s){$(s).disabled=!on})}
+var dlg=$('#dlg'),swOn=$('#swOn');
+swOn.addEventListener('click',function(){
+  if(swOn.getAttribute('aria-checked')==='true'){dlg.showModal();$('#dlgNo').focus()}
+  else{setSw(swOn,true);syncOff();check()}
+});
+function syncOff(){$('#offBanner').hidden=swOn.getAttribute('aria-checked')==='true'}
+$('#dlgNo').onclick=function(){dlg.close()};
+$('#dlgYes').onclick=function(){setSw(swOn,false);syncOff();dlg.close();swOn.focus();check()};
+dlg.addEventListener('close',function(){swOn.focus()});
+
+/* ---------- counters ---------- */
+function cnt(t){var c=t.parentNode.querySelector('.cnt');c.textContent=t.value.length+' / 2000';c.classList.toggle('near',t.value.length>=1800)}
+$$('.ta').forEach(function(t){cnt(t);t.addEventListener('input',function(){cnt(t)})});
+
+/* ---------- suggestions ---------- */
+function renderSug(k){
+  var ul=$('#sug-'+k),app=k==='arconte'?'Arconte':'Sellium';
+  ul.innerHTML=sug[k].map(function(q,i){return '<li><input class="inp" type="text" value="'+esc(q)+'" maxlength="90" aria-label="Pregunta sugerida '+(i+1)+' de '+app+'"><button type="button" class="ibtn" data-del="'+k+':'+i+'" aria-label="Quitar pregunta '+(i+1)+' de '+app+'">'+ico('trash')+'</button></li>'}).join('');
+  $('[data-add='+k+']').disabled=sug[k].length>=4;
+}
+function readSug(k){return $$('#sug-'+k+' input').map(function(i){return i.value})}
+document.addEventListener('click',function(e){
+  var a=e.target.closest('[data-add]');
+  if(a){var k=a.getAttribute('data-add');sug[k]=readSug(k);if(sug[k].length<4){sug[k].push('');renderSug(k);var ins=$$('#sug-'+k+' input');ins[ins.length-1].focus();check()}return}
+  var d=e.target.closest('[data-del]');
+  if(d){var p=d.getAttribute('data-del').split(':'),k2=p[0],i=+p[1];sug[k2]=readSug(k2);var li=d.closest('li');
+    var done=function(){sug[k2].splice(i,1);renderSug(k2);var ins=$$('#sug-'+k2+' input');(ins[Math.min(i,ins.length-1)]||$('[data-add='+k2+']')).focus();check()};
+    if(reduce)done();else{li.classList.add('out');setTimeout(done,170)}}
+});
+
+/* ---------- tools table ---------- */
+function renderTools(){
+  $('#tools').innerHTML=TOOLS.map(function(t,i){
+    var w=t[2]==='w',id='tc'+i;
+    return '<tr><td><span class="mono"><b>'+t[0]+'</b></span></td><td>'+t[1]+'</td><td><span class="pill '+(w?'warn':'info')+'">'+(w?'Escritura':'Lectura')+'</span></td>'+
+    '<td class="conf"><div class="lock"><button type="button" class="sw" role="switch" aria-checked="'+t[3]+'" aria-label="Pide confirmación: '+t[0]+'"'+(w?' disabled aria-describedby="why'+i+'"':'')+'><span class="trk"></span></button>'+(w?'<span class="pill ok">Siempre</span>':'')+'</div>'+(w?'<div class="why" id="why'+i+'">'+ico('lock','s12')+'Obligatoria en escritura</div>':'')+'</td>'+
+    '<td><div class="chips">'+t[4].map(function(c){return '<span class="chip">'+c+'</span>'}).join('')+'<a class="lnk" href="#" aria-label="Editar quién puede usar '+t[0]+' en Conjuntos de permisos">Editar</a></div></td></tr>';
+  }).join('');
+}
+
+/* ---------- knowledge ---------- */
+var timer=null;
+function docHtml(d){
+  var idx=d.st==='idx';
+  var meta=idx?'<span class="pill info">Indexando…</span><span class="prog" aria-hidden="true"><i style="transform:scaleX('+(d.p/100)+')"></i></span><span>'+d.p+' %</span>':'<span class="pill ok">Indexado</span><span>'+d.frag+' fragmentos</span><span>·</span><span>'+d.size+'</span>';
+  return '<li class="doc" data-id="'+d.id+'"><span class="ic" aria-hidden="true">'+ico('file','s20')+'</span><div><b>'+esc(d.name)+'</b><div class="meta">'+meta+'</div></div>'+
+  '<div><label class="sr" for="v'+d.id+'">Visibilidad de '+esc(d.name)+'</label><select id="v'+d.id+'" data-vis="'+d.id+'"><option value="all"'+(d.vis==='all'?' selected':'')+'>Todo el tenant</option><option value="roles"'+(d.vis==='roles'?' selected':'')+'>Solo ciertos roles</option></select></div>'+
+  '<div class="acts"><button type="button" class="btn sm" data-reidx="'+d.id+'"'+(idx?' disabled':'')+'>'+ico('refresh','s14')+'Reindexar</button><button type="button" class="btn sm" data-rm="'+d.id+'" aria-label="Quitar '+esc(d.name)+'">'+ico('trash','s14')+'Quitar</button></div>'+
+  (d.vis==='roles'?'<div class="roles chips"><span class="hp" style="margin:0">Pueden consultarlo:</span><span class="chip">Cuentas a pagar</span><span class="chip">Administrador</span><a class="lnk" href="#">Editar roles</a></div>':'')+'</li>';
+}
+function renderDocs(){
+  var ul=$('#docs');
+  ul.innerHTML=docs.length?docs.map(docHtml).join(''):'<li class="emptydoc">Todavía no hay documentos. VantiOS responde solo con lo que ve en las apps.</li>';
+  $$('.doc',ul).forEach(function(n){n.style.animation='none'});
+  tick();
+}
+function tick(){
+  var any=docs.some(function(d){return d.st==='idx'});
+  if(any&&!timer)timer=setInterval(step,800);
+  if(!any&&timer){clearInterval(timer);timer=null}
+}
+function step(){
+  docs.forEach(function(d){
+    if(d.st!=='idx')return;
+    d.p=Math.min(100,d.p+(d.p<60?9:5));
+    var li=$('.doc[data-id="'+d.id+'"]');
+    if(d.p>=100){d.st='ok';d.frag=d.frag||22;$('#docLive').textContent=d.name+' quedó indexado, '+d.frag+' fragmentos.';if(li){var n=document.createElement('div');n.innerHTML=docHtml(d);li.replaceWith(n.firstChild);var nl=$('.doc[data-id="'+d.id+'"]');nl.style.animation='none'}}
+    else if(li){$('.prog i',li).style.transform='scaleX('+(d.p/100)+')';$('.meta span:last-child',li).textContent=d.p+' %'}
+  });
+  tick();
+}
+function addDoc(name){docs.push({id:nextId++,name:name,st:'idx',p:4,frag:0,vis:'all',size:'1,1 MB',date:''});renderDocs();$('#docLive').textContent='Se subió '+name+'. Indexando.';check();}
+var SAMPLES=['Circular ARCA RG 5616.pdf','Catálogo de proveedores 2026.pdf','Procedimiento de cobranzas.pdf'],si=0;
+$('#upBtn').onclick=$('#upBtn2').onclick=function(){addDoc(SAMPLES[si++%SAMPLES.length])};
+document.addEventListener('click',function(e){
+  var r=e.target.closest('[data-reidx]');
+  if(r){var d=docs.filter(function(x){return x.id==r.getAttribute('data-reidx')})[0];if(d&&d.st!=='idx'){d.st='idx';d.p=4;renderDocs();$('#docLive').textContent='Reindexando '+d.name;check()}return}
+  var q=e.target.closest('[data-rm]');
+  if(q){var id=+q.getAttribute('data-rm'),li=q.closest('.doc'),go=function(){docs=docs.filter(function(x){return x.id!==id});renderDocs();$('#docLive').textContent='Se quitó el documento.';check();$('#upBtn').focus()};if(reduce)go();else{li.classList.add('out');setTimeout(go,170)}}
+});
+document.addEventListener('change',function(e){
+  var s=e.target.closest('[data-vis]');if(!s)return;
+  var d=docs.filter(function(x){return x.id==s.getAttribute('data-vis')})[0];d.vis=s.value;renderDocs();$('#v'+d.id).focus();check();
+});
+var drop=$('#drop');
+['dragenter','dragover'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.add('over')})});
+['dragleave','drop'].forEach(function(n){drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove('over')})});
+drop.addEventListener('drop',function(e){var fs=e.dataTransfer&&e.dataTransfer.files;if(fs&&fs.length){for(var i=0;i<fs.length;i++)addDoc(fs[i].name)}else addDoc(SAMPLES[si++%SAMPLES.length])});
+
+/* ---------- dirty tracking ---------- */
+function ctrls(){return $$('#f input,#f select,#f textarea,#f [role=switch]').filter(function(e){return !e.closest('.sugl')&&!e.closest('.docs')})}
+function vals(){return ctrls().map(function(e){return e.getAttribute('role')==='switch'?e.getAttribute('aria-checked'):(e.type==='checkbox'||e.type==='radio')?e.checked:e.value})}
+function snap(){return JSON.stringify({v:vals(),s:{arconte:readSug('arconte'),sellium:readSug('sellium')},d:docs.map(function(d){return [d.id,d.name,d.vis]})})}
+var saved=null,savedState=null;
+function mark(){saved=snap();savedState={v:vals(),sug:JSON.parse(JSON.stringify({arconte:readSug('arconte'),sellium:readSug('sellium')})),docs:docs.map(function(d){return {id:d.id,name:d.name,st:d.st,p:d.p,frag:d.frag,vis:d.vis,size:d.size,date:d.date}})}}
+function check(){var dirty=snap()!==saved;$('#savebar').classList.toggle('on',dirty);renderUsage()}
+$('#f').addEventListener('input',function(e){if(e.target.id==='budget')e.target.removeAttribute('aria-invalid');check()});
+$('#f').addEventListener('change',check);
+$('#budget').addEventListener('blur',function(){var c=parseCents(this.value),bad=c===null||c<=0;this.setAttribute('aria-invalid',bad?'true':'false');$('#budget-e').hidden=!bad;if(!bad)this.value=fmt(c);check()});
+$('#discard').onclick=function(){
+  sug.arconte=savedState.sug.arconte.slice();sug.sellium=savedState.sug.sellium.slice();renderSug('arconte');renderSug('sellium');
+  docs=savedState.docs.map(function(d){return Object.assign({},d)});renderDocs();
+  ctrls().forEach(function(e,i){var v=savedState.v[i];if(e.getAttribute('role')==='switch')setSw(e,v==='true');else if(e.type==='checkbox'||e.type==='radio')e.checked=v;else e.value=v});
+  $$('.ta').forEach(cnt);syncOff();syncPii();$('#budget').removeAttribute('aria-invalid');$('#budget-e').hidden=true;check();
+};
+
+/* ---------- save / toast ---------- */
+var tt=null;
+function toast(kind,msg,retry){var t=$('#toast');clearTimeout(tt);t.className='toast on'+(kind==='bad'?' bad':'');$('#tic').innerHTML=ico(kind==='bad'?'x':'check','s14');$('#tmsg').textContent=msg;$('#retry').hidden=!retry;if(kind!=='bad')tt=setTimeout(hideToast,4000)}
+function hideToast(){$('#toast').classList.remove('on')}
+$('#tclose').onclick=hideToast;
+function doSave(){
+  if(saving)return;
+  var bad=parseCents($('#budget').value);if(bad===null||bad<=0){$('#budget').setAttribute('aria-invalid','true');$('#budget-e').hidden=false;$('#budget').focus();goTo($('#budget'),-120);return}
+  saving=true;hideToast();var b=$('#save');b.disabled=true;b.setAttribute('aria-busy','true');b.innerHTML='<span class="spin" aria-hidden="true"></span>Guardando…';$('#discard').disabled=true;
+  setTimeout(function(){
+    saving=false;b.disabled=false;b.removeAttribute('aria-busy');b.textContent='Guardar';$('#discard').disabled=false;
+    if(failNext){failNext=false;setDemo('normal',true);toast('bad','No se pudo guardar. Tus cambios siguen acá.',true);$('#retry').focus();return}
+    mark();check();toast('ok','Configuración de VantiOS guardada');
+  },reduce?200:1100);
+}
+$('#save').onclick=doSave;
+$('#retry').onclick=function(){hideToast();doSave()};
+
+/* ---------- demo states ---------- */
+var HINTS={normal:'',cupo:'Consumo simulado: US$ 127,50 de US$ 150,00.',error:'El próximo Guardar falla una vez; después se puede reintentar.'};
+function setDemo(s,quiet){demo=s;$$('[data-demo]').forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-demo')===s?'true':'false')});$('#demoHint').textContent=HINTS[s];failNext=s==='error';renderUsage();if(s==='cupo'&&!quiet)goTo($('#usage'),-120)}
+$$('[data-demo]').forEach(function(b){b.onclick=function(){setDemo(b.getAttribute('data-demo'))}});
+
+/* ---------- nav + scroll-spy ---------- */
+function goTo(el,off){var y=0,n=el;while(n&&n!==main){y+=n.offsetTop;n=n.offsetParent}main.scrollTo({top:y+(off||0),behavior:reduce?'auto':'smooth'})}
+links=$$('#nav a'),secs=links.map(function(a){return $(a.getAttribute('href'))});
+links.forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();var s=$(a.getAttribute('href'));main.scrollTo({top:s.offsetTop-16,behavior:reduce?'auto':'smooth'});setCur(a)})});
+function setCur(a){links.forEach(function(l){if(l===a)l.setAttribute('aria-current','true');else l.removeAttribute('aria-current')})}
+var lock=0;
+main.addEventListener('scroll',function(){
+  var y=main.scrollTop+40,idx=0;
+  secs.forEach(function(s,i){if(s.offsetTop<=y)idx=i});
+  if(main.scrollTop+main.clientHeight>=main.scrollHeight-4)idx=secs.length-1;
+  setCur(links[idx]);
+},{passive:true});
+
+/* ---------- init ---------- */
+renderSug('arconte');renderSug('sellium');renderTools();renderDocs();syncPii();renderUsage();mark();
+})();
+</script>
+</body>
+</html>
