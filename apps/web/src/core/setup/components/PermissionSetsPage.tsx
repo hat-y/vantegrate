@@ -11,11 +11,11 @@ import {
   type DetailNavContext,
   type DetailPane,
 } from './PermissionSetDetail';
-import {
-  createPermissionSet,
-  deletePermissionSet,
-} from '../permissions/client';
 import type { PermissionSetDto, SetupApiError } from '../permissions/types';
+import { ClonePermissionSetModal } from './permission-sets/ClonePermissionSetModal';
+import { DeletePermissionSetDialog } from './permission-sets/DeletePermissionSetDialog';
+import { PermissionSetList } from './permission-sets/PermissionSetList';
+import { setupBtn, setupBtnPrimary } from './ui/controls';
 
 export interface PermissionSetsPageProps {
   initialSets: PermissionSetDto[];
@@ -26,45 +26,10 @@ export interface PermissionSetsPageProps {
   initialPane?: DetailPane;
 }
 
-type Mode =
-  | { kind: 'list' }
-  | { kind: 'create'; cloneFrom?: PermissionSetDto }
-  | { kind: 'detail'; set: PermissionSetDto };
+type Mode = { kind: 'list' } | { kind: 'detail'; set: PermissionSetDto };
 
-function slugifyKey(label: string): string {
-  return label
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 40);
-}
-
-function uniqueCloneKey(
-  base: string,
-  existing: ReadonlyArray<PermissionSetDto>,
-): string {
-  let candidate = `${base}_clone`.slice(0, 40);
-  let n = 2;
-  const keys = new Set(existing.map((s) => s.key));
-  while (keys.has(candidate)) {
-    const suffix = `_clone${n}`;
-    candidate = `${base.slice(0, Math.max(1, 40 - suffix.length))}${suffix}`;
-    n += 1;
-  }
-  return candidate;
-}
-
-function matchesFind(set: PermissionSetDto, query: string): boolean {
-  if (!query) return true;
-  const q = query.toLowerCase();
-  return (
-    set.label.toLowerCase().includes(q) ||
-    set.key.toLowerCase().includes(q) ||
-    (set.description ?? '').toLowerCase().includes(q)
-  );
-}
+/** The clone / new modal: `source: null` is «Nuevo conjunto». */
+type CloneState = { source: PermissionSetDto | null } | null;
 
 function normalizeSet(
   raw: PermissionSetDto,
@@ -111,7 +76,6 @@ export function PermissionSetsPage({
   const { toast } = useToast();
   const [sets, setSets] = useState(initialSets);
   const [mode, setMode] = useState<Mode>(() => {
-    if (startCreate) return { kind: 'create' };
     if (initialKey) {
       const found = initialSets.find((s) => s.key === initialKey);
       if (found) return { kind: 'detail', set: found };
@@ -119,7 +83,10 @@ export function PermissionSetsPage({
     return { kind: 'list' };
   });
   const [pending, startTransition] = useTransition();
-  const [listFind, setListFind] = useState('');
+  const [cloneState, setCloneState] = useState<CloneState>(() =>
+    startCreate ? { source: null } : null,
+  );
+  const [deleting, setDeleting] = useState<PermissionSetDto | null>(null);
   const detailPane = useMemo(
     () =>
       parseDetailPane({
@@ -148,17 +115,6 @@ export function PermissionSetsPage({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- show once on mount
   }, []);
-
-  const [label, setLabel] = useState('');
-  const [key, setKey] = useState('');
-  const [description, setDescription] = useState('');
-  const [keyTouched, setKeyTouched] = useState(false);
-  const [cloneGrants, setCloneGrants] = useState<string[]>([]);
-
-  const filteredSets = useMemo(
-    () => sets.filter((s) => matchesFind(s, listFind)),
-    [sets, listFind],
-  );
 
   const detailHeading = useMemo(() => {
     if (mode.kind !== 'detail') return null;
@@ -215,25 +171,8 @@ export function PermissionSetsPage({
     router.push('/setup/administracion/permission-sets');
   };
 
-  const openCreate = () => {
-    setLabel('');
-    setKey('');
-    setDescription('');
-    setKeyTouched(false);
-    setCloneGrants([]);
-    setMode({ kind: 'create' });
-    router.push('/setup/administracion/permission-sets?new=1');
-  };
-
-  const openClone = (source: PermissionSetDto) => {
-    setLabel(`Copia de ${source.label}`);
-    setKey(uniqueCloneKey(source.key, sets));
-    setDescription(source.description ?? '');
-    setKeyTouched(true);
-    setCloneGrants([...source.grants]);
-    setMode({ kind: 'create', cloneFrom: source });
-    router.push('/setup/administracion/permission-sets?new=1');
-  };
+  const openCreate = () => setCloneState({ source: null });
+  const openClone = (source: PermissionSetDto) => setCloneState({ source });
 
   const pushDetailUrl = (setKey: string, pane: DetailPane) => {
     const params = new URLSearchParams();
@@ -258,55 +197,21 @@ export function PermissionSetsPage({
     pushDetailUrl(mode.set.key, pane);
   };
 
-  const handleCreateSave = () => {
-    runPending(async () => {
-      try {
-        const created = await createPermissionSet({
-          key,
-          label,
-          description: description.trim() || undefined,
-          grants: cloneGrants,
-        });
-        const normalized = normalizeSet(created, {
-          grants: cloneGrants,
-          description: description.trim() || null,
-          label,
-        });
-        setSets((prev) =>
-          [...prev, normalized].sort((a, b) => a.key.localeCompare(b.key)),
-        );
-        openDetail(normalized);
-        notifySuccess(
-          cloneGrants.length > 0
-            ? 'Conjunto de permisos clonado.'
-            : 'Conjunto de permisos creado.',
-        );
-      } catch (err) {
-        notifyError(errorMessage(err, 'No se pudo crear.'));
-      }
-    });
+  const handleCreated = (created: PermissionSetDto) => {
+    const normalized = normalizeSet(created, { grants: [], description: null });
+    setSets((prev) =>
+      [...prev.filter((s) => s.key !== normalized.key), normalized].sort((a, b) =>
+        a.key.localeCompare(b.key),
+      ),
+    );
+    setCloneState(null);
+    openDetail(normalized);
   };
 
-  const handleDelete = (set: PermissionSetDto) => {
-    if (
-      !window.confirm(
-        `¿Eliminar el conjunto de permisos “${set.label}”? Esta acción no se puede deshacer.`,
-      )
-    ) {
-      return;
-    }
-    runPending(async () => {
-      try {
-        await deletePermissionSet(set.key);
-        setSets((prev) => prev.filter((s) => s.key !== set.key));
-        if (mode.kind === 'detail' && mode.set.key === set.key) {
-          goList();
-        }
-        notifySuccess('Conjunto de permisos eliminado.');
-      } catch (err) {
-        notifyError(errorMessage(err, 'No se pudo eliminar.'));
-      }
-    });
+  const handleDeleted = (deleted: PermissionSetDto) => {
+    setSets((prev) => prev.filter((s) => s.key !== deleted.key));
+    setDeleting(null);
+    if (mode.kind === 'detail' && mode.set.key === deleted.key) goList();
   };
 
   return (
@@ -323,7 +228,7 @@ export function PermissionSetsPage({
           <span className="mx-1.5">/</span>
           <span className="text-text-muted">Usuario</span>
           <span className="mx-1.5">/</span>
-          {mode.kind === 'detail' || mode.kind === 'create' ? (
+          {mode.kind === 'detail' ? (
             <>
               <button
                 type="button"
@@ -333,11 +238,7 @@ export function PermissionSetsPage({
                 Conjuntos de permisos
               </button>
               <span className="mx-1.5">/</span>
-              {mode.kind === 'create' ? (
-                <span className="font-semibold text-text-main">
-                  {mode.cloneFrom ? 'Clonar' : 'Nuevo'}
-                </span>
-              ) : detailNav.pane.id === 'overview' ? (
+              {detailNav.pane.id === 'overview' ? (
                 <span className="font-semibold text-text-main">
                   {mode.set.label}
                 </span>
@@ -383,39 +284,22 @@ export function PermissionSetsPage({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-2xl font-bold text-text-main">
-              {mode.kind === 'create'
-                ? mode.cloneFrom
-                  ? 'Clonar conjunto de permisos'
-                  : 'Nuevo conjunto de permisos'
-                : mode.kind === 'detail'
-                  ? (detailHeading?.title ?? mode.set.label)
-                  : 'Conjuntos de permisos'}
+              {mode.kind === 'detail'
+                ? (detailHeading?.title ?? mode.set.label)
+                : 'Conjuntos de permisos'}
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-text-muted">
               {mode.kind === 'list'
-                ? 'Abrí un conjunto de permisos para configurar objetos o administrar asignaciones.'
-                : mode.kind === 'create'
-                  ? mode.cloneFrom
-                    ? 'Se crea una copia; ajustá Etiqueta y Nombre de API si hace falta.'
-                    : 'Definí Etiqueta, Nombre de API y una descripción clara.'
-                  : (detailHeading?.subtitle ?? '')}
+                ? 'Cada conjunto es un rol: lo que una persona puede ver y hacer. Se asignan a personas o a grupos.'
+                : (detailHeading?.subtitle ?? '')}
             </p>
           </div>
           {mode.kind === 'list' ? (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 transition-opacity"
-            >
-              Nuevo
+            <button type="button" onClick={openCreate} className={setupBtnPrimary}>
+              Nuevo conjunto
             </button>
-          ) : mode.kind === 'create' ||
-            (mode.kind === 'detail' && detailNav.pane.id === 'overview') ? (
-            <button
-              type="button"
-              onClick={() => goList()}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-semibold text-text-main hover:bg-surface-alt transition-colors"
-            >
+          ) : mode.kind === 'detail' && detailNav.pane.id === 'overview' ? (
+            <button type="button" onClick={() => goList()} className={setupBtn}>
               Volver al listado
             </button>
           ) : null}
@@ -423,38 +307,12 @@ export function PermissionSetsPage({
       </header>
 
       {mode.kind === 'list' ? (
-        <PermissionSetListView
-          sets={filteredSets}
-          totalCount={sets.length}
-          findQuery={listFind}
-          onFindChange={setListFind}
+        <PermissionSetList
+          sets={sets}
           onOpen={openDetail}
           onClone={openClone}
-          onDelete={handleDelete}
+          onDelete={setDeleting}
           onCreate={openCreate}
-          pending={pending}
-        />
-      ) : null}
-
-      {mode.kind === 'create' ? (
-        <CreatePermissionSetForm
-          label={label}
-          apiName={key}
-          description={description}
-          keyTouched={keyTouched}
-          pending={pending}
-          isClone={Boolean(mode.cloneFrom)}
-          onLabelChange={(next) => {
-            setLabel(next);
-            if (!keyTouched) setKey(slugifyKey(next));
-          }}
-          onApiNameChange={(next) => {
-            setKeyTouched(true);
-            setKey(next.toLowerCase().replace(/[^a-z0-9_-]/g, ''));
-          }}
-          onDescriptionChange={setDescription}
-          onCancel={() => goList()}
-          onSave={handleCreateSave}
         />
       ) : null}
 
@@ -471,7 +329,7 @@ export function PermissionSetsPage({
             setMode({ kind: 'detail', set: normalized });
           }}
           onClone={() => openClone(mode.set)}
-          onDelete={() => handleDelete(mode.set)}
+          onDelete={() => setDeleting(mode.set)}
           onError={(message) => {
             if (message) notifyError(message);
           }}
@@ -483,260 +341,23 @@ export function PermissionSetsPage({
           onPaneChange={handleDetailPaneChange}
         />
       ) : null}
+
+      <ClonePermissionSetModal
+        key={cloneState?.source?.key ?? 'new'}
+        open={cloneState !== null}
+        source={cloneState?.source ?? null}
+        onClose={() => setCloneState(null)}
+        onCreated={handleCreated}
+      />
+      <DeletePermissionSetDialog
+        set={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={handleDeleted}
+        onCloneFirst={(set) => {
+          setDeleting(null);
+          openClone(set);
+        }}
+      />
     </div>
-  );
-}
-
-function errorMessage(err: unknown, fallback: string): string {
-  if (err && typeof err === 'object' && 'message' in err) {
-    return String((err as SetupApiError).message);
-  }
-  return fallback;
-}
-
-function PermissionSetListView({
-  sets,
-  totalCount,
-  findQuery,
-  onFindChange,
-  onOpen,
-  onClone,
-  onDelete,
-  onCreate,
-  pending,
-}: {
-  sets: PermissionSetDto[];
-  totalCount: number;
-  findQuery: string;
-  onFindChange: (value: string) => void;
-  onOpen: (set: PermissionSetDto) => void;
-  onClone: (set: PermissionSetDto) => void;
-  onDelete: (set: PermissionSetDto) => void;
-  onCreate: () => void;
-  pending: boolean;
-}) {
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-[14rem] flex-1">
-          <label
-            htmlFor="ps-list-find"
-            className="mb-1 block text-xs font-semibold text-text-main"
-          >
-            Buscar
-          </label>
-          <input
-            id="ps-list-find"
-            type="search"
-            value={findQuery}
-            onChange={(e) => onFindChange(e.target.value)}
-            placeholder="Buscar conjunto de permisos…"
-            className="w-full rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25"
-          />
-        </div>
-        <p className="text-[11px] text-text-muted">
-          {sets.length} de {totalCount}
-        </p>
-      </div>
-
-      {totalCount === 0 ? (
-        <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-10 text-center">
-          <h2 className="text-sm font-semibold text-text-main">
-            No hay conjuntos de permisos
-          </h2>
-          <p className="mx-auto mt-1 max-w-md text-xs text-text-muted">
-            Creá uno con Etiqueta, Nombre de API y Descripción.
-          </p>
-          <button
-            type="button"
-            onClick={onCreate}
-            className="mt-4 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 transition-opacity"
-          >
-            Nuevo
-          </button>
-        </div>
-      ) : sets.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border-subtle bg-surface px-6 py-8 text-center text-xs text-text-muted">
-          Ningún conjunto de permisos coincide con “{findQuery}”.
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface shadow-card">
-          <table className="w-full min-w-[36rem] text-left text-sm">
-            <caption className="sr-only">Conjuntos de permisos</caption>
-            <thead>
-              <tr className="border-b border-border-subtle bg-surface-alt">
-                <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                  Nombre
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                  Nombre de API
-                </th>
-                <th scope="col" className="px-4 py-3 font-semibold text-text-main">
-                  Descripción
-                </th>
-                <th
-                  scope="col"
-                  className="px-4 py-3 text-right font-semibold text-text-main"
-                >
-                  Acciones
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {sets.map((set) => (
-                <tr
-                  key={set.id}
-                  className="border-b border-border-subtle last:border-b-0"
-                >
-                  <th scope="row" className="px-4 py-3 font-medium">
-                    <button
-                      type="button"
-                      onClick={() => onOpen(set)}
-                      className="text-primary hover:underline"
-                    >
-                      {set.label}
-                    </button>
-                  </th>
-                  <td className="px-4 py-3 font-mono text-[11px] text-text-muted">
-                    {set.key}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-text-muted">
-                    <span className="line-clamp-2">
-                      {set.description || '—'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => onClone(set)}
-                      className="text-xs font-semibold text-primary hover:underline disabled:opacity-40"
-                    >
-                      Clonar
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CreatePermissionSetForm({
-  label,
-  apiName,
-  description,
-  pending,
-  isClone,
-  onLabelChange,
-  onApiNameChange,
-  onDescriptionChange,
-  onCancel,
-  onSave,
-}: {
-  label: string;
-  apiName: string;
-  description: string;
-  keyTouched: boolean;
-  pending: boolean;
-  isClone: boolean;
-  onLabelChange: (value: string) => void;
-  onApiNameChange: (value: string) => void;
-  onDescriptionChange: (value: string) => void;
-  onCancel: () => void;
-  onSave: () => void;
-}) {
-  const fieldClass =
-    'w-full rounded-lg border border-border-subtle bg-surface px-3.5 py-2.5 text-sm text-text-main placeholder:text-text-muted/70 transition-[border-color,box-shadow] focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:opacity-60';
-
-  return (
-    <section className="w-full rounded-xl border border-border-subtle bg-surface shadow-card">
-      <div className="space-y-5 px-6 py-6 sm:px-8 sm:py-7">
-        <div className="grid gap-5">
-          <div>
-            <label
-              htmlFor="ps-label"
-              className="mb-1.5 block text-xs font-semibold text-text-main"
-            >
-              Etiqueta
-              <span className="text-status-danger"> *</span>
-            </label>
-            <input
-              id="ps-label"
-              value={label}
-              onChange={(e) => onLabelChange(e.target.value)}
-              disabled={pending}
-              className={fieldClass}
-              placeholder="Sales Agents"
-              autoFocus
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="ps-key"
-              className="mb-1.5 block text-xs font-semibold text-text-main"
-            >
-              Nombre de API
-              <span className="text-status-danger"> *</span>
-            </label>
-            <input
-              id="ps-key"
-              value={apiName}
-              onChange={(e) => onApiNameChange(e.target.value)}
-              disabled={pending}
-              className={`${fieldClass} font-mono text-[13px]`}
-              placeholder="Sales_Agents"
-              autoComplete="off"
-            />
-            <p className="mt-1.5 text-[11px] leading-relaxed text-text-muted">
-              Identificador único: minúsculas, números, _ o - (máx. 40).
-            </p>
-          </div>
-          <div>
-            <label
-              htmlFor="ps-desc"
-              className="mb-1.5 block text-xs font-semibold text-text-main"
-            >
-              Descripción
-            </label>
-            <textarea
-              id="ps-desc"
-              value={description}
-              onChange={(e) => onDescriptionChange(e.target.value)}
-              disabled={pending}
-              rows={4}
-              className={`${fieldClass} resize-y leading-relaxed`}
-              placeholder="Qué permite este conjunto de permisos y a quién está dirigido."
-            />
-          </div>
-        </div>
-        {isClone ? (
-          <p className="text-[12px] text-text-muted">
-            Se copiarán Permisos de objeto y de campo del conjunto de permisos original.
-          </p>
-        ) : null}
-      </div>
-      <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-6 py-4 sm:px-8">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={pending}
-          className="rounded-lg border border-border-subtle bg-surface px-4 py-2 text-xs font-semibold text-text-main hover:bg-surface-alt disabled:opacity-40 transition-colors"
-        >
-          Cancelar
-        </button>
-        <button
-          type="button"
-          onClick={onSave}
-          disabled={pending || !label.trim() || !apiName.trim()}
-          className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-90 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted disabled:opacity-100 disabled:shadow-none transition-colors"
-        >
-          {pending ? 'Guardando…' : 'Guardar'}
-        </button>
-      </div>
-    </section>
   );
 }
