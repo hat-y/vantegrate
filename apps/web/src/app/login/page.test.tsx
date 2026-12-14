@@ -68,4 +68,21 @@ describe('login page (email)', () => {
       'Error de conexión. Por favor, intentá de nuevo.',
     );
   });
+  it('links to the public password recovery page', () => {
+    stubLogin(200, {});
+    render(<LoginPage />);
+    expect(screen.getByRole('link', { name: '¿Olvidaste tu contraseña?' }).getAttribute('href')).toBe(
+      '/olvide-contrasena',
+    );
+  });
+
+  it('after spending a password link (?reset=ok) shows the success banner', async () => {
+    window.history.replaceState(null, '', '/login?reset=ok');
+    render(<LoginPage />);
+    expect((await screen.findByRole('status')).textContent).toBe('Listo, ya podés iniciar sesión');
+    window.history.replaceState(null, '', '/login');
+    cleanup();
+    render(<LoginPage />);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
 });

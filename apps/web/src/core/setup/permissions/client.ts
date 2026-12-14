@@ -35,7 +35,7 @@ function normalizeSet(raw: PermissionSetDto): PermissionSetDto {
   return { ...raw, description: raw.description ?? null };
 }
 
-async function parseError(res: Response): Promise<SetupApiError> {
+export async function parseError(res: Response): Promise<SetupApiError> {
   let message = `Error ${res.status}`;
   let code: string | undefined;
   let fieldErrors: SetupFieldError[] | undefined;

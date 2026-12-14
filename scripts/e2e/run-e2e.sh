@@ -11,6 +11,11 @@
 # The exit code is Playwright's (or the first setup failure).
 # Env overrides: see lib-db.sh; E2E_API_PORT (3948), E2E_WEB_PORT (3950); extra arguments are passed
 # to `playwright test` (e.g. scripts/e2e/run-e2e.sh auth).
+# SMTP sink (user-onboarding): the API mails to the mailer crate's SMTP simulator (the smtp_sink
+# example, on E2E_SMTP_PORT, default API port + 7) with fake credentials; every message lands as
+# a JSON file in a directory handed to Playwright as E2E_MAIL_DIR (onboarding.spec.ts reads the
+# invitation / recovery link there). Links point at the e2e web server (PUBLIC_WEB_URL_TEMPLATE).
+# No real mail server is ever reachable from this runner.
 # LLM stub (VantiOS chat): the API never inherits CHAT_OPENROUTER_URL / CHAT_OPENROUTER_KEY. Only when
 # BOTH E2E_LLM_STUB_URL and E2E_LLM_STUB_KEY are set they are handed to the API as CHAT_OPENROUTER_URL
 # and CHAT_OPENROUTER_KEY (the vantios spec serves the stub itself), e.g.
@@ -22,12 +27,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 API_PORT="${E2E_API_PORT:-3948}"
 WEB_PORT="${E2E_WEB_PORT:-3950}"
 HOST=127.0.0.1
+SMTP_PORT_E2E="${E2E_SMTP_PORT:-$((API_PORT + 7))}"
 # shellcheck source=../contracts/lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
 DB_NAME="e2e_rust_$(date +%s)_$$"
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/e2e-rust.XXXXXX")"
 API_PID=""
 WEB_PID=""
+SINK_PID=""
 
 export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.100.1}"
@@ -40,7 +47,7 @@ E2E_PASSWORD="E2e-Seed-Pass-1!"
 cleanup() {
   local rc=$?
   trap - EXIT INT TERM
-  for pid in "$WEB_PID" "$API_PID"; do
+  for pid in "$WEB_PID" "$API_PID" "$SINK_PID"; do
     [[ -n "$pid" ]] || continue
     kill -- "-$pid" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
@@ -58,9 +65,9 @@ APP_URL="postgres://$APP_ROLE:$APP_ROLE_PASSWORD@$PGHOST_NAME:$PGPORT_NAME/$DB_N
 
 # Fail early (before the slow steps) when a port is already taken: a stale server would answer
 # the readiness probes and the suite would run against the wrong backend.
-for port in "$API_PORT" "$WEB_PORT"; do
+for port in "$API_PORT" "$WEB_PORT" "$SMTP_PORT_E2E"; do
   if curl -sS --max-time 2 -o /dev/null "http://$HOST:$port/" 2>/dev/null; then
-    echo "[e2e] port $port is already in use (set E2E_API_PORT / E2E_WEB_PORT)" >&2
+    echo "[e2e] port $port is already in use (set E2E_API_PORT / E2E_WEB_PORT / E2E_SMTP_PORT)" >&2
     exit 1
   fi
 done
@@ -72,7 +79,10 @@ create_hardened_database "$DB_NAME"
 echo "[e2e] building the API"
 cd "$REPO_ROOT/backend"
 cargo build --quiet -p vantegrate-core-api
+cargo build --quiet -p vantegrate-integration-tests --example smtp_sink
 BIN="$REPO_ROOT/backend/target/debug/vantegrate-core-api"
+SINK_BIN="$REPO_ROOT/backend/target/debug/examples/smtp_sink"
+MAIL_DIR="$LOG_DIR/mail"
 
 echo "[e2e] migrating (as $MIGRATOR_ROLE)"
 MIGRATION_DATABASE_URL="$MIGRATOR_URL" "$BIN" migrate
@@ -127,6 +137,18 @@ wait_ready() {
   echo "[e2e] $name not ready ($url):" >&2; tail -n 80 "$log" >&2; exit 1
 }
 
+echo "[e2e] starting the SMTP sink on $HOST:$SMTP_PORT_E2E (mail dir $MAIL_DIR)"
+mkdir -p "$MAIL_DIR"
+perl -e 'setpgrp(0, 0); exec @ARGV' "$SINK_BIN" --port "$SMTP_PORT_E2E" --dir "$MAIL_DIR" \
+  >"$LOG_DIR/smtp_sink.log" 2>&1 &
+SINK_PID=$!
+disown "$SINK_PID"
+for _ in $(seq 1 40); do
+  kill -0 "$SINK_PID" 2>/dev/null || { echo "[e2e] smtp_sink exited early:" >&2; cat "$LOG_DIR/smtp_sink.log" >&2; exit 1; }
+  grep -q listening "$LOG_DIR/smtp_sink.log" 2>/dev/null && break
+  sleep 0.25
+done
+
 echo "[e2e] starting the API on $HOST:$API_PORT as $APP_ROLE"
 # Each server runs in its own process group (setpgrp): cleanup signals the whole group.
 # The bot is wired to a dead address with a 10 min batch window: no bot job runs during the suite,
@@ -135,7 +157,9 @@ LLM_STUB_ENV=()
 if [[ -n "${E2E_LLM_STUB_URL:-}" && -n "${E2E_LLM_STUB_KEY:-}" ]]; then
   LLM_STUB_ENV=("CHAT_OPENROUTER_URL=$E2E_LLM_STUB_URL" "CHAT_OPENROUTER_KEY=$E2E_LLM_STUB_KEY")
 fi
-env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY -u CHANNEL_SECRETS_KEY \
+env -u SMTP_HOST -u SMTP_PORT -u SMTP_SECURITY -u SMTP_USERNAME -u SMTP_PASSWORD -u SMTP_FROM \
+  -u SMTP_TIMEOUT_MS -u PUBLIC_WEB_URL_TEMPLATE \
+  -u N8N_ARCONTE_WEBHOOK_URL -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY -u CHANNEL_SECRETS_KEY \
   -u CHAT_OPENROUTER_URL -u CHAT_OPENROUTER_KEY -u META_GRAPH_BASE_URL \
   -u STORAGE_S3_ENDPOINT -u STORAGE_S3_BUCKET -u STORAGE_S3_ACCESS_KEY_ID -u STORAGE_S3_SECRET_ACCESS_KEY \
   ${LLM_STUB_ENV[@]+"${LLM_STUB_ENV[@]}"} \
@@ -143,6 +167,10 @@ env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY -u
   JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=8 SHUTDOWN_DRAIN_SECS=5 \
   LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
   CHAT_DISPATCH_ENABLED=false \
+  SMTP_HOST="$HOST" SMTP_PORT="$SMTP_PORT_E2E" SMTP_SECURITY=none \
+  SMTP_USERNAME=sink-user SMTP_PASSWORD=sink-password-for-tests-only \
+  SMTP_FROM="Vantegrate <noreply@vantegrate.test>" \
+  PUBLIC_WEB_URL_TEMPLATE="http://{slug}.localhost:$WEB_PORT" \
   N8N_WEBHOOK_URL="http://$HOST:1/webhook/chat" CHAT_BATCH_WINDOW_MS=600000 \
   WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \
   WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000 \
@@ -169,7 +197,7 @@ done
 echo "[e2e] playwright test"
 rc=0
 E2E_WEB_PORT="$WEB_PORT" E2E_API_URL="http://$HOST:$API_PORT" E2E_PASSWORD="$E2E_PASSWORD" \
-E2E_OUTPUT_DIR="$LOG_DIR/playwright-results" \
+E2E_OUTPUT_DIR="$LOG_DIR/playwright-results" E2E_MAIL_DIR="$MAIL_DIR" \
 E2E_PROVISIONED_SLUG="$PROVISION_SLUG" E2E_PROVISIONED_EMAIL="$E2E_PROVISIONED_EMAIL" \
 E2E_PROVISIONED_PASSWORD="$E2E_PROVISIONED_PASSWORD" \
   ./node_modules/.bin/playwright test "$@" || rc=$?

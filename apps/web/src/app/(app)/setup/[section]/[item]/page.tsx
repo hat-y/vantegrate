@@ -13,6 +13,7 @@ import {
   resolveAssistantRuntimeTarget,
 } from '@/core/modules/assistant/lib/assistantRuntimeTarget';
 import { listAssistantRuntimeConfigs } from '@/core/modules/assistant/lib/assistantRuntimeClient';
+import { UsersPage } from '@/core/setup/components/UsersPage';
 import { PermissionSetsPage } from '@/core/setup/components/PermissionSetsPage';
 import {
   parseDetailPane,
@@ -113,6 +114,10 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'agentes' && knownItem.ID === 'general') {
     return await renderAssistantRuntimePage();
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'users') {
+    return <UsersPage />;
   }
 
   if (

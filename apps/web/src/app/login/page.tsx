@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+
+const subscribeNever = () => () => {};
 
 export default function LoginPage() {
   const router = useRouter();
@@ -10,6 +13,12 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // After spending a password link the reset page sends people here with `?reset=ok`.
+  const passwordSet = useSyncExternalStore(
+    subscribeNever,
+    () => new URLSearchParams(window.location.search).get('reset') === 'ok',
+    () => false,
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,6 +92,15 @@ export default function LoginPage() {
           </p>
         </div>
 
+        {passwordSet && !error && (
+          <div
+            role="status"
+            className="mb-6 p-4 bg-status-success-soft border border-status-success/25 text-status-success text-sm rounded-xl font-medium"
+          >
+            Listo, ya podés iniciar sesión
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -129,6 +147,14 @@ export default function LoginPage() {
               className="w-full px-4 py-3 bg-surface border border-border-subtle rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary text-text-main placeholder:text-text-placeholder transition-all"
               required
             />
+            <div className="mt-2 text-right">
+              <Link
+                href="/olvide-contrasena"
+                className="text-xs font-semibold text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+              >
+                ¿Olvidaste tu contraseña?
+              </Link>
+            </div>
           </div>
 
           <button

@@ -85,4 +85,37 @@ describe('middleware session handling', () => {
       expect(location(go('/dashboard', 'vantegrate_pwchange=1'))).toBe('/login');
     });
   });
+  describe('password-link pages (user-onboarding S1, S2)', () => {
+    const pages = ['/olvide-contrasena', '/restablecer-contrasena?token=abc'];
+
+    it('are reachable with no session at all', () => {
+      for (const path of pages) {
+        const res = go(path);
+        expect(res.headers.get('location'), path).toBeNull();
+        expect(res.status, path).toBe(200);
+      }
+    });
+
+    it('a stale refresh cookie does not bounce them through /api/auth/refresh', () => {
+      for (const path of pages) {
+        expect(go(path, 'vantegrate_refresh=r').headers.get('location'), path).toBeNull();
+      }
+    });
+
+    it('stay reachable for a user still holding a temporary password', () => {
+      for (const path of pages) {
+        expect(go(path, 'vantegrate_session=s; vantegrate_pwchange=1').headers.get('location'), path).toBeNull();
+      }
+    });
+
+    it('their public BFF routes pass without a session too', () => {
+      for (const path of ['/api/auth/password/forgot', '/api/auth/password/token/abc', '/api/auth/password/reset']) {
+        expect(go(path).headers.get('location'), path).toBeNull();
+      }
+    });
+
+    it('private pages still need a session', () => {
+      expect(location(go('/setup/administracion/users'))).toBe('/login');
+    });
+  });
 });

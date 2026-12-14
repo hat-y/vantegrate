@@ -14,6 +14,12 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
       LABEL: 'Usuario',
       items: [
         {
+          ID: 'users',
+          LABEL: 'Usuarios',
+          DESCRIPTION:
+            'Invitá a personas nuevas por correo y enviá enlaces para crear o recuperar la contraseña.',
+        },
+        {
           ID: 'permission-sets',
           LABEL: 'Conjuntos de permisos',
           DESCRIPTION:
