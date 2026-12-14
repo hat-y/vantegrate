@@ -14,6 +14,7 @@ export interface ExceptionsSectionProps {
   phraseOf: (key: string) => string;
   loading: boolean;
   failed: boolean;
+  failedMessage?: string;
   onAdd: (key: string) => void;
   onRemove: (key: string) => void;
 }
@@ -25,6 +26,7 @@ export function ExceptionsSection({
   phraseOf,
   loading,
   failed,
+  failedMessage,
   onAdd,
   onRemove,
 }: ExceptionsSectionProps) {
@@ -42,7 +44,7 @@ export function ExceptionsSection({
     >
       {failed ? (
         <p role="alert" className="text-sm text-status-danger">
-          No se pudieron cargar las excepciones del grupo.
+          {failedMessage ?? 'No se pudieron cargar las excepciones del grupo.'}
         </p>
       ) : loading ? (
         <p className="text-sm text-text-muted">Cargando excepciones…</p>

@@ -19,6 +19,9 @@ export interface IncludedSetsSectionProps {
   knownLabels: Record<string, string>;
   onAdd: (key: string) => void;
   onRemove: (key: string) => void;
+  /** Taking a set out needs the sets and the exception loaded. */
+  removeDisabled?: boolean;
+  removeBlockedReason?: string | null;
 }
 
 /** «Conjuntos incluidos»: the sets whose permissions every person of the group receives. */
@@ -30,6 +33,8 @@ export function IncludedSetsSection({
   knownLabels,
   onAdd,
   onRemove,
+  removeDisabled = false,
+  removeBlockedReason = null,
 }: IncludedSetsSectionProps) {
   const [choice, setChoice] = useState('');
   const available = (allSets ?? []).filter((s) => !includedKeys.includes(s.key));
@@ -88,6 +93,8 @@ export function IncludedSetsSection({
         </button>
       </div>
 
+      {removeBlockedReason ? <p className="text-sm text-status-danger">{removeBlockedReason}</p> : null}
+
       {includedKeys.length === 0 ? (
         <p className="text-sm text-text-muted">Este grupo no tiene conjuntos todavía. Agregá uno para darle permisos.</p>
       ) : (
@@ -112,6 +119,7 @@ export function IncludedSetsSection({
                   type="button"
                   className={`${setupBtn} text-status-danger`}
                   aria-label={`Quitar «${label}» del grupo`}
+                  disabled={removeDisabled}
                   onClick={() => onRemove(key)}
                 >
                   Quitar

@@ -22,7 +22,7 @@ import { formatAuditDate } from '../permissions/formatAuditDate';
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../permissions/objectCatalog';
 import type { TabCatalogEntry } from '../permissions/tabCatalog';
 import { fieldErrorFor } from '../permissions/types';
-import type { PermissionSetGroupDto } from '../permissions/types';
+import type { MutingSetDto, PermissionSetGroupDto } from '../permissions/types';
 import { DefaultAppSelect } from './DefaultAppSelect';
 import { grantPhrase, type CatalogContext } from './permission-catalog/catalogRows';
 import { sameGrants } from './permission-set-detail/model';
@@ -38,6 +38,13 @@ export { groupDetailPaneSearchParams, parseGroupDetailPane } from '../permission
 
 const LIST_HREF = '/setup/administracion/permission-set-groups';
 const EMPTY_TABS: TabCatalogEntry[] = [];
+const MUTING_KEY_MAX = 63;
+
+/** `<group>-muting`, then `-muting-2`…: always a valid set key (1-63, the group key shortened if needed). */
+function mutingSetKeyFor(groupKey: string, attempt: number): string {
+  const suffix = attempt === 0 ? '-muting' : `-muting-${attempt + 1}`;
+  return `${groupKey.slice(0, MUTING_KEY_MAX - suffix.length).replace(/[-_]+$/, '')}${suffix}`;
+}
 
 export interface PermissionSetGroupDetailProps {
   group: PermissionSetGroupDto;
@@ -118,11 +125,12 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
       ),
     [includedKeys, allSets],
   );
-  // Taking a set out also drops the exceptions that only made sense for what it gave.
+  // `wanted` is what the user asked for and is never pruned, so adding a set back restores its
+  // exceptions. What is shown and saved leaves out the exceptions of what no set gives any more.
   const wanted = mutesDraft ?? baseMutes;
   const mutes = useMemo(
-    () => (setsReady && setsDirty ? wanted.filter((m) => union.includes(m)) : wanted),
-    [setsReady, setsDirty, wanted, union],
+    () => (setsReady && (setsDirty || mutesDraft !== null) ? wanted.filter((m) => union.includes(m)) : wanted),
+    [setsReady, setsDirty, mutesDraft, wanted, union],
   );
   const mutesDirty = mutingReady && !sameGrants(mutes, baseMutes);
 
@@ -180,15 +188,24 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
   const save = async () => {
     if (saving || !dirty) return;
     if (!label.trim()) return;
+    if ((setsDirty || mutesDirty) && !(setsReady && mutingReady)) return;
     setSaving(true);
     setAppError(null);
     let current = saved;
+    const done: string[] = [];
     try {
-      // Add sets first, so an exception on what they give is valid; take sets out last, after the
-      // exception stopped naming what they gave.
+      // Order: add sets, take sets out, then fix the exception, then the group. Taking a set out never
+      // revalidates the exception (it only becomes inert), while shrinking the exception first and
+      // failing to take the set out would give the silenced permissions back. So a failure at any
+      // step can only leave an extra, inert exception, never a lost one.
       if (setsDirty) {
         for (const key of includedKeys.filter((k) => !baseKeys.includes(k))) {
           current = commit(await addPermissionSetToGroup(current.key, key));
+          done.push('conjuntos agregados');
+        }
+        for (const key of baseKeys.filter((k) => !includedKeys.includes(k))) {
+          current = commit(await removePermissionSetFromGroup(current.key, key));
+          done.push('conjuntos quitados');
         }
       }
       if (mutesDirty) {
@@ -198,12 +215,19 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
           queryClient.removeQueries({ queryKey: ['setup', 'muting-set', currentMutingKey] });
           current = commit({ ...current, mutingSetKey: null });
         } else if (mutes.length > 0 && !currentMutingKey) {
-          const created = await createMutingSet({
-            key: `${current.key}-muting`,
-            label: `Excepción de ${current.label}`,
-            permissionSetGroupKey: current.key,
-            mutes: [...mutes].sort(),
-          });
+          let created: MutingSetDto | null = null;
+          for (let attempt = 0; created === null; attempt++) {
+            try {
+              created = await createMutingSet({
+                key: mutingSetKeyFor(current.key, attempt),
+                label: `Excepción de ${current.label}`,
+                permissionSetGroupKey: current.key,
+                mutes: [...mutes].sort(),
+              });
+            } catch (e) {
+              if ((e as { code?: string }).code !== 'DUPLICATE_MUTING_SET' || attempt >= 4) throw e;
+            }
+          }
           queryClient.setQueryData(['setup', 'muting-set', created.key], created);
           current = commit({ ...current, mutingSetKey: created.key });
         } else if (currentMutingKey) {
@@ -214,11 +238,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
           });
           queryClient.setQueryData(['setup', 'muting-set', currentMutingKey], updated);
         }
-      }
-      if (setsDirty) {
-        for (const key of baseKeys.filter((k) => !includedKeys.includes(k))) {
-          current = commit(await removePermissionSetFromGroup(current.key, key));
-        }
+        done.push('excepciones');
       }
       if (metaDirty || appDirty) {
         const updated = await updatePermissionSetGroup(current.key, {
@@ -226,6 +246,7 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
           // Absent = unchanged, null = clear (PUT is partial).
           ...(appDirty ? { defaultAppSlug: app } : {}),
         });
+        done.push('datos del grupo');
         current = commit({
           ...current,
           ...updated,
@@ -237,9 +258,23 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
     } catch (err) {
       const pointerError = fieldErrorFor(err, '/defaultAppSlug');
       if (pointerError) setAppError(pointerError);
+      const code = (err as { code?: string } | null)?.code;
+      const reason =
+        code === 'DUPLICATE_MUTING_SET'
+          ? 'No se pudo crear la excepción: ya existe otra con un identificador parecido.'
+          : code === 'GROUP_HAS_MUTING_SET'
+            ? 'Este grupo ya tiene una excepción creada desde otro lado. Recargá la página.'
+            : fieldErrorFor(err, '/key')
+              ? 'No se pudo crear la excepción: el identificador del grupo no es válido para una excepción.'
+              : null;
+      const saveddone = [...new Set(done)];
+      const progress =
+        saveddone.length > 0
+          ? `Ya se guardó: ${saveddone.join(', ')}. Lo que falta sigue acá: reintentá.`
+          : 'No se guardó nada todavía. Tus cambios siguen acá.';
       toast({
         title: 'No se pudo guardar. Reintentá.',
-        description: 'Tus cambios siguen acá: no se perdió nada.',
+        description: reason ? `${reason} ${progress}` : progress,
         type: 'error',
         action: { label: 'Reintentar', onClick: () => saveRef.current() },
       });
@@ -297,6 +332,14 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
           knownLabels={Object.fromEntries(saved.componentSets.map((c) => [c.key, c.label]))}
           onAdd={(key) => setSetsDraft([...includedKeys, key])}
           onRemove={(key) => setSetsDraft(includedKeys.filter((k) => k !== key))}
+          removeDisabled={!(setsReady && mutingReady)}
+          removeBlockedReason={
+            setsQuery.isError
+              ? 'No se pueden quitar conjuntos porque no se pudieron cargar los conjuntos de permisos.'
+              : mutingQuery.isError
+                ? 'No se pueden quitar conjuntos porque no se pudieron cargar las excepciones del grupo.'
+                : null
+          }
         />
         <ExceptionsSection
           mutes={mutes}
@@ -304,8 +347,14 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
           phraseOf={phraseOf}
           loading={!setsReady || !mutingReady}
           failed={mutingQuery.isError || setsQuery.isError}
-          onAdd={(key) => setMutesDraft([...mutes, key])}
-          onRemove={(key) => setMutesDraft(mutes.filter((k) => k !== key))}
+          failedMessage={
+            mutingQuery.isError
+              ? 'No se pudieron cargar las excepciones del grupo. Hasta que carguen no se pueden editar.'
+              : 'No se pudieron cargar los conjuntos de permisos, así que no se pueden editar las excepciones.'
+          }
+          // The draft keeps the exceptions of sets taken out, so adding the set back restores them.
+          onAdd={(key) => setMutesDraft([...wanted, key])}
+          onRemove={(key) => setMutesDraft(wanted.filter((k) => k !== key))}
         />
       </div>
 

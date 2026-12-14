@@ -255,16 +255,25 @@ export function PermissionCatalogPage() {
             <WhoCan
               row={selected}
               sets={sets.map((item, i) => ({ key: item.key, label: item.label, holds: selected.holds(setGrants[i]!) }))}
-              groups={groups.map((item) => ({
-                key: item.key,
-                label: item.label,
-                gives: item.componentSets.some((c) => {
+              groups={groups.map((item) => {
+                const exception = item.mutingSetKey ? mutingOf.get(item.mutingSetKey) : undefined;
+                // As the backend: the union of the sets minus the exception, then read with `holds`
+                // (so «Abrir» is still held through «Ver en el menú» when only the other key is cut).
+                const union = new Set<string>();
+                for (const c of item.componentSets) {
                   const idx = sets.findIndex((s) => s.key === c.key);
-                  return idx >= 0 && selected.holds(setGrants[idx]!);
-                }),
-                exception: item.mutingSetKey ? mutingOf.get(item.mutingSetKey) : undefined,
-                exceptionUnknown: Boolean(item.mutingSetKey) && !mutingOf.has(item.mutingSetKey as string),
-              }))}
+                  if (idx >= 0) for (const g of setGrants[idx]!) union.add(g);
+                }
+                const remaining = new Set([...union].filter((g) => !exception?.mutes.includes(g)));
+                return {
+                  key: item.key,
+                  label: item.label,
+                  gives: selected.holds(union),
+                  remains: selected.holds(remaining),
+                  exception,
+                  exceptionUnknown: Boolean(item.mutingSetKey) && !mutingOf.has(item.mutingSetKey as string),
+                };
+              })}
               peopleOf={(setKey) => usage.get(setKey)?.people}
               groupsLoading={groupsQuery.isPending || mutingPending}
               groupsFailed={groupsQuery.isError || mutingFailed}
@@ -292,6 +301,8 @@ function WhoCan({
     key: string;
     label: string;
     gives: boolean;
+    /** Still held after the group's exception. */
+    remains: boolean;
     exception?: { label: string; mutes: string[] };
     exceptionUnknown: boolean;
   }[];
@@ -301,8 +312,8 @@ function WhoCan({
 }) {
   const holdingSets = sets.filter((item) => item.holds);
   const candidates = groups.filter((item) => item.gives);
-  const holdingGroups = candidates.filter((item) => !item.exceptionUnknown && !item.exception?.mutes.includes(row.key));
-  const cutGroups = candidates.filter((item) => item.exception?.mutes.includes(row.key));
+  const holdingGroups = candidates.filter((item) => !item.exceptionUnknown && item.remains);
+  const cutGroups = candidates.filter((item) => !item.remains && item.exception);
   const unknown = candidates.filter((item) => item.exceptionUnknown);
   const nobody = holdingSets.length === 0 && holdingGroups.length === 0 && cutGroups.length === 0;
 
