@@ -6,6 +6,9 @@
 //! Run with `--test-threads=1`: the tests change acme's VantiOS settings and read the stub's call
 //! log by position. Every thread, run and user is unique to its test.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
@@ -165,8 +168,7 @@ pub(crate) async fn user_with(grants: &[String]) -> String {
 pub(crate) async fn user_with_exact(grants: &[String]) -> String {
     let admin_token = admin().await;
     let email = format!("{}@example.test", base("vos-user-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Ana Vos" });
+    let body = json!({ "email": email, "displayName": "Ana Vos" });
     call(
         Method::POST,
         ACME,
@@ -176,6 +178,13 @@ pub(crate) async fn user_with_exact(grants: &[String]) -> String {
     )
     .await
     .assert_status(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        ACME,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     let token = login_at(&env("TENANCY_BASE_URL"), ACME, &email, None).await;
     if !grants.is_empty() {
         let key = base("vos-set-");
@@ -209,8 +218,7 @@ pub(crate) async fn user_with_exact(grants: &[String]) -> String {
 pub(crate) async fn models_admin_at(base: &str, xff: Option<&str>) -> String {
     let admin_token = admin().await;
     let email = format!("{}@example.test", base_name("vos-models-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Equipo" });
+    let body = json!({ "email": email, "displayName": "Equipo" });
     call(
         Method::POST,
         ACME,
@@ -220,6 +228,13 @@ pub(crate) async fn models_admin_at(base: &str, xff: Option<&str>) -> String {
     )
     .await
     .assert_status(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        ACME,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     let token = login_at(base, ACME, &email, xff).await;
     let pool = sql().await;
     let tenant = tenant_id(&pool).await;

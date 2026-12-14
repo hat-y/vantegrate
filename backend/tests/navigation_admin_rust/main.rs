@@ -5,6 +5,9 @@
 //! with `--test-threads=1` (run-rust.sh does); every test sweeps the rows it creates (slugs start
 //! with `na-`) before and after, and restores the system apps.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod audit;
 mod chat_console_tab;
 mod crud;
@@ -122,7 +125,7 @@ pub(crate) async fn sql() -> sqlx::PgPool {
 pub(crate) async fn new_user(admin_token: &str) -> String {
     let email = format!("{}@example.test", slug());
     let pw = env("CONTRACT_PASSWORD");
-    let body = json!({ "email": email, "password": pw, "displayName": "Nav user" });
+    let body = json!({ "email": email, "displayName": "Nav user" });
     call(
         Method::POST,
         "/api/v1/auth/register",
@@ -131,6 +134,7 @@ pub(crate) async fn new_user(admin_token: &str) -> String {
     )
     .await
     .assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), HOST, &email, &pw).await;
     login(&email, &pw).await
 }
 

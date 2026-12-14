@@ -24,7 +24,7 @@ use vantegrate_core_auth::{
     ACCESS_TTL_SECS, LoginLimiter, REFRESH_TTL_SECS, hash_password, hash_refresh_token,
     new_refresh_token, verify_dummy_password, verify_password,
 };
-use vantegrate_core_store::auth::{NewRefreshToken, NewUser, RotateOutcome};
+use vantegrate_core_store::auth::{NewRefreshToken, RotateOutcome};
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::{StoreError, TenantContext};
 use vantegrate_core_types::auth::{
@@ -40,7 +40,6 @@ use crate::client_ip::{TrustedProxies, bucket, client_ip};
 use crate::error::{ApiError, code};
 use crate::validation::{
     Fields, MAX_DISPLAY_NAME_CHARS, MAX_EMAIL_LEN, MAX_PASSWORD_LEN, MIN_NEW_PASSWORD_LEN,
-    MIN_PASSWORD_LEN,
 };
 
 pub const SESSION_COOKIE: &str = "vantegrate_session";
@@ -439,28 +438,28 @@ async fn logout_all(State(state): State<AppState>, auth: AuthUser) -> Result<Res
         .into_response())
 }
 
-/// Creates a user in the caller's tenant (the Host's tenant: the token must belong to it).
+/// Creates a user through the invitation path (user-onboarding S5): the person gets an email with
+/// a link to create their own password; nobody types a password for them, so a `password` member
+/// is refused. The one creation code is [`crate::onboarding::create_invited_user`].
 ///
 /// TS gates this route on the `admin` role; here the gate is the `setup:manage` capability
 /// (S23, ADR-0002, ADR-0001 D16). `roleKey` is optional (a role node is only a position in the
 /// visibility tree): when present it must name a role of this tenant (`409 UNKNOWN_ROLE`
 /// otherwise, like TS for an unknown role) and the user is created under it. Order like TS:
 /// authentication (401), authorization (403), validation (400), role (409), creation (409 on a
-/// duplicate email, 201).
+/// duplicate email, 201), then the email (503 `EMAIL_NOT_SENT` when it could not be sent; the
+/// user exists and the admin resends from `password-link`).
 async fn register(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
-    let tenant = guard.principal.tenant;
+    let tenant = guard.principal.tenant.clone();
 
     let req: RegisterRequest = parse_json(&body)?;
     let mut fields = Fields::new();
     fields
         .email(&req.email, "/email")
-        .required(&req.password, "/password", "password")
-        .min_chars(&req.password, MIN_PASSWORD_LEN, "/password", "password")
-        .max_bytes(&req.password, MAX_PASSWORD_LEN, "/password", "password")
         .required_text(&req.display_name, "/displayName", "displayName")
         .max_chars(
             &req.display_name,
@@ -468,9 +467,15 @@ async fn register(
             "/displayName",
             "displayName",
         );
+    if req.password.is_some() {
+        fields.reject(
+            "/password",
+            "password is not accepted: the user creates their own from the invitation link",
+        );
+    }
     fields.finish()?;
     let role_key = req.role_key.as_deref().filter(|r| !r.is_empty());
-    let role_id = match role_key {
+    let role = match role_key {
         None => None,
         // A key that is not a valid role key cannot name a stored role (and a NUL byte would
         // otherwise reach Postgres as a 500).
@@ -490,56 +495,30 @@ async fn register(
                 .find_role_id_by_key(key)
                 .await
                 .map_err(|e| internal(&e))?;
-            Some(id.ok_or_else(|| {
-                ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {key}"))
-            })?)
+            Some((
+                id.ok_or_else(|| {
+                    ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {key}"))
+                })?,
+                key.to_string(),
+            ))
         }
     };
-
-    let password = req.password;
-    let password_hash = tokio::task::spawn_blocking(move || hash_password(&password))
-        .await
-        .map_err(|e| ApiError::internal(&e))?
-        .map_err(|e| ApiError::internal(&e))?;
-    let mut tx = state
-        .store
-        .begin_tenant(&tenant)
-        .await
-        .map_err(|e| internal(&e))?;
-    let created = tx
-        .insert_user(&NewUser {
+    let invited = crate::onboarding::create_invited_user(
+        &state,
+        &guard,
+        crate::onboarding::Invite {
             email: req.email,
-            password_hash,
             display_name: req.display_name,
-        })
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(|| {
-            ApiError::conflict(code::CONFLICT, "a user with this email already exists")
-        })?;
-    if let Some(role_id) = role_id {
-        // Same transaction as the insert: the user never exists half-configured. A role deleted
-        // since the lookup above is a foreign-key violation: nothing is created and the caller
-        // gets the same 409 UNKNOWN_ROLE as for a role that never existed.
-        tx.set_user_role(created.id, Some(role_id))
-            .await
-            .map_err(|e| {
-                if e.is_foreign_key_violation() {
-                    ApiError::conflict(
-                        code::UNKNOWN_ROLE,
-                        format!("Unknown role: {}", role_key.unwrap_or_default()),
-                    )
-                } else {
-                    internal(&e)
-                }
-            })?;
-    }
-    tx.commit().await.map_err(|e| internal(&e))?;
+            role,
+            permission_set_keys: Vec::new(),
+        },
+    )
+    .await?;
 
     let body = RegisterResponse {
-        id: created.id.to_string(),
-        email: created.email,
-        display_name: created.display_name,
+        id: invited.id.to_string(),
+        email: invited.email,
+        display_name: invited.display_name,
         role_key: role_key.map(str::to_string),
     };
     Ok((StatusCode::CREATED, Json(body)).into_response())

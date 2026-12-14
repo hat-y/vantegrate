@@ -74,15 +74,18 @@ pub struct LogoutAllResponse {
     pub revoked: u64,
 }
 
-/// `POST /api/v1/auth/register` request (TS `{username, password, displayName, roleKey}` with
-/// `email`; `roleKey` is optional and, until roles exist in T9, must be absent: ADR-0001 D16).
+/// `POST /api/v1/auth/register` request: creates the user through the invitation path (S5): no
+/// password is set or accepted, the person gets an email with a link to create their own.
+/// `roleKey` is optional (a position in the visibility tree, ADR-0001 D16).
 #[typeshare]
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct RegisterRequest {
     #[serde(default)]
     pub email: String,
+    /// Only here to refuse it: a password chosen by somebody else is never stored (S5).
     #[serde(default)]
-    pub password: String,
+    #[typeshare(skip)]
+    pub password: Option<String>,
     #[serde(default, rename = "displayName")]
     pub display_name: String,
     #[serde(default, rename = "roleKey")]
@@ -223,11 +226,11 @@ mod tests {
                 .unwrap();
         assert_eq!(
             (
-                r.password.as_str(),
+                r.password.as_deref(),
                 r.display_name.as_str(),
                 r.role_key.as_deref()
             ),
-            ("", "A", Some("admin"))
+            (None, "A", Some("admin"))
         );
         let f: RefreshRequest = serde_json::from_value(json!({})).unwrap();
         assert_eq!(f.refresh_token, "");

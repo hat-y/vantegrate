@@ -9,7 +9,9 @@
 //!   login is email + password. The same goes for `register` (D5, D16) and its response.
 //! * D16 register: TS requires an admin role and a `roleKey`; Rust gates on the `setup:manage`
 //!   capability and `roleKey` is optional. A duplicate identifier is a
-//!   409 on Rust (the TS service does not map the unique violation and answers 500).
+//!   409 on Rust (the TS service does not map the unique violation and answers 500). On Rust
+//!   `register` is the invitation path (user-onboarding S5): no password in the body (a password is
+//!   a 400), the user sets theirs from the emailed link, read from the SMTP sink.
 //! * D23 roles (T9b1): TS `PUT /api/roles/:key/parent` validates the path key against the three
 //!   seeded roles (an unknown one is a 400 Zod error) and refuses `admin` as a child
 //!   (`ADMIN_HAS_NO_PARENT`); Rust answers 404 `ROLE_NOT_FOUND` for an unknown key and has no admin
@@ -268,13 +270,37 @@ impl Adapter {
     /// Body for `POST /api/auth/register` with a role that exists on the target. TS needs a
     /// `roleKey` (the seeded `viewer`); on Rust it is optional (a role node is only a position in the
     /// visibility tree, ADR-0002) and the shared body omits it (D16).
+    ///
+    /// Rust creates users through the invitation path (user-onboarding S5): the body carries no
+    /// password, the person sets theirs from the emailed link ([`Self::activate`]).
     pub fn register_body(&self, identifier: &str, password: &str, display_name: &str) -> Value {
-        let mut body = self.login_body_for(identifier, password);
-        body["displayName"] = json!(display_name);
-        if self.target == Target::Ts {
-            body["roleKey"] = json!("viewer");
+        match self.target {
+            Target::Ts => {
+                let mut body = self.login_body_for(identifier, password);
+                body["displayName"] = json!(display_name);
+                body["roleKey"] = json!("viewer");
+                body
+            }
+            Target::Rust => json!({ "email": identifier, "displayName": display_name }),
         }
+    }
+
+    /// A body whose password is not acceptable: too short on TS; on Rust any password at all is
+    /// refused (nobody types a password for another user). Both answer 400 `VALIDATION_ERROR`.
+    pub fn register_body_unacceptable_password(&self, identifier: &str) -> Value {
+        let mut body = self.register_body(identifier, "short", "Short");
+        body["password"] = json!("short");
         body
+    }
+
+    /// Makes a just-registered user able to log in with `password`: nothing to do on TS (the
+    /// register body carried it); on Rust the invitation mail is read from the SMTP sink and its
+    /// link redeemed.
+    pub async fn activate(&self, identifier: &str, password: &str) {
+        if self.target == Target::Rust {
+            let host = self.host.as_deref().expect("CONTRACT_TENANT_HOST on Rust");
+            crate::onboarding::redeem_latest(&self.base_url, host, identifier, password).await;
+        }
     }
 
     /// Like [`Self::register_body`] but naming a role that does not exist anywhere.
@@ -443,6 +469,7 @@ impl Adapter {
         )
         .await;
         assert_eq!(registered.status, 201, "{}", registered.body);
+        self.activate(&identifier, password).await;
         let body = self.login_body_for(&identifier, password);
         let login = call(Method::POST, "/api/auth/login".into(), body, None).await;
         assert_eq!(login.status, 200, "{}", login.body);

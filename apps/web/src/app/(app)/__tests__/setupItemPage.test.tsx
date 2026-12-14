@@ -21,6 +21,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import SetupItemPage from '../setup/[section]/[item]/page';
+import { UsersPage } from '@/core/setup/components/UsersPage';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 
 let stub: Awaited<ReturnType<typeof startStubBackend>>;
@@ -47,5 +48,13 @@ describe('/setup/[section]/[item]', () => {
       searchParams: Promise.resolve({}),
     })) as React.ReactElement;
     expect(el.type).toBe(NavigationAdminPage);
+  });
+
+  it('renders the users page for administracion/users', async () => {
+    const el = (await SetupItemPage({
+      params: Promise.resolve({ section: 'administracion', item: 'users' }),
+      searchParams: Promise.resolve({}),
+    })) as React.ReactElement;
+    expect(el.type).toBe(UsersPage);
   });
 });

@@ -445,6 +445,7 @@ pub(crate) async fn registered_user(a: &Adapter, prefix: &str) -> (String, Strin
         )
         .await;
     assert_eq!(res.status, 201, "register failed: {}", res.body);
+    a.activate(&identifier, password).await;
     (identifier, password.to_string())
 }
 
@@ -569,6 +570,7 @@ async fn register_creates_a_user_who_can_log_in() {
         .await;
     assert_eq!(res.status, 201, "body: {}", res.body);
     a.assert_registered(&res.body, &identifier, "New User");
+    a.activate(&identifier, "Brand-New-Pass-1!").await;
 
     let session = login_as_user(&a, &identifier, "Brand-New-Pass-1!").await;
     let me = me_with_session(
@@ -649,12 +651,13 @@ async fn register_rejects_duplicates_short_passwords_and_unknown_roles() {
     let identifier = a.unique_identifier("dup");
     let first = post(a.register_body(&identifier, "First-Pass-1!", "First")).await;
     assert_eq!(first.status, 201, "body: {}", first.body);
+    a.activate(&identifier, "First-Pass-1!").await;
     let second = post(a.register_body(&identifier, "Second-Pass-1!", "Second")).await;
     a.assert_duplicate_identifier(&second);
     // The first registration is intact: its password still works, the second one's does not.
     login_as_user(&a, &identifier, "First-Pass-1!").await;
 
-    let short = post(a.register_body(&a.unique_identifier("short"), "short", "Short")).await;
+    let short = post(a.register_body_unacceptable_password(&a.unique_identifier("short"))).await;
     a.assert_error(&short, 400, "VALIDATION_ERROR");
 
     let unknown =

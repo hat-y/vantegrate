@@ -55,7 +55,7 @@ async fn entries(target_type: &str, key: &str) -> Vec<Entry> {
 }
 
 async fn total() -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM setup_audit_trail")
+    sqlx::query_scalar("SELECT count(*) FROM setup_audit_trail WHERE section = 'navigation'")
         .fetch_one(&sql().await)
         .await
         .unwrap()

@@ -146,11 +146,23 @@ else
   LLM_MODE="REAL (OpenRouter, CHAT_OPENROUTER_KEY del entorno)"
 fi
 
+# Invitation and recovery emails (user-onboarding S3): forward the caller's SMTP_* settings ONLY
+# when they are set (the real mailbox, always: there is no fake mode here); never printed. Without
+# them the API starts with the mailer not configured. The links point at this demo's web port.
+# Default kept in its own variable: inside ${VAR:-...} the `}` of `{slug}` would close the expansion.
+DEFAULT_WEB_URL_TEMPLATE="http://{slug}.localhost:$WEB_PORT"
+MAIL_ENV=("PUBLIC_WEB_URL_TEMPLATE=${PUBLIC_WEB_URL_TEMPLATE:-$DEFAULT_WEB_URL_TEMPLATE}")
+for v in SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM SMTP_SECURITY SMTP_TIMEOUT_MS; do
+  if [[ -n "${!v:-}" ]]; then MAIL_ENV+=("$v=${!v}"); fi
+done
+
 echo "[demo] starting the API on $HOST:$API_PORT as $APP_ROLE"
 env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY -u CHANNEL_SECRETS_KEY \
   -u CHAT_OPENROUTER_URL -u CHAT_OPENROUTER_KEY -u META_GRAPH_BASE_URL \
   -u STORAGE_S3_ENDPOINT -u STORAGE_S3_BUCKET -u STORAGE_S3_ACCESS_KEY_ID -u STORAGE_S3_SECRET_ACCESS_KEY \
-  ${LLM_ENV[@]+"${LLM_ENV[@]}"} \
+  -u SMTP_HOST -u SMTP_PORT -u SMTP_USERNAME -u SMTP_PASSWORD -u SMTP_FROM -u SMTP_SECURITY \
+  -u SMTP_TIMEOUT_MS -u PUBLIC_WEB_URL_TEMPLATE \
+  ${LLM_ENV[@]+"${LLM_ENV[@]}"} "${MAIL_ENV[@]}" \
   DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$API_PORT" BASE_DOMAIN=localhost LOG_FILTER=info \
   JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=8 SHUTDOWN_DRAIN_SECS=5 \
   LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \

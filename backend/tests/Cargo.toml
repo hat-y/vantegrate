@@ -185,8 +185,23 @@ path = "integrations_rust/main.rs"
 name = "vantios_rust"
 path = "vantios_rust/main.rs"
 
+# SMTP sink for the contract runner (SMTP_SINK_DIR): the mailer crate's simulator listening on a
+# fixed port, one JSON file per message it receives. Every test server's SMTP_* points at it.
+[[example]]
+name = "smtp_sink"
+path = "smtp_sink/main.rs"
+
+# User onboarding (T2 of user-onboarding): invitation by email, password links sent by the admin
+# or requested by the person, redeeming a link, register replaced by the invitation path
+# (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + SMTP_SINK_DIR, LIMITS_BASE_URL = a server
+# without SMTP and with the default budgets).
+[[test]]
+name = "onboarding_rust"
+path = "onboarding_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
+vantegrate-core-mailer = { workspace = true, features = ["test-util"] }
 hmac.workspace = true
 sha2.workspace = true
 vantegrate-core-auth.workspace = true

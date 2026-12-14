@@ -8,7 +8,8 @@ use vantegrate_core_api::app::{AppState, router};
 use vantegrate_core_api::config::{AdminConfig, Config};
 use vantegrate_core_api::web_chat_limit::WebChatLimiter;
 use vantegrate_core_api::{background, shutdown, telemetry};
-use vantegrate_core_auth::LoginLimiter;
+use vantegrate_core_auth::{ForgotLimiter, LoginLimiter};
+use vantegrate_core_mailer::Mailer;
 use vantegrate_core_outbound::Outbound;
 use vantegrate_core_storage::Storage;
 use vantegrate_core_store::{Store, seed};
@@ -54,6 +55,10 @@ async fn serve() -> Result<(), String> {
     if !storage.is_configured() {
         tracing::info!("object storage is not configured (STORAGE_S3_*)");
     }
+    let mailer = Mailer::new(&config.mailer).map_err(|e| format!("mailer: {e}"))?;
+    if !mailer.is_configured() {
+        tracing::info!("the mailer is not configured (SMTP_USERNAME / SMTP_PASSWORD)");
+    }
     // Background jobs (T38): modules register their queue handlers in `background::runner`
     // (chat bot, T63). With none registered nothing is spawned.
     let jobs = background::runner(
@@ -76,6 +81,8 @@ async fn serve() -> Result<(), String> {
         outbound,
         storage,
         limiter: Arc::new(LoginLimiter::new(config.rate_limit.clone())),
+        forgot_limiter: Arc::new(ForgotLimiter::new(config.forgot_limits.clone())),
+        mailer,
         web_chat_limiter: Arc::new(WebChatLimiter::new(config.web_chat_limits.clone())),
         config: Arc::new(config),
         started: Instant::now(),

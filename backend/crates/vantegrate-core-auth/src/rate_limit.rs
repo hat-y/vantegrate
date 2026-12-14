@@ -232,6 +232,79 @@ impl LoginLimiter {
     }
 }
 
+/// Budgets of `POST /auth/password/forgot`: every request counts (the answer never depends on
+/// whether the email exists), per client IP and per email+tenant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgotLimitConfig {
+    pub ip_max_requests: u32,
+    pub ip_window: Duration,
+    pub email_max_requests: u32,
+    pub email_window: Duration,
+    /// Upper bound of tracked keys per map.
+    pub max_entries: usize,
+}
+
+impl Default for ForgotLimitConfig {
+    /// 10 requests / 15 min per IP, 3 requests / hour per email+tenant.
+    fn default() -> Self {
+        Self {
+            ip_max_requests: 10,
+            ip_window: Duration::from_secs(15 * 60),
+            email_max_requests: 3,
+            email_window: Duration::from_secs(60 * 60),
+            max_entries: 10_000,
+        }
+    }
+}
+
+struct ForgotState {
+    ips: Windows<IpAddr>,
+    accounts: Windows<(String, String)>,
+}
+
+/// Fixed-window limiter of password recovery requests (same bounded windows as [`LoginLimiter`];
+/// process-local state).
+pub struct ForgotLimiter {
+    config: ForgotLimitConfig,
+    state: Mutex<ForgotState>,
+}
+
+impl ForgotLimiter {
+    pub fn new(config: ForgotLimitConfig) -> Self {
+        let state = ForgotState {
+            ips: Windows::new(config.max_entries),
+            accounts: Windows::new(config.max_entries),
+        };
+        Self {
+            config,
+            state: Mutex::new(state),
+        }
+    }
+
+    /// Counts one request of `ip` for `email` in `tenant`; `Err` when either budget is spent. The
+    /// email is counted whether or not it belongs to a user, so refusing reveals nothing.
+    pub fn check(
+        &self,
+        ip: IpAddr,
+        tenant: &str,
+        email: &str,
+        now: Instant,
+    ) -> Result<(), Limited> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let w = state.ips.bump(&ip, self.config.ip_window, now);
+        if w.count > self.config.ip_max_requests {
+            return Err(retry_after(w, self.config.ip_window, now));
+        }
+        let w = state
+            .accounts
+            .bump(&account_key(tenant, email), self.config.email_window, now);
+        if w.count > self.config.email_max_requests {
+            return Err(retry_after(w, self.config.email_window, now));
+        }
+        Ok(())
+    }
+}
+
 /// Emails are case-insensitive per tenant (ADR-0001 D6), so `A@x` and `a@x` share one counter.
 /// The key is the canonical email, the same value the store looks up (T21). The API only passes
 /// emails that already canonicalize; anything else keys on its exact text, never a folded form.
@@ -254,6 +327,40 @@ mod tests {
 
     fn limiter() -> LoginLimiter {
         LoginLimiter::new(RateLimitConfig::default())
+    }
+
+    #[test]
+    fn forgot_requests_are_limited_per_email_and_per_ip_independent_of_the_tenant_pair() {
+        let l = ForgotLimiter::new(ForgotLimitConfig::default());
+        let t0 = Instant::now();
+        for i in 0..3 {
+            assert!(l.check(ip(i), TENANT_A, EMAIL, t0).is_ok(), "{i}");
+        }
+        let limited = l.check(
+            ip(9),
+            TENANT_A,
+            "ADMIN@example.test",
+            t0 + Duration::from_secs(60),
+        );
+        assert_eq!(
+            limited.unwrap_err().retry_after_secs,
+            59 * 60,
+            "same email, other IP, other case"
+        );
+        assert!(
+            l.check(ip(9), TENANT_B, EMAIL, t0).is_ok(),
+            "other tenant has its own budget"
+        );
+        for _ in 0..10 {
+            l.check(ip(5), TENANT_A, "x@example.test", t0).ok();
+        }
+        // 10 requests per IP: the 11th from ip(5) is refused even for a fresh email.
+        assert!(l.check(ip(5), TENANT_A, "fresh@example.test", t0).is_err());
+        assert!(
+            l.check(ip(5), TENANT_A, EMAIL, t0 + Duration::from_secs(60 * 60))
+                .is_ok(),
+            "windows are over"
+        );
     }
 
     #[test]

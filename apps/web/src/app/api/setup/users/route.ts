@@ -1,9 +1,10 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, type NextResponse } from 'next/server';
 import { authorizeSetupAdmin, proxyToBack } from '../_shared';
 
 /**
  * BFF: /api/setup/users
- * Assignable users for conjunto de permisos Manage Assignments.
+ * GET: assignable users (Manage Assignments and Setup → Usuarios).
+ * POST: invites a new user (`POST /api/v1/admin/users`): the backend emails the invitation link.
  */
 export async function GET(_request: NextRequest) {
   const auth = await authorizeSetupAdmin();
@@ -12,5 +13,17 @@ export async function GET(_request: NextRequest) {
     cookieHeader: auth.cookieHeader,
     path: '/api/v1/users',
     method: 'GET',
+  });
+}
+
+export async function POST(request: NextRequest): Promise<NextResponse> {
+  const auth = await authorizeSetupAdmin();
+  if (!auth.ok) return auth.response;
+  const bodyText = await request.text();
+  return proxyToBack({
+    cookieHeader: auth.cookieHeader,
+    path: '/api/v1/admin/users',
+    method: 'POST',
+    bodyText,
   });
 }

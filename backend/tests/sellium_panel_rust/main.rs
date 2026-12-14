@@ -5,6 +5,9 @@
 //! tenant-wide and a test flips globex's licences. Counts are compared before/after, so
 //! records of other suites never matter; every record a test makes is soft-deleted at the end.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
@@ -137,11 +140,12 @@ async fn user_with(
 ) -> String {
     let email = format!("{}@example.test", base("panel-user-"));
     let password = env("CONTRACT_PASSWORD");
-    let body = json!({ "email": email, "password": password, "displayName": "Panel user" });
+    let body = json!({ "email": email, "displayName": "Panel user" });
     let path = "/api/v1/auth/register";
     call(Method::POST, host, path, Some(admin_token), Some(body))
         .await
         .assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, &password).await;
     let token = login(host, &email, &password).await;
     let mut grants: Vec<String> = extra.iter().map(ToString::to_string).collect();
     for (res, acts) in objects {

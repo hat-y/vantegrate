@@ -12,6 +12,9 @@
 //! lines of earlier tests and creates its own; every message carries a unique tag and the
 //! assertions look at that tag only.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod delivery;
 mod meta_stub;
 mod receipts;

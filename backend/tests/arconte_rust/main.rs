@@ -7,6 +7,9 @@
 //! query filters the tenant) and `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`.
 //! Run with `--test-threads=1`: one test flips globex's `arconte` licence.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
@@ -151,12 +154,18 @@ pub(crate) async fn sql() -> sqlx::PgPool {
 pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
     let admin_token = admin(host).await;
     let email = format!("{}@example.test", base("arc-user-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Arc" });
+    let body = json!({ "email": email, "displayName": "Arc" });
     let path = "/api/v1/auth/register";
     call(Method::POST, host, path, Some(&admin_token), Some(body))
         .await
         .assert_status(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        host,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     let body = json!({ "email": email, "password": env("CONTRACT_PASSWORD") });
     let res = call(Method::POST, host, "/api/v1/auth/login", None, Some(body)).await;
     let token = res.body["accessToken"].as_str().unwrap().to_string();

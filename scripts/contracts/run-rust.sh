@@ -3,7 +3,8 @@
 #   (compose Postgres, roles from backend/db/bootstrap.sql) throwaway database owned by
 #   vantegrate_migrator + harden_database.sql -> migrate + seed as vantegrate_migrator -> start the
 #   Rust server as the NON-superuser vantegrate_app role (login rate limits effectively off; the
-#   contract user is the fixture admin and holds `setup:manage`, so it may register)
+#   contract user is the fixture admin and holds `setup:manage`, so it may invite users; every test
+#   server but the limits one mails to the smtp_sink process, the limits one has no SMTP at all)
 #   (+ job_queue) plus a second server with the default limits -> rls_isolation + rbac_engine + tenant_resolution +
 #   http_hardening + the whole shared contract suite + Rust-only auth, role, permission-set, group, muting, object-definition, record, navigation-admin, module-licence and Arconte tests + object storage (MinIO), product media + rate-limit tests
 #   -> SIGTERM graceful-shutdown check.
@@ -21,6 +22,7 @@ CHAT_STUB_PORT=$((PORT + 3)) # the chat_ingest_rust test process serves a stand-
 DISPATCH_PORT=$((PORT + 4)) # third server, started only around chat_dispatch_rust: the one with the dispatcher on
 META_STUB_PORT=$((PORT + 5)) # the chat_dispatch_rust test process serves a stand-in for graph.facebook.com here
 OPENROUTER_STUB_PORT=$((PORT + 6)) # the chat_summary_rust test process serves a stand-in OpenRouter here
+SMTP_SINK_PORT=$((PORT + 7)) # the smtp_sink example (the mailer crate's SMTP simulator): all test mail ends here
 HOST=127.0.0.1
 # shellcheck source=lib-db.sh
 source "$REPO_ROOT/scripts/contracts/lib-db.sh"
@@ -29,6 +31,9 @@ LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/contract-rust.XXXXXX")"
 SERVER_PID=""
 LIMITS_PID=""
 DISPATCH_PID=""
+SINK_PID=""
+# One JSON file per message the sink received; the suites read it by recipient (common/mailbox.rs).
+export SMTP_SINK_DIR="$LOG_DIR/mail"
 
 export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.100.1}"
@@ -54,7 +59,7 @@ cleanup() {
   local rc=$?
   trap - EXIT INT TERM
   # Each server runs in its own process group (setpgrp below): signal the whole group.
-  for pid in "$SERVER_PID" "$LIMITS_PID" "$DISPATCH_PID"; do
+  for pid in "$SERVER_PID" "$LIMITS_PID" "$DISPATCH_PID" "$SINK_PID"; do
     [[ -n "$pid" ]] || continue
     kill -- "-$pid" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
@@ -107,6 +112,25 @@ fi
 (cd "$REPO_ROOT" && kill_after 240 docker compose run --rm minio-init >/dev/null 2>&1) \
   || { echo "[rust] minio-init (bucket creation) failed" >&2; exit 1; }
 
+# The SMTP sink (user-onboarding S3): the main and dispatch servers send their mail here (plain
+# loopback connection, fake credentials); the limits server gets NO SMTP settings, which is the
+# "mailer not configured" case. Nothing in this script can reach a real mail server.
+echo "[rust] starting the SMTP sink on $HOST:$SMTP_SINK_PORT"
+mkdir -p "$SMTP_SINK_DIR"
+cargo build --quiet -p vantegrate-integration-tests --example smtp_sink
+perl -e 'setpgrp(0, 0); exec @ARGV' "$REPO_ROOT/backend/target/debug/examples/smtp_sink" \
+  --port "$SMTP_SINK_PORT" --dir "$SMTP_SINK_DIR" >"$LOG_DIR/smtp_sink.log" 2>&1 &
+SINK_PID=$!
+disown "$SINK_PID"
+for _ in $(seq 1 40); do
+  kill -0 "$SINK_PID" 2>/dev/null || { echo "[rust] smtp_sink exited early:" >&2; cat "$LOG_DIR/smtp_sink.log" >&2; exit 1; }
+  grep -q listening "$LOG_DIR/smtp_sink.log" 2>/dev/null && break
+  sleep 0.25
+done
+SMTP_SERVER_ENV=(SMTP_HOST="$HOST" SMTP_PORT="$SMTP_SINK_PORT" SMTP_SECURITY=none
+  SMTP_USERNAME=sink-user SMTP_PASSWORD=sink-password-for-tests-only
+  SMTP_FROM="Vantegrate <noreply@vantegrate.test>")
+
 # Starts a server in its own process group; sets STARTED_PID. Extra "VAR=value" arguments are the
 # server's environment on top of the common one.
 start_server() {
@@ -125,6 +149,10 @@ start_server() {
     -u CHAT_DISPATCH_BACKOFF_BASE_MS -u WEB_CHAT_RATE_WINDOW_SECS -u WEB_CHAT_SEND_IP_MAX \
     -u WEB_CHAT_SEND_SESSION_MAX -u WEB_CHAT_READ_IP_MAX -u WEB_CHAT_READ_SESSION_MAX \
     -u CORS_ALLOWED_ORIGINS \
+    -u SMTP_HOST -u SMTP_PORT -u SMTP_SECURITY -u SMTP_USERNAME -u SMTP_PASSWORD -u SMTP_FROM \
+    -u SMTP_TIMEOUT_MS -u PUBLIC_WEB_URL_TEMPLATE -u PASSWORD_FORGOT_IP_MAX_REQUESTS \
+    -u PASSWORD_FORGOT_IP_WINDOW_SECS -u PASSWORD_FORGOT_EMAIL_MAX_REQUESTS \
+    -u PASSWORD_FORGOT_EMAIL_WINDOW_SECS \
     DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$port" BASE_DOMAIN=localhost LOG_FILTER=info \
     JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=4 \
     TENANT_CACHE_TTL_MS="$TENANT_CACHE_TTL_MS" SHUTDOWN_DRAIN_SECS=5 "$@" \
@@ -156,7 +184,7 @@ start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MA
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
   CORS_ALLOWED_ORIGINS="$CORS_TEST_ORIGIN" \
-  CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
+  CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" "${SMTP_SERVER_ENV[@]}" \
   CHAT_OPENROUTER_URL="http://$HOST:$OPENROUTER_STUB_PORT" CHAT_OPENROUTER_KEY="$OPENROUTER_KEY_FAKE" \
   CHAT_OPENROUTER_MODEL="stub/summary-model" CHAT_OPENROUTER_TIMEOUT_MS=2000 \
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=2000 \
@@ -214,6 +242,12 @@ echo "[rust] auth_rust (tenant isolation, JWT claims, refresh family revocation,
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" JWT_SECRET="$JWT_SECRET" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_rust -- --ignored
+
+echo "[rust] onboarding_rust (user onboarding: invitation email with a working link and only a hash stored, single use / expiry / wrong tenant / password policy, forgot uniform for known and unknown emails and budgeted per IP and email, admin password-link and its gate, duplicate 409 with nothing stored, register replaced by the invitation, mailer not configured 503 on the limits server)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test onboarding_rust -- --ignored
 
 echo "[rust] roles_rust (role create/rename/delete, setup:manage gate, tenant isolation, closure, dropped routes)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
@@ -341,7 +375,7 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
 # key; a 500 ms retry backoff keeps the retry test fast.
 echo "[rust] chat_dispatch_rust (outbound dispatcher: operator and bot replies to a stand-in Meta with the tenant's token, Web without a call, 131047 dead with no resend, 500 then retried, missing line/token failed with a clear error, bubbles, receipts delivered/read, retry route, tenant isolation)"
 start_server dispatch "$DISPATCH_PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
-  CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" \
+  CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" "${SMTP_SERVER_ENV[@]}" \
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=1000 \
   META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=true \
   CHAT_DISPATCH_POLL_MS=250 CHAT_DISPATCH_BACKOFF_BASE_MS=500 \
@@ -414,7 +448,7 @@ CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
 
 echo "[rust] auth_limits (login rate limits, trusted proxy, register without setup:manage)"
 # Serial: the tests share the contract account's in-memory login budget and get 429 when they overlap (AGENTS.md lesson 6).
-LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" TENANCY_BASE_URL="http://$HOST:$PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test auth_limits -- --ignored --test-threads=1
 

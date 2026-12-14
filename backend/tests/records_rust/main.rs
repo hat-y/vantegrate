@@ -6,6 +6,9 @@
 //! (`TENANCY_BASE_URL`, tenants `acme` and `globex`), superuser SQL (`TENANCY_ADMIN_DATABASE_URL`,
 //! bypasses RLS: every query filters the tenant) and `CONTRACT_USERNAME`/`CONTRACT_PASSWORD`.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod access;
 mod fls;
 mod hierarchy;
@@ -143,7 +146,7 @@ pub(crate) async fn sql() -> sqlx::PgPool {
 /// A fresh user of the tenant without any permission (registered by the admin) and its token.
 pub(crate) async fn new_user(host: &str, admin_token: &str) -> String {
     let email = format!("{}@example.test", base("rec-user-"));
-    let body = json!({ "email": email, "password": password(), "displayName": "Rec user" });
+    let body = json!({ "email": email, "displayName": "Rec user" });
     let res = call(
         Method::POST,
         host,
@@ -153,6 +156,7 @@ pub(crate) async fn new_user(host: &str, admin_token: &str) -> String {
     )
     .await;
     res.assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, &password()).await;
     login(host, &email, &password()).await
 }
 

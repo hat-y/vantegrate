@@ -20,6 +20,7 @@ mod modules;
 mod navigation;
 mod orders;
 mod orders_store;
+mod password_tokens;
 mod product_media;
 mod records;
 mod settings;
@@ -700,6 +701,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "object_definitions",
             "order_items",
             "order_number_counters",
+            "password_tokens",
             "permission_set_grants",
             "permission_set_group_components",
             "permission_set_groups",

@@ -9,8 +9,7 @@ use super::*;
 async fn user_with(host: &str, grants: &[&str]) -> String {
     let admin_token = admin(host).await;
     let email = format!("{}@example.test", unique("dispatch-user-"));
-    let body =
-        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Chat Op" });
+    let body = json!({ "email": email, "displayName": "Chat Op" });
     api(
         Method::POST,
         host,
@@ -20,6 +19,13 @@ async fn user_with(host: &str, grants: &[&str]) -> String {
     )
     .await
     .assert_status(201);
+    crate::onboarding::redeem_latest(
+        &env("TENANCY_BASE_URL"),
+        host,
+        &email,
+        &env("CONTRACT_PASSWORD"),
+    )
+    .await;
     let login = json!({ "email": email, "password": env("CONTRACT_PASSWORD") });
     let res = api(Method::POST, host, "/api/v1/auth/login", None, Some(login)).await;
     res.assert_status(200);

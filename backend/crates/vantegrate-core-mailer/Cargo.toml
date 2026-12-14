@@ -1,0 +1,27 @@
+[package]
+name = "vantegrate-core-mailer"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+# Test SMTP simulator (feature `test-util`): in-process server that parses what it receives.
+mailparse = { version = "0.16", optional = true }
+serde_json = { workspace = true, optional = true }
+
+[features]
+# `SmtpSimulator`, for the tests of this crate and of the integration suites (never in the server).
+test-util = ["dep:mailparse", "dep:serde_json"]
+
+[dev-dependencies]
+mailparse = "0.16"
+serde_json.workspace = true
+
+[lints]
+workspace = true

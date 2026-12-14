@@ -16,6 +16,7 @@ pub mod media;
 pub mod modules;
 pub mod muting;
 pub mod navigation;
+pub mod onboarding;
 pub mod orders;
 pub mod permission_sets;
 pub mod problem;

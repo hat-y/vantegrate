@@ -40,6 +40,16 @@ STORAGE_S3_ACCESS_KEY_ID=
 STORAGE_S3_SECRET_ACCESS_KEY=
 STORAGE_S3_REGION=
 STORAGE_S3_PATH_STYLE=
+# Invitation and password-recovery emails (SMTP, e.g. Gmail with an app password: host
+# smtp.gmail.com, port 587, STARTTLS). Blank username/password = the mailer is off and the admin
+# actions answer 503 EMAIL_NOT_SENT. SMTP_FROM is "Vantegrate <address>".
+SMTP_HOST=
+SMTP_PORT=
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM=
+# Base of the links in those emails, with {slug} for the tenant (blank = https://{slug}.<BASE_DOMAIN>).
+PUBLIC_WEB_URL_TEMPLATE=
 
 # --- Web (apps/web); JWT_SECRET above must be the same value the API uses ---
 # Host-only base URL of the API on the edge network (no /api suffix).

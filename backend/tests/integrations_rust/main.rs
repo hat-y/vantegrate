@@ -7,6 +7,9 @@
 //! unique fake `phone_number_id`, every credential a unique fake value, and assertions compare
 //! before/after instead of absolute state. Lines are never deleted (they are disabled).
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 mod credentials;
 mod lines;
 
@@ -140,7 +143,7 @@ pub(crate) fn phone_id() -> String {
 pub(crate) async fn plain_user(host: &str, admin_token: &str) -> String {
     let email = format!("{}@example.test", unique("int-"));
     let pw = env("CONTRACT_PASSWORD");
-    let body = json!({ "email": email, "password": pw, "displayName": "Integrations user" });
+    let body = json!({ "email": email, "displayName": "Integrations user" });
     call(
         Method::POST,
         host,
@@ -150,6 +153,7 @@ pub(crate) async fn plain_user(host: &str, admin_token: &str) -> String {
     )
     .await
     .assert_status(201);
+    crate::onboarding::redeem_latest(&env("TENANCY_BASE_URL"), host, &email, &pw).await;
     let body = json!({ "email": email, "password": pw });
     let res = call(Method::POST, host, "/api/v1/auth/login", None, Some(body)).await;
     res.assert_status(200);

@@ -5,6 +5,9 @@
 //! The tests flip acme's licences, so run them with `--test-threads=1` (run-rust.sh does); every
 //! test licenses every module again before and after, and sweeps the `mo-` rows it creates.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 

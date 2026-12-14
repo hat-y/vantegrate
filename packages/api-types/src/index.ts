@@ -1196,6 +1196,19 @@ export interface FieldList {
 	total: number;
 }
 
+/** `POST /api/v1/auth/password/forgot` request. */
+export interface ForgotPasswordRequest {
+	email?: string;
+}
+
+/**
+ * `POST /api/v1/auth/password/forgot` response (`202`): identical whether or not the email
+ * belongs to a user.
+ */
+export interface ForgotPasswordResponse {
+	ok: boolean;
+}
+
 /** A group as every group route renders it; `description` is `null` when empty. */
 export interface Group {
 	id: string;
@@ -1219,6 +1232,26 @@ export interface Group {
 /** `GET /api/v1/permission-set-groups` response. */
 export interface GroupsResponse {
 	groups: Group[];
+}
+
+/**
+ * `POST /api/v1/admin/users`: creates the user without a usable password and emails them an
+ * invitation link (valid 48 hours).
+ */
+export interface InviteUserRequest {
+	name?: string;
+	email?: string;
+	permissionSetKeys?: string[];
+}
+
+/** `POST /api/v1/admin/users` response (`201`). */
+export interface InviteUserResponse {
+	id: string;
+	email: string;
+	displayName: string;
+	permissionSetKeys: string[];
+	/** When the invitation link stops working (RFC 3339). */
+	expiresAt: string;
 }
 
 /**
@@ -1438,6 +1471,33 @@ export interface OrderPreviewDto {
 	warnings: string[];
 }
 
+/** What a link is for: `invite` creates the first password, `reset` replaces a forgotten one. */
+export enum PasswordLinkPurpose {
+	Invite = "invite",
+	Reset = "reset",
+}
+
+/**
+ * `POST /api/v1/admin/users/{id}/password-link` response (`202`): which link was emailed. The
+ * admin never sees the link, the token or a password.
+ */
+export interface PasswordLinkResponse {
+	purpose: PasswordLinkPurpose;
+	expiresAt: string;
+}
+
+/**
+ * `GET /api/v1/auth/password/token/{token}` response: only what the holder of the link needs to
+ * recognise it.
+ */
+export interface PasswordTokenInfo {
+	purpose: PasswordLinkPurpose;
+	displayName: string;
+	/** `a***@example.test`. */
+	emailMasked: string;
+	expiresAt: string;
+}
+
 /**
  * A permission set as every set route renders it. `createdBy` / `lastModifiedBy` are display
  * names; `description` is `null` when empty.
@@ -1538,12 +1598,12 @@ export interface RefreshResponse {
 }
 
 /**
- * `POST /api/v1/auth/register` request (TS `{username, password, displayName, roleKey}` with
- * `email`; `roleKey` is optional and, until roles exist in T9, must be absent: ADR-0001 D16).
+ * `POST /api/v1/auth/register` request: creates the user through the invitation path (S5): no
+ * password is set or accepted, the person gets an email with a link to create their own.
+ * `roleKey` is optional (a position in the visibility tree, ADR-0001 D16).
  */
 export interface RegisterRequest {
 	email?: string;
-	password?: string;
 	displayName?: string;
 	roleKey?: string;
 }
@@ -1573,6 +1633,12 @@ export interface RenameRoleRequest {
  */
 export interface ReorderRequest {
 	slugs?: string[];
+}
+
+/** `POST /api/v1/auth/password/reset` request: spends the link and sets the password (`204`). */
+export interface ResetPasswordRequest {
+	token?: string;
+	newPassword?: string;
 }
 
 /** A role as every roles route renders it. */

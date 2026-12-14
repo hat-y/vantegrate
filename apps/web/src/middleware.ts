@@ -8,6 +8,12 @@ function redirectTo(req: NextRequest, path: string, status: 307 | 308 = 307) {
   return NextResponse.redirect(publicRedirectUrl(req, path), status);
 }
 
+/**
+ * Password-link pages (user-onboarding S1, S2): reachable with no session, and a stale refresh
+ * cookie must not bounce them through /api/auth/refresh (which would land on /login).
+ */
+const PASSWORD_LINK_PAGES = ['/olvide-contrasena', '/restablecer-contrasena'];
+
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const sessionToken = req.cookies.get('vantegrate_session')?.value;
@@ -31,6 +37,7 @@ export function middleware(req: NextRequest) {
   // Define public paths
   const isPublicPath =
     pathname === '/login' ||
+    PASSWORD_LINK_PAGES.includes(pathname) ||
     pathname === '/health' ||                 // deploy smoke (see deploy.sh on the VM)
     pathname.startsWith('/api/auth') ||
     pathname.startsWith('/api/health') ||     // Docker HEALTHCHECK inside the container
@@ -52,7 +59,7 @@ export function middleware(req: NextRequest) {
   // session in the route handler (the only place cookies can be rewritten)
   // and come back. A refused refresh clears the cookies and lands on /login.
   const refreshToken = req.cookies.get('vantegrate_refresh')?.value;
-  if (!sessionToken && refreshToken && !pathname.startsWith('/api/') && pathname !== '/login') {
+  if (!sessionToken && refreshToken && !pathname.startsWith('/api/') && pathname !== '/login' && !PASSWORD_LINK_PAGES.includes(pathname)) {
     const next = encodeURIComponent(`${pathname}${req.nextUrl.search}`);
     return redirectTo(req, `/api/auth/refresh?next=${next}`);
   }
@@ -65,7 +72,12 @@ export function middleware(req: NextRequest) {
   // A temporary password (S29): pages go to the change page here, as a plain redirect, so no
   // layout has to redirect during a client navigation. Hint cookie set by login; the (app)
   // layout and the backend gate stay the real enforcement.
-  if (sessionToken && req.cookies.get(PASSWORD_CHANGE_COOKIE)?.value === '1' && !pathname.startsWith('/api/')) {
+  if (
+    sessionToken &&
+    req.cookies.get(PASSWORD_CHANGE_COOKIE)?.value === '1' &&
+    !pathname.startsWith('/api/') &&
+    !PASSWORD_LINK_PAGES.includes(pathname)
+  ) {
     const target = passwordChangeRedirect(true, pathname);
     if (target) return redirectTo(req, target);
   }

@@ -4,7 +4,8 @@ use std::time::Instant;
 use axum::Router;
 use axum::middleware::from_fn_with_state;
 use axum::routing::get;
-use vantegrate_core_auth::LoginLimiter;
+use vantegrate_core_auth::{ForgotLimiter, LoginLimiter};
+use vantegrate_core_mailer::Mailer;
 use vantegrate_core_outbound::Outbound;
 use vantegrate_core_storage::Storage;
 use vantegrate_core_store::Store;
@@ -24,6 +25,10 @@ pub struct AppState {
     pub config: Arc<Config>,
     /// Login rate limiter (S18), shared by every request of this process.
     pub limiter: Arc<LoginLimiter>,
+    /// Budgets of password recovery requests (user-onboarding S4).
+    pub forgot_limiter: Arc<ForgotLimiter>,
+    /// SMTP mailer of the invitation and recovery emails; not configured = it refuses to send.
+    pub mailer: Mailer,
     /// Abuse limits of the public web chat (T64, D59), shared by every request of this process.
     pub web_chat_limiter: Arc<WebChatLimiter>,
     /// OpenRouter and n8n clients (T36); a section that is not configured answers
@@ -37,13 +42,17 @@ pub struct AppState {
 pub fn router(state: AppState) -> Router {
     // Business routes are added here; everything under /api/v1 is tenant-scoped.
     let v1 = Router::new()
-        .nest("/auth", auth::routes())
+        .nest(
+            "/auth",
+            auth::routes().merge(crate::onboarding::public_routes()),
+        )
         .nest("/arconte", crate::arconte::routes())
         .nest("/roles", roles::routes())
         .nest("/permission-sets", permission_sets::routes())
         .nest("/permission-set-groups", groups::routes())
         .nest("/muting-permission-sets", muting::routes())
         .nest("/users", users::routes())
+        .nest("/admin/users", crate::onboarding::admin_routes())
         .nest("/admin/custom-objects", custom_objects::routes())
         .nest("/objects", objects::routes())
         .nest("/n8n/orders", crate::orders_n8n::routes())

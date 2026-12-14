@@ -8,6 +8,9 @@
 //! proxy for this server), so tests never share a per-IP window and can run in parallel.
 //! Needs `LIMITS_BASE_URL`, `CONTRACT_USERNAME` and `CONTRACT_PASSWORD`.
 
+#[path = "../common/onboarding.rs"]
+mod onboarding;
+
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -264,7 +267,7 @@ async fn register_is_denied_without_setup_manage_even_with_a_valid_login() {
     let res = post(
         ACME,
         "/api/v1/auth/register",
-        json!({ "email": email, "password": "Whatever-Pass-1!", "displayName": "Nope" }),
+        json!({ "email": email, "displayName": "Nope" }),
         &headers,
     )
     .await;
@@ -450,20 +453,11 @@ async fn change_password_shares_the_login_budgets_and_answers_429_with_retry_aft
     let admin = login(ACME, &contract_email(), &contract_password(), &ip).await;
     assert_eq!(admin.status, 200, "{}", admin.body);
     let who = unique_email("pwd-limit");
-    let created = post(
-        ACME,
-        "/api/v1/auth/register",
-        json!({ "email": who, "password": "Registered-Pass-1!", "displayName": "Limit" }),
-        &[
-            (
-                "authorization",
-                format!("Bearer {}", admin.body["accessToken"].as_str().unwrap()),
-            ),
-            ("x-forwarded-for", fresh_ip()),
-        ],
-    )
-    .await;
-    assert_eq!(created.status, 201, "{}", created.body);
+    // Registered (invited) and activated through the main server, which has the mailer; the
+    // limits server shares its database but has no SMTP.
+    let main = std::env::var("TENANCY_BASE_URL").expect("TENANCY_BASE_URL");
+    let token = admin.body["accessToken"].as_str().unwrap();
+    onboarding::register_user(&main, ACME, token, &who, "Limit", "Registered-Pass-1!").await;
     let session = login(ACME, &who, "Registered-Pass-1!", &fresh_ip()).await;
     assert_eq!(session.status, 200, "{}", session.body);
     let token = session.body["accessToken"].as_str().unwrap().to_string();

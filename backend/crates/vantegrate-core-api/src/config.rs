@@ -6,10 +6,11 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use vantegrate_core_auth::RateLimitConfig;
 use vantegrate_core_auth::webhook::{
     DEFAULT_HMAC_TOLERANCE_SECS, GateConfigError, ProviderGateConfig,
 };
+use vantegrate_core_auth::{ForgotLimitConfig, RateLimitConfig};
+use vantegrate_core_mailer::MailerConfig;
 use vantegrate_core_outbound::OutboundConfig;
 use vantegrate_core_storage::StorageConfig;
 use vantegrate_core_store::secrets::SecretKeys;
@@ -114,6 +115,14 @@ pub struct Config {
     /// Exact origins allowed to call the public catalog and web chat routes from a browser
     /// (`CORS_ALLOWED_ORIGINS`, ADR-0001 D69); empty = no CORS headers at all.
     pub cors_allowed_origins: Vec<String>,
+    /// SMTP for the invitation and recovery emails (user-onboarding S3); credentials only from
+    /// the environment, unset = not configured.
+    pub mailer: MailerConfig,
+    /// Where tenants' web apps live, with `{slug}` for the tenant (`PUBLIC_WEB_URL_TEMPLATE`);
+    /// the base of the links in those emails.
+    pub public_web_url_template: String,
+    /// Budgets of `POST /auth/password/forgot` (user-onboarding S4).
+    pub forgot_limits: ForgotLimitConfig,
 }
 
 /// Configuration of the owner-role admin commands (`migrate`, `seed`).
@@ -277,7 +286,43 @@ impl Config {
             name: "CORS_ALLOWED_ORIGINS",
             reason,
         })?;
+        let mailer = MailerConfig::from_lookup(&get).map_err(|e| ConfigError::Invalid {
+            name: e.name,
+            reason: e.reason,
+        })?;
+        let public_web_url_template = public_web_url_template(&get, &base_domain)?;
+        let fl = ForgotLimitConfig::default();
+        let forgot_limits = ForgotLimitConfig {
+            ip_max_requests: number(
+                &get,
+                "PASSWORD_FORGOT_IP_MAX_REQUESTS",
+                fl.ip_max_requests,
+                1,
+            )?,
+            ip_window: Duration::from_secs(number(
+                &get,
+                "PASSWORD_FORGOT_IP_WINDOW_SECS",
+                fl.ip_window.as_secs(),
+                1,
+            )?),
+            email_max_requests: number(
+                &get,
+                "PASSWORD_FORGOT_EMAIL_MAX_REQUESTS",
+                fl.email_max_requests,
+                1,
+            )?,
+            email_window: Duration::from_secs(number(
+                &get,
+                "PASSWORD_FORGOT_EMAIL_WINDOW_SECS",
+                fl.email_window.as_secs(),
+                1,
+            )?),
+            max_entries: fl.max_entries,
+        };
         Ok(Self {
+            mailer,
+            public_web_url_template,
+            forgot_limits,
             cors_allowed_origins,
             outbound,
             storage,
@@ -341,6 +386,35 @@ where
         })
 }
 
+/// `PUBLIC_WEB_URL_TEMPLATE`: an http(s) URL containing `{slug}`. Default: `https://{slug}.<base
+/// domain>`, and `http://{slug}.localhost:3000` for the `localhost` development domain.
+fn public_web_url_template(
+    get: &impl Fn(&str) -> Option<String>,
+    base_domain: &str,
+) -> Result<String, ConfigError> {
+    let Some(raw) = get("PUBLIC_WEB_URL_TEMPLATE")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+    else {
+        return Ok(if base_domain == "localhost" {
+            "http://{slug}.localhost:3000".into()
+        } else {
+            format!("https://{{slug}}.{base_domain}")
+        });
+    };
+    let valid = (raw.starts_with("https://") || raw.starts_with("http://"))
+        && raw.contains("{slug}")
+        && !raw.contains(['?', '#', ' ']);
+    if valid {
+        Ok(raw.trim_end_matches('/').to_string())
+    } else {
+        Err(ConfigError::Invalid {
+            name: "PUBLIC_WEB_URL_TEMPLATE",
+            reason: "must be an http(s) URL with {slug}, e.g. https://{slug}.vantegrate.com".into(),
+        })
+    }
+}
+
 /// Optional boolean variable (`true`/`false`/`1`/`0`).
 fn flag(
     get: &impl Fn(&str) -> Option<String>,
@@ -385,6 +459,53 @@ mod tests {
         ("JWT_SECRET", "0123456789abcdef0123456789abcdef"),
         ("BASE_DOMAIN", "Vantegrate.COM"),
     ];
+
+    #[test]
+    fn the_mailer_is_off_without_credentials_and_links_default_to_the_tenant_domain() {
+        let c = Config::from_lookup(env(&OK)).unwrap();
+        assert!(c.mailer.smtp.is_none());
+        assert_eq!(c.public_web_url_template, "https://{slug}.vantegrate.com");
+        let mut vars = OK.to_vec();
+        vars.retain(|(k, _)| *k != "BASE_DOMAIN");
+        vars.push(("BASE_DOMAIN", "localhost"));
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert_eq!(c.public_web_url_template, "http://{slug}.localhost:3000");
+        let mut vars = OK.to_vec();
+        vars.extend([
+            ("SMTP_USERNAME", "equipo@gmail.com"),
+            ("SMTP_PASSWORD", "app-password"),
+            (
+                "PUBLIC_WEB_URL_TEMPLATE",
+                "https://{slug}.app.example.test/",
+            ),
+        ]);
+        let c = Config::from_lookup(env(&vars)).unwrap();
+        assert!(c.mailer.smtp.is_some());
+        assert_eq!(c.public_web_url_template, "https://{slug}.app.example.test");
+        assert!(!format!("{c:?}").contains("app-password"));
+        // (variable named in the error, variables that provoke it)
+        let cases: [(&str, &[(&str, &str)]); 4] = [
+            (
+                "PUBLIC_WEB_URL_TEMPLATE",
+                &[("PUBLIC_WEB_URL_TEMPLATE", "https://example.test")],
+            ),
+            (
+                "PUBLIC_WEB_URL_TEMPLATE",
+                &[("PUBLIC_WEB_URL_TEMPLATE", "ftp://{slug}.example.test")],
+            ),
+            ("SMTP_PASSWORD", &[("SMTP_USERNAME", "equipo@gmail.com")]),
+            (
+                "PASSWORD_FORGOT_EMAIL_MAX_REQUESTS",
+                &[("PASSWORD_FORGOT_EMAIL_MAX_REQUESTS", "0")],
+            ),
+        ];
+        for (name, extra) in cases {
+            let mut vars = OK.to_vec();
+            vars.extend_from_slice(extra);
+            let err = Config::from_lookup(env(&vars)).unwrap_err();
+            assert!(err.to_string().contains(name), "{name}: {err}");
+        }
+    }
 
     #[test]
     fn the_chat_dispatcher_is_on_by_default_and_every_setting_is_validated() {
