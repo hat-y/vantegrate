@@ -38,7 +38,7 @@ PR, merge it, and the initial admin receives an invitation e-mail. One reviewed 
   backend checks) — inline — commit: f9830bd
 - [ ] T4 — S1b — wildcard `on_demand` block in braviktools-back Caddy template (other repository; needs
   explicit consent) and keep the Clisa host there meanwhile — pending consent — commit: _
-- [ ] T5 — S4 — runbook `docs/runbooks/provisioning.md` describes the new flow — inline — commit: _
+- [x] T5 — S4 — runbook `docs/runbooks/provisioning.md` describes the new flow — inline — commit: d64251b
 
 ## Log
 
