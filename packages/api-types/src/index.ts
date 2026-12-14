@@ -1790,6 +1790,8 @@ export interface VantiosToolTraceDto {
 	status: VantiosToolStatus;
 	durationMs: number;
 	summary: string;
+	/** Short Spanish labels of where the data came from (citations of the answer). */
+	sources?: string[];
 }
 
 /** One message of a thread. */
@@ -2016,6 +2018,8 @@ export type VantiosEvent =
 	message_id: string;
 	model: string;
 	latency_ms: number;
+	/** Milliseconds from the start of the run to the first text delta (S4 first-token p50). */
+	ttft_ms?: number;
 }}
 	| { event: "RUN_ERROR", data: {
 	code: string;

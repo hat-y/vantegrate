@@ -1,0 +1,349 @@
+//! VantiOS chat turn (T5, S4, S7): `POST /api/v1/ai/threads/:id/runs` streams a real model turn
+//! (a stand-in OpenRouter in `stub.rs`, `OPENROUTER_STUB_ADDR`) over the main server
+//! (`TENANCY_BASE_URL`, tenant `acme`) and the limits server, which has no OpenRouter
+//! configuration (`LIMITS_BASE_URL`). Superuser SQL (`TENANCY_ADMIN_DATABASE_URL`, bypasses RLS:
+//! every query filters the tenant) seeds settings and ledger rows and inspects what was stored.
+//! Run with `--test-threads=1`: the tests change acme's VantiOS settings and read the stub's call
+//! log by position. Every thread, run and user is unique to its test.
+
+mod stub;
+mod turns;
+
+use std::time::Instant;
+
+use reqwest::{Method, Response, StatusCode};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+use uuid::Uuid;
+
+pub(crate) const ACME: &str = "acme.localhost";
+
+pub(crate) fn env(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is required"))
+}
+
+pub(crate) struct Res {
+    pub status: StatusCode,
+    pub body: Value,
+}
+
+impl Res {
+    pub fn assert_status(&self, status: u16) -> &Self {
+        assert_eq!(self.status.as_u16(), status, "{}", self.body);
+        self
+    }
+}
+
+pub(crate) async fn call_at(
+    base: &str,
+    method: Method,
+    host: &str,
+    path: &str,
+    token: Option<&str>,
+    json: Option<Value>,
+    xff: Option<&str>,
+) -> Res {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .unwrap();
+    let url = format!("{}{path}", base.trim_end_matches('/'));
+    let mut b = client.request(method, url).header("host", host);
+    if let Some(t) = token {
+        b = b.bearer_auth(t);
+    }
+    if let Some(x) = xff {
+        b = b.header("x-forwarded-for", x);
+    }
+    if let Some(j) = json {
+        b = b.json(&j);
+    }
+    let res = b.send().await.expect("request");
+    let status = res.status();
+    let body = serde_json::from_slice(&res.bytes().await.unwrap()).unwrap_or(Value::Null);
+    Res { status, body }
+}
+
+pub(crate) async fn call(
+    method: Method,
+    host: &str,
+    path: &str,
+    token: Option<&str>,
+    json: Option<Value>,
+) -> Res {
+    call_at(
+        &env("TENANCY_BASE_URL"),
+        method,
+        host,
+        path,
+        token,
+        json,
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn login_at(base: &str, host: &str, email: &str, xff: Option<&str>) -> String {
+    let body = json!({ "email": email, "password": env("CONTRACT_PASSWORD") });
+    let res = call_at(
+        base,
+        Method::POST,
+        host,
+        "/api/v1/auth/login",
+        None,
+        Some(body),
+        xff,
+    )
+    .await;
+    assert_eq!(res.status, 200, "login: {}", res.body);
+    res.body["accessToken"].as_str().unwrap().to_string()
+}
+
+pub(crate) async fn admin() -> String {
+    login_at(
+        &env("TENANCY_BASE_URL"),
+        ACME,
+        &env("CONTRACT_USERNAME"),
+        None,
+    )
+    .await
+}
+
+fn sub(token: &str) -> Uuid {
+    use base64::Engine;
+    let payload = token.split('.').nth(1).unwrap();
+    let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .unwrap();
+    let claims: Value = serde_json::from_slice(&raw).unwrap();
+    claims["sub"].as_str().unwrap().parse().unwrap()
+}
+
+pub(crate) fn base(prefix: &str) -> String {
+    format!("{prefix}{}", &Uuid::now_v7().simple().to_string()[12..])
+}
+
+pub(crate) async fn sql() -> PgPool {
+    PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&env("TENANCY_ADMIN_DATABASE_URL"))
+        .await
+        .unwrap()
+}
+
+pub(crate) async fn tenant_id(pool: &PgPool) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM tenants WHERE slug = 'acme'")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// A fresh acme user holding exactly `grants` (and the tenant's `vantios` licence, which acme has).
+pub(crate) async fn user_with(grants: &[String]) -> String {
+    let admin_token = admin().await;
+    let email = format!("{}@example.test", base("vos-user-"));
+    let body =
+        json!({ "email": email, "password": env("CONTRACT_PASSWORD"), "displayName": "Ana Vos" });
+    call(
+        Method::POST,
+        ACME,
+        "/api/v1/auth/register",
+        Some(&admin_token),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    let token = login_at(&env("TENANCY_BASE_URL"), ACME, &email, None).await;
+    if !grants.is_empty() {
+        let key = base("vos-set-");
+        let body = json!({ "key": key, "label": "Vos set", "grants": grants });
+        call(
+            Method::POST,
+            ACME,
+            "/api/v1/permission-sets",
+            Some(&admin_token),
+            Some(body),
+        )
+        .await
+        .assert_status(201);
+        let path = format!("/api/v1/users/{}/permission-sets/{key}", sub(&token));
+        let assigned = call(
+            Method::POST,
+            ACME,
+            &path,
+            Some(&admin_token),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(assigned.status, 201, "{}", assigned.body);
+    }
+    token
+}
+
+/// Puts acme's VantiOS settings back to the defaults (no row) before a test.
+pub(crate) async fn reset_settings() {
+    let pool = sql().await;
+    sqlx::query("DELETE FROM ai_tenant_settings WHERE tenant_id = $1")
+        .bind(tenant_id(&pool).await)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+pub(crate) async fn set_settings(enabled: bool, budget_cents: i64, cap_policy: &str) {
+    let pool = sql().await;
+    sqlx::query(
+        "INSERT INTO ai_tenant_settings (tenant_id, enabled, monthly_budget_cents, cap_policy) \
+         VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id) DO UPDATE SET enabled = $2, \
+         monthly_budget_cents = $3, cap_policy = $4",
+    )
+    .bind(tenant_id(&pool).await)
+    .bind(enabled)
+    .bind(budget_cents)
+    .bind(cap_policy)
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+/// Spends `micro` micro-USD of acme's month, the way a past run would have.
+pub(crate) async fn spend(micro: i64) {
+    let pool = sql().await;
+    sqlx::query(
+        "INSERT INTO ai_usage_ledger (id, tenant_id, source, model, cost_micro_usd) \
+         VALUES ($1, $2, 'chat_web', 'test/spent', $3)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant_id(&pool).await)
+    .bind(micro)
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+pub(crate) async fn forget_spent() {
+    let pool = sql().await;
+    sqlx::query("DELETE FROM ai_usage_ledger WHERE tenant_id = $1 AND model = 'test/spent'")
+        .bind(tenant_id(&pool).await)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+pub(crate) async fn new_thread(
+    base_url: &str,
+    host: &str,
+    token: &str,
+    xff: Option<&str>,
+) -> String {
+    let res = call_at(
+        base_url,
+        Method::POST,
+        host,
+        "/api/v1/ai/threads",
+        Some(token),
+        None,
+        xff,
+    )
+    .await;
+    res.assert_status(201);
+    res.body["id"].as_str().unwrap().to_string()
+}
+
+pub(crate) struct Ev {
+    pub id: i32,
+    pub event: String,
+    pub data: Value,
+    pub at: Instant,
+}
+
+/// Reads `res` as SSE until the stream ends or `stop` returns true for an event (that event is
+/// included).
+pub(crate) async fn read_events(res: &mut Response, stop: impl Fn(&Ev) -> bool) -> Vec<Ev> {
+    let mut events = Vec::new();
+    let mut buf = String::new();
+    while let Some(chunk) = res.chunk().await.expect("stream chunk") {
+        buf.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(i) = buf.find("\n\n") {
+            let block: String = buf.drain(..i + 2).collect();
+            let mut id = 0;
+            let (mut event, mut data) = (String::new(), String::new());
+            for line in block.lines() {
+                if let Some(v) = line.strip_prefix("id: ") {
+                    id = v.parse().unwrap();
+                } else if let Some(v) = line.strip_prefix("event: ") {
+                    event = v.to_string();
+                } else if let Some(v) = line.strip_prefix("data: ") {
+                    data = v.to_string();
+                }
+            }
+            let ev = Ev {
+                id,
+                event,
+                data: serde_json::from_str(&data).unwrap_or(Value::Null),
+                at: Instant::now(),
+            };
+            let stopping = stop(&ev);
+            events.push(ev);
+            if stopping {
+                return events;
+            }
+        }
+    }
+    events
+}
+
+pub(crate) async fn post_run(
+    base_url: &str,
+    host: &str,
+    token: &str,
+    thread: &str,
+    text: &str,
+    xff: Option<&str>,
+) -> Response {
+    let client = reqwest::Client::new();
+    let mut b = client
+        .post(format!(
+            "{}/api/v1/ai/threads/{thread}/runs",
+            base_url.trim_end_matches('/')
+        ))
+        .header("host", host)
+        .bearer_auth(token)
+        .json(&json!({ "text": text }));
+    if let Some(x) = xff {
+        b = b.header("x-forwarded-for", x);
+    }
+    b.send().await.expect("run request")
+}
+
+pub(crate) async fn replay(
+    thread: &str,
+    run: &str,
+    token: &str,
+    last_event_id: Option<i32>,
+) -> Vec<Ev> {
+    let client = reqwest::Client::new();
+    let mut b = client
+        .get(format!(
+            "{}/api/v1/ai/threads/{thread}/runs/{run}",
+            env("TENANCY_BASE_URL").trim_end_matches('/')
+        ))
+        .header("host", ACME)
+        .bearer_auth(token);
+    if let Some(id) = last_event_id {
+        b = b.header("last-event-id", id.to_string());
+    }
+    let mut res = b.send().await.expect("replay request");
+    assert_eq!(res.status(), 200);
+    read_events(&mut res, |_| false).await
+}
+
+pub(crate) fn run_id(res: &Response) -> String {
+    res.headers()
+        .get("x-run-id")
+        .expect("x-run-id header")
+        .to_str()
+        .unwrap()
+        .to_string()
+}

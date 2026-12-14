@@ -123,6 +123,22 @@ impl LlmStream {
         }
         Self { rx, task: None }
     }
+
+    /// Replays `items`, then stays open without ending (an upstream that stalls mid-answer). The
+    /// task behind it ends when the stream is dropped, like the real provider's.
+    #[cfg(any(test, feature = "test-util"))]
+    fn hanging(items: Vec<Result<LlmChunk, LlmError>>) -> Self {
+        let (tx, rx) = mpsc::channel(items.len() + 1);
+        for item in items {
+            // Capacity exceeds the item count: never fails.
+            let _ = tx.try_send(item);
+        }
+        let task = tokio::spawn(async move { tx.closed().await });
+        Self {
+            rx,
+            task: Some(task),
+        }
+    }
 }
 
 impl Drop for LlmStream {
@@ -151,6 +167,7 @@ pub type FakeScript = Result<Vec<Result<LlmChunk, LlmError>>, LlmError>;
 pub struct FakeProvider {
     scripts: std::sync::Mutex<std::collections::VecDeque<FakeScript>>,
     requests: std::sync::Mutex<Vec<LlmRequest>>,
+    hang: bool,
 }
 
 #[cfg(any(test, feature = "test-util"))]
@@ -160,7 +177,16 @@ impl FakeProvider {
         Self {
             scripts: std::sync::Mutex::new(scripts.into()),
             requests: std::sync::Mutex::new(Vec::new()),
+            hang: false,
         }
+    }
+
+    /// One script whose stream sends `chunks` and then stalls (never `Done`, never ends) until the
+    /// caller drops it: the cancellation case.
+    pub fn hanging(chunks: Vec<LlmChunk>) -> Self {
+        let mut fake = Self::with_chunks(chunks);
+        fake.hang = true;
+        fake
     }
 
     /// Convenience: a single successful script.
@@ -181,8 +207,10 @@ impl LlmProvider for FakeProvider {
             r.push(request);
         }
         let next = self.scripts.lock().ok().and_then(|mut s| s.pop_front());
+        let hang = self.hang;
         Box::pin(async move {
             match next {
+                Some(Ok(items)) if hang => Ok(LlmStream::hanging(items)),
                 Some(Ok(items)) => Ok(LlmStream::from_items(items)),
                 Some(Err(e)) => Err(e),
                 None => Err(LlmError::Malformed {

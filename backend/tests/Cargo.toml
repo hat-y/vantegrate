@@ -178,6 +178,13 @@ path = "cors_rust/main.rs"
 name = "integrations_rust"
 path = "integrations_rust/main.rs"
 
+# VantiOS chat turn (T5): streaming order, tools by permission, FLS before the model, quota and
+# model choice, ledger, cancellation and replay against a stand-in streaming OpenRouter
+# (OPENROUTER_STUB_ADDR) plus the limits server without OpenRouter (LIMITS_BASE_URL). Serial.
+[[test]]
+name = "vantios_rust"
+path = "vantios_rust/main.rs"
+
 [dev-dependencies]
 chrono.workspace = true
 hmac.workspace = true

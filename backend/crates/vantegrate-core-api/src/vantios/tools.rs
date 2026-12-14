@@ -1,0 +1,503 @@
+//! The read tools of VantiOS: what the model is offered and what runs when it calls one.
+//!
+//! Every tool runs as the caller: the same capability checks, record visibility and field-level
+//! security as the REST routes (the records tools call the same list/shape code). What a tool
+//! returns to the model passes through [`wrap_untrusted`] so stored text cannot pose as
+//! instructions. Write tools do not exist here (T6 adds them behind a human confirmation).
+
+use axum::extract::{Path, RawQuery, State};
+use serde_json::{Value, json};
+use uuid::Uuid;
+use vantegrate_core_outbound::LlmToolDef;
+use vantegrate_core_store::arconte_documents::ArconteDocumentFilter;
+use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
+use vantegrate_core_types::chat::TOOL_READ;
+use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::navigation::NavigationDto;
+use vantegrate_core_types::vantios::VantiosToolStatus;
+
+use super::turn::{ToolExecutor, ToolOutput};
+use crate::app::AppState;
+use crate::capability::Principal;
+use crate::chat_console::ensure_in_scope;
+use crate::chat_summary::build_prompt;
+use crate::custom_objects::load_by_api_name;
+use crate::error::ApiError;
+use crate::modules::console_licence;
+use crate::permission_sets::begin;
+use crate::records::{readable_fields, shape};
+use crate::vantios::ResolvedChip;
+use crate::vantios_prompt::wrap_untrusted;
+
+const MAX_TOOL_CONTENT_CHARS: usize = 12_000;
+const MAX_LIST_ITEMS: u32 = 20;
+const MAX_ARG_CHARS: usize = 200;
+const MAX_CONVERSATION_MESSAGES: i64 = 40;
+
+pub fn tool_label(tool: &str) -> &'static str {
+    match tool {
+        "nav.get_menu" => "Mirando tus aplicaciones...",
+        "meta.describe_object" => "Leyendo los campos...",
+        "records.list" => "Buscando registros...",
+        "records.get" => "Abriendo el registro...",
+        "arconte.list_docs" => "Revisando documentos de Arconte...",
+        "arconte.get_doc" => "Abriendo el documento...",
+        "console.read_panel" => "Mirando la consola de chat...",
+        "console.summarize_thread" => "Leyendo la conversación...",
+        _ => "Usando una herramienta...",
+    }
+}
+
+/// Definitions of the catalog tools the caller may use, in catalog order.
+pub fn tool_defs(catalog: &[&str]) -> Vec<LlmToolDef> {
+    catalog.iter().filter_map(|name| tool_def(name)).collect()
+}
+
+fn tool_def(name: &str) -> Option<LlmToolDef> {
+    let object = json!({"type": "string", "description": "Nombre técnico del objeto, como figura en nav.get_menu."});
+    let (description, parameters) = match name {
+        "nav.get_menu" => (
+            "Lista las aplicaciones y pestañas que el usuario puede ver, con el objeto de cada pestaña.",
+            json!({"type": "object", "properties": {}}),
+        ),
+        "meta.describe_object" => (
+            "Describe los campos de un objeto que el usuario puede leer.",
+            json!({"type": "object", "properties": {"object": object}, "required": ["object"]}),
+        ),
+        "records.list" => (
+            "Lista registros de un objeto (los primeros, hasta 20).",
+            json!({"type": "object", "properties": {
+                "object": object,
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+            }, "required": ["object"]}),
+        ),
+        "records.get" => (
+            "Lee un registro por su id.",
+            json!({"type": "object", "properties": {
+                "object": object,
+                "id": {"type": "string", "description": "UUID del registro."},
+            }, "required": ["object", "id"]}),
+        ),
+        "arconte.list_docs" => (
+            "Lista documentos de Arconte (los más recientes primero).",
+            json!({"type": "object", "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "status": {"type": "string", "description": "Estado del documento para filtrar."},
+                "search": {"type": "string", "description": "Texto a buscar (proveedor, código, número)."},
+                "alerts_only": {"type": "boolean"},
+            }}),
+        ),
+        "arconte.get_doc" => (
+            "Lee un documento de Arconte: estado, importes, proveedor y alertas.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "UUID del documento."},
+            }, "required": ["id"]}),
+        ),
+        "console.read_panel" => (
+            "Cuenta las conversaciones de la consola de chat por vista (mías, sin asignar, necesitan persona...).",
+            json!({"type": "object", "properties": {}}),
+        ),
+        "console.summarize_thread" => (
+            "Trae los mensajes de una conversación de la consola para resumirla.",
+            json!({"type": "object", "properties": {
+                "conversation_id": {"type": "string", "description": "UUID de la conversación."},
+            }, "required": ["conversation_id"]}),
+        ),
+        _ => return None,
+    };
+    Some(LlmToolDef {
+        name: name.to_string(),
+        description: description.to_string(),
+        parameters,
+    })
+}
+
+/// Runs the catalog tools for one caller. One instance per run.
+pub struct DbTools {
+    pub state: AppState,
+    pub principal: Principal,
+    pub nav: NavigationDto,
+    pub chip: Option<ResolvedChip>,
+    /// The per-run delimiter of [`wrap_untrusted`].
+    pub delimiter: String,
+}
+
+impl ToolExecutor for DbTools {
+    async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
+        let result = match tool {
+            "nav.get_menu" => Ok(self.menu()),
+            "meta.describe_object" => self.describe_object(args).await,
+            "records.list" => self.list_records(args).await,
+            "records.get" => self.get_record(args).await,
+            "arconte.list_docs" => self.list_docs(args).await,
+            "arconte.get_doc" => self.get_doc(args).await,
+            "console.read_panel" => self.read_panel().await,
+            "console.summarize_thread" => self.conversation(args).await,
+            _ => Err(Failed::new("Esa herramienta no existe.")),
+        };
+        match result {
+            Ok(found) => self.found(tool, found),
+            Err(failed) => failed.output(),
+        }
+    }
+}
+
+/// A successful tool result before wrapping.
+struct Found {
+    summary: String,
+    source: String,
+    data: String,
+}
+
+struct Failed {
+    summary: String,
+}
+
+impl Failed {
+    fn new(summary: &str) -> Self {
+        Self {
+            summary: summary.to_string(),
+        }
+    }
+
+    fn output(self) -> ToolOutput {
+        ToolOutput {
+            status: VantiosToolStatus::Error,
+            content: format!("Error de la herramienta: {}", self.summary),
+            summary: self.summary,
+            sources: Vec::new(),
+        }
+    }
+}
+
+impl From<ApiError> for Failed {
+    fn from(e: ApiError) -> Self {
+        let summary = match e.status.as_u16() {
+            403 => "No tenés acceso a eso.",
+            404 => "No encontré lo que se pidió.",
+            400 | 422 => "Los datos pedidos no son válidos.",
+            _ => {
+                tracing::warn!(
+                    code = e.code,
+                    status = e.status.as_u16(),
+                    "vantios: tool failed"
+                );
+                "No pude completar la consulta."
+            }
+        };
+        Failed::new(summary)
+    }
+}
+
+fn text_arg(args: &Value, key: &str) -> Option<String> {
+    let value = args.get(key)?.as_str()?.trim();
+    if value.is_empty() || value.chars().count() > MAX_ARG_CHARS {
+        return None;
+    }
+    Some(value.to_string())
+}
+
+fn limit_arg(args: &Value, default: u32) -> u32 {
+    args.get("limit")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .map_or(default, |n| n.clamp(1, MAX_LIST_ITEMS))
+}
+
+fn uuid_arg(args: &Value, key: &str, fallback: Option<Uuid>) -> Result<Uuid, Failed> {
+    match text_arg(args, key) {
+        Some(raw) => Uuid::parse_str(&raw).map_err(|_| Failed::new("El id no es válido.")),
+        None => fallback.ok_or_else(|| Failed::new("Falta el id.")),
+    }
+}
+
+fn clip_tool_content(data: &str) -> String {
+    if data.chars().count() <= MAX_TOOL_CONTENT_CHARS {
+        return data.to_string();
+    }
+    let mut clipped: String = data.chars().take(MAX_TOOL_CONTENT_CHARS).collect();
+    clipped.push_str("\n[…recortado]");
+    clipped
+}
+
+impl DbTools {
+    fn found(&self, tool: &str, found: Found) -> ToolOutput {
+        let content = wrap_untrusted(&self.delimiter, tool, &clip_tool_content(&found.data));
+        ToolOutput {
+            status: VantiosToolStatus::Ok,
+            summary: found.summary,
+            content,
+            sources: vec![found.source],
+        }
+    }
+
+    fn object_name(&self, args: &Value) -> Result<String, Failed> {
+        text_arg(args, "object")
+            .or_else(|| self.chip.as_ref().and_then(|c| c.object_api_name.clone()))
+            .ok_or_else(|| Failed::new("Falta el objeto."))
+    }
+
+    fn menu(&self) -> Found {
+        let apps: Vec<Value> = self
+            .nav
+            .apps
+            .iter()
+            .map(|a| {
+                let tabs: Vec<Value> = a
+                    .tabs
+                    .iter()
+                    .map(|t| match &t.object_api_name {
+                        Some(object) => json!({"pestaña": t.label, "objeto": object}),
+                        None => json!({"pestaña": t.label}),
+                    })
+                    .collect();
+                json!({"aplicación": a.label, "pestañas": tabs})
+            })
+            .collect();
+        let summary = if apps.is_empty() {
+            "No hay aplicaciones visibles.".to_string()
+        } else {
+            format!("{} aplicaciones", apps.len())
+        };
+        Found {
+            summary,
+            source: "Tus aplicaciones".into(),
+            data: Value::Array(apps).to_string(),
+        }
+    }
+
+    async fn describe_object(&self, args: &Value) -> Result<Found, Failed> {
+        let api_name = self.object_name(args)?;
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let object = load_by_api_name(&mut tx, &api_name).await?;
+        self.principal.require(
+            ResourceType::Object,
+            &object.permission_resource,
+            Action::Read,
+        )?;
+        let fields = tx
+            .record_fields(object.id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        // FLS: a field the caller cannot read is not even named.
+        let readable = readable_fields(&self.principal, &object, fields);
+        let described: Vec<Value> = readable
+            .iter()
+            .map(|f| json!({"campo": f.key(), "tipo": format!("{:?}", f.kind)}))
+            .collect();
+        Ok(Found {
+            summary: format!("{} campos de {}", described.len(), object.label),
+            source: format!("Campos de {}", object.label),
+            data: json!({"objeto": object.api_name, "campos": described}).to_string(),
+        })
+    }
+
+    async fn list_records(&self, args: &Value) -> Result<Found, Failed> {
+        let api_name = self.object_name(args)?;
+        let limit = limit_arg(args, 10);
+        // The REST list: visibility, FLS and every cap of the route apply as they do for the UI.
+        let page = crate::record_list::list(
+            State(self.state.clone()),
+            self.principal.clone(),
+            Path(api_name.clone()),
+            RawQuery(Some(format!("pageSize={limit}"))),
+        )
+        .await?;
+        let items = page.0.get("items").cloned().unwrap_or(Value::Array(vec![]));
+        let count = items.as_array().map_or(0, Vec::len);
+        Ok(Found {
+            summary: format!("{count} registros de {api_name}"),
+            source: format!("Registros de {api_name}"),
+            data: json!({"objeto": api_name, "registros": items}).to_string(),
+        })
+    }
+
+    async fn get_record(&self, args: &Value) -> Result<Found, Failed> {
+        let api_name = self.object_name(args)?;
+        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
+        let (mut tx, object) =
+            crate::records::open(&self.state, &self.principal, &api_name, Action::Read).await?;
+        let visibility = record_visibility_predicate(
+            self.principal.user.id,
+            &self.principal.capabilities,
+            &object,
+            AccessMode::Read,
+        );
+        let row = tx
+            .find_record(object.id, id, visibility, false, false)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| Failed::new("No encontré ese registro."))?;
+        let dto = shape(&self.principal, &object, &row, None);
+        Ok(Found {
+            summary: format!("Registro de {}", object.label),
+            source: format!("Registro de {}", object.label),
+            data: json!({"objeto": object.api_name, "id": dto.id, "datos": dto.data}).to_string(),
+        })
+    }
+
+    async fn list_docs(&self, args: &Value) -> Result<Found, Failed> {
+        let limit = i64::from(limit_arg(args, 10));
+        let filter = ArconteDocumentFilter {
+            status: text_arg(args, "status"),
+            source: None,
+            since: None,
+            search: text_arg(args, "search"),
+            alerts_only: args
+                .get("alerts_only")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        };
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let rows = tx
+            .list_arconte_documents(&filter, limit)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let docs: Vec<Value> = rows
+            .iter()
+            .map(|d| {
+                json!({
+                    "id": d.id,
+                    "codigo": d.code,
+                    "estado": d.status,
+                    "proveedor": d.supplier_name,
+                    "numero": d.document_number,
+                    "fecha": d.issue_date.map(|x| x.to_string()),
+                    "moneda": d.currency,
+                    "total": d.total_amount,
+                    "alertas": d.alert_count,
+                })
+            })
+            .collect();
+        Ok(Found {
+            summary: format!("{} documentos", docs.len()),
+            source: "Documentos de Arconte".into(),
+            data: Value::Array(docs).to_string(),
+        })
+    }
+
+    async fn get_doc(&self, args: &Value) -> Result<Found, Failed> {
+        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let d = tx
+            .find_arconte_document(id, false)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| Failed::new("No encontré ese documento."))?;
+        let alerts: Value = serde_json::from_str(&d.alerts).unwrap_or(Value::Null);
+        Ok(Found {
+            summary: format!("Documento {}", d.code),
+            source: "Documentos de Arconte".into(),
+            data: json!({
+                "id": d.id,
+                "codigo": d.code,
+                "estado": d.status,
+                "tipo": d.document_type,
+                "proveedor": d.supplier_name,
+                "cuit_proveedor": d.supplier_tax_id,
+                "numero": d.document_number,
+                "fecha": d.issue_date.map(|x| x.to_string()),
+                "vencimiento": d.due_date.map(|x| x.to_string()),
+                "moneda": d.currency,
+                "neto": d.net_amount,
+                "iva": d.vat_amount,
+                "total": d.total_amount,
+                "alertas": alerts,
+                "error": d.error_message,
+            })
+            .to_string(),
+        })
+    }
+
+    async fn read_panel(&self) -> Result<Found, Failed> {
+        self.principal
+            .require(ResourceType::Tool, TOOL_READ, Action::Execute)?;
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let c = tx
+            .chat_view_counts(self.principal.user.id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        Ok(Found {
+            summary: format!("{} conversaciones abiertas", c.open),
+            source: "Consola de chat".into(),
+            data: json!({
+                "mias": c.mine,
+                "sin_asignar": c.unassigned,
+                "equipo": c.assigned,
+                "necesitan_persona": c.needs_human,
+                "con_el_agente": c.with_agent,
+                "no_leidas": c.unread,
+                "abiertas": c.open,
+            })
+            .to_string(),
+        })
+    }
+
+    async fn conversation(&self, args: &Value) -> Result<Found, Failed> {
+        self.principal
+            .require(ResourceType::Tool, TOOL_READ, Action::Execute)?;
+        let licence = console_licence(&self.principal.modules)
+            .ok_or_else(|| Failed::new("No tenés acceso a la consola."))?;
+        let id = uuid_arg(args, "conversation_id", None)?;
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        ensure_in_scope(&mut tx, &licence, id).await?;
+        tx.find_chat_conversation(id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| Failed::new("No encontré esa conversación."))?;
+        let messages = tx
+            .list_chat_summary_messages(id, MAX_CONVERSATION_MESSAGES)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        Ok(Found {
+            summary: format!("{} mensajes", messages.len()),
+            source: "Conversación del chat".into(),
+            data: build_prompt(&messages),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_catalog_tool_has_a_definition_and_an_unknown_one_has_none() {
+        let catalog = [
+            "nav.get_menu",
+            "meta.describe_object",
+            "records.list",
+            "records.get",
+            "arconte.list_docs",
+            "arconte.get_doc",
+            "console.read_panel",
+            "console.summarize_thread",
+        ];
+        let defs = tool_defs(&catalog);
+        assert_eq!(defs.len(), catalog.len());
+        for def in &defs {
+            assert_eq!(def.parameters["type"], "object", "{}", def.name);
+            assert_ne!(tool_label(&def.name), "Usando una herramienta...");
+        }
+        assert!(tool_defs(&["records.delete", "arconte.approve_doc"]).is_empty());
+    }
+
+    #[test]
+    fn arguments_are_bounded_and_ids_must_be_uuids() {
+        let args = json!({"object": "Customer", "limit": 9999, "id": "no-es-uuid"});
+        assert_eq!(text_arg(&args, "object").as_deref(), Some("Customer"));
+        assert_eq!(limit_arg(&args, 10), MAX_LIST_ITEMS);
+        assert_eq!(limit_arg(&json!({}), 10), 10);
+        assert!(uuid_arg(&args, "id", None).is_err());
+        assert!(uuid_arg(&json!({}), "id", None).is_err());
+        let long = json!({"object": "x".repeat(MAX_ARG_CHARS + 1)});
+        assert!(text_arg(&long, "object").is_none());
+    }
+
+    #[test]
+    fn a_long_tool_result_is_clipped() {
+        let clipped = clip_tool_content(&"a".repeat(MAX_TOOL_CONTENT_CHARS + 50));
+        assert!(clipped.ends_with("[…recortado]"));
+        assert!(clipped.chars().count() < MAX_TOOL_CONTENT_CHARS + 20);
+    }
+}

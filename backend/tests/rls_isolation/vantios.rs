@@ -746,3 +746,33 @@ async fn the_usage_ledger_sums_the_month_per_tenant_and_refuses_bad_rows() {
         "the ledger is append-only"
     );
 }
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_message_keeps_the_id_the_run_announced_and_the_role_label_is_the_roles() {
+    let store = Store::connect(&url(), 2).await.unwrap();
+    let acme = store.find_active_tenant("acme").await.unwrap().unwrap();
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    let user = user_id(&mut tx).await;
+    let thread = tx.insert_ai_thread(user).await.unwrap();
+    let announced = Uuid::now_v7();
+    tx.insert_ai_message_with_id(announced, thread, "assistant", "hola", &json!([]))
+        .await
+        .unwrap();
+    let messages = tx.list_ai_messages(thread).await.unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].id, announced);
+    let expected: Option<String> = sqlx::query_scalar(
+        "SELECT r.label FROM users u JOIN roles r ON r.id = u.role_id AND r.tenant_id = u.tenant_id \
+         WHERE u.id = $1",
+    )
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(tx.ai_role_label(user).await.unwrap(), expected);
+    let again = tx
+        .insert_ai_message_with_id(announced, thread, "assistant", "otra", &json!([]))
+        .await;
+    assert_eq!(code(again), "23505", "an id is used once");
+}
