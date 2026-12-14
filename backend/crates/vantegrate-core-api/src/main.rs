@@ -182,19 +182,32 @@ async fn seed_dev() -> Result<(), String> {
     Ok(())
 }
 
-/// Production tenant provisioning (see `provision.rs`): `provision --file <tenant.toml>`. Prints
-/// `email<TAB>password` on stdout once per user created by this run; everything else goes to stderr.
+/// Production tenant provisioning (see `provision.rs`): `provision --file <tenant.toml>`. Invites
+/// every user it creates by e-mail and prints `invited<TAB>email` on stdout for each mail sent
+/// (no secrets); everything else goes to stderr. Exits non-zero if any invitation was not sent.
 async fn provision(args: &[String]) -> Result<(), String> {
     let file = vantegrate_core_api::provision::parse_args(args)?;
+    // Before the database: without a mailer nobody could enter the tenant being created.
+    let delivery = vantegrate_core_api::provision::Delivery::from_env()?;
     let (store, _) = admin_store().await?;
-    let created = vantegrate_core_api::provision::run(&store, &file).await?;
-    for (email, password) in &created {
-        println!("{email}\t{password}");
+    let report = vantegrate_core_api::provision::run(&store, &file, &delivery).await?;
+    for email in &report.invited {
+        println!("invited\t{email}");
     }
     eprintln!(
-        "provisioned {}: {} user(s) created (passwords above are shown once)",
+        "provisioned {}: {} invitation(s) sent",
         file.display(),
-        created.len()
+        report.invited.len()
     );
-    Ok(())
+    for (email, reason) in &report.failed {
+        eprintln!("invitation not sent to {email}: {reason}");
+    }
+    if report.failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} invitation(s) not sent; the data is saved: fix the mailer and run provision again to re-invite them",
+            report.failed.len()
+        ))
+    }
 }

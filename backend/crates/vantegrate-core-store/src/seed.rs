@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use sqlx::Row;
 use uuid::Uuid;
@@ -443,35 +444,75 @@ pub async fn dev(
     fixtures: &[TenantFixture],
 ) -> Result<(), StoreError> {
     for fixture in fixtures {
-        apply_tenant(store, fixture, true, &mut |_| Ok(password_hash.to_string())).await?;
+        apply_tenant(
+            store,
+            fixture,
+            true,
+            &mut |_| Ok(password_hash.to_string()),
+            None,
+        )
+        .await?;
     }
     Ok(())
+}
+
+/// A fresh invitation link for a user: `token_hash` is the lowercase hex SHA-256 of a token the
+/// caller keeps the plaintext of (it goes into the e-mail and nowhere else).
+#[derive(Debug, Clone)]
+pub struct InviteLink {
+    pub token_hash: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// What [`provision`] did, in the order of the tenant file.
+#[derive(Debug, Clone)]
+pub struct Provisioned {
+    pub tenant: TenantContext,
+    /// Users this call created, each with a fresh link stored in the same transaction.
+    pub created: Vec<Invited>,
+    /// Existing users who never redeemed an invitation that is no longer usable
+    /// ([`TenantTx::has_lapsed_invitation`]): each got a fresh link, nothing else of theirs moved.
+    pub reinvited: Vec<Invited>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Invited {
+    pub user_id: Uuid,
+    /// Canonical email.
+    pub email: String,
 }
 
 /// Production provisioning of ONE tenant (`provision` command), in one transaction: the same
 /// code path as [`dev`], except that an existing user is left completely untouched (no profile,
 /// role or assignment change) and a user that does not exist yet gets the hash returned by
-/// `new_password_hash(email)`, which the caller keeps the plaintext of. Returns the canonical
-/// emails of the users this call created (a user inserted by a concurrent run is not among them).
+/// `new_password_hash(email)` (nobody knows the password behind it), `must_change_password`, and
+/// the invitation link returned by `new_invite(email)`, stored together with the user. An existing
+/// user whose invitation lapsed without being redeemed gets a fresh link too (and nothing else).
+/// A user inserted by a concurrent run is not among the created ones.
 pub async fn provision(
     store: &Store,
     fixture: &TenantFixture,
     new_password_hash: &mut dyn FnMut(&str) -> Result<String, StoreError>,
-) -> Result<Vec<String>, StoreError> {
-    apply_tenant(store, fixture, false, new_password_hash).await
+    new_invite: &mut dyn FnMut(&str) -> InviteLink,
+) -> Result<Provisioned, StoreError> {
+    apply_tenant(store, fixture, false, new_password_hash, Some(new_invite)).await
 }
 
 /// The sink for the hash of a user that has to be created.
 type NewHash<'a> = &'a mut dyn FnMut(&str) -> Result<String, StoreError>;
+/// The invitation links of `provision` (`None` for `seed-dev`).
+type NewInvite<'a> = Option<&'a mut dyn FnMut(&str) -> InviteLink>;
 
 async fn apply_tenant(
     store: &Store,
     fixture: &TenantFixture,
     reconcile_existing_users: bool,
     new_hash: NewHash<'_>,
-) -> Result<Vec<String>, StoreError> {
+    mut new_invite: NewInvite<'_>,
+) -> Result<Provisioned, StoreError> {
     let mut created = Vec::new();
-    {
+    let mut reinvited = Vec::new();
+    let tenant = {
         let tenant_id: Uuid = sqlx::query(
             "INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3) \
              ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id",
@@ -535,6 +576,21 @@ async fn apply_tenant(
             let email = canonical_email(&user.email).ok_or(StoreError::InvalidEmail)?;
             let exists = tx.find_user_by_email(&email).await?.is_some();
             if exists && !reconcile_existing_users {
+                // Untouched, except a lapsed invitation (never redeemed) gets a fresh link.
+                if let Some(invite) = new_invite.as_mut() {
+                    let id = tx
+                        .find_user_by_email(&email)
+                        .await?
+                        .ok_or(StoreError::Db(sqlx::Error::RowNotFound))?
+                        .id;
+                    if tx.has_lapsed_invitation(id).await? {
+                        store_invite(&mut tx, id, invite(&email)).await?;
+                        reinvited.push(Invited {
+                            user_id: id,
+                            email: email.clone(),
+                        });
+                    }
+                }
                 continue;
             }
             let inserted = if exists {
@@ -559,14 +615,20 @@ async fn apply_tenant(
                 .rows_affected()
                     == 1
             };
-            if inserted {
-                created.push(email.clone());
-            }
             let user_id = tx
                 .find_user_by_email(&email)
                 .await?
                 .ok_or(StoreError::Db(sqlx::Error::RowNotFound))?
                 .id;
+            if inserted {
+                if let Some(invite) = new_invite.as_mut() {
+                    store_invite(&mut tx, user_id, invite(&email)).await?;
+                }
+                created.push(Invited {
+                    user_id,
+                    email: email.clone(),
+                });
+            }
             tx.set_user_profile(user_id, user.profile.as_deref().map(|k| profile_ids[k]))
                 .await?;
             tx.set_user_role(user_id, user.role.as_deref().map(|k| role_ids[k]))
@@ -599,8 +661,29 @@ async fn apply_tenant(
             tx.seed_ai_profile_if_absent(profile).await?;
         }
         tx.commit().await?;
-    }
-    Ok(created)
+        tenant
+    };
+    Ok(Provisioned {
+        tenant,
+        created,
+        reinvited,
+    })
+}
+
+/// Stores an invitation link of `provision` through the same function the Setup invitation uses.
+async fn store_invite(
+    tx: &mut crate::TenantTx,
+    user_id: Uuid,
+    link: InviteLink,
+) -> Result<(), StoreError> {
+    tx.insert_password_token(&crate::password_tokens::NewPasswordToken {
+        user_id,
+        purpose: crate::password_tokens::TokenPurpose::Invite,
+        token_hash: link.token_hash,
+        expires_at: link.expires_at,
+        created_by: None,
+    })
+    .await
 }
 
 /// Grants of a fixture list, merged per resource (`orders:read` + `orders:edit` = one row).
