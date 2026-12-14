@@ -41,6 +41,11 @@ const NAV: NavGroupSpec[] = [
         label: 'Grupos de conjuntos',
         keywords: 'equipo grupo excepción',
       },
+      {
+        ref: 'administracion/permission-catalog',
+        label: 'Catálogo de permisos',
+        keywords: 'quién puede comparar roles permisos diferencias',
+      },
     ],
   },
   {

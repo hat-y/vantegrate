@@ -21,6 +21,7 @@ import {
 } from '@/core/setup/permissions/detailPane';
 import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGroupsPage';
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
+import { PermissionCatalogPage } from '@/core/setup/components/permission-catalog/PermissionCatalogPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { VantiosSettingsPage } from '@/core/modules/vantios/setup/VantiosSettingsPage';
 import { VantiosModelsPage } from '@/core/modules/vantios/setup/VantiosModelsPage';
@@ -163,6 +164,13 @@ export default async function SetupItemPage({
     knownItem.ID === 'permission-set-groups'
   ) {
     return await renderPermissionSetGroupsPage(query);
+  }
+
+  if (
+    knownSection.ID === 'administracion' &&
+    knownItem.ID === 'permission-catalog'
+  ) {
+    return <PermissionCatalogPage />;
   }
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'carpetas') {

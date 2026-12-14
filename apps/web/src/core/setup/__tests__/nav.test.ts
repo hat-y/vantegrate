@@ -11,7 +11,7 @@ const labels = (modules: string[], permissions: string[] = []) =>
 describe('setupNavFor: grouping of the Setup sidebar', () => {
   it('groups a tenant with every licence by task, in the approved order', () => {
     expect(labels(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION])).toEqual([
-      ['Personas y acceso', ['Usuarios', 'Conjuntos de permisos', 'Grupos de conjuntos']],
+      ['Personas y acceso', ['Usuarios', 'Conjuntos de permisos', 'Grupos de conjuntos', 'Catálogo de permisos']],
       ['Empresa', ['Moneda']],
       ['Apps y menú', ['Apps y pestañas del menú']],
       [
@@ -65,6 +65,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       '/setup/administracion/users',
       '/setup/administracion/permission-sets',
       '/setup/administracion/permission-set-groups',
+      '/setup/administracion/permission-catalog',
       '/setup/administracion/moneda',
       '/setup/administracion/navegacion',
       '/setup/administracion/carpetas',
@@ -91,8 +92,17 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     expect(soon.every((i) => i.HREF === undefined)).toBe(true);
   });
 
-  it('does not list the permission catalogue yet', () => {
-    const all = nav(['arconte', 'vantios']).flatMap((g) => g.items.map((i) => i.LABEL));
-    expect(all).not.toContain('Catálogo de permisos');
+  it('lists the permission catalogue under Personas y acceso, after the groups', () => {
+    const personas = nav([]).find((g) => g.ID === 'personas');
+    expect(personas?.items.map((i) => [i.LABEL, i.HREF])).toContainEqual([
+      'Catálogo de permisos',
+      '/setup/administracion/permission-catalog',
+    ]);
+    expect(personas?.items.map((i) => i.ID)).toEqual([
+      'users',
+      'permission-sets',
+      'permission-set-groups',
+      'permission-catalog',
+    ]);
   });
 });

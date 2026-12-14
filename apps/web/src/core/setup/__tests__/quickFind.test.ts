@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { SetupSection } from '../types';
 import { matchSetupQuickFind } from '../quickFind';
 import { SETUP_REGISTRY } from '../registry';
+import { setupNavFor } from '../nav';
+import { setupSectionsFor } from '../sections';
 
 const SECTIONS: SetupSection[] = [
   {
@@ -135,5 +137,27 @@ describe('matchSetupQuickFind: regrouped navigation (S11)', () => {
     expect(matchSetupQuickFind(NAV, 'ordenan').hits[0]?.href).toBe(
       '/setup/administracion/carpetas',
     );
+  });
+});
+
+describe('matchSetupQuickFind: permission catalogue (T6)', () => {
+  it('finds the catalogue in the real registry by name', () => {
+    for (const query of ['catálogo de permisos', 'solo lectura']) {
+      const match = matchSetupQuickFind(SETUP_REGISTRY, query);
+      expect(match.hits.map((h) => h.href)).toContain('/setup/administracion/permission-catalog');
+    }
+  });
+
+  it('finds it in the regrouped Setup navigation by what it answers', () => {
+    const match = matchSetupQuickFind(setupNavFor(setupSectionsFor([], [])), 'quién puede');
+    expect(match.hits.map((h) => h.href)).toEqual(['/setup/administracion/permission-catalog']);
+  });
+
+  it('does not steal the sets and groups search', () => {
+    const match = matchSetupQuickFind(SETUP_REGISTRY, 'conjuntos de permisos');
+    expect(match.hits.map((h) => h.href)).toEqual([
+      '/setup/administracion/permission-sets',
+      '/setup/administracion/permission-set-groups',
+    ]);
   });
 });

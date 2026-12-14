@@ -40,6 +40,7 @@ describe('Setup sidebar', () => {
       ['Usuarios', '/setup/administracion/users'],
       ['Conjuntos de permisos', '/setup/administracion/permission-sets'],
       ['Grupos de conjuntos', '/setup/administracion/permission-set-groups'],
+      ['Catálogo de permisos', '/setup/administracion/permission-catalog'],
     ]);
   });
 
