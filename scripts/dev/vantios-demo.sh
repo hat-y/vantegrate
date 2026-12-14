@@ -196,7 +196,7 @@ cat <<BANNER
 ==================== VantiOS demo lista ====================
  URL:        http://bravik.localhost:$WEB_PORT
  Admin (con VantiOS):      $ADMIN_EMAIL
- Operador (sin VantiOS):   $OPERATOR_EMAIL
+ Operador de Sellium (sin VantiOS): $OPERATOR_EMAIL
  Contraseña (fixture dev): $DEMO_PASSWORD
  LLM:        $LLM_MODE
  Logs:       $LOG_DIR  (api.log, web.log$([[ $USE_STUB -eq 1 ]] && echo ", llm-stub.log"))
