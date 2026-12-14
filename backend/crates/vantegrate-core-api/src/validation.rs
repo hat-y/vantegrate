@@ -11,10 +11,24 @@ pub const MAX_EMAIL_LEN: usize = 254;
 pub const MAX_PASSWORD_LEN: usize = 1024;
 /// Longest accepted display name, in characters. ADR-0001 D18.
 pub const MAX_DISPLAY_NAME_CHARS: usize = 200;
-/// Shortest accepted NEW password on `POST /auth/password` (S29), in characters.
-pub const MIN_NEW_PASSWORD_LEN: usize = 12;
+/// Shortest accepted NEW password (`POST /auth/password` and the link redeem), in characters; the
+/// strength rule («Media» or better) sits on top of it (user-onboarding S6).
+pub const MIN_NEW_PASSWORD_LEN: usize = vantegrate_core_auth::password_strength::MIN_LENGTH;
 /// Shortest accepted password on `register` (TS `min(8)`).
 pub const MIN_PASSWORD_LEN: usize = 8;
+
+/// The strength half of the new-password rule: level «Media» or better, judged against the
+/// person's email name and the client's slug. Call it after the length checks of [`Fields`] so a
+/// too-short password stays a `VALIDATION_ERROR`; a failure is a 400 `PASSWORD_TOO_WEAK`.
+pub fn require_strong_password(password: &str, email: &str, tenant: &str) -> Result<(), ApiError> {
+    let ctx = vantegrate_core_auth::PasswordContext { email, tenant };
+    let strength = vantegrate_core_auth::estimate_password_strength(password, &ctx);
+    if strength.is_acceptable() {
+        Ok(())
+    } else {
+        Err(ApiError::password_too_weak(&strength))
+    }
+}
 
 /// Collects the problems of one request body.
 #[derive(Debug, Default)]

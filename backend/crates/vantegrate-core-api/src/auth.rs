@@ -40,6 +40,7 @@ use crate::client_ip::{TrustedProxies, bucket, client_ip};
 use crate::error::{ApiError, code};
 use crate::validation::{
     Fields, MAX_DISPLAY_NAME_CHARS, MAX_EMAIL_LEN, MAX_PASSWORD_LEN, MIN_NEW_PASSWORD_LEN,
+    require_strong_password,
 };
 
 pub const SESSION_COOKIE: &str = "vantegrate_session";
@@ -529,7 +530,7 @@ async fn register(
 ///
 /// Order: authentication (401) -> per-IP budget (429, the login bucket) -> body (400) -> the
 /// password policy (400: at least [`MIN_NEW_PASSWORD_LEN`] characters, not the current password,
-/// not the email) -> the current password under one reserved failure slot of the email+tenant,
+/// not the email, then strength «Media» or better as 400 `PASSWORD_TOO_WEAK`) -> the current password under one reserved failure slot of the email+tenant,
 /// the login bucket (429 when spent, 401 `Invalid credentials` when wrong, nothing changes).
 /// Success clears the slots, stores the argon2id hash, clears `must_change_password`, writes a
 /// `setup_audit_trail` row (no hash, no password) and revokes every OTHER refresh token family
@@ -581,6 +582,11 @@ async fn change_password(
         fields.reject("/newPassword", "newPassword must not be the email address");
     }
     fields.finish()?;
+    require_strong_password(
+        &req.new_password,
+        &principal.user.email,
+        principal.tenant.slug(),
+    )?;
 
     let tenant = principal.tenant.clone();
     let tenant_key = tenant.id().to_string();

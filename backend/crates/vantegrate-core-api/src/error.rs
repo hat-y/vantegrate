@@ -110,6 +110,9 @@ pub mod code {
     /// The user was saved but the email with their link could not be sent (503): the mailer is
     /// not configured or the SMTP server refused (user-onboarding S3).
     pub const EMAIL_NOT_SENT: &str = "EMAIL_NOT_SENT";
+    /// A new password passed the length rule but its strength is below «Media» (400; `errors`
+    /// carries `level:N` and one `hint:<code>` per hint; user-onboarding S6).
+    pub const PASSWORD_TOO_WEAK: &str = "PASSWORD_TOO_WEAK";
     /// A password link is unknown, already used, replaced, of another tenant or of an inactive
     /// user (410; deliberately one answer for all of them).
     pub const LINK_INVALID: &str = "LINK_INVALID";
@@ -359,6 +362,24 @@ impl ApiError {
             "Revisá los datos ingresados",
         );
         e.errors = errors;
+        e
+    }
+
+    /// 400 `PASSWORD_TOO_WEAK` for a new password: `errors` holds a `level:<0..4>` entry and one
+    /// `hint:<code>` entry per machine hint, all at `/newPassword`.
+    pub fn password_too_weak(strength: &vantegrate_core_auth::Strength) -> Self {
+        let entry = |detail: String| FieldError {
+            pointer: "/newPassword".into(),
+            detail,
+        };
+        let mut e = Self::new(
+            StatusCode::BAD_REQUEST,
+            code::PASSWORD_TOO_WEAK,
+            "La contraseña es demasiado débil",
+        );
+        e.errors = std::iter::once(entry(format!("level:{}", strength.level)))
+            .chain(strength.hints.iter().map(|h| entry(format!("hint:{h}"))))
+            .collect();
         e
     }
 
