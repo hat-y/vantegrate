@@ -47,7 +47,12 @@ afterEach(async () => {
   await stub?.close();
 });
 
-const meReply = (permissions: string[], role_key = 'viewer', mustChangePassword = false) => ({
+const meReply = (
+  permissions: string[],
+  role_key = 'viewer',
+  mustChangePassword = false,
+  modules: string[] = [],
+) => ({
   status: 200,
   body: JSON.stringify({
     user: {
@@ -57,7 +62,7 @@ const meReply = (permissions: string[], role_key = 'viewer', mustChangePassword 
       permissions,
       mustChangePassword,
     },
-    modules: [],
+    modules,
   }),
 });
 
@@ -117,6 +122,24 @@ describe('App layout', () => {
     const plain = shellProps(await AppLayout({ children: child }));
     expect(plain.profile).not.toBe('admin');
     expect(plain.canManageSetup).toBe(false);
+  });
+
+  it('mounts VantiOS only with the vantios licence AND tool.vantios:execute', async () => {
+    const mounted = async (permissions: string[], modules: string[]) => {
+      await start(meReply(permissions, 'viewer', false, modules));
+      const props = shellProps(await AppLayout({ children: child })) as { vantios?: boolean };
+      await stub.close();
+      return props.vantios;
+    };
+    expect(await mounted(['tool.vantios:execute'], ['vantios'])).toBe(true);
+    // Licensed tenant, user without the grant (even an admin-like one with other tools).
+    expect(await mounted(['setup:manage', 'tool.chat-console-read:execute'], ['vantios'])).toBe(
+      false,
+    );
+    // The grant without the licence.
+    expect(await mounted(['tool.vantios:execute'], ['arconte'])).toBe(false);
+    // A different VantiOS tool is not the use grant.
+    expect(await mounted(['tool.vantios-usage:execute'], ['vantios'])).toBe(false);
   });
 
   it('a rejected session leaves through the refresh/logout redirects', async () => {

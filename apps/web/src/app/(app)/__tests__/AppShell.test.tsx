@@ -498,7 +498,9 @@ describe('AppShell Setup entry (setup:manage from /me, never the profile label)'
 });
 
 describe('AppShell VantiOS', () => {
-  it('keeps the chat off the shell unless the tenant holds the vantios licence', () => {
+  // The layout passes `vantios` only for a licensed tenant whose user holds tool.vantios:execute
+  // (layouts.test.tsx); the shell mounts the chat exactly when it is told so.
+  it('keeps the chat off the shell unless the layout allows VantiOS (licence and grant)', () => {
     render(
       React.createElement(AppShell, {
         username: 'test',

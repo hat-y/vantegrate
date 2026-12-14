@@ -20,12 +20,12 @@ use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::vantios::AiPendingAction;
 use vantegrate_core_types::vantios::{VantiosActionDecisionDto, VantiosPendingStatus};
 
+use super::VantiosUser;
 use super::tools::{APPROVE_DOC, require_arconte};
 use crate::app::AppState;
 use crate::arconte_documents::{Cap, validation_has_error};
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
-use crate::modules::{RequireModule, Vantios};
 use crate::permission_sets::{begin, internal};
 
 const NOT_PENDING: &str = "AI_ACTION_NOT_PENDING";
@@ -97,7 +97,7 @@ fn not_pending() -> ApiError {
 
 pub(super) async fn confirm(
     State(state): State<AppState>,
-    guard: RequireModule<Vantios>,
+    guard: VantiosUser,
     Path(id): Path<Uuid>,
 ) -> Result<Json<VantiosActionDecisionDto>, ApiError> {
     let principal = guard.principal;
@@ -157,7 +157,7 @@ pub(super) async fn confirm(
 
 pub(super) async fn reject(
     State(state): State<AppState>,
-    guard: RequireModule<Vantios>,
+    guard: VantiosUser,
     Path(id): Path<Uuid>,
 ) -> Result<Json<VantiosActionDecisionDto>, ApiError> {
     let principal = guard.principal;

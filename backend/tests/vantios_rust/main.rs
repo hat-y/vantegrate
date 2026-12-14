@@ -7,6 +7,7 @@
 //! log by position. Every thread, run and user is unique to its test.
 
 mod actions;
+mod permissions;
 mod stub;
 mod turns;
 
@@ -140,8 +141,19 @@ pub(crate) async fn tenant_id(pool: &PgPool) -> Uuid {
         .unwrap()
 }
 
-/// A fresh acme user holding exactly `grants` (and the tenant's `vantios` licence, which acme has).
+/// The grant every route of `/api/v1/ai/*` now asks for (T7).
+pub(crate) const USE: &str = "tool.vantios:execute";
+
+/// A fresh acme user who may use VantiOS (`tool.vantios:execute`) plus `grants` (acme has the
+/// `vantios` licence).
 pub(crate) async fn user_with(grants: &[String]) -> String {
+    let mut all = vec![USE.to_string()];
+    all.extend(grants.iter().cloned());
+    user_with_exact(&all).await
+}
+
+/// A fresh acme user holding exactly `grants`, `tool.vantios:execute` only if listed.
+pub(crate) async fn user_with_exact(grants: &[String]) -> String {
     let admin_token = admin().await;
     let email = format!("{}@example.test", base("vos-user-"));
     let body =

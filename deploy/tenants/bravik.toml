@@ -42,6 +42,9 @@ grants = [
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
     "tool.chat-console-transfer:execute",
+    # VantiOS: use the chat, attach files, voice, see consumption.
+    "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
+    "tool.vantios-usage:execute",
     # Close/reopen and discard (conversation header).
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     # Arconte (T9): documents read/edit/delete, approve and export.

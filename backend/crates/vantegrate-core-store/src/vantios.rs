@@ -6,6 +6,9 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
+use vantegrate_core_types::grants::{Action, ActionMask};
+use vantegrate_core_types::vantios::VANTIOS_TOOLS;
+
 use crate::{StoreError, TenantTx, new_id};
 
 type AiThreadRow = (
@@ -433,6 +436,17 @@ impl TenantTx {
 }
 
 impl TenantTx {
+    /// Grants the four VantiOS tools to every permission set holding `setup:manage` that does not
+    /// have them yet (like the console tools; never widens or narrows an existing grant). Regular
+    /// sets get `tool.vantios:execute` from the tenant file or Setup, never implicitly.
+    pub async fn seed_vantios_grants(&mut self) -> Result<(), StoreError> {
+        let execute = ActionMask::of(&[Action::Execute]);
+        for tool in VANTIOS_TOOLS {
+            self.grant_setup_managers("tool", tool, execute).await?;
+        }
+        Ok(())
+    }
+
     /// The tenant's settings, or the defaults when it never saved any.
     pub async fn ai_settings(&mut self) -> Result<AiSettings, StoreError> {
         let row: Option<AiSettingsRow> = sqlx::query_as(
