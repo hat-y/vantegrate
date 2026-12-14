@@ -400,7 +400,7 @@ test.describe('VantiOS chat', () => {
 
       // Open the operator set (holds orders:edit, no VantiOS grant) in Permission Sets.
       await openVantiosPane(page);
-      await expect(page.getByRole('button', { name: 'Operador', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Operador de Sellium', exact: true })).toBeVisible();
       const confirmBox = page.getByRole('checkbox', { name: 'Confirmar pedido · VantiOS' });
       await expect(confirmBox).not.toBeChecked();
       await expect(confirmBox).toBeDisabled(); // read-only until Editar
