@@ -12,9 +12,10 @@ Rama `feat/profile-name-role` desde `main`.
 
 | ID | Specs | Tarea | Ruta | Commit |
 |---|---|---|---|---|
-| T1 | S1, S2 | Rol en `/me` y en el menú de usuario; editar nombre propio y de otros (API + web), tests y e2e | worker | — |
+| T1 | S1, S2 | Rol en `/me` y en el menú de usuario; editar nombre propio y de otros (API + web), tests y e2e | worker | 39980b6, 4ccbb34 |
 
 ## Log
 
 - **L1** "Porque arriba a la derecha no aparece mi nombre en vez de poner lo del Bravik Tool Admin? Estaria bueno ver mi nombre". Se explicó que la cuenta usada es la admin del alta (`test@test.com`, nombre «Bravik Tool Admin»).
 - **L2** "Claro, pero abajo no me dice que soy admiinstrador por ejemplo, u operador." Decisión: "Sí, las dos cosas". Hoy `/me` no devuelve la etiqueta del rol; `layout.tsx:39-49` le pasa al shell solo `profile` ('admin'/'user'/role_key).
+- **L3** Gates: fmt, clippy y cargo test en verde; contratos 42 suites OK (en la primera corrida falló `job_queue::claim`, flaky conocido por la carga de la máquina); web typecheck, lint y tests (también con TZ=UTC); e2e completo 68 passed / 2 skipped. Revisión nativa de 39980b6 aprobada; avisos: R3-001 (`/me` abre una segunda transacción para el rol) y R3-002 (falta el caso rol + conjunto de permisos en el test).
