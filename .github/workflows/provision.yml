@@ -2,23 +2,25 @@ name: provision
 
 # Re-apply a production tenant file (deploy/tenants/<slug>.toml) with `vantegrate-core-api provision`
 # on the shared OCI VM: licences (tenant_modules), profiles, permission sets and their grants,
-# groups, navigation and new users. Manual dispatch only, behind the `production` environment
-# approval, with the same VM secrets as backend-cd.yml. Idempotent (docs/runbooks/provisioning.md):
-# existing users are never touched; whatever was edited by hand in Setup for the items the file
-# declares is replaced by the file.
+# groups, navigation and new users. Runs on every merge to main that adds or changes a
+# deploy/tenants/<slug>.toml (one run per changed file), or by manual dispatch, always behind the
+# `production` environment, with the same VM secrets as backend-cd.yml. Idempotent
+# (docs/runbooks/provisioning.md): existing users are never touched; whatever was edited by hand in
+# Setup for the items the file declares is replaced by the file.
 #
-# One-time passwords that `provision` prints for NEW users go to stdout; this workflow discards
-# stdout so they never reach the Actions log. New users get their password through «Enviar enlace»
-# in Setup › Usuarios (or a manual run on the VM when that is not deployed yet).
+# `provision` e-mails an invitation to every user it creates (or whose invitation lapsed) and prints
+# `invited<TAB><email>` per mail; there is no password anywhere. Only the count reaches the log.
 
 on:
+  push:
+    branches: [main]
+    paths: ["deploy/tenants/*.toml"]
   workflow_dispatch:
     inputs:
       tenant:
         description: "Tenant slug (deploy/tenants/<slug>.toml)"
-        type: choice
-        options: [bravik]
-        default: bravik
+        type: string
+        required: true
       restart_api:
         description: "Recreate core-api afterwards so caches pick up licences and grants."
         type: boolean
@@ -32,10 +34,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Tenants to provision
+    runs-on: ubuntu-24.04
+    outputs:
+      tenants: ${{ steps.slugs.outputs.tenants }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+      - name: Collect slugs
+        id: slugs
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.tenant }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT}" = "workflow_dispatch" ]; then
+            SLUGS="${INPUT}"
+          else
+            # Added or modified tenant files of this push; deleted files are never provisioned.
+            if [ -z "${BEFORE}" ] || [ "${BEFORE}" = "0000000000000000000000000000000000000000" ]; then
+              BEFORE="${AFTER}~1"
+            fi
+            SLUGS=$(git diff --name-only --diff-filter=AM "${BEFORE}" "${AFTER}" -- 'deploy/tenants/*.toml' \
+              | sed -E 's|^deploy/tenants/(.*)\.toml$|\1|')
+          fi
+          for s in ${SLUGS}; do
+            echo "${s}" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$' \
+              || { echo "::error::invalid tenant slug '${s}'"; exit 1; }
+            test -f "deploy/tenants/${s}.toml" || { echo "::error::deploy/tenants/${s}.toml not found"; exit 1; }
+          done
+          JSON=$(printf '%s\n' ${SLUGS} | sed '/^$/d' | jq -R . | jq -sc .)
+          echo "tenants=${JSON}" >> "${GITHUB_OUTPUT}"
+          echo "tenants to provision: ${JSON}"
+
   provision:
-    name: Provision ${{ inputs.tenant }}
+    name: Provision ${{ matrix.tenant }}
+    needs: plan
+    if: needs.plan.outputs.tenants != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        tenant: ${{ fromJSON(needs.plan.outputs.tenants) }}
     environment:
       name: production
     steps:
@@ -54,7 +100,7 @@ jobs:
 
       - name: Check the tenant file
         env:
-          SLUG: ${{ inputs.tenant }}
+          SLUG: ${{ matrix.tenant }}
         run: |
           set -euo pipefail
           FILE="deploy/tenants/${SLUG}.toml"
@@ -68,14 +114,15 @@ jobs:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: "deploy/tenants/${{ inputs.tenant }}.toml"
+          source: "deploy/tenants/${{ matrix.tenant }}.toml"
           target: "~/vantegrate-core-sync/"
 
       - name: Run provision
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
-          SLUG: ${{ inputs.tenant }}
-          RESTART_API: ${{ inputs.restart_api }}
+          SLUG: ${{ matrix.tenant }}
+          # A merge always restarts so caches pick up the new licences and grants.
+          RESTART_API: ${{ github.event_name == 'push' || inputs.restart_api }}
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
@@ -95,12 +142,12 @@ jobs:
             sudo chmod 0644 "${DIR}/tenants/${SLUG}.toml"
             cd "${DIR}"
             COMPOSE="sudo docker compose --env-file ${DIR}/vars.env -f ${DIR}/docker-compose.prod.yml"
-            # stdout carries one-time passwords of new users: count the lines, never print them.
+            # stdout is one `invited<TAB><email>` line per invitation mailed: log the count only.
             OUT=$(mktemp)
-            trap 'shred -u "${OUT}" 2>/dev/null || rm -f "${OUT}"' EXIT
+            trap 'rm -f "${OUT}"' EXIT
             ${COMPOSE} --profile tools run --rm -T provision --file "/tenants/${SLUG}.toml" > "${OUT}"
-            NEW_USERS=$(grep -c . "${OUT}" || true)
-            echo "provision ${SLUG}: done; new users created: ${NEW_USERS} (passwords discarded, send them a link from Setup)"
+            INVITED=$(grep -c '^invited' "${OUT}" || true)
+            echo "provision ${SLUG}: done; invitations sent: ${INVITED}"
             if [ "${RESTART_API}" = "true" ]; then
               ${COMPOSE} up -d --no-deps --force-recreate core-api
               CID=$(${COMPOSE} ps -q core-api)

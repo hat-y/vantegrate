@@ -1201,6 +1201,25 @@ mod tests {
         assert_eq!(prod.users.len(), 1);
     }
 
+    /// Every merge of a `deploy/tenants/*.toml` provisions it in production (provision workflow):
+    /// a file that does not load must fail in the pull request, not on the VM.
+    #[test]
+    fn every_production_tenant_file_loads() {
+        let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../deploy/tenants");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(&deploy).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("toml") {
+                continue;
+            }
+            let tenant = load_tenant_file(&path)
+                .unwrap_or_else(|e| panic!("{} does not load: {e}", path.display()));
+            assert!(!tenant.dev_fixture, "{}", path.display());
+            seen += 1;
+        }
+        assert!(seen >= 2, "expected the bravik and clisa files, saw {seen}");
+    }
+
     #[test]
     fn a_production_file_refuses_dev_fixtures_placeholders_and_implicit_licences() {
         let dir = std::env::temp_dir().join(format!("seed-test-{}", new_id()));
