@@ -18,6 +18,8 @@ const ROUTES: { method: string; pattern: RegExp }[] = [
   { method: 'GET', pattern: /^settings$/ },
   { method: 'PUT', pattern: /^settings$/ },
   { method: 'GET', pattern: /^models$/ },
+  { method: 'GET', pattern: /^models-settings$/ },
+  { method: 'PUT', pattern: /^models-settings$/ },
   { method: 'GET', pattern: /^usage$/ },
   { method: 'GET', pattern: /^actions$/ },
   { method: 'GET', pattern: /^profile$/ },

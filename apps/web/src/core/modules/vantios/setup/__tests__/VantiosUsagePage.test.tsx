@@ -19,11 +19,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderPage() {
+async function renderPage(canChooseModels = true) {
   render(
     <QueryTestWrapper>
       <ToastProvider>
-        <VantiosUsagePage />
+        <VantiosUsagePage canChooseModels={canChooseModels} />
       </ToastProvider>
     </QueryTestWrapper>,
   );
@@ -80,14 +80,14 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(chart.querySelectorAll('rect')).toHaveLength(31);
   });
 
-  it('splits the spend by level and model, with the model names from the catalogue', async () => {
+  it('splits the spend by model (principal and ahorro), with the model names from the catalogue', async () => {
     await renderPage();
-    const table = await screen.findByRole('table', { name: 'Gasto por nivel de modelo' });
+    const table = await screen.findByRole('table', { name: 'Gasto por modelo' });
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringContaining('Estándar'),
-      expect.stringContaining('Profundo'),
-      expect.stringContaining('Ligero'),
+      expect.stringContaining('Modelo principal'),
+      expect.stringContaining('Otro modelo'),
+      expect.stringContaining('Modelo de ahorro'),
     ]);
     expect(within(rows[0]).getByText('OpenAI: GPT-6 Luna')).toBeTruthy();
     expect(within(rows[0]).getByText('US$ 24,10')).toBeTruthy();
@@ -95,15 +95,27 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(within(rows[0]).getByText('14.200')).toBeTruthy();
     expect(within(rows[1]).getByText('US$ 11,30')).toBeTruthy();
     expect(within(rows[2]).getByText('US$ 5,80')).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Reparto del gasto: Estándar 58 %, Profundo 27 %, Ligero 14 %' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Reparto del gasto: Modelo principal 58 %, Otro modelo 27 %, Modelo de ahorro 14 %' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Modelos' }).getAttribute('href')).toBe('/setup/administracion/vantios-modelos');
+    // The deep model is not a role anymore: it is just another model.
+    expect(screen.queryByText(/Profundo/)).toBeNull();
   });
 
-  it('calls a model that no level uses anymore "Otro modelo", and lists a shared one under both levels', async () => {
-    api.settings = { ...SETTINGS, deepModel: 'openai/gpt-6-luna', lightModel: 'vendor/nuevo' };
+  it('for a client administrator (no platform grant) has no link to Modelos and never asks for the catalogue', async () => {
+    await renderPage(false);
+    const table = await screen.findByRole('table', { name: 'Gasto por modelo' });
+    expect(screen.queryByRole('link', { name: 'Modelos' })).toBeNull();
+    // Without the catalogue the ids are shown as they are.
+    expect(within(table).getByText('openai/gpt-6-luna')).toBeTruthy();
+    expect(api.urls).not.toContain('/api/setup/vantios/models');
+    expect(api.urls).toContain('/api/setup/vantios/usage');
+  });
+
+  it('calls a model that is neither the principal nor the savings one "Otro modelo", and lists a shared one under both', async () => {
+    api.settings = { ...SETTINGS, lightModel: 'openai/gpt-6-luna', standardModel: 'openai/gpt-6-luna' };
     await renderPage();
-    const table = await screen.findByRole('table', { name: 'Gasto por nivel de modelo' });
-    expect(within(table).getByText('Estándar y Profundo')).toBeTruthy();
+    const table = await screen.findByRole('table', { name: 'Gasto por modelo' });
+    expect(within(table).getByText('Modelo principal y Modelo de ahorro')).toBeTruthy();
     expect(within(table).getAllByText('Otro modelo')).toHaveLength(2);
   });
 

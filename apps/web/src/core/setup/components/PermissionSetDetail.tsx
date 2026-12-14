@@ -50,6 +50,7 @@ import type {
   PermissionSetDto,
   SetupApiError,
 } from '../permissions/types';
+import { holdsPlatformGrant } from '../permissions/platformGrants';
 import {
   VantiosActionGrantsPane,
   useVantiosActions,
@@ -866,6 +867,16 @@ function PermissionSetDetailInner({
           </MetaField>
         </div>
       </div>
+
+      {holdsPlatformGrant(set.grants) ? (
+        <p
+          role="note"
+          className="rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-[12px] text-text-muted"
+        >
+          Este conjunto lo gestiona Vantegrate. Podés cambiar el resto de sus permisos, pero no se puede asignar,
+          cambiar su vencimiento, borrar ni agregar a un grupo desde acá.
+        </p>
+      ) : null}
 
       <nav aria-labelledby="ps-apps-heading" className="space-y-3">
         <div>

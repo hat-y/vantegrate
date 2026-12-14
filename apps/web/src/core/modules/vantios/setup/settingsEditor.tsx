@@ -152,8 +152,11 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
   };
 }
 
+/** What the save bar needs of an editor (the settings editor and the models editor share it). */
+export type BarEditor = Pick<SettingsEditor, 'dirty' | 'saving' | 'discard' | 'save'>;
+
 /** The bar that appears while the page has unsaved changes. */
-export function SaveBar({ editor }: { editor: SettingsEditor }) {
+export function SaveBar({ editor }: { editor: BarEditor }) {
   if (!editor.dirty) return null;
   return (
     <div
@@ -180,7 +183,7 @@ export function EditorForm({
   children,
   className = 'space-y-6',
 }: {
-  editor: SettingsEditor;
+  editor: BarEditor;
   children: React.ReactNode;
   className?: string;
 }) {

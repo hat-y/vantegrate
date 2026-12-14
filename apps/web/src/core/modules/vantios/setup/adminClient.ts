@@ -2,6 +2,7 @@ import type {
   PermissionSet,
   VantiosActionDto,
   VantiosModelCatalogDto,
+  VantiosModelsSettingsDto,
   VantiosProfileContentDto,
   VantiosProfileDiffDto,
   VantiosProfileDto,
@@ -74,6 +75,10 @@ export const vantiosAdmin = {
   putSettings: (dto: VantiosSettingsDto) =>
     request<VantiosSettingsDto>('settings', send('PUT', { ...dto, userMonthlyCapCents: dto.userMonthlyCapCents ?? null })),
   getModels: () => request<VantiosModelCatalogDto>('models'),
+  /** Needs the platform-only grant `tool.vantios-models:execute` (S26). */
+  getModelsSettings: () => request<VantiosModelsSettingsDto>('models-settings'),
+  putModelsSettings: (dto: VantiosModelsSettingsDto) =>
+    request<VantiosModelsSettingsDto>('models-settings', send('PUT', dto)),
   getActions: () => request<VantiosActionDto[]>('actions'),
   getUsage: () => request<VantiosUsageDto>('usage'),
   getProfile: () => request<VantiosProfileDto>('profile'),
@@ -96,6 +101,7 @@ export const vantiosAdmin = {
 
 export const SETTINGS_KEY = ['setup', 'vantios', 'settings'] as const;
 export const MODELS_KEY = ['setup', 'vantios', 'models'] as const;
+export const MODELS_SETTINGS_KEY = ['setup', 'vantios', 'models-settings'] as const;
 export const ACTIONS_KEY = ['setup', 'vantios', 'actions'] as const;
 export const USAGE_KEY = ['setup', 'vantios', 'usage'] as const;
 export const PROFILE_KEY = ['setup', 'vantios', 'profile'] as const;

@@ -21,5 +21,8 @@ export default async function SetupLayout({
   }
   if (!canManageSetup(me)) redirect('/inicio');
   const modules = me.kind === 'ok' ? me.modules : [];
-  return <SetupShell sections={setupSectionsFor(modules)}>{children}</SetupShell>;
+  const permissions = me.kind === 'ok' ? me.user.permissions : [];
+  return (
+    <SetupShell sections={setupSectionsFor(modules, permissions)}>{children}</SetupShell>
+  );
 }

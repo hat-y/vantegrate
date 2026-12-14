@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import {
   VantiosLimitAction,
   type VantiosModelCatalogDto,
+  type VantiosModelsSettingsDto,
   type VantiosSettingsDto,
   type VantiosUsageDto,
 } from '@vantegrate/api-types';
@@ -27,6 +28,12 @@ export const SETTINGS: VantiosSettingsDto = {
   maxVoiceSeconds: 90,
   allowUserHistoryDelete: true,
   redactPii: true,
+};
+
+/** The two models of Setup › VantiOS › Modelos (the platform grant, S26): deep is never exposed. */
+export const MODELS_SETTINGS: VantiosModelsSettingsDto = {
+  standardModel: 'openai/gpt-6-luna',
+  lightModel: 'google/gemini-2.5-flash-lite',
 };
 
 const MICRO = 1_000_000;
@@ -128,6 +135,11 @@ export type Api = {
   modelsReply: () => Response;
   putReply: (body: VantiosSettingsDto) => Response | Promise<Response>;
   puts: VantiosSettingsDto[];
+  /** `GET /models-settings`: the answer (403 when the account lacks the platform grant). */
+  modelsSettingsReply: () => Response;
+  modelsPutReply: (body: VantiosModelsSettingsDto) => Response | Promise<Response>;
+  /** Bodies of `PUT /models-settings`. */
+  modelsPuts: VantiosModelsSettingsDto[];
   /** Every URL fetched, in order. */
   urls: string[];
 };
@@ -139,6 +151,9 @@ export function stubVantiosApi(): Api {
     modelsReply: () => json(MODELS),
     putReply: (body) => json(body),
     puts: [],
+    modelsSettingsReply: () => json(MODELS_SETTINGS),
+    modelsPutReply: (body) => json(body),
+    modelsPuts: [],
     urls: [],
   };
   vi.stubGlobal(
@@ -151,6 +166,12 @@ export function stubVantiosApi(): Api {
         api.puts.push(body);
         return api.putReply(body);
       }
+      if (url === '/api/setup/vantios/models-settings' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as VantiosModelsSettingsDto;
+        api.modelsPuts.push(body);
+        return api.modelsPutReply(body);
+      }
+      if (url === '/api/setup/vantios/models-settings') return api.modelsSettingsReply();
       if (url === '/api/setup/vantios/settings') return json(api.settings);
       if (url === '/api/setup/vantios/models') return api.modelsReply();
       if (url === '/api/setup/vantios/usage') return json(api.usage);

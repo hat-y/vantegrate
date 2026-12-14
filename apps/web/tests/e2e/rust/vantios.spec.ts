@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, expect, type Browser, type Page, type TestInfo } from '@playwright/test';
-import { USERS, login, tenantUrl, type SeedUser } from './support';
+import { USERS, bff, login, tenantUrl, type SeedUser } from './support';
 import { ANSWER_DELTAS, STATS_DELTAS, startLlmStub, type LlmStub } from './vantios-llm-stub';
 
 /**
@@ -195,16 +195,16 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: the four VantiOS pages (General, Modelos, Consumo y topes, Instrucciones) render, without permissions', async ({ browser }, info) => {
+  test('setup: the VantiOS pages of a client administrator (General, Consumo y topes, Instrucciones) render, without permissions and without Modelos', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     try {
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
       await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
-      // The group has exactly these four entries, in this order (S20).
+      // The group has exactly these three entries, in this order: Modelos is for the Vantegrate team (S26).
       const entries = page
         .getByRole('navigation', { name: 'Secciones de Configuración' })
         .locator('a[href^="/setup/administracion/vantios"]');
-      await expect(entries).toHaveText(['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']);
+      await expect(entries).toHaveText(['General', 'Consumo y topes', 'Instrucciones por cliente']);
       // General: no permissions, no actions table, nothing about grants (S19).
       await expect(page.getByText('Herramientas y permisos')).toHaveCount(0);
       await expect(page.getByText('Acciones que pueden cambiar datos')).toHaveCount(0);
@@ -227,12 +227,12 @@ test.describe('VantiOS chat', () => {
       await expect(bar).toHaveCount(0);
       await expect(name).toHaveValue(original);
 
-      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
-      await expect(page.getByRole('heading', { level: 1, name: 'Modelos' })).toBeVisible();
-      await expect(page.getByRole('tab')).toHaveCount(3);
-      await expect(page.getByRole('article').first()).toBeVisible();
-      await page.waitForLoadState('networkidle');
-      await shot(page, info, 'setup-2-modelos');
+      // Modelos does not exist for this account: the URL is a 404 and the models API a 403.
+      const models = await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
+      expect(models?.status()).toBe(404);
+      await expect(page.getByRole('heading', { level: 1, name: 'Modelos' })).toHaveCount(0);
+      expect((await bff(page, 'bravik', 'GET', '/api/setup/vantios/models-settings')).status()).toBe(403);
+      expect((await bff(page, 'bravik', 'GET', '/api/setup/vantios/models')).status()).toBe(403);
 
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
       await expect(page.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
@@ -255,8 +255,73 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup mobile: Modelos and Consumo y topes fit a 390 px phone without horizontal scroll', async ({ browser }, info) => {
-    const { context, page } = await loginIn(browser, USERS.bravikAdmin, true);
+  test('setup: Modelos is only for the Vantegrate team account: two models, and the client administrator cannot reach or grant it (S26)', async ({ browser }, info) => {
+    const team = await loginIn(browser, USERS.bravikTeam);
+    try {
+      const { page } = team;
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
+      const entries = page
+        .getByRole('navigation', { name: 'Secciones de Configuración' })
+        .locator('a[href^="/setup/administracion/vantios"]');
+      await expect(entries).toHaveText(['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']);
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
+      await expect(page.getByRole('heading', { level: 1, name: 'Modelos' })).toBeVisible();
+      // Two models only: the principal and the savings one; the deep one is not on the page.
+      await expect(page.getByRole('tab')).toHaveText([/Modelo principal/, /Modelo de ahorro/]);
+      await expect(page.getByText('Profundo')).toHaveCount(0);
+      await expect(page.getByRole('article').first()).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      await shot(page, info, 'setup-2-modelos');
+      const read = await bff(page, 'bravik', 'GET', '/api/setup/vantios/models-settings');
+      expect(read.status()).toBe(200);
+      expect(Object.keys(await read.json()).sort()).toEqual(['lightModel', 'standardModel']);
+    } finally {
+      await team.context.close();
+    }
+
+    // The client administrator: no way in, and the permission set API refuses to give or take the key.
+    const admin = await loginIn(browser, USERS.bravikAdmin);
+    try {
+      const { page } = admin;
+      const key = 'tool.vantios-models:execute';
+      const sets = await (await bff(page, 'bravik', 'GET', '/api/setup/permission-sets')).json();
+      const operator = (sets as { key: string; grants: string[] }[]).find((s) => s.key === 'operator');
+      expect(operator, 'the operator set exists').toBeTruthy();
+      // Adding it to an ordinary set.
+      const add = await bff(page, 'bravik', 'PUT', '/api/setup/permission-sets/operator', {
+        grants: [...(operator?.grants ?? []), key],
+      });
+      expect(add.status(), await add.text()).toBe(403);
+      expect(await add.text()).toContain('PLATFORM_GRANT');
+      // Taking it from the team's set, and giving the team's set to themselves.
+      const team = (sets as { key: string; grants: string[] }[]).find((s) => s.key === 'vantegrate_team');
+      expect(team?.grants).toContain(key);
+      const remove = await bff(page, 'bravik', 'PUT', '/api/setup/permission-sets/vantegrate_team', {
+        grants: (team?.grants ?? []).filter((g) => g !== key),
+      });
+      expect(remove.status(), await remove.text()).toBe(403);
+      const users = (await (await bff(page, 'bravik', 'GET', '/api/setup/users')).json()) as {
+        id: string;
+        email: string;
+      }[];
+      const me = users.find((u) => u.email === USERS.bravikAdmin.email);
+      expect(me, 'the administrator is listed').toBeTruthy();
+      const assign = await bff(page, 'bravik', 'POST', `/api/setup/users/${me?.id}/permission-sets/vantegrate_team`, {});
+      expect(assign.status(), await assign.text()).toBe(403);
+      // The editor of that set never lists the key.
+      await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets?key=vantegrate_team'));
+      await expect(page.getByText('Este conjunto lo gestiona Vantegrate')).toBeVisible();
+      await expect(page.getByText('vantios-models')).toHaveCount(0);
+      await page.goto(tenantUrl('bravik', '/setup/administracion/permission-sets?key=vantegrate_team&pane=vantios'));
+      await expect(page.getByRole('heading', { name: 'VantiOS · Acciones' }).first()).toBeVisible();
+      await expect(page.getByText('vantios-models')).toHaveCount(0);
+    } finally {
+      await admin.context.close();
+    }
+  });
+
+  test('setup mobile: Modelos (team account) and Consumo y topes fit a 390 px phone without horizontal scroll', async ({ browser }, info) => {
+    const { context, page } = await loginIn(browser, USERS.bravikTeam, true);
     try {
       for (const [slug, heading] of [
         ['vantios-consumo', 'Consumo y topes'],

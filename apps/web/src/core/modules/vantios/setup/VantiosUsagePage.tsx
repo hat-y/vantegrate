@@ -3,7 +3,13 @@
 import React from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import type { VantiosLimitAction, VantiosModelDto, VantiosSettingsDto, VantiosUsageDto } from '@vantegrate/api-types';
+import type {
+  VantiosLimitAction,
+  VantiosModelDto,
+  VantiosModelsSettingsDto,
+  VantiosSettingsDto,
+  VantiosUsageDto,
+} from '@vantegrate/api-types';
 import { MODELS_KEY, USAGE_KEY, vantiosAdmin } from './adminClient';
 import { VANTIOS_USER_CAP_UI_ENABLED } from './flags';
 import { formatUsd } from './money';
@@ -89,14 +95,13 @@ const hint = 'text-xs text-text-muted';
 const tierSwatch: Record<TierKey | 'other', string> = {
   light: 'bg-status-info',
   standard: 'bg-primary',
-  deep: 'bg-secondary',
   other: 'bg-border-strong',
 };
 
 type Row = { model: string; label: string; tier: TierKey | 'other'; usage: VantiosUsageDto['byModel'][number] };
 
-/** One ledger row per model, with the level(s) it answers for in the saved settings. */
-function modelRows(usage: VantiosUsageDto, saved: VantiosSettingsDto): Row[] {
+/** One ledger row per model, with the role(s) it has in the saved settings (principal, ahorro). */
+function modelRows(usage: VantiosUsageDto, saved: VantiosModelsSettingsDto): Row[] {
   return usage.byModel.map((m) => {
     const tiers = tiersUsing(saved, m.model);
     return {
@@ -112,10 +117,12 @@ function TierCard({
   usage,
   saved,
   names,
+  canChooseModels,
 }: {
   usage: VantiosUsageDto;
-  saved: VantiosSettingsDto;
+  saved: VantiosModelsSettingsDto;
   names: Map<string, string>;
+  canChooseModels: boolean;
 }) {
   const rows = modelRows(usage, saved);
   const total = usage.monthToDateMicroUsd;
@@ -123,18 +130,25 @@ function TierCard({
     <section className={cardClass} aria-labelledby="h-tier">
       <header className="mb-3">
         <h2 id="h-tier" className="font-display text-lg font-semibold text-text-main">
-          Por nivel de modelo
+          Por modelo
         </h2>
         <p className={`${hint} mt-0.5`}>
-          VantiOS elige el nivel según cada pedido. El modelo de cada nivel se cambia en{' '}
-          <Link className="font-semibold text-primary underline underline-offset-2" href="/setup/administracion/vantios-modelos">
-            Modelos
-          </Link>
-          .
+          VantiOS responde con el modelo principal y pasa al de ahorro cuando se llega al presupuesto con la política de
+          degradar.
+          {canChooseModels ? (
+            <>
+              {' '}
+              Se cambian en{' '}
+              <Link className="font-semibold text-primary underline underline-offset-2" href="/setup/administracion/vantios-modelos">
+                Modelos
+              </Link>
+              .
+            </>
+          ) : null}
         </p>
       </header>
       {rows.length === 0 ? (
-        <Empty title="Sin llamadas a modelos este mes">Acá se reparte el gasto entre Ligero, Estándar y Profundo.</Empty>
+        <Empty title="Sin llamadas a modelos este mes">Acá se reparte el gasto entre el modelo principal y el de ahorro.</Empty>
       ) : (
         <>
           <div
@@ -153,11 +167,11 @@ function TierCard({
             ))}
           </div>
           <table className="w-full text-left text-sm">
-            <caption className="sr-only">Gasto por nivel de modelo</caption>
+            <caption className="sr-only">Gasto por modelo</caption>
             <thead className="bg-surface-alt text-xs font-medium text-text-muted">
               <tr>
                 <th scope="col" className="px-2 py-2 sm:px-3">
-                  Nivel y modelo
+                  Modelo
                 </th>
                 <th scope="col" className="hidden px-3 py-2 text-right md:table-cell">
                   Llamadas
@@ -408,11 +422,17 @@ function CapsPanel({
   );
 }
 
-function UsageForm({ initial }: { initial: VantiosSettingsDto }) {
+function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; canChooseModels: boolean }) {
   const editor = useSettingsEditor(initial);
   const { draft, saved } = editor;
   const usageQuery = useQuery({ queryKey: USAGE_KEY, queryFn: vantiosAdmin.getUsage, retry: false });
-  const models = useQuery({ queryKey: MODELS_KEY, queryFn: vantiosAdmin.getModels, retry: false });
+  // The catalogue (model names) needs the platform-only grant: without it the ids are shown as they are.
+  const models = useQuery({
+    queryKey: MODELS_KEY,
+    queryFn: vantiosAdmin.getModels,
+    retry: false,
+    enabled: canChooseModels,
+  });
   const names = new Map<string, string>((models.data?.models ?? []).map((m: VantiosModelDto) => [m.id, m.name]));
 
   const usage = usageQuery.data;
@@ -544,7 +564,7 @@ function UsageForm({ initial }: { initial: VantiosSettingsDto }) {
                   />
                 )}
               </section>
-              <TierCard usage={usage} saved={saved} names={names} />
+              <TierCard usage={usage} saved={saved} names={names} canChooseModels={canChooseModels} />
               <PeopleCard usage={usage} />
             </>
           ) : null}
@@ -561,13 +581,13 @@ function UsageForm({ initial }: { initial: VantiosSettingsDto }) {
  * behind `VANTIOS_USER_CAP_UI_ENABLED`), and the client's budget, alert and cap policy.
  * Needs `setup:manage`.
  */
-export function VantiosUsagePage() {
+export function VantiosUsagePage({ canChooseModels = false }: { canChooseModels?: boolean }) {
   return (
     <SettingsPageFrame
       title="Consumo y topes"
       description="Cuánto gasta tu organización con VantiOS, quién lo usa y hasta dónde puede llegar en el mes."
     >
-      {(settings) => <UsageForm initial={settings} />}
+      {(settings) => <UsageForm initial={settings} canChooseModels={canChooseModels} />}
     </SettingsPageFrame>
   );
 }

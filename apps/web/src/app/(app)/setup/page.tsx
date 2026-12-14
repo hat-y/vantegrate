@@ -13,5 +13,12 @@ export default async function SetupPage() {
   await requireSetupManage();
   const me = await fetchMe();
 
-  return <SetupHome sections={setupSectionsFor(me.kind === 'ok' ? me.modules : [])} />;
+  return (
+    <SetupHome
+      sections={setupSectionsFor(
+        me.kind === 'ok' ? me.modules : [],
+        me.kind === 'ok' ? me.user.permissions : [],
+      )}
+    />
+  );
 }

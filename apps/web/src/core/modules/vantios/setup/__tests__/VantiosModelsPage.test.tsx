@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { VantiosModelsPage } from '../VantiosModelsPage';
-import { EMPTY_USAGE, MODELS, SETTINGS, json, stubVantiosApi, type Api } from './fixtures';
+import { EMPTY_USAGE, MODELS, MODELS_SETTINGS, SETTINGS, json, stubVantiosApi, type Api } from './fixtures';
 
 let api: Api;
 
@@ -26,7 +26,7 @@ async function renderPage() {
       </ToastProvider>
     </QueryTestWrapper>,
   );
-  await screen.findByRole('tab', { name: /Estándar/ });
+  await screen.findByRole('tab', { name: /Modelo principal/ });
   await screen.findByRole('article', { name: 'OpenAI: GPT-6 Luna' });
 }
 
@@ -34,16 +34,20 @@ const bar = () => screen.queryByRole('region', { name: 'Cambios sin guardar' });
 const card = (name: string) => screen.getByRole('article', { name });
 
 // Numbers of the fixture: December 2026, US$ 41,20 spent up to Sunday the 13th, projected to
-// US$ 103,18 at the pace of the last two weeks (weekdays and weekends apart). The Estándar level
+// US$ 103,18 at the pace of the last two weeks (weekdays and weekends apart). The principal model
 // answered with GPT-6 Luna: 168 M tokens in and 14,6 M out, US$ 24,10 so far.
 describe('Setup > VantiOS > Modelos', () => {
-  it('lists the three levels, each with its model and price, and compares the models of the catalogue side by side', async () => {
+  it('lists the two models, each with its model and price, and compares the models of the catalogue side by side', async () => {
     await renderPage();
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((t) => t.id)).toEqual(['tab-light', 'tab-standard', 'tab-deep']);
-    expect(screen.getByRole('tab', { name: /Ligero[\s\S]*Gemini 2\.5 Flash Lite/ })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Profundo[\s\S]*Gemini 2\.5 Pro[\s\S]*Entrada US\$ 1,25 · Salida US\$ 10,00 por 1 M/ })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /Estándar/ }).getAttribute('aria-selected')).toBe('true');
+    expect(tabs.map((t) => t.id)).toEqual(['tab-standard', 'tab-light']);
+    expect(screen.getByRole('tab', { name: /Modelo principal[\s\S]*GPT-6 Luna[\s\S]*Entrada US\$ 0,10 · Salida US\$ 0,50 por 1 M/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Modelo de ahorro[\s\S]*Gemini 2\.5 Flash Lite/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /Modelo principal/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Se usa cuando se llega al presupuesto con la política de degradar.')).toBeTruthy();
+    // The deep model is not a role of the page (no tab, no card), and nobody speaks of levels.
+    expect(screen.queryByText(/Profundo/)).toBeNull();
+    expect(screen.queryByText(/nivel/i)).toBeNull();
 
     const luna = card('OpenAI: GPT-6 Luna');
     expect(within(luna).getByText('Modelo actual')).toBeTruthy();
@@ -52,7 +56,7 @@ describe('Setup > VantiOS > Modelos', () => {
     expect(within(luna).getByText('US$ 0,50')).toBeTruthy();
     expect(within(luna).getByText('400 mil tokens')).toBeTruthy();
     expect(within(luna).getByText('Herramientas')).toBeTruthy();
-    expect(within(luna).getByRole('button', { name: 'En uso para Estándar' })).toHaveProperty('disabled', true);
+    expect(within(luna).getByRole('button', { name: 'En uso para Modelo principal' })).toHaveProperty('disabled', true);
     // The catalogue offers no speed figure: none is invented.
     expect(screen.queryByText(/Velocidad/)).toBeNull();
     // Closest in price to Luna: Flash Lite and the free model.
@@ -70,7 +74,7 @@ describe('Setup > VantiOS > Modelos', () => {
     await renderPage();
     const luna = card('OpenAI: GPT-6 Luna');
     expect(within(luna).getByText('US$ 60,35')).toBeTruthy();
-    expect(within(luna).getByText('Es lo que gastás hoy con este nivel.')).toBeTruthy();
+    expect(within(luna).getByText('Es lo que gastás hoy con este modelo.')).toBeTruthy();
     const lite = card('Google: Gemini 2.5 Flash Lite');
     expect(within(lite).getByText('US$ 56,70')).toBeTruthy();
     expect(within(lite).getByText('−US$ 3,66 por mes')).toBeTruthy();
@@ -97,21 +101,23 @@ describe('Setup > VantiOS > Modelos', () => {
     expect(screen.queryByText(/por mes$/)).toBeNull();
   });
 
-  it('"Usar para" only marks an unsaved change; Guardar sends it and the rest stays as it was', async () => {
+  it('"Usar para" only marks an unsaved change; Guardar sends the two models to their own endpoint and nothing else', async () => {
     api.settings = { ...SETTINGS, userMonthlyCapCents: 2500 };
     await renderPage();
     expect(bar()).toBeNull();
-    fireEvent.click(within(card('Google: Gemini 2.5 Flash Lite')).getByRole('button', { name: 'Usar para Estándar' }));
+    fireEvent.click(within(card('Google: Gemini 2.5 Flash Lite')).getByRole('button', { name: 'Usar para Modelo principal' }));
 
     expect(within(card('Google: Gemini 2.5 Flash Lite')).getByText('Elegido, sin guardar')).toBeTruthy();
-    expect(within(screen.getByRole('tab', { name: /Estándar/ })).getByText('Cambio sin guardar')).toBeTruthy();
+    expect(within(screen.getByRole('tab', { name: /Modelo principal/ })).getByText('Cambio sin guardar')).toBeTruthy();
     expect(bar()).not.toBeNull();
-    expect(api.puts).toHaveLength(0);
+    expect(api.modelsPuts).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
-    await screen.findByText('Configuración de VantiOS guardada');
-    expect(api.puts).toHaveLength(1);
-    expect(api.puts[0]).toEqual({ ...SETTINGS, standardModel: 'google/gemini-2.5-flash-lite', userMonthlyCapCents: 2500 });
+    await screen.findByText('Modelos de VantiOS guardados');
+    expect(api.modelsPuts).toEqual([{ standardModel: 'google/gemini-2.5-flash-lite', lightModel: 'google/gemini-2.5-flash-lite' }]);
+    // The client settings save is never used for models, and no deep model travels anywhere.
+    expect(api.puts).toHaveLength(0);
+    expect(JSON.stringify(api.modelsPuts)).not.toContain('deep');
     // After saving, the picked model is the current one.
     expect(within(card('Google: Gemini 2.5 Flash Lite')).getByText('Modelo actual')).toBeTruthy();
     expect(bar()).toBeNull();
@@ -119,26 +125,29 @@ describe('Setup > VantiOS > Modelos', () => {
 
   it('"Deshacer elección" and Descartar go back to the saved model without saving anything', async () => {
     await renderPage();
-    fireEvent.click(within(card('Vendor: Free')).getByRole('button', { name: 'Usar para Estándar' }));
+    fireEvent.click(within(card('Vendor: Free')).getByRole('button', { name: 'Usar para Modelo principal' }));
     fireEvent.click(within(card('Vendor: Free')).getByRole('button', { name: 'Deshacer elección' }));
     expect(bar()).toBeNull();
 
-    fireEvent.click(within(card('Vendor: Free')).getByRole('button', { name: 'Usar para Estándar' }));
+    fireEvent.click(within(card('Vendor: Free')).getByRole('button', { name: 'Usar para Modelo principal' }));
     fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Descartar' }));
     expect(bar()).toBeNull();
     expect(within(card('OpenAI: GPT-6 Luna')).getByText('Modelo actual')).toBeTruthy();
     expect(api.puts).toHaveLength(0);
   });
 
-  it('each level keeps its own choice while you move between tabs, with the arrow keys too', async () => {
+  it('each model keeps its own choice while you move between tabs, with the arrow keys too', async () => {
     await renderPage();
-    fireEvent.click(within(card('Vendor: Free')).getByRole('button', { name: 'Usar para Estándar' }));
-    const deep = screen.getByRole('tab', { name: /Profundo/ });
-    fireEvent.keyDown(screen.getByRole('tab', { name: /Estándar/ }), { key: 'ArrowDown' });
-    expect(deep.getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('heading', { level: 2, name: 'Profundo' })).toBeTruthy();
-    expect(within(card('Google: Gemini 2.5 Pro')).getByText('Modelo actual')).toBeTruthy();
-    expect(within(screen.getByRole('tab', { name: /Estándar/ })).getByText('Cambio sin guardar')).toBeTruthy();
+    fireEvent.click(within(card('Vendor: Free')).getByRole('button', { name: 'Usar para Modelo principal' }));
+    const light = screen.getByRole('tab', { name: /Modelo de ahorro/ });
+    fireEvent.keyDown(screen.getByRole('tab', { name: /Modelo principal/ }), { key: 'ArrowDown' });
+    expect(light.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('heading', { level: 2, name: 'Modelo de ahorro' })).toBeTruthy();
+    expect(within(card('Google: Gemini 2.5 Flash Lite')).getByText('Modelo actual')).toBeTruthy();
+    expect(within(screen.getByRole('tab', { name: /Modelo principal/ })).getByText('Cambio sin guardar')).toBeTruthy();
+    // Wraps around: two models only.
+    fireEvent.keyDown(light, { key: 'ArrowDown' });
+    expect(screen.getByRole('tab', { name: /Modelo principal/ }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('says so when the catalogue is the built-in copy, and retries it', async () => {
@@ -152,7 +161,7 @@ describe('Setup > VantiOS > Modelos', () => {
   });
 
   it('shows a model that left the catalogue as the current one, not listed', async () => {
-    api.settings = { ...SETTINGS, standardModel: 'vendor/retirado' };
+    api.modelsSettingsReply = () => json({ ...MODELS_SETTINGS, standardModel: 'vendor/retirado' });
     render(
       <QueryTestWrapper>
         <ToastProvider>
@@ -167,14 +176,14 @@ describe('Setup > VantiOS > Modelos', () => {
 
   it('falls back to typing the id when the catalogue cannot be loaded; the server error shows under the field', async () => {
     api.modelsReply = () => json({ message: 'boom' }, 500);
-    api.putReply = () =>
+    api.modelsPutReply = () =>
       json(
         {
           code: 'VALIDATION_ERROR',
           errors: [
             {
               pointer: '/standardModel',
-              detail: 'El modelo estándar «x/y» no está en el catálogo de OpenRouter. Elegí uno de la lista.',
+              detail: 'El modelo principal «x/y» no está en el catálogo de OpenRouter. Elegí uno de la lista.',
             },
           ],
         },
@@ -187,7 +196,7 @@ describe('Setup > VantiOS > Modelos', () => {
         </ToastProvider>
       </QueryTestWrapper>,
     );
-    const input = (await screen.findByLabelText('Modelo estándar')) as HTMLInputElement;
+    const input = (await screen.findByLabelText('Modelo principal')) as HTMLInputElement;
     expect(input.type).toBe('text');
     expect(screen.getByText(/No se pudo cargar el catálogo de modelos/)).toBeTruthy();
     fireEvent.change(input, { target: { value: 'x/y' } });
@@ -208,5 +217,19 @@ describe('Setup > VantiOS > Modelos', () => {
     );
     expect((await screen.findByRole('alert')).textContent).toContain('No tenés permiso para configurar VantiOS');
     expect(screen.queryByRole('tab')).toBeNull();
+  });
+
+  it('says the models are chosen by Vantegrate when the account lacks the platform grant (403 of models-settings)', async () => {
+    api.modelsSettingsReply = () => json({ code: 'FORBIDDEN', detail: 'missing capability tool.vantios-models:execute' }, 403);
+    render(
+      <QueryTestWrapper>
+        <ToastProvider>
+          <VantiosModelsPage />
+        </ToastProvider>
+      </QueryTestWrapper>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain('los elige el equipo de Vantegrate');
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(api.urls).not.toContain('/api/setup/vantios/models');
   });
 });

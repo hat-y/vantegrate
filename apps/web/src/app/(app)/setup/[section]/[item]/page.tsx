@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { fetchMe, requireSetupManage } from '@/core/auth/me';
+import { canChooseVantiosModels, fetchMe, requireSetupManage } from '@/core/auth/me';
 import { setupSectionsFor } from '@/core/setup/sections';
 import ArconteSetupPage, {
   isArconteSetupView,
@@ -83,9 +83,11 @@ export default async function SetupItemPage({
   const { section, item } = await params;
   const query = await searchParams;
   const me = await fetchMe();
-  const knownSection = setupSectionsFor(me.kind === 'ok' ? me.modules : []).find(
-    (s) => s.ID === section.toLowerCase(),
-  );
+  // Items that need a platform-only grant (Modelos) are not in the list without it: 404.
+  const knownSection = setupSectionsFor(
+    me.kind === 'ok' ? me.modules : [],
+    me.kind === 'ok' ? me.user.permissions : [],
+  ).find((s) => s.ID === section.toLowerCase());
   if (!knownSection) {
     notFound();
   }
@@ -133,7 +135,9 @@ export default async function SetupItemPage({
   }
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-consumo') {
-    return <VantiosUsagePage />;
+    return (
+      <VantiosUsagePage canChooseModels={canChooseVantiosModels(me)} />
+    );
   }
 
   if (

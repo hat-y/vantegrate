@@ -1,43 +1,40 @@
-import type { VantiosSettingsDto } from '@vantegrate/api-types';
+import type { VantiosModelsSettingsDto } from '@vantegrate/api-types';
 
-export type TierKey = 'light' | 'standard' | 'deep';
-export type TierField = 'lightModel' | 'standardModel' | 'deepModel';
+export type TierKey = 'standard' | 'light';
+export type TierField = 'standardModel' | 'lightModel';
 
 export type Tier = {
   key: TierKey;
   field: TierField;
   name: string;
-  /** What VantiOS uses the tier for. */
+  /** What VantiOS uses the model for. */
   use: string;
-  /** Pill text and tone of the tier on the Modelos page. */
+  /** Pill text and tone of the model on the Modelos page. */
   tag: { tone: 'info' | 'ok' | 'warn'; text: string };
 };
 
-/** The three levels VantiOS picks from, cheapest first. */
+/**
+ * The two models VantiOS runs on (S26): the principal one answers every turn; the savings one
+ * answers only when the budget is reached and the policy is to degrade. A third, deep model stays
+ * in the database but is neither shown nor chosen.
+ */
 export const TIERS: readonly Tier[] = [
-  {
-    key: 'light',
-    field: 'lightModel',
-    name: 'Ligero',
-    use: 'Saludos, búsquedas simples y respuestas cortas. También es el que se usa al llegar al presupuesto.',
-    tag: { tone: 'info', text: 'Rápido' },
-  },
   {
     key: 'standard',
     field: 'standardModel',
-    name: 'Estándar',
-    use: 'Consultas con herramientas, resúmenes de documentos y preguntas sobre listados.',
+    name: 'Modelo principal',
+    use: 'Responde todos los pedidos: consultas con herramientas, resúmenes de documentos y listados.',
     tag: { tone: 'ok', text: 'Por defecto' },
   },
   {
-    key: 'deep',
-    field: 'deepModel',
-    name: 'Profundo',
-    use: 'Análisis de varios documentos a la vez, informes y razonamiento paso a paso.',
-    tag: { tone: 'warn', text: 'Costoso' },
+    key: 'light',
+    field: 'lightModel',
+    name: 'Modelo de ahorro',
+    use: 'Se usa cuando se llega al presupuesto con la política de degradar.',
+    tag: { tone: 'info', text: 'Ahorro' },
   },
 ];
 
-/** The tiers whose saved model is `model` (more than one when two levels share a model). */
-export const tiersUsing = (settings: VantiosSettingsDto, model: string): Tier[] =>
-  TIERS.filter((t) => settings[t.field] === model);
+/** The roles whose saved model is `model` (both when they share a model). */
+export const tiersUsing = (models: VantiosModelsSettingsDto, model: string): Tier[] =>
+  TIERS.filter((t) => models[t.field] === model);
