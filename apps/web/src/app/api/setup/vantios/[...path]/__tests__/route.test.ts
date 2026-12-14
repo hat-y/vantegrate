@@ -56,6 +56,53 @@ afterEach(async () => {
   await stub.close();
 });
 
+describe('/api/setup/vantios/conversations (S27, S30)', () => {
+  const ID = '0194f3b4-5c20-7d19-8a3e-2f6b91c0d4e7';
+
+  it('relays the list with its whole query string and the one conversation', async () => {
+    await up(() => ({ body: '{"items":[]}' }));
+    const list = await route.GET(
+      new Request(
+        'http://localhost:3000/api/setup/vantios/conversations?persona=u1&con_error=true&orden=costo&dir=asc&pagina=2',
+      ) as never,
+      { params: Promise.resolve({ path: ['conversations'] }) },
+    );
+    expect(list.status).toBe(200);
+    await call('GET', `conversations/${ID}`);
+    expect(upstream().map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET /api/v1/admin/vantios/conversations?persona=u1&con_error=true&orden=costo&dir=asc&pagina=2',
+      `GET /api/v1/admin/vantios/conversations/${ID}`,
+    ]);
+    expect(upstream()[0].headers.cookie).toBe(`vantegrate_session=${jar.session}`);
+  });
+
+  it('relays the export as plain text, not as JSON', async () => {
+    await up(() => ({ status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' }, body: 'CONVERSACIÓN DE VANTIOS PARA ANALIZAR\nlínea' }));
+    const res = await call('GET', `conversations/${ID}/export`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/plain');
+    expect(await res.text()).toBe('CONVERSACIÓN DE VANTIOS PARA ANALIZAR\nlínea');
+    expect(upstream()[0].url).toBe(`/api/v1/admin/vantios/conversations/${ID}/export`);
+  });
+
+  it('only reads: writes and other shapes of id are refused here without reaching the backend', async () => {
+    await up();
+    expect((await call('PUT', `conversations/${ID}`, '{}')).status).toBe(405);
+    expect((await call('POST', 'conversations', '{}')).status).toBe(405);
+    expect((await call('GET', 'conversations/1')).status).toBe(404);
+    expect((await call('GET', `conversations/${ID}/otra`)).status).toBe(404);
+    expect((await call('GET', `conversations/${ID}/../settings`)).status).toBe(404);
+    expect(upstream()).toHaveLength(0);
+  });
+
+  it('refuses an account without setup:manage before reaching the backend', async () => {
+    me.reply = { status: 200, body: JSON.stringify(meBody(['tool.vantios-conversations:execute'])) };
+    await up();
+    expect((await call('GET', 'conversations')).status).toBe(403);
+    expect(upstream()).toHaveLength(0);
+  });
+});
+
 describe('/api/setup/vantios/*', () => {
   it('proxies settings reads and writes to /api/v1/admin/vantios with the session cookie', async () => {
     await up(() => ({ body: '{"enabled":true}' }));

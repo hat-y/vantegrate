@@ -56,6 +56,7 @@ const item = (id: string) =>
   });
 
 const MODELS_GRANT = 'tool.vantios-models:execute';
+const CONVERSATIONS_GRANT = 'tool.vantios-conversations:execute';
 
 function vantiosGroup(modules: string[], permissions: string[] = []) {
   const admin = setupSectionsFor(modules, permissions).find((s) => s.ID === 'administracion');
@@ -90,6 +91,29 @@ describe('setupSectionsFor and VantiOS', () => {
     expect(vantiosGroup([], [MODELS_GRANT])).toBeUndefined();
     // Another permission does not stand in for it.
     expect(vantiosGroup(['vantios'], ['setup:manage', 'tool.vantios:execute'])?.items.map((i) => i.ID)).not.toContain('vantios-modelos');
+  });
+
+  it('lists Conversaciones last and only when /me has the conversations grant (S27)', () => {
+    const withGrant = vantiosGroup(['vantios'], ['setup:manage', CONVERSATIONS_GRANT]);
+    expect(withGrant?.items.map((i) => [i.ID, i.LABEL])).toEqual([
+      ['vantios', 'General'],
+      ['vantios-consumo', 'Consumo y topes'],
+      ['vantios-instrucciones', 'Instrucciones por cliente'],
+      ['vantios-conversaciones', 'Conversaciones'],
+    ]);
+    const both = vantiosGroup(['vantios'], ['setup:manage', MODELS_GRANT, CONVERSATIONS_GRANT]);
+    expect(both?.items.map((i) => i.ID)).toEqual([
+      'vantios',
+      'vantios-modelos',
+      'vantios-consumo',
+      'vantios-instrucciones',
+      'vantios-conversaciones',
+    ]);
+    // The grant without the licence shows nothing; the models grant does not stand in for it.
+    expect(vantiosGroup([], [CONVERSATIONS_GRANT])).toBeUndefined();
+    expect(vantiosGroup(['vantios'], ['setup:manage', MODELS_GRANT])?.items.map((i) => i.ID)).not.toContain(
+      'vantios-conversaciones',
+    );
   });
 
   it('keeps the other Administración groups unchanged', () => {
@@ -141,6 +165,22 @@ describe('VantiOS Setup pages', () => {
   it('Modelos needs setup:manage too: the grant alone redirects to /inicio', async () => {
     await start(['vantios'], [MODELS_GRANT]);
     await expect(item('vantios-modelos')).rejects.toThrow('REDIRECT:/inicio');
+  });
+
+  it('Conversaciones is a 404 without its grant and opens with it, on its own page (S27)', async () => {
+    await start(['vantios'], ['setup:manage', MODELS_GRANT]);
+    await expect(item('vantios-conversaciones')).rejects.toThrow('NOT_FOUND');
+    await stub.close();
+    await start(['vantios'], ['setup:manage', CONVERSATIONS_GRANT]);
+    const page = (await item('vantios-conversaciones')) as React.ReactElement;
+    const usage = (await item('vantios-consumo')) as React.ReactElement;
+    expect(page).toBeTruthy();
+    expect(page.type).not.toBe(usage.type);
+  });
+
+  it('Conversaciones needs setup:manage too: the grant alone redirects to /inicio', async () => {
+    await start(['vantios'], [CONVERSATIONS_GRANT]);
+    await expect(item('vantios-conversaciones')).rejects.toThrow('REDIRECT:/inicio');
   });
 
   it('need setup:manage: a user without it is sent away from every page', async () => {

@@ -35,8 +35,20 @@ export interface RunFailure {
   retryable: boolean;
 }
 
+export type FeedbackReasonKey = 'not_understood' | 'wrong_data' | 'too_slow' | 'other';
+
+/** The person's own 👍/👎 on an answer (S28). `reason` and `comment` only go with 👎. */
+export interface ChatFeedback {
+  rating: 'up' | 'down';
+  reason: FeedbackReasonKey | null;
+  comment: string | null;
+}
+
 export interface ChatMessage {
   id: string;
+  /** The id the server gave the answer (what the 👍/👎 endpoint takes); unknown until it arrives. */
+  serverId?: string;
+  feedback?: ChatFeedback | null;
   role: 'user' | 'assistant';
   content: string;
   steps: ToolStep[];

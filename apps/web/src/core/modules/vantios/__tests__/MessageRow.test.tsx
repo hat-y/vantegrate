@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MessageRow } from '../MessageRow';
 import type { ChatMessage } from '../chatTypes';
 
@@ -51,5 +51,46 @@ describe('MessageRow tool summary', () => {
   it('shows the internal tool id only when asked (Setup playground)', () => {
     renderRow({ showToolIds: true });
     expect(screen.getByText('arconte.list_docs')).toBeTruthy();
+  });
+});
+
+describe('MessageRow thumbs (S28)', () => {
+  const saved = { ...finished, serverId: 'srv-1' } as ChatMessage;
+  const row = (message: ChatMessage, onFeedback?: (id: string, next: unknown) => Promise<boolean>) =>
+    render(
+      <MessageRow
+        message={message}
+        username="Lucía"
+        showSteps
+        onResume={() => {}}
+        onDecide={() => {}}
+        onFeedback={onFeedback as never}
+      />,
+    );
+
+  it('shows the thumbs only for an answer the server stored, and reports the mark with the row id', async () => {
+    const calls: unknown[] = [];
+    row(saved, async (id, next) => {
+      calls.push([id, next]);
+      return true;
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Respuesta útil' }));
+    await waitFor(() => expect(calls).toEqual([['m1', { rating: 'up', reason: null, comment: null }]]));
+  });
+
+  it('shows the person\'s mark as pressed', () => {
+    row({ ...saved, feedback: { rating: 'down', reason: null, comment: null } } as ChatMessage, async () => true);
+    expect(screen.getByRole('button', { name: 'Respuesta no útil' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Respuesta útil' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('has no thumbs without an id from the server or without a way to save (the Setup playground)', () => {
+    row(finished, async () => true);
+    expect(screen.queryByRole('button', { name: 'Respuesta útil' })).toBeNull();
+    cleanup();
+    row(saved);
+    expect(screen.queryByRole('button', { name: 'Respuesta útil' })).toBeNull();
+    // The copy button stays either way.
+    expect(screen.getByRole('button', { name: 'Copiar respuesta' })).toBeTruthy();
   });
 });
