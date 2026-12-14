@@ -59,6 +59,18 @@ async function openVantiosPane(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'VantiOS · Acciones' }).first()).toBeVisible();
 }
 
+/** Takes orders.confirm away from the operator set again, leaving the seed as it was. */
+async function revokeOperatorConfirm(page: Page): Promise<void> {
+  await openVantiosPane(page);
+  const confirmBox = page.getByRole('checkbox', { name: 'Confirmar pedido · VantiOS' });
+  await expect(confirmBox).toBeChecked();
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await confirmBox.uncheck();
+  await clickSave(page);
+  await expect(page.getByText('Acciones de VantiOS guardadas.')).toBeVisible();
+  await expect(confirmBox).not.toBeChecked();
+}
+
 test.describe('VantiOS chat', () => {
   test('desktop: FAB, docked panel, streamed answer with a tool step, Esc returns focus', async ({ browser }, info) => {
     test.skip(!STUB_WIRED, 'needs E2E_LLM_STUB_URL and E2E_LLM_STUB_KEY (see run-e2e.sh)');
@@ -220,6 +232,9 @@ test.describe('VantiOS chat', () => {
     browser,
   }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
+    // Set once the grant is saved, cleared once it is taken away again: a failure in between still
+    // restores the seed in `finally`, so later tests and runs never see the operator holding it.
+    let granted = false;
     try {
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
       await expect(page.getByRole('heading', { level: 1, name: 'VantiOS' })).toBeVisible();
@@ -261,6 +276,7 @@ test.describe('VantiOS chat', () => {
       await confirmBox.check();
       await shot(page, info, 'permission-set-vantios-pane');
       await clickSave(page);
+      granted = true;
       await expect(page.getByText('Acciones de VantiOS guardadas.')).toBeVisible();
       await page.getByRole('button', { name: 'Editar', exact: true }).waitFor();
       await expect(confirmBox).toBeChecked();
@@ -274,16 +290,17 @@ test.describe('VantiOS chat', () => {
       await expect(operatorPill(shipRow)).toHaveCount(0);
 
       // Restore the seed: untick and save again.
-      await openVantiosPane(page);
-      await expect(confirmBox).toBeChecked();
-      await page.getByRole('button', { name: 'Editar', exact: true }).click();
-      await confirmBox.uncheck();
-      await clickSave(page);
-      await expect(page.getByText('Acciones de VantiOS guardadas.')).toBeVisible();
-      await expect(confirmBox).not.toBeChecked();
+      await revokeOperatorConfirm(page);
+      granted = false;
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
       await expect(operatorPill(confirmRow)).toHaveCount(0);
     } finally {
+      if (granted) {
+        // Best effort: the original failure is the one to report, not a failed cleanup.
+        await revokeOperatorConfirm(page).catch((error: unknown) => {
+          console.warn('could not take orders.confirm away from the operator set again:', error);
+        });
+      }
       await context.close();
     }
   });
