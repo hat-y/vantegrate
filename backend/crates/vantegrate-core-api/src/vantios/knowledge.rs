@@ -11,11 +11,45 @@ use vantegrate_core_store::vantios_knowledge::{GlobalChunk, SyncReport};
 /// Most characters of a chunk body (the column allows 4000).
 pub const MAX_CHUNK_CHARS: usize = 1500;
 
-/// Every global document: `(slug, text)`. Add a file here to publish it (T2 adds the real ones).
-pub const DOCUMENTS: &[(&str, &str)] = &[(
-    "empresa",
-    include_str!("../../../../knowledge/vantegrate/empresa.md"),
-)];
+/// Every global document: `(slug, text)`. Add a file here to publish it.
+pub const DOCUMENTS: &[(&str, &str)] = &[
+    (
+        "empresa",
+        include_str!("../../../../knowledge/vantegrate/empresa.md"),
+    ),
+    (
+        "sellium",
+        include_str!("../../../../knowledge/vantegrate/sellium.md"),
+    ),
+    (
+        "revio",
+        include_str!("../../../../knowledge/vantegrate/revio.md"),
+    ),
+    (
+        "commerce",
+        include_str!("../../../../knowledge/vantegrate/commerce.md"),
+    ),
+    (
+        "arconte",
+        include_str!("../../../../knowledge/vantegrate/arconte.md"),
+    ),
+    (
+        "metrix",
+        include_str!("../../../../knowledge/vantegrate/metrix.md"),
+    ),
+    (
+        "trazzo",
+        include_str!("../../../../knowledge/vantegrate/trazzo.md"),
+    ),
+    (
+        "seguridad",
+        include_str!("../../../../knowledge/vantegrate/seguridad.md"),
+    ),
+    (
+        "vantegrateos",
+        include_str!("../../../../knowledge/vantegrate/vantegrateos.md"),
+    ),
+];
 
 /// Chunks of every embedded document.
 pub fn global_chunks() -> Result<Vec<GlobalChunk>, String> {
@@ -178,6 +212,24 @@ mod tests {
             huge.iter()
                 .all(|c| c.body.chars().count() <= MAX_CHUNK_CHARS)
         );
+    }
+
+    #[test]
+    fn the_documents_list_has_company_security_platform_and_every_product() {
+        let slugs: Vec<_> = DOCUMENTS.iter().map(|(s, _)| *s).collect();
+        for expected in [
+            "empresa",
+            "sellium",
+            "revio",
+            "commerce",
+            "arconte",
+            "metrix",
+            "trazzo",
+            "seguridad",
+            "vantegrateos",
+        ] {
+            assert!(slugs.contains(&expected), "missing {expected}: {slugs:?}");
+        }
     }
 
     #[test]

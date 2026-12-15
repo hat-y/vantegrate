@@ -21,7 +21,8 @@ Texto de la sección.
 ```
 
 - La primera línea no vacía es `# Título`; después va una línea `Fuente: <URL o nombre de página>`
-  (se muestra como cita). Ambas son obligatorias.
+  (se muestra como cita). Ambas son obligatorias. Para un documento que no sale de una página web,
+  la fuente es el nombre de la página o del sistema (por ejemplo `Fuente: VantegrateOS`).
 - Cada `## Sección` es un chunk (con el título del documento y el nombre de la sección). Una
   sección larga se parte por párrafos en chunks de hasta 1500 caracteres. El texto antes de la
   primera sección es un chunk sin sección.
