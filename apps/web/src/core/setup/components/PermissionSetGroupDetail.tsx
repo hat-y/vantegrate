@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
@@ -283,7 +283,10 @@ function PermissionSetGroupDetailInner({ group, onGroupUpdated, onClone, onDelet
     }
   };
 
-  useEffect(() => {
+  // Layout effect, not a passive one: the «Reintentar» toast calls `saveRef.current`, and a passive effect
+  // can run after the screen already shows the toast, leaving a click on the previous `save` (with
+  // `saving` still true), which silently does nothing.
+  useLayoutEffect(() => {
     saveRef.current = () => void save();
   });
 

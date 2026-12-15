@@ -34,7 +34,7 @@
 //   - Lifecycle handlers use the canonical `ActionResult<T>` envelope from
 //     the actions module; no `as` cast is applied to the result.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/core/components/ui/Toast";
 import { SetupPageHeader } from "@/core/setup/components/ui";
 import {
@@ -323,7 +323,8 @@ export default function AssistantRuntimeSettings({
     toast,
   ]);
 
-  useEffect(() => {
+  // Layout effect: «Reintentar» in the error toast must call the save of the render that shows it.
+  useLayoutEffect(() => {
     saveRef.current = handleSave;
   }, [handleSave]);
 
