@@ -30,8 +30,9 @@ use vantegrate_core_store::password_tokens::{
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::{StoreError, TenantContext, TenantTx};
 use vantegrate_core_types::onboarding::{
-    ForgotPasswordRequest, ForgotPasswordResponse, InviteUserRequest, InviteUserResponse,
-    PasswordLinkPurpose, PasswordLinkResponse, PasswordTokenInfo, ResetPasswordRequest,
+    ForgotPasswordRequest, ForgotPasswordResponse, InvitationState, InvitationStatusResponse,
+    InviteUserRequest, InviteUserResponse, PasswordLinkPurpose, PasswordLinkResponse,
+    PasswordTokenInfo, ResetPasswordRequest,
 };
 use vantegrate_core_types::{FieldError, canonical_email};
 
@@ -59,6 +60,7 @@ pub fn admin_routes() -> Router<AppState> {
     Router::new()
         .route("/", post(invite_user))
         .route("/{id}/password-link", post(send_password_link))
+        .route("/{id}/invitation", get(invitation_status))
 }
 
 pub fn public_routes() -> Router<AppState> {
@@ -228,12 +230,15 @@ pub(crate) struct Invited {
     pub id: Uuid,
     pub email: String,
     pub display_name: String,
-    pub expires_at: DateTime<Utc>,
+    /// `None` when no invitation was issued.
+    pub expires_at: Option<DateTime<Utc>>,
 }
 
 /// The one way to create a user without a password chosen by anybody: the user gets an
 /// unrecoverable random hash and `must_change_password`, their permission sets, an invitation
 /// link (48 h) and an audit row, all in one transaction; the email goes out after the commit.
+/// [`create_user_deferring`] with `send_invitation == false` has no link and no email (audit action `user_create`
+/// instead of `user_invite`): the invitation is sent later from `password-link`.
 /// `409 CONFLICT` for an existing email (nothing is stored), `404 PERMISSION_SET_NOT_FOUND` for an
 /// unknown set, `503 EMAIL_NOT_SENT` when the user was saved but the mail could not be sent (the
 /// admin resends it from `password-link`).
@@ -241,6 +246,16 @@ pub(crate) async fn create_invited_user(
     state: &AppState,
     guard: &RequireCapability<SetupManage>,
     invite: Invite,
+) -> Result<Invited, ApiError> {
+    create_user_deferring(state, guard, invite, true).await
+}
+
+/// [`create_invited_user`] with the choice of not issuing the invitation yet.
+pub(crate) async fn create_user_deferring(
+    state: &AppState,
+    guard: &RequireCapability<SetupManage>,
+    invite: Invite,
+    send_invitation: bool,
 ) -> Result<Invited, ApiError> {
     let tenant = &guard.principal.tenant;
     let actor = guard.principal.user.id;
@@ -300,8 +315,11 @@ pub(crate) async fn create_invited_user(
             .await
             .map_err(|e| internal(&e))?;
     }
-    let (token, expires_at) =
-        issue_link(&mut tx, created.id, TokenPurpose::Invite, Some(actor)).await?;
+    let issued = if send_invitation {
+        Some(issue_link(&mut tx, created.id, TokenPurpose::Invite, Some(actor)).await?)
+    } else {
+        None
+    };
     let after = serde_json::json!({
         "email": created.email,
         "displayName": created.display_name,
@@ -309,7 +327,11 @@ pub(crate) async fn create_invited_user(
     });
     tx.insert_setup_audit(&SetupAuditEntry {
         actor,
-        action: "user_invite",
+        action: if issued.is_some() {
+            "user_invite"
+        } else {
+            "user_create"
+        },
         section: "users",
         target_type: "user",
         target_key: &created.id.to_string(),
@@ -321,6 +343,14 @@ pub(crate) async fn create_invited_user(
     let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
 
+    let Some((token, expires_at)) = issued else {
+        return Ok(Invited {
+            id: created.id,
+            email: created.email,
+            display_name: created.display_name,
+            expires_at: None,
+        });
+    };
     Delivery {
         state,
         tenant,
@@ -336,7 +366,7 @@ pub(crate) async fn create_invited_user(
         id: created.id,
         email: created.email,
         display_name: created.display_name,
-        expires_at,
+        expires_at: Some(expires_at),
     })
 }
 
@@ -371,7 +401,7 @@ async fn invite_user(
             keys.push(key);
         }
     }
-    let invited = create_invited_user(
+    let invited = create_user_deferring(
         &state,
         &guard,
         Invite {
@@ -380,6 +410,7 @@ async fn invite_user(
             role: None,
             permission_set_keys: keys.clone(),
         },
+        req.send_invitation,
     )
     .await?;
     let body = InviteUserResponse {
@@ -387,14 +418,43 @@ async fn invite_user(
         email: invited.email,
         display_name: invited.display_name,
         permission_set_keys: keys,
-        expires_at: iso(invited.expires_at),
+        expires_at: invited.expires_at.map(iso),
+        invitation_sent: invited.expires_at.is_some(),
     };
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }
 
+/// `GET /api/v1/admin/users/{id}/invitation` (200): `pending` (created without sending the
+/// invitation), `sent` or `accepted` (the person already has a password).
+async fn invitation_status(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+    Path(id): Path<String>,
+) -> Result<Json<InvitationStatusResponse>, ApiError> {
+    let user_id = Uuid::parse_str(&id).map_err(|_| ApiError::user_not_found())?;
+    let mut tx = state
+        .store
+        .begin_tenant(&guard.principal.tenant)
+        .await
+        .map_err(|e| internal(&e))?;
+    let user = tx
+        .find_user_by_id(user_id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(ApiError::user_not_found)?;
+    let state = if !user.must_change_password {
+        InvitationState::Accepted
+    } else if tx.has_invitation(user.id).await.map_err(|e| internal(&e))? {
+        InvitationState::Sent
+    } else {
+        InvitationState::Pending
+    };
+    Ok(Json(InvitationStatusResponse { state }))
+}
+
 /// `POST /api/v1/admin/users/{id}/password-link` (202): emails a fresh link to the user. For a
-/// user who was invited and never set a password it is the invitation again (48 h), otherwise a
-/// recovery link (1 h). `503 EMAIL_NOT_SENT` when the mail could not be sent.
+/// user who never set a password it is the invitation (48 h), also when none was ever issued;
+/// otherwise a recovery link (1 h). `503 EMAIL_NOT_SENT` when the mail could not be sent.
 async fn send_password_link(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
@@ -419,9 +479,9 @@ async fn send_password_link(
             "the user is not active",
         ));
     }
-    let purpose = if user.must_change_password
-        && tx.has_invitation(user.id).await.map_err(|e| internal(&e))?
-    {
+    // Someone who never chose a password gets the invitation, also when none was ever issued
+    // (a user created with `sendInvitation: false`).
+    let purpose = if user.must_change_password {
         TokenPurpose::Invite
     } else {
         TokenPurpose::Reset
