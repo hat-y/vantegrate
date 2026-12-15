@@ -22,7 +22,7 @@ Rama `feat/vantios-knowledge`. Orden elegido: conocimiento + prompt primero; des
 - [x] T4 · S6 · Grants de lectura por app para VantiOS · worker · commit 3dd716e (Risk: item 2/3)
 - [x] T5 · S7 · Sección Modelos dentro de Consumo y topes (L8) · design + worker · commit a0eef6e
 - [ ] T6 · S3 (etapa vectorial) · pgvector + embeddings · worker · commit — (Risk: item 5)
-- [x] T7 · S8 · Adjuntos en VantiOS · worker · commit 1ff75b4 (Risk: item 2)
+- [x] T7 · S8 · Adjuntos en VantiOS · worker · commits a2dee1d, 71dd891, 2a0bc52, 8b44155 (Risk: item 2)
 - [ ] T8 · S8 · Notas de voz en VantiOS · worker · commit —
 
 ## Log
@@ -40,3 +40,5 @@ Rama `feat/vantios-knowledge`. Orden elegido: conocimiento + prompt primero; des
 - **L11** T5 commit a0eef6e: sección Modelos en Consumo y topes, «Modelos» fuera del nav, redirect a `#modelos`; web typecheck/lint/test completos en verde (3268). Assess: medium, sin revisión debida. e2e no corrido.
 - **L12** Decisiones: embeddings "El que exponga OpenRouter" (OpenRouter tiene `POST /api/v1/embeddings`, p. ej. `openai/text-embedding-3-small`); adjuntos "Imágenes, PDF, Word / texto"; voz "Seria mandar audio y que se transcriba para que lo entienda el modelo" (OpenRouter `POST /api/v1/audio/transcriptions`); entrega "PRs encadenados (recomendado)": PR1 conocimiento+prompt+contenido, PR2 permisos de lectura, PR3 modelos en Consumo.
 - **L13** T7: adjuntos (PNG/JPEG/WebP, PDF, .docx, .txt/.md; 5 por mensaje; tipo por magic bytes; `ai_attachments` 0058 con RLS; objetos por tenant; solo el dueño los lee). DEFLATE escrito a mano reemplazado por `miniz_oxide 0.8.9` (+ `adler2 2.0.1`), única dependencia nueva. Suite de contratos completa en verde (1157 s), web 3289 tests. Limitación: un mensaje con adjuntos todavía exige texto.
+- **L14** T7 partido en 3 commits porque la revisión nativa superó su presupuesto de contexto (`lens_context_budget_exceeded`). Revisiones nativas aprobadas: a2dee1d (`review-cd3c87d95ffa71cd`; avisos: upload hasta 100 MiB en memoria sin límite de concurrencia, objetos huérfanos si falla el borrado del bucket), 71dd891 (`review-0b3c8f59c4595ede`; avisos: estimación de tamaño de partes aproximada), 2a0bc52 (`review-00344534594fac50`; avisos: lista de extensiones duplicada en Composer, chips de otro hilo sin limpiar, carrera en el tope local de 5). CI de #79 (re-run), #80 y #81 en verde; el fallo inicial de #79 fue `arconte_documents_rust::pins::reprocess_and_export…` (timing, ajeno).
+- **L15** Verificador independiente T7: bloqueo real — decodificación de entidades del .docx cuadrática (1M `&` sin `;` = 16 s; DoS con un .docx chico). Arreglado en 8b44155 (busca `;` solo en 11 bytes), test de regresión RED 17,7 s → GREEN; fmt/clippy/115 tests vantios en árbol limpio. Avisos no bloqueantes: el BFF bufferiza la subida en Node; `"` en el nombre de archivo dentro del cerco (cosmético); adjuntos pendientes no enviados quedan hasta el borrado de la conversación.
