@@ -1,4 +1,4 @@
-# Production deploy of the Rust backend, mirroring braviktools-back's platform compose
+# Production deploy of the Rust backend (layout originally mirrored braviktools-back's platform compose; the shared Caddy is now ops/platform/Caddyfile)
 # (scripts/platform/templates/docker-compose.platform.yml): single API instance, Postgres in the
 # same stack on an internal-only network, API on the shared external `edge` network
 # (vantegrate_default) so the platform's Caddy can reverse_proxy to it, no published host ports,

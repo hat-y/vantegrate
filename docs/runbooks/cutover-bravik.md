@@ -309,13 +309,10 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
      `/api/health`) sin tocar `core-api`. Usa el mismo `JWT_SECRET` de `vars.env` (debe ser el de la API).
      Variable opcional del repo: `WEB_PUBLIC_HOST` (si no, usa `BACKEND_PUBLIC_HOST`) para el smoke público.
      Rollback automático a la imagen previa (`.previous_web_image`); en el primer deploy detiene `web`.
-  3. **Caddy (a cargo del operador):** pegar el bloque de `ops/caddy/tenant-host.caddy` en
-     `scripts/platform/templates/Caddyfile` de **braviktools-back** (otro repo; este repo no lo edita) y
-     aplicar la plataforma. **Es obligatorio persistirlo ahí:** cada `platform.sh apply` re-renderiza el
-     `/opt/platform/Caddyfile` vivo desde esa plantilla y borra cualquier bloque agregado a mano. El bloque
-     de `bravik.my.vantegrateos.com` agregado a mano en el paso 1.3 se reemplaza por este (misma línea de
-     sitio; más tenants se agregan separados por coma en esa línea). Hasta que el bloque esté vivo, `/` y
-     `/api/health` siguen cayendo en la API (404) y el smoke de `web-cd` falla con ese mensaje.
+  3. **Caddy:** el bloque de tenants vive en `ops/platform/Caddyfile` de este repo y lo despliega
+     `.github/workflows/platform-cd.yml` (valida, recarga Caddy sin corte y prueba todos los dominios). Desde
+     2026-12-15 braviktools-back ya no administra la plataforma de la VM: no editar `/opt/platform/Caddyfile`
+     a mano ni correr `platform.sh apply`. Más tenants se agregan en la línea de sitio de ese bloque, por PR.
   4. **Reparto por path** (detalle y evidencia en el encabezado del archivo `.caddy`): a la **API** van
      `/api/v1/*`, `/readyz`, `/livez`, `/webhooks/meta/*`, el chat público y de n8n (`/api/chat/send`,
      `GET /api/chat/messages`, `/api/chat/needs-human`, `/api/chat/display-name`), `/api/chat/folders/*`,
@@ -334,10 +331,8 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
      `{"status":"ok",...}` (la web); `/readyz` → 200 `{"db":"up"}` (la API); login con el admin de bravik
      (cambio de contraseña forzado, 5.3); la consola `/sellium/chat-console` lista conversaciones; el
      widget (7.4) sigue enviando por `POST /api/chat/send`.
-  6. **Pendiente conocido (preexistente, fuera de alcance):** los bloques `htglobal.vantegrateos.com` y
-     `usaautopartsexport.vantegrateos.com` del Caddyfile vivo también se agregaron a mano y se pierden en el
-     próximo `platform apply`, igual que el de bravik antes de este paso; hay que persistirlos en la misma
-     plantilla de braviktools-back.
+  6. **Resuelto (2026-12-15):** `htglobal.vantegrateos.com` y `usaautopartsexport.vantegrateos.com` están en
+     `ops/platform/Caddyfile` junto con el resto de los sitios de la VM.
   7. **Límite de login por IP:** el BFF de la web llama a la API por la red interna sin reenviar
      `X-Forwarded-For`, así que los logins que pasan por la web comparten el cupo por IP de la API
      (`LOGIN_RATE_IP_*`, el peer es el contenedor `web`, que no está en `TRUSTED_PROXIES`). Vigilar 429 de login
