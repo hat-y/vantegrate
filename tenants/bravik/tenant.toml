@@ -43,6 +43,10 @@ grants = [
     "tool.chat-console-transfer:execute",
     # VantiOS: use the chat, attach files, voice, see consumption.
     "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
+    # VantiOS reads (0056/0057): knowledge and what each screen already allows.
+    "tool.vantios-knowledge:execute", "tool.vantios-records-read:execute",
+    "tool.vantios-arconte-read:execute", "tool.vantios-sellium-read:execute",
+    "tool.vantios-console-read:execute",
     "tool.vantios-usage:execute",
     # Close/reopen and discard (conversation header).
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
