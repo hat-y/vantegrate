@@ -91,41 +91,6 @@ echo "[e2e] seeding acme, globex and bravik (as $MIGRATOR_ROLE)"
 MIGRATION_DATABASE_URL="$MIGRATOR_URL" SEED_PASSWORD="$E2E_PASSWORD" \
 SEED_TENANTS_DIR="$REPO_ROOT/tenants" "$BIN" seed-dev
 
-# S29: one tenant created by the REAL `provision` command (as vantegrate_migrator), so the suite meets
-# a user holding a one-time password (`must_change_password`) exactly as production creates it. Chosen
-# over a SQL helper because it is the production path, needs no test-only code and is deterministic:
-# the file is fixed and the printed `email<TAB>password` line is handed to Playwright.
-PROVISION_SLUG="e2e-provisioned"
-mkdir -p "$LOG_DIR/provision"
-cat >"$LOG_DIR/provision/$PROVISION_SLUG.toml" <<TOML
-slug = "$PROVISION_SLUG"
-name = "E2E Provisioned"
-modules = []
-
-[[profiles]]
-slug = "default"
-label = "Default"
-
-[[permission_sets]]
-key = "system_administrator"
-label = "Administrador del sistema"
-grants = ["setup:manage"]
-
-[[users]]
-email = "first-admin@$PROVISION_SLUG.example.test"
-display_name = "First Admin"
-profile = "default"
-permission_sets = ["system_administrator"]
-TOML
-echo "[e2e] provisioning $PROVISION_SLUG (as $MIGRATOR_ROLE)"
-PROVISIONED_LINE="$(MIGRATION_DATABASE_URL="$MIGRATOR_URL" "$BIN" provision --file "$LOG_DIR/provision/$PROVISION_SLUG.toml")"
-E2E_PROVISIONED_EMAIL="${PROVISIONED_LINE%%$'\t'*}"
-E2E_PROVISIONED_PASSWORD="${PROVISIONED_LINE#*$'\t'}"
-if [[ -z "$E2E_PROVISIONED_EMAIL" || "$E2E_PROVISIONED_EMAIL" == "$PROVISIONED_LINE" || -z "$E2E_PROVISIONED_PASSWORD" ]]; then
-  echo "[e2e] provision printed no email<TAB>password line" >&2
-  exit 1
-fi
-
 # Waits for a URL to answer 2xx; fails fast when the process died.
 wait_ready() {
   local name="$1" pid="$2" url="$3" log="$4" tries="$5"
@@ -148,6 +113,47 @@ for _ in $(seq 1 40); do
   grep -q listening "$LOG_DIR/smtp_sink.log" 2>/dev/null && break
   sleep 0.25
 done
+
+# S29: one tenant created by the REAL `provision` command (as vantegrate_migrator), exactly as
+# production creates it: the first admin gets an INVITATION e-mail (no password is ever printed), so
+# provision needs the mailer: it runs against the SMTP sink started above, and the invitation lands
+# in the mail dir where password.spec.ts reads it. The file is fixed, so the run is deterministic.
+PROVISION_SLUG="e2e-provisioned"
+E2E_PROVISIONED_EMAIL="first-admin@$PROVISION_SLUG.example.test"
+mkdir -p "$LOG_DIR/provision"
+cat >"$LOG_DIR/provision/$PROVISION_SLUG.toml" <<TOML
+slug = "$PROVISION_SLUG"
+name = "E2E Provisioned"
+modules = []
+
+[[profiles]]
+slug = "default"
+label = "Default"
+
+[[permission_sets]]
+key = "system_administrator"
+label = "Administrador del sistema"
+grants = ["setup:manage"]
+
+[[users]]
+email = "$E2E_PROVISIONED_EMAIL"
+display_name = "First Admin"
+profile = "default"
+permission_sets = ["system_administrator"]
+TOML
+echo "[e2e] provisioning $PROVISION_SLUG (as $MIGRATOR_ROLE; invitation goes to the SMTP sink)"
+MIGRATION_DATABASE_URL="$MIGRATOR_URL" BASE_DOMAIN=localhost \
+SMTP_HOST="$HOST" SMTP_PORT="$SMTP_PORT_E2E" SMTP_SECURITY=none \
+SMTP_USERNAME=sink-user SMTP_PASSWORD=sink-password-for-tests-only \
+SMTP_FROM="Vantegrate <noreply@vantegrate.test>" \
+PUBLIC_WEB_URL_TEMPLATE="http://{slug}.localhost:$WEB_PORT" \
+  "$BIN" provision --file "$LOG_DIR/provision/$PROVISION_SLUG.toml" >"$LOG_DIR/provision.log" 2>&1 \
+  || { echo "[e2e] provision failed:" >&2; cat "$LOG_DIR/provision.log" >&2; exit 1; }
+if ! grep -rqs "$E2E_PROVISIONED_EMAIL" "$MAIL_DIR"; then
+  echo "[e2e] provision sent no invitation to $E2E_PROVISIONED_EMAIL (mail dir $MAIL_DIR)" >&2
+  exit 1
+fi
+
 
 echo "[e2e] starting the API on $HOST:$API_PORT as $APP_ROLE"
 # Each server runs in its own process group (setpgrp): cleanup signals the whole group.
@@ -199,6 +205,5 @@ rc=0
 E2E_WEB_PORT="$WEB_PORT" E2E_API_URL="http://$HOST:$API_PORT" E2E_PASSWORD="$E2E_PASSWORD" \
 E2E_OUTPUT_DIR="$LOG_DIR/playwright-results" E2E_MAIL_DIR="$MAIL_DIR" \
 E2E_PROVISIONED_SLUG="$PROVISION_SLUG" E2E_PROVISIONED_EMAIL="$E2E_PROVISIONED_EMAIL" \
-E2E_PROVISIONED_PASSWORD="$E2E_PROVISIONED_PASSWORD" \
   ./node_modules/.bin/playwright test "$@" || rc=$?
 exit $rc
