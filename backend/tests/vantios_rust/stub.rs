@@ -60,12 +60,22 @@ pub(crate) fn models_body() -> Value {
         "0.0000004",
     );
     lite["pricing"]["input_cache_read"] = json!("0.00000001");
+    // The one model that publishes `input_modalities` takes no images (attachments.rs relies on it).
+    let mut free = model(
+        "vendor/free-model",
+        "Vendor: Free",
+        32_000,
+        json!(["tools"]),
+        "0",
+        "0",
+    );
+    free["architecture"] = json!({"input_modalities": ["text"]});
     json!({"data": [
         luna,
         lite,
         model("google/gemini-2.5-flash", "Google: Gemini 2.5 Flash", 1_048_576, json!(["tools"]), "0.0000003", "0.0000025"),
         model("google/gemini-2.5-pro", "Google: Gemini 2.5 Pro", 1_048_576, json!(["tools"]), "0.00000125", "0.00001"),
-        model("vendor/free-model", "Vendor: Free", 32_000, json!(["tools"]), "0", "0"),
+        free,
         model("vendor/no-tools", "Vendor: No tools", 32_000, json!(["temperature"]), "0.000001", "0.000002"),
     ]})
 }
@@ -90,6 +100,29 @@ impl Call {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The `content` of the last user message: a string, or an array of blocks when the message
+    /// carries images or files (`text`, `image_url`, `file`).
+    pub fn last_user_content(&self) -> Value {
+        self.body["messages"]
+            .as_array()
+            .and_then(|m| m.iter().rev().find(|m| m["role"] == "user"))
+            .map(|m| m["content"].clone())
+            .unwrap_or(Value::Null)
+    }
+
+    /// The text of the last user message (the text blocks joined, when it is an array).
+    pub fn last_user_text(&self) -> String {
+        match self.last_user_content() {
+            Value::String(s) => s,
+            Value::Array(blocks) => blocks
+                .iter()
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        }
     }
 
     /// The content of the tool messages of the request.
@@ -188,10 +221,16 @@ fn scenario(body: &Value) -> (String, Vec<String>, bool) {
     let last_user = messages.iter().rposition(|m| m["role"] == "user");
     let (text, after) = match last_user {
         Some(i) => (
-            messages[i]["content"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
+            match &messages[i]["content"] {
+                Value::String(s) => s.clone(),
+                // Text blocks of a message that carries images or files.
+                Value::Array(blocks) => blocks
+                    .iter()
+                    .filter_map(|b| b["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                _ => String::new(),
+            },
             &messages[i + 1..],
         ),
         None => (String::new(), &messages[..0]),

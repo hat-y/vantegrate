@@ -85,7 +85,8 @@ create_hardened_database "$DB_NAME"
 echo "[rust] building"
 cd "$REPO_ROOT/backend"
 cargo build --quiet -p vantegrate-core-api
-BIN="$REPO_ROOT/backend/target/debug/vantegrate-core-api"
+TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/backend/target}"
+BIN="$TARGET_DIR/debug/vantegrate-core-api"
 
 echo "[rust] migrating (as $MIGRATOR_ROLE)"
 MIGRATION_DATABASE_URL="$MIGRATOR_URL" "$BIN" migrate
@@ -118,7 +119,7 @@ fi
 echo "[rust] starting the SMTP sink on $HOST:$SMTP_SINK_PORT"
 mkdir -p "$SMTP_SINK_DIR"
 cargo build --quiet -p vantegrate-integration-tests --example smtp_sink
-perl -e 'setpgrp(0, 0); exec @ARGV' "$REPO_ROOT/backend/target/debug/examples/smtp_sink" \
+perl -e 'setpgrp(0, 0); exec @ARGV' "$TARGET_DIR/debug/examples/smtp_sink" \
   --port "$SMTP_SINK_PORT" --dir "$SMTP_SINK_DIR" >"$LOG_DIR/smtp_sink.log" 2>&1 &
 SINK_PID=$!
 disown "$SINK_PID"
@@ -329,7 +330,7 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
-    --skip writes:: --skip orders:: --skip stats:: --skip knowledge:: --skip permissions::
+    --skip writes:: --skip orders:: --skip stats:: --skip knowledge:: --skip permissions:: --skip attachments::
 # vantios_rust is split by module (lesson 7: the whole suite took ~212 s locally, 70% of its alarm,
 # and went past 300 s on the CI runner); every part keeps its own 300 s alarm.
 # writes:: alone then took ~231 s on CI (77%) and once went past 300 s, so it is split again:
@@ -364,6 +365,13 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 knowledge::
+# attachments:: runs apart (lesson 7): its own partition and its own 300 s alarm, so the first part
+# keeps its margin. It needs the main server's object storage (MinIO) and the OpenRouter stand-in.
+echo "[rust] vantios_rust attachments (grant + setting, size and magic-byte validation, storage under the tenant, owner-only fetch, images/PDF/text reach the model, model without vision refused, one message per file, five per message)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 attachments::
 
 echo "[rust] assistant_runtime_rust (assistant runtime: licence then setup:manage, draft lifecycle + generated template + validation, preview, publish replaces the previous published row, archive, duplicate, personality, chat-test against a stand-in OpenRouter with the draft prompt, chat-test-real against a stand-in n8n with the published prompt, n8n published read behind the provider gate, audit rows, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \

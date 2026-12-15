@@ -13,6 +13,8 @@
 mod actions;
 pub(crate) mod actions_catalog;
 mod admin;
+mod attachment_files;
+pub mod attachments;
 mod conversations;
 pub mod knowledge;
 mod models;
@@ -137,6 +139,12 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/prefs", get(user::read_prefs).put(user::write_prefs))
         .route("/suggestions", get(user::suggestions))
+        .route("/threads/{id}/attachments", post(attachments::upload))
+        .route("/attachments/config", get(attachments::config))
+        .route(
+            "/attachments/{id}",
+            get(attachments::download).delete(attachments::remove),
+        )
         .route("/threads/{id}/runs", post(run))
         .route("/threads/{id}/runs/{run_id}", get(replay))
         .route(
@@ -361,6 +369,10 @@ async fn read_thread(
         .list_ai_feedback_of(thread.id, guard.principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
+    let files = tx
+        .list_ai_attachments_of_thread(thread.id)
+        .await
+        .map_err(|e| internal(&e))?;
     let messages: Vec<VantiosMessageDto> = messages
         .into_iter()
         .filter_map(|m| {
@@ -380,6 +392,14 @@ async fn read_thread(
                     .iter()
                     .find(|f| f.message_id == m.id)
                     .and_then(conversations::feedback_dto),
+                attachments: Some(
+                    files
+                        .iter()
+                        .filter(|f| f.message_id == Some(m.id))
+                        .map(attachments::dto)
+                        .collect::<Vec<_>>(),
+                )
+                .filter(|list| !list.is_empty()),
             })
         })
         .collect();
@@ -422,6 +442,7 @@ async fn run(
         ));
     }
     let principal = guard.principal;
+    let attachment_ids = attachments::parse_ids(req.attachment_ids.as_deref())?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let thread = tx
         .find_ai_thread(id, principal.user.id)
@@ -457,6 +478,30 @@ async fn run(
         return Ok(sse_response(&[event], run_id));
     };
 
+    // Files of this message: the grant and the setting are asked again at send time, the files
+    // must be the caller's own pending ones, and the chosen model must be able to see images.
+    // Their bytes are read now so a failure is told to the person before anything is stored.
+    let delimiter = new_data_delimiter();
+    let loaded = if attachment_ids.is_empty() {
+        Vec::new()
+    } else {
+        attachments::ensure_allowed(&principal, settings.attachments_enabled)?;
+        let rows = tx
+            .find_pending_ai_attachments(thread.id, principal.user.id, &attachment_ids)
+            .await
+            .map_err(|e| internal(&e))?;
+        if rows.len() != attachment_ids.len() {
+            return Err(attachments::not_available());
+        }
+        let loaded = attachments::load(&state, &principal, rows).await?;
+        if attachments::has_images(&loaded) && !models::accepts_images(&state, &choice.model).await
+        {
+            return Err(attachments::model_without_images(&choice.model));
+        }
+        loaded
+    };
+    let user_message = attachments::user_message(text.clone(), &loaded, &delimiter)?;
+
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
     let nav = assemble_navigation(&rows, &principal);
     let chip = req.context.as_ref().and_then(|c: &VantiosRunContext| {
@@ -468,13 +513,29 @@ async fn run(
         .ai_role_label(principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
-    let past = tx
+    let mut past = tx
         .list_ai_messages(thread.id)
         .await
         .map_err(|e| internal(&e))?;
-    tx.insert_ai_message(thread.id, "user", &text, &serde_json::json!([]))
+    let earlier_files = tx
+        .list_ai_attachments_of_thread(thread.id)
         .await
         .map_err(|e| internal(&e))?;
+    attachments::note_earlier_files(&mut past, &earlier_files, &delimiter);
+    let message_row = tx
+        .insert_ai_message(thread.id, "user", &text, &serde_json::json!([]))
+        .await
+        .map_err(|e| internal(&e))?;
+    if !attachment_ids.is_empty() {
+        let linked = tx
+            .link_ai_attachments(message_row, thread.id, principal.user.id, &attachment_ids)
+            .await
+            .map_err(|e| internal(&e))?;
+        if usize::try_from(linked).ok() != Some(attachment_ids.len()) {
+            // Another request took a file first (the same file sent twice): nothing is stored.
+            return Err(attachments::not_available());
+        }
+    }
     // Where the person was and which prompt layers this run uses: what an administrator needs to
     // diagnose the turn later (S27, S30).
     let stored = tx
@@ -532,7 +593,7 @@ async fn run(
     };
     let mut messages = run::system_messages(profile.as_ref(), app, &runtime);
     messages.extend(run::history_window(&past));
-    messages.push(vantegrate_core_outbound::LlmMessage::User { content: text });
+    messages.push(user_message);
 
     let catalog = catalog(&principal);
     let price = models::price_for(&state, &choice.model).await;
@@ -551,7 +612,7 @@ async fn run(
         principal,
         nav,
         chip,
-        delimiter: new_data_delimiter(),
+        delimiter,
         thread_id: thread.id,
     };
     let (client_tx, client_rx) = mpsc::channel::<Result<Bytes, Infallible>>(CLIENT_BUFFER);

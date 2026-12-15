@@ -1910,6 +1910,29 @@ export interface VantiosActionDto {
 	permissionSets: VantiosActionPermissionSet[];
 }
 
+/**
+ * What the Composer may offer for attaching (`GET /api/v1/ai/attachments/config`). The backend
+ * decides: `enabled` is the tenant setting AND the caller's grant `tool.vantios-attachments`.
+ */
+export interface VantiosAttachmentConfigDto {
+	enabled: boolean;
+	/** Largest file, in whole MiB (the tenant setting, capped by the storage ceiling). */
+	maxMb: number;
+	/** Most files per message. */
+	maxFiles: number;
+	/** Accepted media types (the real type is checked on the bytes, not on this list). */
+	accept: string[];
+}
+
+/** A file attached to a message. `kind` is `image`, `pdf`, `docx` or `text`. */
+export interface VantiosAttachmentDto {
+	id: string;
+	name: string;
+	kind: string;
+	contentType: string;
+	sizeBytes: number;
+}
+
 /** Totals of one conversation (the strip over the detail). */
 export interface VantiosConversationTotalsDetailDto {
 	tokensIn: number;
@@ -2132,6 +2155,8 @@ export interface VantiosMessageDto {
 	createdAt: string;
 	/** The person's own thumb on this answer (S28); absent when there is none. */
 	feedback?: VantiosFeedbackDto;
+	/** The files that came with this message (user messages only); absent when there are none. */
+	attachments?: VantiosAttachmentDto[];
 }
 
 /** Where the model list came from. */
@@ -2347,6 +2372,11 @@ export interface VantiosRunContext {
 export interface VantiosRunRequest {
 	text: string;
 	context?: VantiosRunContext;
+	/**
+	 * Ids of files uploaded to this conversation (`POST /threads/:id/attachments`) that travel
+	 * with the message; at most [`ATTACHMENT_MAX_FILES`].
+	 */
+	attachmentIds?: string[];
 }
 
 /** A suggested question shown in an empty chat of an app (up to 4 per app). */

@@ -13,6 +13,7 @@ mod onboarding;
 mod licence_guard;
 
 mod actions;
+mod attachments;
 mod conversations;
 mod diagnosis;
 mod knowledge;

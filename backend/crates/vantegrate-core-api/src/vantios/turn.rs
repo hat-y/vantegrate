@@ -339,6 +339,9 @@ fn message_chars(m: &LlmMessage) -> usize {
     match m {
         LlmMessage::System { content } | LlmMessage::User { content } => content.chars().count(),
         LlmMessage::Tool { content, .. } => content.chars().count(),
+        LlmMessage::UserParts { content, parts } => {
+            content.chars().count() + parts.iter().map(|p| p.approx_chars()).sum::<usize>()
+        }
         LlmMessage::Assistant {
             content,
             tool_calls,

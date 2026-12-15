@@ -33,8 +33,8 @@ pub use error::{
 #[cfg(any(test, feature = "test-util"))]
 pub use llm::FakeProvider;
 pub use llm::{
-    LlmChunk, LlmError, LlmFuture, LlmMessage, LlmProvider, LlmRequest, LlmStream, LlmToolCall,
-    LlmToolDef,
+    LlmChunk, LlmError, LlmFuture, LlmMessage, LlmPart, LlmProvider, LlmRequest, LlmStream,
+    LlmToolCall, LlmToolDef,
 };
 pub use llm_openrouter::OpenRouterProvider;
 pub use meta::{

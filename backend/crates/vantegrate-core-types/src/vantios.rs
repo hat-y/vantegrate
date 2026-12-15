@@ -15,7 +15,8 @@ use typeshare::typeshare;
 /// "see consumption" are execute grants of their own tool, like the chat console tools).
 /// `vantios` opens and uses the chat at all; it gates every `/api/v1/ai/*` route.
 pub const TOOL_VANTIOS: &str = "vantios";
-/// Attach files to a message (declared now, its endpoints come in a later phase).
+/// Attach files to a message (S8 of vantios-knowledge): images, PDF, Word and plain text. Needs
+/// the tenant setting `attachments_enabled` too.
 pub const TOOL_ATTACHMENTS: &str = "vantios-attachments";
 /// Dictate by voice (declared now, its endpoints come in a later phase).
 pub const TOOL_VOICE: &str = "vantios-voice";
@@ -146,6 +147,40 @@ pub struct VantiosMessageDto {
     /// The person's own thumb on this answer (S28); absent when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback: Option<VantiosFeedbackDto>,
+    /// The files that came with this message (user messages only); absent when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<VantiosAttachmentDto>>,
+}
+
+/// At most this many files travel with one message.
+pub const ATTACHMENT_MAX_FILES: usize = 5;
+
+/// What the Composer may offer for attaching (`GET /api/v1/ai/attachments/config`). The backend
+/// decides: `enabled` is the tenant setting AND the caller's grant `tool.vantios-attachments`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosAttachmentConfigDto {
+    pub enabled: bool,
+    /// Largest file, in whole MiB (the tenant setting, capped by the storage ceiling).
+    pub max_mb: u32,
+    /// Most files per message.
+    pub max_files: u32,
+    /// Accepted media types (the real type is checked on the bytes, not on this list).
+    pub accept: Vec<String>,
+}
+
+/// A file attached to a message. `kind` is `image`, `pdf`, `docx` or `text`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosAttachmentDto {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub content_type: String,
+    #[typeshare(serialized_as = "i32")]
+    pub size_bytes: i64,
 }
 
 /// One tool call of an assistant message ("Usó N herramientas · X s").
@@ -181,6 +216,10 @@ pub struct VantiosRunRequest {
     pub text: String,
     #[serde(default)]
     pub context: Option<VantiosRunContext>,
+    /// Ids of files uploaded to this conversation (`POST /threads/:id/attachments`) that travel
+    /// with the message; at most [`ATTACHMENT_MAX_FILES`].
+    #[serde(default)]
+    pub attachment_ids: Option<Vec<String>>,
 }
 
 /// Where the person is when asking (the chip over the composer).
@@ -1130,6 +1169,7 @@ mod tests {
             tool_trace: vec![],
             created_at: "2026-12-11T10:00:00+00:00".into(),
             feedback: None,
+            attachments: None,
         };
         assert_eq!(
             serde_json::to_value(&message).unwrap(),
@@ -1142,6 +1182,42 @@ mod tests {
         let ctx = request.context.unwrap();
         assert_eq!(ctx.component_key.as_deref(), Some("K"));
         assert_eq!(ctx.record_id.as_deref(), Some("r"));
+        let with_files: VantiosRunRequest =
+            serde_json::from_value(json!({"text":"hola","attachmentIds":["a","b"]})).unwrap();
+        assert_eq!(
+            with_files.attachment_ids.as_deref().map(<[String]>::len),
+            Some(2)
+        );
+        assert!(request.attachment_ids.is_none(), "absent means no files");
+        let attachment = VantiosAttachmentDto {
+            id: "a".into(),
+            name: "foto.png".into(),
+            kind: "image".into(),
+            content_type: "image/png".into(),
+            size_bytes: 12,
+        };
+        assert_eq!(
+            serde_json::to_value(&attachment).unwrap(),
+            json!({"id":"a","name":"foto.png","kind":"image","contentType":"image/png","sizeBytes":12})
+        );
+        let with_attachment = VantiosMessageDto {
+            attachments: Some(vec![attachment]),
+            ..message.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&with_attachment).unwrap()["attachments"][0]["name"],
+            "foto.png"
+        );
+        let config = VantiosAttachmentConfigDto {
+            enabled: true,
+            max_mb: 10,
+            max_files: 5,
+            accept: vec!["image/png".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(&config).unwrap(),
+            json!({"enabled":true,"maxMb":10,"maxFiles":5,"accept":["image/png"]})
+        );
         let no_context: VantiosRunRequest =
             serde_json::from_value(json!({"text":"hola","context":null})).unwrap();
         assert!(no_context.context.is_none());
