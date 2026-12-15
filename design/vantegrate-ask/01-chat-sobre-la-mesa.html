@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vantegrate · Chat sobre la mesa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --color-primary:#0B1058;
+  --color-primary-strong:#060A2A;
+  --color-primary-soft:#E8EAF5;
+  --color-background:#F7F5F1;
+  --color-surface:#FFFFFF;
+  --color-surface-alt:#F1F5F9;
+  --color-surface-workspace:#F5F0E8;
+  --color-text-main:#0B1058;
+  --color-text-muted:#5C6470;
+  --color-border-subtle:#E2E8F0;
+  --color-border-strong:#CBD5E1;
+  --font-body:'Inter',system-ui,sans-serif;
+  --font-display:'Outfit','Inter',system-ui,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --ink:#07091F;
+  --ink-2:#12183A;
+  --paper:#F7F5F1;
+  --mist:#C9D2F0;
+  --line:rgba(201,210,240,.16);
+  --gold:#E5B44B;
+  --crystal:#22D3EE;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  font:400 14px/20px var(--font-body);
+  color:var(--color-text-main);
+  background:var(--color-background);
+  min-height:100vh;
+}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
+::selection{background:var(--color-primary-soft)}
+input{caret-color:var(--color-primary)}
+
+.top{position:sticky;top:0;z-index:20;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle)}
+.top-in{height:56px;display:flex;align-items:center;gap:16px;padding:0 24px}
+.logo{font-family:var(--font-display);font-weight:600;font-size:22px;letter-spacing:-0.03em;color:var(--color-primary);text-decoration:none}
+.apps{font-weight:600}
+.tabs{height:48px;display:flex;align-items:flex-end;gap:4px;padding:0 24px;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle)}
+.tabs a{text-decoration:none;padding:10px 14px;border-radius:8px 8px 0 0;color:var(--color-text-muted);font-weight:600}
+.tabs a[aria-current="page"]{background:var(--color-background);color:var(--color-primary)}
+
+.page{padding:24px 24px 160px}
+.page h1{margin:0 0 4px;font-family:var(--font-display);font-size:28px;line-height:34px;letter-spacing:-0.02em}
+.sub{margin:0 0 16px;color:var(--color-text-muted)}
+table{width:100%;border-collapse:collapse;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--color-border-subtle)}
+th{font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--color-text-muted);background:var(--color-surface-workspace)}
+tr:last-child td{border-bottom:0}
+.num{font-variant-numeric:tabular-nums;text-align:right}
+.code{font-family:var(--font-mono);font-size:13px}
+
+.ask{
+  position:fixed;right:12px;bottom:8px;z-index:41;
+  width:148px;height:148px;padding:0;border:0;background:transparent;
+}
+.ask img{
+  width:100%;height:100%;display:block;
+  transform-origin:50% 58%;
+  filter:drop-shadow(0 16px 14px rgba(7,9,31,.32));
+}
+@media (prefers-reduced-motion:no-preference){
+  .ask img{animation:seal 5.2s ease-in-out infinite alternate}
+  .ask[aria-expanded="true"] img{animation:none;transform:none}
+}
+@keyframes seal{
+  from{transform:perspective(640px) rotateY(-11deg)}
+  to{transform:perspective(640px) rotateY(11deg)}
+}
+
+.panel{
+  position:fixed;right:20px;bottom:156px;z-index:40;
+  width:376px;max-width:calc(100vw - 24px);
+  height:min(560px,calc(100vh - 176px));
+  display:flex;flex-direction:column;
+  color:var(--color-text-main);
+  background:var(--color-surface);
+  border-radius:16px;
+  box-shadow:0 5px 40px rgba(11,17,54,.16);
+  transform-origin:right bottom;
+  animation:open 340ms cubic-bezier(.16,1,.3,1);
+}
+.panel[hidden]{display:none}
+@keyframes open{
+  from{opacity:0;transform:translateY(16px) scale(.94);filter:blur(6px)}
+  to{opacity:1;transform:none;filter:none}
+}
+.panel ::selection{background:var(--color-primary-soft)}
+.ph{
+  display:flex;align-items:center;gap:8px;flex:none;
+  height:64px;padding:0 8px 0 12px;
+  border-bottom:1px solid var(--color-border-subtle);
+}
+.mark{width:48px;height:48px;flex:none}
+.ph h2{
+  margin:0;font-family:var(--font-display);font-weight:600;
+  font-size:18px;line-height:22px;letter-spacing:-0.03em;
+}
+.ph .x{
+  margin-left:auto;width:32px;height:32px;border:0;border-radius:8px;
+  background:transparent;color:var(--color-primary);
+}
+.ph .x:hover{background:var(--color-surface-workspace)}
+.thread{
+  flex:1;min-height:0;overflow:auto;
+  padding:16px;
+  display:flex;flex-direction:column;gap:10px;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(11,16,88,.35) transparent;
+}
+.thread::before{content:"";flex:1 1 auto}
+.me{
+  align-self:flex-end;max-width:78%;
+  background:var(--color-primary);color:#fff;
+  border-radius:16px 16px 4px 16px;
+  padding:8px 12px;font-size:14px;line-height:20px;
+}
+.turn{
+  align-self:flex-start;display:flex;align-items:flex-start;gap:2px;
+  max-width:100%;
+}
+.who-mark{width:40px;height:40px;flex:none;margin-top:-6px}
+.agent{
+  max-width:calc(100% - 42px);
+  background:var(--color-primary-soft);color:var(--color-text-main);
+  border-radius:16px 16px 16px 4px;
+  padding:10px 12px 6px;
+}
+.reply{margin:0;font-size:15px;line-height:21px;font-weight:500}
+.because{margin:4px 0 0;color:#24315F;font-size:13px;line-height:18px}
+.ledger{margin:8px 0 0;padding:0;list-style:none}
+.ledger li+li{border-top:1px solid rgba(11,16,88,.1)}
+.ledger button{
+  width:calc(100% + 8px);margin:0 -4px;
+  display:flex;align-items:baseline;gap:8px;
+  padding:7px 4px;border:0;border-radius:8px;
+  background:transparent;color:var(--color-text-main);text-align:left;
+}
+.ledger button:hover{background:rgba(11,16,88,.06)}
+.ledger .code{color:#24315F;font-size:12px}
+.ledger .who{flex:1;min-width:0;color:#24315F;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ledger .num{font-weight:600}
+.more{margin:6px 0 2px;color:#24315F;font-size:12px;line-height:16px}
+.chips{
+  flex:none;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;
+  padding:0 12px 4px;
+}
+.chips::-webkit-scrollbar{display:none}
+.chips button{
+  flex:none;white-space:nowrap;
+  border:1px solid var(--color-border-strong);background:#fff;color:var(--color-primary);
+  border-radius:999px;padding:5px 10px;font-size:13px;line-height:18px;
+}
+.chips button:hover{background:var(--color-primary-soft)}
+.chips button[aria-pressed="true"]{
+  background:var(--color-primary);color:#fff;border-color:transparent;
+}
+.compose{
+  flex:none;display:flex;align-items:center;gap:8px;
+  margin:8px;padding:4px 4px 4px 14px;
+  border-radius:999px;background:#fff;
+  box-shadow:inset 0 0 0 1px var(--color-border-strong);
+}
+.compose:focus-within{box-shadow:inset 0 0 0 1.5px var(--color-primary)}
+.compose input{
+  flex:1;height:38px;border:0;padding:0;background:transparent;
+  color:var(--color-text-main);outline:none;caret-color:var(--color-primary);
+}
+.compose input::placeholder{color:var(--color-text-muted)}
+.send{
+  width:36px;height:36px;border:0;border-radius:999px;flex:none;
+  background:var(--color-primary);color:#fff;
+  display:grid;place-items:center;
+}
+.send:hover{background:var(--color-primary-strong)}
+.send:disabled{background:transparent;color:var(--color-text-muted);box-shadow:inset 0 0 0 1px var(--color-border-strong);cursor:default}
+@media (max-width:640px){
+  .ask{width:112px;height:112px;right:4px;bottom:4px}
+  .panel{bottom:124px;right:8px;width:min(376px,calc(100vw - 16px));height:min(560px,calc(100vh - 148px))}
+}
+@media (prefers-reduced-motion:reduce){
+  .ask img{animation:none;transform:none}
+  .panel{animation:none}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <a class="logo" href="#">Vantegrate</a>
+    <span class="apps">Aplicaciones</span>
+  </div>
+  <nav class="tabs" aria-label="Pestañas">
+    <a href="#">Estadísticas</a>
+    <a href="#" aria-current="page">Mesa de entrada</a>
+    <a href="#">Consola</a>
+  </nav>
+</header>
+
+<main class="page">
+  <h1>Mesa de entrada</h1>
+  <p class="sub">Últimos 30 días · 128 documentos</p>
+  <table>
+    <thead>
+      <tr><th>Código</th><th>Proveedor</th><th>Fecha</th><th class="num">Importe</th><th>Estado</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="code">ARC-000188</td><td>Molinos Río de la Plata</td><td>2 dic</td><td class="num">$ 1.240.000</td><td>Validado</td></tr>
+      <tr><td class="code">ARC-000174</td><td>Molinos Río de la Plata</td><td>18 nov</td><td class="num">$ 980.000</td><td>Validado</td></tr>
+      <tr><td class="code">ARC-000169</td><td>Aceitera General Deheza</td><td>14 nov</td><td class="num">$ 640.500</td><td>Revisión</td></tr>
+      <tr><td class="code">ARC-000161</td><td>Molinos Río de la Plata</td><td>9 nov</td><td class="num">$ 870.400</td><td>Validado</td></tr>
+      <tr><td class="code">ARC-000155</td><td>Fideos Don Vicente</td><td>4 nov</td><td class="num">$ 210.000</td><td>Con error</td></tr>
+    </tbody>
+  </table>
+</main>
+
+<button class="ask" type="button" id="ask" aria-expanded="true" aria-controls="panel" aria-label="Cerrar el chat de Vantegrate">
+  <img src="brand/vantegrateos-icon-light-transparent.png" alt="" width="148" height="148">
+</button>
+
+<section class="panel" id="panel" aria-labelledby="ask-title">
+  <header class="ph">
+    <img class="mark" src="brand/vantegrateos-icon-light-transparent.png" alt="" width="48" height="48">
+    <h2 id="ask-title">Vantegrate</h2>
+    <button class="x" type="button" id="close" aria-label="Cerrar">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+  <div class="thread" id="thread"></div>
+  <div class="chips" id="chips"></div>
+  <form class="compose" id="form">
+    <input id="q" name="q" autocomplete="off" placeholder="Mensaje" aria-label="Mensaje">
+    <button class="send" type="submit" id="send" aria-label="Enviar" disabled>
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M9 3.5L13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </form>
+</section>
+
+<script>
+const ANSWERS = {
+  mas: {
+    q: "¿Quién facturó más?",
+    chip: "Quién facturó más",
+    reply: "Molinos Río de la Plata facturó $ 4.820.400.",
+    because: "Seis facturas en los últimos 30 días. Estas son las tres más grandes.",
+    more: "y otras 3 facturas",
+    rows: [
+      ["ARC-000188", "2 dic", "$ 1.240.000"],
+      ["ARC-000174", "18 nov", "$ 980.000"],
+      ["ARC-000161", "9 nov", "$ 870.400"]
+    ]
+  },
+  barato: {
+    q: "¿Cuál fue el más barato?",
+    chip: "El más barato",
+    reply: "Fideos Don Vicente, a $ 890 el kilo.",
+    because: "Harina 000. Es el precio más bajo de la mesa.",
+    more: "",
+    rows: [
+      ["ARC-000152", "Don Vicente", "$ 890 / kg"],
+      ["ARC-000169", "Gral. Deheza", "$ 1.020 / kg"],
+      ["ARC-000188", "Molinos", "$ 1.140 / kg"]
+    ]
+  },
+  error: {
+    q: "¿Cuáles tienen error?",
+    chip: "Con error",
+    reply: "Hay 3 facturas con error.",
+    because: "No se pudo leer el total, el CUIT o la fecha.",
+    more: "",
+    rows: [
+      ["ARC-000155", "Don Vicente", "Sin total"],
+      ["ARC-000142", "Lácteos del Sur", "Sin CUIT"],
+      ["ARC-000128", "Gral. Deheza", "Sin fecha"]
+    ]
+  }
+};
+const thread = document.getElementById("thread");
+const chips = document.getElementById("chips");
+const panel = document.getElementById("panel");
+const ask = document.getElementById("ask");
+const input = document.getElementById("q");
+const send = document.getElementById("send");
+
+function show(key) {
+  const a = ANSWERS[key];
+  const rows = a.rows.map((c) => `<li><button type="button"><span class="code">${c[0]}</span><span class="who">${c[1]}</span><span class="num">${c[2]}</span></button></li>`).join("");
+  thread.innerHTML = `<div class="me">${a.q}</div><div class="turn"><img class="who-mark" src="brand/vantegrateos-icon-light-transparent.png" alt="Vantegrate"><div class="agent"><p class="reply">${a.reply}</p><p class="because">${a.because}</p><ul class="ledger">${rows}</ul>${a.more ? `<p class="more">${a.more}</p>` : ""}</div></div>`;
+  chips.innerHTML = Object.entries(ANSWERS).map(([k, v]) => `<button type="button" data-k="${k}" aria-pressed="${k === key}">${v.chip}</button>`).join("");
+  chips.querySelectorAll("[data-k]").forEach((b) => b.addEventListener("click", () => show(b.dataset.k)));
+  thread.scrollTop = thread.scrollHeight;
+}
+function setOpen(open) {
+  panel.hidden = !open;
+  ask.setAttribute("aria-expanded", String(open));
+  ask.setAttribute("aria-label", open ? "Cerrar el chat de Vantegrate" : "Abrir el chat de Vantegrate");
+}
+ask.addEventListener("click", () => setOpen(panel.hidden));
+document.getElementById("close").addEventListener("click", () => setOpen(false));
+input.addEventListener("input", () => { send.disabled = input.value.trim() === ""; });
+document.getElementById("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = input.value.trim().toLowerCase();
+  if (!text) return;
+  input.value = "";
+  send.disabled = true;
+  if (text.includes("barat")) show("barato");
+  else if (text.includes("error")) show("error");
+  else show("mas");
+});
+show("mas");
+</script>
+</body>
+</html>
