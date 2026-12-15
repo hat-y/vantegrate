@@ -195,6 +195,33 @@ async fn a_job_whose_lease_keeps_expiring_ends_dead_not_in_a_loop() {
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn another_queues_claimer_does_not_hold_back_the_expiry_sweep_of_this_queue() {
+    // A claimer of another queue (the runner tests, the server's runner) has its transaction
+    // open while ours sweeps: its sweep must not lock this queue's rows, or SKIP LOCKED makes
+    // ours skip them and the exhausted job still reads `running`.
+    let (s, q, other) = (store().await, queue(), queue());
+    let acme = tenant(&s, "acme").await;
+    let id = enqueue_plain(&s, &acme, &q, 1, 1).await.id;
+    claim(&s, &acme, &q, 1, Duration::from_millis(50)).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let mut busy = s.begin_tenant(&acme).await.unwrap();
+    assert!(
+        busy.claim_jobs(&[other], 1, LEASE)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(claim(&s, &acme, &q, 1, LEASE).await.is_empty());
+    let dead = job(&s, &acme, id).await; // read while the other claimer is still open
+    busy.commit().await.unwrap();
+    assert_eq!(
+        (dead.state.as_str(), dead.last_error.as_deref()),
+        ("dead", Some("lease expired"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
 async fn releasing_a_job_does_not_count_the_attempt() {
     let (s, q) = (store().await, queue());
     let acme = tenant(&s, "acme").await;

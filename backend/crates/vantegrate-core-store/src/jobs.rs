@@ -277,14 +277,18 @@ impl TenantTx {
         lease: Duration,
     ) -> Result<Vec<Job>, StoreError> {
         // SKIP LOCKED here too: two claimers must not queue up behind each other's expiry sweep.
+        // Scoped to `queues`: a claimer of another queue must not lock (and so hide, until it
+        // commits) rows this claimer's caller expects to be swept.
         sqlx::query(
             "UPDATE jobs SET state = 'dead', locked_until = NULL, updated_at = clock_timestamp(), \
                     last_error = COALESCE(last_error, 'lease expired') \
              WHERE id IN (SELECT id FROM jobs \
-                           WHERE state = 'running' AND locked_until < clock_timestamp() \
+                           WHERE queue = ANY($1) AND state = 'running' \
+                             AND locked_until < clock_timestamp() \
                              AND attempts >= max_attempts \
                            FOR UPDATE SKIP LOCKED)",
         )
+        .bind(queues)
         .execute(&mut **self)
         .await?;
         let rows = sqlx::query(&format!(
