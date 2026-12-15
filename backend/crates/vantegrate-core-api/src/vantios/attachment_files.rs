@@ -267,7 +267,10 @@ fn push_decoded(out: &mut String, text: &str) {
     while let Some(amp) = rest.find('&') {
         out.push_str(&rest[..amp]);
         rest = &rest[amp..];
-        let decoded = rest.find(';').filter(|&end| end <= 10).and_then(|end| {
+        // An entity is at most 10 bytes: look for `;` only there, never in the whole remainder
+        // (a run of `&` without `;` would otherwise be quadratic).
+        let window = &rest.as_bytes()[..rest.len().min(11)];
+        let decoded = window.iter().position(|&b| b == b';').and_then(|end| {
             let entity = &rest[1..end];
             let ch = match entity {
                 "amp" => Some('&'),
@@ -304,6 +307,25 @@ pub(crate) mod tests {
     use super::*;
 
     /// A zip with one entry, stored (method 0) or with the given deflate bytes (method 8).
+    #[test]
+    fn many_ampersands_without_semicolon_extract_in_linear_time() {
+        // An entity is at most 10 bytes, so the `;` search must not rescan the whole remainder.
+        let xml = format!("<w:t>{}</w:t>", "&".repeat(1_000_000));
+        let zip = zip_with(
+            "word/document.xml",
+            0,
+            xml.as_bytes(),
+            u32::try_from(xml.len()).unwrap(),
+        );
+        let t = std::time::Instant::now();
+        assert_eq!(docx_text(&zip).unwrap().len(), 1_000_000);
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            t.elapsed()
+        );
+    }
+
     pub(crate) fn zip_with(name: &str, method: u16, data: &[u8], size: u32) -> Vec<u8> {
         let mut z = Vec::new();
         let local = z.len();
