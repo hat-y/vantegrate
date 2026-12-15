@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { USERS, accountMenuButton, bff, loginAs, tenantUrl, unique } from './support';
 
 /**
- * user-profile S1, S2: the user menu shows the name and the readable role below it; a person
+ * user-profile S1, S2: the user menu shows the name and the main permission set below it; a person
  * renames themselves from «Mi perfil» (user menu) and an administrator renames anybody from Setup ›
  * Usuarios. The seeded operator is renamed and put back at the end (the name is shared state).
  */
@@ -20,19 +20,23 @@ async function restoreOperatorName(admin: Awaited<ReturnType<typeof loginAs>>['p
   expect(res.status()).toBe(200);
 }
 
-test('a person renames themselves and sees the new name and their role in the user menu', async ({
+test('a person renames themselves and sees the new name and their permission set in the user menu', async ({
   browser,
 }) => {
   const adminSession = await loginAs(browser, ADMIN);
   const { context, page } = await loginAs(browser, OPERATOR);
   const newName = unique('Operadora');
   try {
-    // Name and role are in the menu button before any rename.
+    // Name and permission set are in the menu button before any rename.
     const me = await bff(page, 'bravik', 'GET', '/api/auth/me');
-    const roleLabel = ((await me.json()) as { user: { roleLabel?: string | null } }).user.roleLabel;
-    expect(roleLabel).toBeTruthy();
+    const body = (await me.json()) as {
+      user: { permissionSetLabel?: string | null; roleLabel?: unknown };
+    };
+    const permissionSetLabel = body.user.permissionSetLabel;
+    expect(permissionSetLabel).toBeTruthy();
+    expect(body.user.roleLabel).toBeUndefined();
     await expect(accountMenuButton(page)).toHaveAccessibleName(
-      `Cuenta de ${OPERATOR.displayName}, ${roleLabel}`,
+      `Cuenta de ${OPERATOR.displayName}, ${permissionSetLabel}`,
     );
 
     await accountMenuButton(page).click();
@@ -42,14 +46,16 @@ test('a person renames themselves and sees the new name and their role in the us
     await expect(page.getByRole('region', { name: 'Seguridad' })).toBeVisible();
     const data = page.getByRole('region', { name: 'Datos personales' });
     await expect(data.getByText(OPERATOR.email, { exact: true })).toBeVisible();
-    await expect(data.getByText(roleLabel as string, { exact: true })).toBeVisible();
+    await expect(data.getByText('Conjunto de permisos', { exact: true })).toBeVisible();
+    await expect(data.getByText('Conjunto de permisos', { exact: true })).toBeVisible();
+    await expect(data.getByText(permissionSetLabel as string, { exact: true })).toBeVisible();
     await page.getByLabel('Nombre', { exact: true }).fill(newName);
     await page.getByRole('button', { name: 'Guardar nombre' }).click();
     await expect(page.getByText('Guardamos tu nombre')).toBeVisible();
 
-    await expect(accountMenuButton(page)).toHaveAccessibleName(`Cuenta de ${newName}, ${roleLabel}`);
+    await expect(accountMenuButton(page)).toHaveAccessibleName(`Cuenta de ${newName}, ${permissionSetLabel}`);
     await page.reload();
-    await expect(accountMenuButton(page)).toHaveAccessibleName(`Cuenta de ${newName}, ${roleLabel}`);
+    await expect(accountMenuButton(page)).toHaveAccessibleName(`Cuenta de ${newName}, ${permissionSetLabel}`);
   } finally {
     await restoreOperatorName(adminSession.page);
     await context.close();

@@ -35,7 +35,7 @@ const me = (over: Record<string, unknown> = {}) => ({
   user: {
     email: 'ana@sapsa.com',
     displayName: 'Ana Pérez',
-    roleLabel: 'Operador de planta',
+    permissionSetLabel: 'Operador',
     permissions: [],
     mustChangePassword: false,
     ...over,
@@ -53,21 +53,33 @@ describe('«Mi perfil» page', () => {
     expect(screen.getByRole('region', { name: 'Seguridad' })).toBeTruthy();
   });
 
-  it('shows email and role as plain read-only text, not as fields', async () => {
+  it('shows email and permission set as plain read-only text, not as fields', async () => {
     fetchMe.mockResolvedValue(me());
     await renderPage();
     const data = screen.getByRole('region', { name: 'Datos personales' });
     expect(within(data).getByText('ana@sapsa.com')).toBeTruthy();
     expect(within(data).getByText('Es con el que iniciás sesión.')).toBeTruthy();
-    expect(within(data).getByText('Operador de planta')).toBeTruthy();
+    expect(within(data).getByText('Operador')).toBeTruthy();
     expect(within(data).queryByLabelText('Email')).toBeNull();
     expect(within(data).getAllByRole('textbox')).toHaveLength(1);
   });
 
-  it('says «Sin rol» when /me has no role label', async () => {
-    fetchMe.mockResolvedValue(me({ roleLabel: undefined }));
+  it('labels the line «Conjunto de permisos», not «Rol»', async () => {
+    fetchMe.mockResolvedValue(me());
     await renderPage();
-    expect(screen.getByText('Sin rol')).toBeTruthy();
+    const data = screen.getByRole('region', { name: 'Datos personales' });
+    expect(within(data).getByText('Conjunto de permisos')).toBeTruthy();
+    expect(within(data).queryByText('Rol')).toBeNull();
+  });
+
+  it('says «Sin conjunto de permisos» when /me has no permission set label', async () => {
+    fetchMe.mockResolvedValue(me({ permissionSetLabel: undefined }));
+    await renderPage();
+    expect(screen.getByText('Sin conjunto de permisos')).toBeTruthy();
+    cleanup();
+    fetchMe.mockResolvedValue(me({ permissionSetLabel: null }));
+    await renderPage();
+    expect(screen.getByText('Sin conjunto de permisos')).toBeTruthy();
   });
 
   it('saves the new name', async () => {

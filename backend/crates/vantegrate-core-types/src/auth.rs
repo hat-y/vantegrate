@@ -131,10 +131,11 @@ pub struct MeUser {
     pub role_key: Option<String>,
     #[serde(rename = "displayName")]
     pub display_name: String,
-    /// Readable role shown under the name (user-profile S1): the label of the user's role, else
-    /// the label of their main permission set, else `null`.
-    #[serde(rename = "roleLabel")]
-    pub role_label: Option<String>,
+    /// Main permission set shown under the name (user-profile S1, L6): the set that grants
+    /// `setup:manage` if the user has one (directly or through a group), else the first assigned
+    /// by label; `null` without sets. The hierarchy role is never used.
+    #[serde(rename = "permissionSetLabel")]
+    pub permission_set_label: Option<String>,
     pub permissions: Vec<String>,
     /// A temporary password is still in place (S29): every route except `/me`, `/logout`,
     /// `/refresh` and `POST /auth/password` answers 403 `PASSWORD_CHANGE_REQUIRED`.
@@ -201,7 +202,7 @@ mod tests {
                 email: "a@x.test".into(),
                 role_key: None,
                 display_name: "A".into(),
-                role_label: Some("Operador".into()),
+                permission_set_label: Some("Operador".into()),
                 permissions: vec![],
                 must_change_password: false,
             },
@@ -210,7 +211,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(me).unwrap(),
-            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","roleLabel":"Operador","permissions":[],"mustChangePassword":false},"modules":["arconte"],"defaultAppSlug":"sellium"})
+            json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissionSetLabel":"Operador","permissions":[],"mustChangePassword":false},"modules":["arconte"],"defaultAppSlug":"sellium"})
         );
         assert_eq!(
             serde_json::to_value(LogoutResponse { ok: true }).unwrap(),

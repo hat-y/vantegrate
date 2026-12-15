@@ -1,4 +1,4 @@
-//! Profile (user-profile S1, S2): `/me` exposes the readable role label, a person renames
+//! Profile (user-profile S1, S2): `/me` exposes the main permission set label, a person renames
 //! themselves (`PUT /api/v1/me/display-name`) and an administrator renames anybody of their
 //! tenant (`PUT /api/v1/admin/users/{id}/display-name`). HTTP against the running server
 //! (`TENANCY_BASE_URL`, tenants `acme` and `globex`), the fixture admin
@@ -187,72 +187,156 @@ fn bad_names() -> Vec<Value> {
     ]
 }
 
+async fn create_set(host: &str, admin: &str, label: &str, grants: Value) -> String {
+    let set_key = key("prf-set");
+    let res = call(
+        Method::POST,
+        host,
+        "/api/v1/permission-sets",
+        Some(admin),
+        Some(json!({ "key": set_key, "label": label, "grants": grants })),
+    )
+    .await;
+    assert!(res.status.is_success(), "{}", res.body);
+    set_key
+}
+
+async fn assign_set(host: &str, admin: &str, uid: &str, set_key: &str) {
+    let path = format!("/api/v1/users/{uid}/permission-sets/{set_key}");
+    let res = call(Method::POST, host, &path, Some(admin), Some(json!({}))).await;
+    assert_eq!(res.status, 201, "{}", res.body);
+}
+
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
-async fn me_exposes_the_role_label_then_the_main_permission_set_label_else_null() {
+async fn me_exposes_the_main_permission_set_label_never_the_role_label() {
     let host = host("acme");
     let admin_token = admin(&host).await;
 
-    // The fixture administrator has a role node: its label is what the menu shows.
+    // The fixture administrator (role «Director general») holds the setup:manage set.
     let admin_me = me(&host, &admin_token).await;
-    assert_eq!(admin_me["user"]["roleLabel"], "Director general");
+    assert_eq!(
+        admin_me["user"]["permissionSetLabel"],
+        "Administrador del sistema"
+    );
+    assert!(admin_me["user"].get("roleLabel").is_none());
 
-    // A role wins over any permission set.
+    // Only an operator set: its label.
+    let (uid, token) = new_user(&host, &admin_token, None).await;
+    let operator = create_set(
+        &host,
+        &admin_token,
+        "Operador",
+        json!(["tool.vantios:execute"]),
+    )
+    .await;
+    assign_set(&host, &admin_token, &uid, &operator).await;
+    assert_eq!(
+        me(&host, &token).await["user"]["permissionSetLabel"],
+        "Operador"
+    );
+
+    // A hierarchy role AND a set: the label is the set, not the role (R3-002).
     let role = key("prf-role");
     let res = call(
         Method::POST,
         &host,
         "/api/v1/roles",
         Some(&admin_token),
-        Some(json!({ "key": role, "displayName": "Operador de planta" })),
+        Some(json!({ "key": role, "displayName": "Jefe de planta" })),
     )
     .await;
     assert_eq!(res.status, 201, "{}", res.body);
-    let (uid, token) = new_user(&host, &admin_token, Some(&role)).await;
+    let (uid2, token2) = new_user(&host, &admin_token, Some(&role)).await;
+    let with_role = me(&host, &token2).await;
+    assert_eq!(with_role["user"]["role_key"], role.as_str());
+    assert!(with_role["user"]["permissionSetLabel"].is_null());
+    assign_set(&host, &admin_token, &uid2, &operator).await;
     assert_eq!(
-        me(&host, &token).await["user"]["roleLabel"],
-        "Operador de planta"
+        me(&host, &token2).await["user"]["permissionSetLabel"],
+        "Operador"
     );
 
-    // Without a role: the label of the permission set the user holds.
-    let (uid2, token2) = new_user(&host, &admin_token, None).await;
-    assert!(me(&host, &token2).await["user"]["roleLabel"].is_null());
-    let set_key = key("prf-set");
-    let res = call(
-        Method::POST,
-        &host,
-        "/api/v1/permission-sets",
-        Some(&admin_token),
-        Some(json!({ "key": set_key, "label": "Compras", "grants": ["tool.vantios:execute"] })),
-    )
-    .await;
-    assert!(res.status.is_success(), "{}", res.body);
-    let res = call(
-        Method::POST,
-        &host,
-        &format!("/api/v1/users/{uid2}/permission-sets/{set_key}"),
-        Some(&admin_token),
-        Some(json!({})),
-    )
-    .await;
-    assert_eq!(res.status, 201, "{}", res.body);
-    assert_eq!(me(&host, &token2).await["user"]["roleLabel"], "Compras");
+    // Without any set: null (the role does not fill in).
+    let (_, token3) = new_user(&host, &admin_token, Some(&role)).await;
+    assert!(me(&host, &token3).await["user"]["permissionSetLabel"].is_null());
 
-    // The system administrator set outranks the others, whatever the order of assignment.
-    let res = call(
-        Method::POST,
+    // Without setup:manage the first assigned set by label wins.
+    let zeta = create_set(&host, &admin_token, "Zeta", json!(["tool.vantios:execute"])).await;
+    let alfa = create_set(&host, &admin_token, "Alfa", json!(["tool.vantios:execute"])).await;
+    assign_set(&host, &admin_token, &uid, &zeta).await;
+    assign_set(&host, &admin_token, &uid, &alfa).await;
+    assert_eq!(
+        me(&host, &token).await["user"]["permissionSetLabel"],
+        "Alfa"
+    );
+
+    // A set that grants setup:manage beats the first by label.
+    let manager = create_set(&host, &admin_token, "Gestión", json!(["setup:manage"])).await;
+    assign_set(&host, &admin_token, &uid, &manager).await;
+    assert_eq!(
+        me(&host, &token).await["user"]["permissionSetLabel"],
+        "Gestión"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn a_setup_manage_set_reached_through_a_group_is_the_main_one() {
+    let pool = pool().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let host = host("acme");
+    let admin_token = admin(&host).await;
+    let (uid, token) = new_user(&host, &admin_token, None).await;
+    let early = create_set(
         &host,
-        &format!("/api/v1/users/{uid2}/permission-sets/system_administrator"),
-        Some(&admin_token),
-        Some(json!({})),
+        &admin_token,
+        "Aaa primero",
+        json!(["tool.vantios:execute"]),
     )
     .await;
-    assert_eq!(res.status, 201, "{}", res.body);
+    let manager = create_set(&host, &admin_token, "Zzz gestión", json!(["setup:manage"])).await;
+    assign_set(&host, &admin_token, &uid, &early).await;
     assert_eq!(
-        me(&host, &token2).await["user"]["roleLabel"],
-        "Administrador del sistema"
+        me(&host, &token).await["user"]["permissionSetLabel"],
+        "Aaa primero"
     );
-    let _ = uid;
+
+    let gid = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO permission_set_groups (id, tenant_id, key, label) VALUES ($1, $2, $3, 'G')",
+    )
+    .bind(gid)
+    .bind(acme)
+    .bind(key("prf-grp"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO permission_set_group_components (id, tenant_id, permission_set_group_id, permission_set_id) \
+         SELECT $1, $2, $3, id FROM permission_sets WHERE tenant_id = $2 AND key = $4",
+    )
+    .bind(Uuid::now_v7())
+    .bind(acme)
+    .bind(gid)
+    .bind(&manager)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO user_permission_set_groups (id, tenant_id, user_id, permission_set_group_id) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(acme)
+    .bind(Uuid::parse_str(&uid).unwrap())
+    .bind(gid)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        me(&host, &token).await["user"]["permissionSetLabel"],
+        "Zzz gestión"
+    );
 }
 
 #[tokio::test]

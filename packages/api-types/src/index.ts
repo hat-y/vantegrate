@@ -1328,10 +1328,11 @@ export interface MeUser {
 	role_key?: string;
 	displayName: string;
 	/**
-	 * Readable role shown under the name (user-profile S1): the label of the user's role, else
-	 * the label of their main permission set, else `null`.
+	 * Main permission set shown under the name (user-profile S1, L6): the set that grants
+	 * `setup:manage` if the user has one (directly or through a group), else the first assigned
+	 * by label; `null` without sets. The hierarchy role is never used.
 	 */
-	roleLabel?: string;
+	permissionSetLabel?: string;
 	permissions: string[];
 	/**
 	 * A temporary password is still in place (S29): every route except `/me`, `/logout`,

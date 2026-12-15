@@ -12,7 +12,7 @@ export default async function AccountPage() {
   const me = await fetchMe();
   if (me.kind !== 'ok') return null; // the (app) layout already refuses sessions without /me
   const { user } = me;
-  const role = user.roleLabel?.trim() || 'Sin rol';
+  const permissionSet = user.permissionSetLabel?.trim() || 'Sin conjunto de permisos';
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -31,8 +31,8 @@ export default async function AccountPage() {
               <dd className="mt-1 text-sm text-text-muted">Es con el que iniciás sesión.</dd>
             </div>
             <div>
-              <dt className={LABEL_CLASS}>Rol</dt>
-              <dd className="mt-1.5 text-sm text-text-main">{role}</dd>
+              <dt className={LABEL_CLASS}>Conjunto de permisos</dt>
+              <dd className="mt-1.5 text-sm text-text-main">{permissionSet}</dd>
             </div>
           </dl>
         </div>

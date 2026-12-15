@@ -7,33 +7,23 @@ import { LogOut, Settings, User } from 'lucide-react';
 
 interface UserProfileDropdownProps {
   username: string;
-  profile: string;
-  /** The readable role from `/me` (user-profile S1); it wins over the `profile` fallback. */
-  roleLabel?: string | null;
+  /** Hierarchy profile key; no longer shown (the menu shows the permission set). */
+  profile?: string;
+  /** The main permission set from `/me` (user-profile S1, L6); `null` shows «Sin conjunto de permisos». */
+  permissionSetLabel?: string | null;
   /** `setup:manage` from /me (S23): gates the Configuración entry, not the profile label. */
   canManageSetup: boolean;
 }
 
-const PROFILE_LABELS: Record<string, string> = {
-  admin: 'Administrador',
-  user: 'Usuario',
-};
-
-function formatProfileLabel(profile: string): string {
-  const key = profile.trim().toLowerCase();
-  return PROFILE_LABELS[key] ?? profile;
-}
-
 export function UserProfileDropdown({
   username,
-  profile,
-  roleLabel,
+  permissionSetLabel,
   canManageSetup,
 }: UserProfileDropdownProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const logout = useLogout();
-  const profileLabel = roleLabel?.trim() || formatProfileLabel(profile);
+  const profileLabel = permissionSetLabel?.trim() || 'Sin conjunto de permisos';
 
   useEffect(() => {
     if (!open) return;

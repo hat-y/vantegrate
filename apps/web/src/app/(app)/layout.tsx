@@ -48,7 +48,7 @@ export default async function AppLayout({
       <AppShell
         username={me.user.displayName || me.user.email}
         profile={profile}
-        roleLabel={me.user.roleLabel ?? null}
+        permissionSetLabel={me.user.permissionSetLabel ?? null}
         canManageSetup={manageSetup}
         vantios={canUseVantios(me)}
       >
