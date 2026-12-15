@@ -86,7 +86,7 @@ describe('middleware session handling', () => {
     });
   });
   describe('password-link pages (user-onboarding S1, S2)', () => {
-    const pages = ['/olvide-contrasena', '/restablecer-contrasena?token=abc'];
+    const pages = ['/olvide-contrasena', '/restablecer-contrasena?token=abc', '/confirmar-email?token=abc'];
 
     it('are reachable with no session at all', () => {
       for (const path of pages) {

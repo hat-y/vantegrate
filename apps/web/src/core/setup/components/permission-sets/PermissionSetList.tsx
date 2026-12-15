@@ -42,22 +42,22 @@ function matches(set: PermissionSetDto, query: string): boolean {
 const byName = (a: PermissionSetDto, b: PermissionSetDto) =>
   a.label.localeCompare(b.label, 'es', { sensitivity: 'base' });
 
-/** Search, filters, sort and a row menu over the sets; people and groups come from the API per set. */
+/** Search, filters, sort and a row menu over the sets; people come from the list response, groups from one request. */
 export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }: PermissionSetListProps) {
   const [query, setQuery] = useState('');
   const [app, setApp] = useState<SetupApp | ''>('');
   const [people, setPeople] = useState<PeopleFilter>('');
   const [sort, setSort] = useState<SortKey>('n');
-  const usage = usePermissionSetUsage(useMemo(() => sets.map((s) => s.key), [sets]));
+  const usage = usePermissionSetUsage(sets);
 
   const visible = useMemo(() => {
     const rows = sets.filter((s) => {
       if (!matches(s, query)) return false;
       if (app && !appsOfGrants(s.grants).includes(app)) return false;
       if (people) {
-        const u = usage.get(s.key);
-        if (!u) return false;
-        if (people === 'con' ? u.people === 0 : u.people > 0) return false;
+        const n = usage.get(s.key)?.people ?? null;
+        if (n === null) return false;
+        if (people === 'con' ? n === 0 : n > 0) return false;
       }
       return true;
     });
@@ -265,7 +265,7 @@ function Row({
       </th>
       <td className={setupTd}>{description ? <CellText text={description} lines={2} /> : '—'}</td>
       <td className={setupTd}>{apps.length ? <CellText text={apps.join(', ')} lines={2} /> : '—'}</td>
-      <td className={setupTdNum}>{usage ? usage.people : '—'}</td>
+      <td className={setupTdNum}>{usage?.people ?? '—'}</td>
       <td className={setupTd}>{groups ? <CellText text={groups} lines={2} /> : '—'}</td>
       <td className={setupTdActions}>
         <RowMenu set={set} onOpen={onOpen} onClone={onClone} onDelete={onDelete} />

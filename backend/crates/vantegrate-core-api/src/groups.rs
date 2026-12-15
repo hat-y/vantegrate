@@ -137,6 +137,7 @@ fn render(row: GroupRow) -> Group {
         updated_at: iso(row.updated_at),
         created_by: row.created_by,
         last_modified_by: row.last_modified_by,
+        people_assigned: None,
     }
 }
 
@@ -154,8 +155,17 @@ async fn list(
 ) -> Result<Json<GroupsResponse>, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let rows = tx.list_groups().await.map_err(|e| internal(&e))?;
+    let people = tx.group_people().await.map_err(|e| internal(&e))?;
     Ok(Json(GroupsResponse {
-        groups: rows.into_iter().map(render).collect(),
+        groups: rows
+            .into_iter()
+            .map(|row| {
+                let assigned = people.get(&row.id).copied().unwrap_or(0);
+                let mut group = render(row);
+                group.people_assigned = Some(assigned);
+                group
+            })
+            .collect(),
     }))
 }
 
