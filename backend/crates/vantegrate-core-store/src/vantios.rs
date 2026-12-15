@@ -36,10 +36,12 @@ fn thread_from_row(
 }
 
 /// What one retention pass did for one tenant. Counts only, never content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetentionReport {
     pub retention_days: i32,
     pub threads_deleted: u64,
+    /// Bucket keys of the attachments of the purged conversations; the job deletes the objects.
+    pub object_keys: Vec<String>,
 }
 
 type AiThreadRow = (
@@ -435,21 +437,47 @@ impl TenantTx {
         retention_days: i32,
         limit: i64,
     ) -> Result<u64, StoreError> {
-        let done = sqlx::query(
-            "DELETE FROM ai_threads WHERE id IN ( \
+        Ok(self
+            .purge_ai_threads_with_objects(now, retention_days, limit)
+            .await?
+            .0)
+    }
+
+    /// Like [`Self::purge_ai_threads`], and also returns the object keys of the attachments the
+    /// purged conversations carried. Their `stored_objects` rows are soft-deleted in the same
+    /// statement (the attachment rows themselves go with the thread, ON DELETE CASCADE), so the
+    /// caller only has to remove the bucket copies.
+    pub async fn purge_ai_threads_with_objects(
+        &mut self,
+        now: DateTime<Utc>,
+        retention_days: i32,
+        limit: i64,
+    ) -> Result<(u64, Vec<String>), StoreError> {
+        let (purged, keys): (i64, Vec<String>) = sqlx::query_as(
+            "WITH doomed AS ( \
                 SELECT id FROM ai_threads \
                 WHERE updated_at < $1 - make_interval(hours => $2) \
                    OR (deleted_at IS NOT NULL AND deleted_at < $1 - make_interval(hours => $3)) \
-                ORDER BY updated_at, id LIMIT $4 FOR UPDATE SKIP LOCKED)",
+                ORDER BY updated_at, id LIMIT $4 FOR UPDATE SKIP LOCKED), \
+             gone AS ( \
+                UPDATE stored_objects SET deleted_at = clock_timestamp() \
+                WHERE deleted_at IS NULL AND id IN ( \
+                    SELECT stored_object_id FROM ai_attachments \
+                    WHERE thread_id IN (SELECT id FROM doomed)) \
+                RETURNING object_key), \
+             purged AS ( \
+                DELETE FROM ai_threads WHERE id IN (SELECT id FROM doomed) RETURNING id) \
+             SELECT (SELECT count(*) FROM purged), \
+                    COALESCE((SELECT array_agg(object_key) FROM gone), '{}')",
         )
         .bind(now)
         // Hours, not days: a day is always 24 h here whatever the session time zone does.
         .bind(retention_days.saturating_mul(24))
         .bind(i32::try_from(SOFT_DELETE_GRACE_HOURS).unwrap_or(24))
         .bind(limit)
-        .execute(&mut **self)
+        .fetch_one(&mut **self)
         .await?;
-        Ok(done.rows_affected())
+        Ok((u64::try_from(purged).unwrap_or(0), keys))
     }
 
     /// Bumps `updated_at`; the title and the app the thread started in are set once and kept.
@@ -1356,11 +1384,13 @@ impl Store {
         }
         let retention_days = tx.ai_settings().await?.retention_days;
         let mut threads_deleted = 0;
+        let mut object_keys = Vec::new();
         for _ in 0..RETENTION_MAX_BATCHES {
-            let n = tx
-                .purge_ai_threads(now, retention_days, RETENTION_BATCH)
+            let (n, keys) = tx
+                .purge_ai_threads_with_objects(now, retention_days, RETENTION_BATCH)
                 .await?;
             threads_deleted += n;
+            object_keys.extend(keys);
             if i64::try_from(n).unwrap_or(i64::MAX) < RETENTION_BATCH {
                 break;
             }
@@ -1369,6 +1399,7 @@ impl Store {
         Ok(Some(RetentionReport {
             retention_days,
             threads_deleted,
+            object_keys,
         }))
     }
 }

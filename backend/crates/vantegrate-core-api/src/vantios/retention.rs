@@ -15,6 +15,7 @@ use chrono::Utc;
 use serde_json::json;
 use tokio::sync::watch;
 use vantegrate_core_jobs::{JobContext, JobError, JobRunner};
+use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope, Storage};
 use vantegrate_core_store::Store;
 use vantegrate_core_store::jobs::NewJob;
 
@@ -25,21 +26,29 @@ const TICK: Duration = Duration::from_secs(3600);
 /// the previous run is still visible when the scheduler decides.
 const GAP: Duration = Duration::from_secs(20 * 3600);
 
-/// Registers the purge handler on the job runner.
-pub fn register(runner: JobRunner) -> JobRunner {
-    runner.register(QUEUE, |ctx| async move { handle(ctx).await })
+/// Registers the purge handler on the job runner. `storage` is where the attachments of the purged
+/// conversations live: their rows go with the conversation and the bucket copies are removed here.
+pub fn register(runner: JobRunner, storage: Storage) -> JobRunner {
+    runner.register(QUEUE, move |ctx| {
+        let storage = storage.clone();
+        async move { handle(ctx, &storage).await }
+    })
 }
 
-async fn handle(ctx: JobContext) -> Result<(), JobError> {
+async fn handle(ctx: JobContext, storage: &Storage) -> Result<(), JobError> {
     let JobContext { store, tenant, .. } = ctx;
     match store.run_ai_retention(&tenant, Utc::now()).await? {
-        Some(report) => tracing::info!(
-            event = "vantios.retention",
-            tenant = %tenant.slug(),
-            retention_days = report.retention_days,
-            threads_deleted = report.threads_deleted,
-            "vantios retention pass finished"
-        ),
+        Some(report) => {
+            let removed = remove_objects(storage, &tenant, &report.object_keys).await;
+            tracing::info!(
+                event = "vantios.retention",
+                tenant = %tenant.slug(),
+                retention_days = report.retention_days,
+                threads_deleted = report.threads_deleted,
+                attachments_deleted = removed,
+                "vantios retention pass finished"
+            );
+        }
         None => tracing::info!(
             event = "vantios.retention.skipped",
             tenant = %tenant.slug(),
@@ -47,6 +56,37 @@ async fn handle(ctx: JobContext) -> Result<(), JobError> {
         ),
     }
     Ok(())
+}
+
+/// Deletes the bucket copies of the attachments of purged conversations. Best effort: the rows are
+/// already gone, so a failure is logged with the key (an operator can reap it) and never fails the
+/// job (a retry would find nothing to do). Returns how many were removed.
+async fn remove_objects(
+    storage: &Storage,
+    tenant: &vantegrate_core_store::TenantContext,
+    keys: &[String],
+) -> usize {
+    if keys.is_empty() {
+        return 0;
+    }
+    let Ok(scope) = Scope::new(tenant.id(), vantegrate_core_types::modules::VANTIOS) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for raw in keys {
+        let Ok(key) = ObjectKey::parse(raw) else {
+            continue;
+        };
+        match storage.delete(&scope, &key).await {
+            Ok(()) => removed += 1,
+            Err(e) => tracing::warn!(
+                error = %e,
+                object_key = %raw,
+                "vantios retention: could not delete an attachment object"
+            ),
+        }
+    }
+    removed
 }
 
 /// Enqueues the daily job of every active tenant that has none due. Returns how many were

@@ -68,7 +68,7 @@ async fn serve() -> Result<(), String> {
         config.channel_keys.clone(),
     );
     // VantiOS retention (S16): the handler of its daily purge job, scheduled below.
-    let jobs = vantegrate_core_api::vantios::retention::register(jobs);
+    let jobs = vantegrate_core_api::vantios::retention::register(jobs, storage.clone());
     // Outbound chat dispatcher (T66): its own loop over the outbox, drained like the runner.
     let dispatcher = background::dispatcher(
         store.clone(),
