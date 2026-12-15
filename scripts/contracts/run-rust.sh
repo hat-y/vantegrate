@@ -45,7 +45,8 @@ if [[ "${CONTRACT_SHARD_LIST:-}" == 1 ]]; then printf '%s\n' "${SHARD_NAMES[@]}"
 
 check_shard_map() {
   local declared mapped dup missing extra shard ref
-  declared="$(grep -oE '^if step [a-z0-9_]+; then' "${BASH_SOURCE[0]}" | awk '{print $3}' | tr -d ';' | sort)"
+  # Any `if step NAME` at any indentation, any name shape: a block the map cannot see must fail here.
+  declared="$(grep -oE '^[[:space:]]*if step [^;[:space:]]+' "${BASH_SOURCE[0]}" | awk '{print $3}' | sort)"
   mapped=""
   for shard in "${SHARD_NAMES[@]}"; do
     ref="SHARD_${shard}[@]"
@@ -73,11 +74,15 @@ fi
 [[ "${CONTRACT_SHARD_CHECK:-}" != 1 ]] || { echo "[rust] shard map ok: ${#SHARD_NAMES[@]} shards, every step in exactly one"; exit 0; }
 
 # step NAME: true when NAME belongs to the selected shard (always true for "all").
+# A name in no shard aborts the run (even with "all"), so a block the guard missed never goes silent.
 step() {
-  [[ "$SHARD" == all ]] && return 0
-  local ref="SHARD_${SHARD}[@]" n
-  for n in "${!ref}"; do [[ "$n" == "$1" ]] && return 0; done
-  return 1
+  local shard ref n known=""
+  for shard in "${SHARD_NAMES[@]}"; do
+    ref="SHARD_${shard}[@]"
+    for n in "${!ref}"; do [[ "$n" == "$1" ]] && known="$shard"; done
+  done
+  [[ -n "$known" ]] || { echo "[rust] step '$1' is in no shard: add it to the SHARD_* map" >&2; exit 1; }
+  [[ "$SHARD" == all || "$SHARD" == "$known" ]]
 }
 echo "[rust] shard: $SHARD"
 
