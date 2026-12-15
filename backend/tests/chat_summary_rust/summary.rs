@@ -357,3 +357,23 @@ async fn a_summary_uses_the_tenants_own_openrouter_credential_and_falls_back_to_
         format!("Bearer {PLATFORM_KEY}")
     );
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_summary_with_an_unreadable_own_credential_is_503_and_never_uses_the_platforms_key() {
+    use external_credential::{clear, corrupt, store_openrouter};
+    stub::ensure();
+    let pool = sql().await;
+    let acme = tenant_id(&pool, ACME).await;
+    clear(&pool, acme).await;
+    let token = admin(ACME).await;
+    let conversation = seed_conversation(ACME).await.to_string();
+    store_openrouter(&pool, acme, "sk-or-v1-acme-own-credential-0004").await;
+    corrupt(&pool, acme).await;
+    let before = stub::count();
+    summarize(ACME, &conversation, &token)
+        .await
+        .assert_problem(503, "CREDENTIAL_UNREADABLE");
+    assert_eq!(stub::count(), before, "OpenRouter saw no call");
+    clear(&pool, acme).await;
+}

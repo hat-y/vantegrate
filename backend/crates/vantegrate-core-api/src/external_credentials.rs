@@ -285,7 +285,7 @@ pub struct TenantOpenRouter<'a> {
 }
 
 /// Resolves which OpenRouter key `tx`'s tenant uses (decrypting its own, if any). Errors only when
-/// the tenant HAS a key that cannot be opened (503 `PROVIDER_CREDENTIAL_UNREADABLE`).
+/// the tenant HAS a key that cannot be opened (503 `CREDENTIAL_UNREADABLE`).
 pub async fn openrouter_for<'a>(
     state: &'a AppState,
     tx: &mut TenantTx,

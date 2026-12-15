@@ -53,3 +53,22 @@ pub async fn clear(pool: &PgPool, tenant: Uuid) {
         .await
         .unwrap();
 }
+
+/// Makes the tenant's stored OpenRouter credential unreadable: one ciphertext byte flipped, as the
+/// database owner (AES-GCM rejects it). Panics when the tenant has none.
+pub async fn corrupt(pool: &PgPool, tenant: Uuid) {
+    let done = sqlx::query(
+        "UPDATE external_credentials \
+         SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255) \
+         WHERE tenant_id = $1 AND provider = 'openrouter'",
+    )
+    .bind(tenant)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        done.rows_affected(),
+        1,
+        "the tenant has a credential to corrupt"
+    );
+}

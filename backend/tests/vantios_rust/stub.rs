@@ -42,6 +42,11 @@
 //! (`key_checks_since`): a bearer that contains `REJECT` answers 401, one that contains `DOWN` answers
 //! 502, anything else 200.
 //!
+//! A test can freeze requests on purpose (`hold_key_checks`, `hold_next_chat`): the stand-in records
+//! the call, then waits until `release_holds` lets it answer. This is how a test changes the database
+//! while the server is in the middle of a request (a grant revoked between the pre-check and the
+//! write, a credential corrupted between the start of a turn and its tool call).
+//!
 //! Every answered call reports usage 1000 prompt tokens (400 cached) and 20 completion tokens.
 
 use std::net::TcpListener as StdListener;
@@ -93,6 +98,54 @@ pub(crate) fn embed_text(text: &str) -> Vec<f32> {
     }
     let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
     vector.iter().map(|v| v / norm).collect()
+}
+
+#[derive(Default)]
+struct Holds {
+    key_checks: bool,
+    next_chat: bool,
+    gate: Option<std::sync::Arc<tokio::sync::Notify>>,
+}
+
+fn holds() -> &'static Mutex<Holds> {
+    static HOLDS: OnceLock<Mutex<Holds>> = OnceLock::new();
+    HOLDS.get_or_init(|| Mutex::new(Holds::default()))
+}
+
+/// Freezes every `GET /api/v1/key` (after recording it) until [`release_holds`].
+pub(crate) fn hold_key_checks() {
+    let mut h = holds().lock().unwrap();
+    h.key_checks = true;
+    h.gate = Some(Default::default());
+}
+
+/// Freezes the NEXT chat completion call (after recording it) until [`release_holds`].
+pub(crate) fn hold_next_chat() {
+    let mut h = holds().lock().unwrap();
+    h.next_chat = true;
+    h.gate = Some(Default::default());
+}
+
+/// Lets every frozen call answer and stops freezing.
+pub(crate) fn release_holds() {
+    let mut h = holds().lock().unwrap();
+    h.key_checks = false;
+    h.next_chat = false;
+    if let Some(gate) = h.gate.take() {
+        gate.notify_waiters();
+        gate.notify_one();
+    }
+}
+
+/// The gate to wait on when this call kind is frozen (a chat hold is consumed by the first call).
+fn frozen(key_check: bool) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+    let mut h = holds().lock().unwrap();
+    let hit = if key_check {
+        h.key_checks
+    } else {
+        std::mem::take(&mut h.next_chat)
+    };
+    hit.then(|| h.gate.clone()).flatten()
 }
 
 fn key_checks() -> &'static Mutex<Vec<Call>> {
@@ -503,6 +556,9 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
     };
     if path == KEY_PATH {
         key_checks().lock().unwrap().push(call.clone());
+        if let Some(gate) = frozen(true) {
+            gate.notified().await;
+        }
         let (status, reply) = if call.bearer().contains("REJECT") {
             (
                 401,
@@ -556,6 +612,9 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         .await;
     }
     calls().lock().unwrap().push(call.clone());
+    if let Some(gate) = frozen(false) {
+        gate.notified().await;
+    }
     let Some(steps) = script(&body) else {
         let reply = json!({"error": {"code": 429, "message": "slow down"}}).to_string();
         let head = format!(

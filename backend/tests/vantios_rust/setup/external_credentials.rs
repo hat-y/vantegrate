@@ -461,3 +461,284 @@ async fn turns_playground_voice_and_query_embeddings_use_the_tenants_key_and_oth
     );
     reset_settings().await;
 }
+
+/// Flips one ciphertext byte of acme's stored credential, as the database owner: the server can no
+/// longer open it (AES-GCM authentication fails).
+async fn corrupt_stored_credential() {
+    let done = sqlx::query(
+        "UPDATE external_credentials \
+         SET ciphertext = set_byte(ciphertext, 0, get_byte(ciphertext, 0) # 255) \
+         WHERE tenant_id = $1 AND provider = 'openrouter'",
+    )
+    .bind(tenant_id(&sql().await).await)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(done.rows_affected(), 1);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_credential_that_cannot_be_opened_is_a_503_and_never_falls_back_to_the_platforms_key() {
+    stub::ensure();
+    reset_settings().await;
+    forget_credentials().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let admin_token = admin().await;
+    let chatter = user_with(&["tool.vantios-voice:execute".to_string()]).await;
+    credentials(
+        Method::PUT,
+        "/openrouter",
+        &admin_token,
+        Some(json!({"secret": TENANT_KEY})),
+    )
+    .await
+    .assert_status(200);
+    crate::voice::set_voice(true, 90).await;
+    let narrow = make_set(&admin_token, &["app.arconte:visible"]).await;
+    let thread = new_thread(&base_url, ACME, &chatter, None).await;
+    corrupt_stored_credential().await;
+
+    let (chats, transcriptions, embeddings, checks) = (
+        stub::count(),
+        stub::transcription_count(),
+        stub::embeddings_count(),
+        stub::key_checks_count(),
+    );
+
+    // The playground of Setup.
+    let res = playground_post(
+        &admin_token,
+        json!({"text": "[[S:plain]] hola", "asPermissionSet": narrow, "app": "arconte"}),
+    )
+    .await;
+    assert_eq!(res.status(), 503);
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(body["code"], "CREDENTIAL_UNREADABLE", "{body}");
+    assert!(!body.to_string().contains(TENANT_KEY));
+
+    // A chat turn.
+    let res = post_run(&base_url, ACME, &chatter, &thread, "[[S:plain]] hola", None).await;
+    assert_eq!(res.status(), 503);
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(body["code"], "CREDENTIAL_UNREADABLE", "{body}");
+
+    // Voice transcription.
+    let res = crate::voice::send(
+        &chatter,
+        &thread,
+        &crate::voice::webm("SAY:hola;"),
+        Some("3"),
+    )
+    .await;
+    res.assert_status(503);
+    assert_eq!(res.body["code"], "CREDENTIAL_UNREADABLE", "{}", res.body);
+
+    // The voice button is off rather than offered and failing.
+    let config = call(
+        Method::GET,
+        ACME,
+        "/api/v1/ai/voice/config",
+        Some(&chatter),
+        None,
+    )
+    .await;
+    if config.status == 200 {
+        assert_eq!(config.body["enabled"], false, "{}", config.body);
+    }
+
+    // Nothing reached OpenRouter: not with the platform's key, not with any.
+    assert_eq!(stub::count(), chats);
+    assert_eq!(stub::transcription_count(), transcriptions);
+    assert_eq!(stub::embeddings_count(), embeddings);
+    assert_eq!(stub::key_checks_count(), checks);
+
+    // The tenant fixes it by loading the key again.
+    credentials(
+        Method::PUT,
+        "/openrouter",
+        &admin_token,
+        Some(json!({"secret": OTHER_KEY})),
+    )
+    .await
+    .assert_status(200);
+    let before = stub::count();
+    let mut res = post_run(&base_url, ACME, &chatter, &thread, "[[S:plain]] hola", None).await;
+    assert_eq!(res.status(), 200);
+    read_events(&mut res, |_| false).await;
+    assert_eq!(chat_keys_since(before), [OTHER_KEY]);
+    forget_credentials().await;
+    reset_settings().await;
+}
+
+/// A word no other chunk has (letters only, so the text search keeps it whole).
+fn lone_word() -> String {
+    let letters: String = Uuid::now_v7()
+        .simple()
+        .to_string()
+        .chars()
+        .skip(12)
+        .map(|c| match c.to_digit(16) {
+            Some(d) => char::from(b'k' + u8::try_from(d).unwrap()),
+            None => 'z',
+        })
+        .collect();
+    format!("zorb{letters}")
+}
+
+/// INTENDED degradation: `kb.search` reads the tenant's key when the tool runs, and a key that
+/// cannot be opened then only means "no query embedding": the search answers from the text alone
+/// (200, status ok), exactly like any other embedding failure. It never takes the platform's key to
+/// embed the question, and the turn that already started keeps going. (A NEW turn on such a tenant
+/// is refused with 503 before any tool runs; see the test above.)
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn kb_search_with_a_key_that_becomes_unreadable_mid_turn_answers_from_text_alone() {
+    stub::ensure();
+    stub::release_holds();
+    reset_settings().await;
+    forget_credentials().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let admin_token = admin().await;
+    let chatter = user_with(&["tool.vantios-knowledge:execute".to_string()]).await;
+    credentials(
+        Method::PUT,
+        "/openrouter",
+        &admin_token,
+        Some(json!({"secret": TENANT_KEY})),
+    )
+    .await
+    .assert_status(200);
+    let word = lone_word();
+    let chunk = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO vantios_knowledge_chunks \
+           (id, tenant_id, doc_slug, doc_title, section, position, source, body) \
+         VALUES ($1, NULL, $2, 'Política', 'Plazos', 0, 'https://fuente.test/x', $3)",
+    )
+    .bind(chunk)
+    .bind(format!("cred-{word}"))
+    .bind(format!("El plazo de {word} es de diez días."))
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let thread = new_thread(&base_url, ACME, &chatter, None).await;
+    let (chats, embeddings) = (stub::count(), stub::embeddings_count());
+
+    // Freeze the first model call: the turn already holds the tenant's key and the tool has not run.
+    stub::hold_next_chat();
+    let turn = {
+        let (base_url, chatter, thread, word) = (
+            base_url.clone(),
+            chatter.clone(),
+            thread.clone(),
+            word.clone(),
+        );
+        tokio::spawn(async move {
+            let text = format!(r#"[[S:tool|kb.search|{{"query":"{word}"}}]]"#);
+            let mut res = post_run(&base_url, ACME, &chatter, &thread, &text, None).await;
+            assert_eq!(res.status(), 200);
+            read_events(&mut res, |_| false).await
+        })
+    };
+    for _ in 0..200 {
+        if stub::count() > chats {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(stub::count() > chats, "the turn reached the model");
+    corrupt_stored_credential().await;
+    stub::release_holds();
+    let events = turn.await.unwrap();
+
+    assert_eq!(events.last().unwrap().event, "RUN_FINISHED");
+    let result = events
+        .iter()
+        .find(|e| e.event == "TOOL_CALL_RESULT")
+        .expect("the tool ran");
+    assert_eq!(result.data["status"], "ok", "{:?}", result.data);
+    let calls = stub::since(chats);
+    assert_eq!(calls.len(), 2, "both rounds of the tool turn");
+    let found = calls[1].tool_results().first().cloned().unwrap_or_default();
+    assert!(
+        found.contains(&word),
+        "text search found the chunk: {found}"
+    );
+    assert_eq!(
+        stub::embeddings_count(),
+        embeddings,
+        "the question was not embedded, with the platform's key or any"
+    );
+    assert!(calls.iter().all(|c| c.bearer() == TENANT_KEY));
+
+    sqlx::query("DELETE FROM vantios_knowledge_chunks WHERE id = $1")
+        .bind(chunk)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    forget_credentials().await;
+    reset_settings().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_grant_revoked_while_openrouter_validates_the_secret_writes_nothing_and_answers_403() {
+    stub::ensure();
+    stub::release_holds();
+    forget_credentials().await;
+    let with = user_with_exact(&[GRANT.to_string()]).await;
+    let checks = stub::key_checks_count();
+
+    // The PUT passes the grant check, then waits inside OpenRouter's validation.
+    stub::hold_key_checks();
+    let put = {
+        let with = with.clone();
+        tokio::spawn(async move {
+            credentials(
+                Method::PUT,
+                "/openrouter",
+                &with,
+                Some(json!({"secret": TENANT_KEY})),
+            )
+            .await
+        })
+    };
+    for _ in 0..200 {
+        if stub::key_checks_count() > checks {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(stub::key_checks_count() > checks, "the PUT is validating");
+
+    // Meanwhile the grant leaves the user's permission sets.
+    let revoked = sqlx::query(
+        "DELETE FROM permission_set_grants \
+         WHERE resource_type = 'tool' AND resource_key = 'external-credentials' \
+           AND permission_set_id IN \
+             (SELECT permission_set_id FROM user_permission_sets WHERE user_id = $1)",
+    )
+    .bind(sub(&with))
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    assert!(revoked.rows_affected() >= 1);
+    stub::release_holds();
+
+    let res = put.await.unwrap();
+    res.assert_status(403);
+    assert_eq!(res.body["code"], "FORBIDDEN");
+    assert!(stored().await.is_empty(), "nothing was written");
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM setup_audit_trail WHERE tenant_id = $1 \
+           AND section = 'external_credentials' AND created_at > now() - interval '1 minute' \
+           AND actor_id = $2",
+    )
+    .bind(tenant_id(&sql().await).await)
+    .bind(sub(&with))
+    .fetch_one(&sql().await)
+    .await
+    .unwrap();
+    assert_eq!(audited, 0, "nothing audited");
+}

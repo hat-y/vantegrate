@@ -306,3 +306,51 @@ async fn replacing_and_removing_the_key_are_audited_with_the_last_four_character
         "the key never reaches the audit: {dump}"
     );
 }
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_app_role_cannot_move_a_credential_to_another_tenant_or_provider() {
+    let (store, acme, globex) = stores().await;
+    let actor = a_user(&store, &acme).await;
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    tx.put_external_credential(&keys(KEY_A), "openrouter", "Clave", FAKE_KEY, actor)
+        .await
+        .unwrap();
+    for (column, value) in [
+        ("tenant_id", globex.id().to_string()),
+        ("provider", "twilio".to_string()),
+    ] {
+        sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
+        let sql = format!(
+            "UPDATE external_credentials SET {column} = {} WHERE provider = 'openrouter'",
+            if column == "tenant_id" {
+                "$1::uuid"
+            } else {
+                "$1"
+            }
+        );
+        let err = sqlx::query(&sql)
+            .bind(&value)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{column}: {err}");
+        assert!(
+            err.to_string().contains("permission denied"),
+            "{column}: {err}"
+        );
+        sqlx::query("ROLLBACK TO SAVEPOINT s")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    // The row is where it was.
+    let (provider, owned): (String, bool) = sqlx::query_as(
+        "SELECT provider, tenant_id = current_setting('app.tenant_id')::uuid \
+         FROM external_credentials",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!((provider.as_str(), owned), ("openrouter", true));
+}

@@ -152,6 +152,38 @@ async fn chat_test_uses_the_tenants_own_openrouter_credential_and_falls_back_to_
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, CONTRACT_USERNAME/PASSWORD"]
+async fn chat_test_with_an_unreadable_own_credential_is_503_and_never_falls_back_to_the_platforms_key()
+ {
+    use super::external_credential::{clear, corrupt, store_openrouter};
+    stub::ensure();
+    let pool = sql().await;
+    let acme = tenant_id(&pool, ACME).await;
+    clear(&pool, acme).await;
+    let token = admin(ACME).await;
+    let draft = create(ACME, &token, &unique("arc-unr"), "Borrador", TEMPLATE)
+        .await
+        .id();
+    store_openrouter(&pool, acme, "sk-or-v1-acme-own-credential-0003").await;
+    corrupt(&pool, acme).await;
+    let n = stub::count(Which::OpenRouter);
+    let res = run(
+        &token,
+        &draft,
+        "chat-test",
+        json!({ "session": {}, "message": "hola" }),
+    )
+    .await;
+    res.assert_problem(503, "CREDENTIAL_UNREADABLE");
+    assert_eq!(
+        stub::count(Which::OpenRouter),
+        n,
+        "OpenRouter saw no call, with the platform's key or any other"
+    );
+    clear(&pool, acme).await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, CONTRACT_USERNAME/PASSWORD"]
 async fn chat_test_rejects_bad_bodies_and_unknown_rows_without_calling_openrouter() {
     stub::ensure();
     let token = admin(ACME).await;
