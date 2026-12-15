@@ -164,7 +164,46 @@ async fn migrate() -> Result<(), String> {
         "knowledge synced ({} written, {} deleted)",
         report.written, report.deleted
     );
+    embed_knowledge(&store).await;
     Ok(())
+}
+
+/// Vectors of the global knowledge (S3, T6). NEVER fails `migrate`: no OpenRouter key or a failed
+/// call is a warning, the rows keep no vector (full-text search still answers) and the next
+/// `migrate` tries again.
+async fn embed_knowledge(store: &Store) {
+    let config =
+        match vantegrate_core_outbound::OutboundConfig::from_lookup(|k| std::env::var(k).ok()) {
+            Ok(config) => config,
+            Err(e) => {
+                eprintln!("warning: knowledge embeddings skipped ({e}); full-text search only");
+                return;
+            }
+        };
+    let Ok(outbound) = Outbound::new(&config) else {
+        eprintln!(
+            "warning: knowledge embeddings skipped (outbound HTTP client); full-text search only"
+        );
+        return;
+    };
+    let Ok(embedder) = outbound.embedder() else {
+        eprintln!(
+            "warning: knowledge embeddings skipped (no OpenRouter key: CHAT_OPENROUTER_KEY); full-text search only"
+        );
+        return;
+    };
+    let model = embedder.default_model().to_string();
+    let report =
+        vantegrate_core_api::vantios::knowledge::embed_pending(store, embedder, &model).await;
+    println!(
+        "knowledge embeddings ({} embedded, model {model})",
+        report.embedded
+    );
+    if let Some(why) = report.failed {
+        eprintln!(
+            "warning: knowledge embeddings incomplete ({why}); the rest are searched by text only"
+        );
+    }
 }
 
 async fn seed_dev() -> Result<(), String> {

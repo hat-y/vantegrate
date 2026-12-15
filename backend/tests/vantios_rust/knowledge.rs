@@ -7,6 +7,8 @@
 use super::stats::{Asked, ask, tool_event};
 use super::*;
 
+mod vectors;
+
 const GRANT: &str = "tool.vantios-knowledge:execute";
 
 /// A word only this test uses (letters only, so the Spanish stemmer leaves it consistent).

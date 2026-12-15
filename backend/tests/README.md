@@ -10,7 +10,7 @@ them against a throwaway database of the compose Postgres (see "Local Postgres")
 
 ```sh
 export PATH="$HOME/.orbstack/bin:$PATH"   # docker from OrbStack
-docker compose up -d --wait               # postgres:17 on 127.0.0.1:5433, named volume
+docker compose up -d --wait               # pgvector/pgvector:pg17 (postgres:17 + the `vector` extension) on 127.0.0.1:5433, named volume
 docker compose down -v                    # wipe the volume (re-runs initdb)
 ```
 

@@ -13,6 +13,7 @@ use vantegrate_core_outbound::LlmToolDef;
 use vantegrate_core_store::arconte_documents::ArconteDocumentFilter;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::sellium_panel::SalesGroup;
+use vantegrate_core_store::vantios_knowledge::QueryVector;
 use vantegrate_core_types::arconte_documents::STATUSES;
 use vantegrate_core_types::chat::TOOL_READ;
 use vantegrate_core_types::grants::{Action, ResourceType};
@@ -420,15 +421,26 @@ impl DbTools {
         }
     }
 
-    /// The best chunks of the knowledge base for `query`, in the caller's tenant transaction
-    /// (RLS: global rows and the tenant's own). The sources are the citations, one per document
+    /// The best chunks of the knowledge base for `query` (hybrid: text + vectors, text alone when
+    /// there is no vector), in the caller's tenant transaction (RLS: global rows and the tenant's own). The sources are the citations, one per document
     /// page. The model gets them as untrusted data like every other tool result.
     async fn kb_search(&self, args: &Value) -> Result<(Found, Vec<String>), Failed> {
         let query = text_arg(args, "query")
             .ok_or_else(|| Failed::new("Falta qué buscar (hasta 200 caracteres)."))?;
+        // The query vector first and outside the transaction (a network call): without a provider
+        // or when it fails the search is text only. Then both rankings run in the tenant's
+        // transaction, so RLS decides what each one can see.
+        let embedding = super::knowledge::embed_query(&self.state, &self.principal, &query).await;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let hits = tx
-            .search_knowledge(&query, KB_RESULTS)
+            .search_knowledge_hybrid(
+                &query,
+                embedding.as_ref().map(|e| QueryVector {
+                    model: &e.model,
+                    values: &e.values,
+                }),
+                KB_RESULTS,
+            )
             .await
             .map_err(|e| ApiError::internal(&e))?;
         if hits.is_empty() {

@@ -366,7 +366,9 @@ LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROU
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 permissions::
 # knowledge:: runs apart (lesson 7) so the first part keeps its margin under the alarm.
-echo "[rust] vantios_rust knowledge (kb.search: global and own-tenant chunks, Spanish stemming, OR fallback, never another tenant)"
+echo "[rust] vantios_rust knowledge (kb.search: global and own-tenant chunks, Spanish stemming, OR fallback, never another tenant; vector stage: pgvector hybrid search by meaning, text-only fallback when the embedding call fails, ledger row per query embedding, migrate embeds once and never fails for it)"
+# VANTIOS_MIGRATE_BIN / VANTIOS_MIGRATION_DATABASE_URL: the vectors test runs the real `migrate` as the owner.
+VANTIOS_MIGRATE_BIN="$BIN" VANTIOS_MIGRATION_DATABASE_URL="$MIGRATOR_URL" \
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \

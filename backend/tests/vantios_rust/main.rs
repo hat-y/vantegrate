@@ -128,7 +128,7 @@ pub(crate) async fn admin() -> String {
     .await
 }
 
-fn sub(token: &str) -> Uuid {
+pub(crate) fn sub(token: &str) -> Uuid {
     use base64::Engine;
     let payload = token.split('.').nth(1).unwrap();
     let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD

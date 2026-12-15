@@ -5,8 +5,16 @@
 //! optional introduction and `## Sección` blocks. Each section is a chunk that keeps its document
 //! title and section heading; a long section is split by paragraphs.
 
+use std::time::Duration;
+
+use vantegrate_core_outbound::{EmbeddingProvider, EmbeddingRequest};
 use vantegrate_core_store::Store;
+use vantegrate_core_store::vantios::AiUsageEntry;
 use vantegrate_core_store::vantios_knowledge::{GlobalChunk, SyncReport};
+
+use crate::app::AppState;
+use crate::capability::Principal;
+use crate::permission_sets::begin;
 
 /// Most characters of a chunk body (the column allows 4000).
 pub const MAX_CHUNK_CHARS: usize = 1500;
@@ -69,6 +77,146 @@ pub async fn sync(store: &Store) -> Result<SyncReport, String> {
         .sync_global_knowledge(&chunks)
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Size of every vector: the `embedding vector(1536)` column of migration 0060. Sent to the
+/// provider so a model that can shorten its vectors (the `text-embedding-3` family) does.
+pub const EMBEDDING_DIMENSIONS: u32 = 1536;
+/// Rows embedded per round of [`embed_pending`] (the client sends them 8 per call).
+const SYNC_ROUND: i64 = 64;
+/// Longest a search waits for the embedding of its query before it answers with text alone.
+const QUERY_EMBEDDING_BUDGET: Duration = Duration::from_secs(5);
+
+/// What [`embed_pending`] did.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EmbedReport {
+    /// Global rows that got a vector now.
+    pub embedded: u64,
+    /// Why it stopped early (the rest stay without a vector and are tried again by the next run).
+    pub failed: Option<String>,
+}
+
+/// Gives a vector to the global rows that lack one (new, changed since, or made by another model),
+/// in rounds of [`SYNC_ROUND`]. It never fails the caller: a provider error ends the loop and is
+/// reported in [`EmbedReport::failed`], leaving those rows to the full-text search only. Idempotent:
+/// when every row has its vector it calls nothing and embeds 0. Like [`sync`], the store must be the
+/// OWNER connection.
+pub async fn embed_pending(
+    store: &Store,
+    provider: &impl EmbeddingProvider,
+    model: &str,
+) -> EmbedReport {
+    let mut report = EmbedReport::default();
+    loop {
+        let pending = match store.pending_global_embeddings(model, SYNC_ROUND).await {
+            Ok(pending) => pending,
+            Err(e) => {
+                report.failed = Some(e.to_string());
+                return report;
+            }
+        };
+        if pending.is_empty() {
+            return report;
+        }
+        let embedded = provider
+            .embed(EmbeddingRequest {
+                model: Some(model.to_string()),
+                input: pending.iter().map(|p| p.text.clone()).collect(),
+                dimensions: Some(EMBEDDING_DIMENSIONS),
+                timeout: None,
+            })
+            .await;
+        let embedded = match embedded {
+            Ok(done) if done.vectors.len() == pending.len() => done,
+            Ok(_) => {
+                report.failed = Some("the provider returned the wrong number of vectors".into());
+                return report;
+            }
+            Err(e) => {
+                report.failed = Some(e.to_string());
+                return report;
+            }
+        };
+        let mut stored = 0;
+        for (row, vector) in pending.iter().zip(&embedded.vectors) {
+            match store.set_global_embedding(row.id, model, vector).await {
+                Ok(true) => stored += 1,
+                Ok(false) => {}
+                Err(e) => {
+                    report.embedded += stored;
+                    report.failed = Some(e.to_string());
+                    return report;
+                }
+            }
+        }
+        report.embedded += stored;
+        if stored == 0 {
+            // Nothing changed: asking again would loop forever.
+            report.failed = Some("no pending row could be updated".into());
+            return report;
+        }
+    }
+}
+
+/// The vector of a search query and the model that made it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueryEmbedding {
+    pub model: String,
+    pub values: Vec<f32>,
+}
+
+/// Embeds the text of a search: ONE provider call, bounded by [`QUERY_EMBEDDING_BUDGET`], and its
+/// cost recorded in the usage ledger (`source = 'embedding'`) like every provider call. `None` when
+/// there is no provider or the call failed: the search then runs on text alone, never fails.
+pub async fn embed_query(
+    state: &AppState,
+    principal: &Principal,
+    query: &str,
+) -> Option<QueryEmbedding> {
+    let embedder = state.outbound.embedder().ok()?;
+    let model = embedder.default_model().to_string();
+    let request = EmbeddingRequest {
+        model: Some(model.clone()),
+        input: vec![query.to_string()],
+        dimensions: Some(EMBEDDING_DIMENSIONS),
+        timeout: Some(QUERY_EMBEDDING_BUDGET),
+    };
+    let done = match tokio::time::timeout(QUERY_EMBEDDING_BUDGET, embedder.embed(request)).await {
+        Ok(Ok(done)) => done,
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "kb.search: query embedding failed, searching by text only");
+            return None;
+        }
+        Err(_) => {
+            tracing::warn!("kb.search: query embedding timed out, searching by text only");
+            return None;
+        }
+    };
+    let values = done.vectors.into_iter().next()?;
+    // The provider answered: the call is billed whatever happens next.
+    let entry = AiUsageEntry {
+        user_id: Some(principal.user.id),
+        run_id: None,
+        source: "embedding".into(),
+        model: done.model,
+        tokens_in: done
+            .input_tokens
+            .map_or(0, |t| i32::try_from(t).unwrap_or(i32::MAX)),
+        tokens_cached: 0,
+        tokens_out: 0,
+        // No reported cost: 0. The row still counts the call; the price is not invented.
+        cost_micro_usd: done.cost_micro_usd.unwrap_or(0),
+    };
+    let recorded = async {
+        let mut tx = begin(state, &principal.tenant).await.ok()?;
+        tx.insert_ai_usage(&entry).await.ok()?;
+        tx.commit().await.ok()
+    }
+    .await;
+    if recorded.is_none() {
+        tracing::warn!(user_id = %principal.user.id, "kb.search: embedding ledger row not stored");
+    }
+    Some(QueryEmbedding { model, values })
 }
 
 /// One document into chunks. Errors name what is missing.
