@@ -70,6 +70,30 @@ impl std::fmt::Debug for ConfirmEmailChangeRequest {
     }
 }
 
+/// Response (200) of `POST /api/v1/admin/users/{id}/login-as` and of
+/// `POST /api/v1/auth/login-as/refresh` (login-as S2, S5): an access token whose subject is the
+/// person being viewed and that also names the administrator (`act`) and the view (`las`). There
+/// is NO refresh token: the view is renewed only through `login-as/refresh` while it is open.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoginAsResponse {
+    #[serde(rename = "accessToken")]
+    pub access_token: String,
+    #[serde(rename = "expiresIn")]
+    #[typeshare(serialized_as = "u32")]
+    pub expires_in: u64,
+    /// Id of the "Ver como" session.
+    #[serde(rename = "sessionId")]
+    pub session_id: String,
+}
+
+/// Response (200) of `POST /api/v1/auth/login-as/exit`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoginAsExitResponse {
+    pub ok: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,6 +113,19 @@ mod tests {
         assert_eq!(
             serde_json::to_value(RevokeSessionsResponse { revoked: 2 }).unwrap(),
             json!({"revoked": 2})
+        );
+        assert_eq!(
+            serde_json::to_value(LoginAsResponse {
+                access_token: "t".into(),
+                expires_in: 900,
+                session_id: "s".into()
+            })
+            .unwrap(),
+            json!({"accessToken":"t","expiresIn":900,"sessionId":"s"})
+        );
+        assert_eq!(
+            serde_json::to_value(LoginAsExitResponse { ok: true }).unwrap(),
+            json!({"ok": true})
         );
         assert_eq!(
             serde_json::to_value(ChangeEmailResponse {
