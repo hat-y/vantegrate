@@ -8,7 +8,7 @@
 //! `migrate` uses): the write policies accept a global row only from the table owner, so a tenant
 //! session can never create, change or delete one.
 //!
-//! Search is hybrid (S3, migration 0060): Postgres full-text search plus pgvector cosine search over
+//! Search is hybrid (S3, migration 0063): Postgres full-text search plus pgvector cosine search over
 //! the `embedding` column, fused with Reciprocal Rank Fusion ([`fuse_rrf`]). The vectors of the
 //! global rows are written by [`Store::set_global_embedding`] on the same owner connection; a row
 //! without a vector (not embedded yet, no key) is simply found by text only.

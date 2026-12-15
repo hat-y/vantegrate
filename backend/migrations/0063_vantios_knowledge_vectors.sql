@@ -1,4 +1,4 @@
--- VantiOS knowledge base, vector stage (S3, T6): pgvector next to the full-text search of 0056.
+-- VantiOS knowledge base, vector stage (S3, T6): pgvector next to the full-text search of 0059.
 --
 -- 1. The `vector` extension must already exist in this database. It is NOT a trusted extension, so
 --    the migrator (no superuser) cannot create it: `backend/db/harden_database.sql` (run by
@@ -11,7 +11,7 @@
 --    1536 is the size of the default model `openai/text-embedding-3-small`. A row is searched by
 --    vector only when `embedding IS NOT NULL`; text search never depends on it.
 -- 3. HNSW index on cosine distance (`<=>`), what `kb.search` orders by.
--- 4. RLS is untouched: the policies of 0056 are row-level (`tenant_id`), so they cover the new
+-- 4. RLS is untouched: the policies of 0059 are row-level (`tenant_id`), so they cover the new
 --    columns as they covered the old ones. Only the owner connection writes a global row, hence
 --    only it can set a global row's vector; a tenant session updates nothing of a global row.
 -- 5. The query embedding is one row of `ai_usage_ledger` like any provider call (source

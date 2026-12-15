@@ -238,7 +238,7 @@ async fn only_the_owner_connection_syncs_global_rows_and_the_sync_is_idempotent(
     assert_eq!((removed.written, removed.deleted), (0, 1));
 }
 
-// ── Vector columns (S3, migration 0060) ─────────────────────────────────────────────────────────
+// ── Vector columns (S3, migration 0063) ─────────────────────────────────────────────────────────
 
 /// A 1536-number vector as pgvector text, every component `x`.
 fn flat_vector(x: f32) -> String {
