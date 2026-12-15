@@ -100,7 +100,21 @@ fn cleared_cookies() -> Result<CookiePair, ApiError> {
     ]))
 }
 
-fn access_token(state: &AppState, user_id: Uuid, tenant: &TenantContext, now: u64) -> String {
+/// Whether a token issued at session generation `token_generation` (the `sg` claim; a token
+/// without it counts as 0, so it cannot bypass a revocation) was invalidated by the user's
+/// `session_generation` (user-admin S4/S5): refused when it is lower. A pure comparison of two
+/// counters: no clock takes part, so no timing of events can let a token survive.
+pub(crate) fn session_revoked(token_generation: u64, session_generation: i64) -> bool {
+    i128::from(token_generation) < i128::from(session_generation)
+}
+
+fn access_token(
+    state: &AppState,
+    user_id: Uuid,
+    tenant: &TenantContext,
+    now: u64,
+    session_generation: i64,
+) -> String {
     jwt::sign(
         &Claims {
             sub: user_id.to_string(),
@@ -110,6 +124,7 @@ fn access_token(state: &AppState, user_id: Uuid, tenant: &TenantContext, now: u6
             iat: now,
             exp: now + ACCESS_TTL_SECS,
             nbf: None,
+            sg: Some(u64::try_from(session_generation).unwrap_or(0)),
         },
         state.config.jwt_secret.expose(),
     )
@@ -277,7 +292,7 @@ async fn login(
     limiter.record_success(&tenant_key, &email);
 
     let now = unix_now();
-    let access_token = access_token(&state, user.id, &tenant, now);
+    let access_token = access_token(&state, user.id, &tenant, now, user.session_generation);
     let refresh_token = new_refresh_token();
     let expires_at = refresh_expiry(now)?;
     let mut tx = state
@@ -290,6 +305,7 @@ async fn login(
         family_id: vantegrate_core_store::new_id(),
         token_hash: hash_refresh_token(&refresh_token),
         expires_at,
+        session_generation: user.session_generation,
     })
     .await
     .map_err(|e| internal(&e))?;
@@ -363,7 +379,9 @@ async fn refresh(
             tx.commit().await.map_err(|e| internal(&e))?;
             return Err(denied());
         }
-        RotateOutcome::Unknown | RotateOutcome::Expired => return Err(denied()),
+        RotateOutcome::Unknown | RotateOutcome::Expired | RotateOutcome::Stale => {
+            return Err(denied());
+        }
     };
     // A deactivated (or vanished) user gets nothing: dropping `tx` rolls the rotation back.
     let user = tx
@@ -374,7 +392,7 @@ async fn refresh(
         .ok_or_else(denied)?;
     tx.commit().await.map_err(|e| internal(&e))?;
 
-    let access = access_token(&state, user.id, &tenant, now);
+    let access = access_token(&state, user.id, &tenant, now, user.session_generation);
     let cookies = session_cookies(&access, &next_token)?;
     let body = RefreshResponse {
         access_token: access,
@@ -415,8 +433,11 @@ async fn logout(
 }
 
 /// Revokes every live refresh token of the authenticated user, in the Host's tenant only, and
-/// clears both cookies (TS `logout-all`). The access token stays valid until it expires (TS
-/// too: it is stateless). Unlike TS the user must still exist and be active in this tenant.
+/// clears both cookies (TS `logout-all`). The access token stays valid until it expires (TS too:
+/// it is stateless, and the shared auth contract relies on it); the administrator's "close
+/// sessions" is the one that also ends access tokens (`close_all_sessions_of_user`). Unlike TS
+/// the user must still exist and be active in this tenant, and the token must not predate a
+/// revocation.
 async fn logout_all(State(state): State<AppState>, auth: AuthUser) -> Result<Response, ApiError> {
     let mut tx = state
         .store
@@ -626,7 +647,7 @@ async fn change_password(
         None => None,
     };
     let revoked = tx
-        .replace_password(user_id, &new_hash, keep_family)
+        .change_own_password(user_id, &new_hash, keep_family)
         .await
         .map_err(|e| internal(&e))?;
     let after = serde_json::json!({"revokedSessions": revoked});
@@ -655,11 +676,25 @@ async fn active_user(
     tx: &mut vantegrate_core_store::TenantTx,
     auth: &AuthUser,
 ) -> Result<vantegrate_core_store::auth::AuthUser, ApiError> {
-    tx.find_user_by_id(auth.user_id)
+    let user = tx
+        .find_user_by_id(auth.user_id)
         .await
         .map_err(|e| internal(&e))?
         .filter(|u| u.is_active)
-        .ok_or_else(|| ApiError::unauthorized("User not found"))
+        .ok_or_else(|| ApiError::unauthorized("User not found"))?;
+    ensure_session_valid(auth, &user)?;
+    Ok(user)
+}
+
+/// 401 when the access token of this request was issued before the user's sessions were closed.
+pub(crate) fn ensure_session_valid(
+    auth: &AuthUser,
+    user: &vantegrate_core_store::auth::AuthUser,
+) -> Result<(), ApiError> {
+    if session_revoked(auth.generation, user.session_generation) {
+        return Err(ApiError::unauthorized(UNAUTHENTICATED));
+    }
+    Ok(())
 }
 
 /// `role_key` is the user's role node (or `null`), `permissions` the effective capabilities
@@ -730,6 +765,9 @@ async fn default_app_of(
 pub struct AuthUser {
     pub user_id: Uuid,
     pub tenant: TenantContext,
+    /// The token's `sg` claim (0 when absent): compared with the user's `session_generation`
+    /// where the user is loaded (`load_principal`, `logout-all`).
+    pub generation: u64,
 }
 
 const UNAUTHENTICATED: &str = "Invalid or missing token";
@@ -763,7 +801,11 @@ impl FromRequestParts<AppState> for AuthUser {
             return Err(deny());
         }
         let user_id = claims.sub.parse().map_err(|_| deny())?;
-        Ok(Self { user_id, tenant })
+        Ok(Self {
+            user_id,
+            tenant,
+            generation: claims.sg.unwrap_or(0),
+        })
     }
 }
 
@@ -794,6 +836,18 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::client_ip::TrustedProxies;
+
+    #[test]
+    fn a_token_is_revoked_only_when_its_generation_is_below_the_users() {
+        assert!(!session_revoked(0, 0), "never revoked");
+        assert!(!session_revoked(3, 3), "issued at the current generation");
+        assert!(!session_revoked(4, 3));
+        assert!(session_revoked(2, 3));
+        assert!(
+            session_revoked(0, 1),
+            "a token without the claim counts as 0: any revocation kills it"
+        );
+    }
 
     #[test]
     fn cookies_carry_the_ts_flags_and_max_age() {

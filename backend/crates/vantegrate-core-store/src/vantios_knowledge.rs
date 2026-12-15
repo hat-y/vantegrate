@@ -1,4 +1,4 @@
-//! VantiOS knowledge base (S1, S2, S3, migration 0056): chunks of documents searched with
+//! VantiOS knowledge base (S1, S2, S3, migration 0059): chunks of documents searched with
 //! Postgres full-text search in Spanish.
 //!
 //! Two levels share one table: GLOBAL rows (`tenant_id IS NULL`, the Markdown of the repository,
