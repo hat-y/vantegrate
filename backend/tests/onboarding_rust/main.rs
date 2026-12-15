@@ -10,6 +10,8 @@
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 
+mod deferred_invitation;
+
 use std::time::Duration;
 
 use onboarding::mailbox::{self, Mail};

@@ -15,6 +15,22 @@ pub struct InviteUserRequest {
     pub email: String,
     #[serde(default, rename = "permissionSetKeys")]
     pub permission_set_keys: Vec<String>,
+    /// `false` creates the user without a link and without sending any email, so the admin can
+    /// try the account first and send the invitation later (`password-link`). Default `true`.
+    #[serde(
+        default,
+        rename = "sendInvitation",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub send_invitation: Option<bool>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 /// `POST /api/v1/admin/users` response (`201`).
@@ -27,9 +43,34 @@ pub struct InviteUserResponse {
     pub display_name: String,
     #[serde(rename = "permissionSetKeys")]
     pub permission_set_keys: Vec<String>,
-    /// When the invitation link stops working (RFC 3339).
-    #[serde(rename = "expiresAt")]
-    pub expires_at: String,
+    /// When the invitation link stops working (RFC 3339); absent when no invitation was sent.
+    #[serde(default, rename = "expiresAt", skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    /// `false` when the user was created without sending the invitation; omitted when it went out.
+    #[serde(
+        default = "yes",
+        rename = "invitationSent",
+        skip_serializing_if = "is_true"
+    )]
+    pub invitation_sent: bool,
+}
+
+/// Where the invitation of a user stands: `pending` (created without sending it), `sent` (a link
+/// went out and the person has not set a password yet) or `accepted` (they have a password).
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InvitationState {
+    Pending,
+    Sent,
+    Accepted,
+}
+
+/// `GET /api/v1/admin/users/{id}/invitation` response (`200`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvitationStatusResponse {
+    pub state: InvitationState,
 }
 
 /// What a link is for: `invite` creates the first password, `reset` replaces a forgotten one.
@@ -106,6 +147,13 @@ mod tests {
         assert_eq!(r.permission_set_keys, ["ventas"]);
         let missing: InviteUserRequest = serde_json::from_value(json!({})).unwrap();
         assert!(missing.name.is_empty() && missing.permission_set_keys.is_empty());
+        assert!(
+            missing.send_invitation.unwrap_or(true),
+            "the invitation goes out by default"
+        );
+        let deferred: InviteUserRequest =
+            serde_json::from_value(json!({"sendInvitation":false})).unwrap();
+        assert_eq!(deferred.send_invitation, Some(false));
         assert_eq!(
             serde_json::to_value(PasswordLinkResponse {
                 purpose: PasswordLinkPurpose::Invite,
