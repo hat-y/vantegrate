@@ -60,6 +60,8 @@ type Fake = {
   meEmail: string;
   /** Replies for the admin actions, keyed by `deactivate` | `reactivate` | `sessions` | `email`. */
   adminReply: Record<string, { status: number; body: unknown }>;
+  /** Invitation state per user id (`GET /api/setup/users/{id}/invitation`); default `accepted`. */
+  invitation: Record<string, 'pending' | 'sent' | 'accepted'>;
   admin: { method: string; url: string; body: unknown }[];
 };
 let fake: Fake;
@@ -100,6 +102,7 @@ beforeEach(() => {
     mutateReply: null,
     meEmail: 'root@acme.test',
     adminReply: {},
+    invitation: {},
     admin: [],
   };
   logout.mockClear();
@@ -173,10 +176,14 @@ beforeEach(() => {
         return new Response(null, { status: 204 });
       }
       if (url === '/api/setup/users' && method === 'POST') {
-        const body = JSON.parse(String(init!.body)) as { email: string; name: string };
+        const body = JSON.parse(String(init!.body)) as { email: string; name: string; sendInvitation?: boolean };
         fake.invites.push(body);
         if (fake.inviteReply) return json(fake.inviteReply.body, fake.inviteReply.status);
         fake.users.push({ id: 'u3', email: body.email, displayName: body.name, isActive: true, createdAt: AT });
+        if (body.sendInvitation === false) {
+          fake.invitation.u3 = 'pending';
+          return json({ id: 'u3', email: body.email, displayName: body.name, permissionSetKeys: [], invitationSent: false }, 201);
+        }
         return json({ id: 'u3', email: body.email, displayName: body.name, permissionSetKeys: [], expiresAt: 'x' }, 201);
       }
       if (url === '/api/setup/users') return json({ users: fake.users });
@@ -206,10 +213,16 @@ beforeEach(() => {
         if (kind === 'email') return json({ newEmail: body.email, expiresAt: '2026-12-16T00:00:00Z' }, 202);
         return json({ id: target.id, isActive: target.isActive, changed: true });
       }
+      const inv = /^\/api\/setup\/users\/([^/]+)\/invitation$/.exec(url);
+      if (inv && method === 'GET') return json({ state: fake.invitation[inv[1]] ?? 'accepted' });
       const link = /^\/api\/setup\/users\/([^/]+)\/password-link$/.exec(url);
       if (link && method === 'POST') {
         fake.links.push(link[1]);
         if (fake.linkReply) return json(fake.linkReply.body, fake.linkReply.status);
+        if (fake.invitation[link[1]] && fake.invitation[link[1]] !== 'accepted') {
+          fake.invitation[link[1]] = 'sent';
+          return json({ purpose: 'invite', expiresAt: 'x' }, 202);
+        }
         return json({ purpose: 'reset', expiresAt: 'x' }, 202);
       }
       throw new Error(`unexpected fetch ${method} ${url}`);
@@ -344,6 +357,31 @@ describe('Setup › Usuarios: Nuevo usuario', () => {
     expect(fake.invites).toEqual([
       { name: 'Carla', email: 'carla@acme.test', permissionSetKeys: ['soporte'] },
     ]);
+    expect(screen.queryByRole('dialog', { name: 'Nuevo usuario' })).toBeNull();
+    expect(await screen.findByText('carla@acme.test')).toBeTruthy();
+  });
+
+  it('offers «Enviar la invitación ahora» checked by default, with its helper text', async () => {
+    const dialog = await openForm();
+    const box = within(dialog).getByRole('checkbox', { name: 'Enviar la invitación ahora' }) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect(
+      within(dialog).getByText('Si la desmarcás, podés probar el usuario con «Ver como» y mandarle la invitación después'),
+    ).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Crear e invitar' })).toBeTruthy();
+  });
+
+  it('unchecked: posts sendInvitation false, says no invitation went out and lists the user', async () => {
+    const dialog = await openForm();
+    fillForm(dialog, 'Carla', 'carla@acme.test');
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Enviar la invitación ahora' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Crear usuario' }));
+
+    expect(await screen.findByText(/Creamos a carla@acme.test sin enviarle la invitación/)).toBeTruthy();
+    expect(fake.invites).toEqual([
+      { name: 'Carla', email: 'carla@acme.test', permissionSetKeys: [], sendInvitation: false },
+    ]);
+    expect(screen.queryByText(/Le enviamos la invitación/)).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Nuevo usuario' })).toBeNull();
     expect(await screen.findByText('carla@acme.test')).toBeTruthy();
   });
@@ -582,6 +620,31 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace para cambiar contraseña' }));
     fireEvent.click(within(await confirmDialog('Enviar enlace')).getByRole('button', { name: 'Enviar enlace' }));
     expect(await screen.findByText('Le enviamos la invitación a ana@acme.test')).toBeTruthy();
+  });
+
+  it('a user whose invitation was never sent shows «Invitación pendiente de envío» and «Enviar invitación»', async () => {
+    fake.invitation.u1 = 'pending';
+    await openDetail('u1', 'Ana');
+    const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    expect(await within(side).findByText('Invitación pendiente de envío')).toBeTruthy();
+    expect(within(side).queryByRole('button', { name: 'Enviar enlace para cambiar contraseña' })).toBeNull();
+    fireEvent.click(within(side).getByRole('button', { name: 'Enviar invitación' }));
+    const confirm = await confirmDialog('Enviar invitación');
+    expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
+    expect(fake.links).toEqual([]);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Enviar invitación' }));
+    expect(await screen.findByText('Le enviamos la invitación a ana@acme.test')).toBeTruthy();
+    expect(fake.links).toEqual(['u1']);
+    expect(await within(side).findByRole('button', { name: 'Reenviar invitación' })).toBeTruthy();
+    expect(within(side).queryByText('Invitación pendiente de envío')).toBeNull();
+  });
+
+  it('an invitation already sent offers «Reenviar invitación»', async () => {
+    fake.invitation.u1 = 'sent';
+    await openDetail('u1', 'Ana');
+    const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    expect(await within(side).findByRole('button', { name: 'Reenviar invitación' })).toBeTruthy();
+    expect(within(side).queryByText('Invitación pendiente de envío')).toBeNull();
   });
 
   it('cancelling the confirmation sends nothing', async () => {

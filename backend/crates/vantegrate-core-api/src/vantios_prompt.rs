@@ -127,13 +127,15 @@ pub struct RuntimeContext {
 
 /// Maps licensed module keys to app labels for layer 4: Sellium's two modules collapse into one
 /// label, order is stable (Arconte, Sellium), and non-app modules (`vantios`, ...) are ignored.
-pub fn licensed_app_labels(modules: &[String]) -> Vec<String> {
+/// Only apps the person can use are listed: licensed AND `visible(app_slug)` (the navigation's own
+/// app-visibility rule), so the Sellium console shown inside Arconte never adds "Sellium".
+pub fn licensed_app_labels(modules: &[String], visible: impl Fn(&str) -> bool) -> Vec<String> {
     let has = |keys: &[&str]| modules.iter().any(|m| keys.contains(&m.as_str()));
     let mut labels = Vec::new();
-    if has(&[ARCONTE]) {
+    if has(&[ARCONTE]) && visible("arconte") {
         labels.push("Arconte".to_string());
     }
-    if has(&[SELLIUM_CHAT, SELLIUM_ORDERS]) {
+    if has(&[SELLIUM_CHAT, SELLIUM_ORDERS]) && visible("sellium") {
         labels.push("Sellium".to_string());
     }
     labels
@@ -386,7 +388,7 @@ fn context_layer(ctx: &RuntimeContext) -> String {
     if !ctx.licensed_apps.is_empty() {
         let apps: Vec<String> = ctx.licensed_apps.iter().map(|a| inline_field(a)).collect();
         lines.push(format!(
-            "- Apps contratadas por la empresa: {}.",
+            "- Apps que esta persona puede usar: {}.",
             apps.join(", ")
         ));
     }
@@ -522,33 +524,66 @@ mod tests {
         assert_eq!(last.layer, PromptLayer::Contexto);
         assert!(
             last.content
-                .contains("- Apps contratadas por la empresa: Arconte, Sellium.")
+                .contains("- Apps que esta persona puede usar: Arconte, Sellium.")
         );
-        assert!(!c.stable_prefix().contains("Apps contratadas"));
+        assert!(
+            !c.stable_prefix()
+                .contains("Apps que esta persona puede usar")
+        );
 
         let mut empty = ctx("Ana", 13);
         empty.licensed_apps.clear();
         let c = compose_with(None, VantiosApp::Arconte, &a, &empty);
-        assert!(!c.parts.last().unwrap().content.contains("Apps contratadas"));
+        assert!(
+            !c.parts
+                .last()
+                .unwrap()
+                .content
+                .contains("Apps que esta persona puede usar")
+        );
     }
 
     #[test]
     fn licensed_app_labels_dedupe_sellium_and_ignore_non_app_modules() {
         let m = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let all = |_: &str| true;
         assert_eq!(
-            licensed_app_labels(&m(&[
-                "sellium-orders",
-                "vantios",
-                "sellium-chat",
-                "arconte",
-                "media",
-                "zzz"
-            ])),
+            licensed_app_labels(
+                &m(&[
+                    "sellium-orders",
+                    "vantios",
+                    "sellium-chat",
+                    "arconte",
+                    "media",
+                    "zzz"
+                ]),
+                all
+            ),
             vec!["Arconte", "Sellium"]
         );
-        assert_eq!(licensed_app_labels(&m(&["sellium-chat"])), vec!["Sellium"]);
-        assert!(licensed_app_labels(&m(&["vantios", "assistant-runtime", "x"])).is_empty());
-        assert!(licensed_app_labels(&[]).is_empty());
+        assert_eq!(
+            licensed_app_labels(&m(&["sellium-chat"]), all),
+            vec!["Sellium"]
+        );
+        assert!(licensed_app_labels(&m(&["vantios", "assistant-runtime", "x"]), all).is_empty());
+        assert!(licensed_app_labels(&[], all).is_empty());
+    }
+
+    #[test]
+    fn only_apps_the_person_can_see_are_listed() {
+        let m = ["arconte", "sellium-chat", "vantios"].map(String::from);
+        // Arconte-only operator: Sellium's console inside Arconte does not make Sellium appear.
+        assert_eq!(licensed_app_labels(&m, |s| s == "arconte"), vec!["Arconte"]);
+        assert_eq!(
+            licensed_app_labels(&m, |s| s == "arconte" || s == "sellium"),
+            vec!["Arconte", "Sellium"]
+        );
+        // Visible but not licensed stays out; nothing visible lists nothing.
+        assert_eq!(
+            licensed_app_labels(&["arconte".to_string()], |_| true),
+            vec!["Arconte"]
+        );
+        assert!(licensed_app_labels(&m, |_| false).is_empty());
     }
 
     #[test]

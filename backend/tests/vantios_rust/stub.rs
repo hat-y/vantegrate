@@ -286,6 +286,17 @@ impl Call {
             .unwrap_or_default()
     }
 
+    /// The last system message of the request: the context layer (layer 4), which comes after the
+    /// cached prefix.
+    pub fn context_text(&self) -> String {
+        self.body["messages"]
+            .as_array()
+            .and_then(|m| m.iter().rev().find(|m| m["role"] == "system"))
+            .and_then(|m| m["content"].as_str())
+            .unwrap_or_default()
+            .to_string()
+    }
+
     /// The `content` of the last user message: a string, or an array of blocks when the message
     /// carries images or files (`text`, `image_url`, `file`).
     pub fn last_user_content(&self) -> Value {

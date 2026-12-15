@@ -1393,3 +1393,63 @@ async fn the_list_counts_the_people_of_each_set_direct_via_groups_and_distinct()
         (json!(1), json!(0), json!(1))
     );
 }
+
+// ---- `tool.login-as:execute` is a normal admin grant (login-as S3) -----------------------------
+
+const LOGIN_AS_GRANT: &str = "tool.login-as:execute";
+
+/// Every set that holds `setup:manage` has the grant after migrations and seed (0068 + the seed),
+/// the administrator's `/me` shows it, and it is assigned and removed like any other grant.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL (run-rust.sh)"]
+async fn a_set_holding_setup_manage_has_the_login_as_grant_and_it_is_an_ordinary_grant() {
+    let (h, pool) = (host("acme"), sql().await);
+    let t = admin(&h).await;
+    let tenant = tenant_id(&pool, "acme").await;
+    let managers_without: Vec<String> = sqlx::query_scalar(
+        "SELECT s.key FROM permission_sets s \
+         WHERE s.tenant_id = $1 AND s.key = 'system_administrator' \
+           AND EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                       AND g.resource_type = 'setup' AND g.resource_key = 'setup' \
+                       AND (g.actions_mask & 512) = 512) \
+           AND NOT EXISTS (SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
+                       AND g.resource_type = 'tool' AND g.resource_key = 'login-as' \
+                       AND g.actions_mask = 1024)",
+    )
+    .bind(tenant)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(managers_without.is_empty(), "{managers_without:?}");
+    assert!(me(&h, &t).await.contains(&LOGIN_AS_GRANT.to_string()));
+
+    let (uid, user_token) = new_user(&h, &t).await;
+    let k = key("loginas");
+    let created = set(&h, &t, &k, json!(["orders:read", LOGIN_AS_GRANT])).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(
+        created.body["grants"],
+        json!(["orders:read", LOGIN_AS_GRANT])
+    );
+    assert_eq!(assign(&h, &t, &uid, &k, Value::Null).await.status, 201);
+    assert!(
+        me(&h, &user_token)
+            .await
+            .contains(&LOGIN_AS_GRANT.to_string())
+    );
+    let path = format!("/api/v1/permission-sets/{k}");
+    let removed = call(
+        Method::PUT,
+        &h,
+        &path,
+        Some(&t),
+        Some(json!({ "grants": ["orders:read"] })),
+    )
+    .await;
+    assert_eq!(removed.status, 200, "{}", removed.body);
+    assert!(
+        !me(&h, &user_token)
+            .await
+            .contains(&LOGIN_AS_GRANT.to_string())
+    );
+}

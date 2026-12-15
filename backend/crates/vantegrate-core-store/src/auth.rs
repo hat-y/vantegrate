@@ -132,6 +132,20 @@ impl TenantTx {
         Ok(id)
     }
 
+    /// The user a live (not revoked) refresh token belongs to; `None` for an unknown, revoked or
+    /// other-tenant hash.
+    pub async fn live_refresh_token_owner(
+        &mut self,
+        token_hash: &str,
+    ) -> Result<Option<Uuid>, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT user_id FROM refresh_tokens WHERE token_hash = $1 AND revoked_at IS NULL",
+        )
+        .bind(token_hash)
+        .fetch_optional(&mut **self)
+        .await?)
+    }
+
     /// Revokes every live token of the family the presented token belongs to (TS `logout`
     /// semantics). Returns the number of rows revoked; `0` for an unknown hash (or one that
     /// belongs to another tenant, which RLS hides) and for an already revoked family.

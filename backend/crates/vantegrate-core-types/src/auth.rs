@@ -120,6 +120,22 @@ pub struct MeResponse {
     /// hidden, same rules as `GET /api/v1/navigation`). `null` when there is none.
     #[serde(rename = "defaultAppSlug")]
     pub default_app_slug: Option<String>,
+    /// Present only while an administrator is viewing as this person ("Ver como", login-as S5):
+    /// the banner reads it. Absent in every ordinary session.
+    #[serde(default, rename = "actingAs", skip_serializing_if = "Option::is_none")]
+    pub acting_as: Option<ActingAs>,
+}
+
+/// Who is acting as `user` in a "Ver como" session (login-as S2, S5).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActingAs {
+    /// Display name of the administrator who is viewing.
+    #[serde(rename = "adminDisplayName")]
+    pub admin_display_name: String,
+    /// Display name of the person being viewed (the session's user).
+    #[serde(rename = "userDisplayName")]
+    pub user_display_name: String,
 }
 
 /// TS `{username, role_key, displayName, permissions[]}` with `email` instead of `username`.
@@ -208,7 +224,20 @@ mod tests {
             },
             modules: vec!["arconte".into()],
             default_app_slug: Some("sellium".into()),
+            acting_as: None,
         };
+        // `actingAs` exists only in a "Ver como" session; every ordinary `/me` is unchanged.
+        let viewing = MeResponse {
+            acting_as: Some(ActingAs {
+                admin_display_name: "Ada".into(),
+                user_display_name: "Ana".into(),
+            }),
+            ..me.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(viewing).unwrap()["actingAs"],
+            json!({"adminDisplayName":"Ada","userDisplayName":"Ana"})
+        );
         assert_eq!(
             serde_json::to_value(me).unwrap(),
             json!({"user":{"email":"a@x.test","role_key":null,"displayName":"A","permissionSetLabel":"Operador","permissions":[],"mustChangePassword":false},"modules":["arconte"],"defaultAppSlug":"sellium"})

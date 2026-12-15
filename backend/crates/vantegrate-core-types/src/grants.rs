@@ -196,6 +196,11 @@ impl ResourceType {
 /// `setup:manage`, the admin capability (S23): its `resource_key`.
 pub const SETUP_KEY: &str = "setup";
 
+/// `tool.login-as:execute` (login-as S3): "Ver como", acting as another (non-administrator)
+/// person. A normal grant: setup managers get it from the seed and migration 0068, and
+/// Permission sets assign or remove it like any other.
+pub const TOOL_LOGIN_AS: &str = "login-as";
+
 /// One stored grant: the actions of one resource.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Grant {

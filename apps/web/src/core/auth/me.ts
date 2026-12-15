@@ -2,10 +2,10 @@ import 'server-only';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import type { MeUser } from '@vantegrate/api-types';
+import type { ActingAs, MeUser } from '@vantegrate/api-types';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
 import { VANTIOS_CONVERSATIONS_PERMISSION, VANTIOS_MODELS_PERMISSION } from '@/core/setup/vantiosSection';
-import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME } from './session-cookie';
+import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, LOGIN_AS_COOKIE } from './session-cookie';
 import {
   REFRESHED_MARKER_COOKIE,
   refreshRedirectPath,
@@ -18,7 +18,7 @@ export const VANTIOS_USE_PERMISSION = 'tool.vantios:execute';
 export const VANTIOS_MODULE = 'vantios';
 
 export type MeResult =
-  | { kind: 'ok'; user: MeUser; modules: string[]; defaultAppSlug: string | null }
+  | { kind: 'ok'; user: MeUser; modules: string[]; defaultAppSlug: string | null; actingAs?: ActingAs | null }
   /** No session cookie at all. */
   | { kind: 'no-session' }
   /** A session cookie the backend refuses (expired / revoked). */
@@ -51,6 +51,7 @@ export const fetchMe = cache(async (): Promise<MeResult> => {
       user?: Partial<MeUser>;
       modules?: unknown;
       defaultAppSlug?: unknown;
+      actingAs?: Partial<ActingAs> | null;
     };
     const user = body?.user;
     if (
@@ -70,6 +71,12 @@ export const fetchMe = cache(async (): Promise<MeResult> => {
       defaultAppSlug:
         typeof body.defaultAppSlug === 'string' && body.defaultAppSlug !== ''
           ? body.defaultAppSlug
+          : null,
+      actingAs:
+        body.actingAs &&
+        typeof body.actingAs.userDisplayName === 'string' &&
+        typeof body.actingAs.adminDisplayName === 'string'
+          ? { userDisplayName: body.actingAs.userDisplayName, adminDisplayName: body.actingAs.adminDisplayName }
           : null,
     };
   } catch {
@@ -127,7 +134,9 @@ export async function redirectWithoutSession(me: MeResult): Promise<void> {
   if (me.kind === 'no-session') redirect('/login');
   if (me.kind !== 'rejected') return;
   const cookieStore = await cookies();
-  const canRefresh = !!cookieStore.get(REFRESH_COOKIE_NAME)?.value;
+  // A «Ver como» has no refresh cookie: its own refresh route renews (or ends) the view.
+  const canRefresh =
+    !!cookieStore.get(REFRESH_COOKIE_NAME)?.value || !!cookieStore.get(LOGIN_AS_COOKIE)?.value;
   const justRefreshed = !!cookieStore.get(REFRESHED_MARKER_COOKIE)?.value;
   if (canRefresh && !justRefreshed) {
     const path = (await headers()).get('x-vantegrate-path') ?? '/inicio';

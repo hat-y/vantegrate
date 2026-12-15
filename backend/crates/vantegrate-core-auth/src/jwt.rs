@@ -28,6 +28,14 @@ pub struct Claims {
     /// counts as generation 0, so any "close the sessions" event kills it and it cannot bypass one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sg: Option<u64>,
+    /// "Ver como" (login-as L4): the administrator who is acting as `sub`. Absent in every ordinary
+    /// token (old tokens stay valid and unaffected); when present, `las` must be present too and
+    /// the Principal re-validates both against the database on every request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<String>,
+    /// Id of the open `login_as_sessions` row this token belongs to (see `act`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub las: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -100,6 +108,8 @@ mod tests {
             exp,
             nbf: None,
             sg: Some(3),
+            act: None,
+            las: None,
         }
     }
 
@@ -141,6 +151,44 @@ mod tests {
                 .is_none()
         );
         assert_eq!(verify(&bare, SECRET, 1500).unwrap().sg, None);
+    }
+
+    #[test]
+    fn the_actor_claims_round_trip_and_an_ordinary_token_carries_neither() {
+        let viewing = Claims {
+            act: Some("admin".into()),
+            las: Some("session".into()),
+            ..claims(2000)
+        };
+        let token = sign(&viewing, SECRET);
+        let got = verify(&token, SECRET, 1500).unwrap();
+        assert_eq!(
+            (got.act.as_deref(), got.las.as_deref()),
+            (Some("admin"), Some("session"))
+        );
+        let payload = B64.decode(token.split('.').nth(1).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(
+            (v["act"].as_str(), v["las"].as_str()),
+            (Some("admin"), Some("session"))
+        );
+        // An ordinary token has no such members at all, and a token issued before them verifies.
+        let plain = sign(&claims(2000), SECRET);
+        let payload = B64.decode(plain.split('.').nth(1).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert!(v.get("act").is_none() && v.get("las").is_none());
+        let old = signed_from_json(
+            br#"{"sub":"u","tenant_id":"t","profile_id":null,"org_slug":"a","iat":1,"exp":2000}"#,
+        );
+        let got = verify(&old, SECRET, 1500).unwrap();
+        assert_eq!((got.act, got.las, got.sg), (None, None, None));
+    }
+
+    fn signed_from_json(payload: &[u8]) -> String {
+        use jsonwebtoken::{EncodingKey, Header, encode};
+        let value: serde_json::Value = serde_json::from_slice(payload).unwrap();
+        let key = EncodingKey::from_secret(SECRET.as_bytes()).unwrap();
+        encode(&Header::new(Algorithm::HS256), &value, &key).unwrap()
     }
 
     #[test]

@@ -5,6 +5,9 @@ import {
   SESSION_COOKIE_NAME,
   REFRESH_COOKIE_NAME,
   PASSWORD_CHANGE_COOKIE,
+  ADMIN_SESSION_COOKIE,
+  ADMIN_REFRESH_COOKIE,
+  LOGIN_AS_COOKIE,
   buildSessionCookieOptions,
   buildRefreshCookieOptions,
   refreshTtlSeconds,
@@ -83,6 +86,15 @@ export function clearSessionCookies(response: NextResponse): void {
   clearPasswordChangeHint(response);
   response.cookies.set(SESSION_COOKIE_NAME, '', { ...buildSessionCookieOptions(), maxAge: 0 });
   response.cookies.set(REFRESH_COOKIE_NAME, '', { ...buildRefreshCookieOptions(), maxAge: 0 });
+  // Any full sign-out also ends a «Ver como»: nothing of the stashed admin session survives.
+  clearViewCookies(response);
+}
+
+/** Drops the «Ver como» marker and the stashed administrator pair (not the session cookies). */
+export function clearViewCookies(response: NextResponse): void {
+  for (const name of [ADMIN_SESSION_COOKIE, ADMIN_REFRESH_COOKIE, LOGIN_AS_COOKIE]) {
+    response.cookies.set(name, '', { ...buildRefreshCookieOptions(), maxAge: 0 });
+  }
 }
 
 /** Tokens out of a login/refresh body; null when the shape is unusable. */

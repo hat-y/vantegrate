@@ -31,6 +31,19 @@ pub struct Principal {
     pub capabilities: Arc<CapabilitySet>,
     /// Keys of the modules the tenant is licensed for, sorted (T35).
     pub modules: Arc<Vec<String>>,
+    /// Set while an administrator is acting as `user` ("Ver como", login-as L4): who he is and
+    /// which session. Present only after the view was validated against the database for THIS
+    /// request; `tenant` then carries him as the impersonator of everything the request writes.
+    pub acting_admin: Option<ActingAdmin>,
+}
+
+/// The administrator behind a "Ver como" request.
+#[derive(Debug, Clone)]
+pub struct ActingAdmin {
+    pub id: uuid::Uuid,
+    pub display_name: String,
+    /// The `login_as_sessions` row of the view.
+    pub session_id: uuid::Uuid,
 }
 
 impl Principal {
@@ -90,7 +103,9 @@ impl FromRequestParts<AppState> for Principal {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let principal = load_principal(parts, state).await?;
-        if principal.user.must_change_password {
+        // The administrator who views as a person with a temporary password must be able to see
+        // what the person will see (login-as S2): only the person's own session is locked.
+        if principal.user.must_change_password && principal.acting_admin.is_none() {
             return Err(ApiError::password_change_required());
         }
         Ok(principal)
@@ -124,14 +139,25 @@ async fn load_principal(parts: &mut Parts, state: &AppState) -> Result<Principal
         .effective_capabilities(user.id)
         .await
         .map_err(|e| internal(&e))?;
+    // "Ver como": the token's actor claims are only a pointer, validated again on every request.
+    let (acting_admin, tenant) = match &auth.acting {
+        Some(acting) => {
+            let admin =
+                crate::login_as::validate_view(&mut tx, acting, &user, &capabilities).await?;
+            let tenant = auth.tenant.clone().with_impersonator(admin.id);
+            (Some(admin), tenant)
+        }
+        None => (None, auth.tenant.clone()),
+    };
     let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
     drop(tx); // read-only: nothing to commit
     let principal = Principal {
         user,
-        tenant: auth.tenant,
+        tenant,
         role_key,
         capabilities: Arc::new(capabilities),
         modules: Arc::new(modules),
+        acting_admin,
     };
     parts.extensions.insert(principal.clone());
     Ok(principal)

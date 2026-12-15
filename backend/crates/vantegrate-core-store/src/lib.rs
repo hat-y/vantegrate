@@ -21,6 +21,7 @@ pub mod external_credentials;
 pub mod groups;
 pub mod jobs;
 pub mod list_records;
+pub mod login_as;
 pub mod modules;
 pub mod muting;
 pub mod navigation;
@@ -168,6 +169,15 @@ impl Store {
             .bind(tenant.id().to_string())
             .execute(&mut *tx)
             .await?;
+        // "Ver como" (login-as L4): the administrator behind the request, read by the
+        // `impersonator_id` column defaults. Transaction-local like the tenant: it dies with the
+        // transaction, so it can neither leak through the pool nor outlive the view.
+        if let Some(admin) = tenant.impersonator() {
+            sqlx::query("SELECT set_config('app.impersonator_id', $1, true)")
+                .bind(admin.to_string())
+                .execute(&mut *tx)
+                .await?;
+        }
         Ok(TenantTx {
             tx,
             tenant_id: tenant.id(),

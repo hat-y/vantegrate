@@ -3,6 +3,7 @@ import type {
   ChangeEmailResponse,
   DisplayNameRequest,
   DisplayNameResponse,
+  InvitationStatusResponse,
   InviteUserRequest,
   InviteUserResponse,
   PasswordLinkResponse,
@@ -24,6 +25,13 @@ export async function inviteUser(input: InviteUserRequest): Promise<InviteUserRe
   });
   if (!res.ok) throw await parseError(res);
   return (await res.json()) as InviteUserResponse;
+}
+
+/** Whether the user's invitation is `pending` (never sent), `sent` or `accepted`. */
+export async function fetchInvitationStatus(userId: string): Promise<InvitationStatusResponse> {
+  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/invitation`);
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as InvitationStatusResponse;
 }
 
 /** Emails the user an invitation (never set a password) or recovery link. */
@@ -83,4 +91,26 @@ export async function fetchMyEmail(): Promise<string | null> {
   if (!res.ok) return null;
   const body = (await res.json()) as { user?: { email?: unknown } };
   return typeof body.user?.email === 'string' ? body.user.email.trim().toLowerCase() : null;
+}
+
+export const LOGIN_AS_GRANT = 'tool.login-as:execute';
+
+/**
+ * Whether the signed-in administrator may open «Ver como» (grant `tool.login-as:execute`, login-as
+ * S3) and is not already in one (`actingAs`, nested views are refused). `false` when /me cannot be
+ * read: the button is a convenience, the backend decides.
+ */
+export async function fetchCanLoginAs(): Promise<boolean> {
+  const res = await fetch('/api/auth/me', { cache: 'no-store' });
+  if (!res.ok) return false;
+  const body = (await res.json()) as { user?: { permissions?: unknown }; actingAs?: unknown };
+  const permissions = Array.isArray(body.user?.permissions) ? body.user.permissions : [];
+  return permissions.includes(LOGIN_AS_GRANT) && !body.actingAs;
+}
+
+/** Opens «Ver como» as this person: the BFF swaps the session cookies. Rejects with `SetupApiError`. */
+export async function startLoginAs(userId: string): Promise<{ success: true; expiresIn: number }> {
+  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/login-as`, { method: 'POST' });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as { success: true; expiresIn: number };
 }

@@ -66,6 +66,13 @@ path = "permission_sets_rust/main.rs"
 name = "users_admin_rust"
 path = "users_admin_rust/main.rs"
 
+# "Ver como" (login-as T3, S2-S5): grant-gated view as another person, actor claims, impersonator
+# recorded on writes, exit/refresh, invalidation by sessions/deactivation (TENANCY_BASE_URL +
+# TENANCY_ADMIN_DATABASE_URL + JWT_SECRET). Serial: every test builds its own tenant.
+[[test]]
+name = "login_as_rust"
+path = "login_as_rust/main.rs"
+
 # Permission set groups and membership (T9c1): gate, tenant isolation, /me reflection, expiration,
 # last-administrator guard (L53 before/after), malformed keys/ids (TENANCY_BASE_URL +
 # TENANCY_ADMIN_DATABASE_URL).

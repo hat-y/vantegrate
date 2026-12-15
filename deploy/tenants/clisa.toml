@@ -38,6 +38,8 @@ label = "Administrador del sistema"
 description = "setup:manage, Arconte completo, la consola de chat y VantiOS"
 grants = [
     "setup:manage",
+    # "Ver como" (login-as S3): act as another, non-administrator person.
+    "tool.login-as:execute",
     # Arconte (T9): app and tabs, documents read/edit/delete, approve and export.
     "app.arconte:visible",
     "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
@@ -89,7 +91,8 @@ grants = [
     "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
     # VantiOS reads (0059/0060): knowledge and what each screen already allows.
     "tool.vantios-knowledge:execute", "tool.vantios-records-read:execute",
-    "tool.vantios-arconte-read:execute", "tool.vantios-sellium-read:execute",
+    # No sellium-read: the operator sees the console (documents arrive by WhatsApp and email) but not Sellium.
+    "tool.vantios-arconte-read:execute",
     "tool.vantios-console-read:execute",
     # VantiOS actions on what this set can already do on screen.
     "tool.vantios-arconte-approve:execute", "tool.vantios-arconte-reprocess:execute",

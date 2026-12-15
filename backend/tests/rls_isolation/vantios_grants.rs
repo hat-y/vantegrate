@@ -18,7 +18,7 @@ const READ_GRANTS: [&str; 4] = [
     TOOL_SELLIUM_READ,
 ];
 
-async fn insert_set(
+pub(super) async fn insert_set(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     tenant: Uuid,
     grants: &[(&str, &str, i32)],
@@ -187,7 +187,10 @@ async fn run_backfill(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, tenan
         .unwrap();
 }
 
-async fn enter_tenant(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, tenant: Uuid) {
+pub(super) async fn enter_tenant(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    tenant: Uuid,
+) {
     sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
         .bind(tenant.to_string())
         .execute(&mut **tx)

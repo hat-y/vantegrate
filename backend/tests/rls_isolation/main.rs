@@ -17,6 +17,7 @@ mod definitions;
 mod external_credentials;
 mod field_index;
 mod jobs;
+mod login_as;
 mod modules;
 mod navigation;
 mod orders;
@@ -704,6 +705,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "external_credentials",
             "field_definitions",
             "jobs",
+            "login_as_sessions",
             "meta_apps",
             "meta_tabs",
             "muting_permission_set_grants",
