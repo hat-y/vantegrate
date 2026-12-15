@@ -1,111 +1,170 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { usePathname } from 'next/navigation';
-import type { SetupSection } from '../types';
-import { sectionLeafItems } from '../types';
-import { SetupItemRow } from './SetupItemRow';
+import Link from 'next/link';
+import type { SetupItem, SetupSection } from '../types';
+import { setupNavFor } from '../nav';
+import { SetupSearchInput } from './SetupSearchInput';
 import { useSetupQuickFind } from './SetupQuickFindContext';
+import { SetupPageHeader } from './ui/SetupPageHeader';
 
 export interface SetupHomeProps {
-  /**
-   * Sections passed in from the server route. Kept as a prop instead
-   * of imported directly so tests can substitute a fixture, and so
-   * the server route remains the gate for auth and profile filtering.
-   */
+  /** Registry sections the caller may see (`setupSectionsFor`); the home regroups them by task. */
   sections: SetupSection[];
 }
 
+/** Frequent tasks; each one shows only when its page is visible to the caller. */
+const SHORTCUTS: { title: string; description: string; href: string }[] = [
+  {
+    title: 'Invitar a una persona',
+    description: 'Mandale un correo con el acceso y elegí qué conjuntos recibe.',
+    href: '/setup/administracion/users',
+  },
+  {
+    title: 'Cambiar qué puede hacer un rol',
+    description: 'Ajustá los permisos de un conjunto, por ejemplo el Agente de ventas.',
+    href: '/setup/administracion/permission-sets',
+  },
+  {
+    title: 'Armar un equipo con varios conjuntos',
+    description: 'Agrupá conjuntos y sumalos a las personas de una vez.',
+    href: '/setup/administracion/permission-set-groups',
+  },
+  {
+    title: 'Mostrar u ocultar una pestaña',
+    description: 'El menú de cada app.',
+    href: '/setup/administracion/navegacion',
+  },
+  {
+    title: 'Ordenar las carpetas del chat',
+    description: 'Las conversaciones nuevas se acomodan solas según tus reglas.',
+    href: '/setup/administracion/carpetas',
+  },
+  {
+    title: 'Cambiar la moneda',
+    description: 'Pesos (ARS) o dólares (USD) para los productos nuevos.',
+    href: '/setup/administracion/moneda',
+  },
+];
+
+const CARD =
+  'block rounded-xl border border-border-subtle bg-surface p-4 transition-colors hover:border-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary';
+
+function ItemLink({ item }: { item: SetupItem }) {
+  return (
+    <Link href={item.HREF ?? '/setup'} className={CARD}>
+      <span className="block text-sm font-semibold text-text-main">{item.LABEL}</span>
+      <span className="mt-1 block text-sm text-text-muted">{item.DESCRIPTION}</span>
+    </Link>
+  );
+}
+
 /**
- * Setup section landing (right panel). Shares Quick Find with the shell
- * so the workspace filter reshapes this list in sync with the rail.
+ * Setup home (task first): a big search that uses the same Quick Find as the sidebar, the frequent
+ * tasks, and every visible item grouped by area with its description. No counts: nothing here
+ * comes from data that is not already loaded.
  */
 export function SetupHome({ sections }: SetupHomeProps) {
-  const pathname = usePathname() ?? '';
-  const { query, setQuery, searchActive, match } = useSetupQuickFind();
+  const nav = useMemo(() => setupNavFor(sections), [sections]);
+  const { query, setQuery, searchActive, match, openFirstHit } = useSetupQuickFind();
 
-  const sectionMatch = pathname.match(/^\/setup\/([^/]+)/);
-  const urlSectionId = sectionMatch?.[1] ?? null;
-  const isRootSetup = pathname === '/setup' || pathname === '/setup/';
-  const activeSectionId = urlSectionId ?? sections[0]?.ID ?? null;
+  const available = useMemo(
+    () => new Set(nav.flatMap((g) => g.items.map((i) => i.HREF)).filter(Boolean)),
+    [nav],
+  );
+  const shortcuts = SHORTCUTS.filter((s) => available.has(s.href));
 
-  const activeSection = useMemo<SetupSection | null>(() => {
-    if (!activeSectionId) return null;
-    return sections.find((s) => s.ID === activeSectionId) ?? null;
-  }, [sections, activeSectionId]);
-
-  const allLeaves = useMemo(() => {
-    if (!activeSection) return [];
-    return sectionLeafItems(activeSection);
-  }, [activeSection]);
-
-  const visibleItems = useMemo(() => {
-    if (!searchActive) return allLeaves;
-    if (!activeSection) return [];
-    return allLeaves.filter((item) =>
-      match.matchedItemKeys.has(`${activeSection.ID}/${item.ID}`),
-    );
-  }, [activeSection, allLeaves, searchActive, match.matchedItemKeys]);
-
-  const title = isRootSetup
-    ? 'Configuración'
-    : (activeSection?.LABEL ?? 'Configuración');
-  const subtitle = isRootSetup
-    ? 'Administrá tu organización, agentes y preferencias.'
-    : searchActive
-      ? visibleItems.length === 0
-        ? `Ningún resultado para «${query}» en esta sección.`
-        : `${visibleItems.length} de ${allLeaves.length} elementos coinciden.`
-      : `${allLeaves.length} ${
-          allLeaves.length === 1 ? 'elemento' : 'elementos'
-        } en esta sección.`;
+  const results = useMemo(
+    () =>
+      nav.flatMap((group) =>
+        group.items
+          .filter((item) => match.matchedItemKeys.has(`${group.ID}/${item.ID}`) && !item.COMING_SOON)
+          .map((item) => ({ group, item })),
+      ),
+    [nav, match.matchedItemKeys],
+  );
 
   return (
-    <div className="space-y-5">
-      <header>
-        <h1 className="font-display text-2xl font-bold text-text-main">
-          {title}
-        </h1>
-        <p className="mt-1 text-sm text-text-muted">{subtitle}</p>
-      </header>
+    <div className="space-y-6">
+      <SetupPageHeader
+        crumbs={[{ label: 'Configuración' }]}
+        title="Configuración"
+        description="Elegí qué querés ajustar, o buscalo arriba a la izquierda (atajo «/»)."
+      />
 
-      <section
-        aria-label="Detalle de la sección"
-        className="min-h-[24rem] rounded-xl border border-border-subtle bg-surface px-2 py-2 sm:px-3 sm:py-3"
-      >
-        {activeSection ? (
-          visibleItems.length === 0 ? (
-            <div className="px-3 py-10 text-center">
-              <p className="text-sm text-text-muted">
-                {searchActive
-                  ? `No hay coincidencias para «${query}» aquí.`
-                  : 'No hay elementos en esta sección.'}
-              </p>
-              {searchActive ? (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  className="mt-3 text-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                >
-                  Limpiar búsqueda
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            <ul className="divide-y divide-border-subtle">
-              {visibleItems.map((item) => (
-                <li key={item.ID}>
-                  <SetupItemRow section={activeSection} item={item} />
-                </li>
-              ))}
-            </ul>
-          )
+      {searchActive ? (
+        results.length === 0 ? (
+          <div role="status" className="rounded-xl border border-dashed border-border-subtle bg-surface px-4 py-10 text-center">
+            <p className="text-sm font-semibold text-text-main">No encontramos «{query.trim()}»</p>
+            <p className="mt-1 text-sm text-text-muted">
+              Probá con otra palabra, o elegí un área del menú de la izquierda.
+            </p>
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="mt-3 text-sm font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              Limpiar búsqueda
+            </button>
+          </div>
         ) : (
-          <p className="py-8 text-center text-sm text-text-muted">
-            Seleccioná una sección para ver sus elementos.
-          </p>
-        )}
-      </section>
+          <section aria-label="Resultados" className="grid gap-3 md:grid-cols-2">
+            {results.map(({ group, item }) => (
+              <div key={`${group.ID}/${item.ID}`}>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">{group.LABEL}</p>
+                <ItemLink item={item} />
+              </div>
+            ))}
+          </section>
+        )
+      ) : (
+        <>
+          {shortcuts.length > 0 ? (
+            <section aria-labelledby="setup-home-frequent" className="space-y-3">
+              <h2 id="setup-home-frequent" className="font-display text-xl font-semibold text-text-main">
+                Lo más frecuente
+              </h2>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {shortcuts.map((s) => (
+                  <Link key={s.href} href={s.href} className={CARD}>
+                    <span className="block text-sm font-semibold text-text-main">{s.title}</span>
+                    <span className="mt-1 block text-sm text-text-muted">{s.description}</span>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {nav.map((group) => (
+            <section key={group.ID} aria-labelledby={`setup-home-${group.ID}`} className="space-y-3">
+              <h2 id={`setup-home-${group.ID}`} className="font-display text-xl font-semibold text-text-main">
+                {group.LABEL}
+              </h2>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {group.items.map((item) =>
+                  item.COMING_SOON ? (
+                    <div
+                      key={item.ID}
+                      aria-disabled="true"
+                      className="rounded-xl border border-dashed border-border-subtle p-4 text-text-muted"
+                    >
+                      <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+                        {item.LABEL}
+                        <span className="rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs">
+                          Próximamente
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-sm">{item.DESCRIPTION}</span>
+                    </div>
+                  ) : (
+                    <ItemLink key={item.ID} item={item} />
+                  ),
+                )}
+              </div>
+            </section>
+          ))}
+        </>
+      )}
     </div>
   );
 }

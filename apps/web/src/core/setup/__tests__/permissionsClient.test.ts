@@ -82,25 +82,18 @@ describe('permissions client paths and bodies', () => {
     ]);
   });
 
-  it('grants, re-dates and revokes sets and groups by user id and key', async () => {
+  it('grants and revokes sets and groups by user id and key', async () => {
     const id = '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a10';
-    const exp = '2099-01-01T00:00:00Z';
     await client.grantPermissionSetToUser(id, 'a b');
-    await client.grantPermissionSetToUser(id, 'a b', exp);
-    await client.setPermissionSetExpiration(id, 'a b', null);
     await client.revokePermissionSetFromUser(id, 'a b');
-    await client.grantPermissionSetGroupToUser(id, 'team', exp);
-    await client.setPermissionSetGroupExpiration(id, 'team', exp);
+    await client.grantPermissionSetGroupToUser(id, 'team');
     await client.revokePermissionSetGroupFromUser(id, 'team');
     const set = `/api/setup/users/${id}/permission-sets/a%20b`;
     const grp = `/api/setup/users/${id}/permission-set-groups/team`;
     expect(calls.map((c) => [c.init?.method, c.url, c.init?.body])).toEqual([
       ['POST', set, '{}'],
-      ['POST', set, `{"expirationDate":"${exp}"}`],
-      ['PATCH', set, '{"expirationDate":null}'],
       ['DELETE', set, undefined],
-      ['POST', grp, `{"expirationDate":"${exp}"}`],
-      ['PATCH', grp, `{"expirationDate":"${exp}"}`],
+      ['POST', grp, '{}'],
       ['DELETE', grp, undefined],
     ]);
   });

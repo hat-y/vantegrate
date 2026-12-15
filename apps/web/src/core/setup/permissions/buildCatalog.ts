@@ -19,6 +19,8 @@ export type CatalogFieldInput = {
   label: string;
   isActive: boolean;
   displayOrder?: number;
+  /** Why the system owns the field (the screen shows it locked); absent for editable fields. */
+  lockedReason?: string;
 };
 
 /**
@@ -68,6 +70,7 @@ export function buildSetupObjectCatalog(
         objectLabel: label,
         fieldApiName: field.apiName,
         fieldLabel: field.label?.trim() || field.apiName,
+        ...(field.lockedReason ? { lockedReason: field.lockedReason } : {}),
       });
     }
   }

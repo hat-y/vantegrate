@@ -33,6 +33,25 @@ test.describe('setup visibility', () => {
       await admin.context.close();
     }
   });
+
+  test('every Arconte Setup page opens for a licensed admin', async ({ browser }) => {
+    const admin = await loginAs(browser, USERS.bravikAdmin);
+    try {
+      for (const [slug, title] of [
+        ['canales', 'Canales de ingreso'],
+        ['fiscal', 'Código fiscal del documento'],
+        ['lectura', 'Lectura y aprobación'],
+        ['alertas', 'Alertas'],
+        ['pantallas', 'Pantallas y exportación'],
+      ]) {
+        const res = await admin.page.goto(tenantUrl('bravik', `/setup/arconte/${slug}`));
+        expect(res?.status(), slug).toBe(200);
+        await expect(admin.page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+      }
+    } finally {
+      await admin.context.close();
+    }
+  });
 });
 
 test.describe('app launcher', () => {

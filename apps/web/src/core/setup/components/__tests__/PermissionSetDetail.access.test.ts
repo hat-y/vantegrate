@@ -1,35 +1,32 @@
 // @vitest-environment jsdom
+// The access levels of an object, named from its real grants (the list in «Datos» and the summary).
 import { describe, expect, it } from 'vitest';
-import { objectAccessLabel } from '../PermissionSetDetail';
-import { emptyMatrix } from '../../permissions/grantsMatrix';
+import { levelLabel, levelOfRow } from '../permission-set-detail/model';
+import { grantsToMatrix } from '../../permissions/grantsMatrix';
+import { FALLBACK_OBJECT_CATALOG } from '../../permissions/objectCatalog';
 
-const row = (patch: object) => ({
-  ...emptyMatrix().find((r) => r.resource === 'customers')!,
-  ...patch,
-});
+const label = (grants: string[]) =>
+  levelLabel(levelOfRow(grantsToMatrix(grants, FALLBACK_OBJECT_CATALOG).find((r) => r.resource === 'customers')!));
 
-describe('objectAccessLabel', () => {
-  it('names every action with the Rust grant names', () => {
+describe('access level names', () => {
+  it('names the four levels from the grants', () => {
+    expect(label([])).toBe('Sin acceso');
+    expect(label(['customers:read'])).toBe('Solo ver');
+    expect(label(['customers:read', 'customers:create', 'customers:edit'])).toBe('Ver y editar');
     expect(
-      objectAccessLabel(
-        row({
-          canRead: true,
-          canCreate: true,
-          canEdit: true,
-          canDelete: true,
-          canViewAll: true,
-          canModifyAll: true,
-        }),
-      ),
-    ).toBe('Leer, Crear, Editar, Eliminar, Ver todo, Modificar todo');
+      label([
+        'customers:read',
+        'customers:create',
+        'customers:edit',
+        'customers:delete',
+        'customers:view_all',
+        'customers:modify_all',
+      ]),
+    ).toBe('Control total');
   });
 
-  it('distinguishes Crear from Editar', () => {
-    expect(objectAccessLabel(row({ canRead: true, canCreate: true }))).toBe('Leer, Crear');
-    expect(objectAccessLabel(row({ canEdit: true }))).toBe('Editar');
-  });
-
-  it('says Sin acceso when nothing is granted', () => {
-    expect(objectAccessLabel(row({}))).toBe('Sin acceso');
+  it('says Personalizado when no level matches, and reads the legacy :write as create + edit', () => {
+    expect(label(['customers:read', 'customers:delete'])).toBe('Personalizado');
+    expect(label(['customers:read', 'customers:write'])).toBe('Ver y editar');
   });
 });

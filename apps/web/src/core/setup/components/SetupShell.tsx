@@ -1,32 +1,35 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { SetupSection } from '../types';
+import { setupNavFor } from '../nav';
 import { matchSetupQuickFind } from '../quickFind';
 import { SetupSidebar } from './SetupSidebar';
 import { SetupSearchInput } from './SetupSearchInput';
 import { SetupQuickFindProvider } from './SetupQuickFindContext';
 
 export interface SetupShellProps {
+  /** Registry sections the caller may see (`setupSectionsFor`); the shell regroups them by task. */
   sections: SetupSection[];
   children: React.ReactNode;
 }
 
 /**
- * Persistent Setup chrome: Búsqueda rápida (workspace filter) + tree.
- * Find state is shared with SetupHome via context so the right pane
- * filters in sync with the rail.
+ * Persistent Setup chrome on every /setup page: the search on top of the sidebar, the grouped
+ * navigation under it, the page on the right. The search state is shared with the home through
+ * context so both use the same matching (`quickFind.ts`).
  */
 export function SetupShell({ sections, children }: SetupShellProps) {
   const router = useRouter();
+  const nav = useMemo(() => setupNavFor(sections), [sections]);
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim();
   const searchActive = normalizedQuery !== '';
 
   const match = useMemo(
-    () => matchSetupQuickFind(sections, normalizedQuery),
-    [sections, normalizedQuery],
+    () => matchSetupQuickFind(nav, normalizedQuery),
+    [nav, normalizedQuery],
   );
 
   const resultCount = match.hits.length;
@@ -39,11 +42,9 @@ export function SetupShell({ sections, children }: SetupShellProps) {
         : `${resultCount} resultados · Enter abre el primero`;
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      const target = event.target;
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key !== '/' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const target = ev.target;
       if (!(target instanceof HTMLElement)) return;
       if (
         target.tagName === 'INPUT' ||
@@ -53,47 +54,49 @@ export function SetupShell({ sections, children }: SetupShellProps) {
       ) {
         return;
       }
-      event.preventDefault();
+      ev.preventDefault();
       document.getElementById('setup-quick-find')?.focus();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const openFirstHit = (): void => {
+  const openFirstHit = useCallback((): void => {
     const hit = match.hits[0];
     if (!hit) return;
     router.push(hit.href);
-  };
+  }, [match.hits, router]);
 
   const quickFindValue = useMemo(
-    () => ({ query, setQuery, searchActive, match }),
-    [query, searchActive, match],
+    () => ({ query, setQuery, searchActive, match, openFirstHit }),
+    [query, searchActive, match, openFirstHit],
   );
 
   return (
     <SetupQuickFindProvider value={quickFindValue}>
-      <div className="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] lg:min-h-[calc(100vh-7.5rem)]">
-        <aside className="border-b border-border-subtle bg-surface lg:sticky lg:top-[7.5rem] lg:max-h-[calc(100vh-7.5rem)] lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r lg:border-border-subtle">
+      <div className="grid grid-cols-1 lg:min-h-[calc(100vh-7.5rem)] lg:grid-cols-[248px_minmax(0,1fr)]">
+        <aside className="border-b border-border-subtle bg-surface lg:sticky lg:top-0 lg:h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto lg:border-b-0 lg:border-r">
           <div className="px-3 pb-5 pt-4">
             <SetupSearchInput
+              label="Buscar en Configuración"
+              hideLabel
               value={query}
               onChange={setQuery}
               onSubmitSearch={openFirstHit}
               resultStatus={statusText}
-              className="mb-3"
+              placeholder="Buscar…"
+              className="mb-4"
             />
             {searchActive && resultCount === 0 ? (
               <p
-                className="rounded-sm border border-dashed border-border-subtle bg-background px-2.5 py-3 text-[12px] leading-snug text-text-muted"
+                className="rounded-lg border border-dashed border-border-subtle bg-background px-3 py-3 text-sm text-text-muted"
                 role="status"
               >
-                No hay elementos que coincidan con «{normalizedQuery}». Probá
-                otro término o{' '}
+                No hay elementos que coincidan con «{normalizedQuery}». Probá otro término o{' '}
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   limpiá la búsqueda
                 </button>
@@ -101,9 +104,7 @@ export function SetupShell({ sections, children }: SetupShellProps) {
               </p>
             ) : (
               <SetupSidebar
-                sections={sections}
-                matchedSectionIds={match.matchedSectionIds}
-                matchedGroupKeys={match.matchedGroupKeys}
+                sections={nav}
                 matchedItemKeys={match.matchedItemKeys}
                 searchActive={searchActive}
               />
@@ -111,7 +112,9 @@ export function SetupShell({ sections, children }: SetupShellProps) {
           </div>
         </aside>
 
-        <div className="min-w-0 bg-background px-4 py-5 sm:px-6 lg:px-8 lg:py-6">
+        {/* From 640px the VantiOS button floats over the bottom-right corner (60px + halo, 28px from each
+            edge): the right and bottom padding keep every text and control out from under it. */}
+        <div className="min-w-0 bg-background px-4 py-5 sm:px-6 sm:pb-24 sm:pr-24 lg:px-8 lg:py-6 lg:pb-24 lg:pr-24">
           {children}
         </div>
       </div>

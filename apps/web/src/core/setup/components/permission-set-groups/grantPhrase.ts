@@ -1,0 +1,76 @@
+/**
+ * The phrase of any grant key, for the group exceptions and result. Labels come from the
+ * permission-set model (`PERM_PHRASE`); nothing here changes how a choice maps to grant keys.
+ */
+import type { VantiosActionDto } from '@vantegrate/api-types';
+import { OBJECT_MATRIX_ACTIONS, type ObjectMatrixAction } from '../../permissions/grantsMatrix';
+import { fieldGrantKey } from '../../permissions/fieldCatalog';
+import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
+import { APP_LEVEL_ACTIONS, CONSOLE_FEATURE_CATALOG } from '../../permissions/featureCatalog';
+import { tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
+import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
+import { PERM_PHRASE } from '../permission-set-detail/model';
+
+export interface CatalogContext {
+  catalog: SetupObjectCatalog;
+  tabs: ReadonlyArray<TabCatalogEntry>;
+  actions: ReadonlyArray<VantiosActionDto>;
+}
+
+const lower = (s: string) => s.toLowerCase();
+const upperFirst = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+export const lowerFirst = (s: string) => (s ? s[0]!.toLowerCase() + s.slice(1) : s);
+
+/** «Eliminar pedidos», «Ver los pedidos de todos»: the phrase of one object permission. */
+function objectPhrase(action: ObjectMatrixAction, objectLabel: string): string {
+  const o = lower(objectLabel);
+  if (action === 'view_all') return `Ver ${o} de todos`;
+  if (action === 'modify_all') return `Modificar ${o} de todos`;
+  return upperFirst(`${PERM_PHRASE[action]} ${o}`);
+}
+
+const OBJECT_ACTION_SET: ReadonlySet<string> = new Set(OBJECT_MATRIX_ACTIONS);
+
+/** The phrase of any grant key; a key the catalogs do not know is shown as it is. */
+export function grantPhrase(key: string, ctx: CatalogContext): string {
+  const [left = '', action = ''] = key.split(':');
+  const appAction = APP_LEVEL_ACTIONS.find((a) => a.key === key);
+  if (appAction) return appAction.label;
+  const appAccess = /^app\.(.+)$/.exec(left);
+  if (appAccess && action === 'visible') {
+    const appName = appAccess[1];
+    const label = ctx.tabs.find((t) => t.appName === appName)?.appLabel;
+    return label ? `Abrir la app ${label}` : key;
+  }
+  const tab = /^tab\.([^.]+)\.(.+)$/.exec(left);
+  if (tab && (action === 'available' || action === 'visible')) {
+    const entry = ctx.tabs.find((t) => tabGrantKey(t.appName, t.tabSlug, action) === key);
+    if (entry) {
+      return action === 'available'
+        ? `Abrir ${entry.tabLabel} (${entry.appLabel})`
+        : `Ver ${entry.tabLabel} (${entry.appLabel}) en el menú`;
+    }
+    return key;
+  }
+  if (left.includes('.')) {
+    const field = ctx.catalog.fields.find(
+      (f) =>
+        fieldGrantKey(f.resource, f.fieldApiName, 'read') === key ||
+        fieldGrantKey(f.resource, f.fieldApiName, 'edit') === key,
+    );
+    if (field) {
+      return `${action === 'edit' ? 'Editar' : 'Ver'} el campo ${field.fieldLabel} de ${lower(field.objectLabel)}`;
+    }
+    return key;
+  }
+  const object = ctx.catalog.objects.find((o) => o.resource === left);
+  if (object && OBJECT_ACTION_SET.has(action)) return objectPhrase(action as ObjectMatrixAction, object.label);
+  const feature = CONSOLE_FEATURE_CATALOG.find((f) => f.resource === left);
+  const featureAction = feature?.actions.find((a) => a.action === action);
+  if (feature && featureAction) return `${featureAction.label} en ${feature.label}`;
+  const vantios = ctx.actions.find((a) => a.grantKey === key);
+  if (vantios) return vantios.label;
+  const setting = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === key);
+  if (setting) return setting.label;
+  return key;
+}

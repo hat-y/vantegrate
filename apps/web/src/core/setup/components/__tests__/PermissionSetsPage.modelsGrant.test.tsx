@@ -1,14 +1,24 @@
 // @vitest-environment jsdom
-// `tool.vantios-models:execute` in the permission set editor (S26): a normal grant, listed in the
-// VantiOS pane as «VantiOS · Modelos», assignable and removable like any other, and a set that
-// holds it is not marked as managed by anyone.
-import React from 'react';
+// `tool.vantios-models:execute` in the permission set editor (S26): a normal grant, listed with
+// the VantiOS actions as «VantiOS · Modelos», assignable and removable like any other.
+import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PermissionSet, VantiosActionDto } from '@vantegrate/api-types';
+import { ToastProvider } from '@/core/components/ui/Toast';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: () => {}, replace: () => {} }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('next/link', () => ({
+  default: ({ children, href, ...p }: { children: React.ReactNode; href: string }) =>
+    React.createElement('a', { href, ...p }, children),
+}));
+
 import { PermissionSetDetail } from '../PermissionSetDetail';
+import type { PermissionSetDto } from '../../permissions/types';
 
 const AT = '2026-01-01T00:00:00.000Z';
 const MODELS = 'tool.vantios-models:execute';
@@ -64,62 +74,54 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderDetail(set: PermissionSet, pane: React.ComponentProps<typeof PermissionSetDetail>['pane']) {
+function Host({ initial }: { initial: PermissionSet }) {
+  const [set, setSet] = useState<PermissionSetDto>({ ...initial, description: null });
+  return <PermissionSetDetail set={set} onSetUpdated={setSet} onClone={() => {}} onDelete={() => {}} pane={{ id: 'apps' }} />;
+}
+function renderDetail(set: PermissionSet) {
   render(
     <QueryTestWrapper>
-      <PermissionSetDetail
-        set={{ ...set, description: null }}
-        pending={false}
-        onPending={(fn) => void fn()}
-        onSetUpdated={() => {}}
-        onClone={() => {}}
-        onDelete={() => {}}
-        onError={() => {}}
-        onStatus={() => {}}
-        pane={pane}
-        onPaneChange={() => {}}
-      />
+      <ToastProvider>
+        <Host initial={set} />
+      </ToastProvider>
     </QueryTestWrapper>,
   );
 }
+const models = async () =>
+  within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' })).getByRole('switch', {
+    name: 'VantiOS · Modelos',
+  });
 
 describe('the models grant in the permission set editor', () => {
-  it('is listed in the VantiOS pane with its label and description, checked for a set that holds it', async () => {
-    renderDetail(admins, { id: 'vantios' });
-    const box = await screen.findByRole('checkbox', { name: 'VantiOS · Modelos' });
-    expect((box as HTMLInputElement).checked).toBe(true);
+  it('is listed with its label and description, on for a set that holds it and off for one that does not', async () => {
+    renderDetail(admins);
+    expect((await models()).getAttribute('aria-checked')).toBe('true');
     expect(document.body.textContent).toContain('Ver y cambiar los modelos de VantiOS');
-    expect(document.body.textContent).toContain(MODELS);
     cleanup();
-    renderDetail(plain, { id: 'vantios' });
-    const unchecked = await screen.findByRole('checkbox', { name: 'VantiOS · Modelos' });
-    expect((unchecked as HTMLInputElement).checked).toBe(false);
+    renderDetail(plain);
+    expect((await models()).getAttribute('aria-checked')).toBe('false');
   });
 
   it('is not marked as managed by anyone', async () => {
-    renderDetail(admins, { id: 'overview' });
-    await screen.findByText('Configuración de objetos');
+    renderDetail(admins);
+    await models();
     expect(screen.queryByRole('note')).toBeNull();
     expect(document.body.textContent).not.toContain('lo gestiona Vantegrate');
   });
 
   it('can be removed from a set and saved, keeping every other grant', async () => {
-    renderDetail(admins, { id: 'vantios' });
-    await screen.findByRole('checkbox', { name: 'VantiOS · Modelos' });
-    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'VantiOS · Modelos' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    renderDetail(admins);
+    fireEvent.click(await models());
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].grants).not.toContain(MODELS);
     expect(puts[0].grants).toEqual(['orders:edit', 'setup:manage', 'tool.vantios-orders-confirm:execute', 'tool.vantios:execute']);
   });
 
   it('can be added to a set and saved, keeping every other grant', async () => {
-    renderDetail(plain, { id: 'vantios' });
-    await screen.findByRole('checkbox', { name: 'VantiOS · Modelos' });
-    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'VantiOS · Modelos' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    renderDetail(plain);
+    fireEvent.click(await models());
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].grants).toEqual(['orders:edit', MODELS]);
   });
@@ -128,25 +130,25 @@ describe('the models grant in the permission set editor', () => {
 describe('the conversations grant in the permission set editor (S27)', () => {
   const CONVERSATIONS = 'tool.vantios-conversations:execute';
   const withIt: PermissionSet = { ...admins, grants: [...admins.grants, CONVERSATIONS] };
+  const conversations = async () =>
+    within(await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' })).getByRole('switch', {
+      name: 'VantiOS · Conversaciones',
+    });
 
-  it('is listed in the VantiOS pane as «VantiOS · Conversaciones», checked only for a set that holds it', async () => {
-    renderDetail(withIt, { id: 'vantios' });
-    const box = await screen.findByRole('checkbox', { name: 'VantiOS · Conversaciones' });
-    expect((box as HTMLInputElement).checked).toBe(true);
+  it('is listed in the VantiOS section as «VantiOS · Conversaciones», on only for a set that holds it, without showing its key', async () => {
+    renderDetail(withIt);
+    expect((await conversations()).getAttribute('aria-checked')).toBe('true');
     expect(document.body.textContent).toContain('cada apertura queda auditada');
-    expect(document.body.textContent).toContain(CONVERSATIONS);
+    expect(document.body.textContent).not.toContain(CONVERSATIONS);
     cleanup();
-    renderDetail(admins, { id: 'vantios' });
-    const unchecked = await screen.findByRole('checkbox', { name: 'VantiOS · Conversaciones' });
-    expect((unchecked as HTMLInputElement).checked).toBe(false);
+    renderDetail(admins);
+    expect((await conversations()).getAttribute('aria-checked')).toBe('false');
   });
 
   it('is added to a set and saved without touching the models grant or anything else', async () => {
-    renderDetail(admins, { id: 'vantios' });
-    await screen.findByRole('checkbox', { name: 'VantiOS · Conversaciones' });
-    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'VantiOS · Conversaciones' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    renderDetail(admins);
+    fireEvent.click(await conversations());
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].grants).toEqual([
       'orders:edit',
@@ -159,11 +161,9 @@ describe('the conversations grant in the permission set editor (S27)', () => {
   });
 
   it('is removed from a set and saved, keeping the models grant', async () => {
-    renderDetail(withIt, { id: 'vantios' });
-    await screen.findByRole('checkbox', { name: 'VantiOS · Conversaciones' });
-    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'VantiOS · Conversaciones' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    renderDetail(withIt);
+    fireEvent.click(await conversations());
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].grants).toContain(MODELS);
     expect(puts[0].grants).not.toContain(CONVERSATIONS);

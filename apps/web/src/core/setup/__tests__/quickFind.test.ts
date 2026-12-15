@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { SetupSection } from '../types';
 import { matchSetupQuickFind } from '../quickFind';
 import { SETUP_REGISTRY } from '../registry';
+import { setupNavFor } from '../nav';
+import { setupSectionsFor } from '../sections';
 
 const SECTIONS: SetupSection[] = [
   {
@@ -76,6 +78,82 @@ describe('matchSetupQuickFind', () => {
     }
     const all = matchSetupQuickFind(SETUP_REGISTRY, 'conjuntos de permisos');
     expect(all.hits.map((h) => h.href)).toEqual([
+      '/setup/administracion/permission-sets',
+      '/setup/administracion/permission-set-groups',
+    ]);
+  });
+});
+
+describe('matchSetupQuickFind: regrouped navigation (S11)', () => {
+  const NAV: SetupSection[] = [
+    {
+      ID: 'sellium',
+      LABEL: 'Sellium',
+      items: [
+        {
+          ID: 'modelos',
+          LABEL: 'Modelos de lenguaje',
+          DESCRIPTION: 'Qué modelo usa el asistente.',
+          COMING_SOON: true,
+        },
+        {
+          ID: 'carpetas',
+          LABEL: 'Carpetas y reglas',
+          DESCRIPTION: 'Cómo se ordenan las conversaciones con el modelo.',
+          HREF: '/setup/administracion/carpetas',
+        },
+      ],
+    },
+    {
+      ID: 'personas',
+      LABEL: 'Personas y acceso',
+      items: [
+        {
+          ID: 'users',
+          LABEL: 'Usuarios',
+          DESCRIPTION: 'Cuentas.',
+          KEYWORDS: 'invitar alta',
+          HREF: '/setup/administracion/users',
+        },
+      ],
+    },
+  ];
+
+  it('never returns a Próximamente item, even when it matches', () => {
+    const match = matchSetupQuickFind(NAV, 'modelo');
+    expect(match.hits.map((h) => h.itemId)).toEqual(['carpetas']);
+    expect(match.matchedItemKeys.has('sellium/modelos')).toBe(false);
+  });
+
+  it('does not match a group label to reach a Próximamente item', () => {
+    const match = matchSetupQuickFind(NAV, 'sellium');
+    expect(match.hits.map((h) => h.itemId)).toEqual(['carpetas']);
+  });
+
+  it('matches by label, description and keywords, opening the item URL', () => {
+    expect(matchSetupQuickFind(NAV, 'invitar').hits[0]?.href).toBe(
+      '/setup/administracion/users',
+    );
+    expect(matchSetupQuickFind(NAV, 'ordenan').hits[0]?.href).toBe(
+      '/setup/administracion/carpetas',
+    );
+  });
+});
+
+describe('matchSetupQuickFind: permission catalogue (retired)', () => {
+  it('no longer finds a catalogue in the registry or the grouped navigation', () => {
+    const grouped = setupNavFor(setupSectionsFor([], []));
+    for (const query of ['catálogo de permisos', 'solo lectura', 'quién puede']) {
+      for (const source of [SETUP_REGISTRY, grouped]) {
+        const hrefs = matchSetupQuickFind(source, query).hits.map((h) => h.href);
+        expect(hrefs).not.toContain('/setup/administracion/permission-catalog');
+      }
+    }
+  });
+
+  it('does not steal the sets and groups search', () => {
+    const match = matchSetupQuickFind(SETUP_REGISTRY, 'conjuntos de permisos');
+    expect(match.hits.map((h) => h.href)).toEqual([
       '/setup/administracion/permission-sets',
       '/setup/administracion/permission-set-groups',
     ]);

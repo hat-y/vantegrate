@@ -10,6 +10,8 @@ export interface ToastMessage {
   title: string;
   description?: string;
   type?: ToastType;
+  /** Optional button (e.g. «Reintentar»). An error toast with an action stays until dismissed or acted on. */
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastContextValue {
@@ -25,6 +27,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const id = Math.random().toString(36).substring(2, 9);
     setToasts((prev) => [...prev, { ...message, id }]);
 
+    if (message.type === 'error' && message.action) return;
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 5000);
@@ -66,9 +69,22 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div className="pr-2">
               <p className="font-medium text-sm">{t.title}</p>
               {t.description && <p className="text-sm opacity-80 mt-0.5">{t.description}</p>}
+              {t.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    t.action?.onClick();
+                    setToasts((prev) => prev.filter((toast) => toast.id !== t.id));
+                  }}
+                  className="mt-2 rounded-md border border-current px-2 py-1 text-sm font-semibold hover:bg-black/5"
+                >
+                  {t.action.label}
+                </button>
+              )}
             </div>
             <button
               type="button"
+              aria-label="Cerrar aviso"
               onClick={() => setToasts((prev) => prev.filter((toast) => toast.id !== t.id))}
               className="text-current opacity-50 hover:opacity-100 transition-opacity p-1 -mr-2 -mt-1 rounded hover:bg-black/5"
             >

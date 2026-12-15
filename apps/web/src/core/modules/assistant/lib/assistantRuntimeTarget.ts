@@ -68,7 +68,7 @@ export function resolveAssistantRuntimeTargetFromEnv(
   if (missing.length > 0) {
     throw new AssistantRuntimeConfigError(
       `Configuración incompleta del servidor: falta ${missing.join(' y ')}. ` +
-        `Definí estas variables de entorno para habilitar Configuración General.`,
+        `Definí estas variables de entorno para habilitar el asistente del chat.`,
     );
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SetupSection } from '../types';
-import { breadcrumbGroupLabel, shouldFlattenGroups } from '../hierarchy';
+import { breadcrumbGroupLabel } from '../hierarchy';
 
 const LONE: SetupSection = {
   ID: 'administracion',
@@ -41,12 +41,10 @@ const MULTI: SetupSection = {
 
 describe('setup hierarchy', () => {
   it('keeps a lone group visible (Usuario under Administración)', () => {
-    expect(shouldFlattenGroups(LONE)).toBe(false);
     expect(breadcrumbGroupLabel(LONE, 'permission-sets')).toBe('Usuario');
   });
 
   it('keeps group labels when there are multiple groups', () => {
-    expect(shouldFlattenGroups(MULTI)).toBe(false);
     expect(breadcrumbGroupLabel(MULTI, 'two')).toBe('B');
   });
 });

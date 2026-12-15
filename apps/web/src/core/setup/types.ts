@@ -35,6 +35,12 @@ export interface SetupItem {
    * (Modelos: `tool.vantios-models:execute`, S26).
    */
   REQUIRES_PERMISSION?: string;
+  /** Extra words Quick Find matches besides label and description (e.g. «invitar»). */
+  KEYWORDS?: string;
+  /** One-line note under the label in the sidebar. */
+  HINT?: string;
+  /** «Próximamente» row: shown but not a link and never a Quick Find result. */
+  COMING_SOON?: boolean;
 }
 
 /** Nested folder under a section (Salesforce-style: Administración → User). */
