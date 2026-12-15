@@ -1267,6 +1267,11 @@ export interface Group {
 	updatedAt: string;
 	createdBy?: string;
 	lastModifiedBy?: string;
+	/**
+	 * People assigned to the group (active users, non-expired assignment). Only the list route
+	 * fills it; the other routes leave it out.
+	 */
+	peopleAssigned?: number;
 }
 
 /** `GET /api/v1/permission-set-groups` response. */
@@ -1558,6 +1563,15 @@ export interface PermissionSet {
 	updatedAt: string;
 	createdBy?: string;
 	lastModifiedBy?: string;
+	/**
+	 * People who hold the set directly (active users, non-expired assignment). Only the list
+	 * route fills the three counts; the other routes leave them out.
+	 */
+	peopleDirect?: number;
+	/** People who get the set through a group they hold (same filters). */
+	peopleViaGroups?: number;
+	/** Distinct people holding the set either way. */
+	peopleTotal?: number;
 }
 
 /**

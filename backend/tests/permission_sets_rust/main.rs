@@ -1285,3 +1285,111 @@ async fn an_admin_can_remove_and_re_add_the_models_grant_in_a_set() {
     );
     call(Method::DELETE, &h, &path, Some(&t), None).await;
 }
+
+fn listed<'a>(list: &'a Value, set_key: &str) -> &'a Value {
+    list.as_array()
+        .expect("list")
+        .iter()
+        .find(|s| s["key"] == set_key)
+        .unwrap_or_else(|| panic!("{set_key} not listed"))
+}
+
+async fn people_of(host: &str, t: &str, set_key: &str) -> (Value, Value, Value) {
+    let res = call(Method::GET, host, "/api/v1/permission-sets", Some(t), None).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    let s = listed(&res.body, set_key);
+    (
+        s["peopleDirect"].clone(),
+        s["peopleViaGroups"].clone(),
+        s["peopleTotal"].clone(),
+    )
+}
+
+/// User-admin T4 (S6): the list carries, per set, the people who hold it directly, through a
+/// group and the distinct total, counting only active users and live assignments, in one request.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_list_counts_the_people_of_each_set_direct_via_groups_and_distinct() {
+    let (h, g, pool) = (host("acme"), host("globex"), sql().await);
+    let (a, ag) = (admin(&h).await, admin(&g).await);
+    let (tenant, gtenant) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let (sk, grp) = (key("cnt"), key("cgr"));
+    assert_eq!(set(&h, &a, &sk, json!(["orders:read"])).await.status, 201);
+    // A set of another tenant with the same key must never count here.
+    assert_eq!(set(&g, &ag, &sk, json!(["orders:read"])).await.status, 201);
+    assert_eq!(people_of(&h, &a, &sk).await, (json!(0), json!(0), json!(0)));
+
+    let mut ids = vec![];
+    for _ in 0..6 {
+        ids.push(Uuid::parse_str(&new_user(&h, &a).await.0).unwrap());
+    }
+    let [direct, via, both, inactive, expired_direct, expired_group] = ids[..] else {
+        unreachable!()
+    };
+    let gid = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO permission_set_groups (id, tenant_id, key, label) VALUES ($1, $2, $3, 'G')",
+    )
+    .bind(gid)
+    .bind(tenant)
+    .bind(&grp)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO permission_set_group_components (id, tenant_id, permission_set_group_id, permission_set_id) \
+         SELECT $1, $2, $3, id FROM permission_sets WHERE tenant_id = $2 AND key = $4",
+    )
+    .bind(Uuid::now_v7()).bind(tenant).bind(gid).bind(&sk).execute(&pool).await.unwrap();
+    let past = chrono::Utc::now() - chrono::Duration::hours(1);
+    let future = chrono::Utc::now() + chrono::Duration::hours(1);
+    let direct_rows = [
+        (direct, None),
+        (both, Some(future)),
+        (inactive, None),
+        (expired_direct, Some(past)),
+    ];
+    for (u, exp) in direct_rows {
+        sqlx::query(
+            "INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id, expiration_date) \
+             SELECT $1, $2, $3, id, $4 FROM permission_sets WHERE tenant_id = $2 AND key = $5",
+        )
+        .bind(Uuid::now_v7()).bind(tenant).bind(u).bind(exp).bind(&sk).execute(&pool).await.unwrap();
+    }
+    for (u, exp) in [(via, None), (both, None), (expired_group, Some(past))] {
+        sqlx::query(
+            "INSERT INTO user_permission_set_groups (id, tenant_id, user_id, permission_set_group_id, expiration_date) \
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(Uuid::now_v7()).bind(tenant).bind(u).bind(gid).bind(exp).execute(&pool).await.unwrap();
+    }
+    sqlx::query("UPDATE users SET is_active = false WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant)
+        .bind(inactive)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // A person of the other tenant holding its same-key set directly.
+    let other = Uuid::parse_str(&new_user(&g, &ag).await.0).unwrap();
+    sqlx::query(
+        "INSERT INTO user_permission_sets (id, tenant_id, user_id, permission_set_id) \
+         SELECT $1, $2, $3, id FROM permission_sets WHERE tenant_id = $2 AND key = $4",
+    )
+    .bind(Uuid::now_v7())
+    .bind(gtenant)
+    .bind(other)
+    .bind(&sk)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // direct: direct + both; via groups: via + both; distinct: direct, via, both.
+    assert_eq!(people_of(&h, &a, &sk).await, (json!(2), json!(2), json!(3)));
+    assert_eq!(
+        people_of(&g, &ag, &sk).await,
+        (json!(1), json!(0), json!(1))
+    );
+}

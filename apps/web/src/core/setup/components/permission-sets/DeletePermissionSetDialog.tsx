@@ -50,17 +50,17 @@ function DeleteBody({
 
   useEffect(() => {
     let alive = true;
-    loadSetUsage(set.key).then(
+    loadSetUsage(set).then(
       (u) => alive && setUsage({ status: 'ready', usage: u }),
       () => alive && setUsage({ status: 'unknown' }),
     );
     return () => {
       alive = false;
     };
-  }, [set.key]);
+  }, [set]);
 
   const affected =
-    usage.status === 'ready' ? usage.usage.people > 0 || usage.usage.groups.length > 0 : usage.status === 'unknown';
+    usage.status === 'ready' ? (usage.usage.people ?? 0) > 0 || usage.usage.groups.length > 0 : usage.status === 'unknown';
   const mustType = affected;
   const nameOk = typed.trim() === set.label;
   const canDelete = usage.status !== 'loading' && !pending && (!mustType || nameOk);
@@ -71,7 +71,7 @@ function DeleteBody({
     setPending(true);
     try {
       await deletePermissionSet(set.key);
-      const people = usage.status === 'ready' ? usage.usage.people : 0;
+      const people = usage.status === 'ready' ? (usage.usage.people ?? 0) : 0;
       toast({
         title: `Eliminaste «${set.label}»`,
         description: people
@@ -127,7 +127,7 @@ function DeleteBody({
   }
 
   const groups = usage.status === 'ready' ? usage.usage.groups : [];
-  const people = usage.status === 'ready' ? usage.usage.people : 0;
+  const people = usage.status === 'ready' ? (usage.usage.people ?? 0) : 0;
 
   return (
     <Modal

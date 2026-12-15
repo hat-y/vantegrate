@@ -39,6 +39,14 @@ pub struct Group {
     pub created_by: Option<String>,
     #[serde(rename = "lastModifiedBy")]
     pub last_modified_by: Option<String>,
+    /// People assigned to the group (active users, non-expired assignment). Only the list route
+    /// fills it; the other routes leave it out.
+    #[serde(
+        default,
+        rename = "peopleAssigned",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub people_assigned: Option<u32>,
 }
 
 /// `GET /api/v1/permission-set-groups` response.

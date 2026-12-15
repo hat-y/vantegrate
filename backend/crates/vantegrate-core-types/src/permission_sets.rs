@@ -25,6 +25,28 @@ pub struct PermissionSet {
     pub created_by: Option<String>,
     #[serde(rename = "lastModifiedBy")]
     pub last_modified_by: Option<String>,
+    /// People who hold the set directly (active users, non-expired assignment). Only the list
+    /// route fills the three counts; the other routes leave them out.
+    #[serde(
+        default,
+        rename = "peopleDirect",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub people_direct: Option<u32>,
+    /// People who get the set through a group they hold (same filters).
+    #[serde(
+        default,
+        rename = "peopleViaGroups",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub people_via_groups: Option<u32>,
+    /// Distinct people holding the set either way.
+    #[serde(
+        default,
+        rename = "peopleTotal",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub people_total: Option<u32>,
 }
 
 /// `POST /api/v1/permission-sets` body (missing text members are caught by validation).
