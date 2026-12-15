@@ -15,8 +15,9 @@
    = slug) reenvía la invitación.
 5. Dominio: mientras no esté el comodín `*.my.vantegrateos.com` con TLS on demand (T4 de
    `odd/tasks/tenant-onboarding-automation.md`), sumar el host a la línea de tenants de
-   Vantegrate en el template de Caddy de braviktools-back (`scripts/platform/templates/Caddyfile`)
-   y en `ops/caddy/tenant-host.caddy`. El DNS ya es comodín.
+   Vantegrate en `ops/platform/Caddyfile` (PR; al mergear, `platform-cd` valida, recarga Caddy y
+   prueba cada host). braviktools-back ya no interviene y `/opt/platform/Caddyfile` nunca se edita
+   a mano. El DNS ya es comodín.
 
 Cuidados:
 

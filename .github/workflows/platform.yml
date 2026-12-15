@@ -1,0 +1,25 @@
+name: platform
+
+# Validate the shared VM Caddyfile (ops/platform/Caddyfile) with the same pinned Caddy image the VM runs.
+# Validation parses and adapts the file; it does not dial upstreams or contact ACME.
+on:
+  pull_request:
+    paths: ["ops/platform/**", ".github/workflows/platform.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  caddyfile:
+    name: caddy validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: Validate ops/platform/Caddyfile
+        run: |
+          set -euo pipefail
+          # Keep this digest equal to the VM's caddy image and to platform-cd.yml.
+          docker run --rm -v "${PWD}/ops/platform/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648 \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
