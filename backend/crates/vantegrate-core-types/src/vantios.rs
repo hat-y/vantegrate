@@ -29,7 +29,7 @@ pub const TOOL_MODELS: &str = "vantios-models";
 /// seed and Permission sets assign or remove it. Every opening and export is audited.
 pub const TOOL_CONVERSATIONS: &str = "vantios-conversations";
 /// Search the knowledge base (`kb.search`, S1/S2): offered only to who holds it. A normal grant
-/// like the models one: setup managers get it from the seed, migration 0056 gives it to every set
+/// like the models one: setup managers get it from the seed, migration 0059 gives it to every set
 /// that already holds `tool.vantios:execute`, and Permission sets assign or remove it.
 pub const TOOL_KNOWLEDGE: &str = "vantios-knowledge";
 /// Read grants per app (S6 of vantios-knowledge): each group of read tools needs its own grant IN

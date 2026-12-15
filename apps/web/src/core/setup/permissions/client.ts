@@ -183,6 +183,7 @@ function normalizeGroup(raw: PermissionSetGroupDto): PermissionSetGroupDto {
     lastModifiedBy: raw.lastModifiedBy ?? null,
     mutingSetKey: raw.mutingSetKey ?? null,
     defaultAppSlug: raw.defaultAppSlug ?? null,
+    peopleAssigned: raw.peopleAssigned,
   };
 }
 
