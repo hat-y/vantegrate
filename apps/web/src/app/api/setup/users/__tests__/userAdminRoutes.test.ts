@@ -112,3 +112,55 @@ describe.each(routes)('POST /api/setup/users/{id}/$name', ({ route, back, ok }) 
     expect(upstream()[0].url).toBe(`/api/v1/admin/users/..%2Fx/${back}`);
   });
 });
+
+import * as changeEmail from '../[id]/email/route';
+
+describe('POST /api/setup/users/{id}/email', () => {
+  const call = (body = '{"email":"nuevo@acme.test"}') =>
+    changeEmail.POST(
+      new Request('http://localhost:3000/x', { method: 'POST', body }) as never,
+      { params: Promise.resolve({ id: TARGET }) },
+    );
+
+  it('forwards the body to the admin route with the session and the tenant Host and relays the 202', async () => {
+    const ok = { newEmail: 'nuevo@acme.test', expiresAt: '2026-12-16T00:00:00Z' };
+    inner = () => ({ status: 202, body: JSON.stringify(ok) });
+    const res = await call();
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual(ok);
+    const [sent] = upstream();
+    expect(sent.url).toBe(`/api/v1/admin/users/${TARGET}/email`);
+    expect(sent.method).toBe('POST');
+    expect(sent.body).toBe('{"email":"nuevo@acme.test"}');
+    expect(sent.headers.cookie).toBe(`vantegrate_session=${SESSION}`);
+    expect(sent.headers.host).toBe('acme.localhost:3000');
+  });
+
+  it('relays the backend problem with its code', async () => {
+    for (const [status, code] of [
+      [409, 'EMAIL_IN_USE'],
+      [409, 'USER_INACTIVE'],
+      [404, 'USER_NOT_FOUND'],
+      [503, 'EMAIL_NOT_SENT'],
+      [400, 'VALIDATION_ERROR'],
+    ] as const) {
+      inner = () => ({
+        status,
+        headers: { 'content-type': 'application/problem+json' },
+        body: JSON.stringify({ title: 't', status, detail: 'x', code }),
+      });
+      const res = await call();
+      expect(res.status).toBe(status);
+      expect(((await res.json()) as { code: string }).code).toBe(code);
+    }
+  });
+
+  it('needs a session and setup:manage: nothing reaches the backend otherwise', async () => {
+    jar.session = undefined;
+    expect((await call()).status).toBe(401);
+    jar.session = SESSION;
+    me.permissions = ['orders:read'];
+    expect((await call()).status).toBe(403);
+    expect(upstream()).toHaveLength(0);
+  });
+});

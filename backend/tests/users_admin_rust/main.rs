@@ -5,6 +5,10 @@
 //! reset). HTTP against the running server (`TENANCY_BASE_URL`) plus superuser SQL
 //! (`TENANCY_ADMIN_DATABASE_URL`, bypasses RLS: every query filters the tenant) to build fixtures
 //! and read storage; `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` give the password hash of the users.
+//! User-admin T3 (S2): the administrator changes a person's email (`POST /admin/users/{id}/email`),
+//! both mailboxes are told, and the new address confirms with a public single-use link
+//! (`GET /auth/email-change/token/{token}`, `POST /auth/email-change/confirm`); the mail comes from
+//! the SMTP sink (`SMTP_SINK_DIR`) and `LIMITS_BASE_URL` is the server without SMTP.
 //! Every test builds its OWN tenants (the fixture tenants keep their administrators), so a 409 here
 //! also proves the last-administrator guard counts only the tenant's own users. Serial
 //! (`--test-threads=1`, AGENTS.md lesson 6): the login budget of an email is server memory.
@@ -51,11 +55,32 @@ async fn call_with(
     cookie: Option<&str>,
     json: Option<Value>,
 ) -> Res {
+    call_at(
+        &env("TENANCY_BASE_URL"),
+        method,
+        host,
+        path,
+        token,
+        cookie,
+        json,
+    )
+    .await
+}
+
+async fn call_at(
+    base: &str,
+    method: Method,
+    host: &str,
+    path: &str,
+    token: Option<&str>,
+    cookie: Option<&str>,
+    json: Option<Value>,
+) -> Res {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .unwrap();
-    let url = format!("{}{path}", env("TENANCY_BASE_URL").trim_end_matches('/'));
+    let url = format!("{}{path}", base.trim_end_matches('/'));
     let mut b = client.request(method, url).header("host", host);
     if let Some(t) = token {
         b = b.bearer_auth(t);
@@ -700,5 +725,467 @@ async fn changing_my_own_password_keeps_the_session_that_made_the_change() {
     );
     assert_eq!(fx.refresh_status(&u.refresh).await, 200);
     assert_eq!(fx.refresh_status(&other.refresh).await, 401);
+    fx.drop_tenant().await;
+}
+
+// ---- T3 (S2): change a person's email with notice to both mailboxes ----
+
+use onboarding::mailbox;
+
+fn email_path(id: Uuid) -> String {
+    format!("/api/v1/admin/users/{id}/email")
+}
+
+fn fresh_email() -> String {
+    format!("{}@example.test", key("new"))
+}
+
+impl Fx {
+    async fn change_email(&self, admin: &Person, user: Uuid, email: &str) -> Res {
+        call(
+            Method::POST,
+            &self.host,
+            &email_path(user),
+            Some(&admin.access),
+            Some(json!({ "email": email })),
+        )
+        .await
+    }
+
+    async fn info(&self, token: &str) -> Res {
+        let path = format!("/api/v1/auth/email-change/token/{token}");
+        call(Method::GET, &self.host, &path, None, None).await
+    }
+
+    async fn confirm(&self, token: &str) -> Res {
+        let body = json!({ "token": token });
+        call(
+            Method::POST,
+            &self.host,
+            "/api/v1/auth/email-change/confirm",
+            None,
+            Some(body),
+        )
+        .await
+    }
+
+    async fn login_status(&self, email: &str) -> u16 {
+        self.login_raw(email).await.status.as_u16()
+    }
+
+    async fn email_of(&self, user: Uuid) -> String {
+        sqlx::query_scalar("SELECT email FROM users WHERE id = $1 AND tenant_id = $2")
+            .bind(user)
+            .bind(self.tid)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    /// `(unused, new_email)` of every email-change token of the user, oldest first.
+    async fn email_tokens(&self, user: Uuid) -> Vec<(bool, Option<String>)> {
+        sqlx::query_as("SELECT used_at IS NULL, new_email FROM password_tokens WHERE user_id = $1 AND tenant_id = $2 AND purpose = 'email_change' ORDER BY created_at")
+            .bind(user).bind(self.tid).fetch_all(&self.pool).await.unwrap()
+    }
+
+    async fn pending_email_mails(&self, who: &str) -> Vec<mailbox::Mail> {
+        mailbox::mails_to(who)
+            .into_iter()
+            .filter(|m| m.subject.contains("correo"))
+            .collect()
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn the_email_changes_only_when_the_new_address_confirms_and_both_mailboxes_are_told() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let u = fx.plain().await;
+    let new_email = fresh_email();
+
+    // Upper case: stored in the canonical form of the users table (like an invitation).
+    let res = fx.change_email(&a, u.id, &new_email.to_uppercase()).await;
+    res.assert_status(202);
+    assert_eq!(res.body["newEmail"], new_email);
+    assert!(res.body["expiresAt"].as_str().is_some());
+    assert!(!res.body.to_string().contains("token"), "{}", res.body);
+
+    // Exactly one mail to each address; only the new one carries the link.
+    let to_new = mailbox::wait_for_mails(&new_email, 1).await;
+    let to_old = mailbox::wait_for_mails(&u.email, 1).await;
+    assert_eq!((to_new.len(), to_old.len()), (1, 1));
+    assert_eq!(to_new[0].to, vec![new_email.clone()]);
+    assert_eq!(to_old[0].to, vec![u.email.clone()]);
+    assert_eq!(to_new[0].subject, "Confirmá tu nuevo correo");
+    assert_eq!(to_old[0].subject, "Pidieron cambiar tu correo");
+    let slug = fx.host.trim_end_matches(".localhost");
+    let link = mailbox::link_of(&to_new[0]);
+    assert!(
+        link.starts_with(&format!(
+            "http://{slug}.localhost:3000/confirmar-email?token="
+        )),
+        "{link}"
+    );
+    for part in [&to_old[0].text, &to_old[0].html] {
+        assert!(!part.contains("token=") && !part.contains("http"), "{part}");
+        assert!(part.contains(&new_email), "{part}");
+    }
+    assert!(to_new[0].html.contains(&link));
+    let token = mailbox::token_of(&to_new[0]);
+
+    // Only the hash is stored; the address is pending.
+    let stored: Vec<(String,)> = sqlx::query_as(
+        "SELECT token_hash FROM password_tokens WHERE user_id = $1 AND purpose = 'email_change'",
+    )
+    .bind(u.id)
+    .fetch_all(&fx.pool)
+    .await
+    .unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_ne!(stored[0].0, token);
+    assert_eq!(stored[0].0.len(), 64);
+    assert_eq!(
+        fx.email_tokens(u.id).await,
+        [(true, Some(new_email.clone()))]
+    );
+
+    // Until it is confirmed: the old email logs in, the new one does not.
+    assert_eq!(fx.email_of(u.id).await, u.email);
+    assert_eq!(fx.login_status(&u.email).await, 200);
+    assert_eq!(fx.login_status(&new_email).await, 401);
+    assert_eq!(fx.me(&u.access).await, 200);
+    let info = fx.info(&token).await;
+    info.assert_status(200);
+    assert_eq!(info.body["newEmail"], new_email);
+    assert_eq!(info.body["displayName"], "UA User");
+    assert!(!info.body.to_string().contains(&u.email), "{}", info.body);
+    assert_eq!(fx.audit("user_email_change_confirm").await.len(), 0);
+
+    // Confirming: new logs in, old does not, every earlier session is dead.
+    let done = fx.confirm(&token).await;
+    done.assert_status(204);
+    assert_eq!(fx.email_of(u.id).await, new_email);
+    assert_eq!(fx.login_status(&new_email).await, 200);
+    assert_eq!(fx.login_status(&u.email).await, 401);
+    assert_eq!(fx.me(&u.access).await, 401);
+    assert_eq!(fx.refresh_status(&u.refresh).await, 401);
+    assert_eq!(
+        fx.live_refresh_tokens(u.id).await,
+        1,
+        "only the login above"
+    );
+
+    // One use: the same link is now invalid, for reading and for confirming.
+    fx.confirm(&token).await.assert_problem(410, "LINK_INVALID");
+    fx.info(&token).await.assert_problem(410, "LINK_INVALID");
+    assert_eq!(fx.email_of(u.id).await, new_email);
+
+    // Audit: the request by the admin, the confirmation by the person, never the token.
+    let req = fx.audit("user_email_change_request").await;
+    assert_eq!(req.len(), 1);
+    assert_eq!(
+        (
+            req[0].0,
+            req[0].1.as_str(),
+            req[0].2.as_str(),
+            req[0].3.as_str()
+        ),
+        (Some(a.id), "users", "user", u.id.to_string().as_str())
+    );
+    assert_eq!(req[0].4, json!({ "email": u.email }));
+    assert_eq!(req[0].5, json!({ "pendingEmail": new_email }));
+    let conf = fx.audit("user_email_change_confirm").await;
+    assert_eq!(conf.len(), 1);
+    assert_eq!(conf[0].0, Some(u.id));
+    assert_eq!(conf[0].4, json!({ "email": u.email }));
+    assert_eq!(conf[0].5["email"], new_email);
+    for row in req.iter().chain(conf.iter()) {
+        assert!(!row.4.to_string().contains(&token) && !row.5.to_string().contains(&token));
+    }
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn an_unusable_request_is_refused_and_leaves_no_token_mail_or_audit() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let u = fx.plain().await;
+    let other = fx.plain().await;
+    let before = fx.audit_total().await;
+
+    // Same address (also in another case), an address another person has, and malformed input.
+    fx.change_email(&a, u.id, &u.email)
+        .await
+        .assert_problem(400, "VALIDATION_ERROR");
+    fx.change_email(&a, u.id, &format!(" {} ", u.email.to_uppercase()))
+        .await
+        .assert_problem(400, "VALIDATION_ERROR");
+    let taken = fx.change_email(&a, u.id, &other.email.to_uppercase()).await;
+    taken.assert_problem(409, "EMAIL_IN_USE");
+    assert!(!taken.body.to_string().contains("token"));
+    for bad in ["", "not-an-email", "ñandú@example.test"] {
+        fx.change_email(&a, u.id, bad)
+            .await
+            .assert_problem(400, "VALIDATION_ERROR");
+    }
+    // An inactive person cannot be re-addressed; an unknown or malformed id is a 404.
+    let off = fx.plain().await;
+    fx.post(&a.access, &deactivate(off.id))
+        .await
+        .assert_status(200);
+    fx.change_email(&a, off.id, &fresh_email())
+        .await
+        .assert_problem(409, "USER_INACTIVE");
+    fx.change_email(&a, Uuid::now_v7(), &fresh_email())
+        .await
+        .assert_problem(404, "USER_NOT_FOUND");
+    call(
+        Method::POST,
+        &fx.host,
+        "/api/v1/admin/users/not-a-uuid/email",
+        Some(&a.access),
+        Some(json!({ "email": fresh_email() })),
+    )
+    .await
+    .assert_problem(404, "USER_NOT_FOUND");
+
+    assert!(fx.email_tokens(u.id).await.is_empty());
+    assert!(fx.email_tokens(off.id).await.is_empty());
+    assert_eq!(fx.audit_total().await, before + 1, "only the deactivation");
+    assert_eq!(fx.audit("user_email_change_request").await.len(), 0);
+    assert_eq!(fx.email_of(u.id).await, u.email);
+    assert!(fx.pending_email_mails(&u.email).await.is_empty());
+    assert!(fx.pending_email_mails(&other.email).await.is_empty());
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn only_setup_manage_in_the_same_tenant_may_change_an_email() {
+    let fx = Fx::new().await;
+    let other = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let plain = fx.plain().await;
+    let u = fx.plain().await;
+    let foreign_admin = other.admin("NULL").await;
+    let new_email = fresh_email();
+
+    // A person without setup:manage, and no token at all.
+    fx.change_email(&plain, u.id, &new_email)
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    call(
+        Method::POST,
+        &fx.host,
+        &email_path(u.id),
+        None,
+        Some(json!({ "email": new_email })),
+    )
+    .await
+    .assert_problem(401, "UNAUTHORIZED");
+    // An administrator of another organization finds no such person (and the reverse).
+    other
+        .change_email(&foreign_admin, u.id, &new_email)
+        .await
+        .assert_problem(404, "USER_NOT_FOUND");
+    assert!(fx.email_tokens(u.id).await.is_empty());
+    assert_eq!(fx.email_of(u.id).await, u.email);
+    assert_eq!(fx.audit("user_email_change_request").await.len(), 0);
+
+    // A link of one organization is nothing on the host of another.
+    fx.change_email(&a, u.id, &new_email)
+        .await
+        .assert_status(202);
+    let token = mailbox::token_of(&mailbox::wait_for_mails(&new_email, 1).await[0]);
+    other.info(&token).await.assert_problem(410, "LINK_INVALID");
+    other
+        .confirm(&token)
+        .await
+        .assert_problem(410, "LINK_INVALID");
+    assert_eq!(fx.email_of(u.id).await, u.email);
+    assert_eq!(fx.email_tokens(u.id).await, [(true, Some(new_email))]);
+    other.drop_tenant().await;
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn a_newer_request_ends_the_older_link_and_forged_or_expired_links_change_nothing() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let u = fx.plain().await;
+    let (first, second) = (fresh_email(), fresh_email());
+
+    fx.change_email(&a, u.id, &first).await.assert_status(202);
+    let t1 = mailbox::token_of(&mailbox::wait_for_mails(&first, 1).await[0]);
+    fx.change_email(&a, u.id, &second).await.assert_status(202);
+    let t2 = mailbox::token_of(&mailbox::wait_for_mails(&second, 1).await[0]);
+    assert_eq!(
+        fx.email_tokens(u.id).await,
+        [(false, Some(first.clone())), (true, Some(second.clone()))]
+    );
+    fx.confirm(&t1).await.assert_problem(410, "LINK_INVALID");
+    fx.info(&t1).await.assert_problem(410, "LINK_INVALID");
+
+    // Forged, empty and oversized tokens.
+    for bad in ["x".repeat(43), "AAAA".to_string(), "x".repeat(500)] {
+        fx.confirm(&bad).await.assert_problem(410, "LINK_INVALID");
+        fx.info(&bad).await.assert_problem(410, "LINK_INVALID");
+    }
+    fx.confirm("").await.assert_status(400);
+
+    // Past its time: its own code, and nothing changes.
+    sqlx::query("UPDATE password_tokens SET expires_at = now() - interval '1 minute' WHERE user_id = $1 AND purpose = 'email_change' AND used_at IS NULL")
+        .bind(u.id).execute(&fx.pool).await.unwrap();
+    fx.info(&t2).await.assert_problem(410, "LINK_EXPIRED");
+    fx.confirm(&t2).await.assert_problem(410, "LINK_EXPIRED");
+    assert_eq!(fx.email_of(u.id).await, u.email);
+    assert_eq!(fx.login_status(&u.email).await, 200);
+    assert_eq!(fx.me(&u.access).await, 200);
+    assert_eq!(fx.audit("user_email_change_confirm").await.len(), 0);
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn email_change_and_password_links_cannot_stand_in_for_each_other() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let u = fx.plain().await;
+    let new_email = fresh_email();
+    fx.change_email(&a, u.id, &new_email)
+        .await
+        .assert_status(202);
+    let email_token = mailbox::token_of(&mailbox::wait_for_mails(&new_email, 1).await[0]);
+
+    // The email-change link is no password link.
+    let weak = json!({ "token": email_token, "newPassword": "Zafiro-Montana-47-Cobre-Lluvia" });
+    let reset = call(
+        Method::POST,
+        &fx.host,
+        "/api/v1/auth/password/reset",
+        None,
+        Some(weak),
+    )
+    .await;
+    reset.assert_problem(410, "LINK_INVALID");
+    let path = format!("/api/v1/auth/password/token/{email_token}");
+    call(Method::GET, &fx.host, &path, None, None)
+        .await
+        .assert_problem(410, "LINK_INVALID");
+    assert_eq!(
+        fx.login_status(&u.email).await,
+        200,
+        "the password is unchanged"
+    );
+    assert_eq!(
+        fx.email_tokens(u.id).await,
+        [(true, Some(new_email.clone()))]
+    );
+
+    // A password link mailed to the old address is no email-change link, and does not outlive
+    // the old address once the change is confirmed.
+    fx.post(
+        &a.access,
+        &format!("/api/v1/admin/users/{}/password-link", u.id),
+    )
+    .await
+    .assert_status(202);
+    let old_mails = mailbox::wait_for_mails(&u.email, 2).await;
+    let password_token = mailbox::token_of(old_mails.last().unwrap());
+    fx.confirm(&password_token)
+        .await
+        .assert_problem(410, "LINK_INVALID");
+    fx.info(&password_token)
+        .await
+        .assert_problem(410, "LINK_INVALID");
+    fx.confirm(&email_token).await.assert_status(204);
+    let body = json!({ "token": password_token, "newPassword": "Zafiro-Montana-47-Cobre-Lluvia" });
+    let late = call(
+        Method::POST,
+        &fx.host,
+        "/api/v1/auth/password/reset",
+        None,
+        Some(body),
+    )
+    .await;
+    late.assert_problem(410, "LINK_INVALID");
+    assert_eq!(fx.login_status(&new_email).await, 200);
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn an_address_taken_after_the_request_is_refused_at_confirmation_and_nothing_changes() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let u = fx.plain().await;
+    let new_email = fresh_email();
+    fx.change_email(&a, u.id, &new_email)
+        .await
+        .assert_status(202);
+    let token = mailbox::token_of(&mailbox::wait_for_mails(&new_email, 1).await[0]);
+
+    // Somebody else gets the address while the link is on its way.
+    sqlx::query("INSERT INTO users (id, tenant_id, email, password_hash, display_name, is_active) SELECT $1, $2, $3, password_hash, 'Squatter', true FROM users WHERE id = $4")
+        .bind(Uuid::now_v7()).bind(fx.tid).bind(&new_email).bind(u.id)
+        .execute(&fx.pool).await.unwrap();
+    fx.confirm(&token).await.assert_problem(409, "EMAIL_IN_USE");
+    assert_eq!(fx.email_of(u.id).await, u.email);
+    assert_eq!(
+        fx.me(&u.access).await,
+        200,
+        "sessions are not closed by a refused change"
+    );
+    assert_eq!(fx.audit("user_email_change_confirm").await.len(), 0);
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn a_person_deactivated_after_the_request_cannot_confirm() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let u = fx.plain().await;
+    let new_email = fresh_email();
+    fx.change_email(&a, u.id, &new_email)
+        .await
+        .assert_status(202);
+    let token = mailbox::token_of(&mailbox::wait_for_mails(&new_email, 1).await[0]);
+    fx.post(&a.access, &deactivate(u.id))
+        .await
+        .assert_status(200);
+    fx.info(&token).await.assert_problem(410, "LINK_INVALID");
+    fx.confirm(&token).await.assert_problem(410, "LINK_INVALID");
+    assert_eq!(fx.email_of(u.id).await, u.email);
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, LIMITS_BASE_URL and SMTP_SINK_DIR"]
+async fn when_the_mail_cannot_be_sent_the_request_says_so_and_no_link_stays_usable() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let u = fx.plain().await;
+    // The limits server has no SMTP settings (same database and signing key).
+    let res = call_at(
+        &env("LIMITS_BASE_URL"),
+        Method::POST,
+        &fx.host,
+        &email_path(u.id),
+        Some(&a.access),
+        None,
+        Some(json!({ "email": fresh_email() })),
+    )
+    .await;
+    res.assert_problem(503, "EMAIL_NOT_SENT");
+    assert!(!res.body.to_string().contains("token"), "{}", res.body);
+    let tokens = fx.email_tokens(u.id).await;
+    assert_eq!(tokens.len(), 1);
+    assert!(!tokens[0].0, "the pending link was withdrawn");
+    assert_eq!(fx.email_of(u.id).await, u.email);
+    assert_eq!(fx.login_status(&u.email).await, 200);
     fx.drop_tenant().await;
 }

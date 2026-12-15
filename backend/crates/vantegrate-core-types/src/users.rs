@@ -25,6 +25,51 @@ pub struct RevokeSessionsResponse {
     pub revoked: u64,
 }
 
+/// Body of `POST /api/v1/admin/users/{id}/email`: the address the person should have.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeEmailRequest {
+    pub email: String,
+}
+
+/// Response (202) of `POST /api/v1/admin/users/{id}/email`: the change is pending until the
+/// owner of `newEmail` opens the link mailed there; the person keeps logging in with the current
+/// email meanwhile.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeEmailResponse {
+    #[serde(rename = "newEmail")]
+    pub new_email: String,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: String,
+}
+
+/// What the holder of an email-change link sees (`GET /api/v1/auth/email-change/token/{token}`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmailChangeTokenInfo {
+    #[serde(rename = "displayName")]
+    pub display_name: String,
+    #[serde(rename = "newEmail")]
+    pub new_email: String,
+    #[serde(rename = "expiresAt")]
+    pub expires_at: String,
+}
+
+/// Body of `POST /api/v1/auth/email-change/confirm`.
+#[typeshare]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmEmailChangeRequest {
+    pub token: String,
+}
+
+// The token is a credential: never printed by `{:?}`.
+impl std::fmt::Debug for ConfirmEmailChangeRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ConfirmEmailChangeRequest { token: <redacted> }")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,6 +89,32 @@ mod tests {
         assert_eq!(
             serde_json::to_value(RevokeSessionsResponse { revoked: 2 }).unwrap(),
             json!({"revoked": 2})
+        );
+        assert_eq!(
+            serde_json::to_value(ChangeEmailResponse {
+                new_email: "n@x.test".into(),
+                expires_at: "t".into()
+            })
+            .unwrap(),
+            json!({"newEmail":"n@x.test","expiresAt":"t"})
+        );
+        assert_eq!(
+            serde_json::to_value(EmailChangeTokenInfo {
+                display_name: "A".into(),
+                new_email: "n@x.test".into(),
+                expires_at: "t".into()
+            })
+            .unwrap(),
+            json!({"displayName":"A","newEmail":"n@x.test","expiresAt":"t"})
+        );
+        assert!(
+            !format!(
+                "{:?}",
+                ConfirmEmailChangeRequest {
+                    token: "secret".into()
+                }
+            )
+            .contains("secret")
         );
     }
 }

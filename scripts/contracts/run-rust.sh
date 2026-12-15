@@ -262,9 +262,10 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test permission_sets_rust -- --ignored
 
-echo "[rust] users_admin_rust (deactivate/reactivate and close sessions of another person: setup:manage gate, tenant isolation, self and last-administrator guards, immediate access-token invalidation, logout-all and password reset, audit rows)"
-# Serial and alarm 300: ~10 tests of a few seconds each (every one logs in a handful of users and builds its own tenant).
+echo "[rust] users_admin_rust (deactivate/reactivate and close sessions of another person: setup:manage gate, tenant isolation, self and last-administrator guards, immediate access-token invalidation, logout-all and password reset, audit rows; email change: both mailboxes told, confirmation by the new address, one-use expiring links, 409 for a taken address, 503 without mail)"
+# Serial and alarm 300: ~17 tests of a few seconds each (every one logs in a handful of users and builds its own tenant).
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1
 

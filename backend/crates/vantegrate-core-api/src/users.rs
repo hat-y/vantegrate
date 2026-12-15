@@ -9,25 +9,34 @@
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
+use std::time::Instant;
 use uuid::Uuid;
-use vantegrate_core_store::TenantTx;
-use vantegrate_core_store::user_admin::ActiveChange;
-use vantegrate_core_types::FieldError;
+use vantegrate_core_auth::{hash_refresh_token, new_link_token};
+use vantegrate_core_mailer::{Mail, templates};
+use vantegrate_core_store::user_admin::{
+    ActiveChange, EmailChangeConfirm, EmailChangeRequest, NewEmailChange,
+};
+use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::permission_sets::{
     AssignRequest, AssignResponse, AssignableUser, ExpirationRequest, UsersResponse,
 };
-use vantegrate_core_types::users::{RevokeSessionsResponse, UserActiveResponse};
+use vantegrate_core_types::users::{
+    ChangeEmailRequest, ChangeEmailResponse, ConfirmEmailChangeRequest, EmailChangeTokenInfo,
+    RevokeSessionsResponse, UserActiveResponse,
+};
+use vantegrate_core_types::{FieldError, canonical_email};
 
 use crate::app::AppState;
-use crate::auth::parse_json;
+use crate::auth::{ClientIp, parse_json};
 use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
 use crate::groups::group_id;
+use crate::onboarding::{gone, link_url_at, mail_not_sent, token_hash_of};
 use crate::permission_sets::{begin_guarded, existing_key, internal, iso, keep_a_setup_manager};
 
 pub fn routes() -> Router<AppState> {
@@ -59,7 +68,24 @@ pub fn admin_routes() -> Router<AppState> {
             "/{id}/sessions/revoke",
             axum::routing::post(revoke_sessions),
         )
+        .route("/{id}/email", axum::routing::post(change_email))
 }
+
+/// Public routes of the email change (nested under `/auth`): the link works with no session, the
+/// tenant comes from the Host, like the password links.
+pub fn email_change_public_routes() -> Router<AppState> {
+    Router::new()
+        .route("/email-change/token/{token}", get(email_change_info))
+        .route(
+            "/email-change/confirm",
+            axum::routing::post(confirm_email_change),
+        )
+}
+
+/// How long an email-change link works.
+pub const EMAIL_CHANGE_TTL_HOURS: u32 = 24;
+/// Path of the web page that confirms the change (`?token=`).
+pub const EMAIL_CHANGE_LINK_PATH: &str = "/confirmar-email";
 
 fn user_id_of(id: &str) -> Result<Uuid, ApiError> {
     Uuid::parse_str(id).map_err(|_| ApiError::user_not_found())
@@ -378,6 +404,201 @@ async fn revoke_group(
     keep_a_setup_manager(&mut tx, before).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// 202 `{newEmail, expiresAt}`. Order: 404 (id) -> 400 (body) -> 404 (user) -> 409 `USER_INACTIVE`,
+/// 400 (same address) and 409 `EMAIL_IN_USE`, all before anything is stored. The person keeps
+/// their current email until the owner of the new one opens the link (24 h, one use, only its
+/// hash stored): a confirmation with the link goes to the NEW address and a notice without any
+/// link to the CURRENT one. A newer request ends the earlier pending link. `503 EMAIL_NOT_SENT`
+/// when either mail cannot be sent: the pending change is withdrawn, no link stays usable.
+async fn change_email(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let user_id = user_id_of(&id)?;
+    let req: ChangeEmailRequest = parse_json(&body)?;
+    let mut fields = crate::validation::Fields::new();
+    fields.email(&req.email, "/email");
+    fields.finish()?;
+    let new_email = canonical_email(&req.email).ok_or_else(|| {
+        ApiError::validation(vec![FieldError {
+            pointer: "/email".into(),
+            detail: "email must be a valid email address".into(),
+        }])
+    })?;
+    if !vantegrate_core_mailer::is_deliverable_address(&new_email) {
+        return Err(ApiError::validation(vec![FieldError {
+            pointer: "/email".into(),
+            detail: "email must be an address that can receive mail".into(),
+        }]));
+    }
+    let tenant = &guard.principal.tenant;
+    let token = new_link_token();
+    let expires_at = Utc::now() + Duration::hours(i64::from(EMAIL_CHANGE_TTL_HOURS));
+    let mut tx = crate::permission_sets::begin(&state, tenant).await?;
+    let outcome = tx
+        .request_email_change(
+            guard.principal.user.id,
+            &NewEmailChange {
+                user_id,
+                new_email: new_email.clone(),
+                token_hash: hash_refresh_token(&token),
+                expires_at,
+            },
+        )
+        .await
+        .map_err(|e| internal(&e))?;
+    let (current_email, display_name) = match outcome {
+        EmailChangeRequest::NotFound => return Err(ApiError::user_not_found()),
+        EmailChangeRequest::Inactive => {
+            return Err(ApiError::conflict(
+                code::USER_INACTIVE,
+                "La persona está desactivada: reactivala antes de cambiar su correo",
+            ));
+        }
+        EmailChangeRequest::Same => {
+            return Err(ApiError::validation(vec![FieldError {
+                pointer: "/email".into(),
+                detail: "email must differ from the current one".into(),
+            }]));
+        }
+        EmailChangeRequest::InUse => return Err(email_in_use()),
+        EmailChangeRequest::Created {
+            current_email,
+            display_name,
+        } => (current_email, display_name),
+    };
+    let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+
+    let link = link_url_at(
+        &state.config.public_web_url_template,
+        tenant.slug(),
+        EMAIL_CHANGE_LINK_PATH,
+        &token,
+    );
+    let to_new = Mail {
+        to: new_email.clone(),
+        to_name: display_name.clone(),
+        content: templates::email_change_confirmation(
+            &tenant_name,
+            &display_name,
+            &new_email,
+            &link,
+            EMAIL_CHANGE_TTL_HOURS,
+        ),
+    };
+    let to_current = Mail {
+        to: current_email,
+        to_name: display_name.clone(),
+        content: templates::email_change_notice(&tenant_name, &display_name, &new_email),
+    };
+    for mail in [to_new, to_current] {
+        if let Err(e) = state.mailer.send(&mail).await {
+            // Nothing may stay usable when the owner of either mailbox was not told.
+            let mut tx = crate::permission_sets::begin(&state, tenant).await?;
+            tx.retire_email_change_tokens(user_id)
+                .await
+                .map_err(|e| internal(&e))?;
+            tx.commit().await.map_err(|e| internal(&e))?;
+            return Err(mail_not_sent("the change was requested", &e));
+        }
+    }
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(ChangeEmailResponse {
+            new_email,
+            expires_at: iso(expires_at),
+        }),
+    )
+        .into_response())
+}
+
+fn email_in_use() -> ApiError {
+    ApiError::conflict(
+        code::EMAIL_IN_USE,
+        "Ese correo ya lo usa otra persona de la organización",
+    )
+}
+
+/// `GET /api/v1/auth/email-change/token/{token}`: what the holder of the link needs to recognise
+/// it; 410 `LINK_INVALID` / `LINK_EXPIRED` for a dead one (budgeted per IP like the password links).
+async fn email_change_info(
+    State(state): State<AppState>,
+    Extension(tenant): Extension<TenantContext>,
+    ClientIp(ip): ClientIp,
+    Path(token): Path<String>,
+) -> Result<Json<EmailChangeTokenInfo>, ApiError> {
+    state
+        .limiter
+        .check_ip(ip, Instant::now())
+        .map_err(|l| ApiError::rate_limited(l.retry_after_secs))?;
+    let hash = token_hash_of(&token)?;
+    let mut tx = state
+        .store
+        .begin_tenant(&tenant)
+        .await
+        .map_err(|e| internal(&e))?;
+    let view = tx
+        .find_email_change_token(&hash)
+        .await
+        .map_err(|e| internal(&e))?;
+    drop(tx);
+    let Some(v) = view else {
+        return Err(gone(code::LINK_INVALID, "This link is not valid"));
+    };
+    if v.used || !v.user_is_active {
+        return Err(gone(code::LINK_INVALID, "This link is not valid"));
+    }
+    if v.expired {
+        return Err(gone(code::LINK_EXPIRED, "This link has expired"));
+    }
+    Ok(Json(EmailChangeTokenInfo {
+        display_name: v.display_name,
+        new_email: v.new_email,
+        expires_at: iso(v.expires_at),
+    }))
+}
+
+/// `POST /api/v1/auth/email-change/confirm` (204): spends the link, re-checks that the address is
+/// still free (409 `EMAIL_IN_USE`, nothing changes), replaces the email and closes every session
+/// of the person, who logs in again with the new address. 410 `LINK_INVALID` / `LINK_EXPIRED`.
+async fn confirm_email_change(
+    State(state): State<AppState>,
+    Extension(tenant): Extension<TenantContext>,
+    ClientIp(ip): ClientIp,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    state
+        .limiter
+        .check_ip(ip, Instant::now())
+        .map_err(|l| ApiError::rate_limited(l.retry_after_secs))?;
+    let req: ConfirmEmailChangeRequest = parse_json(&body)?;
+    let mut fields = crate::validation::Fields::new();
+    fields.required(&req.token, "/token", "token");
+    fields.finish()?;
+    let hash = token_hash_of(&req.token)?;
+    let mut tx = state
+        .store
+        .begin_tenant(&tenant)
+        .await
+        .map_err(|e| internal(&e))?;
+    match tx
+        .confirm_email_change(&hash)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        EmailChangeConfirm::Confirmed { .. } => {
+            tx.commit().await.map_err(|e| internal(&e))?;
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
+        EmailChangeConfirm::Expired => Err(gone(code::LINK_EXPIRED, "This link has expired")),
+        EmailChangeConfirm::Invalid => Err(gone(code::LINK_INVALID, "This link is not valid")),
+        EmailChangeConfirm::InUse => Err(email_in_use()),
+    }
 }
 
 #[cfg(test)]

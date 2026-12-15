@@ -705,6 +705,21 @@ export interface CatalogProductPageDto {
 	pageSize: number;
 }
 
+/** Body of `POST /api/v1/admin/users/{id}/email`: the address the person should have. */
+export interface ChangeEmailRequest {
+	email: string;
+}
+
+/**
+ * Response (202) of `POST /api/v1/admin/users/{id}/email`: the change is pending until the
+ * owner of `newEmail` opens the link mailed there; the person keeps logging in with the current
+ * email meanwhile.
+ */
+export interface ChangeEmailResponse {
+	newEmail: string;
+	expiresAt: string;
+}
+
 /** `POST /api/v1/auth/password` request: the logged-in user replaces their own password. */
 export interface ChangePasswordRequest {
 	currentPassword?: string;
@@ -1075,6 +1090,11 @@ export interface ComponentRequest {
 	setKey?: string;
 }
 
+/** Body of `POST /api/v1/auth/email-change/confirm`. */
+export interface ConfirmEmailChangeRequest {
+	token: string;
+}
+
 /** `POST /apps` body. The slug is the permanent identity (immutable, `^[a-z][a-z0-9-]{0,39}$`). */
 export interface CreateAppRequest {
 	slug?: string;
@@ -1167,6 +1187,13 @@ export interface DisplayNameRequest {
 /** Response of both display-name routes: the name as stored (trimmed). */
 export interface DisplayNameResponse {
 	displayName: string;
+}
+
+/** What the holder of an email-change link sees (`GET /api/v1/auth/email-change/token/{token}`). */
+export interface EmailChangeTokenInfo {
+	displayName: string;
+	newEmail: string;
+	expiresAt: string;
 }
 
 /** `PATCH /api/v1/users/:id/permission-sets/:key` body: the member must be present, `null` clears. */

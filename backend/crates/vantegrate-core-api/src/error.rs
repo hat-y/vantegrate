@@ -120,6 +120,8 @@ pub mod code {
     pub const LINK_INVALID: &str = "LINK_INVALID";
     /// A password link is past its expiry (410).
     pub const LINK_EXPIRED: &str = "LINK_EXPIRED";
+    /// The email another person of the organization already has (409; email change, user-admin S2).
+    pub const EMAIL_IN_USE: &str = "EMAIL_IN_USE";
     /// The user to assign is inactive.
     pub const USER_INACTIVE: &str = "USER_INACTIVE";
     /// An app slug is already taken (navigation admin, ADR-0001 D40).

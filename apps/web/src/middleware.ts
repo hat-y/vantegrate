@@ -12,7 +12,7 @@ function redirectTo(req: NextRequest, path: string, status: 307 | 308 = 307) {
  * Password-link pages (user-onboarding S1, S2): reachable with no session, and a stale refresh
  * cookie must not bounce them through /api/auth/refresh (which would land on /login).
  */
-const PASSWORD_LINK_PAGES = ['/olvide-contrasena', '/restablecer-contrasena'];
+const PASSWORD_LINK_PAGES = ['/olvide-contrasena', '/restablecer-contrasena', '/confirmar-email'];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

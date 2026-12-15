@@ -144,3 +144,93 @@ async fn a_password_token_is_invisible_to_other_tenants_and_cannot_be_forged_for
         .unwrap_err();
     assert_eq!(sqlstate(&del).as_deref(), Some("42501"), "{del}");
 }
+
+async fn insert_email_change(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    tenant: Uuid,
+    user: Uuid,
+    purpose: &str,
+    new_email: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO password_tokens \
+           (id, tenant_id, user_id, purpose, token_hash, expires_at, new_email) \
+         VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour', $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(user)
+    .bind(purpose)
+    .bind(hash_of())
+    .bind(new_email)
+    .execute(&mut **tx)
+    .await
+    .map(|_| ())
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_pending_email_of_a_change_link_is_tenant_scoped_and_only_valid_for_that_purpose() {
+    let pool = pool(2).await;
+    let (a, g) = (
+        tenant_id(&pool, "acme").await,
+        tenant_id(&pool, "globex").await,
+    );
+    let mut acme = tx_as(&pool, a).await;
+    let user = a_user(&mut acme).await;
+    insert_email_change(
+        &mut acme,
+        a,
+        user,
+        "email_change",
+        Some("nuevo@example.test"),
+    )
+    .await
+    .unwrap();
+    let own: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM password_tokens WHERE new_email = 'nuevo@example.test'",
+    )
+    .fetch_one(&mut *acme)
+    .await
+    .unwrap();
+    assert_eq!(own, 1);
+    acme.commit().await.unwrap();
+
+    // Another tenant neither sees the pending address nor can write one for acme's user.
+    let mut globex = tx_as(&pool, g).await;
+    let seen: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM password_tokens WHERE new_email = 'nuevo@example.test'",
+    )
+    .fetch_one(&mut *globex)
+    .await
+    .unwrap();
+    assert_eq!(seen, 0);
+    let forged =
+        insert_email_change(&mut globex, a, user, "email_change", Some("x@example.test")).await;
+    assert_eq!(sqlstate(&forged.unwrap_err()).as_deref(), Some("42501"));
+    drop(globex);
+    let stolen = sqlx::query("UPDATE password_tokens SET new_email = 'otro@example.test'")
+        .execute(&mut *tx_as(&pool, g).await)
+        .await
+        .unwrap();
+    assert_eq!(stolen.rows_affected(), 0);
+
+    // The address belongs to the email_change purpose, in the canonical form of users.email.
+    for (purpose, email) in [
+        ("email_change", None),
+        ("invite", Some("nuevo@example.test")),
+        ("reset", Some("nuevo@example.test")),
+        ("email_change", Some("Mayus@Example.test")),
+        ("email_change", Some(" espacio@example.test")),
+        ("email_change", Some("ñandú@example.test")),
+        ("other", None),
+    ] {
+        let mut tx = tx_as(&pool, a).await;
+        let res = insert_email_change(&mut tx, a, user, purpose, email).await;
+        assert_eq!(
+            sqlstate(&res.unwrap_err()).as_deref(),
+            Some("23514"),
+            "{purpose} {email:?}"
+        );
+    }
+}

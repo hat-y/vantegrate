@@ -44,7 +44,9 @@ pub fn router(state: AppState) -> Router {
     let v1 = Router::new()
         .nest(
             "/auth",
-            auth::routes().merge(crate::onboarding::public_routes()),
+            auth::routes()
+                .merge(crate::onboarding::public_routes())
+                .merge(users::email_change_public_routes()),
         )
         .nest("/arconte", crate::arconte::routes())
         .nest("/roles", roles::routes())
