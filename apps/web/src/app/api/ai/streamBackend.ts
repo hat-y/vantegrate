@@ -15,7 +15,8 @@ import { resolvePublicHost } from '@/core/lib/backend/publicHost';
 export interface StreamBackendInit {
   method: string;
   headers: Record<string, string>;
-  body?: string;
+  /** Text (JSON) or raw bytes (a multipart file upload). */
+  body?: string | Uint8Array<ArrayBuffer>;
   signal?: AbortSignal;
 }
 
@@ -43,7 +44,11 @@ function viaNodeHttp(url: URL, init: StreamBackendInit, host: string): Promise<R
       if (k.toLowerCase() !== 'host') headers[k] = v;
     }
     headers.host = host;
-    if (init.body !== undefined) headers['content-length'] = String(Buffer.byteLength(init.body));
+    if (init.body !== undefined) {
+      headers['content-length'] = String(
+        typeof init.body === 'string' ? Buffer.byteLength(init.body) : init.body.byteLength,
+      );
+    }
     const req = lib.request(url, { method: init.method, headers }, (res) => {
       const status = res.statusCode ?? 502;
       const onAbort = () => res.destroy(abortError());

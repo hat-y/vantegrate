@@ -22,7 +22,7 @@ Rama `feat/vantios-knowledge`. Orden elegido: conocimiento + prompt primero; des
 - [x] T4 · S6 · Grants de lectura por app para VantiOS · worker · commit 3dd716e (Risk: item 2/3)
 - [x] T5 · S7 · Sección Modelos dentro de Consumo y topes (L8) · design + worker · commit a0eef6e
 - [ ] T6 · S3 (etapa vectorial) · pgvector + embeddings · worker · commit — (Risk: item 5)
-- [ ] T7 · S8 · Adjuntos en VantiOS · worker · commit —
+- [x] T7 · S8 · Adjuntos en VantiOS · worker · commit 1ff75b4 (Risk: item 2)
 - [ ] T8 · S8 · Notas de voz en VantiOS · worker · commit —
 
 ## Log
@@ -39,3 +39,4 @@ Rama `feat/vantios-knowledge`. Orden elegido: conocimiento + prompt primero; des
 - **L10** Verificador independiente T4: S6 cumplido, sin bloqueos. A1 corregido en el commit siguiente (archivos de tenants con `tool.vantios:execute` sin los grants de lectura/conocimiento); seed tests 52 pasan. Nota: mergear cambios en `deploy/tenants/*.toml` los provisiona en producción (workflow provision). Avisos no bloqueantes: A2 acciones de escritura ofrecidas sin el grant de lectura del grupo; DB suites no corridas por el verificador (sí por el worker).
 - **L11** T5 commit a0eef6e: sección Modelos en Consumo y topes, «Modelos» fuera del nav, redirect a `#modelos`; web typecheck/lint/test completos en verde (3268). Assess: medium, sin revisión debida. e2e no corrido.
 - **L12** Decisiones: embeddings "El que exponga OpenRouter" (OpenRouter tiene `POST /api/v1/embeddings`, p. ej. `openai/text-embedding-3-small`); adjuntos "Imágenes, PDF, Word / texto"; voz "Seria mandar audio y que se transcriba para que lo entienda el modelo" (OpenRouter `POST /api/v1/audio/transcriptions`); entrega "PRs encadenados (recomendado)": PR1 conocimiento+prompt+contenido, PR2 permisos de lectura, PR3 modelos en Consumo.
+- **L13** T7: adjuntos (PNG/JPEG/WebP, PDF, .docx, .txt/.md; 5 por mensaje; tipo por magic bytes; `ai_attachments` 0058 con RLS; objetos por tenant; solo el dueño los lee). DEFLATE escrito a mano reemplazado por `miniz_oxide 0.8.9` (+ `adler2 2.0.1`), única dependencia nueva. Suite de contratos completa en verde (1157 s), web 3289 tests. Limitación: un mensaje con adjuntos todavía exige texto.

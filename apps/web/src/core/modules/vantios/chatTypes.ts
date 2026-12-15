@@ -44,6 +44,13 @@ export interface ChatFeedback {
   comment: string | null;
 }
 
+/** A file that went with a user message. */
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  sizeBytes: number;
+}
+
 export interface ChatMessage {
   id: string;
   /** The id the server gave the answer (what the 👍/👎 endpoint takes); unknown until it arrives. */
@@ -51,6 +58,8 @@ export interface ChatMessage {
   feedback?: ChatFeedback | null;
   role: 'user' | 'assistant';
   content: string;
+  /** The files the person attached to this message (user messages). */
+  attachments?: ChatAttachment[];
   steps: ToolStep[];
   streaming: boolean;
   stopped: boolean;

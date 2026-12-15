@@ -387,7 +387,7 @@ describe('VantiosChat context and composer', () => {
     expect(textarea().value).toBe('');
   });
 
-  it('does not render attach or microphone buttons in this phase', async () => {
+  it('renders no attach button unless the backend enables attachments (here it cannot be read), and no microphone yet', async () => {
     render(<VantiosChat username="Lucía" />);
     await openPanel();
     expect(screen.queryByRole('button', { name: /adjuntar/i })).toBeNull();

@@ -78,6 +78,18 @@ describe('withActionGrants and the knowledge grant', () => {
   });
 });
 
+describe('withActionGrants and the attachments grant (S8)', () => {
+  const ATTACH = 'tool.vantios-attachments:execute';
+
+  it('is listed in Spanish, says the organization setting is needed too, and toggles keeping the rest', () => {
+    const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === ATTACH);
+    expect(listed?.label).toBe('VantiOS · Adjuntar archivos');
+    expect(listed?.description).toContain('si la organización permite adjuntos');
+    expect(withActionGrants(['tool.vantios:execute'], [], new Set([ATTACH]))).toEqual([ATTACH, 'tool.vantios:execute']);
+    expect(withActionGrants([ATTACH, 'tool.vantios:execute'], [], new Set())).toEqual(['tool.vantios:execute']);
+  });
+});
+
 describe('withActionGrants and the read grants per app (S6)', () => {
   const READS: Array<[string, string]> = [
     ['tool.vantios-arconte-read:execute', 'Consultar Arconte'],

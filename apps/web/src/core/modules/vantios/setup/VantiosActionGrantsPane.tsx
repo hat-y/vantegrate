@@ -19,6 +19,7 @@ const ACTION_APPS: Record<string, string> = {
  * Grants of VantiOS that are not write actions (S26): a normal grant like any other, included in
  * the administrator sets and assignable here. `tool.vantios-models:execute` opens Setup › VantiOS ›
  * Modelos; `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27);
+ * `tool.vantios-attachments:execute` lets a person attach files (the organization setting too, S8);
  * `tool.vantios-knowledge:execute` lets VantiOS search the knowledge base (`kb.search`); the four
  * `tool.vantios-<app>-read:execute` let it query each app (S6), on top of the screen permission.
  */
@@ -37,6 +38,12 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     grantKey: 'tool.vantios-knowledge:execute',
     label: 'VantiOS · Conocimiento',
     description: 'Consultar la base de conocimiento (Vantegrate y de tu organización)',
+  },
+  {
+    grantKey: 'tool.vantios-attachments:execute',
+    label: 'VantiOS · Adjuntar archivos',
+    description:
+      'Adjuntar imágenes, PDF, Word y texto a un mensaje de VantiOS. Funciona solo si la organización permite adjuntos en Ajustes',
   },
   {
     grantKey: 'tool.vantios-arconte-read:execute',

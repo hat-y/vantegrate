@@ -4,7 +4,8 @@ import React, { memo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
-import { BookOpen, Check, ChevronRight, Copy, ShieldCheck, X } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, Copy, Paperclip, ShieldCheck, X } from 'lucide-react';
+import { formatSize } from './attachments';
 import type { ChatFeedback, ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
 import { FeedbackControl } from './FeedbackControl';
 import { UserAvatar, VantiosMark } from './parts';
@@ -235,7 +236,20 @@ export const MessageRow = memo(function MessageRow({
   if (message.role === 'user') {
     return (
       <div className="vantios-msg vantios-mu" data-testid="vantios-message-user">
-        <div className="vantios-bub">{message.content}</div>
+        <div className="vantios-bub">
+          {message.content}
+          {message.attachments && message.attachments.length > 0 ? (
+            <ul className="vantios-msgfiles" aria-label="Archivos adjuntos">
+              {message.attachments.map((file) => (
+                <li key={file.id}>
+                  <Paperclip size={12} aria-hidden="true" />
+                  <span className="vantios-file-name">{file.name}</span>
+                  <span className="vantios-file-note">{formatSize(file.sizeBytes)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
         <UserAvatar username={username} avatarUrl={avatarUrl} />
       </div>
     );

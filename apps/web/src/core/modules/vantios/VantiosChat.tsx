@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { ArrowLeft, Clock, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
-import type { VantiosRunContext } from '@vantegrate/api-types';
+import type { VantiosAttachmentConfigDto, VantiosRunContext } from '@vantegrate/api-types';
+import { fetchAttachmentConfig } from './attachments';
 import { useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
 import type { ViewContext } from './chatTypes';
 import { Composer } from './Composer';
@@ -117,6 +118,20 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
         ? { app: chip.app, tab: chip.tab, ...(chip.componentKey ? { componentKey: chip.componentKey } : {}) }
         : null,
   );
+
+  // What the backend allows for files (setting AND grant): asked each time the panel opens, so a
+  // change in Setup or in Permission sets shows without reloading. Hidden until it answers yes.
+  const [attachmentConfig, setAttachmentConfig] = useState<VantiosAttachmentConfigDto | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void fetchAttachmentConfig().then((config) => {
+      if (!cancelled) setAttachmentConfig(config);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const fabRef = useRef<HTMLButtonElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -444,6 +459,9 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             onRemoveChip={removeChip}
             onSend={chat.send}
             onStop={chat.stop}
+            attachments={attachmentConfig}
+            threadId={chat.threadId}
+            ensureThread={chat.ensureThread}
           />
         </div>
       </aside>,
