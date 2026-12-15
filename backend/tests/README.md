@@ -9,7 +9,7 @@ them against a throwaway database of the compose Postgres (see "Local Postgres")
 ## Sharded runs (CI, T10/S10)
 
 `scripts/contracts/run-rust.sh` with no environment runs every suite (what you run locally).
-`CONTRACT_SHARD=<core|records|chat|vantios_a|vantios_b>` runs one group (CI runs the five in parallel,
+`CONTRACT_SHARD=<core|records|chat|vantios_a|vantios_b|vantios_c>` runs one group (CI runs the six in parallel,
 one runner and database each); `CONTRACT_SHARD_CHECK=1` only verifies that every suite is in exactly
 one shard and `CONTRACT_SHARD_LIST=1` prints the shard names. When you add a suite to the script,
 wrap it in `if step <name>; then ... fi` and add `<name>` to one `SHARD_*` array in its header; the
