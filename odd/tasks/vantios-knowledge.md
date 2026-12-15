@@ -31,7 +31,7 @@ Rama `feat/vantios-knowledge`. Orden elegido: conocimiento + prompt primero; des
 
 - [x] T9 · S9 · Adjuntos sin texto · worker · commits cf9d7eb + etiqueta en diagnóstico · rama feat/vantios-v3-07-attachments-only (sobre #85) (Risk: item 1)
 - [x] T10 · S10 · CI backend en paralelo · worker · PR #87 (commits 2a8ef8b, guard, 233c62c) (Risk: item 5)
-- [ ] T11 · S11 · Tests inestables · worker · rama fix/flaky-contract-tests (sobre main, worktree ../vantegrate-flaky)
+- [x] T11 · S11 · Tests inestables · worker · PR #88 (commits 4f9eeef, bca09d3)
 
 ## Log
 
@@ -55,3 +55,4 @@ Rama `feat/vantios-knowledge`. Orden elegido: conocimiento + prompt primero; des
 - **L18** Pedido: "okey hagamos lo de no se pueden mandar adjuntos sin escribir algo de texto y lo del ci lento y test inestable, me gustaria solucionar todo eso".
 - **L19** T9: mensajes solo con archivos (0061 relaja `ai_messages_content_check` solo para filas `user`); título desde el primer archivo; voz y mensaje vacío sin archivos mantienen el 400. Revisión nativa aprobada (`review-791ca1f46122c209`); verificador independiente: S9 cumplido sin bloqueos. Aviso aplicado: el diagnóstico muestra «(Mensaje solo con archivos adjuntos)». Visto de paso: `FeedbackControl.test.tsx` inestable bajo la suite web completa.
 - **L20** T10: CI backend en jobs paralelos (lint, unit, 6 shards de contratos, `check` agregado). Medido en #87: 1ª corrida 16 min (cuello `vantios_a` 15m56s) → rebalanceado → 2ª corrida ~8 min de pared (shards 5–7.5 min, lint 48 s, unit 1m37s), antes 23–33 min. Guard de shards reforzado tras la revisión (bloques con sangría o nombres desconocidos fallan). `main` no tiene protección de rama.
+- **L21** T11 (#88, base main): `pins` retiene el job de lectura (409 determinista); `stats` carga una distribución realista (1500 pedidos, 6000 líneas, en transacción revertida) antes de `ANALYZE` — la 1ª versión (solo `ANALYZE`) falló en CI porque con 26 filas el planner prefería `order_items_product_idx`; `FeedbackControl` mueve el foco en `useLayoutEffect`. Lección 11 en `AGENTS.md`. CI de #88 en verde.
