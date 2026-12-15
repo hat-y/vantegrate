@@ -17,8 +17,12 @@ pub struct InviteUserRequest {
     pub permission_set_keys: Vec<String>,
     /// `false` creates the user without a link and without sending any email, so the admin can
     /// try the account first and send the invitation later (`password-link`). Default `true`.
-    #[serde(default = "yes", rename = "sendInvitation")]
-    pub send_invitation: bool,
+    #[serde(
+        default,
+        rename = "sendInvitation",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub send_invitation: Option<bool>,
 }
 
 fn yes() -> bool {
@@ -144,12 +148,12 @@ mod tests {
         let missing: InviteUserRequest = serde_json::from_value(json!({})).unwrap();
         assert!(missing.name.is_empty() && missing.permission_set_keys.is_empty());
         assert!(
-            missing.send_invitation,
+            missing.send_invitation.unwrap_or(true),
             "the invitation goes out by default"
         );
         let deferred: InviteUserRequest =
             serde_json::from_value(json!({"sendInvitation":false})).unwrap();
-        assert!(!deferred.send_invitation);
+        assert_eq!(deferred.send_invitation, Some(false));
         assert_eq!(
             serde_json::to_value(PasswordLinkResponse {
                 purpose: PasswordLinkPurpose::Invite,

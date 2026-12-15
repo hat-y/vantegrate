@@ -410,7 +410,7 @@ async fn invite_user(
             role: None,
             permission_set_keys: keys.clone(),
         },
-        req.send_invitation,
+        req.send_invitation.unwrap_or(true),
     )
     .await?;
     let body = InviteUserResponse {

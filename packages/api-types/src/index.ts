@@ -1306,7 +1306,7 @@ export interface InviteUserRequest {
 	 * `false` creates the user without a link and without sending any email, so the admin can
 	 * try the account first and send the invitation later (`password-link`). Default `true`.
 	 */
-	sendInvitation: boolean;
+	sendInvitation?: boolean;
 }
 
 /** `POST /api/v1/admin/users` response (`201`). */
