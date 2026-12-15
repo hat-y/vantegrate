@@ -4,7 +4,7 @@
 # LLM: with CHAT_OPENROUTER_KEY set in your environment the real model is used (the URL defaults to
 # https://openrouter.ai; CHAT_OPENROUTER_URL / CHAT_OPENROUTER_MODEL etc. are passed through too); otherwise scripts/dev/vantios-llm-stub.mjs
 # (simulated model) is started on :3961.
-# Env: VANTIOS_DEMO_KEEP_DB=1 keeps the database on exit; VANTIOS_DEMO_API_PORT (3948),
+# Env: VANTIOS_DEMO_STORAGE=1 turns on attachments (compose MinIO); VANTIOS_DEMO_KEEP_DB=1 keeps the database on exit; VANTIOS_DEMO_API_PORT (3948),
 # VANTIOS_DEMO_WEB_PORT (3000), VANTIOS_DEMO_STUB_PORT (3961); lib-db.sh overrides apply.
 # Only processes started here are stopped (own process groups); a busy port aborts with a message.
 set -euo pipefail
@@ -156,13 +156,33 @@ for v in SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM SMTP_SECURITY
   if [[ -n "${!v:-}" ]]; then MAIL_ENV+=("$v=${!v}"); fi
 done
 
+# Object storage for VantiOS attachments (vantios-knowledge S8/S9): off unless VANTIOS_DEMO_STORAGE=1,
+# then the compose MinIO with the same dev defaults as scripts/contracts/run-rust.sh (the bucket is
+# created idempotently). Without it the paperclip stays hidden (storage not configured).
+STORAGE_ENV=()
+if [[ "${VANTIOS_DEMO_STORAGE:-}" == 1 ]]; then
+  S3_ENDPOINT="${STORAGE_S3_ENDPOINT:-http://127.0.0.1:9000}"
+  if ! curl -fsS --max-time 5 "$S3_ENDPOINT/minio/health/ready" >/dev/null 2>&1; then
+    echo "[demo] starting the compose MinIO (docker compose up -d minio)"
+    (cd "$REPO_ROOT" && docker compose up -d --wait minio >/dev/null) \
+      || { echo "[demo] could not start MinIO (is OrbStack running?)" >&2; exit 1; }
+  fi
+  (cd "$REPO_ROOT" && docker compose run --rm minio-init >/dev/null 2>&1) \
+    || { echo "[demo] minio-init (bucket creation) failed" >&2; exit 1; }
+  STORAGE_ENV=("STORAGE_S3_ENDPOINT=$S3_ENDPOINT"
+    "STORAGE_S3_BUCKET=${STORAGE_S3_BUCKET:-vantegrate-dev}"
+    "STORAGE_S3_ACCESS_KEY_ID=${STORAGE_S3_ACCESS_KEY_ID:-${MINIO_ROOT_USER:-minio_dev_user}}"
+    "STORAGE_S3_SECRET_ACCESS_KEY=${STORAGE_S3_SECRET_ACCESS_KEY:-${MINIO_ROOT_PASSWORD:-minio_dev_secret}}")
+  echo "[demo] attachments: object storage on $S3_ENDPOINT"
+fi
+
 echo "[demo] starting the API on $HOST:$API_PORT as $APP_ROLE"
 env -u N8N_ARCONTE_WEBHOOK_URL -u N8N_PROVIDER_TOKEN -u N8N_PROVIDER_HMAC_KEY -u CHANNEL_SECRETS_KEY \
   -u CHAT_OPENROUTER_URL -u CHAT_OPENROUTER_KEY -u META_GRAPH_BASE_URL \
   -u STORAGE_S3_ENDPOINT -u STORAGE_S3_BUCKET -u STORAGE_S3_ACCESS_KEY_ID -u STORAGE_S3_SECRET_ACCESS_KEY \
   -u SMTP_HOST -u SMTP_PORT -u SMTP_USERNAME -u SMTP_PASSWORD -u SMTP_FROM -u SMTP_SECURITY \
   -u SMTP_TIMEOUT_MS -u PUBLIC_WEB_URL_TEMPLATE \
-  ${LLM_ENV[@]+"${LLM_ENV[@]}"} "${MAIL_ENV[@]}" \
+  ${LLM_ENV[@]+"${LLM_ENV[@]}"} ${STORAGE_ENV[@]+"${STORAGE_ENV[@]}"} "${MAIL_ENV[@]}" \
   DATABASE_URL="$APP_URL" BIND_ADDR="$HOST:$API_PORT" BASE_DOMAIN=localhost LOG_FILTER=info \
   JWT_SECRET="$JWT_SECRET" DATABASE_POOL_MAX=8 SHUTDOWN_DRAIN_SECS=5 \
   LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
