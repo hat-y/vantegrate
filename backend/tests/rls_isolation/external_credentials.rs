@@ -1,4 +1,4 @@
-//! External credentials (S12 of vantios-knowledge, migration 0065): `external_credentials`
+//! External credentials (S12 of vantios-knowledge, migration 0069): `external_credentials`
 //! forces RLS with the policy pair and minimal grants, a tenant never sees or writes another
 //! tenant's row, the table holds ciphertext only (the same cipher and master key as the channel
 //! credentials), a ciphertext cannot be opened for another tenant, the audit rows carry the last

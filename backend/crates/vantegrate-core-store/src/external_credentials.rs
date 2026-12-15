@@ -1,4 +1,4 @@
-//! External credentials of a tenant (S12 of vantios-knowledge, migration 0065, table
+//! External credentials of a tenant (S12 of vantios-knowledge, migration 0069, table
 //! `external_credentials`): the secrets a client brings for the services the platform calls for it,
 //! OpenRouter first. Sealed with the same cipher and master key as the channel credentials
 //! (`crate::secrets`, associated data `tenant_id|provider|api_key`), never stored or returned in

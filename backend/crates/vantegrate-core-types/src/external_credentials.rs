@@ -10,7 +10,7 @@ use typeshare::typeshare;
 
 /// The grant that lists, sets, replaces and removes the tenant's external credentials
 /// (`tool.external-credentials:execute`). A normal grant: setup managers get it from the seed
-/// ([`CREDENTIAL_TOOLS`]), migration 0065 gives it to every set that already holds `setup:manage`,
+/// ([`CREDENTIAL_TOOLS`]), migration 0069 gives it to every set that already holds `setup:manage`,
 /// and Permission sets assign or remove it. The one place the name is written (SQL aside).
 pub const TOOL_EXTERNAL_CREDENTIALS: &str = "external-credentials";
 
@@ -20,7 +20,7 @@ pub const CREDENTIAL_TOOLS: [&str; 1] = [TOOL_EXTERNAL_CREDENTIALS];
 /// OpenRouter: the LLM, transcription and embeddings provider.
 pub const PROVIDER_OPENROUTER: &str = "openrouter";
 
-/// Providers that can hold a credential (mirrors the CHECK of migration 0065), in display order.
+/// Providers that can hold a credential (mirrors the CHECK of migration 0069), in display order.
 pub const EXTERNAL_PROVIDERS: [&str; 1] = [PROVIDER_OPENROUTER];
 
 /// Name shown for a provider when the administrator gave the credential none.

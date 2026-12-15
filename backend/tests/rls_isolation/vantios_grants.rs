@@ -520,10 +520,10 @@ async fn migration_0060_gives_the_four_read_grants_to_every_set_that_can_use_van
 }
 
 fn provider_key_backfill_sql() -> &'static str {
-    include_str!("../../migrations/0065_external_credentials.sql")
+    include_str!("../../migrations/0069_external_credentials.sql")
         .split("-- @backfill\n")
         .nth(1)
-        .expect("marker in migration 0065")
+        .expect("marker in migration 0069")
 }
 
 /// The external credentials grant of a set (not `vantios%`: the credentials belong to the tenant).
@@ -544,7 +544,7 @@ async fn ai_tools_of(
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0065_gives_the_provider_key_grant_to_setup_managers_only_once() {
+async fn migration_0069_gives_the_provider_key_grant_to_setup_managers_only_once() {
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let mut tx = pool.begin().await.unwrap();
