@@ -891,3 +891,103 @@ async fn sending_files_asks_for_the_grant_and_the_setting_again_and_stores_nothi
     let events = read_events(&mut plain, |_| false).await;
     assert_eq!(events.last().unwrap().event, "RUN_FINISHED");
 }
+
+// ── A message of files only (vantios-knowledge S9, T9) ────────────────────────────────────────
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_message_of_files_only_is_sent_with_empty_text_and_nothing_else_is() {
+    let (token, thread) = ready().await;
+    let image = upload(&token, &thread, "foto.png", &png()).await;
+    image.assert_status(201);
+    let id = image.body["id"].as_str().unwrap().to_string();
+
+    // Nothing at all: the same refusal as always, and nothing reaches the model or the table.
+    let before = stub::count();
+    let (res, _) = run_with(&token, &thread, "   ", &[]).await;
+    let refused = problem(res).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.body["code"], "VALIDATION_ERROR");
+    assert_eq!(
+        refused.body["detail"],
+        "El mensaje está vacío o es demasiado largo"
+    );
+    assert_eq!(stub::count(), before);
+    assert!(
+        call_detail(&token, &thread).await["messages"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // A voice note without text stays refused, even with a file.
+    let res = reqwest::Client::new()
+        .post(format!(
+            "{}{CHAT}/{thread}/runs",
+            env("TENANCY_BASE_URL").trim_end_matches('/')
+        ))
+        .header("host", ACME)
+        .bearer_auth(&token)
+        .json(&json!({ "text": "", "voiceSeconds": 5, "attachmentIds": [id] }))
+        .send()
+        .await
+        .unwrap();
+    let refused = problem(res).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.body["code"], "VALIDATION_ERROR");
+    assert_eq!(
+        refused.body["detail"],
+        "El mensaje está vacío o es demasiado largo"
+    );
+    assert_eq!(stub::count(), before);
+
+    // The file alone is a message.
+    let (mut res, run) = run_with(&token, &thread, "", &[&id]).await;
+    assert_eq!(res.status(), 200);
+    let events = read_events(&mut res, |_| false).await;
+    assert_eq!(events.last().unwrap().event, "RUN_FINISHED");
+    assert!(!run.is_empty());
+
+    let call = &stub::since(before)[0];
+    let content = call.last_user_content();
+    let blocks = content.as_array().expect("a message with parts");
+    assert!(blocks.iter().any(|b| b["type"] == "image_url"), "{content}");
+    let text = blocks[0]["text"].as_str().unwrap();
+    assert!(
+        text.trim_start()
+            .starts_with("La persona adjuntó archivos."),
+        "no invented request before the files: {text}"
+    );
+    assert!(text.contains("imagen: foto.png"), "{text}");
+
+    // Stored with empty text, files linked, thread titled by the first file name.
+    let detail = call_detail(&token, &thread).await;
+    let user = detail["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "user")
+        .unwrap();
+    assert_eq!(user["content"], "");
+    assert_eq!(user["attachments"][0]["name"], "foto.png");
+    let title: String = sqlx::query_scalar("SELECT title FROM ai_threads WHERE id = $1")
+        .bind(Uuid::parse_str(&thread).unwrap())
+        .fetch_one(&sql().await)
+        .await
+        .unwrap();
+    assert_eq!(title, "foto.png");
+
+    // The database still demands text of everything but a user message.
+    let empty_assistant = sqlx::query(
+        "INSERT INTO ai_messages (id, tenant_id, thread_id, role, content) \
+         SELECT $1, tenant_id, id, 'assistant', '' FROM ai_threads WHERE id = $2",
+    )
+    .bind(Uuid::now_v7())
+    .bind(Uuid::parse_str(&thread).unwrap())
+    .execute(&sql().await)
+    .await;
+    assert!(
+        empty_assistant.is_err(),
+        "an empty assistant message is refused"
+    );
+}

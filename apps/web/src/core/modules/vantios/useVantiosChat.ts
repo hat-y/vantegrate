@@ -248,7 +248,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
   const send = useCallback(
     (text: string, files: ChatAttachment[] = [], voice?: ChatVoice) => {
       const clean = text.trim();
-      if (!clean || busyRef.current) return;
+      if ((!clean && files.length === 0) || busyRef.current) return;
       counter.current += 1;
       const n = counter.current;
       const aid = `a-${n}`;
