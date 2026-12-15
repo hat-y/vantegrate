@@ -109,7 +109,13 @@ export function UsersPage() {
           onInvited={(user) => {
             setCreating(false);
             refresh();
-            toast({ title: `Le enviamos la invitación a ${user.email}`, type: 'success' });
+            toast({
+              title:
+                user.invitationSent === false
+                  ? `Creamos a ${user.email} sin enviarle la invitación. Se la podés mandar desde su ficha.`
+                  : `Le enviamos la invitación a ${user.email}`,
+              type: 'success',
+            });
           }}
           onSavedWithoutEmail={() => {
             setCreating(false);

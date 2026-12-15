@@ -24,6 +24,7 @@ import { abilitiesByApp, plainLine } from '../../users/abilities';
 import {
   deactivateUser,
   fetchCanLoginAs,
+  fetchInvitationStatus,
   fetchMyEmail,
   reactivateUser,
   revokeUserSessions,
@@ -119,6 +120,13 @@ export function UserDetail({
     user.roleKey?.trim().toLowerCase() !== 'admin';
 
   const held = access?.byUser[user.id] ?? NO_ACCESS;
+  const invitationKey = ['setup', 'users', 'invitation', user.id] as const;
+  // A failed lookup only hides the invitation state: the generic link button stays.
+  const invitation = useQuery({
+    queryKey: invitationKey,
+    queryFn: () => fetchInvitationStatus(user.id),
+    retry: false,
+  }).data?.state;
 
   const objectCatalog = useQuery({ queryKey: ['setup', 'object-catalog'], queryFn: fetchObjectCatalog, retry: false });
   const tabCatalog = useQuery({ queryKey: ['setup', 'tab-catalog'], queryFn: fetchTabCatalog, retry: false });
@@ -157,17 +165,21 @@ export function UserDetail({
   };
 
   const sendLink = async () => {
+    const inviting = invitation === 'pending' || invitation === 'sent';
     const ok = await showConfirm({
-      title: 'Enviar enlace',
+      title: inviting ? 'Enviar invitación' : 'Enviar enlace',
       description: `Se enviará un correo a ${user.email}.`,
-      message: `Le enviaremos a ${user.email} un correo con un enlace para crear o elegir su contraseña. El enlace es de un solo uso y vence. Vos no vas a ver ninguna contraseña.`,
-      confirmLabel: 'Enviar enlace',
+      message: inviting
+        ? `Le enviaremos a ${user.email} un correo con el enlace para crear su contraseña. El enlace es de un solo uso y vence en 48 horas. Vos no vas a ver ninguna contraseña.`
+        : `Le enviaremos a ${user.email} un correo con un enlace para crear o elegir su contraseña. El enlace es de un solo uso y vence. Vos no vas a ver ninguna contraseña.`,
+      confirmLabel: inviting ? 'Enviar invitación' : 'Enviar enlace',
     });
     if (!ok) return;
     const attempt = async () => {
       setBusy('link');
       try {
         const sent = await sendPasswordLink(user.id);
+        void queryClient.invalidateQueries({ queryKey: invitationKey });
         toast({
           title:
             sent.purpose === 'invite'
@@ -422,6 +434,7 @@ export function UserDetail({
           busy={busy === 'sessions' || busy === 'state' || busy === 'login-as'}
           onRename={() => setRenaming(true)}
           onChangeEmail={() => setChangingEmail(true)}
+          invitation={invitation}
           linkBusy={busy === 'link'}
           onSendLink={() => void sendLink()}
           onRevokeSessions={() => void revokeSessions()}

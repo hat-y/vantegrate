@@ -3,6 +3,7 @@ import type {
   ChangeEmailResponse,
   DisplayNameRequest,
   DisplayNameResponse,
+  InvitationStatusResponse,
   InviteUserRequest,
   InviteUserResponse,
   PasswordLinkResponse,
@@ -24,6 +25,13 @@ export async function inviteUser(input: InviteUserRequest): Promise<InviteUserRe
   });
   if (!res.ok) throw await parseError(res);
   return (await res.json()) as InviteUserResponse;
+}
+
+/** Whether the user's invitation is `pending` (never sent), `sent` or `accepted`. */
+export async function fetchInvitationStatus(userId: string): Promise<InvitationStatusResponse> {
+  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/invitation`);
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as InvitationStatusResponse;
 }
 
 /** Emails the user an invitation (never set a password) or recovery link. */

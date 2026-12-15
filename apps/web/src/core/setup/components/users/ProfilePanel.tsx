@@ -26,6 +26,7 @@ export function ProfilePanel({
   busy,
   onRename,
   onChangeEmail,
+  invitation,
   linkBusy,
   onSendLink,
   onRevokeSessions,
@@ -42,6 +43,8 @@ export function ProfilePanel({
   busy: boolean;
   onRename: () => void;
   onChangeEmail: () => void;
+  /** Where the invitation stands; `undefined` while unknown (the generic link button shows). */
+  invitation?: 'pending' | 'sent' | 'accepted';
   linkBusy: boolean;
   onSendLink: () => void;
   onRevokeSessions: () => void;
@@ -103,6 +106,16 @@ export function ProfilePanel({
           Acceso
         </h2>
         <p className={`${HINT} mb-3`}>La persona elige su contraseña desde un enlace que le llega por correo.</p>
+        {invitation === 'pending' ? (
+          <p
+            role="status"
+            className="mb-3 rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-main"
+          >
+            <b>Invitación pendiente de envío</b>
+            <br />
+            Todavía no le mandamos el correo: no puede entrar hasta que reciba la invitación.
+          </p>
+        ) : null}
         {user.isActive ? (
           <button
             type="button"
@@ -111,7 +124,11 @@ export function ProfilePanel({
             onClick={onSendLink}
           >
             <Mail className="size-4 shrink-0" aria-hidden="true" />
-            Enviar enlace para cambiar contraseña
+            {invitation === 'pending'
+              ? 'Enviar invitación'
+              : invitation === 'sent'
+                ? 'Reenviar invitación'
+                : 'Enviar enlace para cambiar contraseña'}
           </button>
         ) : (
           <p className="text-sm text-text-muted">
