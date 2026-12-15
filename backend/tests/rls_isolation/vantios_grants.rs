@@ -10,7 +10,7 @@ use vantegrate_core_types::vantios::{
     TOOL_RECORDS_READ, TOOL_SELLIUM_READ, VANTIOS_TOOLS,
 };
 
-/// The four read grants of migration 0057 (S6).
+/// The four read grants of migration 0060 (S6).
 const READ_GRANTS: [&str; 4] = [
     TOOL_ARCONTE_READ,
     TOOL_CONSOLE_READ,
@@ -65,7 +65,7 @@ async fn vantios_tools_of(
 }
 
 /// The four tools of migration 0047 (the models grant came later, with 0053, and the
-/// conversations one with 0055, the knowledge one with 0059, the read ones with 0057).
+/// conversations one with 0055, the knowledge one with 0059, the read ones with 0060).
 fn all_four() -> Vec<String> {
     let mut all: Vec<String> = VANTIOS_TOOLS
         .iter()
@@ -439,15 +439,15 @@ async fn migration_0059_gives_the_knowledge_grant_to_every_set_that_can_use_vant
 }
 
 fn read_grants_backfill_sql() -> &'static str {
-    include_str!("../../migrations/0057_vantios_read_grants.sql")
+    include_str!("../../migrations/0060_vantios_read_grants.sql")
         .split("-- @backfill\n")
         .nth(1)
-        .expect("marker in migration 0057")
+        .expect("marker in migration 0060")
 }
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0057_gives_the_four_read_grants_to_every_set_that_can_use_vantios_once() {
+async fn migration_0060_gives_the_four_read_grants_to_every_set_that_can_use_vantios_once() {
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let mut tx = pool.begin().await.unwrap();

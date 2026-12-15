@@ -7,9 +7,9 @@
 --   tool.vantios-sellium-read:execute  -> sellium.panel, sellium.sales
 --   tool.vantios-console-read:execute  -> console.read_panel, summarize_thread, list_threads
 --   tool.vantios-records-read:execute  -> records.list, records.get, meta.describe_object
--- `nav.get_menu` stays open and `kb.search` keeps its own grant (0056).
+-- `nav.get_menu` stays open and `kb.search` keeps its own grant (0059).
 --
--- They are NORMAL grants (same rule as 0053/0055/0056): every permission set holding
+-- They are NORMAL grants (same rule as 0053/0055/0059): every permission set holding
 -- `tool.vantios:execute` (1024 = execute bit of a tool) receives the four, so nobody who can use
 -- the tools today loses access, and Permission sets assign or remove each one like any other.
 -- Only INSERTs missing grants (ON CONFLICT DO NOTHING); nothing is ever deleted or narrowed, and a
@@ -18,7 +18,7 @@
 
 -- @backfill
 -- The grant tables FORCE row-level security and a migration has no tenant context: walk the
--- tenants and set `app.tenant_id` for each one, exactly as 0047, 0053, 0055 and 0056 do.
+-- tenants and set `app.tenant_id` for each one, exactly as 0047, 0053, 0055 and 0059 do.
 DO $$
 DECLARE t uuid;
 BEGIN
