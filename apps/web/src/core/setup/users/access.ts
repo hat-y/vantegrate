@@ -2,6 +2,7 @@ import type { AssignableUser } from '@vantegrate/api-types';
 import {
   listPermissionSetAssignments,
   listPermissionSetGroupAssignments,
+  getMutingSet,
   listPermissionSetGroups,
   listPermissionSets,
 } from '../permissions/client';
@@ -17,6 +18,10 @@ export interface UserAccess {
   sets: { key: string; label: string }[];
   groups: { key: string; label: string }[];
   byUser: Record<string, { sets: AccessEntry[]; groups: AccessEntry[] }>;
+  /** Grants of every set, to say in plain words what a set or a group brings. */
+  setGrants: Record<string, string[]>;
+  /** What each group is made of: the sets it includes and the grants its exception takes away. */
+  groupParts: Record<string, { sets: AccessEntry[]; mutes: string[] }>;
 }
 
 export const USER_ACCESS_QUERY_KEY = ['setup', 'users', 'access'] as const;
@@ -31,6 +36,9 @@ export async function loadUserAccess(): Promise<UserAccess> {
     Promise.all(sets.map((set) => listPermissionSetAssignments(set.key))),
     Promise.all(groups.map((group) => listPermissionSetGroupAssignments(group.key))),
   ]);
+  const mutingSets = await Promise.all(
+    groups.map((group) => (group.mutingSetKey ? getMutingSet(group.mutingSetKey) : null)),
+  );
   const byUser: UserAccess['byUser'] = {};
   const slot = (userId: string) => (byUser[userId] ??= { sets: [], groups: [] });
   sets.forEach((set, i) =>
@@ -47,6 +55,16 @@ export async function loadUserAccess(): Promise<UserAccess> {
     sets: sets.map(({ key, label }) => ({ key, label })),
     groups: groups.map(({ key, label }) => ({ key, label })),
     byUser,
+    setGrants: Object.fromEntries(sets.map((set) => [set.key, set.grants ?? []])),
+    groupParts: Object.fromEntries(
+      groups.map((group, i) => [
+        group.key,
+        {
+          sets: (group.componentSets ?? []).map(({ key, label }) => ({ key, label })),
+          mutes: mutingSets[i]?.mutes ?? [],
+        },
+      ]),
+    ),
   };
 }
 

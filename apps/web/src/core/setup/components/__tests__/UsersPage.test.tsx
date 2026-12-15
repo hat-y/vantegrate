@@ -53,6 +53,7 @@ type Fake = {
   mutateReply: null | { status: number; body: unknown };
 };
 let fake: Fake;
+const VENTAS_GRANTS = ['orders:read', 'orders:delete', 'arconte_documents:read'];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -92,14 +93,44 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       if (url === '/api/setup/permission-sets') {
         return json([
-          { key: 'ventas', label: 'Ventas', grants: [] },
-          { key: 'soporte', label: 'Soporte', grants: [] },
+          { key: 'ventas', label: 'Ventas', grants: VENTAS_GRANTS },
+          { key: 'soporte', label: 'Soporte', grants: ['customers:read'] },
+          { key: 'catalogo', label: 'Catálogo', grants: ['products:read', 'products:delete'] },
         ]);
+      }
+      if (url === '/api/setup/object-catalog') {
+        return json({
+          objects: [
+            { resource: 'orders', label: 'Pedido', apiName: 'Order', isSystem: true },
+            { resource: 'customers', label: 'Cliente', apiName: 'Customer', isSystem: true },
+            { resource: 'products', label: 'Producto', apiName: 'Product', isSystem: true },
+          ],
+          fields: [],
+        });
+      }
+      if (url === '/api/setup/tab-catalog') {
+        return json({
+          tabs: [
+            { appName: 'arconte', appLabel: 'Arconte', tabSlug: 'facturas', tabLabel: 'Facturas', tabId: 't1', permApp: 'arconte', permTab: 'facturas' },
+          ],
+        });
+      }
+      if (url === '/api/setup/vantios/actions') return json([]);
+      if (url === '/api/setup/muting-permission-sets/equipo-muting') {
+        return json({ key: 'equipo-muting', label: 'Sin borrar productos', description: null, mutes: ['products:delete'] });
       }
       if (url === '/api/setup/permission-set-groups') {
         return json({
           groups: [
-            { id: 'g1', key: 'equipo', label: 'Equipo comercial', componentSets: [], createdAt: AT, updatedAt: AT },
+            {
+              id: 'g1',
+              key: 'equipo',
+              label: 'Equipo comercial',
+              componentSets: [{ id: 's3', key: 'catalogo', label: 'Catálogo' }],
+              mutingSetKey: 'equipo-muting',
+              createdAt: AT,
+              updatedAt: AT,
+            },
             { id: 'g2', key: 'externos', label: 'Externos', componentSets: [], createdAt: AT, updatedAt: AT },
           ],
         });
@@ -174,7 +205,7 @@ async function openDetail(id: string, heading: string) {
   nav.set(`usuario=${id}`);
   renderPage();
   await screen.findByRole('heading', { level: 1, name: heading });
-  await screen.findByText(/Conjuntos y grupos/);
+  await screen.findByRole('heading', { level: 2, name: 'Permisos asignados' });
 }
 
 const confirmDialog = (name: string) => screen.findByRole('dialog', { name });
@@ -304,114 +335,200 @@ describe('Setup › Usuarios: Nuevo usuario', () => {
   });
 });
 
-describe('Setup › Usuarios: detalle', () => {
-  it('shows name, email and state, and renders no action that needs a new backend', async () => {
+const permissionsCard = () => screen.getByRole('region', { name: 'Permisos asignados' });
+const rowOf = (name: string) => within(permissionsCard()).getByText(name).closest('li') as HTMLElement;
+
+async function chooseInAssign(kind: 'Un conjunto' | 'Un grupo', option: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Asignar permisos' });
+  expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: kind }));
+  fireEvent.click(await within(dialog).findByRole('radio', { name: new RegExp(option) }));
+  return dialog;
+}
+
+describe('Setup › Usuarios: detalle (dos columnas)', () => {
+  it('header: name as title, short description, way back and the breadcrumb of the redesign', async () => {
     await openDetail('u1', 'Ana');
-    expect(screen.getByText('ana@acme.test')).toBeTruthy();
-    expect(screen.getByText('Activo')).toBeTruthy();
-    for (const name of [/Cambiar email/, /Desactivar/, /Reactivar/, /Cerrar sesiones/, /Reenviar invitación/]) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
-    }
-    expect(screen.queryByText(/Último ingreso/)).toBeNull();
-    expect(screen.queryByLabelText('Nombre')).toBeNull();
+    expect(screen.getByText('Qué tiene asignado y cómo entra a la plataforma.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Volver a usuarios' })).toBeTruthy();
+    const crumbs = screen.getByRole('navigation', { name: /migas|ruta|breadcrumb/i });
+    expect(within(crumbs).getByText('Personas y acceso')).toBeTruthy();
+    expect(within(crumbs).queryByText('Administración')).toBeNull();
+    expect(within(crumbs).getByText('Ana')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a usuarios' }));
+    expect(nav.pushes.at(-1)).toBe('/setup/administracion/users');
   });
 
-  it('lists the direct sets and groups of the person, without any expiration text or control', async () => {
+  it('Permisos asignados mixes groups and sets, each with its label and one plain line', async () => {
     await openDetail('u1', 'Ana');
-    const sets = await screen.findByRole('list', { name: 'Conjuntos asignados' });
-    expect(within(sets).getByText('Ventas')).toBeTruthy();
-    expect(screen.queryByText(/venc/i)).toBeNull();
-    expect(screen.queryByRole('button', { name: /vencimiento/i })).toBeNull();
+    await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
+    const ventas = rowOf('Ventas');
+    expect(within(ventas).getByText('Conjunto')).toBeTruthy();
+    expect(within(ventas).getByText('Permite trabajar con Pedido y Arconte.')).toBeTruthy();
+    const equipo = rowOf('Equipo comercial');
+    expect(within(equipo).getByText('Grupo')).toBeTruthy();
+    expect(within(equipo).getByText('Suma «Catálogo» con 1 excepción.')).toBeTruthy();
+    expect(within(permissionsCard()).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(permissionsCard()).getByText('2 asignados · Grupos y conjuntos que le dan acceso.')).toBeTruthy();
+  });
+
+  it('shows no expiration and no technical text anywhere', async () => {
+    await openDetail('u1', 'Ana');
+    await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
+    const text = document.body.textContent ?? '';
+    expect(text).not.toMatch(/venc|expira/i);
+    expect(text).not.toMatch(/orders:|arconte_documents|tool\.|tab\.|\/api\//);
     expect(screen.queryByLabelText(/Vence/)).toBeNull();
-    const groups = screen.getByRole('list', { name: 'Grupos asignados' });
-    expect(within(groups).getByText('Equipo comercial')).toBeTruthy();
   });
 
-  it('assigns a set without sending any expiration and reflects it', async () => {
+  it('empty state when the person holds nothing', async () => {
+    await openDetail('u2', 'Baja');
+    expect(await screen.findByText('Todavía no tiene permisos')).toBeTruthy();
+    expect(within(permissionsCard()).queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('Asignar: picks a set and assigns it (no expiration), then lists it', async () => {
     await openDetail('u1', 'Ana');
-    await screen.findByRole('list', { name: 'Conjuntos asignados' });
-    fireEvent.change(screen.getByLabelText('Agregar conjunto'), { target: { value: 'soporte' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Agregar conjunto' }));
+    await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
+    const dialog = await chooseInAssign('Un conjunto', 'Soporte');
+    expect(within(dialog).queryByRole('radio', { name: /Ventas/ })).toBeNull();
+    expect(fake.calls).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
 
     expect(await screen.findByText('Agregamos «Soporte» a Ana.')).toBeTruthy();
-    expect(fake.calls).toEqual([
-      {
-        method: 'POST',
-        url: '/api/setup/users/u1/permission-sets/soporte',
-        body: {},
-      },
-    ]);
-    const sets = screen.getByRole('list', { name: 'Conjuntos asignados' });
-    await waitFor(() => expect(within(sets).getByText('Soporte')).toBeTruthy());
+    expect(fake.calls).toEqual([{ method: 'POST', url: '/api/setup/users/u1/permission-sets/soporte', body: {} }]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Asignar permisos' })).toBeNull());
+    await waitFor(() => expect(within(rowOf('Soporte')).getByText('Conjunto')).toBeTruthy());
   });
 
-  it('assigns a group without expiration', async () => {
+  it('Asignar: picks a group and assigns it', async () => {
     await openDetail('u2', 'Baja');
-    await screen.findByRole('list', { name: 'Grupos asignados' }).catch(() => null);
-    fireEvent.change(await screen.findByLabelText('Agregar grupo'), { target: { value: 'externos' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Agregar grupo' }));
+    await screen.findByText('Todavía no tiene permisos');
+    const dialog = await chooseInAssign('Un grupo', 'Externos');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
     expect(await screen.findByText('Agregamos «Externos» a Baja.')).toBeTruthy();
-    expect(fake.calls).toEqual([
-      { method: 'POST', url: '/api/setup/users/u2/permission-set-groups/externos', body: {} },
-    ]);
+    expect(fake.calls).toEqual([{ method: 'POST', url: '/api/setup/users/u2/permission-set-groups/externos', body: {} }]);
+    await waitFor(() => expect(within(rowOf('Externos')).getByText('Grupo')).toBeTruthy());
   });
 
-  it('revokes a set only after confirming, with a description', async () => {
+  it('Asignar stays disabled until something is picked and cancel assigns nothing', async () => {
+    await openDetail('u2', 'Baja');
+    await screen.findByText('Todavía no tiene permisos');
+    fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Asignar permisos' });
+    expect((within(dialog).getByRole('button', { name: 'Asignar' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(fake.calls).toEqual([]);
+  });
+
+  it('a failed assignment keeps the modal and the toast Reintentar repeats it', async () => {
+    await openDetail('u2', 'Baja');
+    await screen.findByText('Todavía no tiene permisos');
+    const dialog = await chooseInAssign('Un conjunto', 'Soporte');
+    fake.mutateReply = { status: 500, body: { code: 'INTERNAL', message: 'falló el servidor' } };
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
+    expect(await screen.findByText('falló el servidor')).toBeTruthy();
+    fake.mutateReply = null;
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    });
+    expect(await screen.findByText('Agregamos «Soporte» a Baja.')).toBeTruthy();
+    expect(fake.calls.map((c) => c.method)).toEqual(['POST', 'POST']);
+  });
+
+  it('row menu «Quitar» confirms with a description, revokes the set and toasts', async () => {
     await openDetail('u1', 'Ana');
-    const sets = await screen.findByRole('list', { name: 'Conjuntos asignados' });
-    fireEvent.click(within(sets).getByRole('button', { name: 'Quitar Ventas' }));
+    await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
+    fireEvent.click(within(rowOf('Ventas')).getByRole('button', { name: 'Acciones de «Ventas»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Quitar' }));
     const dialog = await confirmDialog('Quitar conjunto');
     expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
     expect(fake.calls).toEqual([]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Quitar' }));
     expect(await screen.findByText('Quitamos «Ventas» a Ana.')).toBeTruthy();
     expect(fake.calls).toEqual([{ method: 'DELETE', url: '/api/setup/users/u1/permission-sets/ventas', body: undefined }]);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Quitar Ventas' })).toBeNull());
+    await waitFor(() => expect(within(permissionsCard()).queryByText('Ventas')).toBeNull());
   });
 
-  it('cancelling the revoke of a group changes nothing', async () => {
+  it('row menu «Quitar» on a group revokes the group; cancelling changes nothing', async () => {
     await openDetail('u1', 'Ana');
-    const groups = await screen.findByRole('list', { name: 'Grupos asignados' });
-    fireEvent.click(within(groups).getByRole('button', { name: 'Quitar Equipo comercial' }));
-    const dialog = await confirmDialog('Quitar grupo');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(within(permissionsCard()).getByText('Equipo comercial')).toBeTruthy());
+    fireEvent.click(within(rowOf('Equipo comercial')).getByRole('button', { name: 'Acciones de «Equipo comercial»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Quitar' }));
+    fireEvent.click(within(await confirmDialog('Quitar grupo')).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(fake.calls).toEqual([]);
-  });
 
-  it('revokes a group', async () => {
-    await openDetail('u1', 'Ana');
-    const groups = await screen.findByRole('list', { name: 'Grupos asignados' });
-    fireEvent.click(within(groups).getByRole('button', { name: 'Quitar Equipo comercial' }));
-    const dialog = await confirmDialog('Quitar grupo');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Quitar' }));
+    fireEvent.click(within(rowOf('Equipo comercial')).getByRole('button', { name: 'Acciones de «Equipo comercial»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Quitar' }));
+    fireEvent.click(within(await confirmDialog('Quitar grupo')).getByRole('button', { name: 'Quitar' }));
     expect(await screen.findByText('Quitamos «Equipo comercial» a Ana.')).toBeTruthy();
     expect(fake.calls).toEqual([
       { method: 'DELETE', url: '/api/setup/users/u1/permission-set-groups/equipo', body: undefined },
     ]);
   });
 
-  it('shows «Personas y acceso» in the breadcrumbs, not the leftover «Administración»', async () => {
+  it.each([
+    ['Ventas', '/setup/administracion/permission-sets?key=ventas'],
+    ['Equipo comercial', '/setup/administracion/permission-set-groups?key=equipo'],
+  ])('row menu «Ver» opens «%s»', async (name, href) => {
     await openDetail('u1', 'Ana');
-    const crumbs = screen.getByRole('navigation', { name: /migas|ruta|breadcrumb/i });
-    expect(within(crumbs).getByText('Personas y acceso')).toBeTruthy();
-    expect(within(crumbs).queryByText('Administración')).toBeNull();
-    expect(within(crumbs).getByText('Usuarios')).toBeTruthy();
+    await waitFor(() => expect(within(permissionsCard()).getByText(name)).toBeTruthy());
+    fireEvent.click(within(rowOf(name)).getByRole('button', { name: `Acciones de «${name}»` }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver' }));
+    expect(nav.pushes.at(-1)).toBe(href);
+    expect(fake.calls).toEqual([]);
   });
 
-  it('a failed assignment shows an error toast whose Reintentar repeats it', async () => {
+  it('Qué puede hacer is collapsed, opens per app and subtracts the group exceptions from its sets', async () => {
     await openDetail('u1', 'Ana');
-    await screen.findByRole('list', { name: 'Conjuntos asignados' });
-    fake.mutateReply = { status: 500, body: { code: 'INTERNAL', message: 'falló el servidor' } };
-    fireEvent.change(screen.getByLabelText('Agregar conjunto'), { target: { value: 'soporte' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Agregar conjunto' }));
-    expect(await screen.findByText('falló el servidor')).toBeTruthy();
-    fake.mutateReply = null;
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    });
-    expect(await screen.findByText('Agregamos «Soporte» a Ana.')).toBeTruthy();
-    expect(fake.calls.map((c) => c.method)).toEqual(['POST', 'POST']);
+    const toggle = screen.getByRole('button', { name: /Qué puede hacer/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    await waitFor(() => expect(within(panel).getByText('Arconte')).toBeTruthy());
+    expect(within(panel).getByRole('heading', { name: 'Datos' })).toBeTruthy();
+    expect(within(panel).getByText(/Pedido/).textContent).toBe('Pedido · ver, eliminar.');
+    expect(within(panel).getByText('Ver documentos.')).toBeTruthy();
+    // «Catálogo» gives ver + eliminar productos, the group exception takes «eliminar» away.
+    expect(within(panel).getByText(/Producto/).textContent).toBe('Producto · ver.');
+  });
+
+  it('Qué puede hacer for someone with nothing says so', async () => {
+    await openDetail('u2', 'Baja');
+    await screen.findByText('Todavía no tiene permisos');
+    fireEvent.click(screen.getByRole('button', { name: /Qué puede hacer/ }));
+    expect(await screen.findByText('Todavía no puede hacer nada en la plataforma.')).toBeTruthy();
+  });
+
+  it('right column: profile card with initials, name, email and state', async () => {
+    await openDetail('u1', 'Ana');
+    const card = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    expect(within(card).getByText('A')).toBeTruthy();
+    expect(within(card).getByText('Ana')).toBeTruthy();
+    expect(within(card).getByText('ana@acme.test')).toBeTruthy();
+    expect(within(card).getByText('Activo')).toBeTruthy();
+  });
+
+  it('Cerrar sesiones, Editar nombre, Cambiar email and Desactivar are «Próximamente» and not interactive', async () => {
+    await openDetail('u1', 'Ana');
+    const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    for (const label of ['Cerrar sesiones', 'Editar nombre', 'Cambiar email', 'Desactivar']) {
+      const row = within(side).getByText(label).closest('[aria-disabled="true"]') as HTMLElement;
+      expect(row, label).toBeTruthy();
+      expect(within(row).getByText('Próximamente')).toBeTruthy();
+      expect(within(row).queryByRole('button')).toBeNull();
+      expect(within(row).queryByRole('link')).toBeNull();
+      expect(row.getAttribute('tabindex')).toBeNull();
+      fireEvent.click(row);
+    }
+    expect(within(side).queryByRole('button', { name: /Cerrar sesiones|Editar nombre|Cambiar email|Desactivar|Reactivar/ })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fake.calls).toEqual([]);
+    expect(fake.links).toEqual([]);
   });
 
   it('send link: confirms with a description, sends, and tells which email went out', async () => {

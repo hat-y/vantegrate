@@ -1,56 +1,58 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Mail } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, Plus } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
-import StatusBadge from '@/core/components/ui/StatusBadge';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
+import { useVantiosActions } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import {
+  fetchObjectCatalog,
+  fetchTabCatalog,
   grantPermissionSetGroupToUser,
   grantPermissionSetToUser,
   revokePermissionSetFromUser,
   revokePermissionSetGroupFromUser,
 } from '../../permissions/client';
+import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../../permissions/objectCatalog';
+import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import type { SetupApiError } from '../../permissions/types';
-import {
-  NO_ACCESS,
-  userStateLabel,
-  USER_ACCESS_QUERY_KEY,
-  type AccessEntry,
-  type UserAccess,
-} from '../../users/access';
+import { NO_ACCESS, USER_ACCESS_QUERY_KEY, type AccessEntry, type UserAccess } from '../../users/access';
+import { abilitiesByApp, plainLine } from '../../users/abilities';
 import { sendPasswordLink } from '../../users/client';
-import { SetupBreadcrumbs } from '../SetupBreadcrumbs';
-import { SetupField, SetupSection, setupBtn, setupBtnPrimary, setupInput } from '../ui';
+import type { CatalogContext } from '../permission-set-groups/grantPhrase';
+import { SetupPageHeader, SetupSection, setupBtn, setupBtnPrimary } from '../ui';
+import { AbilitiesCard } from './AbilitiesCard';
+import { AssignModal, type AssignKind, type AssignOption } from './AssignModal';
+import { PermissionRowMenu } from './PermissionRowMenu';
+import { ProfilePanel } from './ProfilePanel';
 
-type Kind = 'set' | 'group';
+const EMPTY_TABS: TabCatalogEntry[] = [];
+const SETS_HREF = '/setup/administracion/permission-sets';
+const GROUPS_HREF = '/setup/administracion/permission-set-groups';
 
 const KIND = {
   set: {
     noun: 'conjunto',
-    list: 'Conjuntos asignados',
-    add: 'Agregar conjunto',
     removeTitle: 'Quitar conjunto',
-    empty: 'Sin conjuntos asignados.',
+    label: 'Conjunto',
+    href: SETS_HREF,
     grant: grantPermissionSetToUser,
     revoke: revokePermissionSetFromUser,
-    selectId: 'user-set-add',
   },
   group: {
     noun: 'grupo',
-    list: 'Grupos asignados',
-    add: 'Agregar grupo',
     removeTitle: 'Quitar grupo',
-    empty: 'Sin grupos asignados.',
+    label: 'Grupo',
+    href: GROUPS_HREF,
     grant: grantPermissionSetGroupToUser,
     revoke: revokePermissionSetGroupFromUser,
-    selectId: 'user-group-add',
   },
 } as const;
 
-/** One user, from what exists today: sets and groups they hold, and a password link. */
+/** One user in two columns: what they hold (left) and who they are and how they get in (right). */
 export function UserDetail({
   user,
   access,
@@ -65,11 +67,28 @@ export function UserDetail({
   onBack: () => void;
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const { toast } = useToast();
   const { showConfirm, dialog } = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
+  const [assigning, setAssigning] = useState(false);
 
   const held = access?.byUser[user.id] ?? NO_ACCESS;
+
+  const objectCatalog = useQuery({ queryKey: ['setup', 'object-catalog'], queryFn: fetchObjectCatalog, retry: false });
+  const tabCatalog = useQuery({ queryKey: ['setup', 'tab-catalog'], queryFn: fetchTabCatalog, retry: false });
+  const vantios = useVantiosActions();
+  const catalog = useMemo<SetupObjectCatalog>(
+    () => objectCatalog.data ?? { objects: [...FALLBACK_OBJECT_CATALOG], fields: [] },
+    [objectCatalog.data],
+  );
+  const tabs = tabCatalog.data?.tabs ?? EMPTY_TABS;
+  const vantiosActions = vantios.isSuccess ? vantios.data : undefined;
+  const ctx = useMemo<CatalogContext>(
+    () => ({ catalog, tabs, actions: vantiosActions ?? [] }),
+    [catalog, tabs, vantiosActions],
+  );
+  const catalogsSettled = !objectCatalog.isPending && !tabCatalog.isPending && !vantios.isPending;
 
   /** Runs one change; the success toast does not depend on the refetch, the error toast offers «Reintentar». */
   const run = async (id: string, work: () => Promise<void>, success: string) => {
@@ -130,205 +149,142 @@ export function UserDetail({
     await attempt();
   };
 
-  const revoke = async (kind: Kind, entry: AccessEntry) => {
+  const revoke = async (kind: AssignKind, held: AccessEntry) => {
     const k = KIND[kind];
     const ok = await showConfirm({
       title: k.removeTitle,
-      description: `${user.displayName} deja de tener «${entry.label}».`,
-      message: `¿Querés quitarle ${kind === 'set' ? 'el conjunto' : 'el grupo'} «${entry.label}» a ${user.displayName}? Pierde lo que ese ${k.noun} le permitía hacer.`,
+      description: `${user.displayName} deja de tener «${held.label}».`,
+      message: `¿Querés quitarle ${kind === 'set' ? 'el conjunto' : 'el grupo'} «${held.label}» a ${user.displayName}? Pierde lo que ese ${k.noun} le permitía hacer.`,
       confirmLabel: 'Quitar',
       destructive: true,
     });
     if (!ok) return;
     await run(
-      `${kind}-${entry.key}`,
-      () => k.revoke(user.id, entry.key),
-      `Quitamos «${entry.label}» a ${user.displayName}.`,
+      `${kind}-${held.key}`,
+      () => k.revoke(user.id, held.key),
+      `Quitamos «${held.label}» a ${user.displayName}.`,
     );
   };
 
+  const assign = async (kind: AssignKind, option: AssignOption) => {
+    const ok = await run(
+      `${kind}-add`,
+      () => KIND[kind].grant(user.id, option.key),
+      `Agregamos «${option.label}» a ${user.displayName}.`,
+    );
+    if (ok) setAssigning(false);
+  };
+
+  const rows = access
+    ? [
+        ...held.groups.map((item) => ({ kind: 'group' as const, item })),
+        ...held.sets.map((item) => ({ kind: 'set' as const, item })),
+      ]
+    : [];
+  const optionsFor = (kind: AssignKind, taken: AccessEntry[]): AssignOption[] =>
+    (access ? (kind === 'set' ? access.sets : access.groups) : [])
+      .filter((o) => !taken.some((t) => t.key === o.key))
+      .map((o) => ({ ...o, line: plainLine(kind, o.key, access!, ctx) }));
+  const abilities = access && catalogsSettled ? abilitiesByApp(held.sets, held.groups, access, ctx) : null;
+
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <SetupBreadcrumbs
-            crumbs={[
-              { label: 'Configuración', href: '/setup' },
-              { label: 'Personas y acceso' },
-              { label: 'Usuarios' },
-              { label: user.displayName },
-            ]}
-          />
-          <h1 className="font-display text-2xl font-bold text-text-main">{user.displayName}</h1>
-          <p className="mt-1 text-sm text-text-muted">{user.email}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <StatusBadge status={user.isActive ? 'success' : 'neutral'}>
-            {userStateLabel(user)}
-          </StatusBadge>
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: 'Personas y acceso' },
+          { label: 'Usuarios' },
+          { label: user.displayName },
+        ]}
+        title={user.displayName}
+        description="Qué tiene asignado y cómo entra a la plataforma."
+        actions={
           <button type="button" className={setupBtn} onClick={onBack}>
             <ArrowLeft className="size-4" aria-hidden="true" />
             Volver a usuarios
           </button>
-        </div>
-      </header>
+        }
+      />
 
-      <SetupSection
-        id="user-access"
-        title="Conjuntos y grupos"
-        hint="Lo que puede hacer sale de la suma de sus conjuntos y de los grupos a los que pertenece."
-      >
-        {accessFailed ? (
-          <div role="alert" className="space-y-2 text-sm text-status-danger">
-            <p>No pudimos cargar lo que tiene asignado.</p>
-            <button type="button" className={setupBtn} onClick={onRetryAccess}>
-              Reintentar
-            </button>
-          </div>
-        ) : !access ? (
-          <p className="text-sm text-text-muted">Cargando conjuntos y grupos…</p>
-        ) : (
-          <div className="space-y-8">
-            {(['set', 'group'] as const).map((kind) => (
-              <AssignmentBlock
-                key={kind}
-                kind={kind}
-                user={user}
-                entries={kind === 'set' ? held.sets : held.groups}
-                options={kind === 'set' ? access.sets : access.groups}
-                busy={busy}
-                run={run}
-                onRevoke={(entry) => void revoke(kind, entry)}
-              />
-            ))}
-          </div>
-        )}
-      </SetupSection>
-
-      <SetupSection
-        id="user-password"
-        title="Acceso"
-        hint="Nadie ve ni escribe contraseñas: la persona elige la suya desde un enlace."
-      >
-        {user.isActive ? (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="max-w-[65ch] text-sm text-text-main">
-              Le mandamos un enlace a su correo para que cambie la contraseña.
-            </p>
-            <button
-              type="button"
-              className={setupBtn}
-              disabled={busy === 'link'}
-              onClick={() => void sendLink()}
-            >
-              <Mail className="size-4" aria-hidden="true" />
-              Enviar enlace para cambiar contraseña
-            </button>
-          </div>
-        ) : (
-          <p className="max-w-[65ch] text-sm text-text-muted">
-            Está inactivo: no se le puede enviar un enlace hasta que vuelva a estar activo.
-          </p>
-        )}
-      </SetupSection>
-      {dialog}
-    </div>
-  );
-}
-
-function AssignmentBlock({
-  kind,
-  user,
-  entries,
-  options,
-  busy,
-  run,
-  onRevoke,
-}: {
-  kind: Kind;
-  user: AssignableUser;
-  entries: AccessEntry[];
-  options: { key: string; label: string }[];
-  busy: string | null;
-  run: (id: string, work: () => Promise<void>, success: string) => Promise<boolean>;
-  onRevoke: (entry: AccessEntry) => void;
-}) {
-  const k = KIND[kind];
-  const [pick, setPick] = useState('');
-
-  const free = options.filter((o) => !entries.some((e) => e.key === o.key));
-  const chosen = pick || free[0]?.key || '';
-
-  const add = async () => {
-    const option = options.find((o) => o.key === chosen);
-    if (!option) return;
-    const ok = await run(
-      `${kind}-add`,
-      () => k.grant(user.id, option.key),
-      `Agregamos «${option.label}» a ${user.displayName}.`,
-    );
-    if (ok) setPick('');
-  };
-
-  return (
-    <div className="space-y-3">
-      <h3 className="text-base font-semibold text-text-main">
-        {kind === 'set' ? 'Conjuntos' : 'Grupos'}
-      </h3>
-      {entries.length === 0 ? (
-        <p className="text-sm text-text-muted">{k.empty}</p>
-      ) : (
-        <ul
-          aria-label={k.list}
-          className="divide-y divide-border-subtle rounded-lg border border-border-subtle"
-        >
-          {entries.map((entry) => (
-            <li key={entry.key} className="px-4 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="min-w-0 text-sm font-semibold text-text-main">{entry.label}</p>
-                <button
-                  type="button"
-                  className={setupBtn}
-                  aria-label={`Quitar ${entry.label}`}
-                  disabled={busy === `${kind}-${entry.key}`}
-                  onClick={() => onRevoke(entry)}
-                >
-                  Quitar
+      <div className="grid items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-5">
+          <SetupSection
+            id="user-access"
+            title="Permisos asignados"
+            hint={
+              access
+                ? `${rows.length === 1 ? '1 asignado' : `${rows.length} asignados`} · Grupos y conjuntos que le dan acceso.`
+                : 'Grupos y conjuntos que le dan acceso.'
+            }
+            actions={
+              <button type="button" className={setupBtnPrimary} disabled={!access} onClick={() => setAssigning(true)}>
+                <Plus className="size-4" aria-hidden="true" />
+                Asignar
+              </button>
+            }
+          >
+            {accessFailed ? (
+              <div role="alert" className="space-y-2 text-sm text-status-danger">
+                <p>No pudimos cargar lo que tiene asignado.</p>
+                <button type="button" className={setupBtn} onClick={onRetryAccess}>
+                  Reintentar
                 </button>
               </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {free.length > 0 ? (
-        <div className="flex flex-wrap items-end gap-3">
-          <SetupField id={k.selectId} label={k.add}>
-            {(aria) => (
-              <select
-                {...aria}
-                value={chosen}
-                onChange={(e) => setPick(e.target.value)}
-                className={setupInput}
-              >
-                {free.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
-                  </option>
+            ) : !access ? (
+              <p className="text-sm text-text-muted">Cargando permisos…</p>
+            ) : rows.length === 0 ? (
+              <p className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border-strong bg-background p-7 text-center text-sm text-text-muted">
+                <b className="text-text-main">Todavía no tiene permisos</b>
+                Asignale un conjunto o un grupo para que pueda entrar a las apps.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border-subtle">
+                {rows.map(({ kind, item }) => (
+                  <li
+                    key={`${kind}-${item.key}`}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <b className="min-w-0 break-words text-sm font-semibold text-text-main">{item.label}</b>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                            kind === 'group'
+                              ? 'bg-primary-soft text-primary'
+                              : 'border border-border-subtle bg-surface-alt text-text-muted'
+                          }`}
+                        >
+                          {KIND[kind].label}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-sm text-text-muted">{plainLine(kind, item.key, access, ctx)}</p>
+                    </div>
+                    <PermissionRowMenu
+                      label={item.label}
+                      onView={() => router.push(`${KIND[kind].href}?key=${encodeURIComponent(item.key)}`)}
+                      onRemove={() => void revoke(kind, item)}
+                    />
+                  </li>
                 ))}
-              </select>
+              </ul>
             )}
-          </SetupField>
-          <button
-            type="button"
-            className={setupBtnPrimary}
-            disabled={busy === `${kind}-add`}
-            onClick={() => void add()}
-          >
-            {k.add}
-          </button>
+          </SetupSection>
+
+          <AbilitiesCard apps={abilities} loading={!!access && !catalogsSettled} />
         </div>
+
+        <ProfilePanel user={user} linkBusy={busy === 'link'} onSendLink={() => void sendLink()} />
+      </div>
+
+      {assigning && access ? (
+        <AssignModal
+          options={{ set: optionsFor('set', held.sets), group: optionsFor('group', held.groups) }}
+          busy={busy === 'set-add' || busy === 'group-add'}
+          onAssign={(kind, option) => void assign(kind, option)}
+          onClose={() => setAssigning(false)}
+        />
       ) : null}
+      {dialog}
     </div>
   );
 }
