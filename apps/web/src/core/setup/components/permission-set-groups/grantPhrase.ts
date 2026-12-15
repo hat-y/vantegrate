@@ -36,6 +36,12 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
   const [left = '', action = ''] = key.split(':');
   const appAction = APP_LEVEL_ACTIONS.find((a) => a.key === key);
   if (appAction) return appAction.label;
+  const appAccess = /^app\.(.+)$/.exec(left);
+  if (appAccess && action === 'visible') {
+    const appName = appAccess[1];
+    const label = ctx.tabs.find((t) => t.appName === appName)?.appLabel;
+    return label ? `Abrir la app ${label}` : key;
+  }
   const tab = /^tab\.([^.]+)\.(.+)$/.exec(left);
   if (tab && (action === 'available' || action === 'visible')) {
     const entry = ctx.tabs.find((t) => tabGrantKey(t.appName, t.tabSlug, action) === key);

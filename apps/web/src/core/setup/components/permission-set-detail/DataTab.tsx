@@ -5,7 +5,7 @@ import { Lock, Search } from 'lucide-react';
 import { grantsToFieldMatrix, grantsToMatrix } from '../../permissions/grantsMatrix';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
 import { plural } from '../permission-sets/permissionSetMeta';
-import { SetupSection, setupBtn, setupInput } from '../ui';
+import { CellText, SetupSection, setupBtn, setupInput, setupTable, setupTh } from '../ui';
 import {
   FIELD_LEVELS,
   LEVELS,
@@ -302,12 +302,18 @@ export function DataTab({
                 </div>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className={`${setupTable} min-w-[28rem]`}>
+                  <colgroup>
+                    <col />
+                    {FIELD_LEVELS.map((l) => (
+                      <col key={l.id} className="w-[6.5rem]" />
+                    ))}
+                  </colgroup>
                   <thead>
-                    <tr className="border-b border-border-subtle text-xs font-medium text-text-muted">
-                      <th scope="col" className="py-2 pr-3">Campo</th>
+                    <tr className="border-b border-border-subtle">
+                      <th scope="col" className={`${setupTh} pl-0`}>Campo</th>
                       {FIELD_LEVELS.map((l) => (
-                        <th key={l.id} scope="col" className="px-3 py-2 text-center">
+                        <th key={l.id} scope="col" className={`${setupTh} !text-center`}>
                           {l.label}
                         </th>
                       ))}
@@ -319,8 +325,8 @@ export function DataTab({
                       const value = fieldLevelOf(f);
                       return (
                         <tr key={f.fieldApiName} className="border-b border-border-subtle last:border-0">
-                          <td className="py-2 pr-3">
-                            <span className="font-semibold text-text-main">{f.fieldLabel}</span>
+                          <td className="min-w-0 py-2 pr-3 text-left">
+                            <CellText text={f.fieldLabel} className="font-semibold text-text-main" />
                             {reason ? (
                               <span className="flex items-center gap-1 text-xs text-text-muted">
                                 <Lock className="size-3" aria-hidden="true" />

@@ -14,7 +14,7 @@ import type {
   UpdateTabRequest,
 } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
-import { SetupPageHeader } from './ui';
+import { CellText, SetupPageHeader } from './ui';
 
 /**
  * Setup → Apps y menú → Apps y pestañas del menú (S30, T53).
@@ -149,7 +149,7 @@ function RowError({ errors, scope }: { errors: Errors; scope: string }) {
 
 function Badge({ children }: { children: React.ReactNode }) {
   return (
-    <span className="rounded-full bg-surface-alt px-2 py-0.5 text-[11px] font-semibold text-text-muted">
+    <span className="rounded-full bg-surface-alt px-2 py-0.5 text-xs font-semibold text-text-muted">
       {children}
     </span>
   );
@@ -245,9 +245,6 @@ function TabRow(props: {
   const scope = `tab:${app.slug}/${tab.slug}`;
   const patch = (body: UpdateTabRequest, done: string) =>
     run({ method: 'PATCH', path, body }, { scope, done });
-  const kind = tab.objectApiName
-    ? `Objeto ${tab.objectApiName}`
-    : `Componente ${tab.componentKey ?? ''}`;
   return (
     <li
       className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2 ${tab.isActive ? '' : 'opacity-60'}`}
@@ -262,12 +259,9 @@ function TabRow(props: {
           />
         ) : (
           <>
-            <p className="flex items-center gap-2 text-sm font-semibold text-text-main">
-              {tab.label}
+            <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-text-main">
+              <CellText text={tab.label} />
               {tab.isActive ? null : <Badge>Oculta</Badge>}
-            </p>
-            <p className="font-mono text-[11px] text-text-muted">
-              <span>{tab.slug}</span> · {kind}
             </p>
           </>
         )}
@@ -449,13 +443,12 @@ function AppCard(props: {
             />
           ) : (
             <>
-              <h2 className="flex items-center gap-2 font-display text-base font-semibold text-text-main">
-                {app.label}
+              <h2 className="flex min-w-0 items-center gap-2 font-display text-base font-semibold text-text-main">
+                <CellText text={app.label} />
                 {app.isSystem ? <Badge>Sistema</Badge> : null}
                 {app.isActive ? null : <Badge>Oculta</Badge>}
                 {app.licensed ? null : <Badge>Sin licencia</Badge>}
               </h2>
-              <p className="font-mono text-[11px] text-text-muted">{app.slug}</p>
             </>
           )}
         </div>

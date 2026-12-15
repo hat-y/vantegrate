@@ -4,6 +4,18 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, ExternalLink, MoreHorizontal, Search, Trash2 } from 'lucide-react';
 import type { PermissionSetDto } from '../../permissions/types';
 import { setupBtn, setupBtnPrimary, setupInput } from '../ui/controls';
+import {
+  CellText,
+  plainDescription,
+  setupCol,
+  setupTable,
+  setupTd,
+  setupTdActions,
+  setupTdName,
+  setupTdNum,
+  setupTh,
+  setupThNum,
+} from '../ui/table';
 import { SETUP_APPS, appsOfGrants, type SetupApp } from './permissionSetMeta';
 import { usePermissionSetUsage, type SetUsage } from './usePermissionSetUsage';
 
@@ -23,7 +35,6 @@ function matches(set: PermissionSetDto, query: string): boolean {
   if (!q) return true;
   return (
     set.label.toLowerCase().includes(q) ||
-    set.key.toLowerCase().includes(q) ||
     (set.description ?? '').toLowerCase().includes(q)
   );
 }
@@ -105,7 +116,7 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Nombre, nombre de API o descripción"
+              placeholder="Nombre o descripción"
               autoComplete="off"
               className={`${setupInput} pl-9`}
             />
@@ -158,16 +169,24 @@ export function PermissionSetList({ sets, onOpen, onClone, onDelete, onCreate }:
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[44rem] text-left text-sm">
+          <table className={`${setupTable} min-w-[52rem]`}>
             <caption className="sr-only">Conjuntos de permisos</caption>
+            <colgroup>
+              <col />
+              <col className={setupCol.desc} />
+              <col className={setupCol.apps} />
+              <col className={setupCol.number} />
+              <col className={setupCol.groups} />
+              <col className={setupCol.menu} />
+            </colgroup>
             <thead>
-              <tr className="border-b border-border-subtle text-xs font-medium tracking-wide text-text-muted">
-                <th scope="col" className="px-3 py-2">Nombre</th>
-                <th scope="col" className="px-3 py-2">Para qué sirve</th>
-                <th scope="col" className="px-3 py-2">Apps</th>
-                <th scope="col" className="px-3 py-2 text-right">Personas directas</th>
-                <th scope="col" className="px-3 py-2">En grupos</th>
-                <th scope="col" className="px-3 py-2">
+              <tr className="border-b border-border-subtle">
+                <th scope="col" className={setupTh}>Nombre</th>
+                <th scope="col" className={setupTh}>Para qué sirve</th>
+                <th scope="col" className={setupTh}>Apps</th>
+                <th scope="col" className={setupThNum}>Personas</th>
+                <th scope="col" className={setupTh}>Grupos</th>
+                <th scope="col" className={setupTh}>
                   <span className="sr-only">Acciones</span>
                 </th>
               </tr>
@@ -230,23 +249,25 @@ function Row({
   onDelete: (set: PermissionSetDto) => void;
 }) {
   const apps = appsOfGrants(set.grants);
+  const description = plainDescription(set.description);
+  const groups = usage?.groups.length ? usage.groups.join(', ') : '';
   return (
     <tr className="border-b border-border-subtle last:border-b-0">
-      <th scope="row" className="px-3 py-3 text-left font-medium">
-        <button type="button" onClick={() => onOpen(set)} className="text-primary hover:underline">
-          {set.label}
+      <th scope="row" className={setupTdName}>
+        <button
+          type="button"
+          onClick={() => onOpen(set)}
+          title={set.label}
+          className="block max-w-full text-left text-primary hover:underline"
+        >
+          <span className="line-clamp-2 break-words">{set.label}</span>
         </button>
-        <span className="mt-0.5 block font-mono text-xs font-normal text-text-muted">{set.key}</span>
       </th>
-      <td className="max-w-[22rem] px-3 py-3 text-text-muted">
-        <span className="line-clamp-2">{set.description || '—'}</span>
-      </td>
-      <td className="px-3 py-3 text-text-muted">{apps.length ? apps.join(', ') : '—'}</td>
-      <td className="px-3 py-3 text-right tabular-nums text-text-main">{usage ? usage.people : '—'}</td>
-      <td className="px-3 py-3 text-text-muted">
-        {usage ? (usage.groups.length ? usage.groups.join(', ') : '—') : '—'}
-      </td>
-      <td className="px-3 py-3 text-right">
+      <td className={setupTd}>{description ? <CellText text={description} lines={2} /> : '—'}</td>
+      <td className={setupTd}>{apps.length ? <CellText text={apps.join(', ')} lines={2} /> : '—'}</td>
+      <td className={setupTdNum}>{usage ? usage.people : '—'}</td>
+      <td className={setupTd}>{groups ? <CellText text={groups} lines={2} /> : '—'}</td>
+      <td className={setupTdActions}>
         <RowMenu set={set} onOpen={onOpen} onClone={onClone} onDelete={onDelete} />
       </td>
     </tr>

@@ -19,7 +19,23 @@ import type {
   SetupApiError,
 } from '../permissions/types';
 import { DefaultAppSelect } from './DefaultAppSelect';
-import { SetupField, SetupPageHeader, setupBtn, setupBtnPrimary, setupInput } from './ui';
+import {
+  CellText,
+  SetupField,
+  SetupPageHeader,
+  plainDescription,
+  setupBtn,
+  setupBtnPrimary,
+  setupCol,
+  setupInput,
+  setupTable,
+  setupTd,
+  setupTdActions,
+  setupTdName,
+  setupTdNum,
+  setupTh,
+  setupThNum,
+} from './ui';
 
 export interface PermissionSetGroupsPageProps {
   initialGroups: PermissionSetGroupDto[];
@@ -65,7 +81,6 @@ function matchesFind(group: PermissionSetGroupDto, query: string): boolean {
   const q = query.toLowerCase();
   return (
     group.label.toLowerCase().includes(q) ||
-    group.key.toLowerCase().includes(q) ||
     (group.description ?? '').toLowerCase().includes(q)
   );
 }
@@ -289,7 +304,7 @@ export function PermissionSetGroupsPage({
                   type="search"
                   value={listFind}
                   onChange={(e) => setListFind(e.target.value)}
-                  placeholder="Nombre, nombre de API o descripción"
+                  placeholder="Nombre o descripción"
                   className={setupInput}
                 />
               </div>
@@ -314,35 +329,46 @@ export function PermissionSetGroupsPage({
               </div>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
-                <table className="w-full min-w-[36rem] text-left text-sm">
+                <table className={`${setupTable} min-w-[44rem]`}>
                   <caption className="sr-only">Grupos de conjuntos</caption>
+                  <colgroup>
+                    <col />
+                    <col className={setupCol.desc} />
+                    <col className={setupCol.number} />
+                    <col className={setupCol.actions2} />
+                  </colgroup>
                   <thead>
-                    <tr className="border-b border-border-subtle text-xs font-medium text-text-muted">
-                      <th scope="col" className="px-4 py-3">Nombre</th>
-                      <th scope="col" className="px-4 py-3">Nombre de API</th>
-                      <th scope="col" className="px-4 py-3">Conjuntos</th>
-                      <th scope="col" className="px-4 py-3">Para qué sirve</th>
-                      <th scope="col" className="px-4 py-3 text-right">Acciones</th>
+                    <tr className="border-b border-border-subtle">
+                      <th scope="col" className={setupTh}>Nombre</th>
+                      <th scope="col" className={setupTh}>Para qué sirve</th>
+                      <th scope="col" className={setupThNum}>Conjuntos</th>
+                      <th scope="col" className={setupThNum}>
+                        <span className="sr-only">Acciones</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredGroups.map((group) => (
                       <tr key={group.id} className="border-b border-border-subtle last:border-b-0">
-                        <th scope="row" className="px-4 py-3 font-medium">
+                        <th scope="row" className={setupTdName}>
                           <button
                             type="button"
                             onClick={() => openDetail(group)}
-                            className="text-primary hover:underline"
+                            title={group.label}
+                            className="block max-w-full text-left text-primary hover:underline"
                           >
-                            {group.label}
+                            <span className="line-clamp-2 break-words">{group.label}</span>
                           </button>
                         </th>
-                        <td className="px-4 py-3 font-mono text-xs text-text-muted">{group.key}</td>
-                        <td className="px-4 py-3 text-text-main">{group.componentSets.length}</td>
-                        <td className="px-4 py-3 text-text-muted">
-                          <span className="line-clamp-2">{group.description || '—'}</span>
+                        <td className={setupTd}>
+                          {plainDescription(group.description) ? (
+                            <CellText text={plainDescription(group.description) ?? ''} lines={2} />
+                          ) : (
+                            '—'
+                          )}
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className={setupTdNum}>{group.componentSets.length}</td>
+                        <td className={setupTdActions}>
                           <span className="inline-flex gap-2">
                             <button type="button" onClick={() => openClone(group)} className={setupBtn}>
                               Clonar

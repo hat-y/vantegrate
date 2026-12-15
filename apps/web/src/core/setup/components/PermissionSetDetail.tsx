@@ -35,6 +35,7 @@ import {
   setupBtn,
   setupPanelId,
   setupTabId,
+  plainDescription,
   useUnsavedChangesGuard,
 } from './ui';
 
@@ -215,7 +216,7 @@ function PermissionSetDetailInner({
           { label: set.label },
         ]}
         title={set.label}
-        description={set.description?.trim() || 'Sin descripción.'}
+        description={plainDescription(set.description) ?? 'Sin descripción.'}
         actions={
           <>
             <button type="button" className={setupBtn} onClick={onClone}>

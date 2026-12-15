@@ -14,7 +14,7 @@ import type {
 } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
-import { SetupPageHeader, SetupSection } from './ui';
+import { CellText, SetupPageHeader, SetupSection } from './ui';
 
 function slugifyKey(label: string): string {
   return label
@@ -448,7 +448,7 @@ export function ChatFoldersPage({
                     </div>
                   ) : (
                     <>
-                      <p className="text-sm font-semibold text-text-main">{f.label}</p>
+                      <CellText text={f.label} className="text-sm font-semibold text-text-main" />
                       <p className="text-xs text-text-muted">
                         {typeof f.conversationCount === 'number'
                           ? `${f.conversationCount} conversaciones`
@@ -630,7 +630,7 @@ export function ChatFoldersPage({
                 key={r.id}
                 className="flex items-start justify-between gap-3 px-4 py-3"
               >
-                <div>
+                <div className="min-w-0 flex-1 break-words">
                   <p className="text-sm font-semibold text-text-main">
                     {r.name}{' '}
                     <span className="font-normal text-text-muted">

@@ -153,7 +153,8 @@ describe('NavigationAdminPage', () => {
     const sellium = within(appBox('Sellium'));
     expect(sellium.getByText('Chat Console')).toBeTruthy();
     expect(sellium.getByText('Clientes')).toBeTruthy();
-    expect(sellium.getByText('chat-console')).toBeTruthy();
+    // S13/S16: no slug, object or component name under the labels.
+    expect(sellium.queryByText(/chat-console|Componente|Objeto/)).toBeNull();
     expect(sellium.getByText('Sistema')).toBeTruthy();
     expect(within(appBox('Arconte')).getByText('Procesar')).toBeTruthy();
     expect(within(appBox('Vieja')).getByText('Oculta')).toBeTruthy();

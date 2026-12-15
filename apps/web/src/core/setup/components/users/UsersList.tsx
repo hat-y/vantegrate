@@ -5,7 +5,18 @@ import { Search } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { NO_ACCESS, userStateLabel, type UserAccess } from '../../users/access';
-import { setupBtn, setupInput } from '../ui';
+import {
+  CellText,
+  setupBtn,
+  setupCol,
+  setupInput,
+  setupTable,
+  setupTd,
+  setupTdName,
+  setupTh,
+} from '../ui';
+
+const MAX_CHIPS = 3;
 
 type StateFilter = 'all' | 'active' | 'inactive';
 
@@ -90,11 +101,18 @@ export function UsersList({
         </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
-          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+          <table className={`${setupTable} min-w-[48rem]`}>
+            <caption className="sr-only">Usuarios</caption>
+            <colgroup>
+              <col className="w-[24%]" />
+              <col className={setupCol.email} />
+              <col />
+              <col className={setupCol.status} />
+            </colgroup>
             <thead>
-              <tr className="border-b border-border-subtle bg-surface-alt text-text-muted">
+              <tr className="border-b border-border-subtle bg-surface-alt">
                 {['Nombre', 'Email', 'Conjuntos', 'Estado'].map((h) => (
-                  <th key={h} scope="col" className="px-4 py-2.5 text-sm font-semibold">
+                  <th key={h} scope="col" className={setupTh}>
                     {h}
                   </th>
                 ))}
@@ -110,7 +128,7 @@ export function UsersList({
                     onClick={() => onOpen(user)}
                     className="cursor-pointer hover:bg-surface-alt"
                   >
-                    <td className="px-4 py-3 font-semibold text-text-main">
+                    <td className={`${setupTdName} font-semibold`}>
                       <button
                         type="button"
                         aria-label={`Abrir a ${user.displayName}`}
@@ -118,31 +136,43 @@ export function UsersList({
                           e.stopPropagation();
                           onOpen(user);
                         }}
-                        className="rounded-sm text-left font-semibold hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        title={user.displayName}
+                        className="block max-w-full rounded-sm text-left font-semibold hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                       >
-                        {user.displayName}
+                        <span className="line-clamp-2 break-words">{user.displayName}</span>
                       </button>
                     </td>
-                    <td className="px-4 py-3 text-text-muted">{user.email}</td>
-                    <td className="px-4 py-3">
+                    <td className={setupTd}>
+                      <CellText text={user.email} />
+                    </td>
+                    <td className={setupTd}>
                       {!access ? (
                         <span className="text-text-muted">{accessFailed ? '—' : 'Cargando…'}</span>
                       ) : labels.length === 0 ? (
                         <span className="text-text-muted">Sin conjuntos</span>
                       ) : (
-                        <ul className="flex flex-wrap gap-1.5">
-                          {labels.map((label, i) => (
+                        <ul aria-label="Conjuntos y grupos" className="flex flex-wrap gap-1.5">
+                          {labels.slice(0, MAX_CHIPS).map((label, i) => (
                             <li
                               key={`${label}-${i}`}
-                              className="rounded-md border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs text-text-main"
+                              title={label}
+                              className="max-w-full truncate rounded-md border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs text-text-main"
                             >
                               {label}
                             </li>
                           ))}
+                          {labels.length > MAX_CHIPS ? (
+                            <li
+                              title={labels.slice(MAX_CHIPS).join(', ')}
+                              className="rounded-md px-1 py-0.5 text-xs text-text-muted"
+                            >
+                              +{labels.length - MAX_CHIPS}
+                            </li>
+                          ) : null}
                         </ul>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={setupTd}>
                       <StatusBadge status={user.isActive ? 'success' : 'neutral'}>
                         {userStateLabel(user)}
                       </StatusBadge>

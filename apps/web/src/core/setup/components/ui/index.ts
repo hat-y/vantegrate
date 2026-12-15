@@ -6,3 +6,15 @@ export { SwitchRow } from './SwitchRow';
 export { SetupTabs, setupTabId, setupPanelId, type SetupTabSpec } from './SetupTabs';
 export { SaveBar } from './SaveBar';
 export { useUnsavedChangesGuard } from './useUnsavedChangesGuard';
+export {
+  CellText,
+  plainDescription,
+  setupCol,
+  setupTable,
+  setupTd,
+  setupTdActions,
+  setupTdName,
+  setupTdNum,
+  setupTh,
+  setupThNum,
+} from './table';

@@ -50,18 +50,37 @@ const rowNames = () =>
 const waitCounts = () => waitFor(() => expect(screen.getByText('Equipo comercial')).toBeTruthy());
 
 describe('permission-set list', () => {
+  it('S13/S16: no API name in the rows, one-line headers, name left-aligned with its full text', () => {
+    renderPage();
+    const table = screen.getByRole('table');
+    expect(table.textContent).not.toMatch(/administrators|vendedores|auditoria/);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Nombre',
+      'Para qué sirve',
+      'Apps',
+      'Personas',
+      'Grupos',
+      'Acciones',
+    ]);
+    const open = within(table).getByRole('button', { name: 'Administradores' });
+    expect(open.getAttribute('title')).toBe('Administradores');
+    expect(open.className).toContain('text-left');
+  });
+
   it('shows «N de M conjuntos» and every row', () => {
     renderPage();
     expect(screen.getByRole('status').textContent).toBe('3 de 3 conjuntos');
     expect(rowNames()).toEqual(['Administradores', 'Auditoría de facturas', 'Vendedores']);
   });
 
-  it('searches over label, API name and description', () => {
+  it('searches over label and description (the API name is not shown, so it is not searched)', () => {
     renderPage();
     const q = screen.getByLabelText('Buscar');
     fireEvent.change(q, { target: { value: 'vendedor' } });
     expect(rowNames()).toEqual(['Vendedores']);
     fireEvent.change(q, { target: { value: 'administrators' } });
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.change(q, { target: { value: 'administra' } });
     expect(rowNames()).toEqual(['Administradores']);
     fireEvent.change(q, { target: { value: 'solo lectura' } });
     expect(rowNames()).toEqual(['Auditoría de facturas']);

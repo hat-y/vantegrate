@@ -44,6 +44,20 @@
       "tradeoff": "Solo el conjunto «Agente de ventas»: cada objeto es una frase con selectores en línea y «Ver detalle»; en Apps, lista de apps a la izquierda y acciones como interruptores con descripción a la derecha. Es lo más legible para quien no conoce los permisos, pero una frase no cubre todas las combinaciones (caen en «Personalizado») y se ve una app a la vez.",
       "width": 1440,
       "height": 1000
+    },
+    {
+      "file": "07-usuario-resumen-y-lista.html",
+      "title": "Usuario · Resumen y lista (una columna)",
+      "tradeoff": "Una sola columna que se lee de arriba abajo: primero qué puede hacer la persona por app y en palabras llanas, después una lista única de permisos asignados (grupos y conjuntos con etiqueta, menú Ver/Quitar y «Asignar» en un modal). Lo que aún no existe vive en «Más» con «Próximamente». Es la más simple y entra en cualquier ancho, pero con muchos permisos la lista queda lejos de la parte alta y solo el enlace de contraseña está siempre a la vista.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "08-usuario-en-dos-columnas.html",
+      "title": "Usuario · Dos columnas (lista y ficha fija)",
+      "tradeoff": "Lista de permisos asignados a la izquierda y, a la derecha, ficha, acceso y estado siempre a la vista (columna fija al bajar); «Qué puede hacer» queda plegado debajo de la lista. Las acciones de la persona nunca se esconden, pero la columna angosta da menos aire, «Qué puede hacer» pierde protagonismo y en pantallas chicas la ficha pasa debajo.",
+      "width": 1440,
+      "height": 900
     }
   ]
 }

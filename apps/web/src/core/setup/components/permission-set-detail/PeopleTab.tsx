@@ -19,7 +19,20 @@ import type {
   SetupApiError,
 } from '../../permissions/types';
 import { plural } from '../permission-sets/permissionSetMeta';
-import { SetupSection, setupBtn, setupBtnPrimary, setupInput } from '../ui';
+import {
+  CellText,
+  SetupSection,
+  setupBtn,
+  setupBtnPrimary,
+  setupCol,
+  setupInput,
+  setupTable,
+  setupTd,
+  setupTdActions,
+  setupTdName,
+  setupTh,
+  setupThNum,
+} from '../ui';
 
 const EMPTY_ASSIGNMENTS: PermissionSetAssignmentDto[] = [];
 const EMPTY_USERS: AssignableUserDto[] = [];
@@ -338,11 +351,19 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
         <p className="py-6 text-center text-sm text-text-muted">Ninguna persona coincide con la búsqueda o los filtros.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[40rem] text-left text-sm">
+          <table className={`${setupTable} min-w-[44rem]`}>
             <caption className="sr-only">Personas a quienes asignar o quitar este conjunto de permisos</caption>
+            <colgroup>
+              <col className={setupCol.check} />
+              <col />
+              <col className={setupCol.email} />
+              <col className={setupCol.status} />
+              <col className={setupCol.date} />
+              <col className={setupCol.actions} />
+            </colgroup>
             <thead>
-              <tr className="border-b border-border-subtle text-xs font-medium text-text-muted">
-                <th scope="col" className="w-10 px-3 py-2">
+              <tr className="border-b border-border-subtle">
+                <th scope="col" className={setupTh}>
                   <input
                     type="checkbox"
                     checked={allVisibleSelected}
@@ -352,11 +373,11 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
                     className="size-4 accent-primary"
                   />
                 </th>
-                <th scope="col" className="px-3 py-2">Nombre</th>
-                <th scope="col" className="px-3 py-2">Correo</th>
-                <th scope="col" className="px-3 py-2">Estado</th>
-                <th scope="col" className="px-3 py-2">Asignado</th>
-                <th scope="col" className="px-3 py-2 text-right">Acción</th>
+                <th scope="col" className={setupTh}>Nombre</th>
+                <th scope="col" className={setupTh}>Correo</th>
+                <th scope="col" className={setupTh}>Estado</th>
+                <th scope="col" className={setupTh}>Asignado</th>
+                <th scope="col" className={setupThNum}>Acción</th>
               </tr>
             </thead>
             <tbody>
@@ -365,7 +386,7 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
                 const canSelect = Boolean(assignment) || u.isActive;
                 return (
                   <tr key={u.id} className="border-b border-border-subtle last:border-0">
-                    <td className="px-3 py-2">
+                    <td className={setupTd}>
                       <input
                         type="checkbox"
                         checked={selectedIds.has(u.id)}
@@ -375,16 +396,18 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
                         className="size-4 accent-primary"
                       />
                     </td>
-                    <td className="px-3 py-2 font-semibold text-text-main">{u.displayName}</td>
-                    <td className="max-w-[12rem] truncate px-3 py-2 font-mono text-xs text-text-muted" title={u.email}>
-                      {u.email}
+                    <td className={`${setupTdName} font-semibold`}>
+                      <CellText text={u.displayName} lines={2} />
                     </td>
-                    <td className="px-3 py-2">
+                    <td className={setupTd}>
+                      <CellText text={u.email} />
+                    </td>
+                    <td className={setupTd}>
                       <StatusBadge status={u.isActive ? 'success' : 'neutral'}>
                         {u.isActive ? 'Activo' : 'Inactivo'}
                       </StatusBadge>
                     </td>
-                    <td className="px-3 py-2 text-text-muted">
+                    <td className={`${setupTd} whitespace-nowrap`}>
                       {assignment ? (
                         <span suppressHydrationWarning>
                           {formatAuditDate(assignment.grantedAt)}
@@ -393,7 +416,7 @@ export function PeopleTab({ setKey, setLabel }: { setKey: string; setLabel: stri
                         '—'
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className={setupTdActions}>
                       {assignment ? (
                         <button
                           type="button"

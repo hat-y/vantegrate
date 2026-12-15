@@ -134,12 +134,7 @@ test.describe('permissions', () => {
     const admin = await loginAs(browser, USERS.bravikAdmin);
     let operator: Awaited<ReturnType<typeof loginAs>> | undefined;
     const label = unique('E2E Solo ver documentos');
-    const setKey = label
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
     let operatorId: string | undefined;
-    let assigned = false;
     try {
       const { page } = admin;
       // The admin creates the set in the UI and turns on only «Ver documentos» (Arconte, app level).
@@ -179,7 +174,6 @@ test.describe('permissions', () => {
       expect(operatorId, 'the operator is listed').toBeTruthy();
       const assign = await bff(page, 'bravik', 'POST', `/api/setup/users/${operatorId}/permission-sets/${created!.key}`, {});
       expect(assign.status(), await assign.text()).toBe(201);
-      assigned = true;
 
       // The BFF and the API apply it: reading works, approving is refused. The operator signs in
       // after the assignment (the session carries the grants it was opened with).
@@ -194,13 +188,34 @@ test.describe('permissions', () => {
       const allowed = await bff(page, 'bravik', 'POST', `/api/arconte/documents/${unknown}/approve`, {});
       expect(allowed.status(), await allowed.text()).toBe(404);
     } finally {
-      // Restore the seed: the operator keeps no extra set and the e2e set is gone.
-      if (assigned && operatorId) {
-        await bff(admin.page, 'bravik', 'DELETE', `/api/setup/users/${operatorId}/permission-sets/${setKey}`).catch(
+      // Restore the seed even when the test failed half way: the key is the server's (it is not derived
+      // from the label), so find the set by its unique label and drop the assignment, then the set.
+      const sets = await bff(admin.page, 'bravik', 'GET', '/api/setup/permission-sets')
+        .then((r) => r.json() as Promise<{ key: string; label: string }[]>)
+        .catch(() => [] as { key: string; label: string }[]);
+      const leftover = sets.find((x) => x.label === label);
+      if (leftover) {
+        if (!operatorId) {
+          const listed = await bff(admin.page, 'bravik', 'GET', '/api/setup/users')
+            .then((r) => r.json() as Promise<{ users: { id: string; email: string }[] }>)
+            .catch(() => ({ users: [] as { id: string; email: string }[] }));
+          operatorId = listed.users.find((u) => u.email === USERS.bravikOperator.email)?.id;
+        }
+        if (operatorId) {
+          await bff(
+            admin.page,
+            'bravik',
+            'DELETE',
+            `/api/setup/users/${operatorId}/permission-sets/${leftover.key}`,
+          ).catch(() => undefined);
+        }
+        const removed = await bff(admin.page, 'bravik', 'DELETE', `/api/setup/permission-sets/${leftover.key}`).catch(
           () => undefined,
         );
+        if (removed && removed.status() >= 400) {
+          console.warn(`cleanup: could not delete set «${label}» (${removed.status()})`);
+        }
       }
-      await bff(admin.page, 'bravik', 'DELETE', `/api/setup/permission-sets/${setKey}`).catch(() => undefined);
       await operator?.context.close();
       await admin.context.close();
     }
