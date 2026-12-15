@@ -86,7 +86,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
     let object = json!({"type": "string", "description": "Nombre técnico del objeto, como figura en nav.get_menu."});
     let (description, parameters) = match name {
         "nav.get_menu" => (
-            "Lista las aplicaciones y pestañas que el usuario puede ver, con el objeto de cada pestaña.",
+            "Qué apps y pantallas puede usar esta persona (lo que el cliente tiene contratado y ella puede ver), con el objeto de cada pestaña.",
             json!({"type": "object", "properties": {}}),
         ),
         "meta.describe_object" => (
@@ -141,7 +141,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }}),
         ),
         "arconte.insights" => (
-            "Para «cuántos» y «cuánto» de Arconte: documentos recibidos, leídos, aprobadas (aprobados o exportados), sin tocar, pendientes, con error o alertas, importes por moneda, horas ahorradas y proveedores principales. Pedí los últimos 30, 60, 90 o 365 días, o un mes calendario (\"este mes\", \"noviembre\") con `mes`. Los números ya vienen calculados: no los sumes ni los recalcules.",
+            "Para «cuántos» y «cuánto» de Arconte y para «qué estadísticas/indicadores hay»: documentos recibidos, leídos, aprobadas (aprobados o exportados), sin tocar, pendientes, con error o alertas, importes por moneda, horas ahorradas y proveedores principales. Pedí los últimos 30, 60, 90 o 365 días, o un mes calendario (\"este mes\", \"noviembre\") con `mes`. Los números ya vienen calculados: no los sumes ni los recalcules.",
             json!({"type": "object", "properties": {
                 "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Período en días. Si falta, el del cliente. No se combina con mes."},
                 "mes": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$", "description": "Mes calendario AAAA-MM (hora de Buenos Aires), por ejemplo 2026-11. Reemplaza a days."},
@@ -166,7 +166,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }}),
         ),
         KB_SEARCH => (
-            "Busca en la base de conocimiento. Usala para preguntas sobre Vantegrate, sus productos (Sellium, Revio, Commerce, Arconte, Metrix, Trazzo), la empresa, la seguridad, la implementación o cómo se usa la plataforma. Devuelve hasta 5 fragmentos con título, sección, fuente y texto; respondé solo con lo que dicen y citá la fuente. Si no hay resultados, decilo: no inventes.",
+            "Solo para preguntas sobre Vantegrate como empresa o qué es un producto en general. No sirve para datos ni estadísticas del cliente ni para saber qué tiene contratado: para eso usá las herramientas de datos y nav.get_menu. Busca en la base de conocimiento (productos Sellium, Revio, Commerce, Arconte, Metrix, Trazzo, seguridad, implementación). Devuelve hasta 5 fragmentos con título, sección, fuente y texto; respondé solo con lo que dicen y citá la fuente. Si no hay resultados, decilo: no inventes.",
             json!({"type": "object", "properties": {
                 "query": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Qué buscar, con las palabras de la pregunta."},
             }, "required": ["query"]}),
@@ -475,7 +475,7 @@ impl DbTools {
             Found {
                 summary: format!("{} fragmentos de la base de conocimiento", hits.len()),
                 source: sources[0].clone(),
-                data: json!({"resultados": results}).to_string(),
+                data: json!({"resultados": results, "nota": "Información general del sitio, no lo que tiene contratado este cliente. No pegues links ni llamados a contactar o pedir demo."}).to_string(),
             },
             sources,
         ))
@@ -960,10 +960,26 @@ mod tests {
         assert!(desc("arconte.list_docs").contains("arconte.insights"));
         let insights = &tool_defs(&["arconte.insights"])[0];
         assert!(insights.description.contains("«cuántos» y «cuánto»"));
+        assert!(
+            insights
+                .description
+                .contains("qué estadísticas/indicadores hay")
+        );
         assert!(insights.description.contains("aprobadas"));
         let props = &insights.parameters["properties"];
         assert_eq!(props["mes"]["type"], "string");
         assert_eq!(props["days"]["enum"], json!([30, 60, 90, 365]));
+    }
+
+    #[test]
+    fn kb_search_is_only_for_the_company_and_menu_says_what_the_person_can_use() {
+        let kb = &tool_defs(&[KB_SEARCH])[0].description;
+        assert!(kb.contains("Solo para preguntas sobre Vantegrate como empresa o qué es un producto en general. No sirve para datos ni estadísticas del cliente ni para saber qué tiene contratado: para eso usá las herramientas de datos y nav.get_menu."), "{kb}");
+        assert!(
+            tool_defs(&["nav.get_menu"])[0]
+                .description
+                .contains("Qué apps y pantallas puede usar esta persona")
+        );
     }
 
     #[test]
