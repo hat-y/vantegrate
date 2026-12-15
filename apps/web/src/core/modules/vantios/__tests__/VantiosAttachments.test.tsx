@@ -169,7 +169,7 @@ describe('the attach button', () => {
     config = { enabled: false, maxMb: 1, maxFiles: 3, accept: [] };
     render(<VantiosChat username="Lucía" />);
     await openPanel();
-    await waitFor(() => expect(calls.filter((c) => c.url.endsWith('/config'))).toHaveLength(1));
+    await waitFor(() => expect(calls.filter((c) => c.url === '/api/ai/attachments/config')).toHaveLength(1));
     expect(attachButton()).toBeNull();
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'VantiOS' })).toBeNull());

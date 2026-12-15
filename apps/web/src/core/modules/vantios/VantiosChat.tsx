@@ -4,8 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExtern
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { ArrowLeft, Clock, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
-import type { VantiosAttachmentConfigDto, VantiosRunContext } from '@vantegrate/api-types';
+import type { VantiosAttachmentConfigDto, VantiosRunContext, VantiosVoiceConfigDto } from '@vantegrate/api-types';
 import { fetchAttachmentConfig } from './attachments';
+import { fetchVoiceConfig } from './voice';
 import { useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
 import type { ViewContext } from './chatTypes';
 import { Composer } from './Composer';
@@ -127,6 +128,19 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
     let cancelled = false;
     void fetchAttachmentConfig().then((config) => {
       if (!cancelled) setAttachmentConfig(config);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  // The same for voice notes (setting AND grant AND a transcription provider).
+  const [voiceConfig, setVoiceConfig] = useState<VantiosVoiceConfigDto | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void fetchVoiceConfig().then((config) => {
+      if (!cancelled) setVoiceConfig(config);
     });
     return () => {
       cancelled = true;
@@ -460,6 +474,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             onSend={chat.send}
             onStop={chat.stop}
             attachments={attachmentConfig}
+            voice={voiceConfig}
             threadId={chat.threadId}
             ensureThread={chat.ensureThread}
           />

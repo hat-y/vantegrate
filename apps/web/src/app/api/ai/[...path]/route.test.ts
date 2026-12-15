@@ -213,6 +213,46 @@ describe.each([
     expect(seen?.raw.equals(body)).toBe(true);
   });
 
+  it('forwards a voice note as the bytes it came with, to threads/:id/voice only (S8)', async () => {
+    // Opus-in-WebM starts with an EBML header: not UTF-8.
+    const audio = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0xff, 0xfe, 0x00, 0x80, 0x9f]);
+    const boundary = '----vosvoice';
+    const body = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="nota-de-voz"\r\nContent-Type: audio/webm\r\n\r\n`,
+      ),
+      audio,
+      Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="seconds"\r\n\r\n12\r\n--${boundary}--\r\n`),
+    ]);
+    const res = await route.POST(
+      incoming('POST', 'threads/t1/voice', {
+        body,
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      }),
+      ctx('threads', 't1', 'voice'),
+    );
+    expect(res.status).toBe(200);
+    expect(seen).toMatchObject({ method: 'POST', url: '/api/v1/ai/threads/t1/voice' });
+    expect(seen?.headers['content-type']).toBe(`multipart/form-data; boundary=${boundary}`);
+    expect(seen?.headers.cookie).toBe('vantegrate_session=tok');
+    expect(Number(seen?.headers['content-length'])).toBe(body.length);
+    expect(seen?.raw.equals(body)).toBe(true);
+  });
+
+  it('reads the voice config with GET and offers no other verb for voice', async () => {
+    const res = await route.GET(incoming('GET', 'voice/config'), ctx('voice', 'config'));
+    expect(res.status).toBe(200);
+    expect(seen).toMatchObject({ method: 'GET', url: '/api/v1/ai/voice/config' });
+    for (const [name, call] of [
+      ['DELETE voice', () => route.DELETE(incoming('DELETE', 'threads/t1/voice'), ctx('threads', 't1', 'voice'))],
+      ['PUT voice', () => route.PUT(incoming('PUT', 'threads/t1/voice', { body: '{}' }), ctx('threads', 't1', 'voice'))],
+    ] as const) {
+      seen = null;
+      expect((await call()).status, name).toBe(405);
+      expect(seen, name).toBeNull();
+    }
+  });
+
   it('removes an unsent file with DELETE on attachments/:id only, and never the config route', async () => {
     const one = await route.DELETE(incoming('DELETE', 'attachments/a1'), ctx('attachments', 'a1'));
     expect(one.status).toBe(204);

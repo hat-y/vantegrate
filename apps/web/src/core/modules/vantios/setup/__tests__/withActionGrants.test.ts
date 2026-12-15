@@ -90,6 +90,19 @@ describe('withActionGrants and the attachments grant (S8)', () => {
   });
 });
 
+describe('withActionGrants and the voice grant (S8)', () => {
+  const VOICE = 'tool.vantios-voice:execute';
+
+  it('is listed in Spanish, says the audio is discarded and the setting is needed too, and toggles keeping the rest', () => {
+    const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === VOICE);
+    expect(listed?.label).toBe('VantiOS · Notas de voz');
+    expect(listed?.description).toContain('el audio se descarta');
+    expect(listed?.description).toContain('si la organización permite notas de voz');
+    expect(withActionGrants(['tool.vantios:execute'], [], new Set([VOICE]))).toEqual([VOICE, 'tool.vantios:execute']);
+    expect(withActionGrants([VOICE, 'tool.vantios:execute'], [], new Set())).toEqual(['tool.vantios:execute']);
+  });
+});
+
 describe('withActionGrants and the read grants per app (S6)', () => {
   const READS: Array<[string, string]> = [
     ['tool.vantios-arconte-read:execute', 'Consultar Arconte'],

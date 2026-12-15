@@ -51,6 +51,11 @@ export interface ChatAttachment {
   sizeBytes: number;
 }
 
+/** The mark of a message that was a voice note: how long it lasted. The text is its transcript. */
+export interface ChatVoice {
+  seconds: number;
+}
+
 export interface ChatMessage {
   id: string;
   /** The id the server gave the answer (what the 👍/👎 endpoint takes); unknown until it arrives. */
@@ -60,6 +65,8 @@ export interface ChatMessage {
   content: string;
   /** The files the person attached to this message (user messages). */
   attachments?: ChatAttachment[];
+  /** Seconds of the voice note this user message was transcribed from (`content` is the transcript). */
+  voiceSeconds?: number;
   steps: ToolStep[];
   streaming: boolean;
   stopped: boolean;

@@ -1467,6 +1467,90 @@
     margin: -8px -4px -8px 0;
   }
 }
+.vantios-rec,
+.vantios-voice-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 8px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+  font-size: 13px;
+  color: var(--color-text-main);
+}
+.vantios-rec-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-status-danger);
+  animation: vantios-rec-pulse 1.2s ease-in-out infinite;
+}
+.vantios-rec-time {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+.vantios-rec-btn,
+.vantios-voice-note button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.vantios-voice-note button {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  margin-left: auto;
+}
+.vantios-rec-btn:hover:not(:disabled),
+.vantios-voice-note button:hover:not(:disabled) {
+  background: var(--color-surface);
+  color: var(--color-text-main);
+}
+.vantios-rec-btn:disabled,
+.vantios-voice-note button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.vantios-mic {
+  margin-right: 0;
+}
+.vantios-voicetag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+@keyframes vantios-rec-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (max-width: 639px) {
+  .vantios-panel .vantios-rec-btn,
+  .vantios-panel .vantios-voice-note button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vantios-rec-dot {
+    animation: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .vantios-file-bar::after {
     animation: none;

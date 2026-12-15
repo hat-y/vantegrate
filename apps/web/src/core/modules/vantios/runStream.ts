@@ -88,15 +88,20 @@ export async function startRun(
     context: VantiosRunContext | null;
     /** Ids of the files uploaded for this message. */
     attachmentIds?: string[];
+    /** Set when `text` is the transcript of a voice note of this many seconds. */
+    voiceSeconds?: number;
   },
 ): Promise<void> {
-  const { cursor, signal, text, context, attachmentIds } = opts;
+  const { cursor, signal, text, context, attachmentIds, voiceSeconds } = opts;
   const res = await fetch(`/api/ai/threads/${cursor.threadId}/runs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify(
-      attachmentIds && attachmentIds.length > 0 ? { text, context, attachmentIds } : { text, context },
-    ),
+    body: JSON.stringify({
+      text,
+      context,
+      ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {}),
+      ...(voiceSeconds ? { voiceSeconds } : {}),
+    }),
     signal,
   });
   if (!res.ok) throw new RunHttpError(res.status, await problemMessage(res));

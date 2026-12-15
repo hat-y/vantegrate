@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VantiosEvent, VantiosRunContext, VantiosThreadDetailDto } from '@vantegrate/api-types';
-import type { ChatAttachment, ChatFeedback, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
+import type { ChatAttachment, ChatFeedback, ChatVoice, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
 import { RunHttpError, resumeRun, startRun, type RunCursor } from './runStream';
 
 const THREAD_KEY = 'vantios-thread';
@@ -50,6 +50,7 @@ export function messagesFromThread(detail: VantiosThreadDetailDto): ChatMessage[
             attachments: m.attachments.map((a) => ({ id: a.id, name: a.name, sizeBytes: a.sizeBytes })),
           }
         : {}),
+      ...(m.voiceSeconds ? { voiceSeconds: m.voiceSeconds } : {}),
       steps: (m.toolTrace ?? []).map(
         (t): ToolStep => ({
           callId: t.callId,
@@ -245,7 +246,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
   }, []);
 
   const send = useCallback(
-    (text: string, files: ChatAttachment[] = []) => {
+    (text: string, files: ChatAttachment[] = [], voice?: ChatVoice) => {
       const clean = text.trim();
       if (!clean || busyRef.current) return;
       counter.current += 1;
@@ -256,6 +257,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
         role: 'user',
         content: clean,
         ...(files.length > 0 ? { attachments: files } : {}),
+        ...(voice ? { voiceSeconds: voice.seconds } : {}),
         steps: [],
         streaming: false,
         stopped: false,
@@ -273,6 +275,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
           text: clean,
           context: contextRef.current(),
           attachmentIds: files.map((f) => f.id),
+          voiceSeconds: voice?.seconds,
           onEvent: (event) => applyEvent(aid, event),
         });
       });

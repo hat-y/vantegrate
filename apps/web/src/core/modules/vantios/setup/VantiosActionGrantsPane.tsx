@@ -20,6 +20,7 @@ const ACTION_APPS: Record<string, string> = {
  * the administrator sets and assignable here. `tool.vantios-models:execute` opens Setup › VantiOS ›
  * Modelos; `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27);
  * `tool.vantios-attachments:execute` lets a person attach files (the organization setting too, S8);
+ * `tool.vantios-voice:execute` lets a person send voice notes (the setting too);
  * `tool.vantios-knowledge:execute` lets VantiOS search the knowledge base (`kb.search`); the four
  * `tool.vantios-<app>-read:execute` let it query each app (S6), on top of the screen permission.
  */
@@ -44,6 +45,12 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     label: 'VantiOS · Adjuntar archivos',
     description:
       'Adjuntar imágenes, PDF, Word y texto a un mensaje de VantiOS. Funciona solo si la organización permite adjuntos en Ajustes',
+  },
+  {
+    grantKey: 'tool.vantios-voice:execute',
+    label: 'VantiOS · Notas de voz',
+    description:
+      'Mandar notas de voz a VantiOS: se transcriben una sola vez y el audio se descarta. Funciona solo si la organización permite notas de voz en Ajustes',
   },
   {
     grantKey: 'tool.vantios-arconte-read:execute',

@@ -18,11 +18,13 @@ async function relay(req: NextRequest, path: string[], method: string) {
   const headers: Record<string, string> = { Cookie: auth.cookieHeader };
   const last = req.headers.get('last-event-id');
   if (last) headers['Last-Event-ID'] = last;
-  // A file upload is multipart bytes: forwarded as they came, with their boundary (a text read
+  // A file or voice-note upload is multipart bytes: forwarded as they came, with their boundary (a text read
   // would corrupt them). Everything else is JSON text.
   const contentType = req.headers.get('content-type') ?? '';
   const upload =
-    method === 'POST' && isAttachmentUpload(path) && contentType.startsWith('multipart/form-data');
+    method === 'POST' &&
+    (isAttachmentUpload(path) || isVoiceUpload(path)) &&
+    contentType.startsWith('multipart/form-data');
   const body =
     method === 'GET'
       ? undefined
@@ -60,6 +62,11 @@ async function relay(req: NextRequest, path: string[], method: string) {
 /** `threads/:id/attachments`: the one route that carries a file (S8 of vantios-knowledge). */
 function isAttachmentUpload(path: string[]): boolean {
   return path.length === 3 && path[0] === 'threads' && path[2] === 'attachments';
+}
+
+/** `threads/:id/voice`: a voice note to transcribe (S8 of vantios-knowledge); the audio is not kept. */
+function isVoiceUpload(path: string[]): boolean {
+  return path.length === 3 && path[0] === 'threads' && path[2] === 'voice';
 }
 
 /** `attachments/:id`: a person's own file; unsent ones can be removed with DELETE. */
