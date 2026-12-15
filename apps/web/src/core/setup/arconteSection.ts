@@ -1,4 +1,5 @@
 import type { SetupSection } from '@/core/setup/types';
+import { VANTIOS_APP_MODELS_ITEM } from './vantiosSection';
 
 /** Module licence key that unlocks the Arconte Setup section. */
 export const ARCONTE_MODULE_KEY = 'arconte';
@@ -60,6 +61,11 @@ export const ARCONTE_SETUP_SECTION: SetupSection = {
             'Período al abrir Estadísticas, formato de exportación y minutos de carga manual.',
         },
       ],
+    },
+    {
+      ID: 'ia',
+      LABEL: 'Inteligencia artificial',
+      items: [VANTIOS_APP_MODELS_ITEM],
     },
   ],
 };

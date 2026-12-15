@@ -104,6 +104,14 @@ impl Default for AiSettings {
     }
 }
 
+/// The models a tenant chose for VantiOS inside one app (`ai_app_models`, S13). Without a row the
+/// models of [`AiSettings`] apply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiAppModels {
+    pub standard_model: String,
+    pub light_model: String,
+}
+
 #[derive(sqlx::FromRow)]
 struct AiSettingsRow {
     enabled: bool,
@@ -673,6 +681,56 @@ impl TenantTx {
             self.grant_setup_managers("tool", tool, execute).await?;
         }
         Ok(())
+    }
+
+    /// The models chosen for `app` (`arconte` or `sellium`), if the tenant chose any.
+    pub async fn ai_app_models(&mut self, app: &str) -> Result<Option<AiAppModels>, StoreError> {
+        let row: Option<(String, String)> = sqlx::query_as(
+            "SELECT standard_model, light_model FROM ai_app_models \
+             WHERE tenant_id = $1 AND app = $2",
+        )
+        .bind(self.tenant_id)
+        .bind(app)
+        .fetch_optional(&mut **self)
+        .await?;
+        Ok(row.map(|(standard_model, light_model)| AiAppModels {
+            standard_model,
+            light_model,
+        }))
+    }
+
+    /// Creates or replaces the models of `app`.
+    pub async fn put_ai_app_models(
+        &mut self,
+        app: &str,
+        models: &AiAppModels,
+        updated_by: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO ai_app_models (tenant_id, app, standard_model, light_model, updated_by) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (tenant_id, app) DO UPDATE SET \
+                 standard_model = EXCLUDED.standard_model, light_model = EXCLUDED.light_model, \
+                 updated_by = EXCLUDED.updated_by, updated_at = clock_timestamp()",
+        )
+        .bind(self.tenant_id)
+        .bind(app)
+        .bind(&models.standard_model)
+        .bind(&models.light_model)
+        .bind(updated_by)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
+    /// Removes the models of `app` (back to the tenant's). Whether there was a row.
+    pub async fn delete_ai_app_models(&mut self, app: &str) -> Result<bool, StoreError> {
+        let done = sqlx::query("DELETE FROM ai_app_models WHERE tenant_id = $1 AND app = $2")
+            .bind(self.tenant_id)
+            .bind(app)
+            .execute(&mut **self)
+            .await?;
+        Ok(done.rows_affected() > 0)
     }
 
     /// The tenant's settings, or the defaults when it never saved any.

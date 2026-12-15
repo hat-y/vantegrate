@@ -22,6 +22,7 @@ import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGr
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { VantiosSettingsPage } from '@/core/modules/vantios/setup/VantiosSettingsPage';
+import { VantiosAppModelsPage } from '@/core/modules/vantios/setup/VantiosAppModelsPage';
 import { VantiosUsagePage } from '@/core/modules/vantios/setup/VantiosUsagePage';
 import { VantiosConversationsPage } from '@/core/modules/vantios/setup/VantiosConversationsPage';
 import { VantiosInstructionsPage } from '@/core/modules/vantios/setup/VantiosInstructionsPage';
@@ -100,6 +101,17 @@ export default async function SetupItemPage({
   );
   if (!knownItem) {
     notFound();
+  }
+
+  // «Modelo de IA» of an app (S13): Arconte and Sellium. The item exists only with the VantiOS
+  // licence and the models grant (`setupSectionsFor` above), so anything else was a 404 already.
+  if (
+    (knownSection.ID === 'arconte' || knownSection.ID === 'sellium') &&
+    knownItem.ID === 'modelo-ia'
+  ) {
+    return (
+      <VantiosAppModelsPage app={knownSection.ID} section={knownSection} item={knownItem} />
+    );
   }
 
   if (knownSection.ID === 'arconte' && isArconteSetupView(knownItem.ID)) {

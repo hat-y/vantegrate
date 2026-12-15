@@ -244,9 +244,22 @@ pub(super) async fn run(
         .ai_usage_month_to_date_micro_usd_for_user(caller.user.id)
         .await
         .map_err(|e| internal(&e))?;
-    let model = match run::choose_model(&settings, spent, user_spent) {
+    // The playground tries what the app would do: same models as a turn of that app (S13).
+    let app = app_choice.unwrap_or(if caller.modules.iter().any(|m| m == ARCONTE) {
+        VantiosApp::Arconte
+    } else {
+        VantiosApp::Sellium
+    });
+    let app_models = tx
+        .ai_app_models(app.slug())
+        .await
+        .map_err(|e| internal(&e))?;
+    let model = match run::choose_app_model(&settings, app_models.as_ref(), spent, user_spent) {
         Ok(choice) => choice.model,
-        Err(Gate::Disabled) => settings.standard_model.clone(),
+        Err(Gate::Disabled) => app_models
+            .as_ref()
+            .map_or(&settings.standard_model, |m| &m.standard_model)
+            .clone(),
         Err(gate) => return Err(run::gate_error(gate, chrono::Utc::now())),
     };
     let draft = tx.draft_ai_profile().await.map_err(|e| internal(&e))?;
@@ -280,11 +293,6 @@ pub(super) async fn run(
         return Ok(super::sse_response(&[event], run_id));
     };
 
-    let app = app_choice.unwrap_or(if caller.modules.iter().any(|m| m == ARCONTE) {
-        VantiosApp::Arconte
-    } else {
-        VantiosApp::Sellium
-    });
     let runtime = RuntimeContext {
         user_display_name: "Prueba de instrucciones".into(),
         role_label: set.label.clone(),

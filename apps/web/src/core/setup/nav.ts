@@ -95,6 +95,7 @@ const NAV: NavGroupSpec[] = [
           'Responde primero y pasa la conversación a una persona cuando hace falta.',
         keywords: 'bot prompt chat',
       },
+      { ref: 'sellium/modelo-ia' },
       {
         soon: 'modelos',
         label: 'Modelos de lenguaje',
@@ -115,7 +116,7 @@ const NAV: NavGroupSpec[] = [
   {
     ID: 'arconte',
     LABEL: 'Arconte',
-    entries: ['canales', 'fiscal', 'lectura', 'alertas', 'pantallas'].map((id) => ({
+    entries: ['canales', 'fiscal', 'lectura', 'alertas', 'pantallas', 'modelo-ia'].map((id) => ({
       ref: `arconte/${id}`,
     })),
   },

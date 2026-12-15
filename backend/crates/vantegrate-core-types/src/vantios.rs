@@ -413,6 +413,24 @@ pub struct VantiosModelsSettingsDto {
     pub light_model: String,
 }
 
+/// `GET`/`PUT`/`DELETE /api/v1/admin/vantios/apps/{app}/models` (Setup of Arconte and of Sellium,
+/// only with the grant `tool.vantios-models:execute`, S13): the models VantiOS uses inside one app.
+/// `custom` is false when the app has no choice of its own and the models of Consumo y topes
+/// (`tenantStandardModel`, `tenantLightModel`) apply; `standardModel`/`lightModel` are always the
+/// ones in effect. Writes take a [`VantiosModelsSettingsDto`].
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosAppModelsDto {
+    /// `arconte` or `sellium`.
+    pub app: String,
+    pub custom: bool,
+    pub standard_model: String,
+    pub light_model: String,
+    pub tenant_standard_model: String,
+    pub tenant_light_model: String,
+}
+
 /// Where the model list came from.
 #[typeshare]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

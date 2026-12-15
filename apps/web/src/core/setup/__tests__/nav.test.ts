@@ -34,6 +34,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
           'Lectura y aprobación',
           'Alertas',
           'Pantallas y exportación',
+          'Modelo de IA',
         ],
       ],
       ['VantiOS', ['General', 'Consumo y topes', 'Instrucciones por cliente']],
@@ -88,6 +89,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       '/setup/arconte/lectura',
       '/setup/arconte/alertas',
       '/setup/arconte/pantallas',
+      '/setup/arconte/modelo-ia',
       '/setup/administracion/vantios',
       '/setup/administracion/vantios-consumo',
       '/setup/administracion/vantios-instrucciones',
@@ -128,5 +130,33 @@ describe('setupNavFor: Credenciales externas', () => {
 
   it('needs no module licence', () => {
     expect(nav([], [EXTERNAL_CREDENTIALS_PERMISSION]).some((g) => g.ID === 'integraciones')).toBe(true);
+  });
+});
+
+describe('setupNavFor: Modelo de IA of Arconte and of Sellium (S13)', () => {
+  const entry = (modules: string[], perms: string[], group: string) =>
+    nav(modules, perms)
+      .find((g) => g.ID === group)
+      ?.items.find((i) => i.ID === 'modelo-ia');
+
+  it('shows in the Setup of each licensed app, with the VantiOS licence and the models grant, linking to its page', () => {
+    const all = ['arconte', 'sellium-chat', 'vantios'];
+    expect(entry(all, [VANTIOS_MODELS_PERMISSION], 'arconte')?.HREF).toBe('/setup/arconte/modelo-ia');
+    expect(entry(all, [VANTIOS_MODELS_PERMISSION], 'sellium')?.HREF).toBe('/setup/sellium/modelo-ia');
+    expect(entry(['sellium-orders', 'vantios'], [VANTIOS_MODELS_PERMISSION], 'sellium')).toBeTruthy();
+  });
+
+  it('is not there without the models grant (only administrators), without the VantiOS licence, or without the app', () => {
+    const all = ['arconte', 'sellium-chat', 'vantios'];
+    for (const group of ['arconte', 'sellium']) {
+      expect(entry(all, [], group)).toBeUndefined();
+      expect(entry(['arconte', 'sellium-chat'], [VANTIOS_MODELS_PERMISSION], group)).toBeUndefined();
+    }
+    expect(entry(['sellium-chat', 'vantios'], [VANTIOS_MODELS_PERMISSION], 'arconte')).toBeUndefined();
+    expect(entry(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION], 'sellium')).toBeUndefined();
+    // The page of an item that is not listed is a 404: the section does not contain it.
+    const sections = setupSectionsFor(['arconte', 'sellium-chat', 'vantios'], []);
+    expect(sections.find((s) => s.ID === 'sellium')).toBeUndefined();
+    expect(JSON.stringify(sections.find((s) => s.ID === 'arconte'))).not.toContain('modelo-ia');
   });
 });

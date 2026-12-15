@@ -2061,6 +2061,23 @@ export interface VantiosActionDto {
 }
 
 /**
+ * `GET`/`PUT`/`DELETE /api/v1/admin/vantios/apps/{app}/models` (Setup of Arconte and of Sellium,
+ * only with the grant `tool.vantios-models:execute`, S13): the models VantiOS uses inside one app.
+ * `custom` is false when the app has no choice of its own and the models of Consumo y topes
+ * (`tenantStandardModel`, `tenantLightModel`) apply; `standardModel`/`lightModel` are always the
+ * ones in effect. Writes take a [`VantiosModelsSettingsDto`].
+ */
+export interface VantiosAppModelsDto {
+	/** `arconte` or `sellium`. */
+	app: string;
+	custom: boolean;
+	standardModel: string;
+	lightModel: string;
+	tenantStandardModel: string;
+	tenantLightModel: string;
+}
+
+/**
  * What the Composer may offer for attaching (`GET /api/v1/ai/attachments/config`). The backend
  * decides: `enabled` is the tenant setting AND the caller's grant `tool.vantios-attachments`.
  */

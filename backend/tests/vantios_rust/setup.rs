@@ -6,6 +6,7 @@
 
 use super::*;
 
+mod app_models;
 mod external_credentials;
 
 const ADMIN: &str = "/api/v1/admin/vantios";

@@ -35,6 +35,11 @@ export interface SetupItem {
    * (Modelos: `tool.vantios-models:execute`, S26).
    */
   REQUIRES_PERMISSION?: string;
+  /**
+   * Licence key (`modules` of `/me`) the tenant must hold for the entry to exist (menu, home and
+   * page), on top of `REQUIRES_PERMISSION`. Used by «Modelo de IA» (VantiOS licence, S13).
+   */
+  REQUIRES_MODULE?: string;
   /** Extra words Quick Find matches besides label and description (e.g. «invitar»). */
   KEYWORDS?: string;
   /** One-line note under the label in the sidebar. */
