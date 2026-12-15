@@ -346,7 +346,7 @@ impl TenantTx {
         let rows: Vec<Record> = sqlx::query_as(
             "SELECT u.id, u.email, u.display_name, a.created_at, a.expiration_date \
              FROM user_permission_sets a JOIN users u ON u.id = a.user_id AND u.tenant_id = a.tenant_id \
-             WHERE a.permission_set_id = $1 ORDER BY u.email",
+             WHERE a.permission_set_id = $1 ORDER BY u.email COLLATE \"C\"",
         )
         .bind(set_id)
         .fetch_all(&mut **self)
@@ -424,7 +424,7 @@ impl TenantTx {
         let rows: Vec<Record> = sqlx::query_as(
             "SELECT u.id, u.email, u.display_name, u.is_active, r.key, r.label, u.created_at \
              FROM users u LEFT JOIN roles r ON r.id = u.role_id AND r.tenant_id = u.tenant_id \
-             ORDER BY u.email",
+             ORDER BY u.email COLLATE \"C\"",
         )
         .fetch_all(&mut **self)
         .await?;
