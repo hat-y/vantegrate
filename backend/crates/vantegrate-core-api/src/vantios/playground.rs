@@ -263,6 +263,8 @@ pub(super) async fn run(
         }
     };
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
+    // The tenant's own OpenRouter key when it has one, else the platform's (S12).
+    let openrouter = crate::external_credentials::openrouter_for(&state, &mut tx).await?;
     drop(tx);
     let nav = assemble_navigation(&rows, &tester);
 
@@ -273,7 +275,7 @@ pub(super) async fn run(
         user_id: caller.user.id,
         run_id,
     };
-    let Ok(provider) = state.outbound.llm_provider().cloned() else {
+    let Some(provider) = openrouter.llm_provider() else {
         let event = SseEvent::from_typed(1, &turn::not_configured_event());
         return Ok(super::sse_response(&[event], run_id));
     };

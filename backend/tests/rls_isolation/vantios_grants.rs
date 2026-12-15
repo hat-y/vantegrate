@@ -116,6 +116,8 @@ async fn the_seed_gives_the_vantios_tools_models_and_conversations_grants_to_set
         .unwrap();
     tx.seed_vantios_grants().await.unwrap();
     tx.seed_vantios_grants().await.unwrap();
+    tx.seed_credential_grants().await.unwrap();
+    tx.seed_credential_grants().await.unwrap();
     let count = |set: Uuid| {
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM permission_set_grants WHERE permission_set_id = $1 \
@@ -148,6 +150,18 @@ async fn the_seed_gives_the_vantios_tools_models_and_conversations_grants_to_set
     assert_eq!(
         conversations, 1,
         "setup managers get the conversations grant from the seed"
+    );
+    let provider_key: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM permission_set_grants WHERE permission_set_id = $1 \
+         AND resource_type = 'tool' AND resource_key = 'external-credentials' AND actions_mask = 1024",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        provider_key, 1,
+        "setup managers get the provider key grant from the seed"
     );
     assert_eq!(count(plain).fetch_one(&mut *tx).await.unwrap(), 0);
     // Rolled back on drop.
@@ -493,6 +507,84 @@ async fn migration_0060_gives_the_four_read_grants_to_every_set_that_can_use_van
             "round {round}: setup:manage alone does not hold vantios"
         );
         assert!(vantios_tools_of(&mut tx, reader).await.is_empty());
+        let total: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM permission_set_grants WHERE tenant_id = $1")
+                .bind(acme)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        snapshots.push(total);
+    }
+    assert_eq!(snapshots[0], snapshots[1], "the second run changes nothing");
+    // Rolled back on drop.
+}
+
+fn provider_key_backfill_sql() -> &'static str {
+    include_str!("../../migrations/0069_external_credentials.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0069")
+}
+
+/// The external credentials grant of a set (not `vantios%`: the credentials belong to the tenant).
+async fn ai_tools_of(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    set: Uuid,
+) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT resource_key FROM permission_set_grants WHERE permission_set_id = $1 \
+         AND resource_type = 'tool' AND resource_key LIKE 'external-%' AND actions_mask = 1024 \
+         ORDER BY resource_key",
+    )
+    .bind(set)
+    .fetch_all(&mut **tx)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0069_gives_the_provider_key_grant_to_setup_managers_only_once() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = pool.begin().await.unwrap();
+    enter_tenant(&mut tx, acme).await;
+    let admin = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
+    let reader = insert_set(&mut tx, acme, &[("tool", "chat-console-read", 1024)]).await;
+    let chat_user = insert_set(&mut tx, acme, &[("tool", "vantios", 1024)]).await;
+    let models_only = insert_set(&mut tx, acme, &[("tool", "vantios-models", 1024)]).await;
+    let holder = insert_set(
+        &mut tx,
+        acme,
+        &[
+            ("setup", "setup", 512),
+            ("tool", "external-credentials", 1024),
+        ],
+    )
+    .await;
+    let mut snapshots = Vec::new();
+    for round in 0..2 {
+        sqlx::raw_sql(provider_key_backfill_sql())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        enter_tenant(&mut tx, acme).await;
+        assert_eq!(
+            ai_tools_of(&mut tx, admin).await,
+            ["external-credentials"],
+            "round {round}"
+        );
+        assert_eq!(ai_tools_of(&mut tx, holder).await, ["external-credentials"]);
+        assert!(
+            ai_tools_of(&mut tx, reader).await.is_empty(),
+            "round {round}: only setup managers get it"
+        );
+        assert_eq!(vantios_tools_of(&mut tx, chat_user).await, ["vantios"]);
+        assert_eq!(
+            vantios_tools_of(&mut tx, models_only).await,
+            ["vantios-models"],
+            "round {round}: choosing models never brings the right to set the key"
+        );
         let total: i64 =
             sqlx::query_scalar("SELECT count(*) FROM permission_set_grants WHERE tenant_id = $1")
                 .bind(acme)

@@ -308,3 +308,72 @@ async fn without_openrouter_configured_the_answer_is_503_after_the_conversation_
 fn rand_octet() -> u8 {
     Uuid::now_v7().as_bytes()[15]
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_summary_uses_the_tenants_own_openrouter_credential_and_falls_back_to_the_platforms() {
+    use external_credential::{PLATFORM_KEY, clear, store_openrouter};
+    stub::ensure();
+    let pool = sql().await;
+    let (acme, globex) = (tenant_id(&pool, ACME).await, tenant_id(&pool, GLOBEX).await);
+    set_licence("globex", true).await;
+    clear(&pool, acme).await;
+    clear(&pool, globex).await;
+    let acme_token = admin(ACME).await;
+    let globex_token = admin(GLOBEX).await;
+    let acme_conversation = seed_conversation(ACME).await.to_string();
+    let globex_conversation = seed_conversation(GLOBEX).await.to_string();
+    let bearer_of = |host: &'static str, id: String, token: String| async move {
+        let before = stub::count();
+        summarize(host, &id, &token).await.assert_status(200);
+        let calls = stub::since(before);
+        assert_eq!(calls.len(), 1);
+        calls[0].authorization.clone()
+    };
+
+    // No credential of its own: the platform's key.
+    assert_eq!(
+        bearer_of(ACME, acme_conversation.clone(), acme_token.clone()).await,
+        format!("Bearer {PLATFORM_KEY}")
+    );
+
+    // Acme's own key is used for acme and only for acme.
+    let own = "sk-or-v1-acme-own-credential-0001";
+    store_openrouter(&pool, acme, own).await;
+    assert_eq!(
+        bearer_of(ACME, acme_conversation.clone(), acme_token.clone()).await,
+        format!("Bearer {own}")
+    );
+    assert_eq!(
+        bearer_of(GLOBEX, globex_conversation.clone(), globex_token.clone()).await,
+        format!("Bearer {PLATFORM_KEY}"),
+        "another tenant keeps the platform's key"
+    );
+
+    // Removing it goes back to the platform's.
+    clear(&pool, acme).await;
+    assert_eq!(
+        bearer_of(ACME, acme_conversation, acme_token).await,
+        format!("Bearer {PLATFORM_KEY}")
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_summary_with_an_unreadable_own_credential_is_503_and_never_uses_the_platforms_key() {
+    use external_credential::{clear, corrupt, store_openrouter};
+    stub::ensure();
+    let pool = sql().await;
+    let acme = tenant_id(&pool, ACME).await;
+    clear(&pool, acme).await;
+    let token = admin(ACME).await;
+    let conversation = seed_conversation(ACME).await.to_string();
+    store_openrouter(&pool, acme, "sk-or-v1-acme-own-credential-0004").await;
+    corrupt(&pool, acme).await;
+    let before = stub::count();
+    summarize(ACME, &conversation, &token)
+        .await
+        .assert_problem(503, "CREDENTIAL_UNREADABLE");
+    assert_eq!(stub::count(), before, "OpenRouter saw no call");
+    clear(&pool, acme).await;
+}

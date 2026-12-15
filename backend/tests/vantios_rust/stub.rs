@@ -36,6 +36,17 @@
 //! contains `EMBFAIL` answers HTTP 500. Usage: the characters of the inputs / 4 as prompt tokens and
 //! a cost of 0.000002 USD (2 micro-USD) per call.
 //!
+//! Every call records the `Authorization` header it came with (`Call::bearer`): the tests of the
+//! tenant's own OpenRouter key (S12) tell the platform's key from a tenant's by it. It also answers
+//! `GET /api/v1/key` (how a key is validated when a tenant sets it) and records those calls apart
+//! (`key_checks_since`): a bearer that contains `REJECT` answers 401, one that contains `DOWN` answers
+//! 502, anything else 200.
+//!
+//! A test can freeze requests on purpose (`hold_key_checks`, `hold_next_chat`): the stand-in records
+//! the call, then waits until `release_holds` lets it answer. This is how a test changes the database
+//! while the server is in the middle of a request (a grant revoked between the pre-check and the
+//! write, a credential corrupted between the start of a turn and its tool call).
+//!
 //! Every answered call reports usage 1000 prompt tokens (400 cached) and 20 completion tokens.
 
 use std::net::TcpListener as StdListener;
@@ -50,6 +61,7 @@ const PATH: &str = "/api/v1/chat/completions";
 const MODELS_PATH: &str = "/api/v1/models";
 const TRANSCRIPTION_PATH: &str = "/api/v1/audio/transcriptions";
 const EMBEDDINGS_PATH: &str = "/api/v1/embeddings";
+const KEY_PATH: &str = "/api/v1/key";
 
 /// The size of every vector (the `embedding vector(1536)` column).
 pub(crate) const EMBEDDING_DIMENSIONS: usize = 1536;
@@ -86,6 +98,68 @@ pub(crate) fn embed_text(text: &str) -> Vec<f32> {
     }
     let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
     vector.iter().map(|v| v / norm).collect()
+}
+
+#[derive(Default)]
+struct Holds {
+    key_checks: bool,
+    next_chat: bool,
+    gate: Option<std::sync::Arc<tokio::sync::Notify>>,
+}
+
+fn holds() -> &'static Mutex<Holds> {
+    static HOLDS: OnceLock<Mutex<Holds>> = OnceLock::new();
+    HOLDS.get_or_init(|| Mutex::new(Holds::default()))
+}
+
+/// Freezes every `GET /api/v1/key` (after recording it) until [`release_holds`].
+pub(crate) fn hold_key_checks() {
+    let mut h = holds().lock().unwrap();
+    h.key_checks = true;
+    h.gate = Some(Default::default());
+}
+
+/// Freezes the NEXT chat completion call (after recording it) until [`release_holds`].
+pub(crate) fn hold_next_chat() {
+    let mut h = holds().lock().unwrap();
+    h.next_chat = true;
+    h.gate = Some(Default::default());
+}
+
+/// Lets every frozen call answer and stops freezing.
+pub(crate) fn release_holds() {
+    let mut h = holds().lock().unwrap();
+    h.key_checks = false;
+    h.next_chat = false;
+    if let Some(gate) = h.gate.take() {
+        gate.notify_waiters();
+        gate.notify_one();
+    }
+}
+
+/// The gate to wait on when this call kind is frozen (a chat hold is consumed by the first call).
+fn frozen(key_check: bool) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+    let mut h = holds().lock().unwrap();
+    let hit = if key_check {
+        h.key_checks
+    } else {
+        std::mem::take(&mut h.next_chat)
+    };
+    hit.then(|| h.gate.clone()).flatten()
+}
+
+fn key_checks() -> &'static Mutex<Vec<Call>> {
+    static CALLS: OnceLock<Mutex<Vec<Call>>> = OnceLock::new();
+    CALLS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+pub(crate) fn key_checks_count() -> usize {
+    key_checks().lock().unwrap().len()
+}
+
+/// The key validation calls received after the first `n`.
+pub(crate) fn key_checks_since(n: usize) -> Vec<Call> {
+    key_checks().lock().unwrap()[n..].to_vec()
 }
 
 fn embeddings() -> &'static Mutex<Vec<Call>> {
@@ -183,9 +257,19 @@ pub(crate) fn models_body() -> Value {
 #[derive(Clone, Debug)]
 pub(crate) struct Call {
     pub body: Value,
+    /// The `Authorization` header as received (`Bearer <key>`).
+    pub authorization: Option<String>,
 }
 
 impl Call {
+    /// The key the call was made with.
+    pub fn bearer(&self) -> &str {
+        self.authorization
+            .as_deref()
+            .and_then(|a| a.strip_prefix("Bearer "))
+            .unwrap_or_default()
+    }
+
     pub fn model(&self) -> &str {
         self.body["model"].as_str().unwrap_or_default()
     }
@@ -472,6 +556,37 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         buf.extend_from_slice(&chunk[..n]);
     }
     let body: Value = serde_json::from_slice(&buf[head_end..]).unwrap_or(Value::Null);
+    let authorization = head.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.eq_ignore_ascii_case("authorization")
+            .then(|| v.trim().to_string())
+    });
+    let call = Call {
+        body: body.clone(),
+        authorization,
+    };
+    if path == KEY_PATH {
+        key_checks().lock().unwrap().push(call.clone());
+        if let Some(gate) = frozen(true) {
+            gate.notified().await;
+        }
+        let (status, reply) = if call.bearer().contains("REJECT") {
+            (
+                401,
+                json!({"error": {"code": 401, "message": "No auth credentials found"}}),
+            )
+        } else if call.bearer().contains("DOWN") {
+            (502, json!({"error": {"code": 502, "message": "stub down"}}))
+        } else {
+            (200, json!({"data": {"label": "stub-key", "usage": 0}}))
+        };
+        let reply = reply.to_string();
+        let head = format!(
+            "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+            reply.len()
+        );
+        return write_all(&mut stream, &head).await;
+    }
     if path == MODELS_PATH {
         let reply = models_body().to_string();
         let head = format!(
@@ -481,10 +596,7 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         return write_all(&mut stream, &head).await;
     }
     if path == TRANSCRIPTION_PATH {
-        transcriptions()
-            .lock()
-            .unwrap()
-            .push(Call { body: body.clone() });
+        transcriptions().lock().unwrap().push(call.clone());
         let (status, reply) = transcription_reply(&body);
         let reply = reply.to_string();
         let head = format!(
@@ -494,10 +606,7 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         return write_all(&mut stream, &head).await;
     }
     if path == EMBEDDINGS_PATH {
-        embeddings()
-            .lock()
-            .unwrap()
-            .push(Call { body: body.clone() });
+        embeddings().lock().unwrap().push(call.clone());
         let (status, reply) = embeddings_reply(&body);
         let reply = reply.to_string();
         let head = format!(
@@ -513,7 +622,10 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         )
         .await;
     }
-    calls().lock().unwrap().push(Call { body: body.clone() });
+    calls().lock().unwrap().push(call.clone());
+    if let Some(gate) = frozen(false) {
+        gate.notified().await;
+    }
     let Some(steps) = script(&body) else {
         let reply = json!({"error": {"code": 429, "message": "slow down"}}).to_string();
         let head = format!(

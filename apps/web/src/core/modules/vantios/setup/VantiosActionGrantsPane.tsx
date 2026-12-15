@@ -18,13 +18,20 @@ const ACTION_APPS: Record<string, string> = {
 /**
  * Grants of VantiOS that are not write actions (S26): a normal grant like any other, included in
  * the administrator sets and assignable here. `tool.vantios-models:execute` opens Setup › VantiOS ›
- * Modelos; `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27);
+ * Modelos; `tool.external-credentials:execute` opens Setup › Credenciales externas (S12, tenant-level, not
+ * VantiOS-only); `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27);
  * `tool.vantios-attachments:execute` lets a person attach files (the organization setting too, S8);
  * `tool.vantios-voice:execute` lets a person send voice notes (the setting too);
  * `tool.vantios-knowledge:execute` lets VantiOS search the knowledge base (`kb.search`); the four
  * `tool.vantios-<app>-read:execute` let it query each app (S6), on top of the screen permission.
  */
 export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: string; description: string }> = [
+  {
+    grantKey: 'tool.external-credentials:execute',
+    label: 'Credenciales externas',
+    description:
+      'Ver, cargar, reemplazar y quitar las credenciales externas de la organización (la clave de OpenRouter propia). Nunca se muestran: solo los últimos 4 caracteres',
+  },
   {
     grantKey: 'tool.vantios-models:execute',
     label: 'VantiOS · Modelos',

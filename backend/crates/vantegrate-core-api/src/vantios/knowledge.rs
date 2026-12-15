@@ -173,7 +173,16 @@ pub async fn embed_query(
     principal: &Principal,
     query: &str,
 ) -> Option<QueryEmbedding> {
-    let embedder = state.outbound.embedder().ok()?;
+    // The tenant's own OpenRouter key when it has one, else the platform's (S12). A key that cannot
+    // be read means a text-only search, like any other embedding failure.
+    let embedder = {
+        let mut tx = begin(state, &principal.tenant).await.ok()?;
+        let openrouter = crate::external_credentials::openrouter_for(state, &mut tx)
+            .await
+            .map_err(|e| tracing::warn!(error = %e.detail, "kb.search: provider key unreadable"))
+            .ok()?;
+        openrouter.embedder()?
+    };
     let model = embedder.default_model().to_string();
     let request = EmbeddingRequest {
         model: Some(model.clone()),

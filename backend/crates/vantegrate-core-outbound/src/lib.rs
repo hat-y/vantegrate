@@ -68,6 +68,18 @@ pub struct Outbound {
     n8n: Option<N8nClient>,
     arconte: Option<N8nClient>,
     meta: MetaCloudClient,
+    /// What a tenant's own key is combined with (URL, models, timeout): the platform's OpenRouter
+    /// configuration. Kept so a client can be rebuilt around another key (S12).
+    transport: http::Transport,
+    base: Option<OpenRouterConfig>,
+}
+
+/// What OpenRouter said about a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyCheck {
+    Valid,
+    /// 401 or 403: OpenRouter does not accept this key.
+    Rejected,
 }
 
 impl Outbound {
@@ -101,11 +113,81 @@ impl Outbound {
                 .clone()
                 .map(|c| N8nClient::new(transport.clone(), c)),
             meta: MetaCloudClient::new(
-                transport,
+                transport.clone(),
                 config.meta.base_url.clone(),
                 config.meta.timeout,
             ),
+            transport,
+            base: config.openrouter.clone(),
         })
+    }
+
+    /// The platform's OpenRouter configuration with `key` instead of the platform's key.
+    fn base_with_key(&self, key: &Secret) -> Result<OpenRouterConfig, OutboundError> {
+        let mut config = self
+            .base
+            .clone()
+            .ok_or(OutboundError::NotConfigured(Target::OpenRouter))?;
+        config.api_key = key.clone();
+        Ok(config)
+    }
+
+    /// [`Self::llm_provider`] running on `key` (a tenant's own OpenRouter key, S12). Cheap: no
+    /// connection is shared per key, the transport is.
+    pub fn llm_provider_with_key(&self, key: &Secret) -> Result<OpenRouterProvider, OutboundError> {
+        Ok(OpenRouterProvider::new(
+            self.transport.clone(),
+            self.base_with_key(key)?,
+        ))
+    }
+
+    /// [`Self::openrouter`] (the one-shot chat completion client) running on `key`.
+    pub fn openrouter_with_key(&self, key: &Secret) -> Result<OpenRouterClient, OutboundError> {
+        Ok(OpenRouterClient::new(
+            self.transport.clone(),
+            self.base_with_key(key)?,
+        ))
+    }
+
+    /// [`Self::transcriber`] running on `key`.
+    pub fn transcriber_with_key(
+        &self,
+        key: &Secret,
+    ) -> Result<OpenRouterTranscriber, OutboundError> {
+        Ok(OpenRouterTranscriber::new(
+            self.transport.clone(),
+            self.base_with_key(key)?,
+        ))
+    }
+
+    /// [`Self::embedder`] running on `key`.
+    pub fn embedder_with_key(&self, key: &Secret) -> Result<OpenRouterEmbedder, OutboundError> {
+        Ok(OpenRouterEmbedder::new(
+            self.transport.clone(),
+            self.base_with_key(key)?,
+        ))
+    }
+
+    /// Asks OpenRouter whether it accepts `key`: one authenticated `GET /api/v1/key` (free, it only
+    /// describes the key). 401/403 is [`KeyCheck::Rejected`]; any other failure (down, timeout, 5xx)
+    /// says nothing about the key and is an error. Never retried; the key is never logged.
+    pub async fn check_openrouter_key(&self, key: &Secret) -> Result<KeyCheck, OutboundError> {
+        let config = self.base_with_key(key)?;
+        let mut url = config.base_url.clone();
+        let path = format!("{}/api/v1/key", url.path().trim_end_matches('/'));
+        url.set_path(&path);
+        let (status, _) = self
+            .transport
+            .get_any_status(Target::OpenRouter, &url, key, config.timeout, 64 * 1024)
+            .await?;
+        match status {
+            200..=299 => Ok(KeyCheck::Valid),
+            401 | 403 => Ok(KeyCheck::Rejected),
+            status => Err(OutboundError::Status {
+                target: Target::OpenRouter,
+                status,
+            }),
+        }
     }
 
     pub fn openrouter(&self) -> Result<&OpenRouterClient, OutboundError> {

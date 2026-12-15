@@ -69,6 +69,10 @@ pub fn router(state: AppState) -> Router {
         .nest("/navigation", crate::navigation::routes())
         .nest("/ai", crate::vantios::routes())
         .nest("/admin/vantios", crate::vantios::admin_routes())
+        .nest(
+            "/admin/external-credentials",
+            crate::external_credentials::routes(),
+        )
         .nest("/admin/navigation", crate::navigation_admin::routes())
         .nest("/sellium", crate::sellium_panel::routes())
         .nest("/admin/settings", crate::settings::routes())

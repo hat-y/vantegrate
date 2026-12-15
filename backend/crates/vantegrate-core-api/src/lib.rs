@@ -30,6 +30,7 @@ pub mod custom_fields;
 pub mod custom_objects;
 pub mod customers_agent;
 pub mod error;
+pub mod external_credentials;
 pub mod groups;
 pub mod hardening;
 pub mod health;

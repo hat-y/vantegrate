@@ -1209,6 +1209,38 @@ export interface ExpirationRequest {
 	expirationDate?: string;
 }
 
+/**
+ * One provider's credential of the tenant. The secret is never part of it: only its last four
+ * characters and when OpenRouter (or the provider) last accepted it.
+ */
+export interface ExternalCredentialDto {
+	/** `openrouter`. */
+	provider: string;
+	/** Name the administrator gave it (default: the provider's name). */
+	label: string;
+	/** `false`: the tenant has none and the platform's credential is used. */
+	configured: boolean;
+	last4?: string;
+	/** RFC 3339 UTC instant the provider accepted the secret. */
+	validatedAt?: string;
+	/** RFC 3339 UTC instant of the last change. */
+	updatedAt?: string;
+}
+
+/**
+ * `PUT /api/v1/admin/external-credentials/{provider}`: the secret to store (printable ASCII, no
+ * spaces) and an optional name.
+ */
+export interface ExternalCredentialRequest {
+	secret: string;
+	label?: string;
+}
+
+/** `GET /api/v1/admin/external-credentials`: one entry per supported provider. */
+export interface ExternalCredentialsDto {
+	credentials: ExternalCredentialDto[];
+}
+
 export interface FieldDefinition {
 	id: string;
 	objectId: string;

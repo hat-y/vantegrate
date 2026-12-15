@@ -106,16 +106,20 @@ async fn summarize(
         )
     };
     let id = Uuid::parse_str(&raw_id).map_err(|_| not_found())?;
-    let messages = {
+    let (messages, openrouter) = {
         let mut tx = begin(&state, &guard.principal.tenant).await?;
         ensure_in_scope(&mut tx, &licence, id).await?;
         tx.find_chat_conversation(id)
             .await
             .map_err(|e| internal(&e))?
             .ok_or_else(not_found)?;
-        tx.list_chat_summary_messages(id, MAX_SUMMARY_MESSAGES)
+        let messages = tx
+            .list_chat_summary_messages(id, MAX_SUMMARY_MESSAGES)
             .await
-            .map_err(|e| internal(&e))?
+            .map_err(|e| internal(&e))?;
+        // The tenant's own OpenRouter credential when it has one, else the platform's (S12).
+        let openrouter = crate::external_credentials::openrouter_for(&state, &mut tx).await?;
+        (messages, openrouter)
         // The transaction ends here: the connection is not held during the provider call.
     };
     let prompt = build_prompt(&dedupe_adjacent(messages));
@@ -134,7 +138,7 @@ async fn summarize(
         temperature: Some(TEMPERATURE),
         max_tokens: Some(MAX_TOKENS),
     };
-    let done = state.outbound.openrouter()?.complete(&request).await?;
+    let done = openrouter.client()?.complete(&request).await?;
     Ok(Json(ChatSummaryDto {
         summary: done.content,
         model: done.model,

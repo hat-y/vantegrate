@@ -68,6 +68,16 @@ const NAV: NavGroupSpec[] = [
     ],
   },
   {
+    ID: 'integraciones',
+    LABEL: 'Integraciones',
+    entries: [
+      {
+        ref: 'administracion/credenciales-externas',
+        keywords: 'clave api key openrouter secreto token ia',
+      },
+    ],
+  },
+  {
     ID: 'sellium',
     LABEL: 'Sellium',
     entries: [

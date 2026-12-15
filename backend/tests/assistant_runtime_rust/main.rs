@@ -15,6 +15,9 @@ mod onboarding;
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
+#[path = "../common/external_credential.rs"]
+mod external_credential;
+
 mod access;
 mod chat;
 mod lifecycle;
