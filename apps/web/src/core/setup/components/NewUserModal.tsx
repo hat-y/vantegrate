@@ -35,6 +35,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
+  const [sendNow, setSendNow] = useState(true);
   const [pending, setPending] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -60,6 +61,8 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
         name: name.trim(),
         email: email.trim(),
         permissionSetKeys: chosen,
+        // Omitted when it goes out (the default), so the request is the one it always was.
+        ...(sendNow ? {} : { sendInvitation: false }),
       });
       onInvited(user);
     } catch (err) {
@@ -96,7 +99,7 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
         className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-md text-sm font-semibold shadow-modal hover:bg-primary/90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
       >
         <UserPlus className="size-4" aria-hidden="true" />
-        {pending ? 'Enviando invitación…' : 'Crear e invitar'}
+        {pending ? (sendNow ? 'Enviando invitación…' : 'Creando usuario…') : sendNow ? 'Crear e invitar' : 'Crear usuario'}
       </button>
     </div>
   );
@@ -185,6 +188,21 @@ export function NewUserModal({ open, onClose, onInvited, onSavedWithoutEmail }: 
             </ul>
           )}
         </fieldset>
+        <div>
+          <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-semibold text-text-main">
+            <input
+              type="checkbox"
+              checked={sendNow}
+              onChange={(e) => setSendNow(e.target.checked)}
+              aria-describedby={`${formId}-send-hint`}
+              className="size-4 accent-primary"
+            />
+            Enviar la invitación ahora
+          </label>
+          <p id={`${formId}-send-hint`} className="mt-1 text-xs text-text-muted">
+            Si la desmarcás, podés probar el usuario con «Ver como» y mandarle la invitación después
+          </p>
+        </div>
       </form>
     </Modal>
   );

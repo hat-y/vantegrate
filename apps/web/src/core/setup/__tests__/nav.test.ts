@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setupSectionsFor } from '../sections';
 import { setupNavFor } from '../nav';
+import { EXTERNAL_CREDENTIALS_PERMISSION } from '../administracionSection';
 import { VANTIOS_CONVERSATIONS_PERMISSION, VANTIOS_MODELS_PERMISSION } from '../vantiosSection';
 
 const nav = (modules: string[], permissions: string[] = []) =>
@@ -10,10 +11,11 @@ const labels = (modules: string[], permissions: string[] = []) =>
 
 describe('setupNavFor: grouping of the Setup sidebar', () => {
   it('groups a tenant with every licence by task, in the approved order', () => {
-    expect(labels(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION])).toEqual([
+    expect(labels(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION, EXTERNAL_CREDENTIALS_PERMISSION])).toEqual([
       ['Personas y acceso', ['Usuarios', 'Conjuntos de permisos', 'Grupos de conjuntos']],
       ['Empresa', ['Moneda']],
       ['Apps y menú', ['Apps y pestañas del menú']],
+      ['Integraciones', ['Credenciales externas']],
       [
         'Sellium',
         [
@@ -110,5 +112,21 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
   it('no longer says the menu tabs define the tabs of the permission sets', () => {
     const hints = nav([]).flatMap((g) => g.items).map((i) => `${i.HINT ?? ''} ${i.DESCRIPTION ?? ''}`);
     expect(hints.join(' ')).not.toContain('pestañas existen');
+  });
+});
+
+describe('setupNavFor: Credenciales externas', () => {
+  it('shows only with the grant, in its own Integraciones group, linking to its page', () => {
+    const groups = (perms: string[]) => nav([], perms).map((g) => g.ID);
+    expect(groups([])).not.toContain('integraciones');
+    expect(groups([VANTIOS_MODELS_PERMISSION])).not.toContain('integraciones');
+    const group = nav([], [EXTERNAL_CREDENTIALS_PERMISSION]).find((g) => g.ID === 'integraciones');
+    expect(group?.items.map((i) => [i.LABEL, i.HREF])).toEqual([
+      ['Credenciales externas', '/setup/administracion/credenciales-externas'],
+    ]);
+  });
+
+  it('needs no module licence', () => {
+    expect(nav([], [EXTERNAL_CREDENTIALS_PERMISSION]).some((g) => g.ID === 'integraciones')).toBe(true);
   });
 });

@@ -751,10 +751,13 @@ async fn chat_test(
 ) -> Result<Json<AssistantChatTestDto>, ApiError> {
     let (req, session) = parse_chat_test(&body)?;
     let id = parse_id(&raw, CONFIG)?;
-    let prompt = {
+    let (prompt, openrouter) = {
         let mut tx = begin(&state, &guard.principal.tenant).await?;
         let row = load(&mut tx, id).await?;
-        render_row(&row, &session, Mode::Preview)?.0
+        let prompt = render_row(&row, &session, Mode::Preview)?.0;
+        // The tenant's own OpenRouter credential when it has one, else the platform's (S12).
+        let openrouter = crate::external_credentials::openrouter_for(&state, &mut tx).await?;
+        (prompt, openrouter)
         // The transaction ends here: the connection is not held during the provider call.
     };
     let request = ChatCompletionRequest {
@@ -772,7 +775,7 @@ async fn chat_test(
         temperature: None,
         max_tokens: None,
     };
-    let done = state.outbound.openrouter()?.complete(&request).await?;
+    let done = openrouter.client()?.complete(&request).await?;
     Ok(Json(AssistantChatTestDto {
         messages: transcript(&prompt, &req.message, &done.content),
         response_text: done.content,

@@ -187,7 +187,9 @@ pub(super) async fn config(
     Ok(Json(VantiosVoiceConfigDto {
         enabled: settings.voice_enabled
             && require_grant(&guard.principal).is_ok()
-            && state.outbound.transcriber().is_ok(),
+            && crate::external_credentials::openrouter_for(&state, &mut tx)
+                .await
+                .is_ok_and(|o| o.transcriber().is_some()),
         max_seconds: max_seconds(settings.max_voice_seconds),
         accept: ACCEPT.iter().map(ToString::to_string).collect(),
     }))
@@ -282,12 +284,10 @@ pub(super) async fn transcribe(
         .ai_user_prefs(principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
+    // The tenant's own OpenRouter key when it has one, else the platform's (S12).
+    let openrouter = crate::external_credentials::openrouter_for(&state, &mut tx).await?;
     drop(tx);
-    let transcriber = state
-        .outbound
-        .transcriber()
-        .map_err(|_| unavailable())?
-        .clone();
+    let transcriber = openrouter.transcriber().ok_or_else(unavailable)?;
 
     let max = max_seconds(settings.max_voice_seconds);
     let limit = usize::try_from(max).unwrap_or(1) * MAX_BYTES_PER_SECOND + CONTAINER_SLACK;

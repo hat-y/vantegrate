@@ -24,11 +24,32 @@ use uuid::Uuid;
 pub struct TenantContext {
     id: Uuid,
     slug: String,
+    /// The administrator acting as someone else in a "Ver como" session (login-as L4). Set only
+    /// by the request's principal once the session is validated; [`crate::Store::begin_tenant`]
+    /// turns it into the transaction setting `app.impersonator_id`, which the `impersonator_id`
+    /// column defaults of the audit tables read, so every write of the request records it.
+    impersonator: Option<Uuid>,
 }
 
 impl TenantContext {
     pub(crate) fn new(id: Uuid, slug: String) -> Self {
-        Self { id, slug }
+        Self {
+            id,
+            slug,
+            impersonator: None,
+        }
+    }
+
+    /// The same tenant for a request made by `admin` while acting as another person: every
+    /// transaction begun with it records `admin` as the impersonator of what it writes.
+    #[must_use]
+    pub fn with_impersonator(mut self, admin: Uuid) -> Self {
+        self.impersonator = Some(admin);
+        self
+    }
+
+    pub fn impersonator(&self) -> Option<Uuid> {
+        self.impersonator
     }
 
     pub fn id(&self) -> Uuid {

@@ -1,5 +1,8 @@
 import type { SetupSection } from '@/core/setup/types';
 
+/** Grant (S12) that shows Setup › Credenciales externas. A normal grant, assigned in Conjuntos de permisos. */
+export const EXTERNAL_CREDENTIALS_PERMISSION = 'tool.external-credentials:execute';
+
 /**
  * Platform Administración (Conjuntos de permisos / Groups).
  * Composed into SETUP_REGISTRY in `./registry.ts`.
@@ -48,6 +51,13 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
           LABEL: 'Apps y pestañas',
           DESCRIPTION:
             'Ordená, renombrá, ocultá y creá las apps y pestañas del menú. Nada se elimina: se ocultan.',
+        },
+        {
+          ID: 'credenciales-externas',
+          LABEL: 'Credenciales externas',
+          DESCRIPTION:
+            'Cargá las claves propias de tu organización para servicios externos, como OpenRouter. Se guardan cifradas y nunca se vuelven a mostrar.',
+          REQUIRES_PERMISSION: EXTERNAL_CREDENTIALS_PERMISSION,
         },
       ],
     },

@@ -170,6 +170,8 @@ fn claims(sub: Uuid, tenant: Uuid, slug: &str, iat: u64, exp: u64) -> Claims {
         exp,
         nbf: None,
         sg: None,
+        act: None,
+        las: None,
     }
 }
 

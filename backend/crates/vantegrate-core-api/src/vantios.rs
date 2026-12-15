@@ -488,7 +488,9 @@ async fn run(
         run_id,
         user_id: principal.user.id,
     };
-    let Ok(provider) = state.outbound.llm_provider().cloned() else {
+    // The tenant's own OpenRouter key when it has one, else the platform's (S12).
+    let openrouter = crate::external_credentials::openrouter_for(&state, &mut tx).await?;
+    let Some(provider) = openrouter.llm_provider() else {
         // Nothing to ask: the person gets the reason as the run's only event, replayable.
         drop(tx);
         let event = SseEvent::from_typed(1, &turn::not_configured_event());

@@ -43,6 +43,8 @@ grants = [
     # test managed_administrator_sets_list_everything_the_seeds_give_setup_managers checks it).
     "app.sellium:visible", "tab.sellium.panel:visible", "tab.sellium.chat-console:visible",
     "tool.vantios-models:execute", "tool.vantios-conversations:execute",
+    # "Ver como" (login-as S3): act as another, non-administrator person.
+    "tool.login-as:execute",
     # Chat console (T61): read, send, take and return control.
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
@@ -54,6 +56,8 @@ grants = [
     "tool.vantios-arconte-read:execute", "tool.vantios-sellium-read:execute",
     "tool.vantios-console-read:execute",
     "tool.vantios-usage:execute",
+    # External credentials (S12 of vantios-knowledge): the client's own OpenRouter key.
+    "tool.external-credentials:execute",
     # Close/reopen and discard (conversation header).
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     # Arconte (T9): documents read/edit/delete, approve and export.

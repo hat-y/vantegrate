@@ -43,6 +43,8 @@ grants = [
     # test managed_administrator_sets_list_everything_the_seeds_give_setup_managers checks it).
     "app.sellium:visible", "tab.sellium.panel:visible", "tab.sellium.chat-console:visible",
     "tool.vantios-conversations:execute",
+    # "Ver como" (login-as S3): act as another, non-administrator person.
+    "tool.login-as:execute",
     # Arconte (T9): app and tabs, documents read/edit/delete, approve and export.
     "app.arconte:visible",
     "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
@@ -61,6 +63,8 @@ grants = [
     "tool.vantios-arconte-read:execute", "tool.vantios-sellium-read:execute",
     "tool.vantios-console-read:execute",
     "tool.vantios-usage:execute", "tool.vantios-models:execute",
+    # External credentials (S12 of vantios-knowledge): the client's own OpenRouter key.
+    "tool.external-credentials:execute",
     # VantiOS actions (S13): each needs its own grant plus the screen capability above.
     "tool.vantios-arconte-approve:execute", "tool.vantios-arconte-reprocess:execute",
     "tool.vantios-arconte-export:execute",

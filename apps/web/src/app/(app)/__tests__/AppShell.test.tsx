@@ -523,3 +523,41 @@ describe('AppShell VantiOS', () => {
     expect(screen.getByRole('button', { name: 'Abrir VantiOS' })).toBeTruthy();
   });
 });
+
+describe('AppShell «Ver como» banner (login-as S5)', () => {
+  beforeEach(() => {
+    currentMockTabs = mockTabs;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ success: true, expiresIn: 900 }), { status: 200 })),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the banner with the viewed person when /me reports actingAs', () => {
+    render(
+      React.createElement(AppShell, {
+        username: 'Ana',
+        profile: 'user',
+        canManageSetup: false,
+        actingAsName: 'Ana Pérez',
+        children: React.createElement('div', null, 'content'),
+      }),
+    );
+    const banner = screen.getByRole('region', { name: 'Sesión «Ver como»' });
+    expect(banner.textContent).toContain('Estás viendo como Ana Pérez');
+    expect(within(banner).getByRole('button', { name: 'Salir' })).toBeTruthy();
+  });
+
+  it('shows no banner in an ordinary session', () => {
+    render(
+      React.createElement(AppShell, {
+        username: 'Ana',
+        profile: 'user',
+        canManageSetup: false,
+        children: React.createElement('div', null, 'content'),
+      }),
+    );
+    expect(screen.queryByRole('region', { name: 'Sesión «Ver como»' })).toBeNull();
+  });
+});

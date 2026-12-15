@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AtSign, LogOut, Mail, Pencil, UserCheck, UserX } from 'lucide-react';
+import { AtSign, Eye, LogOut, Mail, Pencil, UserCheck, UserX } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { userStateLabel } from '../../users/access';
@@ -26,11 +26,13 @@ export function ProfilePanel({
   busy,
   onRename,
   onChangeEmail,
+  invitation,
   linkBusy,
   onSendLink,
   onRevokeSessions,
   onDeactivate,
   onReactivate,
+  onLoginAs,
 }: {
   user: AssignableUser;
   /** The signed-in administrator is this person: they cannot deactivate themselves. */
@@ -41,11 +43,15 @@ export function ProfilePanel({
   busy: boolean;
   onRename: () => void;
   onChangeEmail: () => void;
+  /** Where the invitation stands; `undefined` while unknown (the generic link button shows). */
+  invitation?: 'pending' | 'sent' | 'accepted';
   linkBusy: boolean;
   onSendLink: () => void;
   onRevokeSessions: () => void;
   onDeactivate: () => void;
   onReactivate: () => void;
+  /** Present only when «Ver como» may be offered for this person. */
+  onLoginAs?: () => void;
 }) {
   return (
     <aside aria-label="Ficha de la persona" className="space-y-5 min-[1180px]:sticky min-[1180px]:top-0 min-[1180px]:self-start">
@@ -100,6 +106,16 @@ export function ProfilePanel({
           Acceso
         </h2>
         <p className={`${HINT} mb-3`}>La persona elige su contraseña desde un enlace que le llega por correo.</p>
+        {invitation === 'pending' ? (
+          <p
+            role="status"
+            className="mb-3 rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-main"
+          >
+            <b>Invitación pendiente de envío</b>
+            <br />
+            Todavía no le mandamos el correo: no puede entrar hasta que reciba la invitación.
+          </p>
+        ) : null}
         {user.isActive ? (
           <button
             type="button"
@@ -108,7 +124,11 @@ export function ProfilePanel({
             onClick={onSendLink}
           >
             <Mail className="size-4 shrink-0" aria-hidden="true" />
-            Enviar enlace para cambiar contraseña
+            {invitation === 'pending'
+              ? 'Enviar invitación'
+              : invitation === 'sent'
+                ? 'Reenviar invitación'
+                : 'Enviar enlace para cambiar contraseña'}
           </button>
         ) : (
           <p className="text-sm text-text-muted">
@@ -124,6 +144,20 @@ export function ProfilePanel({
           <LogOut className="size-4 shrink-0" aria-hidden="true" />
           Cerrar sesiones
         </button>
+        {onLoginAs ? (
+          <>
+            <button
+              type="button"
+              className={`${setupBtn} mt-2 w-full justify-start`}
+              disabled={busy}
+              onClick={onLoginAs}
+            >
+              <Eye className="size-4 shrink-0" aria-hidden="true" />
+              Ver como
+            </button>
+            <p className={HINT}>Entrás como esta persona para comprobar qué ve y qué puede hacer.</p>
+          </>
+        ) : null}
       </section>
 
       <section aria-labelledby="h-estado" className={CARD}>

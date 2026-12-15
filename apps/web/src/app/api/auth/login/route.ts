@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendFetch } from '@/core/lib/backend/backendFetch';
+import { isInView } from '@/core/auth/loginAs';
 import {
   clearPasswordChangeHint,
   sessionCookieHeader,
   setPasswordChangeHint,
   setSessionCookies,
+  clearViewCookies,
   tokensFromPayload,
 } from '@/core/auth/sessionTokens';
 
@@ -111,6 +113,8 @@ export async function POST(req: NextRequest) {
 
   const response = NextResponse.json({ success: true, expiresIn: tokens.expiresIn });
   setSessionCookies(response, tokens);
+  // A fresh sign-in never inherits a «Ver como» left over from another session.
+  if (isInView(req)) clearViewCookies(response);
   // Set the first-login hint, or clear a leftover one from a previous user on this browser.
   if (await mustChangePassword(req, tokens.accessToken)) setPasswordChangeHint(response);
   else clearPasswordChangeHint(response);

@@ -31,7 +31,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # A new suite: add its `if step` block AND put its name in one shard here.
 SHARD_NAMES=(core records chat vantios_a vantios_b vantios_c)
 SHARD_core=(rls_isolation rbac_engine job_queue tenant_resolution http_hardening api_contracts auth_rust
-  onboarding_rust roles_rust permission_sets_rust users_admin_rust groups_rust muting_rust custom_objects_rust
+  onboarding_rust roles_rust permission_sets_rust users_admin_rust login_as_rust groups_rust muting_rust custom_objects_rust
   navigation_admin_rust settings_rust integrations_rust modules_rust)
 SHARD_records=(records_rust orders_rust sellium_panel_rust orders_n8n_rust catalog_rust cors_rust
   product_media_rust auth_limits object_storage provision_rust)
@@ -364,6 +364,13 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1
+fi
+
+if step login_as_rust; then
+echo "[rust] login_as_rust (Ver como: tool.login-as grant, start refused for administrators/self/other tenant/inactive/no grant, the token acts as the person with actingAs in /me and no refresh token, writes record the administrator in the audits, renew while open, exit, closing sessions / deactivation / losing the grant ends it, temporary password usable, credential routes refused in the view, forged act/las refused)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" JWT_SECRET="$JWT_SECRET" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test login_as_rust -- --ignored --test-threads=1
 fi
 
 if step groups_rust; then
