@@ -71,6 +71,11 @@ test('an administrator renames a user from Setup › Usuarios and the user sees 
   const newName = unique('Renombrado');
   try {
     await admin.goto(tenantUrl('bravik', '/setup/administracion/users'));
+    // The redesigned Setup opens the person's detail first; «Editar nombre» lives in its profile panel.
+    await admin
+      .locator('tr', { hasText: OPERATOR.email })
+      .getByRole('button', { name: /^Abrir a / })
+      .click();
     await admin.getByRole('button', { name: `Editar nombre de ${OPERATOR.email}` }).click();
     const dialog = admin.getByRole('dialog', { name: 'Editar nombre' });
     await dialog.getByLabel('Nombre').fill(newName);
