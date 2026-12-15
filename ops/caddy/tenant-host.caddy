@@ -45,9 +45,13 @@
 #   (/api/chat/messages vs /messages/{id}, /api/chat/display-name vs /display-name/{id})
 #   split by path alone.
 #
+# /internal/* (the API's `/internal/tenant-status`, Caddy's on-demand TLS `ask`) is deliberately NOT
+# in @rust below and must never be added: it is called only by Caddy itself over the docker network
+# (http://core-api:3000/internal/tenant-status), so the public hosts fall through to the web.
+#
 # /health is served by the web (its smoke route); the API's own probes are /readyz and /livez.
 
-bravik.my.vantegrateos.com {
+bravik.my.vantegrateos.com, clisa.my.vantegrateos.com {
 	# Rust-only prefixes. One `path` line on purpose: one matcher, patterns OR-ed.
 	@rust path /api/v1/* /readyz /livez /webhooks/meta/* /api/chat/send /api/chat/messages /api/chat/needs-human /api/chat/display-name /api/chat/folders/* /api/chat/folder-rules /api/chat/folder-rules/* /api/chat/conversations/*/human-in-the-loop /api/chat/conversations/*/display-name /api/chat/conversations/*/rating /api/chat/conversations/*/folder /api/chat/conversations/*/messages/*/retry /api/products /api/products/* /api/categories /api/customers/from-agent /api/admin/products/* /api/assistant-runtime-configs /api/assistant-runtime-configs/* /api/core/media/*
 

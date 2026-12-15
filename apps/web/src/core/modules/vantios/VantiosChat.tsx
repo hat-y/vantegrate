@@ -173,12 +173,20 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
     root.setAttribute(DOCKED_ATTRIBUTE, 'true');
     place();
     window.addEventListener('resize', place);
+    // The chrome changes without a window resize: Setup hides the tab rail, the apps show it.
+    // Watch both bars (a hidden rail collapses to 0) so the top edge follows every route.
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+    const rail = document.querySelector('nav[aria-label="Pestañas de trabajo"]');
+    const header = document.querySelector('header');
+    if (rail) observer?.observe(rail);
+    if (header) observer?.observe(header);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('resize', place);
       root.removeAttribute(DOCKED_ATTRIBUTE);
       root.style.removeProperty('--vantios-panel-top');
     };
-  }, [open, mobile]);
+  }, [open, mobile, pathname]);
 
   // Keep the newest text in view unless the person scrolled up to read.
   useEffect(() => {
@@ -394,6 +402,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
                   showSteps={prefs.showSteps}
                   onResume={chat.resume}
                   onDecide={decide}
+                  onFeedback={chat.rate}
                 />
               ))}
             </div>

@@ -42,6 +42,9 @@ pub const EMPTY_ANSWER: &str = "No pude armar una respuesta. Probá de nuevo.";
 
 const MAX_CONTENT_CHARS: usize = 19_000;
 const MAX_TOOL_NAME_CHARS: usize = 64;
+/// Characters of a tool result kept for diagnosis, and of its arguments when they are not JSON.
+pub const MAX_DETAIL_RESULT_CHARS: usize = 4_000;
+const MAX_DETAIL_ARGS_CHARS: usize = 4_000;
 const FLUSH_EVERY: usize = 16;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(300);
 /// How long the client has to take the terminal event once the run is over.
@@ -88,6 +91,18 @@ pub struct LedgerCall {
     pub cost_micro_usd: i64,
 }
 
+/// What a tool call received and returned, kept apart from the user-facing trace so an
+/// administrator can diagnose a turn (S27). Never sent to the client.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolCallDetail {
+    pub call_id: String,
+    pub tool: String,
+    pub arguments: Value,
+    /// What the model read, clipped to [`MAX_DETAIL_RESULT_CHARS`].
+    pub result: String,
+    pub result_truncated: bool,
+}
+
 /// Everything the store writes when the run ends, in one transaction.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finalized {
@@ -96,6 +111,7 @@ pub struct Finalized {
     pub content: Option<String>,
     pub trace: Vec<VantiosToolTraceDto>,
     pub ledger: Vec<LedgerCall>,
+    pub tool_calls: Vec<ToolCallDetail>,
 }
 
 #[derive(Debug)]
@@ -312,6 +328,7 @@ struct RunState {
     text: String,
     trace: Vec<VantiosToolTraceDto>,
     ledger: Vec<LedgerCall>,
+    details: Vec<ToolCallDetail>,
     ttft_ms: Option<u32>,
     tool_seq: u32,
     /// A write is waiting for the person: the model gets one more round to say so, with no tools.
@@ -419,6 +436,7 @@ async fn finish<S: RunStore>(
             content,
             trace: state.trace,
             ledger: state.ledger,
+            tool_calls: state.details,
         })
         .await;
     let terminal = match (end, finalized) {
@@ -662,7 +680,13 @@ where
         return Err(End::Cancelled);
     }
     let started = Instant::now();
+    let arguments: Value;
     let output = if !allowed {
+        // Refused, but what the model tried to call is exactly what a diagnosis needs to see.
+        arguments = parse_arguments(&call.arguments).map_or_else(
+            |_| Value::String(clip(&call.arguments, MAX_DETAIL_ARGS_CHARS)),
+            |args| detail_arguments(&args),
+        );
         ToolOutput {
             status: VantiosToolStatus::Error,
             summary: "Esa herramienta no está disponible para tu usuario.".to_string(),
@@ -672,21 +696,34 @@ where
         }
     } else {
         match parse_arguments(&call.arguments) {
-            Err(output) => output,
-            Ok(args) => match guarded(
-                &emitter.tx,
-                input.deadline,
-                tools.execute(&call.name, &args),
-            )
-            .await
-            {
-                Guarded::Done(output) => output,
-                Guarded::Cancelled => return Err(End::Cancelled),
-                Guarded::TimedOut => return Err(End::Failed(TIMED_OUT)),
-            },
+            Err(output) => {
+                arguments = Value::String(clip(&call.arguments, MAX_DETAIL_ARGS_CHARS));
+                output
+            }
+            Ok(args) => {
+                arguments = detail_arguments(&args);
+                match guarded(
+                    &emitter.tx,
+                    input.deadline,
+                    tools.execute(&call.name, &args),
+                )
+                .await
+                {
+                    Guarded::Done(output) => output,
+                    Guarded::Cancelled => return Err(End::Cancelled),
+                    Guarded::TimedOut => return Err(End::Failed(TIMED_OUT)),
+                }
+            }
         }
     };
     let duration_ms = millis(started.elapsed());
+    state.details.push(ToolCallDetail {
+        call_id: call_id.clone(),
+        tool: tool.clone(),
+        arguments,
+        result: clip(&output.content, MAX_DETAIL_RESULT_CHARS),
+        result_truncated: output.content.chars().count() > MAX_DETAIL_RESULT_CHARS,
+    });
     state.trace.push(VantiosToolTraceDto {
         call_id: call_id.clone(),
         tool,
@@ -727,6 +764,16 @@ where
         return Err(End::Cancelled);
     }
     Ok(output.content)
+}
+
+/// The arguments as they are kept for diagnosis: as given when small, else a clipped rendering.
+fn detail_arguments(args: &Value) -> Value {
+    let text = args.to_string();
+    if text.chars().count() <= MAX_DETAIL_ARGS_CHARS {
+        args.clone()
+    } else {
+        serde_json::json!({ "_truncated": clip(&text, MAX_DETAIL_ARGS_CHARS) })
+    }
 }
 
 fn parse_arguments(raw: &str) -> Result<Value, ToolOutput> {
@@ -932,6 +979,46 @@ mod tests {
             shared.events[4].data["message_id"],
             done.message_id.to_string()
         );
+    }
+
+    #[tokio::test]
+    async fn every_tool_call_leaves_its_arguments_and_clipped_result_for_diagnosis() {
+        let provider = FakeProvider::new(vec![
+            Ok(vec![
+                Ok(call("c1", "nav.get_menu", r#"{"app":"arconte"}"#)),
+                Ok(call("c2", "records.delete", r#"{"id":"x"}"#)),
+                Ok(call("c3", "nav.get_menu", "no es json")),
+                Ok(done()),
+            ]),
+            Ok(vec![Ok(text("Listo.")), Ok(done())]),
+        ]);
+        let (shared, _, _) = run(&provider, &["nav.get_menu"]).await;
+        let done = shared.finalized.unwrap();
+        let by_id = |n: usize| &done.tool_calls[n];
+        // What the model asked for and what the tool gave back, as the model read it.
+        assert_eq!(by_id(0).tool, "nav.get_menu");
+        assert_eq!(by_id(0).arguments, serde_json::json!({"app": "arconte"}));
+        assert_eq!(by_id(0).result, "<<<DATO>>> ...");
+        assert!(!by_id(0).result_truncated);
+        // A tool outside the catalogue is recorded as refused, with its arguments.
+        assert_eq!(by_id(1).arguments, serde_json::json!({"id": "x"}));
+        assert!(by_id(1).result.contains("No se ejecutó"));
+        // Arguments that are not JSON are kept as the text the model sent.
+        assert_eq!(by_id(2).arguments, Value::String("no es json".into()));
+        assert_eq!(
+            done.tool_calls.len(),
+            done.trace.len(),
+            "one detail per trace entry"
+        );
+    }
+
+    #[test]
+    fn a_long_result_or_long_arguments_are_clipped_for_diagnosis() {
+        let big = serde_json::json!({ "q": "x".repeat(MAX_DETAIL_RESULT_CHARS + 10) });
+        let kept = detail_arguments(&big);
+        assert!(kept.get("_truncated").is_some(), "{kept}");
+        let small = serde_json::json!({ "q": "ok" });
+        assert_eq!(detail_arguments(&small), small);
     }
 
     #[tokio::test]

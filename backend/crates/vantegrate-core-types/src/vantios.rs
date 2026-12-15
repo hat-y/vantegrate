@@ -24,12 +24,17 @@ pub const TOOL_USAGE: &str = "vantios-usage";
 /// See and change the models VantiOS runs on (Setup > VantiOS > Modelos, S26). A normal grant:
 /// setup managers get it from the seed and Permission sets assign or remove it like any other.
 pub const TOOL_MODELS: &str = "vantios-models";
-pub const VANTIOS_TOOLS: [&str; 5] = [
+/// Read other people's VantiOS conversations to diagnose them and export them (Setup > VantiOS >
+/// Conversaciones, S27/S30). A normal grant like the models one: setup managers get it from the
+/// seed and Permission sets assign or remove it. Every opening and export is audited.
+pub const TOOL_CONVERSATIONS: &str = "vantios-conversations";
+pub const VANTIOS_TOOLS: [&str; 6] = [
     TOOL_VANTIOS,
     TOOL_ATTACHMENTS,
     TOOL_VOICE,
     TOOL_USAGE,
     TOOL_MODELS,
+    TOOL_CONVERSATIONS,
 ];
 
 // One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
@@ -117,6 +122,9 @@ pub struct VantiosMessageDto {
     /// The tools the assistant used to answer, in call order. Empty for user messages.
     pub tool_trace: Vec<VantiosToolTraceDto>,
     pub created_at: String,
+    /// The person's own thumb on this answer (S28); absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<VantiosFeedbackDto>,
 }
 
 /// One tool call of an assistant message ("Usó N herramientas · X s").
@@ -763,6 +771,254 @@ pub struct VantiosSuggestionsDto {
     pub is_default: bool,
 }
 
+// ---- Conversations for diagnosis (S27, S28, S30) -------------------------------------------
+
+/// Why a person marked an answer as bad (the chips of «¿Qué estuvo mal?»). A fixed set.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VantiosFeedbackReason {
+    NotUnderstood,
+    WrongData,
+    TooSlow,
+    Other,
+}
+
+impl VantiosFeedbackReason {
+    /// The value stored in `ai_message_feedback.reason`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotUnderstood => "not_understood",
+            Self::WrongData => "wrong_data",
+            Self::TooSlow => "too_slow",
+            Self::Other => "other",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "not_understood" => Some(Self::NotUnderstood),
+            "wrong_data" => Some(Self::WrongData),
+            "too_slow" => Some(Self::TooSlow),
+            "other" => Some(Self::Other),
+            _ => None,
+        }
+    }
+
+    /// The chip as the person reads it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NotUnderstood => "No entendió la pregunta",
+            Self::WrongData => "Datos incorrectos",
+            Self::TooSlow => "Muy lento",
+            Self::Other => "Otro",
+        }
+    }
+}
+
+/// Thumb up or down.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VantiosRating {
+    Up,
+    Down,
+}
+
+/// Body of `PUT /api/v1/ai/messages/:id/feedback`. `reason` and `comment` only go with a thumb
+/// down; the comment has at most 500 characters.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosFeedbackRequest {
+    pub rating: VantiosRating,
+    #[serde(default)]
+    pub reason: Option<VantiosFeedbackReason>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// The mark of the author on one answer.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosFeedbackDto {
+    pub message_id: String,
+    pub rating: VantiosRating,
+    pub reason: Option<VantiosFeedbackReason>,
+    pub comment: Option<String>,
+    pub updated_at: String,
+}
+
+/// One row of `GET /api/v1/admin/vantios/conversations`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationSummaryDto {
+    pub id: String,
+    pub person_id: String,
+    pub person_name: String,
+    pub title: Option<String>,
+    /// `arconte`, `sellium`… the app the conversation was opened from, when known.
+    pub app_slug: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub turns: u32,
+    pub tool_calls: u32,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_in: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_out: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    /// Average total time per answered turn, `null` when none finished.
+    pub avg_latency_ms: Option<u32>,
+    pub errors: u32,
+    pub feedback_up: u32,
+    pub feedback_down: u32,
+}
+
+/// Totals of everything the filters match (not only the page).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationTotalsDto {
+    pub conversations: u32,
+    pub with_errors: u32,
+    pub marked_down: u32,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    pub avg_latency_ms: Option<u32>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationListDto {
+    pub items: Vec<VantiosConversationSummaryDto>,
+    pub totals: VantiosConversationTotalsDto,
+    pub page: u32,
+    pub page_size: u32,
+}
+
+/// Where the person was when asking.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosTurnContextDto {
+    pub app: Option<String>,
+    pub tab: Option<String>,
+    pub record: Option<String>,
+}
+
+/// One tool call of a turn with what it received and returned.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosTurnToolCallDto {
+    pub call_id: String,
+    pub tool: String,
+    pub label: String,
+    pub status: VantiosToolStatus,
+    pub duration_ms: u32,
+    pub summary: String,
+    /// What the model asked for; `null` in turns that predate this record.
+    pub arguments: Option<serde_json::Value>,
+    /// What the tool gave back to the model (clipped); `null` in turns that predate this record.
+    pub result: Option<String>,
+    pub result_truncated: bool,
+    /// The pending action this call proposed, when it did.
+    pub pending_action_id: Option<String>,
+}
+
+/// A write the assistant proposed in the turn, with what the person decided.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosTurnActionDto {
+    pub id: String,
+    pub tool: String,
+    pub title: String,
+    pub summary: String,
+    pub status: VantiosPendingStatus,
+    pub proposed_at: String,
+    pub decided_at: Option<String>,
+    /// Milliseconds between the proposal and the decision.
+    pub wait_ms: Option<u32>,
+    /// The person who decided (always the owner of the conversation).
+    pub decided_by: Option<String>,
+    pub payload: serde_json::Value,
+}
+
+/// One question and everything that happened to answer it.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationTurnDto {
+    pub n: u32,
+    pub asked_at: String,
+    pub question_message_id: String,
+    pub question: String,
+    pub context: VantiosTurnContextDto,
+    pub tool_calls: Vec<VantiosTurnToolCallDto>,
+    pub answer_message_id: Option<String>,
+    pub answer: Option<String>,
+    /// The answer was cut (cancelled or interrupted).
+    pub partial: bool,
+    pub model: Option<String>,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_in: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_out: i64,
+    pub ttft_ms: Option<u32>,
+    pub total_ms: Option<u32>,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub core_version: Option<String>,
+    pub profile_version: Option<u32>,
+    pub pending_action: Option<VantiosTurnActionDto>,
+    pub feedback: Option<VantiosFeedbackDto>,
+}
+
+/// `GET /api/v1/admin/vantios/conversations/:id`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationDetailDto {
+    pub id: String,
+    pub person_id: String,
+    pub person_name: String,
+    pub person_role: Option<String>,
+    pub title: Option<String>,
+    pub app_slug: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// When the retention job will delete it (last activity + the client's retention days).
+    pub deletes_at: String,
+    pub totals: VantiosConversationTotalsDetailDto,
+    pub turns: Vec<VantiosConversationTurnDto>,
+}
+
+/// Totals of one conversation (the strip over the detail).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosConversationTotalsDetailDto {
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_in: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub tokens_out: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub total_ms: i64,
+    pub errors: u32,
+    pub feedback_up: u32,
+    pub feedback_down: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -852,6 +1108,7 @@ mod tests {
             content: "hola".into(),
             tool_trace: vec![],
             created_at: "2026-12-11T10:00:00+00:00".into(),
+            feedback: None,
         };
         assert_eq!(
             serde_json::to_value(&message).unwrap(),
@@ -916,5 +1173,43 @@ mod tests {
             assert_eq!(grant.resource_key, key);
         }
         assert_eq!(seen.len(), 15);
+    }
+
+    #[test]
+    fn the_conversations_grant_is_a_normal_tool_grant_that_setup_managers_get() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        assert_eq!(TOOL_CONVERSATIONS, "vantios-conversations");
+        assert!(is_valid_resource_key(
+            ResourceType::Tool,
+            TOOL_CONVERSATIONS
+        ));
+        let grant = parse_permission("tool.vantios-conversations:execute").unwrap();
+        assert_eq!(grant.resource_key, TOOL_CONVERSATIONS);
+        assert!(VANTIOS_TOOLS.contains(&TOOL_CONVERSATIONS));
+        assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_CONVERSATIONS));
+    }
+
+    #[test]
+    fn feedback_reasons_are_a_closed_set_with_stable_stored_values() {
+        for (raw, reason) in [
+            ("not_understood", VantiosFeedbackReason::NotUnderstood),
+            ("wrong_data", VantiosFeedbackReason::WrongData),
+            ("too_slow", VantiosFeedbackReason::TooSlow),
+            ("other", VantiosFeedbackReason::Other),
+        ] {
+            assert_eq!(VantiosFeedbackReason::parse(raw), Some(reason));
+            assert_eq!(reason.as_str(), raw);
+            let wire: VantiosFeedbackRequest =
+                serde_json::from_value(json!({"rating":"down","reason":raw})).unwrap();
+            assert_eq!(wire.reason, Some(reason));
+        }
+        assert_eq!(VantiosFeedbackReason::parse("slow"), None);
+        assert!(
+            serde_json::from_value::<VantiosFeedbackRequest>(
+                json!({"rating":"down","reason":"slow"})
+            )
+            .is_err()
+        );
+        assert!(serde_json::from_value::<VantiosFeedbackRequest>(json!({"rating":"meh"})).is_err());
     }
 }

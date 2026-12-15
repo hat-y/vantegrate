@@ -14,6 +14,7 @@ mod licence_guard;
 
 mod actions;
 mod conversations;
+mod diagnosis;
 mod orders;
 mod permissions;
 mod setup;

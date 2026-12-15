@@ -75,6 +75,10 @@ export function proxyToBack(opts: {
   path: string;
   method: string;
   bodyText?: string;
+  /** Query string including `?` (filters of a list); empty when omitted. */
+  search?: string;
+  /** Relay a non-JSON success body (a text export) with the upstream `Content-Type`. */
+  binary?: boolean;
 }): Promise<NextResponse> {
   // Public Host comes from the ambient Next request (see backendFetch).
   return proxyToBackend({
@@ -82,7 +86,8 @@ export function proxyToBack(opts: {
     path: opts.path,
     method: opts.method,
     bodyText: opts.bodyText ?? '',
-    search: '',
+    search: opts.search ?? '',
+    binary: opts.binary,
     cookieHeader: opts.cookieHeader,
     timeoutMs: 60_000,
     messages: {

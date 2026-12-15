@@ -16,6 +16,7 @@
 //! | `GET /draft/diff`, `POST /draft/review` | line diff against the published version; checks before publishing |
 //! | `GET /models` | the selectable models with prices: OpenRouter's catalogue, or the built-in table. Needs the models grant (below) |
 //! | `GET`/`PUT /models-settings` | the standard and light models (S26). Needs the licence and the grant `tool.vantios-models:execute` (a normal grant, included in the administrator sets; no `setup:manage` needed), re-read inside the write's transaction; the deep model is kept in the table and neither read nor written here |
+//! | `GET /conversations`, `GET /conversations/:id`, `GET /conversations/:id/export` | other people's conversations to diagnose them (S27, S30): the licence and the grant `tool.vantios-conversations:execute`, re-read inside the transaction; opening or exporting one writes an audit row (see [`super::conversations`]) |
 //! | `GET /usage` | the month so far: cost, budget, top 5 users, every user with their cap, split by source, per day and per model |
 //!
 //! The instructions of a client never give permissions (the core says so, and the review warns).
@@ -82,6 +83,12 @@ pub fn routes() -> Router<AppState> {
         .route("/versions/{n}", get(read_version))
         .route("/versions/{n}/restore", post(restore_version))
         .route("/usage", get(read_usage))
+        .route("/conversations", get(super::conversations::list))
+        .route("/conversations/{id}", get(super::conversations::detail))
+        .route(
+            "/conversations/{id}/export",
+            get(super::conversations::export),
+        )
         .route("/playground", post(super::playground::run))
 }
 

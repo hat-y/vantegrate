@@ -50,9 +50,15 @@ export async function GET(req: NextRequest, ctx: Ctx) {
  * the whole history. Anything else answers 405 here instead of reaching the backend.
  */
 function manageable(method: 'PATCH' | 'DELETE', path: string[]): boolean {
+  if (method === 'DELETE' && isFeedback(path)) return true;
   if (path[0] !== 'threads') return false;
   if (method === 'PATCH') return path.length === 2;
   return path.length === 1 || path.length === 2;
+}
+
+/** `messages/:id/feedback`: the author's 👍/👎 on one answer (S28), written with PUT and withdrawn with DELETE. */
+function isFeedback(path: string[]): boolean {
+  return path.length === 3 && path[0] === 'messages' && path[2] === 'feedback';
 }
 
 function notAllowed(allow: string) {
@@ -69,6 +75,12 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   if (!manageable('DELETE', path ?? [])) return notAllowed('GET, POST');
   return relay(req, path ?? [], 'DELETE');
+}
+
+export async function PUT(req: NextRequest, ctx: Ctx) {
+  const { path } = await ctx.params;
+  if (!isFeedback(path ?? [])) return notAllowed('GET, POST');
+  return relay(req, path ?? [], 'PUT');
 }
 
 export async function POST(req: NextRequest, ctx: Ctx) {

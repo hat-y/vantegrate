@@ -34,6 +34,13 @@ pub fn slug_from_host(host: &str, base_domain: &str) -> Option<String> {
     is_valid_slug(slug).then(|| slug.to_string())
 }
 
+/// Slug named by the `domain` Caddy sends to its on-demand TLS `ask` endpoint: only
+/// `<slug>.<base_domain>` qualifies (same rules as [`slug_from_host`]; Caddy sends the bare
+/// host, but a port or one trailing dot is tolerated and changes nothing about the answer).
+pub fn ask_domain_slug(domain: &str, base_domain: &str) -> Option<String> {
+    slug_from_host(domain, base_domain)
+}
+
 /// Tenant slug of a request, from the `Host` header and/or the authority of an absolute-form
 /// request target (`GET http://acme.localhost/ ...`, HTTP/2 `:authority`).
 ///
@@ -93,7 +100,27 @@ pub async fn resolve_tenant(
 
 #[cfg(test)]
 mod tests {
-    use super::{slug_from_host as slug, slug_from_request};
+    use super::{ask_domain_slug, slug_from_host as slug, slug_from_request};
+
+    #[test]
+    fn ask_domain_names_exactly_one_tenant_label_under_the_base_domain() {
+        let ask = |d: &str| ask_domain_slug(d, "my.example.com");
+        assert_eq!(ask("acme.my.example.com").as_deref(), Some("acme"));
+        assert_eq!(ask("ACME.My.Example.com").as_deref(), Some("acme"));
+        for no in [
+            "my.example.com",      // apex
+            "a.b.my.example.com",  // nested
+            "acme.example.com",    // sibling zone
+            "acme.my.example.org", // other domain
+            "acme.my.example.com.evil.test",
+            "xmy.example.com",
+            "-acme.my.example.com",
+            "",
+            " ",
+        ] {
+            assert_eq!(ask(no), None, "{no:?}");
+        }
+    }
 
     #[test]
     fn extracts_the_single_label_before_the_base_domain() {

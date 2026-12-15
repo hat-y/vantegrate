@@ -67,7 +67,7 @@ async function revokeOperatorConfirm(page: Page): Promise<void> {
   await confirmBox.click();
   await expect(confirmBox).not.toBeChecked();
   await clickSave(page);
-  await expect(page.getByText('Guardaste los cambios de «Operador».')).toBeVisible();
+  await expect(page.getByText('Guardaste los cambios de «Operador de Sellium».')).toBeVisible();
   await expect(confirmBox).not.toBeChecked();
 }
 
@@ -195,16 +195,22 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: the four VantiOS pages (General, Modelos, Consumo y topes, Instrucciones) render for the administrator, without permissions', async ({ browser }, info) => {
+  test('setup: the VantiOS pages (General, Modelos, Consumo y topes, Instrucciones, Conversaciones) render for the administrator, without permissions', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     try {
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
       await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
-      // The group has exactly these four entries, in this order: Modelos comes with the admin grant (S26).
+      // The group has exactly these entries, in this order: Modelos (S26) and Conversaciones (S27) come with the admin grants.
       const entries = page
         .getByRole('navigation', { name: 'VantiOS', exact: true })
         .locator('a[href^="/setup/administracion/vantios"]');
-      await expect(entries).toHaveText(['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']);
+      await expect(entries).toHaveText([
+        'General',
+        'Modelos',
+        'Consumo y topes',
+        'Instrucciones por cliente',
+        'Conversaciones',
+      ]);
       // General: no permissions, no actions table, nothing about grants (S19).
       await expect(page.getByText('Herramientas y permisos')).toHaveCount(0);
       await expect(page.getByText('Acciones que pueden cambiar datos')).toHaveCount(0);
@@ -401,7 +407,7 @@ test.describe('VantiOS chat', () => {
 
       // Open the operator set (holds orders:edit, no VantiOS grant) in Permission Sets.
       await openVantiosPane(page);
-      await expect(page.getByRole('heading', { level: 1, name: 'Operador', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Operador de Sellium', exact: true })).toBeVisible();
       const confirmBox = page.getByRole('switch', { name: 'Confirmar pedido' });
       await expect(confirmBox).not.toBeChecked();
       await expect(page.getByRole('region', { name: 'Cambios sin guardar' })).toHaveCount(0); // nothing to save until a change
@@ -410,7 +416,7 @@ test.describe('VantiOS chat', () => {
       await shot(page, info, 'permission-set-vantios-pane');
       await clickSave(page);
       granted = true;
-      await expect(page.getByText('Guardaste los cambios de «Operador».')).toBeVisible();
+      await expect(page.getByText('Guardaste los cambios de «Operador de Sellium».')).toBeVisible();
       await expect(page.getByRole('region', { name: 'Cambios sin guardar' })).toHaveCount(0);
       await expect(confirmBox).toBeChecked();
 

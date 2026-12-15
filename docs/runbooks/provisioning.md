@@ -1,14 +1,53 @@
 # Runbook: provisionar un tenant de producción
 
+## Alta de un cliente nuevo (flujo normal)
+
+1. Escribir `deploy/tenants/<slug>.toml` (ver «Archivo de tenant»): licencias, perfiles, permission
+   sets y el admin inicial con su email real. Copiar uno existente (`clisa.toml`) es lo más rápido.
+2. Abrir un PR. El check `backend` carga todos los archivos de `deploy/tenants/` y falla si alguno
+   no es válido (slug distinto del nombre del archivo, módulo desconocido, `CHANGE-ME`, etc.).
+3. Mergear. El workflow `provision` corre solo para cada archivo agregado o modificado, detrás del
+   environment `production` (si tiene aprobación, aprobarlo en Actions), copia el archivo a la VM,
+   corre `provision` y reinicia `core-api` para que tome licencias y permisos. El log muestra solo
+   `invitations sent: N`.
+4. El admin recibe el mail de invitación (48 h) con el link a `https://<slug>.my.vantegrateos.com`.
+   Si vence sin usarse, volver a correr el workflow (Actions › provision › Run workflow, `tenant`
+   = slug) reenvía la invitación.
+5. Dominio: mientras no esté el comodín `*.my.vantegrateos.com` con TLS on demand (T4 de
+   `odd/tasks/tenant-onboarding-automation.md`), sumar el host a la línea de tenants de
+   Vantegrate en el template de Caddy de braviktools-back (`scripts/platform/templates/Caddyfile`)
+   y en `ops/caddy/tenant-host.caddy`. El DNS ya es comodín.
+
+Cuidados:
+
+- El workflow necesita en la VM el binario y el compose que invitan por mail: desplegar con
+  `backend-cd` antes del primer merge de un tenant. Con un binario viejo no se filtra nada, pero
+  no sale ninguna invitación (`invitations sent: 0`).
+- `provision` comparte la cola de concurrencia `backend-cd`: GitHub deja una sola corrida pendiente
+  por grupo. Si se mergean dos tenants seguidos, o un tenant mientras corre un deploy, revisar en
+  Actions que cada `provision` haya terminado; si alguno quedó cancelado, lanzarlo a mano.
+- Cada corrida reaplica el archivo: lo editado a mano en Setup para lo que el archivo declara se
+  pierde. Los cambios permanentes de permisos van en el archivo, por PR.
+
+## Comando
+
 Comando (T15, ADR-0001 D67):
 
 ```
 MIGRATION_DATABASE_URL=postgres://vantegrate_migrator:...@host/db \
+BASE_DOMAIN=... SMTP_USERNAME=... SMTP_PASSWORD=... \
   vantegrate-core-api provision --file deploy/tenants/<slug>.toml
 ```
 
 Corre como rol migrador (el rol de la app no puede escribir `tenants`). No usa `SEED_PASSWORD` ni
 `dev_fixture`: `seed-dev` es solo para desarrollo y tests.
+
+Necesita además el correo y el dominio, con las mismas variables que `core-api` (en producción las
+pasa el servicio `provision` del compose desde `vars.env`): `SMTP_USERNAME` y `SMTP_PASSWORD`
+(más `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_SECURITY` si no es Gmail), `BASE_DOMAIN` y,
+opcional, `PUBLIC_WEB_URL_TEMPLATE` (con `{slug}`; por defecto `https://{slug}.<BASE_DOMAIN>`).
+Sin SMTP configurado el comando **falla antes de tocar la base** nombrando la variable que falta:
+no se crean usuarios que nadie podría usar.
 
 ## Archivo de tenant
 
@@ -28,35 +67,48 @@ En **una transacción por tenant** y con el mismo código que `seed-dev`: crea o
 tenant, perfiles, roles, permission sets, grupos y muting, objetos del sistema, navegación core,
 herramientas de la consola de chat y licencias (`tenant_modules`), y crea los usuarios listados.
 
-- Usuario nuevo: contraseña aleatoria de un solo uso (32 caracteres, 192 bits); se guarda solo el
-  hash argon2id y se imprime **una vez** `email<TAB>password` en stdout (los mensajes van a stderr).
-  Guardarla en el gestor de secretos y entregarla por un canal seguro. El usuario queda con
-  `must_change_password = true`: puede iniciar sesión, pero toda ruta de la API (salvo `/me`,
-  `logout`, `refresh` y `POST /api/v1/auth/password`) responde 403 `PASSWORD_CHANGE_REQUIRED` y la
-  web lo lleva a `/account/password` hasta que elija una contraseña propia.
-- Usuario existente: no se toca (ni contraseña, ni rol, ni asignaciones).
-- Idempotente: una segunda corrida no cambia nada ni imprime contraseñas. Cada corrida reaplica
+- Usuario nuevo: se crea sin contraseña (hash argon2id de un valor aleatorio que nadie conoce) y con
+  `must_change_password = true`, y **recibe por correo la misma invitación que manda Setup ›
+  Usuarios** (enlace de un solo uso, válido 48 h, `https://<slug>.<BASE_DOMAIN>/restablecer-contrasena`).
+  El enlace se guarda (solo su hash) en la misma transacción que el usuario y el correo sale después
+  del commit. Al abrir el enlace la persona elige su contraseña, se limpia `must_change_password`
+  y puede entrar. No se imprime ni se guarda ningún secreto: stdout es una línea
+  `invited<TAB>email` por cada correo enviado (los mensajes van a stderr).
+- Usuario existente: no se toca (ni contraseña, ni rol, ni asignaciones) y no recibe correo. Una
+  sola excepción: si nunca canjeó la invitación (sigue con `must_change_password`), tuvo un enlace y
+  hoy no tiene ninguno vigente (venció a las 48 h o el correo no salió), la corrida le emite un
+  enlace nuevo y se lo manda; nada más de ese usuario cambia.
+- Si un correo no se puede enviar (SMTP caído, rechazado): los datos ya están guardados; el comando
+  lista en stderr `invitation not sent to <email>: ...`, sale con código distinto de cero y retira
+  el enlace de ese usuario. **Volver a correr el mismo comando** (arreglado el correo) lo reinvita
+  solo a él; los que ya recibieron su correo no reciben otro mientras su enlace siga vigente.
+- Idempotente: una segunda corrida inmediata no cambia nada, no manda correos ni imprime nada. Cada corrida reaplica
   nombre del tenant, perfiles, permission sets y sus grants, grupos y licencias desde el archivo:
   editar eso a mano en la UI se pierde en la próxima corrida; para cambios permanentes, editar el
   archivo.
 
-## Primer ingreso y cambio de contraseña
+## Primer ingreso
 
-La contraseña impresa es temporal (S29, como Salesforce). Al cambiarla en `POST /api/v1/auth/password`
-(`currentPassword` = la impresa, `newPassword` de al menos 12 caracteres, distinta de la actual y del
-email) se limpia el flag y se revocan las demás sesiones del usuario; la sesión que hizo el cambio
-sigue activa. Los usuarios de `seed-dev` y los creados con `register` no tienen el flag.
+La persona abre el enlace del correo y elige su contraseña (`POST /api/v1/auth/password/reset`:
+al menos 12 caracteres, política habitual): se limpia `must_change_password`, se revocan sus
+sesiones y ya inicia sesión sin pasar por `PASSWORD_CHANGE_REQUIRED`. Un enlace usado o vencido
+responde 410; para volver a invitarla, corré `provision` de nuevo (si venció) o usá Setup ›
+Usuarios › reenviar enlace. Los usuarios creados por versiones anteriores con contraseña de un solo
+uso no tienen enlaces: `provision` no los toca.
 
 ## Verificación
 
-`scripts/contracts/run-rust.sh` ejecuta la suite `provision_rust` (primer run, login con la
-contraseña impresa, segundo run sin cambios ni salida, rechazo de `dev_fixture` y `CHANGE-ME`,
-usuarios existentes intactos, usuarios aprovisionados con `mustChangePassword` y bloqueados con 403
-`PASSWORD_CHANGE_REQUIRED` hasta cambiar la contraseña).
+`scripts/contracts/run-rust.sh` ejecuta la suite `provision_rust` contra un servidor SMTP de prueba
+(primer run: un correo por usuario nuevo con enlace a `https://<slug>...`, sin contraseña en la
+salida, canje del enlace y login sin `PASSWORD_CHANGE_REQUIRED`; segundo run sin cambios, correos ni
+salida; envío fallido informado, exit distinto de cero y reinvitación en la corrida siguiente;
+SMTP o dominio faltante rechazado sin escribir en la base; rechazo de `dev_fixture` y `CHANGE-ME`;
+usuarios existentes intactos).
 
 ## Desde GitHub (workflow `provision`)
 
 Actions › provision › Run workflow (tenant `bravik`), con aprobación del entorno `production`.
 Copia `deploy/tenants/<slug>.toml` a `/opt/vantegrate-core/tenants/`, corre `provision` y recrea
-`core-api`. Descarta el stdout (las contraseñas de usuarios nuevos nunca llegan al log): a los
-usuarios nuevos se les manda el enlace desde Setup › Usuarios.
+`core-api`. `provision` invita por correo a los usuarios nuevos con las variables SMTP de `vars.env`
+(el servicio `provision` del compose las recibe); el stdout ya no lleva secretos, solo
+`invited<TAB>email`.

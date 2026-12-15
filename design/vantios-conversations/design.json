@@ -1,0 +1,42 @@
+{
+  "title": "VantiOS · Conversaciones y 👍/👎",
+  "brief": "Pantalla de Setup › VantiOS › Conversaciones para que un administrador revise las conversaciones del asistente (lista con filtros y detalle por turno con herramientas, resultados, modelo, tokens, costo, latencia y errores), más el 👍/👎 con comentario en el chat.",
+  "feature": "odd/tasks/vantios-chat.md",
+  "artboards": [
+    {
+      "file": "01-bandeja-y-detalle.html",
+      "title": "Bandeja y detalle",
+      "tradeoff": "Como una bandeja de correo: lista a la izquierda y la conversación a la derecha; rápido para recorrer muchas, poco espacio para el detalle técnico",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "02-tabla-y-linea-de-tiempo.html",
+      "title": "Tabla y línea de tiempo",
+      "tradeoff": "Tabla densa con métricas por conversación y un detalle en línea de tiempo con cada paso; ideal para diagnosticar, más cargado",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "03-chat-con-inspector.html",
+      "title": "Chat con inspector",
+      "tradeoff": "Se lee como el chat que vio la persona y cada respuesta abre un inspector técnico al costado; muy natural, menos comparativo entre conversaciones",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "04-detalle-de-conversacion.html",
+      "title": "Tabla y línea de tiempo · detalle completo",
+      "tradeoff": "La conversación completa a página entera, con cada paso y su diagnóstico; para revisar una sola conversación a fondo",
+      "width": 1440,
+      "height": 1400
+    },
+    {
+      "file": "05-tabla-y-conversacion.html",
+      "title": "Tabla → conversación (chat + línea de tiempo)",
+      "tradeoff": "Simple: la tabla para encontrar y, al entrar, el chat como lo vio la persona junto a su línea de tiempo; menos detalle técnico a primera vista",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

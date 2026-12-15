@@ -42,7 +42,8 @@ STORAGE_S3_REGION=
 STORAGE_S3_PATH_STYLE=
 # Invitation and password-recovery emails (SMTP, e.g. Gmail with an app password: host
 # smtp.gmail.com, port 587, STARTTLS). Blank username/password = the mailer is off and the admin
-# actions answer 503 EMAIL_NOT_SENT. SMTP_FROM is "Vantegrate <address>".
+# actions answer 503 EMAIL_NOT_SENT and `provision` refuses to run (it invites the users it creates
+# with these same settings and BASE_DOMAIN / PUBLIC_WEB_URL_TEMPLATE). SMTP_FROM is "Vantegrate <address>".
 SMTP_HOST=
 SMTP_PORT=
 SMTP_USERNAME=
