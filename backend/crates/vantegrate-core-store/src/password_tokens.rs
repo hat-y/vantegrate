@@ -1,6 +1,8 @@
 //! Single-use password links (migration 0054, user-onboarding S4). Only the SHA-256 hex of the
 //! token is stored; every query runs on a [`TenantTx`], so RLS scopes it to the request's tenant
-//! and a token of another tenant looks exactly like an unknown one.
+//! and a token of another tenant looks exactly like an unknown one. These queries only see the
+//! `invite` and `reset` purposes: an `email_change` link (migration 0057, see `user_admin`) can
+//! never be redeemed as a password link.
 
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
@@ -146,7 +148,7 @@ impl TenantTx {
                     u.display_name, u.is_active \
              FROM password_tokens t \
              JOIN users u ON u.id = t.user_id AND u.tenant_id = t.tenant_id \
-             WHERE t.token_hash = $1",
+             WHERE t.token_hash = $1 AND t.purpose IN ('invite', 'reset')",
         )
         .bind(token_hash)
         .fetch_optional(&mut **self)
@@ -178,7 +180,8 @@ impl TenantTx {
     ) -> Result<ConsumeOutcome, StoreError> {
         let consumed: Option<(Uuid, String)> = sqlx::query_as(
             "UPDATE password_tokens t SET used_at = now() \
-             WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now() \
+             WHERE t.token_hash = $1 AND t.purpose IN ('invite', 'reset') \
+               AND t.used_at IS NULL AND t.expires_at > now() \
                AND EXISTS (SELECT 1 FROM users u \
                            WHERE u.id = t.user_id AND u.tenant_id = t.tenant_id AND u.is_active \
                            FOR UPDATE) \
@@ -197,7 +200,7 @@ impl TenantTx {
         }
         let known: Option<(bool, bool)> = sqlx::query_as(
             "SELECT used_at IS NOT NULL, expires_at <= now() FROM password_tokens \
-             WHERE token_hash = $1",
+             WHERE token_hash = $1 AND purpose IN ('invite', 'reset')",
         )
         .bind(token_hash)
         .fetch_optional(&mut **self)
@@ -216,7 +219,8 @@ impl TenantTx {
     ) -> Result<(), StoreError> {
         sqlx::query(
             "UPDATE password_tokens SET used_at = now() \
-             WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()",
+             WHERE user_id = $1 AND purpose IN ('invite', 'reset') \
+               AND used_at IS NULL AND expires_at > now()",
         )
         .bind(user_id)
         .execute(&mut **self)

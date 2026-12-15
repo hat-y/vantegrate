@@ -262,3 +262,80 @@ async fn malformed_keys_and_ids_are_client_errors_and_never_a_server_error() {
         .await
         .assert_status(204);
 }
+
+/// User-admin T4 (S6): the group list carries the people assigned, counting only active users
+/// and non-expired memberships, and never those of another tenant's group with the same key.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_list_counts_the_people_assigned_to_each_group() {
+    let (h, gh, pool) = (host("acme"), host("globex"), sql().await);
+    let (t, gt) = (admin(&h).await, admin(&gh).await);
+    let k = key("cg");
+    group(&h, &t, &k, &[]).await;
+    group(&gh, &gt, &k, &[]).await;
+    let count = |host: String, t: String, k: String| async move {
+        let res = call(
+            Method::GET,
+            &host,
+            "/api/v1/permission-set-groups",
+            Some(&t),
+            None,
+        )
+        .await;
+        res.assert_status(200);
+        let g = res.body["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["key"] == k.as_str())
+            .unwrap()
+            .clone();
+        g["peopleAssigned"].clone()
+    };
+    assert_eq!(count(h.clone(), t.clone(), k.clone()).await, json!(0));
+
+    let (active, inactive, expired, permanent) = (
+        new_user(&h, &t).await.0,
+        new_user(&h, &t).await.0,
+        new_user(&h, &t).await.0,
+        new_user(&h, &t).await.0,
+    );
+    join(&h, &t, &active, &k, Value::Null)
+        .await
+        .assert_status(204);
+    join(&h, &t, &permanent, &k, json!(iso(3_600_000)))
+        .await
+        .assert_status(204);
+    join(&h, &t, &inactive, &k, Value::Null)
+        .await
+        .assert_status(204);
+    join(&h, &t, &expired, &k, json!(iso(3_600_000)))
+        .await
+        .assert_status(204);
+    let tenant: Uuid = sqlx::query_scalar("SELECT id FROM tenants WHERE slug = 'acme'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET is_active = false WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant)
+        .bind(Uuid::parse_str(&inactive).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE user_permission_set_groups SET expiration_date = now() - interval '1 hour' \
+         WHERE tenant_id = $1 AND user_id = $2",
+    )
+    .bind(tenant)
+    .bind(Uuid::parse_str(&expired).unwrap())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let other = new_user(&gh, &gt).await.0;
+    join(&gh, &gt, &other, &k, Value::Null)
+        .await
+        .assert_status(204);
+
+    assert_eq!(count(h.clone(), t.clone(), k.clone()).await, json!(2));
+    assert_eq!(count(gh, gt, k).await, json!(1));
+}

@@ -138,6 +138,24 @@ impl TenantTx {
             .collect())
     }
 
+    /// People assigned to every group that has any, from ONE aggregate query: active users with a
+    /// non-expired assignment.
+    pub async fn group_people(&mut self) -> Result<BTreeMap<Uuid, u32>, StoreError> {
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT a.permission_set_group_id, count(DISTINCT a.user_id) \
+             FROM user_permission_set_groups a \
+             JOIN users u ON u.id = a.user_id AND u.tenant_id = a.tenant_id \
+             WHERE u.is_active AND (a.expiration_date IS NULL OR a.expiration_date > now()) \
+             GROUP BY a.permission_set_group_id",
+        )
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, n)| (id, u32::try_from(n).unwrap_or(u32::MAX)))
+            .collect())
+    }
+
     pub async fn find_group(&mut self, key: &str) -> Result<Option<GroupRow>, StoreError> {
         let record: Option<GroupRecord> =
             sqlx::query_as(&format!("{GROUP_SELECT} WHERE g.key = $1"))

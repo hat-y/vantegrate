@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Mail, Pencil } from 'lucide-react';
+import { AtSign, LogOut, Mail, Pencil, UserCheck, UserX } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { userStateLabel } from '../../users/access';
@@ -14,21 +14,6 @@ export function initialsOf(user: Pick<AssignableUser, 'displayName' | 'email'>):
   return letters.join('').toUpperCase();
 }
 
-/** A thing that needs a backend that does not exist yet: shown, not clickable. */
-function SoonRow({ label }: { label: string }) {
-  return (
-    <div
-      aria-disabled="true"
-      className="flex cursor-not-allowed items-center justify-between gap-3 border-t border-border-subtle py-2 text-sm text-text-muted first:border-t-0"
-    >
-      <span>{label}</span>
-      <span className="whitespace-nowrap rounded-full border border-dashed border-border-strong px-2 py-0.5 text-xs font-medium">
-        Próximamente
-      </span>
-    </div>
-  );
-}
-
 const CARD = 'rounded-xl border border-border-subtle bg-surface p-5';
 const H2 = 'font-display text-lg font-semibold text-text-main';
 const HINT = 'mt-1 text-xs text-text-muted';
@@ -36,14 +21,31 @@ const HINT = 'mt-1 text-xs text-text-muted';
 /** Right column of the user detail: who the person is, how they get in and their state. */
 export function ProfilePanel({
   user,
+  isSelf,
+  pendingEmail,
+  busy,
   onRename,
+  onChangeEmail,
   linkBusy,
   onSendLink,
+  onRevokeSessions,
+  onDeactivate,
+  onReactivate,
 }: {
   user: AssignableUser;
+  /** The signed-in administrator is this person: they cannot deactivate themselves. */
+  isSelf: boolean;
+  /** An email change was requested in this visit and is waiting for the new address to confirm it. */
+  pendingEmail: string | null;
+  /** An action is running: the buttons wait. */
+  busy: boolean;
   onRename: () => void;
+  onChangeEmail: () => void;
   linkBusy: boolean;
   onSendLink: () => void;
+  onRevokeSessions: () => void;
+  onDeactivate: () => void;
+  onReactivate: () => void;
 }) {
   return (
     <aside aria-label="Ficha de la persona" className="space-y-5 min-[1180px]:sticky min-[1180px]:top-0 min-[1180px]:self-start">
@@ -72,8 +74,25 @@ export function ProfilePanel({
           <Pencil className="size-4 shrink-0" aria-hidden="true" />
           Editar nombre
         </button>
-        <SoonRow label="Cambiar email" />
-        <p className={HINT}>Al cambiar el email avisaremos a los dos correos.</p>
+        {user.isActive ? (
+          <>
+            <button type="button" className={`${setupBtn} w-full justify-start`} onClick={onChangeEmail}>
+              <AtSign className="size-4 shrink-0" aria-hidden="true" />
+              Cambiar email
+            </button>
+            <p className={HINT}>Al cambiar el email avisaremos a los dos correos.</p>
+          </>
+        ) : (
+          <p className={HINT}>Está inactivo: reactivalo para poder cambiarle el email.</p>
+        )}
+        {pendingEmail ? (
+          <p
+            role="status"
+            className="mt-2 rounded-lg border border-border-subtle bg-surface-alt px-3 py-2 text-xs text-text-main"
+          >
+            <b>Cambio pendiente:</b> esperamos que confirme {pendingEmail}. Mientras tanto entra con {user.email}.
+          </p>
+        ) : null}
       </section>
 
       <section aria-labelledby="h-acceso" className={CARD}>
@@ -96,9 +115,15 @@ export function ProfilePanel({
             Está inactivo: no se le puede enviar un enlace hasta que vuelva a estar activo.
           </p>
         )}
-        <div className="mt-2">
-          <SoonRow label="Cerrar sesiones" />
-        </div>
+        <button
+          type="button"
+          className={`${setupBtn} mt-2 w-full justify-start`}
+          disabled={busy}
+          onClick={onRevokeSessions}
+        >
+          <LogOut className="size-4 shrink-0" aria-hidden="true" />
+          Cerrar sesiones
+        </button>
       </section>
 
       <section aria-labelledby="h-estado" className={CARD}>
@@ -106,7 +131,29 @@ export function ProfilePanel({
           Estado
         </h2>
         <p className={`${HINT} mb-2`}>Si está inactiva, no puede entrar.</p>
-        <SoonRow label="Desactivar" />
+        {!user.isActive ? (
+          <button
+            type="button"
+            className={`${setupBtn} w-full justify-start`}
+            disabled={busy}
+            onClick={onReactivate}
+          >
+            <UserCheck className="size-4 shrink-0" aria-hidden="true" />
+            Reactivar
+          </button>
+        ) : isSelf ? (
+          <p className="text-sm text-text-muted">No podés desactivar tu propia cuenta.</p>
+        ) : (
+          <button
+            type="button"
+            className={`${setupBtn} w-full justify-start text-status-danger`}
+            disabled={busy}
+            onClick={onDeactivate}
+          >
+            <UserX className="size-4 shrink-0" aria-hidden="true" />
+            Desactivar
+          </button>
+        )}
       </section>
     </aside>
   );

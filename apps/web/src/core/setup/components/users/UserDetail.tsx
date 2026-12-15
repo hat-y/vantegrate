@@ -21,12 +21,20 @@ import type { TabCatalogEntry } from '../../permissions/tabCatalog';
 import type { SetupApiError } from '../../permissions/types';
 import { NO_ACCESS, USER_ACCESS_QUERY_KEY, type AccessEntry, type UserAccess } from '../../users/access';
 import { abilitiesByApp, plainLine } from '../../users/abilities';
-import { sendPasswordLink } from '../../users/client';
+import {
+  deactivateUser,
+  fetchMyEmail,
+  reactivateUser,
+  revokeUserSessions,
+  sendPasswordLink,
+} from '../../users/client';
+import { useLogout } from '@/core/auth/useLogout';
 import type { CatalogContext } from '../permission-set-groups/grantPhrase';
 import { SetupPageHeader, SetupSection, setupBtn, setupBtnPrimary } from '../ui';
 import { AbilitiesCard } from './AbilitiesCard';
 import { AssignModal, type AssignKind, type AssignOption } from './AssignModal';
 import { RenameUserModal } from '../RenameUserModal';
+import { ChangeEmailModal } from './ChangeEmailModal';
 import { PermissionRowMenu } from './PermissionRowMenu';
 import { ProfilePanel } from './ProfilePanel';
 
@@ -53,6 +61,23 @@ const KIND = {
   },
 } as const;
 
+/** Plain Spanish for the refusals that trying again cannot fix; empty `text` means «use the generic one». */
+function stateFailure(err: unknown): { text: string; retry: boolean } {
+  switch ((err as SetupApiError).code) {
+    case 'CANNOT_DEACTIVATE_SELF':
+      return { text: 'No podés desactivar tu propia cuenta.', retry: false };
+    case 'LAST_SETUP_MANAGER':
+      return {
+        text: 'No se puede desactivar: es la única persona que administra la configuración. Dale ese permiso a otra persona primero.',
+        retry: false,
+      };
+    case 'USER_NOT_FOUND':
+      return { text: 'Esa persona ya no existe.', retry: false };
+    default:
+      return { text: '', retry: true };
+  }
+}
+
 /** One user in two columns: what they hold (left) and who they are and how they get in (right). */
 export function UserDetail({
   user,
@@ -60,15 +85,15 @@ export function UserDetail({
   accessFailed,
   onRetryAccess,
   onBack,
-  onRenamed,
+  onChanged,
 }: {
   user: AssignableUser;
   access: UserAccess | undefined;
   accessFailed: boolean;
   onRetryAccess: () => void;
   onBack: () => void;
-  /** The name was saved: the caller refreshes the users list. */
-  onRenamed: () => void;
+  /** The person changed (name, state): the caller refreshes the users list. */
+  onChanged: () => void;
 }) {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -77,6 +102,11 @@ export function UserDetail({
   const [busy, setBusy] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [changingEmail, setChangingEmail] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const logout = useLogout();
+  const me = useQuery({ queryKey: ['setup', 'users', 'my-email'], queryFn: fetchMyEmail, retry: false });
+  const isSelf = !!me.data && me.data === user.email.trim().toLowerCase();
 
   const held = access?.byUser[user.id] ?? NO_ACCESS;
 
@@ -152,6 +182,82 @@ export function UserDetail({
       }
     };
     await attempt();
+  };
+
+  /** One admin action on this person: success toast, or a plain error toast (with «Reintentar» when trying again can help). */
+  const perform = async (
+    id: string,
+    work: () => Promise<unknown>,
+    success: string,
+    failure: (err: unknown) => { text: string; retry: boolean },
+    after?: () => void,
+  ): Promise<void> => {
+    setBusy(id);
+    try {
+      await work();
+      toast({ title: success, type: 'success' });
+      onChanged();
+      after?.();
+    } catch (err) {
+      const { text, retry } = failure(err);
+      toast({
+        title: text,
+        type: 'error',
+        ...(retry ? { action: { label: 'Reintentar', onClick: () => void perform(id, work, success, failure, after) } } : {}),
+      });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const revokeSessions = async () => {
+    const ok = await showConfirm({
+      title: 'Cerrar sesiones',
+      description: `Cierra la sesión de ${user.displayName} en todos sus dispositivos.`,
+      message: isSelf
+        ? 'Esto cierra tus sesiones en todos tus dispositivos ahora mismo. También vas a salir vos de esta pantalla y vas a tener que volver a iniciar sesión.'
+        : `Esto cierra la sesión de ${user.displayName} en todos sus dispositivos ahora mismo. Va a tener que volver a iniciar sesión.`,
+      confirmLabel: 'Cerrar sesiones',
+      destructive: true,
+    });
+    if (!ok) return;
+    await perform(
+      'sessions',
+      () => revokeUserSessions(user.id),
+      isSelf ? 'Cerramos tus sesiones.' : `Cerramos las sesiones de ${user.displayName}.`,
+      (err) => {
+        const known = stateFailure(err);
+        return known.text ? known : { text: 'No pudimos cerrar las sesiones. Probá de nuevo.', retry: true };
+      },
+      isSelf ? () => void logout() : undefined,
+    );
+  };
+
+  const setActive = async (active: boolean) => {
+    const name = user.displayName;
+    const ok = await showConfirm({
+      title: active ? `Reactivar a ${name}` : `Desactivar a ${name}`,
+      description: active
+        ? `${name} vuelve a poder entrar a la plataforma.`
+        : `${name} deja de poder entrar y se le cierran las sesiones.`,
+      message: active
+        ? `${name} vuelve a poder entrar con la misma contraseña que tenía.`
+        : `${name} no va a poder entrar y sus sesiones se cierran ahora mismo. Sus datos se conservan y podés reactivar el acceso cuando quieras.`,
+      confirmLabel: active ? 'Reactivar' : 'Desactivar',
+      destructive: !active,
+    });
+    if (!ok) return;
+    await perform(
+      'state',
+      () => (active ? reactivateUser(user.id) : deactivateUser(user.id)),
+      active ? `Reactivamos a ${name}.` : `Desactivamos a ${name}.`,
+      (err) => {
+        const known = stateFailure(err);
+        return known.text
+          ? known
+          : { text: `No pudimos ${active ? 'reactivar' : 'desactivar'} a ${name}. Probá de nuevo.`, retry: true };
+      },
+    );
   };
 
   const revoke = async (kind: AssignKind, held: AccessEntry) => {
@@ -278,7 +384,19 @@ export function UserDetail({
           <AbilitiesCard apps={abilities} loading={!!access && !catalogsSettled} />
         </div>
 
-        <ProfilePanel user={user} onRename={() => setRenaming(true)} linkBusy={busy === 'link'} onSendLink={() => void sendLink()} />
+        <ProfilePanel
+          user={user}
+          isSelf={isSelf}
+          pendingEmail={pendingEmail}
+          busy={busy === 'sessions' || busy === 'state'}
+          onRename={() => setRenaming(true)}
+          onChangeEmail={() => setChangingEmail(true)}
+          linkBusy={busy === 'link'}
+          onSendLink={() => void sendLink()}
+          onRevokeSessions={() => void revokeSessions()}
+          onDeactivate={() => void setActive(false)}
+          onReactivate={() => void setActive(true)}
+        />
       </div>
 
       {assigning && access ? (
@@ -295,8 +413,19 @@ export function UserDetail({
           onClose={() => setRenaming(false)}
           onRenamed={(renamed, displayName) => {
             setRenaming(false);
-            onRenamed();
+            onChanged();
             toast({ title: `Guardamos el nombre de ${renamed.email}: ${displayName}`, type: 'success' });
+          }}
+        />
+      ) : null}
+      {changingEmail ? (
+        <ChangeEmailModal
+          user={user}
+          onClose={() => setChangingEmail(false)}
+          onRequested={(newEmail) => {
+            setChangingEmail(false);
+            setPendingEmail(newEmail);
+            toast({ title: `Le mandamos el enlace a ${newEmail}`, type: 'success' });
           }}
         />
       ) : null}

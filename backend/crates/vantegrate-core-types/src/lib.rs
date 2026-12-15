@@ -24,6 +24,7 @@ pub mod roles;
 pub mod sellium_panel;
 pub mod settings;
 pub mod sharing;
+pub mod users;
 pub mod vantios;
 pub mod views;
 
