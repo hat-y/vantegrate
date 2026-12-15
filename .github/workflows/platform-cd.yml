@@ -1,0 +1,141 @@
+name: platform-cd
+
+# Deploy ONLY the shared VM Caddyfile (ops/platform/Caddyfile -> /opt/platform/Caddyfile) and reload the
+# running Caddy container platform-caddy-1. The compose project `platform`, the caddy container, its
+# volumes (caddy_data holds the certificates) and the network are NOT touched: no compose up/down, no
+# --remove-orphans, no volume commands. Runs on a merge to main that changes ops/platform/** or by
+# manual dispatch, behind the `production` environment, with the same VM secrets as backend-cd.yml.
+#
+# Order on the VM: validate the candidate inside the container -> back up the live file to
+# /opt/platform/backups/Caddyfile.<UTC> -> overwrite with `cat >` (the file is a single-file bind mount:
+# the inode must stay, never mv / sed -i) -> `caddy reload` -> smoke every host from the runner.
+# If the reload or the smoke fails, the backup is written back the same way, Caddy reloaded, and the
+# job fails.
+
+on:
+  push:
+    branches: [main]
+    paths: ["ops/platform/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-cd
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Caddyfile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+    steps:
+      - name: Validate required secrets
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          for v in VM_HOST VM_USER SSH_PRIVATE_KEY; do
+            test -n "${!v}" || { echo "::error::secret ${v} is not set"; exit 1; }
+          done
+
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+
+      - name: Validate the Caddyfile (pinned image)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "${PWD}/ops/platform/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy@sha256:5f5c8640aae01df9654968d946d8f1a56c497f1dd5c5cda4cf95ab7c14d58648 \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Copy the candidate to the VM
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: "ops/platform/Caddyfile"
+          target: "~/vantegrate-platform-sync/"
+
+      - name: Validate, back up, write and reload on the VM
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: false
+          command_timeout: 5m
+          script: |
+            set -euo pipefail
+            CANDIDATE=~/vantegrate-platform-sync/ops/platform/Caddyfile
+            LIVE=/opt/platform/Caddyfile
+            CONTAINER=platform-caddy-1
+            test -f "${CANDIDATE}" || { echo "::error::candidate ${CANDIDATE} not found"; exit 1; }
+            sudo test -f "${LIVE}" || { echo "::error::${LIVE} missing"; exit 1; }
+            sudo docker inspect -f '{{.State.Running}}' "${CONTAINER}" | grep -qx true \
+              || { echo "::error::${CONTAINER} is not running"; exit 1; }
+
+            # 1. Validate the candidate inside the running container (same image and network).
+            sudo docker cp "${CANDIDATE}" "${CONTAINER}:/tmp/Caddyfile.candidate"
+            sudo docker exec "${CONTAINER}" caddy validate --config /tmp/Caddyfile.candidate --adapter caddyfile
+            sudo docker exec "${CONTAINER}" rm -f /tmp/Caddyfile.candidate
+
+            # 2. Back up the live file.
+            sudo mkdir -p /opt/platform/backups
+            BACKUP="/opt/platform/backups/Caddyfile.$(date -u +%Y%m%dT%H%M%SZ)"
+            sudo cp -p "${LIVE}" "${BACKUP}"
+            echo "backup: ${BACKUP}"
+            echo "${BACKUP}" > ~/vantegrate-platform-sync/last-backup
+
+            # 3. Write the candidate over the live file with `cat >`: the file is a single-file bind
+            #    mount, so the inode must stay (never mv / sed -i).
+            sudo sh -c 'cat "$1" > "$2"' _ "${CANDIDATE}" "${LIVE}"
+
+            # 4. Reload; on failure write the backup back the same way and reload again.
+            if ! sudo docker exec "${CONTAINER}" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; then
+              echo "::error::caddy reload failed; restoring ${BACKUP}"
+              sudo sh -c 'cat "$1" > "$2"' _ "${BACKUP}" "${LIVE}"
+              sudo docker exec "${CONTAINER}" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true
+              exit 1
+            fi
+            echo "reloaded"
+
+      - name: Smoke test every host
+        id: smoke
+        run: |
+          set -uo pipefail
+          fail=0
+          check() { # host path expected-regex
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "https://$1$2" || echo 000)
+            if [[ "${code}" =~ ^($3)$ ]]; then echo "ok   $1$2 -> ${code}"; else echo "FAIL $1$2 -> ${code} (want $3)"; fail=1; fi
+          }
+          check bravik.my.vantegrateos.com /readyz 200
+          check clisa.my.vantegrateos.com /readyz 200
+          check braviktools.vantegrateos.com / '2..|3..'
+          check patagoniavoz.vantegrateos.com / '2..|3..'
+          check htglobal.vantegrateos.com / '2..|3..'
+          check usaautopartsexport.vantegrateos.com / '2..|3..'
+          check demo.vantegrateos.com / 302
+          exit "${fail}"
+
+      - name: Roll back the Caddyfile
+        if: failure() && steps.smoke.outcome == 'failure'
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        with:
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          request_pty: false
+          command_timeout: 3m
+          script: |
+            set -euo pipefail
+            BACKUP=$(cat ~/vantegrate-platform-sync/last-backup)
+            sudo test -f "${BACKUP}" || { echo "::error::backup ${BACKUP} not found"; exit 1; }
+            sudo sh -c 'cat "$1" > "$2"' _ "${BACKUP}" /opt/platform/Caddyfile
+            sudo docker exec platform-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+            echo "restored ${BACKUP}; the deploy failed its smoke test"

@@ -7,8 +7,8 @@ name: web-cd
 #
 # The web is the `web` service of /opt/vantegrate-core/docker-compose.prod.yml (alias
 # `vantegrate-web` on vantegrate_default). Caddy must split the tenant host between it and core-api
-# with ops/caddy/tenant-host.caddy (pasted by the operator into braviktools-back's Caddyfile
-# template); the public smoke below fails until that block is live.
+# with the tenant block of ops/platform/Caddyfile (deployed by platform-cd.yml); the public smoke below
+# fails until that block is live.
 #
 # Secrets: same as backend-cd.yml (OCIR_REGION, OCIR_NAMESPACE, OCIR_USERNAME, OCIR_AUTH_TOKEN,
 #   VM_HOST, VM_USER, SSH_PRIVATE_KEY). Optional variables: WEB_IMAGE_NAME (default
@@ -237,7 +237,7 @@ jobs:
           HEALTH=$(curl -fsS --max-time 10 "https://${HOST}/api/health")
           printf '%s\n' "${HEALTH}"
           printf '%s' "${HEALTH}" | grep -q '"status":"ok"' \
-            || { echo "::error::/api/health did not come from the web: is the ops/caddy/tenant-host.caddy block live in the platform Caddyfile?"; exit 1; }
+            || { echo "::error::/api/health did not come from the web: is the tenant block of ops/platform/Caddyfile live (platform-cd)?"; exit 1; }
           # Rust-only paths must still reach the API on the same host.
           READYZ=$(curl -fsS --max-time 10 "https://${HOST}/readyz")
           printf '%s\n' "${READYZ}"

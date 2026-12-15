@@ -1,0 +1,51 @@
+# ops/platform/Caddyfile — the shared VM Caddy (container platform-caddy-1, compose project `platform`).
+#
+# SINGLE SOURCE OF TRUTH, owned by the vantegrate repository and deployed by
+# .github/workflows/platform-cd.yml (validate, back up, write, reload, smoke; rolls back on failure).
+# Never edit /opt/platform/Caddyfile by hand: the next platform-cd run overwrites it.
+# braviktools-back no longer manages this file (it used to render it with `platform.sh apply`).
+#
+# Host names are literal on purpose: no {$API_HOST}/{$FRONT_*} placeholders, so the file does not
+# depend on any container environment. The live file had no global options block, and neither does
+# this one. The `*.my.vantegrateos.com` wildcard with on-demand TLS is a separate step (T4).
+#
+# Upstreams are container aliases on the external network vantegrate_default.
+
+# Vantegrate Core tenant hosts. Path ownership (API vs web) is documented in ops/caddy/tenant-host.caddy.
+# Add a tenant host on this site line, comma separated, until the wildcard exists.
+bravik.my.vantegrateos.com, clisa.my.vantegrateos.com {
+	@rust path /api/v1/* /readyz /livez /webhooks/meta/* /api/chat/send /api/chat/messages /api/chat/needs-human /api/chat/display-name /api/chat/folders/* /api/chat/folder-rules /api/chat/folder-rules/* /api/chat/conversations/*/human-in-the-loop /api/chat/conversations/*/display-name /api/chat/conversations/*/rating /api/chat/conversations/*/folder /api/chat/conversations/*/messages/*/retry /api/products /api/products/* /api/categories /api/customers/from-agent /api/admin/products/* /api/assistant-runtime-configs /api/assistant-runtime-configs/* /api/core/media/*
+	handle @rust {
+		reverse_proxy core-api:3000
+	}
+	handle {
+		reverse_proxy vantegrate-web:3000
+	}
+}
+
+# demo.vantegrateos.com now points at Vantegrate (the old backend:3000 / vantegrate-next upstreams
+# are not running).
+demo.vantegrateos.com {
+	redir https://bravik.my.vantegrateos.com{uri} 302
+}
+
+braviktools.vantegrateos.com {
+	reverse_proxy bravik-front:3000
+}
+
+patagoniavoz.vantegrateos.com {
+	reverse_proxy patagonia-voz-web:8080 {
+		health_uri /site-mirror/index.html
+		health_interval 10s
+	}
+}
+
+htglobal.vantegrateos.com {
+	encode zstd gzip
+	reverse_proxy ht-global-web:4173
+}
+
+usaautopartsexport.vantegrateos.com {
+	encode zstd gzip
+	reverse_proxy usa-export-web:4180
+}

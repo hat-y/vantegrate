@@ -1,12 +1,10 @@
-# Caddy site block for a tenant host: the new Next.js web (apps/web) and the Rust API (core-api)
+# Routing notes for a tenant host: the new Next.js web (apps/web) and the Rust API (core-api)
 # share ONE host and Caddy splits them by path.
 #
-# SOURCE OF TRUTH. The live Caddy (container platform-caddy-1 on the vantegrate_default network)
-# is rendered by the sibling repo braviktools-back from scripts/platform/templates/Caddyfile on
-# every `platform.sh apply`; a block hand-added to /opt/platform/Caddyfile is LOST on the next
-# apply. Paste this block into that template (the operator does it; this repo never edits it).
-# Add more tenant hosts on the same site line, comma separated (a wildcard certificate/DNS
-# challenge is a separate decision; one host per tenant needs no extra Caddy setup):
+# NOT DEPLOYED FROM HERE. The live Caddy (container platform-caddy-1 on the vantegrate_default
+# network) is configured by ops/platform/Caddyfile and deployed by .github/workflows/platform-cd.yml;
+# never edit /opt/platform/Caddyfile by hand. Add more tenant hosts on the tenant site line there,
+# comma separated (until the wildcard + on-demand TLS of T4):
 #   bravik.my.vantegrateos.com, sapsa.my.vantegrateos.com {
 #
 # Upstreams (aliases on vantegrate_default, see ops/compose/docker-compose.prod.yml):
@@ -50,16 +48,6 @@
 # (http://core-api:3000/internal/tenant-status), so the public hosts fall through to the web.
 #
 # /health is served by the web (its smoke route); the API's own probes are /readyz and /livez.
-
-bravik.my.vantegrateos.com, clisa.my.vantegrateos.com {
-	# Rust-only prefixes. One `path` line on purpose: one matcher, patterns OR-ed.
-	@rust path /api/v1/* /readyz /livez /webhooks/meta/* /api/chat/send /api/chat/messages /api/chat/needs-human /api/chat/display-name /api/chat/folders/* /api/chat/folder-rules /api/chat/folder-rules/* /api/chat/conversations/*/human-in-the-loop /api/chat/conversations/*/display-name /api/chat/conversations/*/rating /api/chat/conversations/*/folder /api/chat/conversations/*/messages/*/retry /api/products /api/products/* /api/categories /api/customers/from-agent /api/admin/products/* /api/assistant-runtime-configs /api/assistant-runtime-configs/* /api/core/media/*
-
-	handle @rust {
-		reverse_proxy core-api:3000
-	}
-
-	handle {
-		reverse_proxy vantegrate-web:3000
-	}
-}
+#
+# The site block itself lives ONLY in ops/platform/Caddyfile (deployed by platform-cd); this file keeps
+# the routing rationale so the two cannot drift. Change the @rust matcher there.
