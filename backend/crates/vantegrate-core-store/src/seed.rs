@@ -4,7 +4,7 @@
 //! and reported (S16), so it can never be seeded with a dev password by accident. Run as the
 //! owner role (the app role cannot write `tenants`). Idempotent.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
@@ -12,7 +12,7 @@ use serde::Deserialize;
 use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
-use vantegrate_core_types::grants::{ActionMask, Grant, parse_permission};
+use vantegrate_core_types::grants::{ActionMask, CapabilitySet, Grant, parse_permission};
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
 
 use crate::custom_objects::SeedOutcome;
@@ -183,6 +183,11 @@ pub struct PermissionSetFixture {
     pub description: String,
     #[serde(default)]
     pub grants: Vec<String>,
+    /// `managed = true`: `provision` keeps the grants of the set EXACTLY as listed here (adds the
+    /// missing ones and removes the extra ones) and the API refuses to edit them. Default `false`:
+    /// the grants are only added, never removed.
+    #[serde(default)]
+    pub managed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -448,6 +453,7 @@ pub async fn dev(
             store,
             fixture,
             true,
+            false,
             &mut |_| Ok(password_hash.to_string()),
             None,
         )
@@ -473,6 +479,64 @@ pub struct Provisioned {
     /// Existing users who never redeemed an invitation that is no longer usable
     /// ([`TenantTx::has_lapsed_invitation`]): each got a fresh link, nothing else of theirs moved.
     pub reinvited: Vec<Invited>,
+    /// The permission sets this call created or changed (empty when it changed none).
+    pub plan: Vec<SetPlan>,
+}
+
+/// What `provision` did (or, in a dry run, would do) to one permission set. `added` and `removed`
+/// are `resource:action` strings, sorted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetPlan {
+    pub key: String,
+    pub created: bool,
+    /// The set is managed from the repository after this run.
+    pub managed: bool,
+    /// The managed flag of an existing set flipped.
+    pub managed_changed: bool,
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+fn grant_strings(grants: Vec<Grant>) -> Vec<String> {
+    CapabilitySet::from_grants(grants).permissions()
+}
+
+/// Dry run of [`provision`]: the plan, with nothing written. An existing tenant is applied in a
+/// transaction that is rolled back (so the plan is exactly what a real run would do, guard
+/// included); a tenant that does not exist yet has every set created.
+pub async fn provision_dry_run(
+    store: &Store,
+    fixture: &TenantFixture,
+) -> Result<Vec<SetPlan>, StoreError> {
+    let exists: Option<Uuid> = sqlx::query("SELECT id FROM tenants WHERE slug = $1")
+        .bind(&fixture.slug)
+        .fetch_optional(&store.pool)
+        .await?
+        .map(|r| r.get("id"));
+    if exists.is_none() {
+        return Ok(fixture
+            .permission_sets
+            .iter()
+            .map(|s| SetPlan {
+                key: s.key.clone(),
+                created: true,
+                managed: s.managed,
+                managed_changed: false,
+                added: grant_strings(grants_of(&s.grants)),
+                removed: Vec::new(),
+            })
+            .collect());
+    }
+    let provisioned = apply_tenant(
+        store,
+        fixture,
+        false,
+        true,
+        &mut |_| Ok(String::new()),
+        None,
+    )
+    .await?;
+    Ok(provisioned.plan)
 }
 
 #[derive(Debug, Clone)]
@@ -495,7 +559,15 @@ pub async fn provision(
     new_password_hash: &mut dyn FnMut(&str) -> Result<String, StoreError>,
     new_invite: &mut dyn FnMut(&str) -> InviteLink,
 ) -> Result<Provisioned, StoreError> {
-    apply_tenant(store, fixture, false, new_password_hash, Some(new_invite)).await
+    apply_tenant(
+        store,
+        fixture,
+        false,
+        false,
+        new_password_hash,
+        Some(new_invite),
+    )
+    .await
 }
 
 /// The sink for the hash of a user that has to be created.
@@ -507,25 +579,39 @@ async fn apply_tenant(
     store: &Store,
     fixture: &TenantFixture,
     reconcile_existing_users: bool,
+    dry_run: bool,
     new_hash: NewHash<'_>,
     mut new_invite: NewInvite<'_>,
 ) -> Result<Provisioned, StoreError> {
     let mut created = Vec::new();
     let mut reinvited = Vec::new();
+    let mut plan = Vec::new();
     let tenant = {
-        let tenant_id: Uuid = sqlx::query(
-            "INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3) \
-             ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id",
-        )
-        .bind(new_id())
-        .bind(&fixture.slug)
-        .bind(&fixture.name)
-        .fetch_one(&store.pool)
-        .await?
-        .get("id");
+        // A dry run never writes: the tenant exists (checked by `provision_dry_run`).
+        let tenant_id: Uuid = if dry_run {
+            sqlx::query("SELECT id FROM tenants WHERE slug = $1")
+                .bind(&fixture.slug)
+                .fetch_one(&store.pool)
+                .await?
+                .get("id")
+        } else {
+            sqlx::query(
+                "INSERT INTO tenants (id, slug, name) VALUES ($1, $2, $3) \
+                 ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+            )
+            .bind(new_id())
+            .bind(&fixture.slug)
+            .bind(&fixture.name)
+            .fetch_one(&store.pool)
+            .await?
+            .get("id")
+        };
 
         let tenant = TenantContext::new(tenant_id, fixture.slug.clone());
         let mut tx = store.begin_tenant(&tenant).await?;
+        // Last-administrator guard (same lock and count as the Setup API): checked before commit,
+        // so a refused tenant is rolled back whole.
+        let managers_before = tx.lock_setup_managers().await?;
         let mut profile_ids = HashMap::new();
         for p in &fixture.profiles {
             let id = tx
@@ -548,11 +634,59 @@ async fn apply_tenant(
         }
         let mut set_ids = HashMap::new();
         for s in &fixture.permission_sets {
+            let existing = tx.find_permission_set(&s.key).await?;
+            let before = existing
+                .as_ref()
+                .map(|r| grant_strings(r.grants.clone()))
+                .unwrap_or_default();
+            let was_managed = existing.as_ref().map(|r| r.managed_by_repo);
             let id = tx
                 .upsert_permission_set(&s.key, &s.label, &s.description)
                 .await?;
-            for g in grants_of(&s.grants) {
-                tx.upsert_permission_set_grant(id, &g).await?;
+            let declared = grants_of(&s.grants);
+            if s.managed {
+                tx.sync_permission_set_grants(id, &declared).await?;
+            } else {
+                // Not managed: grants are only added, never removed.
+                for g in &declared {
+                    tx.upsert_permission_set_grant(id, g).await?;
+                }
+            }
+            tx.set_permission_set_managed(id, s.managed).await?;
+            let after = tx
+                .find_permission_set(&s.key)
+                .await?
+                .map(|r| grant_strings(r.grants))
+                .unwrap_or_default();
+            let created = existing.is_none();
+            let managed_changed = was_managed.is_some_and(|m| m != s.managed);
+            if created || before != after || managed_changed {
+                let (b, a): (BTreeSet<_>, BTreeSet<_>) = (
+                    before.iter().cloned().collect(),
+                    after.iter().cloned().collect(),
+                );
+                let before_json =
+                    was_managed.map(|m| serde_json::json!({ "grants": before, "managed": m }));
+                let after_json = serde_json::json!({
+                    "grants": after, "managed": s.managed, "note": "provision"
+                });
+                tx.insert_system_setup_audit(
+                    "update",
+                    "permission_sets",
+                    "permission_set",
+                    &s.key,
+                    before_json.as_ref(),
+                    Some(&after_json),
+                )
+                .await?;
+                plan.push(SetPlan {
+                    key: s.key.clone(),
+                    created,
+                    managed: s.managed,
+                    managed_changed,
+                    added: a.difference(&b).cloned().collect(),
+                    removed: b.difference(&a).cloned().collect(),
+                });
             }
             set_ids.insert(s.key.as_str(), id);
         }
@@ -664,13 +798,21 @@ async fn apply_tenant(
         if let Some(profile) = &fixture.vantios_profile {
             tx.seed_ai_profile_if_absent(profile).await?;
         }
-        tx.commit().await?;
+        if !tx.ensure_setup_manager_remains(managers_before).await? {
+            return Err(StoreError::LastSetupManager(fixture.slug.clone()));
+        }
+        if dry_run {
+            drop(tx); // rolled back: nothing of the plan stays
+        } else {
+            tx.commit().await?;
+        }
         tenant
     };
     Ok(Provisioned {
         tenant,
         created,
         reinvited,
+        plan,
     })
 }
 
@@ -1222,6 +1364,57 @@ mod tests {
             seen += 1;
         }
         assert!(seen >= 2, "expected the bravik and clisa files, saw {seen}");
+    }
+
+    /// `provision` adds nothing to a managed set, so a managed administrator set must list what
+    /// the seeds give every `setup:manage` set (console and VantiOS tools, the core apps and tabs
+    /// of its licences); otherwise marking it managed would take those away in production.
+    #[test]
+    fn managed_administrator_sets_list_everything_the_seeds_give_setup_managers() {
+        use vantegrate_core_types::chat::CONSOLE_TOOLS;
+        use vantegrate_core_types::vantios::VANTIOS_TOOLS;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut files = vec![root.join("tenants/bravik/tenant.toml")];
+        for e in std::fs::read_dir(root.join("deploy/tenants")).unwrap() {
+            files.push(e.unwrap().path());
+        }
+        let mut checked = 0;
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let f: TenantFixture = toml::from_str(&text).unwrap();
+            let licensed = f.licensed_modules();
+            for set in f.permission_sets.iter().filter(|s| s.managed) {
+                if !set.grants.iter().any(|g| g == "setup:manage") {
+                    continue;
+                }
+                let mut want: Vec<String> = crate::navigation::core_navigation_grants(&licensed);
+                want.extend(CONSOLE_TOOLS.iter().map(|t| format!("tool.{t}:execute")));
+                if licensed.contains(&"vantios") {
+                    want.extend(VANTIOS_TOOLS.iter().map(|t| format!("tool.{t}:execute")));
+                }
+                let missing: Vec<_> = want.iter().filter(|g| !set.grants.contains(g)).collect();
+                assert!(
+                    missing.is_empty(),
+                    "{} set {} is managed but lacks {missing:?}",
+                    file.display(),
+                    set.key
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked >= 3, "checked {checked} managed administrator sets");
+    }
+
+    #[test]
+    fn managed_defaults_to_false_and_must_be_a_boolean() {
+        let base = "slug = \"acme\"\nname = \"Acme\"\nmodules = []\n[[permission_sets]]\nkey = \"s\"\nlabel = \"S\"\n";
+        let set = |extra: &str| -> Result<TenantFixture, String> {
+            toml::from_str(&format!("{base}{extra}")).map_err(|e| e.to_string())
+        };
+        assert!(!set("").unwrap().permission_sets[0].managed);
+        assert!(set("managed = true\n").unwrap().permission_sets[0].managed);
+        let err = set("managed = \"yes\"\n").unwrap_err();
+        assert!(err.contains("managed") && err.contains("boolean"), "{err}");
     }
 
     #[test]

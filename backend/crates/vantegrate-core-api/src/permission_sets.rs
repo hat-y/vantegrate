@@ -85,6 +85,30 @@ pub(crate) async fn keep_a_setup_manager(tx: &mut TenantTx, before: i64) -> Resu
     ))
 }
 
+/// 409 `PERMISSION_SET_MANAGED` when the set is declared `managed = true` in the tenant file: its
+/// grants (and its existence) belong to `provision`. A missing set is 404.
+async fn refuse_if_managed(
+    tx: &mut TenantTx,
+    tenant: &TenantContext,
+    key: &str,
+) -> Result<(), ApiError> {
+    match tx
+        .permission_set_is_managed(key)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        None => Err(ApiError::permission_set_not_found(key)),
+        Some(false) => Ok(()),
+        Some(true) => Err(ApiError::conflict(
+            code::PERMISSION_SET_MANAGED,
+            format!(
+                "Este conjunto se gestiona desde el repositorio (deploy/tenants/{}.toml).",
+                tenant.slug()
+            ),
+        )),
+    }
+}
+
 /// A key that is not a valid set key (NUL and other control bytes included) can never name a
 /// stored set: it is answered as not found before it reaches the database.
 pub(crate) fn existing_key(key: &str) -> Result<(), ApiError> {
@@ -114,6 +138,7 @@ fn render(row: PermissionSetRow) -> PermissionSet {
         people_direct: None,
         people_via_groups: None,
         people_total: None,
+        managed_by_repo: row.managed_by_repo,
     }
 }
 
@@ -286,6 +311,9 @@ async fn update(
         .transpose()?;
     existing_key(&key)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    if grants.is_some() {
+        refuse_if_managed(&mut tx, &guard.principal.tenant, &key).await?;
+    }
     // Only a grants replacement can remove `setup:manage`; a label edit takes no lock.
     let before = if grants.is_some() {
         tx.lock_setup_managers().await.map_err(|e| internal(&e))?
@@ -317,7 +345,7 @@ async fn update(
     Ok(Json(render(row)))
 }
 
-/// Answers 204; 409 `LAST_SETUP_MANAGER` when it would leave no `setup:manage` holder (S26). Removes the set's grants and its user assignments, and takes it out of every group that
+/// Answers 204; 409 `PERMISSION_SET_MANAGED` for a set managed from the repository; 409 `LAST_SETUP_MANAGER` when it would leave no `setup:manage` holder (S26). Removes the set's grants and its user assignments, and takes it out of every group that
 /// contains it (the groups stay: ADR-0001 D24).
 async fn remove(
     State(state): State<AppState>,
@@ -326,6 +354,7 @@ async fn remove(
 ) -> Result<Response, ApiError> {
     existing_key(&key)?;
     let (mut tx, before) = begin_guarded(&state, &guard.principal.tenant).await?;
+    refuse_if_managed(&mut tx, &guard.principal.tenant, &key).await?;
     if !tx
         .delete_permission_set(&key)
         .await

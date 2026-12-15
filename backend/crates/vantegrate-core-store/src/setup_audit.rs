@@ -41,3 +41,33 @@ impl TenantTx {
         Ok(())
     }
 }
+
+impl TenantTx {
+    /// An audit row written by the system itself (`provision`): no actor (`actor_id` NULL).
+    pub async fn insert_system_setup_audit(
+        &mut self,
+        action: &str,
+        section: &str,
+        target_type: &str,
+        target_key: &str,
+        before: Option<&Value>,
+        after: Option<&Value>,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO setup_audit_trail \
+               (id, tenant_id, actor_id, action, section, target_type, target_key, before, after) \
+             VALUES ($1, $2, NULL, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb)",
+        )
+        .bind(new_id())
+        .bind(self.tenant_id)
+        .bind(action)
+        .bind(section)
+        .bind(target_type)
+        .bind(target_key)
+        .bind(before.map(Value::to_string))
+        .bind(after.map(Value::to_string))
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+}

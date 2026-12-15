@@ -25,6 +25,8 @@ pub struct PermissionSetRow {
     pub updated_at: DateTime<Utc>,
     pub created_by: Option<String>,
     pub last_modified_by: Option<String>,
+    /// Declared `managed = true` in the tenant file: `provision` owns its grants.
+    pub managed_by_repo: bool,
 }
 
 /// People holding a set: directly, through a group, and distinct either way. Only active users
@@ -74,6 +76,7 @@ pub struct PermissionSetChanges<'a> {
 }
 
 const SET_SELECT: &str = "SELECT s.id, s.key, s.label, s.description, s.created_at, s.updated_at, \
+        s.managed_by_repo, \
         NULLIF(btrim(c.display_name), '') AS created_by_name, c.email AS created_by_email, \
         NULLIF(btrim(m.display_name), '') AS modified_by_name, m.email AS modified_by_email \
      FROM permission_sets s \
@@ -87,6 +90,7 @@ type SetRecord = (
     String,
     DateTime<Utc>,
     DateTime<Utc>,
+    bool,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -94,7 +98,7 @@ type SetRecord = (
 );
 
 fn set_of(r: SetRecord, grants: Vec<Grant>) -> PermissionSetRow {
-    let (id, key, label, description, created_at, updated_at, cn, ce, mn, me) = r;
+    let (id, key, label, description, created_at, updated_at, managed_by_repo, cn, ce, mn, me) = r;
     PermissionSetRow {
         id,
         key,
@@ -106,6 +110,7 @@ fn set_of(r: SetRecord, grants: Vec<Grant>) -> PermissionSetRow {
         // Display name, or the email when the name is blank (TS: `displayName || username`).
         created_by: cn.or(ce),
         last_modified_by: mn.or(me),
+        managed_by_repo,
     }
 }
 
@@ -203,6 +208,19 @@ impl TenantTx {
         .await?;
         let grants = rows.into_iter().map(grant_of).collect::<Result<_, _>>()?;
         Ok(Some(set_of(record, grants)))
+    }
+
+    /// Whether the set is managed from the repository; `None` when there is no such set.
+    pub async fn permission_set_is_managed(
+        &mut self,
+        key: &str,
+    ) -> Result<Option<bool>, StoreError> {
+        Ok(
+            sqlx::query_scalar("SELECT managed_by_repo FROM permission_sets WHERE key = $1")
+                .bind(key)
+                .fetch_optional(&mut **self)
+                .await?,
+        )
     }
 
     pub async fn find_permission_set_id(&mut self, key: &str) -> Result<Option<Uuid>, StoreError> {

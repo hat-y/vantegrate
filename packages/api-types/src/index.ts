@@ -1657,6 +1657,11 @@ export interface PermissionSet {
 	peopleViaGroups?: number;
 	/** Distinct people holding the set either way. */
 	peopleTotal?: number;
+	/**
+	 * `true` when the tenant file (deploy/tenants/<slug>.toml) declares the set with
+	 * `managed = true`: its grants cannot be edited here and it cannot be deleted.
+	 */
+	managedByRepo?: boolean;
 }
 
 /**

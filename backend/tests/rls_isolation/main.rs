@@ -23,6 +23,7 @@ mod navigation;
 mod orders;
 mod orders_store;
 mod password_tokens;
+mod permission_sets_managed;
 mod product_media;
 mod records;
 mod session_generation;
@@ -875,13 +876,12 @@ async fn rbac_tables_have_tenant_id_forced_rls_and_the_policy_pair() {
 
 /// Table-level write privileges of the app role on the RBAC tables (`UPDATE` of `permission_sets`
 /// and `user_permission_sets` is column-level and checked separately in the same test).
-const WRITABLE: [(&str, &str); 21] = [
+const WRITABLE: [(&str, &str); 20] = [
     ("roles", "INSERT"),
     ("roles", "UPDATE"),
     ("roles", "DELETE"),
     ("role_ancestors", "INSERT"),
     ("role_ancestors", "DELETE"),
-    ("permission_sets", "INSERT"),
     ("permission_sets", "DELETE"),
     ("permission_set_grants", "INSERT"),
     ("permission_set_grants", "DELETE"),
@@ -909,6 +909,8 @@ async fn app_role_has_only_the_minimum_grants_on_rbac_tables() {
             // T9b1 (migration 0007): the role tree; the closure is rewritten by delete + insert,
             // so it has no UPDATE. T9b2 (migration 0008): sets, their grants and assignments;
             // grants are replaced by delete + insert, so no UPDATE on `permission_set_grants`.
+            // `permission_sets` INSERT is column-level (0070: every column but `managed_by_repo`,
+            // checked in permission_sets_managed.rs), so it has no table-level INSERT.
             ("INSERT", WRITABLE.contains(&(table, "INSERT"))),
             ("UPDATE", WRITABLE.contains(&(table, "UPDATE"))),
             ("DELETE", WRITABLE.contains(&(table, "DELETE"))),

@@ -351,10 +351,12 @@ impl TenantTx {
     }
 
     /// `(id, key)` of every permission set of the tenant holding `setup:manage` directly (the
-    /// "administrator" sets that get access to a new field by default, S29).
+    /// "administrator" sets that get access to a new field by default, S29). Sets managed from the
+    /// repository are left out: `provision` keeps them exactly as the tenant file says, so
+    /// nothing is added to them behind its back (their grants change in the file).
     pub async fn setup_manager_sets(&mut self) -> Result<Vec<(Uuid, String)>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT s.id, s.key FROM permission_sets s WHERE EXISTS ( \
+            "SELECT s.id, s.key FROM permission_sets s WHERE NOT s.managed_by_repo AND EXISTS ( \
                SELECT 1 FROM permission_set_grants g WHERE g.permission_set_id = s.id \
                  AND g.resource_type = $1 AND g.resource_key = $2 AND (g.actions_mask & $3) <> 0) \
              ORDER BY s.key",

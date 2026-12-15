@@ -526,6 +526,45 @@ impl TenantTx {
             .await
     }
 
+    /// Marks the set as managed (or not) from the repository; only `provision` calls it.
+    pub async fn set_permission_set_managed(
+        &mut self,
+        permission_set_id: Uuid,
+        managed: bool,
+    ) -> Result<(), StoreError> {
+        sqlx::query("UPDATE permission_sets SET managed_by_repo = $2 WHERE id = $1 AND managed_by_repo <> $2")
+            .bind(permission_set_id)
+            .bind(managed)
+            .execute(&mut **self)
+            .await?;
+        Ok(())
+    }
+
+    /// Makes the grants of the set exactly `desired`: rows of resources not in it are deleted and
+    /// the others get the desired actions (insert missing, delete extra).
+    pub async fn sync_permission_set_grants(
+        &mut self,
+        permission_set_id: Uuid,
+        desired: &[Grant],
+    ) -> Result<(), StoreError> {
+        let keep_types: Vec<&str> = desired.iter().map(|g| g.resource_type.as_str()).collect();
+        let keep_keys: Vec<&str> = desired.iter().map(|g| g.resource_key.as_str()).collect();
+        sqlx::query(
+            "DELETE FROM permission_set_grants WHERE permission_set_id = $1 AND (resource_type, resource_key) \
+             NOT IN (SELECT t, k FROM unnest($2::text[], $3::text[]) AS x(t, k))",
+        )
+        .bind(permission_set_id)
+        .bind(&keep_types)
+        .bind(&keep_keys)
+        .execute(&mut **self)
+        .await?;
+        for g in desired {
+            self.upsert_permission_set_grant(permission_set_id, g)
+                .await?;
+        }
+        Ok(())
+    }
+
     pub async fn upsert_permission_set_group(
         &mut self,
         key: &str,

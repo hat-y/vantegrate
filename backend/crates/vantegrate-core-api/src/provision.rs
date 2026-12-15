@@ -20,12 +20,69 @@ use vantegrate_core_types::canonical_email;
 use crate::config::InviteConfig;
 use crate::onboarding::{invitation_mail, new_invite_token, unusable_password_hash};
 
-/// Parses the arguments after `provision`: exactly `--file <path>`.
-pub fn parse_args(args: &[String]) -> Result<PathBuf, String> {
-    match args {
-        [flag, path] if flag == "--file" && !path.is_empty() => Ok(PathBuf::from(path)),
-        _ => Err("usage: vantegrate-core-api provision --file <tenant.toml>".into()),
+/// Arguments of `provision`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Args {
+    pub file: PathBuf,
+    /// Print the plan and write nothing (no tenant, no invitation, no audit row).
+    pub dry_run: bool,
+}
+
+/// Parses the arguments after `provision`: `--file <path>` and optionally `--dry-run`.
+pub fn parse_args(args: &[String]) -> Result<Args, String> {
+    let usage =
+        || "usage: vantegrate-core-api provision --file <tenant.toml> [--dry-run]".to_string();
+    let (file, dry_run) = match args {
+        [flag, path] if flag == "--file" => (path, false),
+        [flag, path, dry] | [dry, flag, path] if flag == "--file" && dry == "--dry-run" => {
+            (path, true)
+        }
+        _ => return Err(usage()),
+    };
+    if file.is_empty() {
+        return Err(usage());
     }
+    Ok(Args {
+        file: PathBuf::from(file),
+        dry_run,
+    })
+}
+
+/// The plan of the permission sets, one block per changed set, in the words of the log:
+/// `permission set <key> [new] [managed]` followed by `+ grant` / `- grant` lines.
+pub fn render_plan(slug: &str, dry_run: bool, plan: &[seed::SetPlan]) -> String {
+    let mut out = if dry_run {
+        format!("dry-run plan for {slug} (nothing is written):\n")
+    } else {
+        format!("applied plan for {slug}:\n")
+    };
+    if plan.is_empty() {
+        out.push_str("  no permission set changes\n");
+    }
+    for set in plan {
+        let mut flags = String::new();
+        if set.created {
+            flags.push_str(" [new]");
+        }
+        if set.managed {
+            flags.push_str(" [managed]");
+        }
+        if set.managed_changed {
+            flags.push_str(if set.managed {
+                " [now managed by the repository]"
+            } else {
+                " [no longer managed]"
+            });
+        }
+        out.push_str(&format!("  permission set {}{flags}\n", set.key));
+        for g in &set.added {
+            out.push_str(&format!("    + {g}\n"));
+        }
+        for g in &set.removed {
+            out.push_str(&format!("    - {g}\n"));
+        }
+    }
+    out
 }
 
 /// How invitations are delivered: the SMTP mailer and the `{slug}` template of the link.
@@ -59,14 +116,19 @@ pub struct Report {
     pub failed: Vec<(String, String)>,
 }
 
-/// Provisions the tenant of `file` and mails the invitations. Errors before the first database
-/// write for an invalid file or an address the mailer cannot deliver to.
-pub async fn run(
-    store: &Store,
-    file: &std::path::Path,
-    delivery: &Delivery,
-) -> Result<Report, String> {
+/// Dry run: validates the file like [`run`] and prints the plan to stderr; writes nothing and
+/// sends nothing (no mailer needed).
+pub async fn dry_run(store: &Store, file: &std::path::Path) -> Result<(), String> {
     let fixture = seed::load_tenant_file(file).map_err(|e| e.to_string())?;
+    check_addresses(&fixture)?;
+    let plan = seed::provision_dry_run(store, &fixture)
+        .await
+        .map_err(|e| e.to_string())?;
+    eprint!("{}", render_plan(&fixture.slug, true, &plan));
+    Ok(())
+}
+
+fn check_addresses(fixture: &seed::TenantFixture) -> Result<HashMap<String, String>, String> {
     let mut display_names = HashMap::new();
     for user in &fixture.users {
         let email = canonical_email(&user.email)
@@ -79,6 +141,19 @@ pub async fn run(
             })?;
         display_names.insert(email, user.display_name.clone());
     }
+    Ok(display_names)
+}
+
+/// Provisions the tenant of `file` and mails the invitations. Errors before the first database
+/// write for an invalid file or an address the mailer cannot deliver to. The applied plan of the
+/// permission sets goes to stderr (stdout is only `invited<TAB><email>` lines).
+pub async fn run(
+    store: &Store,
+    file: &std::path::Path,
+    delivery: &Delivery,
+) -> Result<Report, String> {
+    let fixture = seed::load_tenant_file(file).map_err(|e| e.to_string())?;
+    let display_names = check_addresses(&fixture)?;
 
     let mut tokens: HashMap<String, String> = HashMap::new();
     let provisioned = seed::provision(
@@ -93,6 +168,7 @@ pub async fn run(
     )
     .await
     .map_err(|e| e.to_string())?;
+    eprint!("{}", render_plan(&fixture.slug, false, &provisioned.plan));
 
     let mut report = Report::default();
     for user in provisioned.created.iter().chain(&provisioned.reinvited) {
@@ -145,9 +221,22 @@ mod tests {
 
     #[test]
     fn only_file_flag_with_a_path_is_accepted() {
+        let plain = Args {
+            file: PathBuf::from("t.toml"),
+            dry_run: false,
+        };
+        assert_eq!(parse_args(&args(&["--file", "t.toml"])).unwrap(), plain);
+        let dry = Args {
+            dry_run: true,
+            ..plain
+        };
         assert_eq!(
-            parse_args(&args(&["--file", "t.toml"])).unwrap(),
-            PathBuf::from("t.toml")
+            parse_args(&args(&["--file", "t.toml", "--dry-run"])).unwrap(),
+            dry
+        );
+        assert_eq!(
+            parse_args(&args(&["--dry-run", "--file", "t.toml"])).unwrap(),
+            dry
         );
         for bad in [
             &[][..],
@@ -155,6 +244,9 @@ mod tests {
             &["t.toml"],
             &["--file", ""],
             &["--file", "a", "b"],
+            &["--dry-run"],
+            &["--file", "a", "--dry"],
+            &["--file", "a", "--dry-run", "x"],
         ] {
             assert!(parse_args(&args(bad)).is_err(), "{bad:?}");
         }

@@ -1394,6 +1394,126 @@ async fn the_list_counts_the_people_of_each_set_direct_via_groups_and_distinct()
     );
 }
 
+/// Marks a set as managed from the repository the way `provision` does (the app role cannot).
+async fn set_managed(pool: &sqlx::PgPool, tenant: Uuid, key: &str, managed: bool) {
+    let n = sqlx::query(
+        "UPDATE permission_sets SET managed_by_repo = $3 WHERE tenant_id = $1 AND key = $2",
+    )
+    .bind(tenant)
+    .bind(key)
+    .bind(managed)
+    .execute(pool)
+    .await
+    .unwrap()
+    .rows_affected();
+    assert_eq!(n, 1);
+}
+
+async fn stored_grants(pool: &sqlx::PgPool, key: &str, tenant: Uuid) -> Vec<(String, String, i32)> {
+    sqlx::query_as(
+        "SELECT g.resource_type, g.resource_key, g.actions_mask FROM permission_set_grants g \
+         JOIN permission_sets s ON s.id = g.permission_set_id \
+         WHERE s.key = $1 AND s.tenant_id = $2 ORDER BY 1, 2",
+    )
+    .bind(key)
+    .bind(tenant)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_set_managed_from_the_repository_refuses_grant_edits_and_delete_but_keeps_assignments_editable()
+ {
+    let (h, pool) = (host("acme"), sql().await);
+    let tenant = tenant_id(&pool, "acme").await;
+    let (t, k) = (admin(&h).await, key("mg"));
+    let created = set(&h, &t, &k, json!(["orders:read"])).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(created.body["managedByRepo"], false, "{}", created.body);
+    let path = format!("/api/v1/permission-sets/{k}");
+
+    // Unmanaged: grants are editable as always.
+    let ok = call(
+        Method::PUT,
+        &h,
+        &path,
+        Some(&t),
+        Some(json!({ "grants": ["orders:read", "customers:read"] })),
+    )
+    .await;
+    assert_eq!(ok.status, 200, "{}", ok.body);
+    assert_eq!(ok.body["managedByRepo"], false);
+
+    set_managed(&pool, tenant, &k, true).await;
+    let before = stored_grants(&pool, &k, tenant).await;
+    let read = call(Method::GET, &h, &path, Some(&t), None).await;
+    assert_eq!(read.body["managedByRepo"], true, "{}", read.body);
+    let list = call(Method::GET, &h, "/api/v1/permission-sets", Some(&t), None).await;
+    assert_eq!(listed(&list.body, &k)["managedByRepo"], true);
+
+    // Grant edits (any grants member, even an identical or empty list) and delete: 409 in Spanish.
+    for body in [
+        json!({ "grants": ["orders:read"] }),
+        json!({ "grants": [] }),
+        json!({ "label": "x", "grants": ["orders:read", "customers:read"] }),
+    ] {
+        let res = call(Method::PUT, &h, &path, Some(&t), Some(body)).await;
+        res.assert_problem(409, "PERMISSION_SET_MANAGED");
+        assert_eq!(
+            res.body["detail"],
+            "Este conjunto se gestiona desde el repositorio (deploy/tenants/acme.toml).",
+            "{}",
+            res.body
+        );
+        assert_eq!(res.body["status"], 409);
+    }
+    let res = call(Method::DELETE, &h, &path, Some(&t), None).await;
+    res.assert_problem(409, "PERMISSION_SET_MANAGED");
+    assert_eq!(stored_grants(&pool, &k, tenant).await, before, "unchanged");
+    assert_eq!(
+        call(Method::GET, &h, &path, Some(&t), None).await.status,
+        200,
+        "the set still exists"
+    );
+
+    // Assignments of users stay editable; so do label and description.
+    let (uid, _) = new_user(&h, &t).await;
+    let res = assign(&h, &t, &uid, &k, Value::Null).await;
+    assert!(res.status.is_success(), "{}", res.body);
+    let res = assign(&h, &t, &uid, &k, json!(iso(3_600_000))).await;
+    assert!(res.status.is_success(), "{}", res.body);
+    let rows = call(
+        Method::GET,
+        &h,
+        &format!("{path}/assignments"),
+        Some(&t),
+        None,
+    )
+    .await;
+    assert_eq!(rows.body["assignments"].as_array().unwrap().len(), 1);
+    let revoke = format!("/api/v1/users/{uid}/permission-sets/{k}");
+    let res = call(Method::DELETE, &h, &revoke, Some(&t), None).await;
+    assert_eq!(res.status, 204);
+    let res = call(
+        Method::PUT,
+        &h,
+        &path,
+        Some(&t),
+        Some(json!({ "label": "Renamed", "description": "d" })),
+    )
+    .await;
+    assert_eq!(res.status, 200, "{}", res.body);
+    assert_eq!(res.body["label"], "Renamed");
+    assert_eq!(res.body["managedByRepo"], true);
+
+    // A set that is not managed any more is editable and deletable again.
+    set_managed(&pool, tenant, &k, false).await;
+    let res = call(Method::DELETE, &h, &path, Some(&t), None).await;
+    assert_eq!(res.status, 204, "{}", res.body);
+}
+
 // ---- `tool.login-as:execute` is a normal admin grant (login-as S3) -----------------------------
 
 const LOGIN_AS_GRANT: &str = "tool.login-as:execute";

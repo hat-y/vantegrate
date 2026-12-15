@@ -1,0 +1,75 @@
+name: tenants
+
+# Light CI for pull requests that only change tenant files (tenant-permissions-sync S4):
+#   1. validate: the same parsing tests the backend suite runs for the seed (`cargo test -p
+#      vantegrate-core-store seed`: every deploy/tenants/*.toml loads as a production tenant and
+#      every fixture is valid) and the tests of the preview script;
+#   2. preview: ONE comment on the PR (updated in place) with what the change does per permission
+#      set (+ / - grants, new sets, managed flag), computed by diffing each changed file against
+#      the base branch.
+# No production credential is used: this is `pull_request` (never `pull_request_target`), the token
+# can only read the repository and write the PR comment, and the preview reads files only. The real
+# plan against the data is `provision --dry-run` (workflow provision). The backend workflow no longer
+# runs for these paths; this job is called `check` like the backend and web ones, so a required
+# `check` status is satisfied by a PR that touches only tenant files.
+on:
+  pull_request:
+    paths:
+      - "deploy/tenants/**"
+      - "tenants/**"
+      - "scripts/tenants/**"
+      - ".github/workflows/tenants.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: tenants-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the preview compares with the base branch
+          persist-credentials: false
+      - uses: jdx/mise-action@v2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          shared-key: backend-tenants
+      - name: Seed parsing tests (tenant files load)
+        working-directory: backend
+        run: cargo test -p vantegrate-core-store seed
+      - name: Preview script tests
+        run: python3 scripts/tenants/test_preview.py
+      - name: Build the preview
+        env:
+          BASE_REF: origin/${{ github.base_ref }}
+        run: python3 scripts/tenants/preview.py --base "${BASE_REF}" > "${RUNNER_TEMP}/tenants-preview.md"
+      - name: Show it in the job summary
+        run: cat "${RUNNER_TEMP}/tenants-preview.md" >> "${GITHUB_STEP_SUMMARY}"
+      # One comment, found by its marker and updated in place. A pull request from a fork gets a
+      # read-only token: the preview is then only in the job summary.
+      - name: Post or update the PR comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          BODY="${RUNNER_TEMP}/tenants-preview.md"
+          ID=$(gh api --paginate "repos/${REPO}/issues/${PR}/comments" \
+            --jq '[.[] | select(.body | startswith("<!-- tenants-preview -->")) | .id] | first // empty')
+          if [ -n "${ID}" ]; then
+            gh api --method PATCH "repos/${REPO}/issues/comments/${ID}" -F "body=@${BODY}" >/dev/null
+            echo "updated comment ${ID}"
+          else
+            gh api --method POST "repos/${REPO}/issues/${PR}/comments" -F "body=@${BODY}" >/dev/null
+            echo "created comment"
+          fi

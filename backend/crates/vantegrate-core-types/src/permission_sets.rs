@@ -47,6 +47,10 @@ pub struct PermissionSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub people_total: Option<u32>,
+    /// `true` when the tenant file (deploy/tenants/<slug>.toml) declares the set with
+    /// `managed = true`: its grants cannot be edited here and it cannot be deleted.
+    #[serde(default, rename = "managedByRepo")]
+    pub managed_by_repo: bool,
 }
 
 /// `POST /api/v1/permission-sets` body (missing text members are caught by validation).
