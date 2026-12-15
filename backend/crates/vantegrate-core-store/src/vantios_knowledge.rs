@@ -1,4 +1,4 @@
-//! VantiOS knowledge base (S1, S2, S3, migration 0056): chunks of documents searched with
+//! VantiOS knowledge base (S1, S2, S3, migration 0059): chunks of documents searched with
 //! Postgres full-text search in Spanish.
 //!
 //! Two levels share one table: GLOBAL rows (`tenant_id IS NULL`, the Markdown of the repository,
@@ -8,7 +8,7 @@
 //! `migrate` uses): the write policies accept a global row only from the table owner, so a tenant
 //! session can never create, change or delete one.
 //!
-//! Search is hybrid (S3, migration 0060): Postgres full-text search plus pgvector cosine search over
+//! Search is hybrid (S3, migration 0063): Postgres full-text search plus pgvector cosine search over
 //! the `embedding` column, fused with Reciprocal Rank Fusion ([`fuse_rrf`]). The vectors of the
 //! global rows are written by [`Store::set_global_embedding`] on the same owner connection; a row
 //! without a vector (not embedded yet, no key) is simply found by text only.

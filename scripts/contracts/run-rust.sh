@@ -31,7 +31,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # A new suite: add its `if step` block AND put its name in one shard here.
 SHARD_NAMES=(core records chat vantios_a vantios_b vantios_c)
 SHARD_core=(rls_isolation rbac_engine job_queue tenant_resolution http_hardening api_contracts auth_rust
-  onboarding_rust roles_rust permission_sets_rust groups_rust muting_rust custom_objects_rust
+  onboarding_rust roles_rust permission_sets_rust users_admin_rust groups_rust muting_rust custom_objects_rust
   navigation_admin_rust settings_rust integrations_rust modules_rust)
 SHARD_records=(records_rust orders_rust sellium_panel_rust orders_n8n_rust catalog_rust cors_rust
   product_media_rust auth_limits object_storage provision_rust)
@@ -255,7 +255,10 @@ start_server() {
 # N8N_ARCONTE_*: the Arconte webhook is the stand-in n8n of arconte_rust (a 1.5 s timeout keeps its
 # upstream-timeout case fast). N8N_PROVIDER_*: the provider gate of orders_n8n_rust (token >= 16
 # bytes, hex HMAC key; fixed dev-only values, the tests sign with the same ones).
+# REFRESH_RATE_IP_MAX_ATTEMPTS: every suite refreshes from 127.0.0.1 and shares one per-minute budget
+# (30 by default); the refresh limit itself is tested on the limits server (auth_limits).
 start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
+  REFRESH_RATE_IP_MAX_ATTEMPTS=1000000 \
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
   CORS_ALLOWED_ORIGINS="$CORS_TEST_ORIGIN" \
@@ -352,6 +355,15 @@ echo "[rust] permission_sets_rust (grant storage/validation, setup:manage gate, 
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test permission_sets_rust -- --ignored
+fi
+
+if step users_admin_rust; then
+echo "[rust] users_admin_rust (deactivate/reactivate and close sessions of another person: setup:manage gate, tenant isolation, self and last-administrator guards, immediate access-token invalidation, logout-all and password reset, audit rows; email change: both mailboxes told, confirmation by the new address, one-use expiring links, 409 for a taken address, 503 without mail)"
+# Serial and alarm 300: ~17 tests of a few seconds each (every one logs in a handful of users and builds its own tenant).
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1
 fi
 
 if step groups_rust; then

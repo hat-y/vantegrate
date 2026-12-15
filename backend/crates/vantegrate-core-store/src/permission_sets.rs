@@ -27,6 +27,15 @@ pub struct PermissionSetRow {
     pub last_modified_by: Option<String>,
 }
 
+/// People holding a set: directly, through a group, and distinct either way. Only active users
+/// with a non-expired assignment count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SetPeople {
+    pub direct: u32,
+    pub via_groups: u32,
+    pub total: u32,
+}
+
 #[derive(Debug, Clone)]
 pub struct AssignmentRow {
     pub user_id: Uuid,
@@ -131,6 +140,45 @@ impl TenantTx {
             .map(|r| {
                 let grants = by_set.remove(&r.0).unwrap_or_default();
                 set_of(r, grants)
+            })
+            .collect())
+    }
+
+    /// People counts of every set that has any, from ONE aggregate query (no per-set request).
+    pub async fn permission_set_people(&mut self) -> Result<BTreeMap<Uuid, SetPeople>, StoreError> {
+        let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(
+            "SELECT set_id, \
+                    count(DISTINCT user_id) FILTER (WHERE direct), \
+                    count(DISTINCT user_id) FILTER (WHERE NOT direct), \
+                    count(DISTINCT user_id) \
+             FROM ( \
+                 SELECT a.permission_set_id AS set_id, a.user_id, true AS direct \
+                 FROM user_permission_sets a \
+                 JOIN users u ON u.id = a.user_id AND u.tenant_id = a.tenant_id \
+                 WHERE u.is_active AND (a.expiration_date IS NULL OR a.expiration_date > now()) \
+                 UNION ALL \
+                 SELECT c.permission_set_id, a.user_id, false \
+                 FROM user_permission_set_groups a \
+                 JOIN permission_set_group_components c \
+                   ON c.permission_set_group_id = a.permission_set_group_id \
+                  AND c.tenant_id = a.tenant_id \
+                 JOIN users u ON u.id = a.user_id AND u.tenant_id = a.tenant_id \
+                 WHERE u.is_active AND (a.expiration_date IS NULL OR a.expiration_date > now()) \
+             ) held \
+             GROUP BY set_id",
+        )
+        .fetch_all(&mut **self)
+        .await?;
+        let n = |v: i64| u32::try_from(v).unwrap_or(u32::MAX);
+        Ok(rows
+            .into_iter()
+            .map(|(id, d, v, t)| {
+                let people = SetPeople {
+                    direct: n(d),
+                    via_groups: n(v),
+                    total: n(t),
+                };
+                (id, people)
             })
             .collect())
     }

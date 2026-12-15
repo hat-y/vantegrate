@@ -118,6 +118,7 @@ function normalizeGroup(
       raw.defaultAppSlug !== undefined
         ? raw.defaultAppSlug
         : (fallback?.defaultAppSlug ?? null),
+    peopleAssigned: raw.peopleAssigned ?? fallback?.peopleAssigned,
   };
 }
 
@@ -329,11 +330,12 @@ export function PermissionSetGroupsPage({
               </div>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-border-subtle bg-surface">
-                <table className={`${setupTable} min-w-[44rem]`}>
+                <table className={`${setupTable} min-w-[48rem]`}>
                   <caption className="sr-only">Grupos de conjuntos</caption>
                   <colgroup>
                     <col />
                     <col className={setupCol.desc} />
+                    <col className={setupCol.number} />
                     <col className={setupCol.number} />
                     <col className={setupCol.actions2} />
                   </colgroup>
@@ -342,6 +344,7 @@ export function PermissionSetGroupsPage({
                       <th scope="col" className={setupTh}>Nombre</th>
                       <th scope="col" className={setupTh}>Para qué sirve</th>
                       <th scope="col" className={setupThNum}>Conjuntos</th>
+                      <th scope="col" className={setupThNum}>Personas</th>
                       <th scope="col" className={setupThNum}>
                         <span className="sr-only">Acciones</span>
                       </th>
@@ -368,6 +371,7 @@ export function PermissionSetGroupsPage({
                           )}
                         </td>
                         <td className={setupTdNum}>{group.componentSets.length}</td>
+                        <td className={setupTdNum}>{group.peopleAssigned ?? '—'}</td>
                         <td className={setupTdActions}>
                           <span className="inline-flex gap-2">
                             <button type="button" onClick={() => openClone(group)} className={setupBtn}>

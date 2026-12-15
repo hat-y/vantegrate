@@ -25,9 +25,9 @@ vi.mock('../PermissionSetDetail', async (importActual) => ({
 
 import { PermissionSetsPage } from '../PermissionSetsPage';
 
+let calls: ReturnType<typeof stubApi>;
 beforeEach(() => {
-  stubApi({
-    people: { administrators: 2, vendedores: 0, auditoria: 1 },
+  calls = stubApi({
     groups: [{ key: 'equipo', label: 'Equipo comercial', sets: ['vendedores'] }],
   });
 });
@@ -36,10 +36,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPage() {
+// People counts as the list response carries them (S6): distinct direct + via groups.
+const counted = (set: typeof admins, peopleTotal: number) => ({ ...set, peopleTotal });
+const withCounts = [counted(admins, 2), counted(sellers, 0), counted(auditors, 1)];
+
+function renderPage(sets: (typeof admins)[] = withCounts) {
   render(
     <ToastProvider>
-      <PermissionSetsPage initialSets={[admins, sellers, auditors]} />
+      <PermissionSetsPage initialSets={sets} />
     </ToastProvider>,
   );
 }
@@ -50,6 +54,34 @@ const rowNames = () =>
 const waitCounts = () => waitFor(() => expect(screen.getByText('Equipo comercial')).toBeTruthy());
 
 describe('permission-set list', () => {
+  it('S6: shows the people of each set from the list response, with no per-set assignments request', async () => {
+    renderPage();
+    await waitCounts();
+    const cells = within(screen.getByRole('table'))
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => [r.querySelector('th')?.textContent, r.querySelectorAll('td')[2].textContent]);
+    expect(cells).toEqual([
+      ['Administradores', '2'],
+      ['Auditoría de facturas', '1'],
+      ['Vendedores', '0'],
+    ]);
+    expect(calls.filter((c) => c.url.includes('/assignments'))).toEqual([]);
+    expect(calls.map((c) => c.url)).toEqual(['/api/setup/permission-set-groups']);
+  });
+
+  it('S6: a set without a count shows «—», never an invented 0, and is left out of the people filters', async () => {
+    renderPage([counted(admins, 2), sellers, counted(auditors, 0)]);
+    await waitCounts();
+    const sellersRow = within(screen.getByRole('table')).getByText('Vendedores').closest('tr')!;
+    expect(sellersRow.querySelectorAll('td')[2].textContent).toBe('—');
+    fireEvent.change(screen.getByLabelText('Personas'), { target: { value: 'sin' } });
+    expect(rowNames()).toEqual(['Auditoría de facturas']);
+    fireEvent.change(screen.getByLabelText('Personas'), { target: { value: 'con' } });
+    expect(rowNames()).toEqual(['Administradores']);
+    expect(calls.filter((c) => c.url.includes('/assignments'))).toEqual([]);
+  });
+
   it('S13/S16: no API name in the rows, one-line headers, name left-aligned with its full text', () => {
     renderPage();
     const table = screen.getByRole('table');

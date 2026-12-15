@@ -44,7 +44,9 @@ pub fn router(state: AppState) -> Router {
     let v1 = Router::new()
         .nest(
             "/auth",
-            auth::routes().merge(crate::onboarding::public_routes()),
+            auth::routes()
+                .merge(crate::onboarding::public_routes())
+                .merge(users::email_change_public_routes()),
         )
         .nest("/arconte", crate::arconte::routes())
         .nest("/roles", roles::routes())
@@ -54,7 +56,9 @@ pub fn router(state: AppState) -> Router {
         .nest("/users", users::routes())
         .nest(
             "/admin/users",
-            crate::onboarding::admin_routes().merge(crate::profile::admin_routes()),
+            crate::onboarding::admin_routes()
+                .merge(crate::profile::admin_routes())
+                .merge(users::admin_routes()),
         )
         .nest("/me", crate::profile::routes())
         .nest("/admin/custom-objects", custom_objects::routes())

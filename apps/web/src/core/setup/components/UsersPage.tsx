@@ -54,7 +54,7 @@ export function UsersPage() {
 
   if (selectedId && users.data) {
     return selected ? (
-      <UserDetail user={selected} {...sharedAccess} onBack={backToList} onRenamed={refresh} />
+      <UserDetail user={selected} {...sharedAccess} onBack={backToList} onChanged={refresh} />
     ) : (
       <div className="space-y-4">
         <p role="alert" className="rounded-xl border border-border-subtle bg-surface p-5 text-sm text-text-main">

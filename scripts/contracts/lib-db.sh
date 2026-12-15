@@ -43,7 +43,7 @@ ensure_postgres() {
     sleep 1
   done
   [[ $ok -eq 1 ]] || { echo "[db] Postgres not reachable on $PGHOST_NAME:$PGPORT_NAME" >&2; return 1; }
-  # pgvector (VantiOS knowledge search, migration 0060): the server must ship the extension, i.e.
+  # pgvector (VantiOS knowledge search, migration 0063): the server must ship the extension, i.e.
   # the pgvector/pgvector:pg17 image. A compose container still running plain postgres:17 is
   # recreated on the new image (same volume: an image swap is a restart, the data stays).
   if [[ -z "$(psql_super -d postgres -Atc "select 1 from pg_available_extensions where name = 'vector'")" ]]; then
