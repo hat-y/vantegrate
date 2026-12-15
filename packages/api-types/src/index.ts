@@ -1280,33 +1280,6 @@ export interface GroupsResponse {
 }
 
 /**
- * `POST /api/v1/admin/users`: creates the user without a usable password and emails them an
- * invitation link (valid 48 hours).
- */
-export interface InviteUserRequest {
-	name?: string;
-	email?: string;
-	permissionSetKeys?: string[];
-	/**
-	 * `false` creates the user without a link and without sending any email, so the admin can
-	 * try the account first and send the invitation later (`password-link`). Default `true`.
-	 */
-	sendInvitation?: boolean;
-}
-
-/** `POST /api/v1/admin/users` response (`201`). */
-export interface InviteUserResponse {
-	id: string;
-	email: string;
-	displayName: string;
-	permissionSetKeys: string[];
-	/** When the invitation link stops working (RFC 3339); absent when no invitation was sent. */
-	expiresAt?: string;
-	/** `false` when the user was created without sending the invitation; omitted when it went out. */
-	invitationSent?: boolean;
-}
-
-/**
  * Where the invitation of a user stands: `pending` (created without sending it), `sent` (a link
  * went out and the person has not set a password yet) or `accepted` (they have a password).
  */
@@ -1319,6 +1292,33 @@ export enum InvitationState {
 /** `GET /api/v1/admin/users/{id}/invitation` response (`200`). */
 export interface InvitationStatusResponse {
 	state: InvitationState;
+}
+
+/**
+ * `POST /api/v1/admin/users`: creates the user without a usable password and emails them an
+ * invitation link (valid 48 hours).
+ */
+export interface InviteUserRequest {
+	name?: string;
+	email?: string;
+	permissionSetKeys?: string[];
+	/**
+	 * `false` creates the user without a link and without sending any email, so the admin can
+	 * try the account first and send the invitation later (`password-link`). Default `true`.
+	 */
+	sendInvitation: boolean;
+}
+
+/** `POST /api/v1/admin/users` response (`201`). */
+export interface InviteUserResponse {
+	id: string;
+	email: string;
+	displayName: string;
+	permissionSetKeys: string[];
+	/** When the invitation link stops working (RFC 3339); absent when no invitation was sent. */
+	expiresAt?: string;
+	/** `false` when the user was created without sending the invitation; omitted when it went out. */
+	invitationSent: boolean;
 }
 
 /**

@@ -45,7 +45,9 @@ async fn creating_without_the_invitation_stores_the_user_and_sends_and_issues_no
             .await
             .unwrap();
     assert!(must_change && !hash.is_empty());
-    for attempt in ["", PASSWORD, "password"] {
+    // No password works: an empty one is a 400 validation error, any other a 401.
+    assert_eq!(login_res(&acme(), &who, "").await.status, 400);
+    for attempt in [PASSWORD, "password"] {
         assert_eq!(login_res(&acme(), &who, attempt).await.status, 401);
     }
 
