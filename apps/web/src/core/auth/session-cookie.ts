@@ -17,6 +17,16 @@ export const REFRESH_COOKIE_NAME = 'vantegrate_refresh';
 /** Hint cookie of the temporary-password gate (S29), read by the middleware; see sessionTokens. */
 export const PASSWORD_CHANGE_COOKIE = 'vantegrate_pwchange';
 
+/**
+ * «Ver como» (login-as S5). While an administrator views as someone else, `vantegrate_session`
+ * holds the VIEW token (there is no refresh cookie), the administrator's own pair is stashed in
+ * the two `admin` cookies and `vantegrate_login_as` (value: the viewed user's id) marks the view.
+ * All httpOnly; the browser learns about the view only from `/me` (`actingAs`).
+ */
+export const ADMIN_SESSION_COOKIE = 'vantegrate_admin_session';
+export const ADMIN_REFRESH_COOKIE = 'vantegrate_admin_refresh';
+export const LOGIN_AS_COOKIE = 'vantegrate_login_as';
+
 export function isProductionNodeEnv(): boolean {
   return process.env.NODE_ENV === 'production';
 }

@@ -23,11 +23,13 @@ import { NO_ACCESS, USER_ACCESS_QUERY_KEY, type AccessEntry, type UserAccess } f
 import { abilitiesByApp, plainLine } from '../../users/abilities';
 import {
   deactivateUser,
+  fetchCanLoginAs,
   fetchInvitationStatus,
   fetchMyEmail,
   reactivateUser,
   revokeUserSessions,
   sendPasswordLink,
+  startLoginAs,
 } from '../../users/client';
 import { useLogout } from '@/core/auth/useLogout';
 import type { CatalogContext } from '../permission-set-groups/grantPhrase';
@@ -107,7 +109,15 @@ export function UserDetail({
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const logout = useLogout();
   const me = useQuery({ queryKey: ['setup', 'users', 'my-email'], queryFn: fetchMyEmail, retry: false });
+  const canLoginAsGrant = useQuery({ queryKey: ['setup', 'users', 'can-login-as'], queryFn: fetchCanLoginAs, retry: false });
   const isSelf = !!me.data && me.data === user.email.trim().toLowerCase();
+
+  // Convenience only (the backend refuses administrators, inactive people and yourself too).
+  const canLoginAs =
+    canLoginAsGrant.data === true &&
+    user.isActive &&
+    !isSelf &&
+    user.roleKey?.trim().toLowerCase() !== 'admin';
 
   const held = access?.byUser[user.id] ?? NO_ACCESS;
   const invitationKey = ['setup', 'users', 'invitation', user.id] as const;
@@ -272,6 +282,27 @@ export function UserDetail({
     );
   };
 
+  const loginAs = async () => {
+    const name = user.displayName;
+    const ok = await showConfirm({
+      title: `Ver como ${name}`,
+      description: `Vas a entrar como ${name}. Las acciones son reales y quedan registradas.`,
+      message: `Vas a ver la plataforma tal como la ve ${name}, con sus permisos. Lo que hagas queda registrado como hecho por vos en nombre de ${name}. Para volver a tu sesión usá «Salir» en la barra de arriba.`,
+      confirmLabel: 'Ver como',
+    });
+    if (!ok) return;
+    setBusy('login-as');
+    try {
+      await startLoginAs(user.id);
+      // A hard navigation: the server layout must read the new session (and its banner).
+      window.location.href = '/inicio';
+    } catch (err) {
+      const e = err as SetupApiError;
+      toast({ title: e.message || `No pudimos entrar como ${name}. Probá de nuevo.`, type: 'error' });
+      setBusy(null);
+    }
+  };
+
   const revoke = async (kind: AssignKind, held: AccessEntry) => {
     const k = KIND[kind];
     const ok = await showConfirm({
@@ -400,7 +431,7 @@ export function UserDetail({
           user={user}
           isSelf={isSelf}
           pendingEmail={pendingEmail}
-          busy={busy === 'sessions' || busy === 'state'}
+          busy={busy === 'sessions' || busy === 'state' || busy === 'login-as'}
           onRename={() => setRenaming(true)}
           onChangeEmail={() => setChangingEmail(true)}
           invitation={invitation}
@@ -409,6 +440,7 @@ export function UserDetail({
           onRevokeSessions={() => void revokeSessions()}
           onDeactivate={() => void setActive(false)}
           onReactivate={() => void setActive(true)}
+          onLoginAs={canLoginAs ? () => void loginAs() : undefined}
         />
       </div>
 

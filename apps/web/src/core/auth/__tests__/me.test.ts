@@ -106,3 +106,28 @@ describe('redirectWithoutSession', () => {
     await expect(redirectWithoutSession({ kind: 'rejected' })).rejects.toThrow('REDIRECT:/api/auth/logout');
   });
 });
+
+describe('«Ver como» in /me and the page refresh gate', () => {
+  it('actingAs from /me reaches the layout; an ordinary session has none', async () => {
+    await start({
+      status: 200,
+      body: JSON.stringify({
+        user: { email: 'a@b.co', displayName: 'Ana', permissions: [] },
+        modules: [],
+        actingAs: { adminDisplayName: 'Root', userDisplayName: 'Ana' },
+      }),
+    });
+    expect(await fetchMe()).toMatchObject({ kind: 'ok', actingAs: { adminDisplayName: 'Root', userDisplayName: 'Ana' } });
+    await stub.close();
+    await start(me([]));
+    expect(await fetchMe()).toMatchObject({ kind: 'ok', actingAs: null });
+  });
+
+  it('a refused view token goes through the refresh route (it renews or ends the view), not to logout', async () => {
+    jar.cookies = { vantegrate_session: 'view', vantegrate_login_as: 'u1' };
+    jar.path = '/inicio';
+    await expect(redirectWithoutSession({ kind: 'rejected' })).rejects.toThrow(
+      'REDIRECT:/api/auth/refresh?next=%2Finicio',
+    );
+  });
+});

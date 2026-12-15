@@ -38,6 +38,8 @@ label = "Administrador del sistema"
 description = "setup:manage, Arconte completo, la consola de chat y VantiOS"
 grants = [
     "setup:manage",
+    # "Ver como" (login-as S3): act as another, non-administrator person.
+    "tool.login-as:execute",
     # Arconte (T9): app and tabs, documents read/edit/delete, approve and export.
     "app.arconte:visible",
     "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
