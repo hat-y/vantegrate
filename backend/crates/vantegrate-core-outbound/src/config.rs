@@ -6,6 +6,7 @@
 //! | `CHAT_OPENROUTER_URL`, falls back to `COMPARATOR_OPENROUTER_URL` | `chat/console/openrouter.ts:20` | `https://openrouter.ai` when only the key is set |
 //! | `CHAT_OPENROUTER_KEY`, falls back to `COMPARATOR_OPENROUTER_KEY` (>= 20 chars) | `openrouter.ts:21,34` | not configured |
 //! | `CHAT_OPENROUTER_MODEL`, falls back to `COMPARATOR_OPENROUTER_MODEL` | `summarize.ts:84-87` | `openai/gpt-4o-mini` |
+//! | `VANTIOS_TRANSCRIPTION_MODEL` (voice notes, S8 of vantios-knowledge) | new | `openai/whisper-large-v3` |
 //! | `CHAT_OPENROUTER_TIMEOUT_MS`, falls back to `COMPARATOR_TIMEOUT_MS` | `openrouter.ts:22-25` | 25000 (1000..=120000) |
 //! | `N8N_WEBHOOK_URL` | `env.ts` (required there) | not configured |
 //! | `N8N_TIMEOUT_MS` | new (TS: constant `CHAT_GATEWAY_TIMEOUT_MS`) | 25000 (1000..=120000) |
@@ -54,6 +55,8 @@ pub struct OutboundConfigError {
 /// The public OpenRouter endpoint, used when a key is set without a URL (S24).
 pub const DEFAULT_OPENROUTER_URL: &str = "https://openrouter.ai";
 pub const DEFAULT_MODEL: &str = "openai/gpt-4o-mini";
+/// Speech-to-text model of VantiOS voice notes, an OpenRouter `/api/v1/audio/transcriptions` model.
+pub const DEFAULT_TRANSCRIPTION_MODEL: &str = "openai/whisper-large-v3";
 pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_millis(25_000);
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_millis(5_000);
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -72,6 +75,8 @@ pub struct OpenRouterConfig {
     pub base_url: Url,
     pub api_key: Secret,
     pub model: String,
+    /// Model of the voice-note transcriptions (`VANTIOS_TRANSCRIPTION_MODEL`).
+    pub transcription_model: String,
     pub timeout: Duration,
 }
 
@@ -81,6 +86,7 @@ impl fmt::Debug for OpenRouterConfig {
             .field("host", &self.base_url.host_str())
             .field("api_key", &self.api_key)
             .field("model", &self.model)
+            .field("transcription_model", &self.transcription_model)
             .field("timeout", &self.timeout)
             .finish()
     }
@@ -241,6 +247,9 @@ impl OutboundConfig {
                     base_url: base,
                     api_key: Secret::new(key),
                     model,
+                    transcription_model: first(&get, &["VANTIOS_TRANSCRIPTION_MODEL"])
+                        .map(|(_, m)| m)
+                        .unwrap_or_else(|| DEFAULT_TRANSCRIPTION_MODEL.to_string()),
                     timeout: Duration::from_millis(timeout),
                 })
             }
@@ -294,5 +303,38 @@ impl OutboundConfig {
             arconte,
             meta,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lookup(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |name| {
+            vars.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_string())
+        }
+    }
+
+    const KEY: (&str, &str) = ("CHAT_OPENROUTER_KEY", "openrouter-key-for-rust-tests-0123");
+
+    #[test]
+    fn the_transcription_model_defaults_and_can_be_chosen_by_the_environment() {
+        let default = OutboundConfig::from_lookup(lookup(&[KEY])).unwrap();
+        assert_eq!(
+            default.openrouter.unwrap().transcription_model,
+            DEFAULT_TRANSCRIPTION_MODEL
+        );
+        let chosen = OutboundConfig::from_lookup(lookup(&[
+            KEY,
+            ("VANTIOS_TRANSCRIPTION_MODEL", " openai/gpt-4o-transcribe "),
+        ]))
+        .unwrap();
+        let openrouter = chosen.openrouter.unwrap();
+        assert_eq!(openrouter.transcription_model, "openai/gpt-4o-transcribe");
+        // The chat model is not affected.
+        assert_eq!(openrouter.model, DEFAULT_MODEL);
     }
 }

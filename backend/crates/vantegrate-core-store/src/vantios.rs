@@ -318,7 +318,13 @@ pub struct AiMessage {
     pub content: String,
     pub tool_trace: Value,
     pub created_at: DateTime<Utc>,
+    /// Seconds of the voice note this user message was transcribed from (`content` is the
+    /// transcript); `None` for typed messages.
+    pub voice_seconds: Option<i32>,
 }
+
+/// `id, role, content, tool_trace, created_at, voice_seconds` of an `ai_messages` row.
+type AiMessageRow = (Uuid, String, String, String, DateTime<Utc>, Option<i32>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AiRunEvent {
@@ -513,6 +519,30 @@ impl TenantTx {
         Ok(id)
     }
 
+    /// A user message that is the transcript of a voice note of `voice_seconds` seconds (1..=600,
+    /// the table checks it). The audio is not stored anywhere; only this mark remains.
+    pub async fn insert_ai_voice_message(
+        &mut self,
+        thread_id: Uuid,
+        transcript: &str,
+        voice_seconds: i32,
+    ) -> Result<Uuid, StoreError> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO ai_messages (id, tenant_id, thread_id, role, content, tool_trace, \
+                 voice_seconds) \
+             VALUES ($1, $2, $3, 'user', $4, '[]'::jsonb, $5)",
+        )
+        .bind(id)
+        .bind(self.tenant_id)
+        .bind(thread_id)
+        .bind(transcript)
+        .bind(voice_seconds)
+        .execute(&mut **self)
+        .await?;
+        Ok(id)
+    }
+
     /// Like [`Self::insert_ai_message`] with an id chosen by the caller (the assistant message id
     /// is announced in the SSE events before the row exists).
     pub async fn insert_ai_message_with_id(
@@ -553,8 +583,8 @@ impl TenantTx {
         &mut self,
         thread_id: Uuid,
     ) -> Result<Vec<AiMessage>, StoreError> {
-        let rows: Vec<(Uuid, String, String, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT m.id, m.role, m.content, m.tool_trace::text, m.created_at \
+        let rows: Vec<AiMessageRow> = sqlx::query_as(
+            "SELECT m.id, m.role, m.content, m.tool_trace::text, m.created_at, m.voice_seconds \
              FROM ai_messages m \
              JOIN ai_threads t ON t.id = m.thread_id AND t.tenant_id = m.tenant_id \
              WHERE m.thread_id = $1 AND t.deleted_at IS NULL \
@@ -565,14 +595,17 @@ impl TenantTx {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, role, content, tool_trace, created_at)| AiMessage {
-                id,
-                role,
-                content,
-                tool_trace: serde_json::from_str(&tool_trace)
-                    .unwrap_or_else(|_| Value::Array(Vec::new())),
-                created_at,
-            })
+            .map(
+                |(id, role, content, tool_trace, created_at, voice_seconds)| AiMessage {
+                    id,
+                    role,
+                    content,
+                    tool_trace: serde_json::from_str(&tool_trace)
+                        .unwrap_or_else(|_| Value::Array(Vec::new())),
+                    created_at,
+                    voice_seconds,
+                },
+            )
             .collect())
     }
 

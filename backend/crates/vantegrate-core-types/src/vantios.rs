@@ -18,7 +18,8 @@ pub const TOOL_VANTIOS: &str = "vantios";
 /// Attach files to a message (S8 of vantios-knowledge): images, PDF, Word and plain text. Needs
 /// the tenant setting `attachments_enabled` too.
 pub const TOOL_ATTACHMENTS: &str = "vantios-attachments";
-/// Dictate by voice (declared now, its endpoints come in a later phase).
+/// Send voice notes (S8 of vantios-knowledge): the audio is transcribed once and discarded. Needs
+/// the tenant setting `voice_enabled` too.
 pub const TOOL_VOICE: &str = "vantios-voice";
 /// See the consumption (usage and cost) of VantiOS.
 pub const TOOL_USAGE: &str = "vantios-usage";
@@ -150,6 +151,10 @@ pub struct VantiosMessageDto {
     /// The files that came with this message (user messages only); absent when there are none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachments: Option<Vec<VantiosAttachmentDto>>,
+    /// Seconds the voice note lasted, when this user message was a voice note (its `content` is
+    /// the transcript); absent for typed messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_seconds: Option<u32>,
 }
 
 /// At most this many files travel with one message.
@@ -181,6 +186,33 @@ pub struct VantiosAttachmentDto {
     pub content_type: String,
     #[typeshare(serialized_as = "i32")]
     pub size_bytes: i64,
+}
+
+/// What the Composer may offer for voice notes (`GET /api/v1/ai/voice/config`). The backend
+/// decides: `enabled` is the tenant setting `voice_enabled` AND the caller's grant
+/// `tool.vantios-voice:execute` AND a configured transcription provider.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVoiceConfigDto {
+    pub enabled: bool,
+    /// Longest voice note, in seconds (the tenant setting, 1..=600).
+    pub max_seconds: u32,
+    /// Accepted media types (the real type is checked on the bytes, not on this list).
+    pub accept: Vec<String>,
+}
+
+/// Answer of `POST /api/v1/ai/threads/:id/voice`: the transcript, to be sent as the text of the
+/// message (with `voiceSeconds`). The audio is not kept.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVoiceTranscriptDto {
+    pub text: String,
+    /// Length of the note in seconds (what the recording reported, or the provider when it says).
+    pub seconds: u32,
+    /// The transcript was longer than a message can be (8 000 characters) and was cut.
+    pub truncated: bool,
 }
 
 /// One tool call of an assistant message ("Usó N herramientas · X s").
@@ -220,6 +252,10 @@ pub struct VantiosRunRequest {
     /// with the message; at most [`ATTACHMENT_MAX_FILES`].
     #[serde(default)]
     pub attachment_ids: Option<Vec<String>>,
+    /// Set when `text` is the transcript of a voice note (`POST /threads/:id/voice`): the message
+    /// is stored marked as a voice note of this many seconds. Needs the voice grant and setting.
+    #[serde(default)]
+    pub voice_seconds: Option<u32>,
 }
 
 /// Where the person is when asking (the chip over the composer).
@@ -1170,6 +1206,7 @@ mod tests {
             created_at: "2026-12-11T10:00:00+00:00".into(),
             feedback: None,
             attachments: None,
+            voice_seconds: None,
         };
         assert_eq!(
             serde_json::to_value(&message).unwrap(),
@@ -1217,6 +1254,24 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&config).unwrap(),
             json!({"enabled":true,"maxMb":10,"maxFiles":5,"accept":["image/png"]})
+        );
+        let note: VantiosRunRequest =
+            serde_json::from_value(json!({"text":"hola","voiceSeconds":12})).unwrap();
+        assert_eq!(note.voice_seconds, Some(12));
+        assert!(request.voice_seconds.is_none(), "absent means typed");
+        let voiced = VantiosMessageDto {
+            voice_seconds: Some(12),
+            ..message.clone()
+        };
+        assert_eq!(serde_json::to_value(&voiced).unwrap()["voiceSeconds"], 12);
+        assert_eq!(
+            serde_json::to_value(VantiosVoiceConfigDto {
+                enabled: true,
+                max_seconds: 90,
+                accept: vec!["audio/webm".into()],
+            })
+            .unwrap(),
+            json!({"enabled":true,"maxSeconds":90,"accept":["audio/webm"]})
         );
         let no_context: VantiosRunRequest =
             serde_json::from_value(json!({"text":"hola","context":null})).unwrap();

@@ -19,6 +19,7 @@ mod llm_openrouter;
 mod meta;
 mod n8n;
 mod openrouter;
+mod transcription;
 
 pub use catalog::{CATALOG_TTL, CatalogModel, CatalogSnapshot, ModelCatalog, RETRY_AFTER_FAILURE};
 pub use config::{
@@ -45,6 +46,10 @@ pub use n8n::{N8nClient, N8nResponse, reply_text};
 pub use openrouter::{
     ChatCompletion, ChatCompletionRequest, ChatMessage, ChatRole, OpenRouterClient,
 };
+pub use transcription::{
+    OpenRouterTranscriber, TRANSCRIPTION_TIMEOUT, TranscribeFuture, Transcription,
+    TranscriptionProvider, TranscriptionRequest,
+};
 
 /// Both clients, built once from the configuration. A missing section is "not configured": the
 /// accessor answers [`OutboundError::NotConfigured`] and nothing panics or fails at startup.
@@ -52,6 +57,7 @@ pub use openrouter::{
 pub struct Outbound {
     openrouter: Option<OpenRouterClient>,
     llm: Option<OpenRouterProvider>,
+    transcriber: Option<OpenRouterTranscriber>,
     catalog: ModelCatalog,
     n8n: Option<N8nClient>,
     arconte: Option<N8nClient>,
@@ -71,6 +77,10 @@ impl Outbound {
                 .openrouter
                 .clone()
                 .map(|c| OpenRouterProvider::new(transport.clone(), c)),
+            transcriber: config
+                .openrouter
+                .clone()
+                .map(|c| OpenRouterTranscriber::new(transport.clone(), c)),
             catalog: ModelCatalog::new(transport.clone(), config.openrouter.clone()),
             n8n: config
                 .n8n
@@ -97,6 +107,13 @@ impl Outbound {
     /// The streaming LLM provider behind the [`LlmProvider`] trait (OpenRouter today).
     pub fn llm_provider(&self) -> Result<&OpenRouterProvider, OutboundError> {
         self.llm
+            .as_ref()
+            .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
+    }
+
+    /// Speech-to-text behind the [`TranscriptionProvider`] trait (OpenRouter today).
+    pub fn transcriber(&self) -> Result<&OpenRouterTranscriber, OutboundError> {
+        self.transcriber
             .as_ref()
             .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
     }

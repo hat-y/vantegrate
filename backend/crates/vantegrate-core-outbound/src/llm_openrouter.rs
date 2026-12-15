@@ -367,6 +367,7 @@ mod tests {
             base_url: format!("http://127.0.0.1:{port}").parse().unwrap(),
             api_key: Secret::new("sk-test-key-0123456789"),
             model: "m".into(),
+            transcription_model: "t".into(),
             timeout: Duration::from_secs(5),
         };
         let transport = Transport::new(Duration::from_secs(2), 1024 * 1024).unwrap();
