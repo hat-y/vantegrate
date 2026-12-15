@@ -56,6 +56,8 @@ grants = [
     "tool.vantios-arconte-read:execute", "tool.vantios-sellium-read:execute",
     "tool.vantios-console-read:execute",
     "tool.vantios-usage:execute", "tool.vantios-models:execute",
+    # External credentials (S12 of vantios-knowledge): the client's own OpenRouter key.
+    "tool.external-credentials:execute",
     # VantiOS actions (S13): each needs its own grant plus the screen capability above.
     "tool.vantios-arconte-approve:execute", "tool.vantios-arconte-reprocess:execute",
     "tool.vantios-arconte-export:execute",

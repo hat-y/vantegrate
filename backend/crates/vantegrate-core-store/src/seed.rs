@@ -652,6 +652,8 @@ async fn apply_tenant(
         tx.seed_chat_console_grants().await?;
         // VantiOS: its tools go to every set that manages setup too.
         tx.seed_vantios_grants().await?;
+        // S12: the external credentials grant, same population.
+        tx.seed_credential_grants().await?;
         // T35: the module licences (the operator's provisioning) and the module each core
         // navigation entry belongs to (also for tenants seeded before 0019).
         tx.license_modules(&fixture.licensed_modules()).await?;

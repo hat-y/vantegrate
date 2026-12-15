@@ -17,6 +17,7 @@ pub mod chat_ingest;
 pub mod chat_outbound;
 pub mod chat_summary;
 pub mod custom_objects;
+pub mod external_credentials;
 pub mod groups;
 pub mod jobs;
 pub mod list_records;

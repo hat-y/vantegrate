@@ -713,3 +713,111 @@ async fn embedding_failures_are_chat_provider_errors_that_never_show_the_key_or_
     // Without the OpenRouter configuration there is no embedder.
     assert!(outbound(&[]).embedder().is_err());
 }
+
+// ───────────────────── a key of the tenant instead of the platform's (S12) ─────────────────────
+
+const TENANT_KEY: &str = "sk-or-tenant-key-0123456789abcdef";
+const STREAM_DONE: &str = "data: [DONE]\n\n";
+
+#[tokio::test]
+async fn the_chat_the_embedder_and_the_transcriber_can_run_on_another_key_than_the_platforms() {
+    use vantegrate_core_outbound::{
+        EmbeddingProvider, EmbeddingRequest, LlmProvider, LlmRequest, Secret,
+        TranscriptionProvider, TranscriptionRequest,
+    };
+    let stub = serve(Reply::Json(StatusCode::OK, EMBEDDING_BODY_FOR_KEYS)).await;
+    let o = outbound(&openrouter_env(&stub.url, &[]));
+    let tenant = Secret::new(TENANT_KEY);
+    let bearer = |s: &support::Seen| s.headers["authorization"].to_str().unwrap().to_string();
+
+    o.embedder_with_key(&tenant)
+        .unwrap()
+        .embed(EmbeddingRequest {
+            input: vec!["hola".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(bearer(&stub.last()), format!("Bearer {TENANT_KEY}"));
+    o.embedder()
+        .unwrap()
+        .embed(EmbeddingRequest {
+            input: vec!["hola".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(bearer(&stub.last()), format!("Bearer {API_KEY}"));
+
+    // The transcriber: the answer is not a transcript, only the header matters here.
+    let _ = o
+        .transcriber_with_key(&tenant)
+        .unwrap()
+        .transcribe(TranscriptionRequest {
+            model: None,
+            audio_base64: "AAAA".into(),
+            format: "webm",
+            language: None,
+        })
+        .await;
+    assert_eq!(bearer(&stub.last()), format!("Bearer {TENANT_KEY}"));
+    assert_eq!(stub.last().path, "/api/v1/audio/transcriptions");
+
+    let _ = o
+        .llm_provider_with_key(&tenant)
+        .unwrap()
+        .stream_chat(LlmRequest {
+            model: "m".into(),
+            messages: vec![],
+            tools: vec![],
+            max_output_tokens: 10,
+        })
+        .await;
+    assert_eq!(bearer(&stub.last()), format!("Bearer {TENANT_KEY}"));
+    assert_eq!(stub.last().path, "/api/v1/chat/completions");
+    let _ = STREAM_DONE;
+
+    // Without the platform configuration there is nothing to base a tenant key on.
+    let none = outbound(&[]);
+    assert!(none.llm_provider_with_key(&tenant).is_err());
+    assert!(none.embedder_with_key(&tenant).is_err());
+    assert!(none.transcriber_with_key(&tenant).is_err());
+}
+
+const EMBEDDING_BODY_FOR_KEYS: &str = r#"{"data":[{"index":0,"embedding":[0.5]}]}"#;
+
+#[tokio::test]
+async fn a_key_is_checked_with_one_authenticated_get_and_its_rejection_is_not_an_error() {
+    use vantegrate_core_outbound::{KeyCheck, Secret};
+    let ok = serve(Reply::Json(StatusCode::OK, r#"{"data":{"label":"x"}}"#)).await;
+    let o = outbound(&openrouter_env(&ok.url, &[]));
+    let tenant = Secret::new(TENANT_KEY);
+    assert_eq!(
+        o.check_openrouter_key(&tenant).await.unwrap(),
+        KeyCheck::Valid
+    );
+    let seen = ok.last();
+    assert_eq!(seen.path, "/api/v1/key");
+    assert_eq!(
+        seen.headers["authorization"].to_str().unwrap(),
+        format!("Bearer {TENANT_KEY}")
+    );
+    assert_eq!(ok.hits(), 1);
+
+    for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
+        let no = serve(Reply::Json(status, r#"{"error":{"message":"hunter2"}}"#)).await;
+        let o = outbound(&openrouter_env(&no.url, &[]));
+        assert_eq!(
+            o.check_openrouter_key(&tenant).await.unwrap(),
+            KeyCheck::Rejected,
+            "{status}"
+        );
+    }
+    // Any other failure says nothing about the key: it is an upstream error, never "invalid".
+    let down = serve(Reply::Json(StatusCode::BAD_GATEWAY, "{}")).await;
+    let o = outbound(&openrouter_env(&down.url, &[]));
+    let err = o.check_openrouter_key(&tenant).await.unwrap_err();
+    assert!(matches!(err, OutboundError::Status { status: 502, .. }));
+    assert!(!format!("{err} {err:?}").contains(TENANT_KEY));
+    assert!(outbound(&[]).check_openrouter_key(&tenant).await.is_err());
+}

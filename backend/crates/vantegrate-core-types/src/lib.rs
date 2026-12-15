@@ -10,6 +10,7 @@ pub mod channel_integrations;
 pub mod chat;
 pub mod custom_objects;
 pub mod email;
+pub mod external_credentials;
 pub mod grants;
 pub mod groups;
 pub mod media;

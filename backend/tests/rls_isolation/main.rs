@@ -14,6 +14,7 @@ mod chat_assign;
 mod chat_console_grants;
 mod chat_store;
 mod definitions;
+mod external_credentials;
 mod field_index;
 mod jobs;
 mod modules;
@@ -700,6 +701,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "custom_object_field_index",
             "custom_object_record_audit",
             "custom_object_records",
+            "external_credentials",
             "field_definitions",
             "jobs",
             "meta_apps",
