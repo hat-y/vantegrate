@@ -285,6 +285,52 @@ describe('sending with files', () => {
   });
 });
 
+describe('a message of files only (S9)', () => {
+  const send = () => screen.getByRole('button', { name: 'Enviar' }) as HTMLButtonElement;
+
+  async function ready() {
+    render(<VantiosChat username="Lucía" />);
+    await openPanel();
+    await waitFor(() => expect(attachButton()).not.toBeNull());
+  }
+
+  it('enables send with a file and no text, and keeps it disabled with neither', async () => {
+    await ready();
+    expect(send().disabled).toBe(true);
+    fireEvent.change(textarea(), { target: { value: '   ' } });
+    expect(send().disabled).toBe(true);
+    choose(file('foto.png', 2048));
+    await waitFor(() => expect(within(chips()).getByText('2 KB')).toBeTruthy());
+    expect(send().disabled).toBe(false);
+    // Removing the only file brings the old rule back.
+    fireEvent.click(within(chips()).getByRole('button', { name: 'Quitar foto.png' }));
+    await waitFor(() => expect(send().disabled).toBe(true));
+  });
+
+  it('keeps send disabled while the file is still uploading', async () => {
+    uploads = ['hold'];
+    await ready();
+    choose(file('foto.png', 2048));
+    await waitFor(() => expect(uploadCalls()).toHaveLength(1));
+    expect(send().disabled).toBe(true);
+    held.forEach((release) => release());
+    await waitFor(() => expect(send().disabled).toBe(false));
+  });
+
+  it('sends the ids with an empty text and shows the files without a text', async () => {
+    await ready();
+    choose(file('foto.png', 2048));
+    await waitFor(() => expect(within(chips()).getByText('2 KB')).toBeTruthy());
+    fireEvent.click(send());
+    await waitFor(() => expect(runCalls()).toHaveLength(1));
+    expect(runCalls()[0].body).toMatchObject({ text: '', attachmentIds: ['a1'] });
+    const sent = await screen.findByTestId('vantios-message-user');
+    const files = within(sent).getByRole('list', { name: 'Archivos adjuntos' });
+    expect(within(files).getByText('foto.png')).toBeTruthy();
+    expect(sent.querySelector('.vantios-bub')?.textContent).toBe('foto.png2 KB');
+  });
+});
+
 describe('helpers', () => {
   it('formats sizes with the Argentine decimal comma', () => {
     expect(formatSize(12)).toBe('12 B');

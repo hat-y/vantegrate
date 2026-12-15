@@ -52,6 +52,9 @@ use crate::error::ApiError;
 use crate::modules::{RequireModule, Vantios};
 use crate::permission_sets::{begin, internal};
 
+/// What the diagnosis shows for a question sent with files and no text (S9).
+const FILES_ONLY_QUESTION: &str = "(Mensaje solo con archivos adjuntos)";
+
 const SECTION: &str = "vantios";
 const DEFAULT_PAGE_SIZE: i64 = 25;
 const MAX_PAGE_SIZE: i64 = 100;
@@ -727,7 +730,12 @@ fn build_turn(
         n: u32::try_from(index + 1).unwrap_or(u32::MAX),
         asked_at: question.created_at.to_rfc3339(),
         question_message_id: question.id.to_string(),
-        question: question.content.clone(),
+        // A files-only message (S9) stores empty text: say so instead of an empty question.
+        question: if question.content.trim().is_empty() {
+            FILES_ONLY_QUESTION.to_string()
+        } else {
+            question.content.clone()
+        },
         context: VantiosTurnContextDto {
             app: app_label,
             tab: context.and_then(|c| c.tab_label.clone()),

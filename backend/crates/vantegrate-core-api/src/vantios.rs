@@ -438,7 +438,14 @@ async fn run(
     let started = Instant::now();
     let req: VantiosRunRequest = parse_json(&body)?;
     let text = req.text.trim().to_string();
-    if text.is_empty() || text.chars().count() > MAX_TEXT {
+    // Files alone are a message (S9); a voice note always has its transcript.
+    let files_only = text.is_empty()
+        && req.voice_seconds.is_none()
+        && req
+            .attachment_ids
+            .as_ref()
+            .is_some_and(|ids| !ids.is_empty());
+    if (text.is_empty() && !files_only) || text.chars().count() > MAX_TEXT {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "VALIDATION_ERROR",
@@ -580,7 +587,15 @@ async fn run(
             "vantios: run context not stored"
         );
     }
-    let title: String = text.chars().take(80).collect();
+    let title: String = if text.is_empty() {
+        // Files only: the first file's name names the conversation.
+        loaded
+            .first()
+            .map(|f| f.row.file_name.chars().take(80).collect())
+            .unwrap_or_default()
+    } else {
+        text.chars().take(80).collect()
+    };
     tx.touch_ai_thread(thread.id, &title, chip.as_ref().map(|c| c.app.as_str()))
         .await
         .map_err(|e| internal(&e))?;

@@ -79,7 +79,7 @@ export const Composer = memo(function Composer({
 
   const hasNote = canRecord && recorder.note !== null;
   const canSend =
-    (draft.trim().length > 0 || hasNote) &&
+    (draft.trim().length > 0 || hasNote || files.files.some((f) => f.status === 'ready')) &&
     !recording &&
     !recorder.transcribing &&
     !busy &&
