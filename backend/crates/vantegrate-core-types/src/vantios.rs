@@ -32,7 +32,19 @@ pub const TOOL_CONVERSATIONS: &str = "vantios-conversations";
 /// like the models one: setup managers get it from the seed, migration 0056 gives it to every set
 /// that already holds `tool.vantios:execute`, and Permission sets assign or remove it.
 pub const TOOL_KNOWLEDGE: &str = "vantios-knowledge";
-pub const VANTIOS_TOOLS: [&str; 7] = [
+/// Read grants per app (S6 of vantios-knowledge): each group of read tools needs its own grant IN
+/// ADDITION to the capability of the screen, so an administrator can take away, say, Arconte
+/// queries from one person. Setup managers get them from the seed, migration 0057 gives them to
+/// every set that already holds `tool.vantios:execute`, and Permission sets assign or remove them.
+/// Arconte: `arconte.list_docs`, `get_doc`, `insights`, `purchase_prices`.
+pub const TOOL_ARCONTE_READ: &str = "vantios-arconte-read";
+/// Sellium: `sellium.panel`, `sellium.sales`.
+pub const TOOL_SELLIUM_READ: &str = "vantios-sellium-read";
+/// Chat console: `console.read_panel`, `summarize_thread`, `list_threads`.
+pub const TOOL_CONSOLE_READ: &str = "vantios-console-read";
+/// Records: `records.list`, `records.get`, `meta.describe_object`.
+pub const TOOL_RECORDS_READ: &str = "vantios-records-read";
+pub const VANTIOS_TOOLS: [&str; 11] = [
     TOOL_VANTIOS,
     TOOL_ATTACHMENTS,
     TOOL_VOICE,
@@ -40,6 +52,10 @@ pub const VANTIOS_TOOLS: [&str; 7] = [
     TOOL_MODELS,
     TOOL_CONVERSATIONS,
     TOOL_KNOWLEDGE,
+    TOOL_ARCONTE_READ,
+    TOOL_SELLIUM_READ,
+    TOOL_CONSOLE_READ,
+    TOOL_RECORDS_READ,
 ];
 
 // One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
@@ -1192,6 +1208,29 @@ mod tests {
         assert_eq!(grant.resource_key, TOOL_CONVERSATIONS);
         assert!(VANTIOS_TOOLS.contains(&TOOL_CONVERSATIONS));
         assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_CONVERSATIONS));
+    }
+
+    #[test]
+    fn the_read_grants_are_normal_tool_grants_one_per_app() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        let read = [
+            (TOOL_ARCONTE_READ, "vantios-arconte-read"),
+            (TOOL_SELLIUM_READ, "vantios-sellium-read"),
+            (TOOL_CONSOLE_READ, "vantios-console-read"),
+            (TOOL_RECORDS_READ, "vantios-records-read"),
+        ];
+        for (key, expected) in read {
+            assert_eq!(key, expected);
+            assert!(is_valid_resource_key(ResourceType::Tool, key));
+            let grant = parse_permission(&format!("tool.{key}:execute")).unwrap();
+            assert_eq!(grant.resource_key, key);
+            assert!(VANTIOS_TOOLS.contains(&key), "{key}: setup managers get it");
+            assert!(
+                !VANTIOS_ACTION_TOOLS.contains(&key),
+                "{key}: not a write action"
+            );
+        }
+        assert_eq!(VANTIOS_TOOLS.len(), 11);
     }
 
     #[test]

@@ -61,7 +61,10 @@ use crate::permission_sets::{begin, internal};
 use crate::vantios_prompt::{RuntimeContext, VantiosApp, licensed_app_labels, new_data_delimiter};
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use vantegrate_core_types::vantios::{TOOL_KNOWLEDGE, TOOL_VANTIOS};
+use vantegrate_core_types::vantios::{
+    TOOL_ARCONTE_READ, TOOL_CONSOLE_READ, TOOL_KNOWLEDGE, TOOL_RECORDS_READ, TOOL_SELLIUM_READ,
+    TOOL_VANTIOS,
+};
 
 const MAX_TEXT: usize = 8_000;
 /// Longest a run may take, tools and model rounds included.
@@ -160,17 +163,19 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     if !has(VANTIOS) {
         return Vec::new();
     }
-    let mut tools = vec![
-        "nav.get_menu",
-        "meta.describe_object",
-        "records.list",
-        "records.get",
-    ];
+    // Every group below needs its own `tool.vantios-<app>-read:execute` grant (S6) on top of the
+    // capability of the screen; navigation stays open to whoever may use VantiOS.
+    let granted = |key: &str| caps.allows(ResourceType::Tool, key, Action::Execute);
+    let mut tools = vec!["nav.get_menu"];
+    if granted(TOOL_RECORDS_READ) {
+        tools.extend(["meta.describe_object", "records.list", "records.get"]);
+    }
     // The Arconte routes also need the app visible (licence, `app.arconte:visible`, not hidden):
     // a tool the executor would refuse is never offered.
     let arconte_visible = caps.allows(ResourceType::App, "arconte", Action::Visible)
         && !caps.allows(ResourceType::App, "arconte", Action::Hidden);
-    let arconte_read = has(ARCONTE)
+    let arconte_read = granted(TOOL_ARCONTE_READ)
+        && has(ARCONTE)
         && arconte_visible
         && (caps.allows(ResourceType::Object, "arconte_documents", Action::Read)
             || caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage));
@@ -188,20 +193,26 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         has(SELLIUM_ORDERS) && caps.allows(ResourceType::Object, "orders", Action::Read);
     let object_section = caps.allows(ResourceType::Object, "customers", Action::Read)
         || caps.allows(ResourceType::Object, "products", Action::Read);
-    if (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
+    if granted(TOOL_SELLIUM_READ)
+        && (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
         && (chat_section || orders_section || object_section)
     {
         tools.push("sellium.panel");
     }
-    if has(SELLIUM_ORDERS) && caps.allows(ResourceType::Object, "orders", Action::Read) {
+    if granted(TOOL_SELLIUM_READ)
+        && has(SELLIUM_ORDERS)
+        && caps.allows(ResourceType::Object, "orders", Action::Read)
+    {
         tools.push("sellium.sales");
     }
-    if (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
+    if granted(TOOL_CONSOLE_READ)
+        && (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
         && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute)
     {
         tools.push("console.read_panel");
     }
-    if (has(SELLIUM_CHAT) || has(ARCONTE))
+    if granted(TOOL_CONSOLE_READ)
+        && (has(SELLIUM_CHAT) || has(ARCONTE))
         && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute)
     {
         tools.push("console.summarize_thread");
@@ -209,7 +220,7 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     }
     // The knowledge base needs its own grant (S1, rule 7 of AGENTS.md); the licence and the
     // `vantios` route guard are already required.
-    if caps.allows(ResourceType::Tool, TOOL_KNOWLEDGE, Action::Execute) {
+    if granted(TOOL_KNOWLEDGE) {
         tools.push("kb.search");
     }
     tools.retain(|name| !is_write_tool(name));
@@ -661,14 +672,21 @@ mod tests {
         assert!(!without.contains(&"console.read_panel"));
         let panel = phase1_catalog(
             &["vantios".into(), "sellium-chat".into()],
-            &caps(&["tool.chat-console-read:execute"]),
+            &caps(&[
+                "tool.chat-console-read:execute",
+                "tool.vantios-console-read:execute",
+            ]),
         );
         assert!(panel.contains(&"console.read_panel"));
         assert!(!without.iter().any(|t| t.starts_with("arconte.")));
         assert!(!without.iter().any(|t| is_write_tool(t)));
         let with = phase1_catalog(
             &modules,
-            &caps(&["app.arconte:visible", "arconte_documents:read"]),
+            &caps(&[
+                "app.arconte:visible",
+                "arconte_documents:read",
+                "tool.vantios-arconte-read:execute",
+            ]),
         );
         // The Arconte routes need the app visible too: the read grant alone, or a hidden app,
         // offers nothing the executor would then refuse.
@@ -698,6 +716,126 @@ mod tests {
         assert!(is_write_tool("console.reply_thread"));
     }
 
+    const READ_GROUPS: [(&str, &[&str]); 4] = [
+        (
+            "tool.vantios-arconte-read:execute",
+            &[
+                "arconte.list_docs",
+                "arconte.get_doc",
+                "arconte.insights",
+                "arconte.purchase_prices",
+            ],
+        ),
+        (
+            "tool.vantios-sellium-read:execute",
+            &["sellium.panel", "sellium.sales"],
+        ),
+        (
+            "tool.vantios-console-read:execute",
+            &[
+                "console.read_panel",
+                "console.summarize_thread",
+                "console.list_threads",
+            ],
+        ),
+        (
+            "tool.vantios-records-read:execute",
+            &["records.list", "records.get", "meta.describe_object"],
+        ),
+    ];
+
+    /// Everything the screens would allow: licences plus the capability of each screen.
+    fn all_modules() -> Vec<String> {
+        ["vantios", "arconte", "sellium-chat", "sellium-orders"]
+            .iter()
+            .map(|m| (*m).to_string())
+            .collect()
+    }
+
+    fn screen_caps() -> Vec<&'static str> {
+        vec![
+            "app.arconte:visible",
+            "arconte_documents:read",
+            "tool.chat-console-read:execute",
+            "orders:read",
+        ]
+    }
+
+    #[test]
+    fn each_read_group_is_offered_only_with_its_own_grant_and_the_screen_capability() {
+        let modules = all_modules();
+        let screen = screen_caps();
+        for (grant, tools) in READ_GROUPS {
+            // Grant + capability: the whole group is offered.
+            let mut both = screen.clone();
+            both.push(grant);
+            let offered = phase1_catalog(&modules, &caps(&both));
+            for tool in tools {
+                assert!(offered.contains(tool), "{grant} + capability offers {tool}");
+            }
+            // Capability without the grant: none of the group, but the other groups stay.
+            let offered = phase1_catalog(&modules, &caps(&screen));
+            for tool in tools {
+                assert!(!offered.contains(tool), "no grant must hide {tool}");
+            }
+            // The other three grants and the chat grant do not stand in for it.
+            let mut others: Vec<&str> = READ_GROUPS
+                .iter()
+                .map(|(g, _)| *g)
+                .filter(|g| *g != grant)
+                .collect();
+            others.extend(screen.iter().copied());
+            others.push("tool.vantios:execute");
+            let offered = phase1_catalog(&modules, &caps(&others));
+            for tool in tools {
+                assert!(
+                    !offered.contains(tool),
+                    "another grant must not offer {tool}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_read_grant_without_the_screen_capability_offers_nothing_of_that_screen() {
+        let modules = all_modules();
+        let grants: Vec<&str> = READ_GROUPS.iter().map(|(g, _)| *g).collect();
+        let offered = phase1_catalog(&modules, &caps(&grants));
+        for hidden in [
+            "arconte.list_docs",
+            "arconte.get_doc",
+            "arconte.insights",
+            "arconte.purchase_prices",
+            "sellium.panel",
+            "sellium.sales",
+            "console.read_panel",
+            "console.summarize_thread",
+            "console.list_threads",
+        ] {
+            assert!(
+                !offered.contains(&hidden),
+                "{hidden} needs the capability too"
+            );
+        }
+        // The records group has no screen capability in the catalog (the executor checks the
+        // object per call), so its grant alone offers it.
+        for tool in ["records.list", "records.get", "meta.describe_object"] {
+            assert!(offered.contains(&tool), "{tool}");
+        }
+    }
+
+    #[test]
+    fn navigation_and_knowledge_do_not_depend_on_the_read_grants() {
+        let modules = vec!["vantios".to_string()];
+        let offered = phase1_catalog(&modules, &caps(&[]));
+        assert_eq!(offered, vec!["nav.get_menu"]);
+        let kb = phase1_catalog(&modules, &caps(&["tool.vantios-knowledge:execute"]));
+        assert_eq!(kb, vec!["nav.get_menu", "kb.search"]);
+        // Without the licence nothing is offered, read grants or not.
+        let grants: Vec<&str> = READ_GROUPS.iter().map(|(g, _)| *g).collect();
+        assert!(phase1_catalog(&[], &caps(&grants)).is_empty());
+    }
+
     #[test]
     fn kb_search_is_offered_only_with_the_knowledge_grant_and_the_licence() {
         let modules = vec!["vantios".to_string()];
@@ -721,9 +859,15 @@ mod tests {
     fn sellium_statistics_follow_the_licence_and_the_orders_read_grant() {
         let chat = vec!["vantios".to_string(), "sellium-chat".to_string()];
         let orders = vec!["vantios".to_string(), "sellium-orders".to_string()];
-        let read = caps(&["orders:read"]);
+        let read = caps(&["orders:read", "tool.vantios-sellium-read:execute"]);
         assert!(!phase1_catalog(&chat, &caps(&[])).contains(&"sellium.panel"));
-        let panel_chat = phase1_catalog(&chat, &caps(&["tool.chat-console-read:execute"]));
+        let panel_chat = phase1_catalog(
+            &chat,
+            &caps(&[
+                "tool.chat-console-read:execute",
+                "tool.vantios-sellium-read:execute",
+            ]),
+        );
         assert!(panel_chat.contains(&"sellium.panel"));
         assert!(!panel_chat.contains(&"sellium.sales"));
         // Chat licence alone never offers sales, even with the grant.

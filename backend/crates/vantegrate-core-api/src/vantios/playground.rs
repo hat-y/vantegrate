@@ -442,6 +442,8 @@ mod tests {
             "arconte_documents:read",
             "arconte_documents:edit",
             "tool.chat-console-read:execute",
+            "tool.vantios-arconte-read:execute",
+            "tool.vantios-console-read:execute",
         ]);
         let modules: Vec<String> = ["vantios", "arconte", "sellium-chat"]
             .iter()

@@ -77,3 +77,30 @@ describe('withActionGrants and the knowledge grant', () => {
     ]);
   });
 });
+
+describe('withActionGrants and the read grants per app (S6)', () => {
+  const READS: Array<[string, string]> = [
+    ['tool.vantios-arconte-read:execute', 'Consultar Arconte'],
+    ['tool.vantios-sellium-read:execute', 'Consultar Sellium'],
+    ['tool.vantios-console-read:execute', 'Consultar la consola de chat'],
+    ['tool.vantios-records-read:execute', 'Consultar registros'],
+  ];
+
+  it.each(READS)('%s is listed as «%s» and says it only reads what the screen already allows', (grantKey, label) => {
+    const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === grantKey);
+    expect(listed?.label).toBe(`VantiOS · ${label}`);
+    expect(listed?.description).toContain('solo puede leer lo que el permiso de la pantalla ya permite');
+  });
+
+  it('the console grant warns that console actions need it to find conversations', () => {
+    const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === 'tool.vantios-console-read:execute');
+    expect(listed?.description).toContain('acciones de la consola');
+  });
+
+  it('toggles each one independently and keeps the rest', () => {
+    const [arconte, sellium] = [READS[0][0], READS[1][0]];
+    const base = ['orders:edit', 'tool.vantios:execute', arconte, sellium];
+    expect(withActionGrants(base, [], new Set([sellium]))).toEqual(['orders:edit', sellium, 'tool.vantios:execute']);
+    expect(withActionGrants(['orders:edit'], [], new Set([arconte]))).toEqual(['orders:edit', arconte]);
+  });
+});

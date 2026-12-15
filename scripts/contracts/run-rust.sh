@@ -329,7 +329,7 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
-    --skip writes:: --skip orders:: --skip stats:: --skip knowledge::
+    --skip writes:: --skip orders:: --skip stats:: --skip knowledge:: --skip permissions::
 # vantios_rust is split by module (lesson 7: the whole suite took ~212 s locally, 70% of its alarm,
 # and went past 300 s on the CI runner); every part keeps its own 300 s alarm.
 # writes:: alone then took ~231 s on CI (77%) and once went past 300 s, so it is split again:
@@ -352,6 +352,12 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 orders:: stats::
+# permissions:: runs apart (lesson 7): the first part reached 169 s (56%) once the read grants landed.
+echo "[rust] vantios_rust permissions (tools offered per grant and screen capability, per-app read grants)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 permissions::
 # knowledge:: runs apart (lesson 7) so the first part keeps its margin under the alarm.
 echo "[rust] vantios_rust knowledge (kb.search: global and own-tenant chunks, Spanish stemming, OR fallback, never another tenant)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \

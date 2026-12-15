@@ -19,7 +19,8 @@ const ACTION_APPS: Record<string, string> = {
  * Grants of VantiOS that are not write actions (S26): a normal grant like any other, included in
  * the administrator sets and assignable here. `tool.vantios-models:execute` opens Setup › VantiOS ›
  * Modelos; `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27);
- * `tool.vantios-knowledge:execute` lets VantiOS search the knowledge base (`kb.search`).
+ * `tool.vantios-knowledge:execute` lets VantiOS search the knowledge base (`kb.search`); the four
+ * `tool.vantios-<app>-read:execute` let it query each app (S6), on top of the screen permission.
  */
 export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: string; description: string }> = [
   {
@@ -36,6 +37,30 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     grantKey: 'tool.vantios-knowledge:execute',
     label: 'VantiOS · Conocimiento',
     description: 'Consultar la base de conocimiento (Vantegrate y de tu organización)',
+  },
+  {
+    grantKey: 'tool.vantios-arconte-read:execute',
+    label: 'VantiOS · Consultar Arconte',
+    description:
+      'Que VantiOS consulte documentos, estadísticas y precios de compra de Arconte. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
+  },
+  {
+    grantKey: 'tool.vantios-sellium-read:execute',
+    label: 'VantiOS · Consultar Sellium',
+    description:
+      'Que VantiOS consulte el panel y las ventas de Sellium. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
+  },
+  {
+    grantKey: 'tool.vantios-console-read:execute',
+    label: 'VantiOS · Consultar la consola de chat',
+    description:
+      'Que VantiOS lea el panel de la consola, resuma y busque conversaciones. Las acciones de la consola (asignar, cerrar, reabrir, tomar o devolver el control) necesitan este permiso para encontrar la conversación. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
+  },
+  {
+    grantKey: 'tool.vantios-records-read:execute',
+    label: 'VantiOS · Consultar registros',
+    description:
+      'Que VantiOS describa objetos y liste o lea registros. Las acciones sobre registros necesitan este permiso para encontrarlos. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
   },
 ];
 

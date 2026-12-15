@@ -16,7 +16,7 @@ fn grants(g: &[&str]) -> Vec<String> {
 const ARCONTE_READ: [&str; 2] = ["app.arconte:visible", "arconte_documents:read"];
 
 /// The tools a model is offered in one turn of `token`.
-async fn offered(token: &str) -> Vec<String> {
+pub(crate) async fn offered(token: &str) -> Vec<String> {
     stub::ensure();
     reset_settings().await;
     let base_url = env("TENANCY_BASE_URL");
