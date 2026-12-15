@@ -62,6 +62,8 @@ grants = [
     # Arconte (T9): documents read/edit/delete, approve and export.
     "app.arconte:visible",
     "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
+    # Present in production (granted by hand to the administrator); kept so managed sync does not remove it.
+    "tab.arconte.process:visible",
     "arconte_documents:read", "arconte_documents:edit", "arconte_documents:delete",
     "tool.arconte_approve:execute", "tool.arconte_export:execute",
     # VantiOS action grant (S13): same population as arconte_approve (migration 0050 backfill rule).
