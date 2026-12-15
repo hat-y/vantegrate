@@ -1,0 +1,49 @@
+{
+  "title": "VantiOS · Modelo y presupuesto",
+  "brief": "Rediseño de la página Modelos de VantiOS fusionada con el presupuesto (antes Consumo y topes): se llama «Modelo y presupuesto» y muestra el modelo principal y el de ahorro (que solo entra al agotarse el presupuesto con política degradar) junto al presupuesto mensual, la política y el tope por persona, con el gasto del mes. El A/B o benchmark será más adelante una sección propia «Evaluaciones» (no se diseña acá). Mismo lenguaje visual que vantios-setup-pages/02. Ronda 2 (04-06): el usuario dijo «Demasiado recargadas» sobre 01-03; son más calmas: una pantalla de ajustes con un único indicador de gasto, sin tableros, gráficos ni simulador. Nav: General · Modelo y presupuesto · Instrucciones · Conversaciones.",
+  "feature": "odd/tasks/vantios-knowledge.md",
+  "artboards": [
+    {
+      "file": "01-recorrido-del-gasto.html",
+      "title": "Recorrido del gasto",
+      "tradeoff": "Cuenta el mes como un recorrido: la barra de gasto va del modelo principal al de ahorro y la política queda en el punto de cambio. Se entiende solo, pero el consumo por persona queda más abajo.",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "file": "02-panel-de-control.html",
+      "title": "Panel de control",
+      "tradeoff": "Cifras arriba, modelos como tarjetas con su gasto y la política en un panel fijo a la derecha. Es lo más cercano a Consumo y topes de hoy y es el más denso.",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "file": "03-una-regla-y-simulador.html",
+      "title": "Una regla y simulador",
+      "tradeoff": "Todo se configura en una frase y un simulador muestra qué pasa con cada nivel de gasto. Es el más claro para entender la política, pero edita dentro de un texto y muestra menos datos reales de un vistazo.",
+      "width": 1440,
+      "height": 1100
+    },
+    {
+      "file": "04-tres-secciones.html",
+      "title": "Tres secciones",
+      "tradeoff": "Una sola columna angosta con Modelo, Presupuesto y Topes por persona separados por aire. Lo más simple de leer; hay que bajar para ver todo.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "05-filas-de-ajustes.html",
+      "title": "Filas de ajustes",
+      "tradeoff": "Cada ajuste es una fila con nombre y ayuda a la izquierda y el control a la derecha, como una pantalla de configuración clásica. Muy ordenada y familiar; es más ancha y las filas son más largas.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "06-una-seccion-a-la-vez.html",
+      "title": "Una sección a la vez",
+      "tradeoff": "Tres pestañas (Modelo, Presupuesto, Topes por persona) con dos o tres controles cada una. Es lo más liviano a la vista; el modelo de ahorro y la política quedan juntos pero no se ve todo de una vez.",
+      "width": 1440,
+      "height": 800
+    }
+  ]
+}

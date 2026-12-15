@@ -22,7 +22,6 @@ import { PermissionSetGroupsPage } from '@/core/setup/components/PermissionSetGr
 import { ChatFoldersPage } from '@/core/setup/components/ChatFoldersPage';
 import { CurrencySettingsPage } from '@/core/setup/components/CurrencySettingsPage';
 import { VantiosSettingsPage } from '@/core/modules/vantios/setup/VantiosSettingsPage';
-import { VantiosModelsPage } from '@/core/modules/vantios/setup/VantiosModelsPage';
 import { VantiosUsagePage } from '@/core/modules/vantios/setup/VantiosUsagePage';
 import { VantiosConversationsPage } from '@/core/modules/vantios/setup/VantiosConversationsPage';
 import { VantiosInstructionsPage } from '@/core/modules/vantios/setup/VantiosInstructionsPage';
@@ -86,7 +85,7 @@ export default async function SetupItemPage({
   if (moved) redirect(moved);
   const query = await searchParams;
   const me = await fetchMe();
-  // Items that need a grant (Modelos) are not in the list without it: 404.
+  // Items that need a grant (Conversaciones) are not in the list without it: 404.
   const knownSection = setupSectionsFor(
     me.kind === 'ok' ? me.modules : [],
     me.kind === 'ok' ? me.user.permissions : [],
@@ -135,10 +134,6 @@ export default async function SetupItemPage({
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios') {
     return <VantiosSettingsPage />;
-  }
-
-  if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-modelos') {
-    return <VantiosModelsPage />;
   }
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'vantios-conversaciones') {

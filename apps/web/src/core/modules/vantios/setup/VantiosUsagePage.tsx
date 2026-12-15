@@ -26,7 +26,8 @@ import {
   projectedMonthMicro,
   sharePercent,
 } from './usageMath';
-import { Field, inputTouch } from './ui';
+import { Field, cardClass, inputTouch } from './ui';
+import { VantiosModelsSection } from './VantiosModelsSection';
 
 // The api-types package has no runtime module: enum values are written as their wire strings.
 const DEGRADE = 'degrade' as VantiosLimitAction;
@@ -34,7 +35,6 @@ const PAUSE = 'pause' as VantiosLimitAction;
 
 const nf0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const cardClass = 'rounded-xl border border-border-subtle bg-surface p-4 shadow-sm sm:px-5';
 const usd = (micro: number) => formatUsd(microToCents(micro));
 
 function Empty({ title, children }: { title: string; children: React.ReactNode }) {
@@ -139,10 +139,10 @@ function TierCard({
             <>
               {' '}
               Se cambian en{' '}
-              <Link className="font-semibold text-primary underline underline-offset-2" href="/setup/administracion/vantios-modelos">
+              <Link className="font-semibold text-primary underline underline-offset-2" href="#modelos">
                 Modelos
               </Link>
-              .
+              , más abajo.
             </>
           ) : null}
         </p>
@@ -565,9 +565,12 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
                 )}
               </section>
               <TierCard usage={usage} saved={saved} names={names} canChooseModels={canChooseModels} />
-              <PeopleCard usage={usage} />
             </>
           ) : null}
+          {canChooseModels ? (
+            <VantiosModelsSection budgetCents={draft.monthlyBudgetCents} onSaved={editor.applyModels} />
+          ) : null}
+          {usage ? <PeopleCard usage={usage} /> : null}
         </div>
         <CapsPanel editor={editor} lightModelName={lightModelName} effect={effect} />
       </div>

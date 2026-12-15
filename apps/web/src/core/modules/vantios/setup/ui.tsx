@@ -12,6 +12,8 @@ export const inputClass =
 export const btnTouch = btn.replace('min-h-9', 'min-h-11 sm:min-h-9');
 export const btnPrimaryTouch = btnPrimary.replace('min-h-9', 'min-h-11 sm:min-h-9');
 export const inputTouch = inputClass.replace('min-h-9', 'min-h-11 sm:min-h-9');
+/** The card of the Consumo y topes page (and of the Modelos section inside it). */
+export const cardClass = 'rounded-xl border border-border-subtle bg-surface p-4 shadow-sm sm:px-5';
 export const sectionClass = 'space-y-4 rounded-xl border border-border-subtle bg-surface p-5';
 
 export function Section({

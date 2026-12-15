@@ -6,7 +6,7 @@ import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { VantiosUsagePage } from '../VantiosUsagePage';
 import { VANTIOS_USER_CAP_UI_ENABLED } from '../flags';
-import { EMPTY_USAGE, SETTINGS, json, stubVantiosApi, type Api } from './fixtures';
+import { EMPTY_USAGE, MODELS_SETTINGS, SETTINGS, json, stubVantiosApi, type Api } from './fixtures';
 
 let api: Api;
 
@@ -96,7 +96,8 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     expect(within(rows[1]).getByText('US$ 11,30')).toBeTruthy();
     expect(within(rows[2]).getByText('US$ 5,80')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Reparto del gasto: Modelo principal 58 %, Otro modelo 27 %, Modelo de ahorro 14 %' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Modelos' }).getAttribute('href')).toBe('/setup/administracion/vantios-modelos');
+    // Modelos is a section of this very page now: the link jumps to it, it does not leave.
+    expect(screen.getByRole('link', { name: 'Modelos' }).getAttribute('href')).toBe('#modelos');
     // The deep model is not a role anymore: it is just another model.
     expect(screen.queryByText(/Profundo/)).toBeNull();
   });
@@ -266,5 +267,146 @@ describe('Setup > VantiOS > Consumo y topes', () => {
     );
     expect((await screen.findByRole('alert')).textContent).toContain('No tenés permiso para configurar VantiOS');
     expect(screen.queryByLabelText('Presupuesto mensual del cliente (USD)')).toBeNull();
+  });
+});
+
+// The models of VantiOS live in Consumo y topes (S7), next to the budget policy that decides when the
+// savings model answers. Only for an account holding `tool.vantios-models:execute`.
+describe('Setup > VantiOS > Consumo y topes > Modelos', () => {
+  const section = () => screen.getByRole('region', { name: 'Modelos' });
+  const picker = (name: string) => within(section()).getByRole('group', { name });
+  const savedBar = () => within(section()).queryByRole('button', { name: 'Guardar modelos' });
+
+  async function renderWithModels() {
+    await renderPage(true);
+    await screen.findByRole('searchbox', { name: 'Modelo principal' });
+  }
+
+  it('shows both models with their pickers, and says when the savings one is used, in terms of the budget policy', async () => {
+    await renderWithModels();
+    expect(within(section()).getByRole('heading', { level: 2, name: 'Modelos' })).toBeTruthy();
+    expect(section().id).toBe('modelos');
+    expect(screen.getByRole('searchbox', { name: 'Modelo de ahorro' })).toBeTruthy();
+    expect(within(picker('Modelo principal')).getByTestId(/-chosen$/).textContent).toContain('OpenAI: GPT-6 Luna');
+    expect(within(picker('Modelo de ahorro')).getByTestId(/-chosen$/).textContent).toContain('Gemini 2.5 Flash Lite');
+    expect(within(section()).getByText(/Responde todos los pedidos/)).toBeTruthy();
+    const helper = within(section()).getByText(/Solo se usa cuando se llega al presupuesto/);
+    expect(helper.textContent).toContain('Al llegar al presupuesto');
+    expect(helper.textContent).toContain('Degradar al modelo ligero');
+    // Nothing to save yet, and the deep model is nowhere.
+    expect(savedBar()).toBeNull();
+    expect(screen.queryByText(/Profundo/)).toBeNull();
+  });
+
+  it('sits in the same page as the budget policy, which is untouched', async () => {
+    await renderWithModels();
+    expect(screen.getByRole('group', { name: 'Al llegar al presupuesto' })).toBeTruthy();
+    expect(budget().value).toBe('150,00');
+  });
+
+  it('is hidden without the models grant: no section, no request for its models or catalogue', async () => {
+    await renderPage(false);
+    await screen.findByRole('table', { name: 'Gasto por modelo' });
+    expect(screen.queryByRole('region', { name: 'Modelos' })).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(api.urls).not.toContain('/api/setup/vantios/models-settings');
+    expect(api.urls).not.toContain('/api/setup/vantios/models');
+    expect(budget()).toBeTruthy();
+  });
+
+  it('is hidden when the server says the account lacks the grant (403), and the rest of the page works', async () => {
+    api.modelsSettingsReply = () => json({ code: 'FORBIDDEN', detail: 'missing capability tool.vantios-models:execute' }, 403);
+    await renderPage(true);
+    await screen.findByRole('table', { name: 'Gasto por modelo' });
+    await waitFor(() => expect(api.urls).toContain('/api/setup/vantios/models-settings'));
+    expect(screen.queryByRole('region', { name: 'Modelos' })).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(budget()).toBeTruthy();
+  });
+
+  it('choosing a model only marks it; Guardar modelos sends the two models to their own endpoint and nothing else', async () => {
+    api.settings = { ...SETTINGS, userMonthlyCapCents: 2500 };
+    await renderWithModels();
+    fireEvent.click(within(picker('Modelo principal')).getByRole('button', { name: /Vendor: Free/ }));
+    expect(within(picker('Modelo principal')).getByTestId(/-chosen$/).textContent).toContain('Vendor: Free');
+    expect(api.modelsPuts).toHaveLength(0);
+    expect(within(section()).getByText('Cambios sin guardar')).toBeTruthy();
+    // The budget bar is the page's own: choosing a model does not make the budget dirty.
+    expect(bar()).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar modelos' }));
+    await screen.findByText('Modelos de VantiOS guardados');
+    expect(api.modelsPuts).toEqual([{ standardModel: 'vendor/free-model', lightModel: 'google/gemini-2.5-flash-lite' }]);
+    expect(api.puts).toHaveLength(0);
+    expect(JSON.stringify(api.modelsPuts)).not.toContain('deep');
+    expect(savedBar()).toBeNull();
+  });
+
+  it('saving the budget afterwards keeps the models just saved (the settings PUT carries them too)', async () => {
+    await renderWithModels();
+    fireEvent.click(within(picker('Modelo de ahorro')).getByRole('button', { name: /Vendor: Free/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar modelos' }));
+    await screen.findByText('Modelos de VantiOS guardados');
+
+    fireEvent.change(budget(), { target: { value: '200,00' } });
+    fireEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Guardar' }));
+    await screen.findByText('Configuración de VantiOS guardada');
+    expect(api.puts).toHaveLength(1);
+    expect(api.puts[0]).toMatchObject({
+      monthlyBudgetCents: 20000,
+      standardModel: MODELS_SETTINGS.standardModel,
+      lightModel: 'vendor/free-model',
+    });
+  });
+
+  it('Descartar goes back to the saved models without saving anything', async () => {
+    await renderWithModels();
+    fireEvent.click(within(picker('Modelo principal')).getByRole('button', { name: /Vendor: Free/ }));
+    fireEvent.click(within(section()).getByRole('button', { name: 'Descartar' }));
+    expect(within(picker('Modelo principal')).getByTestId(/-chosen$/).textContent).toContain('OpenAI: GPT-6 Luna');
+    expect(savedBar()).toBeNull();
+    expect(api.modelsPuts).toHaveLength(0);
+  });
+
+  it('shows the server error under the field and keeps the choice when the model is refused', async () => {
+    api.modelsPutReply = () =>
+      json(
+        {
+          code: 'VALIDATION_ERROR',
+          errors: [{ pointer: '/standardModel', detail: 'El modelo principal «x/y» no está en el catálogo de OpenRouter. Elegí uno de la lista.' }],
+        },
+        400,
+      );
+    await renderWithModels();
+    fireEvent.click(within(picker('Modelo principal')).getByRole('button', { name: /Vendor: Free/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar modelos' }));
+    const error = await screen.findByText(/«x\/y» no está en el catálogo de OpenRouter/);
+    expect(screen.getByRole('searchbox', { name: 'Modelo principal' }).getAttribute('aria-describedby')).toContain(error.id);
+    expect(savedBar()).not.toBeNull();
+  });
+
+  it('falls back to typing the id when the catalogue cannot be loaded', async () => {
+    api.modelsReply = () => json({ message: 'boom' }, 500);
+    await renderPage(true);
+    const input = (await screen.findByRole('textbox', { name: 'Modelo principal' })) as HTMLInputElement;
+    expect(input.type).toBe('text');
+    expect(within(section()).getAllByText(/No se pudo cargar el catálogo de modelos/).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the cost estimate as a collapsed option: closed by default, and it prices this month\'s tokens with another model', async () => {
+    await renderWithModels();
+    expect(screen.queryByLabelText('Modelo a comparar')).toBeNull();
+    const toggle = within(section()).getByRole('button', { name: 'Comparar el costo con otro modelo' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.change(screen.getByLabelText('Modelo a comparar'), { target: { value: 'google/gemini-2.5-pro' } });
+    const result = within(section()).getByRole('status');
+    expect(result.textContent).toContain('Gemini 2.5 Pro');
+    expect(result.textContent).toContain('US$ 891,54');
+    expect(result.textContent).toContain('+US$ 831,18 por mes');
+    expect(result.textContent).toContain('superaría el presupuesto');
+    // Comparing is not choosing: nothing to save.
+    expect(savedBar()).toBeNull();
   });
 });
