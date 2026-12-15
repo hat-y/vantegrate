@@ -633,3 +633,83 @@ fn the_arconte_webhook_path_never_shows_in_debug_output() {
     let shown = format!("{c:?}");
     assert!(!shown.contains("arconte-secret"), "{shown}");
 }
+
+const EMBEDDING_BODY: &str = r#"{"data":[{"index":0,"embedding":[0.5,-0.25,1]}],"usage":{"prompt_tokens":6,"cost":0.0000012}}"#;
+
+#[tokio::test]
+async fn an_embedding_call_posts_to_the_embeddings_path_with_the_bearer_key() {
+    use vantegrate_core_outbound::{EmbeddingProvider, EmbeddingRequest};
+    let stub = serve(Reply::Json(StatusCode::OK, EMBEDDING_BODY)).await;
+    let o = outbound(&openrouter_env(
+        &stub.url,
+        &[("VANTIOS_EMBEDDING_MODEL", "vendor/embed-1")],
+    ));
+    let embedder = o.embedder().unwrap();
+    assert_eq!(embedder.default_model(), "vendor/embed-1");
+    let done = embedder
+        .embed(EmbeddingRequest {
+            input: vec!["¿Qué es Sellium?".into()],
+            dimensions: Some(3),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(done.vectors, vec![vec![0.5, -0.25, 1.0]]);
+    assert_eq!(done.model, "vendor/embed-1");
+    assert_eq!((done.input_tokens, done.cost_micro_usd), (Some(6), Some(2)));
+    let seen = stub.last();
+    assert_eq!(seen.path, "/api/v1/embeddings");
+    assert_eq!(
+        seen.headers["authorization"].to_str().unwrap(),
+        format!("Bearer {API_KEY}")
+    );
+    let body: serde_json::Value = serde_json::from_slice(&seen.body).unwrap();
+    assert_eq!(
+        body,
+        json!({"model": "vendor/embed-1", "input": ["¿Qué es Sellium?"], "dimensions": 3})
+    );
+    // Nothing to embed is no call at all.
+    let none = embedder.embed(EmbeddingRequest::default()).await.unwrap();
+    assert!(none.vectors.is_empty());
+    assert_eq!(stub.hits(), 1);
+}
+
+#[tokio::test]
+async fn embedding_failures_are_chat_provider_errors_that_never_show_the_key_or_the_texts() {
+    use vantegrate_core_outbound::{EmbeddingProvider, EmbeddingRequest, LlmError};
+    let ask = |url: String| async move {
+        let o = outbound(&openrouter_env(&url, &[]));
+        o.embedder()
+            .unwrap()
+            .embed(EmbeddingRequest {
+                input: vec!["TEXTO-PRIVADO".into()],
+                ..Default::default()
+            })
+            .await
+    };
+    let failing = serve(Reply::Json(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        r#"{"secret":"hunter2-from-upstream"}"#,
+    ))
+    .await;
+    let err = ask(failing.url.clone()).await.unwrap_err();
+    assert_eq!(err, LlmError::Upstream { status: 500 });
+    let shown = format!("{err} {err:?}");
+    assert!(
+        !shown.contains("hunter2") && !shown.contains(API_KEY) && !shown.contains("PRIVADO"),
+        "{shown}"
+    );
+    let limited = serve(Reply::Json(StatusCode::TOO_MANY_REQUESTS, "{}")).await;
+    assert_eq!(
+        ask(limited.url.clone()).await.unwrap_err(),
+        LlmError::RateLimited { retry_after: None }
+    );
+    let wrong = serve(Reply::Json(StatusCode::OK, r#"{"data":[]}"#)).await;
+    assert!(matches!(
+        ask(wrong.url.clone()).await.unwrap_err(),
+        LlmError::Malformed { .. }
+    ));
+    assert_eq!(limited.hits(), 1, "one attempt, no retry");
+    // Without the OpenRouter configuration there is no embedder.
+    assert!(outbound(&[]).embedder().is_err());
+}

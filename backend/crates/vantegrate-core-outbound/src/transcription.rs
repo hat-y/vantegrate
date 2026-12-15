@@ -85,7 +85,7 @@ fn request_body(request: &TranscriptionRequest, model: &str) -> Value {
     body
 }
 
-fn malformed(reason: &'static str) -> LlmError {
+pub(crate) fn malformed(reason: &'static str) -> LlmError {
     LlmError::Malformed { reason }
 }
 
@@ -118,7 +118,7 @@ fn parse(raw: &[u8], model: &str) -> Result<Transcription, LlmError> {
 
 /// USD as a decimal number to micro-USD, rounded UP to a whole one like every cost of the ledger.
 /// `0.000123` is 123, not 124: the float noise of the multiplication is not a fraction of a cent.
-fn usd_to_micro(usd: f64) -> i64 {
+pub(crate) fn usd_to_micro(usd: f64) -> i64 {
     let micro = usd * 1_000_000.0;
     let nearest = micro.round();
     if (micro - nearest).abs() < 1e-6 {
@@ -128,7 +128,7 @@ fn usd_to_micro(usd: f64) -> i64 {
     }
 }
 
-fn map_error(e: OutboundError) -> LlmError {
+pub(crate) fn map_error(e: OutboundError) -> LlmError {
     match e {
         OutboundError::NotConfigured(_) => LlmError::NotConfigured,
         OutboundError::Timeout(_) => LlmError::Timeout,

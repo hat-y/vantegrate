@@ -7,6 +7,7 @@
 //! | `CHAT_OPENROUTER_KEY`, falls back to `COMPARATOR_OPENROUTER_KEY` (>= 20 chars) | `openrouter.ts:21,34` | not configured |
 //! | `CHAT_OPENROUTER_MODEL`, falls back to `COMPARATOR_OPENROUTER_MODEL` | `summarize.ts:84-87` | `openai/gpt-4o-mini` |
 //! | `VANTIOS_TRANSCRIPTION_MODEL` (voice notes, S8 of vantios-knowledge) | new | `openai/whisper-large-v3` |
+//! | `VANTIOS_EMBEDDING_MODEL` (knowledge search vectors, T6 of vantios-knowledge) | new | `openai/text-embedding-3-small` (1536 dimensions) |
 //! | `CHAT_OPENROUTER_TIMEOUT_MS`, falls back to `COMPARATOR_TIMEOUT_MS` | `openrouter.ts:22-25` | 25000 (1000..=120000) |
 //! | `N8N_WEBHOOK_URL` | `env.ts` (required there) | not configured |
 //! | `N8N_TIMEOUT_MS` | new (TS: constant `CHAT_GATEWAY_TIMEOUT_MS`) | 25000 (1000..=120000) |
@@ -57,6 +58,9 @@ pub const DEFAULT_OPENROUTER_URL: &str = "https://openrouter.ai";
 pub const DEFAULT_MODEL: &str = "openai/gpt-4o-mini";
 /// Speech-to-text model of VantiOS voice notes, an OpenRouter `/api/v1/audio/transcriptions` model.
 pub const DEFAULT_TRANSCRIPTION_MODEL: &str = "openai/whisper-large-v3";
+/// Embedding model of the VantiOS knowledge search, an OpenRouter `/api/v1/embeddings` model; the
+/// `embedding vector(1536)` column of `vantios_knowledge_chunks` fixes the size.
+pub const DEFAULT_EMBEDDING_MODEL: &str = "openai/text-embedding-3-small";
 pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_millis(25_000);
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_millis(5_000);
 pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -77,6 +81,8 @@ pub struct OpenRouterConfig {
     pub model: String,
     /// Model of the voice-note transcriptions (`VANTIOS_TRANSCRIPTION_MODEL`).
     pub transcription_model: String,
+    /// Model of the knowledge-search embeddings (`VANTIOS_EMBEDDING_MODEL`).
+    pub embedding_model: String,
     pub timeout: Duration,
 }
 
@@ -87,6 +93,7 @@ impl fmt::Debug for OpenRouterConfig {
             .field("api_key", &self.api_key)
             .field("model", &self.model)
             .field("transcription_model", &self.transcription_model)
+            .field("embedding_model", &self.embedding_model)
             .field("timeout", &self.timeout)
             .finish()
     }
@@ -250,6 +257,9 @@ impl OutboundConfig {
                     transcription_model: first(&get, &["VANTIOS_TRANSCRIPTION_MODEL"])
                         .map(|(_, m)| m)
                         .unwrap_or_else(|| DEFAULT_TRANSCRIPTION_MODEL.to_string()),
+                    embedding_model: first(&get, &["VANTIOS_EMBEDDING_MODEL"])
+                        .map(|(_, m)| m)
+                        .unwrap_or_else(|| DEFAULT_EMBEDDING_MODEL.to_string()),
                     timeout: Duration::from_millis(timeout),
                 })
             }
@@ -336,5 +346,24 @@ mod tests {
         assert_eq!(openrouter.transcription_model, "openai/gpt-4o-transcribe");
         // The chat model is not affected.
         assert_eq!(openrouter.model, DEFAULT_MODEL);
+    }
+
+    #[test]
+    fn the_embedding_model_defaults_and_can_be_chosen_by_the_environment() {
+        let default = OutboundConfig::from_lookup(lookup(&[KEY])).unwrap();
+        assert_eq!(
+            default.openrouter.unwrap().embedding_model,
+            DEFAULT_EMBEDDING_MODEL
+        );
+        let chosen = OutboundConfig::from_lookup(lookup(&[
+            KEY,
+            ("VANTIOS_EMBEDDING_MODEL", " openai/text-embedding-3-large "),
+        ]))
+        .unwrap();
+        let openrouter = chosen.openrouter.unwrap();
+        assert_eq!(openrouter.embedding_model, "openai/text-embedding-3-large");
+        assert_eq!(openrouter.model, DEFAULT_MODEL);
+        // The key never shows in the debug output.
+        assert!(!format!("{openrouter:?}").contains("rust-tests"));
     }
 }

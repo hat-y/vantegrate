@@ -368,6 +368,7 @@ mod tests {
             api_key: Secret::new("sk-test-key-0123456789"),
             model: "m".into(),
             transcription_model: "t".into(),
+            embedding_model: "e".into(),
             timeout: Duration::from_secs(5),
         };
         let transport = Transport::new(Duration::from_secs(2), 1024 * 1024).unwrap();

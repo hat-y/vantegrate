@@ -12,6 +12,7 @@
 
 mod catalog;
 mod config;
+mod embeddings;
 mod error;
 mod http;
 mod llm;
@@ -24,8 +25,12 @@ mod transcription;
 pub use catalog::{CATALOG_TTL, CatalogModel, CatalogSnapshot, ModelCatalog, RETRY_AFTER_FAILURE};
 pub use config::{
     DEFAULT_ARCONTE_TIMEOUT, DEFAULT_CALL_TIMEOUT, DEFAULT_CONNECT_TIMEOUT,
-    DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MODEL, MIN_API_KEY_LEN, N8nConfig, OpenRouterConfig,
-    OutboundConfig, OutboundConfigError, Secret,
+    DEFAULT_EMBEDDING_MODEL, DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_MODEL, MIN_API_KEY_LEN, N8nConfig,
+    OpenRouterConfig, OutboundConfig, OutboundConfigError, Secret,
+};
+pub use embeddings::{
+    EMBEDDING_BATCH, EMBEDDING_TIMEOUT, EmbedFuture, EmbeddingProvider, EmbeddingRequest,
+    Embeddings, OpenRouterEmbedder,
 };
 pub use error::{
     OutboundError, Target, UPSTREAM_ERROR, UPSTREAM_MALFORMED, UPSTREAM_NOT_CONFIGURED,
@@ -58,6 +63,7 @@ pub struct Outbound {
     openrouter: Option<OpenRouterClient>,
     llm: Option<OpenRouterProvider>,
     transcriber: Option<OpenRouterTranscriber>,
+    embedder: Option<OpenRouterEmbedder>,
     catalog: ModelCatalog,
     n8n: Option<N8nClient>,
     arconte: Option<N8nClient>,
@@ -81,6 +87,10 @@ impl Outbound {
                 .openrouter
                 .clone()
                 .map(|c| OpenRouterTranscriber::new(transport.clone(), c)),
+            embedder: config
+                .openrouter
+                .clone()
+                .map(|c| OpenRouterEmbedder::new(transport.clone(), c)),
             catalog: ModelCatalog::new(transport.clone(), config.openrouter.clone()),
             n8n: config
                 .n8n
@@ -114,6 +124,13 @@ impl Outbound {
     /// Speech-to-text behind the [`TranscriptionProvider`] trait (OpenRouter today).
     pub fn transcriber(&self) -> Result<&OpenRouterTranscriber, OutboundError> {
         self.transcriber
+            .as_ref()
+            .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
+    }
+
+    /// Text embeddings behind the [`EmbeddingProvider`] trait (OpenRouter today).
+    pub fn embedder(&self) -> Result<&OpenRouterEmbedder, OutboundError> {
+        self.embedder
             .as_ref()
             .ok_or(OutboundError::NotConfigured(Target::OpenRouter))
     }
