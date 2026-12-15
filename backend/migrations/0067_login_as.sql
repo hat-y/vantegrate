@@ -24,7 +24,7 @@ CREATE TABLE login_as_sessions (
     admin_session_generation BIGINT NOT NULL CHECK (admin_session_generation >= 0),
     started_at               TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     ended_at                 TIMESTAMPTZ,
-    end_reason               TEXT CHECK (end_reason IN ('exit')),
+    end_reason               TEXT CHECK (end_reason IN ('exit', 'replaced', 'logout')),
     UNIQUE (id, tenant_id),
     FOREIGN KEY (admin_id, tenant_id) REFERENCES users (id, tenant_id),
     FOREIGN KEY (user_id, tenant_id) REFERENCES users (id, tenant_id),
@@ -32,6 +32,10 @@ CREATE TABLE login_as_sessions (
     CHECK ((ended_at IS NULL) = (end_reason IS NULL))
 );
 CREATE INDEX login_as_sessions_admin_idx ON login_as_sessions (tenant_id, admin_id, started_at);
+-- One open view per administrator: starting a new one ends the previous ('replaced'), the
+-- administrator's single-device logout ends it ('logout'); this index is the backstop.
+CREATE UNIQUE INDEX login_as_sessions_one_open_idx ON login_as_sessions (tenant_id, admin_id)
+    WHERE ended_at IS NULL;
 
 ALTER TABLE login_as_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE login_as_sessions FORCE ROW LEVEL SECURITY;

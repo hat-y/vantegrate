@@ -95,6 +95,7 @@ struct Person {
     id: Uuid,
     email: String,
     access: String,
+    refresh: String,
 }
 
 type RawAudit = (Option<Uuid>, Option<Uuid>, String, Option<String>);
@@ -194,6 +195,7 @@ impl Fx {
             id,
             email,
             access: res.body["accessToken"].as_str().unwrap().to_string(),
+            refresh: res.body["refreshToken"].as_str().unwrap().to_string(),
         }
     }
 
@@ -869,5 +871,192 @@ async fn ordinary_tokens_have_no_actor_and_a_forged_actor_claim_is_refused() {
     fx.me(&jwt::sign(&genuine, &secret))
         .await
         .assert_status(200);
+    fx.drop_tenant().await;
+}
+
+/// The audit rows of `login_as_end` as `(session id, reason)`, oldest first.
+fn ended(rows: &[Audit]) -> Vec<(String, String)> {
+    rows.iter()
+        .map(|r| {
+            (
+                r.3["sessionId"].as_str().unwrap().to_string(),
+                r.3["reason"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_second_view_closes_the_first_of_the_same_administrator() {
+    let fx = Fx::new().await;
+    let (a, t, u) = (fx.admin().await, fx.agent().await, fx.agent().await);
+    let other = fx.person("Otra Admin", Some(ADMIN_SET)).await;
+    let (first, first_id) = fx.view(&a, t.id).await;
+    // Another administrator's view is not touched.
+    let (others, _) = fx.view(&other, t.id).await;
+    let (second, second_id) = fx.view(&a, u.id).await;
+    assert_ne!(first_id, second_id);
+
+    fx.me(&first).await.assert_problem(401, "UNAUTHORIZED");
+    fx.post(&first, refresh_path())
+        .await
+        .assert_problem(401, "UNAUTHORIZED");
+    fx.me(&second).await.assert_status(200);
+    fx.me(&others).await.assert_status(200);
+
+    let rows: Vec<(Uuid, Option<String>, bool)> = sqlx::query_as("SELECT id, end_reason, ended_at IS NOT NULL FROM login_as_sessions WHERE tenant_id = $1 AND admin_id = $2 ORDER BY started_at")
+        .bind(fx.tid).bind(a.id).fetch_all(&fx.pool).await.unwrap();
+    assert_eq!(
+        rows,
+        [
+            (first_id, Some("replaced".to_string()), true),
+            (second_id, None, false)
+        ]
+    );
+    let end = fx.audit("login_as_end").await;
+    assert_eq!(end.len(), 1, "{end:?}");
+    assert_eq!((end[0].0, end[0].1), (Some(a.id), None));
+    assert_eq!(end[0].2, t.id.to_string());
+    assert_eq!(
+        ended(&end),
+        [(first_id.to_string(), "replaced".to_string())]
+    );
+    assert_eq!(fx.audit("login_as_start").await.len(), 3);
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_administrators_logout_ends_their_view_and_any_other_logout_leaves_views_alone() {
+    let fx = Fx::new().await;
+    let (a, t) = (fx.admin().await, fx.agent().await);
+    let other = fx.person("Otra Admin", Some(ADMIN_SET)).await;
+    let (view, session) = fx.view(&a, t.id).await;
+    let (other_view, _) = fx.view(&other, t.id).await;
+
+    // The viewed person's own logout is not the administrator's.
+    let logout = |p: &Person| {
+        call(
+            Method::POST,
+            &fx.host,
+            "/api/v1/auth/logout",
+            None,
+            Some(json!({ "refreshToken": p.refresh })),
+        )
+    };
+    logout(&t).await.assert_status(200);
+    fx.me(&view).await.assert_status(200);
+    assert!(fx.audit("login_as_end").await.is_empty());
+
+    // Normal logout of a person without a view: unchanged (200, cookies, token family revoked).
+    let plain = fx.agent().await;
+    logout(&plain).await.assert_status(200);
+    let live: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(plain.id)
+    .fetch_one(&fx.pool)
+    .await
+    .unwrap();
+    assert_eq!(live, 0);
+    assert!(fx.audit("login_as_end").await.is_empty());
+
+    // The administrator's logout ends the view, audited once, and the token family is revoked.
+    logout(&a).await.assert_status(200);
+    fx.me(&view).await.assert_problem(401, "UNAUTHORIZED");
+    fx.post(&view, refresh_path())
+        .await
+        .assert_problem(401, "UNAUTHORIZED");
+    let end = fx.audit("login_as_end").await;
+    assert_eq!(ended(&end), [(session.to_string(), "logout".to_string())]);
+    assert_eq!(
+        (end[0].0, end[0].2.as_str()),
+        (Some(a.id), t.id.to_string().as_str())
+    );
+    // A repeated logout writes nothing; the other administrator's view lives.
+    logout(&a).await.assert_status(200);
+    assert_eq!(fx.audit("login_as_end").await.len(), 1);
+    fx.me(&other_view).await.assert_status(200);
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_view_cannot_use_the_administrators_routes_nor_the_refresh_endpoint_and_a_grant_given_later_ends_it()
+ {
+    let fx = Fx::new().await;
+    let (a, t) = (fx.admin().await, fx.agent().await);
+    let other = fx.agent().await;
+    let (view, _) = fx.view(&a, t.id).await;
+
+    // The normal refresh endpoint does not turn a view bearer into a session.
+    let res = call(
+        Method::POST,
+        &fx.host,
+        "/api/v1/auth/refresh",
+        Some(&view),
+        Some(json!({ "refreshToken": "not-a-token" })),
+    )
+    .await;
+    res.assert_problem(401, "UNAUTHORIZED");
+    let empty = call(
+        Method::POST,
+        &fx.host,
+        "/api/v1/auth/refresh",
+        Some(&view),
+        None,
+    )
+    .await;
+    assert!(
+        matches!(empty.status.as_u16(), 400 | 401 | 422),
+        "{}",
+        empty.body
+    );
+    assert!(empty.body.get("accessToken").is_none(), "{}", empty.body);
+
+    // Account-security routes of the administrator are closed inside a view.
+    let email = call(
+        Method::POST,
+        &fx.host,
+        &format!("/api/v1/admin/users/{}/email", other.id),
+        Some(&view),
+        Some(json!({ "email": "nuevo@example.test" })),
+    )
+    .await;
+    assert!(matches!(email.status.as_u16(), 401 | 403), "{}", email.body);
+    let revoke = fx
+        .post(
+            &view,
+            &format!("/api/v1/admin/users/{}/sessions/revoke", other.id),
+        )
+        .await;
+    assert!(
+        matches!(revoke.status.as_u16(), 401 | 403),
+        "{}",
+        revoke.body
+    );
+    let nested = fx
+        .post(&view, &format!("/api/v1/admin/users/{}/login-as", other.id))
+        .await;
+    assert!(
+        matches!(nested.status.as_u16(), 401 | 403),
+        "{}",
+        nested.body
+    );
+    // Nothing happened: the other person's sessions are open, the view is still the only one.
+    fx.me(&other.access).await.assert_status(200);
+    assert_eq!(fx.sessions().await, 1);
+    let email_now: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+        .bind(other.id)
+        .fetch_one(&fx.pool)
+        .await
+        .unwrap();
+    assert_eq!(email_now, other.email);
+
+    // The viewed person is later granted `setup:manage`: the very next request is a 401.
+    fx.me(&view).await.assert_status(200);
+    fx.assign(t.id, PLAIN_ADMIN_SET).await;
+    fx.me(&view).await.assert_problem(401, "UNAUTHORIZED");
     fx.drop_tenant().await;
 }

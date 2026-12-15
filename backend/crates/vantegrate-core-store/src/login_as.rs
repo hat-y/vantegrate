@@ -34,6 +34,13 @@ impl TenantTx {
         user_id: Uuid,
         admin_session_generation: i64,
     ) -> Result<Uuid, StoreError> {
+        // One open view per administrator: serialize concurrent starts, close the previous ones.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+            .bind(admin_id)
+            .execute(&mut **self)
+            .await?;
+        self.end_login_as_sessions_of_admin(admin_id, "replaced")
+            .await?;
         let id = new_id();
         let tenant_id = self.tenant_id;
         sqlx::query(
@@ -103,6 +110,38 @@ impl TenantTx {
         })
         .await?;
         Ok(true)
+    }
+
+    /// Ends every open view of `admin_id` with `reason` (`replaced`, `logout`) and audits
+    /// `login_as_end` for each (actor = the administrator). Returns how many were open.
+    pub async fn end_login_as_sessions_of_admin(
+        &mut self,
+        admin_id: Uuid,
+        reason: &str,
+    ) -> Result<usize, StoreError> {
+        let ended: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "UPDATE login_as_sessions \
+             SET ended_at = clock_timestamp(), end_reason = $2 \
+             WHERE admin_id = $1 AND ended_at IS NULL RETURNING id, user_id",
+        )
+        .bind(admin_id)
+        .bind(reason)
+        .fetch_all(&mut **self)
+        .await?;
+        for (id, user_id) in &ended {
+            let after = json!({ "sessionId": id, "reason": reason });
+            self.insert_setup_audit(&SetupAuditEntry {
+                actor: admin_id,
+                action: "login_as_end",
+                section: "users",
+                target_type: "user",
+                target_key: &user_id.to_string(),
+                before: None,
+                after: Some(&after),
+            })
+            .await?;
+        }
+        Ok(ended.len())
     }
 
     /// Gives `tool.login-as:execute` to every permission set holding `setup:manage` that does not

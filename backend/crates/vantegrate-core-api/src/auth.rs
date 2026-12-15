@@ -429,7 +429,18 @@ async fn logout(
         .begin_tenant(&tenant)
         .await
         .map_err(|e| internal(&e))?;
-    tx.revoke_family_of_token(&hash_refresh_token(&req.refresh_token))
+    let token_hash = hash_refresh_token(&req.refresh_token);
+    // An administrator leaving this device also leaves the view they had open (login-as S5).
+    if let Some(owner) = tx
+        .live_refresh_token_owner(&token_hash)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        tx.end_login_as_sessions_of_admin(owner, "logout")
+            .await
+            .map_err(|e| internal(&e))?;
+    }
+    tx.revoke_family_of_token(&token_hash)
         .await
         .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;

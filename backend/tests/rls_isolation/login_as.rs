@@ -223,6 +223,79 @@ async fn a_session_ends_once_with_a_reason_and_cannot_be_rewritten_or_deleted() 
     assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{err}");
 }
 
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_app_role_ends_a_session_with_every_reason_and_cannot_keep_two_open_per_admin() {
+    let pool = pool(1).await;
+    let a = tenant_id(&pool, "acme").await;
+    let mut tx = tx_as(&pool, a).await;
+    let (admin, t1, t2) = (
+        user(&mut tx, a).await,
+        user(&mut tx, a).await,
+        user(&mut tx, a).await,
+    );
+    let first = session(&mut tx, a, admin, t1).await.unwrap();
+    let mut sp = tx.begin().await.unwrap();
+    let err = session(&mut sp, a, admin, t2)
+        .await
+        .expect_err("one open view per administrator");
+    assert_eq!(sqlstate(&err).as_deref(), Some("23505"), "{err}");
+    drop(sp);
+    for reason in ["replaced", "logout"] {
+        let other_admin = user(&mut tx, a).await;
+        let id = session(&mut tx, a, other_admin, t2).await.unwrap();
+        let ended = sqlx::query(
+            "UPDATE login_as_sessions SET ended_at = now(), end_reason = $2 WHERE id = $1",
+        )
+        .bind(id)
+        .bind(reason)
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected();
+        assert_eq!(ended, 1, "{reason}");
+    }
+    sqlx::query(
+        "UPDATE login_as_sessions SET ended_at = now(), end_reason = 'replaced' WHERE id = $1",
+    )
+    .bind(first)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    session(&mut tx, a, admin, t2).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn the_impersonator_setting_does_not_survive_a_commit() {
+    let pool = pool(1).await;
+    let a = tenant_id(&pool, "acme").await;
+    // Commit a transaction that set the setting (nothing is written but the setting).
+    let mut tx = tx_as(&pool, a).await;
+    sqlx::query("SELECT set_config('app.impersonator_id', $1, true)")
+        .bind(Uuid::now_v7().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // The next transaction on the same connection stores NULL (rolled back, rows stay out).
+    let mut tx = tx_as(&pool, a).await;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO setup_audit_trail (id, tenant_id, actor_id, action, section, target_type, target_key) \
+         VALUES ($1, $2, NULL, 'create', 'navigation', 'app', 'x')",
+    )
+    .bind(id)
+    .bind(a)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        impersonators(&mut tx, &[("setup_audit_trail", id)]).await,
+        [None]
+    );
+}
+
 /// What the column defaults stored for the given `(table, id)` rows.
 async fn impersonators(tx: &mut sqlx::PgConnection, rows: &[(&str, Uuid)]) -> Vec<Option<Uuid>> {
     let mut got = Vec::new();
