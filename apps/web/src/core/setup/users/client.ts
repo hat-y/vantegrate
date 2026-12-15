@@ -1,4 +1,6 @@
 import type {
+  ChangeEmailRequest,
+  ChangeEmailResponse,
   DisplayNameRequest,
   DisplayNameResponse,
   InviteUserRequest,
@@ -42,4 +44,43 @@ export async function renameUser(userId: string, displayName: string): Promise<D
   });
   if (!res.ok) throw await parseError(res);
   return (await res.json()) as DisplayNameResponse;
+}
+
+async function adminPost<T>(userId: string, action: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api/setup/users/${encodeURIComponent(userId)}/${action}`, {
+    method: 'POST',
+    ...(body === undefined
+      ? {}
+      : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  });
+  if (!res.ok) throw await parseError(res);
+  return (await res.json()) as T;
+}
+
+/** Asks to change a person's email: the new address gets a link, the current one a notice (user-admin S2). */
+export function changeUserEmail(userId: string, email: string): Promise<ChangeEmailResponse> {
+  return adminPost(userId, 'email', { email } satisfies ChangeEmailRequest);
+}
+
+/** The person cannot log in and every session ends at once (user-admin S4). */
+export function deactivateUser(userId: string): Promise<unknown> {
+  return adminPost(userId, 'deactivate');
+}
+
+/** The person can log in again with the same password (user-admin S4). */
+export function reactivateUser(userId: string): Promise<unknown> {
+  return adminPost(userId, 'reactivate');
+}
+
+/** Closes every open session of the person without deactivating them (user-admin S5). */
+export function revokeUserSessions(userId: string): Promise<unknown> {
+  return adminPost(userId, 'sessions/revoke');
+}
+
+/** Email of the signed-in administrator, or `null` when it cannot be read (the backend still guards). */
+export async function fetchMyEmail(): Promise<string | null> {
+  const res = await fetch('/api/auth/me', { cache: 'no-store' });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { user?: { email?: unknown } };
+  return typeof body.user?.email === 'string' ? body.user.email.trim().toLowerCase() : null;
 }

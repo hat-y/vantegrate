@@ -93,8 +93,13 @@ fn link_for(state: &AppState, tenant: &TenantContext, token: &str) -> String {
 
 /// The link of `token` on the web of tenant `slug`, from a `{slug}` URL template.
 pub fn link_url(url_template: &str, slug: &str, token: &str) -> String {
+    link_url_at(url_template, slug, LINK_PATH, token)
+}
+
+/// The link of `token` to the web page `path` of tenant `slug` (`path` starts with `/`).
+pub(crate) fn link_url_at(url_template: &str, slug: &str, path: &str, token: &str) -> String {
     let base = url_template.replace("{slug}", slug);
-    format!("{}{LINK_PATH}?token={token}", base.trim_end_matches('/'))
+    format!("{}{path}?token={token}", base.trim_end_matches('/'))
 }
 
 /// The invitation e-mail Setup sends and `provision` sends: the same template and validity.
@@ -192,19 +197,22 @@ impl Delivery<'_> {
 
     /// For admin actions: a failed send is a 503 that says the data was saved.
     async fn send_for_admin(&self, saved: &str) -> Result<(), ApiError> {
-        self.send().await.map_err(|e| {
-            let why = match e {
-                MailError::NotConfigured => "the mailer is not configured",
-                MailError::InvalidAddress => "the email address cannot receive mail",
-                MailError::Transport => "the mail server did not accept the message",
-            };
-            ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                code::EMAIL_NOT_SENT,
-                format!("{saved}, but the email could not be sent: {why}"),
-            )
-        })
+        self.send().await.map_err(|e| mail_not_sent(saved, &e))
     }
+}
+
+/// The 503 `EMAIL_NOT_SENT` an admin action answers when `saved` was stored but its mail failed.
+pub(crate) fn mail_not_sent(saved: &str, e: &MailError) -> ApiError {
+    let why = match e {
+        MailError::NotConfigured => "the mailer is not configured",
+        MailError::InvalidAddress => "the email address cannot receive mail",
+        MailError::Transport => "the mail server did not accept the message",
+    };
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        code::EMAIL_NOT_SENT,
+        format!("{saved}, but the email could not be sent: {why}"),
+    )
 }
 
 /// What [`create_invited_user`] needs.
@@ -525,7 +533,7 @@ async fn send_recovery(
     .map_err(|e| ApiError::internal(&e))
 }
 
-fn gone(codename: &'static str, detail: &str) -> ApiError {
+pub(crate) fn gone(codename: &'static str, detail: &str) -> ApiError {
     ApiError::new(StatusCode::GONE, codename, detail)
 }
 
@@ -542,7 +550,7 @@ fn unusable(view: Option<&PasswordTokenView>) -> Option<ApiError> {
     }
 }
 
-fn token_hash_of(token: &str) -> Result<String, ApiError> {
+pub(crate) fn token_hash_of(token: &str) -> Result<String, ApiError> {
     if token.is_empty() || token.len() > MAX_TOKEN_LEN {
         return Err(gone(code::LINK_INVALID, "This link is not valid"));
     }

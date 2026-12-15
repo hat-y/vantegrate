@@ -1,4 +1,4 @@
-//! VantiOS attachments (vantios-knowledge S8, migration 0058): `ai_attachments` forces RLS with the
+//! VantiOS attachments (vantios-knowledge S8, migration 0061): `ai_attachments` forces RLS with the
 //! policy pair, stays inside its tenant (composite foreign keys to thread, user and stored
 //! object, which must be module `vantios`), links a file to ONE message, caps the pending files
 //! per conversation, lets the app role change only `message_id`, and leaves with its conversation:

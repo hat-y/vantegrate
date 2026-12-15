@@ -1,4 +1,4 @@
-//! The VantiOS knowledge base (S1, S2, migration 0056): a tenant reads the GLOBAL rows
+//! The VantiOS knowledge base (S1, S2, migration 0059): a tenant reads the GLOBAL rows
 //! (`tenant_id IS NULL`, synced from the repository's Markdown) and its own, never another
 //! tenant's, and cannot write a global row nor another tenant's. Only the table owner (the
 //! `migrate` command) writes global rows. Real Postgres; the app-role tests roll back on drop.
@@ -238,7 +238,7 @@ async fn only_the_owner_connection_syncs_global_rows_and_the_sync_is_idempotent(
     assert_eq!((removed.written, removed.deleted), (0, 1));
 }
 
-// ── Vector columns (S3, migration 0060) ─────────────────────────────────────────────────────────
+// ── Vector columns (S3, migration 0063) ─────────────────────────────────────────────────────────
 
 /// A 1536-number vector as pgvector text, every component `x`.
 fn flat_vector(x: f32) -> String {

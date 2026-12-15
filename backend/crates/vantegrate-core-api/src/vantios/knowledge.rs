@@ -79,7 +79,7 @@ pub async fn sync(store: &Store) -> Result<SyncReport, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Size of every vector: the `embedding vector(1536)` column of migration 0060. Sent to the
+/// Size of every vector: the `embedding vector(1536)` column of migration 0063. Sent to the
 /// provider so a model that can shorten its vectors (the `text-embedding-3` family) does.
 pub const EMBEDDING_DIMENSIONS: u32 = 1536;
 /// Rows embedded per round of [`embed_pending`] (the client sends them 8 per call).

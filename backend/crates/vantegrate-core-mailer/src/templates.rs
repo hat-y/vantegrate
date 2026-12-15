@@ -1,4 +1,4 @@
-//! The two Spanish emails of the onboarding flow: invitation and password recovery. Plain text
+//! The Spanish emails of onboarding (invitation, password recovery) and of an email change. Plain text
 //! plus a simple HTML alternative (inline styles, no external images or scripts).
 
 /// A rendered email, before it gets a recipient.
@@ -129,6 +129,97 @@ pub fn recovery(
     }
 }
 
+/// To the NEW address: «Confirmá tu nuevo correo». The link confirms that the address is theirs.
+pub fn email_change_confirmation(
+    tenant_name: &str,
+    display_name: &str,
+    new_email: &str,
+    link: &str,
+    valid_hours: u32,
+) -> MailContent {
+    let validity = hours(valid_hours);
+    let text = format!(
+        "Hola {display_name},\n\n\
+         Una persona administradora de {tenant_name} pidió usar este correo ({new_email}) para tu \
+         cuenta de Vantegrate. Para confirmarlo, abrí este enlace:\n\n\
+         Confirmar mi nuevo correo: {link}\n\n\
+         El enlace vence en {validity} y solo se puede usar una vez. Hasta que lo confirmes, \
+         seguís entrando con tu correo de siempre; después vas a entrar con este.\n\n\
+         Si no esperabas este cambio, ignorá este correo: no se hace nada.\n"
+    );
+    let html = page(
+        "Confirmá tu nuevo correo",
+        &[
+            format!("Hola {},", escape(display_name)),
+            format!(
+                "Una persona administradora de {} pidió usar este correo ({}) para tu cuenta de \
+                 Vantegrate. Para confirmarlo, usá el botón.",
+                escape(tenant_name),
+                escape(new_email)
+            ),
+            format!(
+                "El enlace vence en {validity} y solo se puede usar una vez. Hasta que lo \
+                 confirmes, seguís entrando con tu correo de siempre; después vas a entrar con \
+                 este."
+            ),
+        ],
+        "Confirmar mi nuevo correo",
+        link,
+        "Si no esperabas este cambio, ignorá este correo: no se hace nada.",
+    );
+    MailContent {
+        subject: "Confirmá tu nuevo correo".into(),
+        text,
+        html,
+    }
+}
+
+/// To the CURRENT address: an administrator asked to change it. No link: nothing to click, the
+/// change only happens if the new address confirms.
+pub fn email_change_notice(tenant_name: &str, display_name: &str, new_email: &str) -> MailContent {
+    let text = format!(
+        "Hola {display_name},\n\n\
+         Una persona administradora de {tenant_name} pidió cambiar el correo de tu cuenta de \
+         Vantegrate por {new_email}. El cambio solo se hace si ese correo lo confirma; hasta \
+         entonces seguís entrando con este.\n\n\
+         Si no esperabas este cambio, avisale a tu administración.\n"
+    );
+    let html = notice_page(
+        "Pidieron cambiar tu correo",
+        &[
+            format!("Hola {},", escape(display_name)),
+            format!(
+                "Una persona administradora de {} pidió cambiar el correo de tu cuenta de \
+                 Vantegrate por {}. El cambio solo se hace si ese correo lo confirma; hasta \
+                 entonces seguís entrando con este.",
+                escape(tenant_name),
+                escape(new_email)
+            ),
+        ],
+        "Si no esperabas este cambio, avisale a tu administración.",
+    );
+    MailContent {
+        subject: "Pidieron cambiar tu correo".into(),
+        text,
+        html,
+    }
+}
+
+fn notice_page(title: &str, paragraphs: &[String], footer: &str) -> String {
+    let body: String = paragraphs
+        .iter()
+        .map(|p| format!("<p style=\"margin:0 0 16px\">{p}</p>"))
+        .collect();
+    format!(
+        "<!doctype html><html lang=\"es\"><body style=\"margin:0;padding:24px;background:#f4f4f5;\
+         font-family:Arial,Helvetica,sans-serif;color:#18181b\">\
+         <div style=\"max-width:520px;margin:0 auto;background:#ffffff;padding:32px;border-radius:8px\">\
+         <h1 style=\"margin:0 0 24px;font-size:20px\">{title}</h1>{body}\
+         <p style=\"margin:16px 0 0;font-size:13px;color:#52525b\">{footer}</p>\
+         </div></body></html>"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +249,22 @@ mod tests {
                 "{body}"
             );
             assert!(body.contains("ignorá este correo"), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_email_change_confirmation_carries_the_link_and_the_notice_never_does() {
+        let c = email_change_confirmation("Acme", "Ana", "nueva@x.test", LINK, 24);
+        assert_eq!(c.subject, "Confirmá tu nuevo correo");
+        for body in [&c.text, &c.html] {
+            assert!(body.contains(LINK) && body.contains("24 horas"), "{body}");
+            assert!(body.contains("nueva@x.test"), "{body}");
+        }
+        let n = email_change_notice("Acme", "Ana", "nueva@x.test");
+        assert_eq!(n.subject, "Pidieron cambiar tu correo");
+        for body in [&n.text, &n.html] {
+            assert!(body.contains("nueva@x.test"), "{body}");
+            assert!(!body.contains("http") && !body.contains("token"), "{body}");
         }
     }
 

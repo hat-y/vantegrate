@@ -23,7 +23,7 @@ GRANT ALL ON SCHEMA public TO vantegrate_migrator;
 
 SELECT format('ALTER ROLE vantegrate_app IN DATABASE %I SET search_path = public', current_database()) \gexec
 
--- pgvector (VantiOS knowledge search, migration 0060). `vector` is not a trusted extension, so a
+-- pgvector (VantiOS knowledge search, migration 0063). `vector` is not a trusted extension, so a
 -- superuser creates it here and the migration only checks that it exists (the migrator is not a
 -- superuser). The image must ship it: pgvector/pgvector:pg17 (docker-compose.yml, CI, prod).
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;

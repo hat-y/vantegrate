@@ -51,7 +51,7 @@ grants = [
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
     # VantiOS: use the chat, attach files, voice, see consumption, choose models.
     "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
-    # VantiOS reads (0056/0057): knowledge and what each screen already allows.
+    # VantiOS reads (0059/0060): knowledge and what each screen already allows.
     "tool.vantios-knowledge:execute", "tool.vantios-records-read:execute",
     "tool.vantios-arconte-read:execute", "tool.vantios-sellium-read:execute",
     "tool.vantios-console-read:execute",
@@ -85,7 +85,7 @@ grants = [
     "tool.arconte_export:execute",
     # VantiOS: use the chat, attach files and voice (consumption and models stay with the admin).
     "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
-    # VantiOS reads (0056/0057): knowledge and what each screen already allows.
+    # VantiOS reads (0059/0060): knowledge and what each screen already allows.
     "tool.vantios-knowledge:execute", "tool.vantios-records-read:execute",
     "tool.vantios-arconte-read:execute", "tool.vantios-sellium-read:execute",
     "tool.vantios-console-read:execute",

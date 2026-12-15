@@ -36,6 +36,8 @@ pub mod code {
     pub const PERMISSION_SET_NOT_FOUND: &str = "PERMISSION_SET_NOT_FOUND";
     /// The write would leave the tenant without an active user holding `setup:manage` (S26).
     pub const LAST_SETUP_MANAGER: &str = "LAST_SETUP_MANAGER";
+    /// An administrator tried to deactivate their own account (user-admin S4).
+    pub const CANNOT_DEACTIVATE_SELF: &str = "CANNOT_DEACTIVATE_SELF";
     /// A set with that key already exists (TS `DUPLICATE_PERMISSION_SET`).
     pub const DUPLICATE_PERMISSION_SET: &str = "DUPLICATE_PERMISSION_SET";
     /// A grant string is well formed but names no valid resource/action (TS `UNKNOWN_PERMISSION`).
@@ -118,6 +120,8 @@ pub mod code {
     pub const LINK_INVALID: &str = "LINK_INVALID";
     /// A password link is past its expiry (410).
     pub const LINK_EXPIRED: &str = "LINK_EXPIRED";
+    /// The email another person of the organization already has (409; email change, user-admin S2).
+    pub const EMAIL_IN_USE: &str = "EMAIL_IN_USE";
     /// The user to assign is inactive.
     pub const USER_INACTIVE: &str = "USER_INACTIVE";
     /// An app slug is already taken (navigation admin, ADR-0001 D40).
@@ -289,6 +293,14 @@ impl ApiError {
             StatusCode::NOT_FOUND,
             code::USER_NOT_FOUND,
             "No se encontró el usuario",
+        )
+    }
+
+    /// 409 `CANNOT_DEACTIVATE_SELF` (user-admin S4).
+    pub fn cannot_deactivate_self() -> Self {
+        Self::conflict(
+            code::CANNOT_DEACTIVATE_SELF,
+            "No puedes desactivar tu propia cuenta",
         )
     }
 
