@@ -16,10 +16,12 @@ use axum::routing::get;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
+use vantegrate_core_store::user_admin::ActiveChange;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::permission_sets::{
     AssignRequest, AssignResponse, AssignableUser, ExpirationRequest, UsersResponse,
 };
+use vantegrate_core_types::users::{RevokeSessionsResponse, UserActiveResponse};
 
 use crate::app::AppState;
 use crate::auth::parse_json;
@@ -43,6 +45,115 @@ pub fn routes() -> Router<AppState> {
                 .patch(set_group_expiration)
                 .delete(revoke_group),
         )
+}
+
+/// `/api/v1/admin/users/{id}/...` routes of user administration (user-admin S4, S5), merged with
+/// the other admin user routes. All need `setup:manage`; the user is looked up inside the caller's
+/// tenant (RLS), so a user of another tenant is a 404 `USER_NOT_FOUND` like an unknown or
+/// malformed id.
+pub fn admin_routes() -> Router<AppState> {
+    Router::new()
+        .route("/{id}/deactivate", axum::routing::post(deactivate))
+        .route("/{id}/reactivate", axum::routing::post(reactivate))
+        .route(
+            "/{id}/sessions/revoke",
+            axum::routing::post(revoke_sessions),
+        )
+}
+
+fn user_id_of(id: &str) -> Result<Uuid, ApiError> {
+    Uuid::parse_str(id).map_err(|_| ApiError::user_not_found())
+}
+
+/// `LAST_SETUP_MANAGER` in the words an administrator reads (the shared guard's text is English).
+async fn keep_a_manager(tx: &mut TenantTx, before: i64) -> Result<(), ApiError> {
+    if tx
+        .ensure_setup_manager_remains(before)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Ok(());
+    }
+    Err(ApiError::conflict(
+        code::LAST_SETUP_MANAGER,
+        "Debe quedar al menos una persona administradora activa en la organización",
+    ))
+}
+
+/// 200 `{id, isActive: false, changed}`. Order: 404 (id), 409 `CANNOT_DEACTIVATE_SELF`, then the
+/// last-administrator guard (409 `LAST_SETUP_MANAGER`, same lock and count as the permission
+/// routes, S26) around the write. Deactivating closes every session of the person at once.
+/// Idempotent: an inactive person answers `changed: false` and nothing is written or audited.
+async fn deactivate(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+    Path(id): Path<String>,
+) -> Result<Json<UserActiveResponse>, ApiError> {
+    let user_id = user_id_of(&id)?;
+    let principal = &guard.principal;
+    if user_id == principal.user.id {
+        return Err(ApiError::cannot_deactivate_self());
+    }
+    let (mut tx, before) = begin_guarded(&state, &principal.tenant).await?;
+    let change = tx
+        .set_user_active(principal.user.id, user_id, false)
+        .await
+        .map_err(|e| internal(&e))?;
+    if change == ActiveChange::NotFound {
+        return Err(ApiError::user_not_found());
+    }
+    keep_a_manager(&mut tx, before).await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(UserActiveResponse {
+        id: user_id.to_string(),
+        is_active: false,
+        changed: change == ActiveChange::Changed,
+    }))
+}
+
+/// 200 `{id, isActive: true, changed}`; the password is unchanged and the sessions closed by the
+/// deactivation stay closed (the person logs in again). Idempotent like `deactivate`.
+async fn reactivate(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+    Path(id): Path<String>,
+) -> Result<Json<UserActiveResponse>, ApiError> {
+    let user_id = user_id_of(&id)?;
+    let principal = &guard.principal;
+    let mut tx = crate::permission_sets::begin(&state, &principal.tenant).await?;
+    let change = tx
+        .set_user_active(principal.user.id, user_id, true)
+        .await
+        .map_err(|e| internal(&e))?;
+    if change == ActiveChange::NotFound {
+        return Err(ApiError::user_not_found());
+    }
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(UserActiveResponse {
+        id: user_id.to_string(),
+        is_active: true,
+        changed: change == ActiveChange::Changed,
+    }))
+}
+
+/// 200 `{revoked}`: every refresh token of the person is revoked and their access tokens stop
+/// working at once; the account stays active and they can log in again. Works on the caller too
+/// (their next request is then a 401). Audited as `user_sessions_revoke`.
+async fn revoke_sessions(
+    State(state): State<AppState>,
+    guard: RequireCapability<SetupManage>,
+    Path(id): Path<String>,
+) -> Result<Json<RevokeSessionsResponse>, ApiError> {
+    let user_id = user_id_of(&id)?;
+    let principal = &guard.principal;
+    let mut tx = crate::permission_sets::begin(&state, &principal.tenant).await?;
+    let revoked = tx
+        .revoke_user_sessions(principal.user.id, user_id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(ApiError::user_not_found)?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(RevokeSessionsResponse { revoked }))
 }
 
 async fn list(

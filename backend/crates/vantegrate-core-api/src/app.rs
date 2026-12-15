@@ -54,7 +54,9 @@ pub fn router(state: AppState) -> Router {
         .nest("/users", users::routes())
         .nest(
             "/admin/users",
-            crate::onboarding::admin_routes().merge(crate::profile::admin_routes()),
+            crate::onboarding::admin_routes()
+                .merge(crate::profile::admin_routes())
+                .merge(users::admin_routes()),
         )
         .nest("/me", crate::profile::routes())
         .nest("/admin/custom-objects", custom_objects::routes())

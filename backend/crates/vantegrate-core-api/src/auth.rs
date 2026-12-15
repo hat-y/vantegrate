@@ -100,7 +100,36 @@ fn cleared_cookies() -> Result<CookiePair, ApiError> {
     ]))
 }
 
-fn access_token(state: &AppState, user_id: Uuid, tenant: &TenantContext, now: u64) -> String {
+/// Whether an access token issued at `issued_at` (unix seconds, the JWT `iat`) was invalidated by
+/// the user's `sessions_valid_after` marker (user-admin S4/S5): refused when it was issued at or
+/// before the marker's second, because `iat` has a one-second resolution and a token of the same
+/// second may predate the revocation. A token without `iat` never gets here: `iat` is a required
+/// claim of [`Claims`], so `jwt::verify` refuses it as malformed and it cannot bypass a revocation.
+pub(crate) fn session_revoked(issued_at: u64, sessions_valid_after: Option<DateTime<Utc>>) -> bool {
+    sessions_valid_after
+        .is_some_and(|marker| i128::from(issued_at) <= i128::from(marker.timestamp()))
+}
+
+/// The `iat` of a token issued at `now`: never inside the revoked second, so the login that
+/// follows a revocation in the same second gets a token that [`session_revoked`] accepts.
+fn issue_time(now: u64, sessions_valid_after: Option<DateTime<Utc>>) -> u64 {
+    sessions_valid_after.map_or(now, |marker| {
+        now.max(
+            u64::try_from(marker.timestamp())
+                .unwrap_or(0)
+                .saturating_add(1),
+        )
+    })
+}
+
+fn access_token(
+    state: &AppState,
+    user_id: Uuid,
+    tenant: &TenantContext,
+    now: u64,
+    sessions_valid_after: Option<DateTime<Utc>>,
+) -> String {
+    let now = issue_time(now, sessions_valid_after);
     jwt::sign(
         &Claims {
             sub: user_id.to_string(),
@@ -277,7 +306,7 @@ async fn login(
     limiter.record_success(&tenant_key, &email);
 
     let now = unix_now();
-    let access_token = access_token(&state, user.id, &tenant, now);
+    let access_token = access_token(&state, user.id, &tenant, now, user.sessions_valid_after);
     let refresh_token = new_refresh_token();
     let expires_at = refresh_expiry(now)?;
     let mut tx = state
@@ -374,7 +403,7 @@ async fn refresh(
         .ok_or_else(denied)?;
     tx.commit().await.map_err(|e| internal(&e))?;
 
-    let access = access_token(&state, user.id, &tenant, now);
+    let access = access_token(&state, user.id, &tenant, now, user.sessions_valid_after);
     let cookies = session_cookies(&access, &next_token)?;
     let body = RefreshResponse {
         access_token: access,
@@ -415,8 +444,11 @@ async fn logout(
 }
 
 /// Revokes every live refresh token of the authenticated user, in the Host's tenant only, and
-/// clears both cookies (TS `logout-all`). The access token stays valid until it expires (TS
-/// too: it is stateless). Unlike TS the user must still exist and be active in this tenant.
+/// clears both cookies (TS `logout-all`). The access token stays valid until it expires (TS too:
+/// it is stateless, and the shared auth contract relies on it); the administrator's "close
+/// sessions" is the one that also ends access tokens (`close_all_sessions_of_user`). Unlike TS
+/// the user must still exist and be active in this tenant, and the token must not predate a
+/// revocation.
 async fn logout_all(State(state): State<AppState>, auth: AuthUser) -> Result<Response, ApiError> {
     let mut tx = state
         .store
@@ -626,7 +658,7 @@ async fn change_password(
         None => None,
     };
     let revoked = tx
-        .replace_password(user_id, &new_hash, keep_family)
+        .change_own_password(user_id, &new_hash, keep_family)
         .await
         .map_err(|e| internal(&e))?;
     let after = serde_json::json!({"revokedSessions": revoked});
@@ -655,11 +687,25 @@ async fn active_user(
     tx: &mut vantegrate_core_store::TenantTx,
     auth: &AuthUser,
 ) -> Result<vantegrate_core_store::auth::AuthUser, ApiError> {
-    tx.find_user_by_id(auth.user_id)
+    let user = tx
+        .find_user_by_id(auth.user_id)
         .await
         .map_err(|e| internal(&e))?
         .filter(|u| u.is_active)
-        .ok_or_else(|| ApiError::unauthorized("User not found"))
+        .ok_or_else(|| ApiError::unauthorized("User not found"))?;
+    ensure_session_valid(auth, &user)?;
+    Ok(user)
+}
+
+/// 401 when the access token of this request was issued before the user's sessions were closed.
+pub(crate) fn ensure_session_valid(
+    auth: &AuthUser,
+    user: &vantegrate_core_store::auth::AuthUser,
+) -> Result<(), ApiError> {
+    if session_revoked(auth.issued_at, user.sessions_valid_after) {
+        return Err(ApiError::unauthorized(UNAUTHENTICATED));
+    }
+    Ok(())
 }
 
 /// `role_key` is the user's role node (or `null`), `permissions` the effective capabilities
@@ -730,6 +776,9 @@ async fn default_app_of(
 pub struct AuthUser {
     pub user_id: Uuid,
     pub tenant: TenantContext,
+    /// The token's `iat` (unix seconds): compared with the user's `sessions_valid_after` where
+    /// the user is loaded (`load_principal`, `logout-all`).
+    pub issued_at: u64,
 }
 
 const UNAUTHENTICATED: &str = "Invalid or missing token";
@@ -763,7 +812,11 @@ impl FromRequestParts<AppState> for AuthUser {
             return Err(deny());
         }
         let user_id = claims.sub.parse().map_err(|_| deny())?;
-        Ok(Self { user_id, tenant })
+        Ok(Self {
+            user_id,
+            tenant,
+            issued_at: claims.iat,
+        })
     }
 }
 
@@ -794,6 +847,46 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::client_ip::TrustedProxies;
+
+    fn at(secs: i64, millis: u32) -> Option<DateTime<Utc>> {
+        DateTime::from_timestamp(secs, millis * 1_000_000)
+    }
+
+    #[test]
+    fn a_token_is_revoked_when_issued_at_or_before_the_marker_second() {
+        assert!(!session_revoked(100, None), "never revoked");
+        assert!(session_revoked(99, at(100, 0)));
+        assert!(session_revoked(100, at(100, 0)));
+        assert!(
+            session_revoked(100, at(100, 999)),
+            "same second may predate it"
+        );
+        assert!(!session_revoked(101, at(100, 999)));
+        assert!(
+            !session_revoked(0, at(-5, 0)),
+            "a marker before 1970 revokes nothing"
+        );
+    }
+
+    #[test]
+    fn a_new_token_is_never_issued_inside_the_revoked_second() {
+        assert_eq!(issue_time(500, None), 500);
+        assert_eq!(
+            issue_time(500, at(100, 0)),
+            500,
+            "an old marker changes nothing"
+        );
+        assert_eq!(
+            issue_time(100, at(100, 400)),
+            101,
+            "same second: bumped past it"
+        );
+        assert_eq!(issue_time(99, at(100, 0)), 101, "clock behind the database");
+        assert!(!session_revoked(
+            issue_time(100, at(100, 400)),
+            at(100, 400)
+        ));
+    }
 
     #[test]
     fn cookies_carry_the_ts_flags_and_max_age() {

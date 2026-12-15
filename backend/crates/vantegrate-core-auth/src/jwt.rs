@@ -235,6 +235,19 @@ mod tests {
     }
 
     #[test]
+    fn a_token_without_iat_is_refused_so_it_cannot_dodge_a_session_revocation() {
+        // The per-user "sessions valid after" check compares `iat`; a token that does not carry
+        // one must not verify at all (user-admin S4/S5).
+        let token = encode(
+            &Header::new(Algorithm::HS256),
+            &serde_json::json!({"sub":"u","tenant_id":"t","profile_id":null,"org_slug":"a","exp":2000}),
+            &EncodingKey::from_secret(SECRET.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(verify(&token, SECRET, 1500), Err(JwtError::Malformed));
+    }
+
+    #[test]
     fn a_token_without_exp_is_refused() {
         let token = encode(
             &Header::new(Algorithm::HS256),

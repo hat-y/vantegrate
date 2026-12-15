@@ -1660,6 +1660,14 @@ export interface ResetPasswordRequest {
 	newPassword?: string;
 }
 
+/**
+ * Response of `sessions/revoke`: how many live refresh tokens were revoked. The access tokens
+ * already issued stop working at once whatever this number is.
+ */
+export interface RevokeSessionsResponse {
+	revoked: number;
+}
+
 /** A role as every roles route renders it. */
 export interface Role {
 	key: string;
@@ -1847,6 +1855,17 @@ export interface UpdateTabRequest {
 	componentKey?: string | null;
 	config?: unknown;
 	isActive?: boolean;
+}
+
+/**
+ * Response of `deactivate` and `reactivate`: the state of the person after the call.
+ * `changed` is `false` when they were already in that state (the call is idempotent: nothing
+ * was written, no audit row).
+ */
+export interface UserActiveResponse {
+	id: string;
+	isActive: boolean;
+	changed: boolean;
 }
 
 /** `GET /api/v1/users` response. */

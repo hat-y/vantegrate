@@ -36,6 +36,8 @@ pub mod code {
     pub const PERMISSION_SET_NOT_FOUND: &str = "PERMISSION_SET_NOT_FOUND";
     /// The write would leave the tenant without an active user holding `setup:manage` (S26).
     pub const LAST_SETUP_MANAGER: &str = "LAST_SETUP_MANAGER";
+    /// An administrator tried to deactivate their own account (user-admin S4).
+    pub const CANNOT_DEACTIVATE_SELF: &str = "CANNOT_DEACTIVATE_SELF";
     /// A set with that key already exists (TS `DUPLICATE_PERMISSION_SET`).
     pub const DUPLICATE_PERMISSION_SET: &str = "DUPLICATE_PERMISSION_SET";
     /// A grant string is well formed but names no valid resource/action (TS `UNKNOWN_PERMISSION`).
@@ -289,6 +291,14 @@ impl ApiError {
             StatusCode::NOT_FOUND,
             code::USER_NOT_FOUND,
             "No se encontró el usuario",
+        )
+    }
+
+    /// 409 `CANNOT_DEACTIVATE_SELF` (user-admin S4).
+    pub fn cannot_deactivate_self() -> Self {
+        Self::conflict(
+            code::CANNOT_DEACTIVATE_SELF,
+            "No puedes desactivar tu propia cuenta",
         )
     }
 

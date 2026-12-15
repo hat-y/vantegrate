@@ -180,7 +180,10 @@ start_server() {
 # N8N_ARCONTE_*: the Arconte webhook is the stand-in n8n of arconte_rust (a 1.5 s timeout keeps its
 # upstream-timeout case fast). N8N_PROVIDER_*: the provider gate of orders_n8n_rust (token >= 16
 # bytes, hex HMAC key; fixed dev-only values, the tests sign with the same ones).
+# REFRESH_RATE_IP_MAX_ATTEMPTS: every suite refreshes from 127.0.0.1 and shares one per-minute budget
+# (30 by default); the refresh limit itself is tested on the limits server (auth_limits).
 start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
+  REFRESH_RATE_IP_MAX_ATTEMPTS=1000000 \
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
   CORS_ALLOWED_ORIGINS="$CORS_TEST_ORIGIN" \
@@ -258,6 +261,12 @@ echo "[rust] permission_sets_rust (grant storage/validation, setup:manage gate, 
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test permission_sets_rust -- --ignored
+
+echo "[rust] users_admin_rust (deactivate/reactivate and close sessions of another person: setup:manage gate, tenant isolation, self and last-administrator guards, immediate access-token invalidation, logout-all and password reset, audit rows)"
+# Serial and alarm 300: ~10 tests of a few seconds each (every one logs in a handful of users and builds its own tenant).
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test users_admin_rust -- --ignored --test-threads=1
 
 echo "[rust] groups_rust (group CRUD/membership, setup:manage gate, tenant isolation, /me reflection, expiration, last-admin guard)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \

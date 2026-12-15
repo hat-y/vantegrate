@@ -19,6 +19,10 @@ pub struct AuthUser {
     /// A temporary (provisioned) password is still in place: only the change-password route and
     /// the session routes work until it is replaced (S29).
     pub must_change_password: bool,
+    /// Access tokens issued at or before this instant's second are no longer valid (user-admin
+    /// S4/S5, migration 0056); `None` = never revoked. Read with the user, so the per-request
+    /// check costs no extra query.
+    pub sessions_valid_after: Option<DateTime<Utc>>,
 }
 
 /// A refresh token to persist: only the hash of the opaque token is stored.
@@ -79,7 +83,7 @@ impl TenantTx {
         };
         Ok(sqlx::query_as(
             "SELECT id, email, password_hash, display_name, is_active, \
-                    must_change_password FROM users WHERE email = $1",
+                    must_change_password, sessions_valid_after FROM users WHERE email = $1",
         )
         .bind(email)
         .fetch_optional(&mut **self)
@@ -88,8 +92,8 @@ impl TenantTx {
 
     pub async fn find_user_by_id(&mut self, id: Uuid) -> Result<Option<AuthUser>, StoreError> {
         Ok(sqlx::query_as(
-            "SELECT id, email, password_hash, display_name, is_active, must_change_password \
-             FROM users WHERE id = $1",
+            "SELECT id, email, password_hash, display_name, is_active, must_change_password, \
+                    sessions_valid_after FROM users WHERE id = $1",
         )
         .bind(id)
         .fetch_optional(&mut **self)
@@ -183,8 +187,19 @@ impl TenantTx {
         })
     }
 
+    /// Closes every session of the user: moves `sessions_valid_after` to the database clock (the
+    /// access tokens already issued stop working at once, user-admin S5) and revokes every live
+    /// refresh token. Returns how many refresh tokens were revoked. Used by the administrator's
+    /// "close sessions" / "deactivate".
+    pub async fn close_all_sessions_of_user(&mut self, user_id: Uuid) -> Result<u64, StoreError> {
+        self.invalidate_access_tokens(user_id).await?;
+        self.revoke_all_refresh_tokens_of_user(user_id).await
+    }
+
     /// Revokes every live refresh token of the user (TS `logout-all`). Returns how many rows
-    /// were revoked.
+    /// were revoked. The access tokens already issued keep working until they expire (the shared
+    /// auth contract, `api_contracts/auth.rs`, calls logout-all twice with one access token);
+    /// [`Self::close_all_sessions_of_user`] also ends them.
     pub async fn revoke_all_refresh_tokens_of_user(
         &mut self,
         user_id: Uuid,
@@ -199,6 +214,22 @@ impl TenantTx {
         .rows_affected())
     }
 
+    /// Moves the user's `sessions_valid_after` to now (never backwards): an access token issued
+    /// at or before this second is refused from now on.
+    pub(crate) async fn invalidate_access_tokens(
+        &mut self,
+        user_id: Uuid,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE users SET sessions_valid_after = \
+                    GREATEST(sessions_valid_after, clock_timestamp()) WHERE id = $1",
+        )
+        .bind(user_id)
+        .execute(&mut **self)
+        .await?;
+        Ok(())
+    }
+
     /// Creates an active user in this tenant. `None` when the email already exists in the
     /// tenant (canonical form, `users_tenant_email_key`); nothing is written then. Safe under
     /// concurrency: the unique index decides, not a prior lookup.
@@ -209,7 +240,8 @@ impl TenantTx {
             "INSERT INTO users (id, tenant_id, email, password_hash, display_name, \
                                 must_change_password) \
              VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING \
-             RETURNING id, email, password_hash, display_name, is_active, must_change_password",
+             RETURNING id, email, password_hash, display_name, is_active, must_change_password, \
+                       sessions_valid_after",
         )
         .bind(new_id())
         .bind(tenant_id)
@@ -223,8 +255,26 @@ impl TenantTx {
 
     /// Stores the new argon2id hash of the user, clears `must_change_password` and revokes every
     /// live refresh token of the user except the family `keep_family` (the session that made the
-    /// change). Returns how many tokens were revoked.
+    /// change). Returns how many tokens were revoked. This is the password RESET path (the person
+    /// proved they own the mailbox): the access tokens already issued are invalidated too
+    /// (`sessions_valid_after`, user-admin S5), whatever `keep_family` is. The logged-in
+    /// person's own change uses [`Self::change_own_password`], which leaves their session alone.
     pub async fn replace_password(
+        &mut self,
+        user_id: Uuid,
+        password_hash: &str,
+        keep_family: Option<Uuid>,
+    ) -> Result<u64, StoreError> {
+        self.invalidate_access_tokens(user_id).await?;
+        self.change_own_password(user_id, password_hash, keep_family)
+            .await
+    }
+
+    /// Like [`Self::replace_password`] for the logged-in user changing their own password: same
+    /// hash update and refresh-token revocation, but their access token keeps working (also when
+    /// no refresh cookie was presented, so a user unlocking a temporary password with only the
+    /// bearer token is not logged out; unchanged behaviour, S29).
+    pub async fn change_own_password(
         &mut self,
         user_id: Uuid,
         password_hash: &str,

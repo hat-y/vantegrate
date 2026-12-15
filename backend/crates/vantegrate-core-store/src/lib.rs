@@ -38,6 +38,7 @@ pub mod setup_audit;
 pub mod sharing;
 pub mod stored_objects;
 pub mod tenant;
+pub mod user_admin;
 pub mod vantios;
 pub mod vantios_conversations;
 pub mod view_preferences;
