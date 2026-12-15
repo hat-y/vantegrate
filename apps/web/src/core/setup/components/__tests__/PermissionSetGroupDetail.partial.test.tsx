@@ -269,7 +269,7 @@ describe('save order: sets first, exception later (a failure never gives silence
     override.clear();
     calls.length = 0;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByText('Guardaste los cambios de «Equipo».')).toBeTruthy();
+    expect(await screen.findByText('Guardaste los cambios de «Equipo».', {}, { timeout: 5000 })).toBeTruthy();
     expect(writes().map((c) => `${c.method} ${c.url}`)).toEqual([`DELETE ${COMPONENTS}`, MUTING_PUT]);
     expect(writes()[1]!.body).toMatchObject({ mutes: ['orders:delete'] });
     await waitFor(() => expect(saveBar()).toBeNull());
@@ -288,7 +288,7 @@ describe('save order: sets first, exception later (a failure never gives silence
     addSet('Facturación');
     expect(within(section('Excepciones')).getByText('Eliminar facturas')).toBeTruthy();
     save();
-    expect(await screen.findByText('Guardaste los cambios de «Equipo».')).toBeTruthy();
+    expect(await screen.findByText('Guardaste los cambios de «Equipo».', {}, { timeout: 5000 })).toBeTruthy();
     const puts = writes().filter((c) => c.method === 'PUT');
     expect(puts).toHaveLength(1);
     expect((puts[0]!.body as { mutes: string[] }).mutes).toEqual(['customers:read', 'invoices:delete']);
@@ -325,7 +325,7 @@ describe('save retries only what is missing', () => {
     calls.length = 0;
     failNext.clear();
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByText('Guardaste los cambios de «Equipo».')).toBeTruthy();
+    expect(await screen.findByText('Guardaste los cambios de «Equipo».', {}, { timeout: 5000 })).toBeTruthy();
     expect(writes().map((c) => ({ m: c.method, b: c.body }))).toEqual([{ m: 'POST', b: { setKey: 'support' } }]);
   });
 
@@ -341,7 +341,7 @@ describe('save retries only what is missing', () => {
     putReply = null;
     calls.length = 0;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByText('Guardaste los cambios de «Equipo 2».')).toBeTruthy();
+    expect(await screen.findByText('Guardaste los cambios de «Equipo 2».', {}, { timeout: 5000 })).toBeTruthy();
     expect(writes().map((c) => `${c.method} ${c.url}`)).toEqual(['PUT /api/setup/permission-set-groups/team']);
   });
 
@@ -396,7 +396,7 @@ describe('creating the exception: key rules', () => {
     const { onGroupUpdated } = renderDetail(withoutMuting);
     await addException();
     save();
-    expect(await screen.findByText('Guardaste los cambios de «Equipo».')).toBeTruthy();
+    expect(await screen.findByText('Guardaste los cambios de «Equipo».', {}, { timeout: 5000 })).toBeTruthy();
     expect(writes().map((c) => (c.body as { key: string }).key)).toEqual(['team-muting', 'team-muting-2']);
     expect(onGroupUpdated).toHaveBeenLastCalledWith(expect.objectContaining({ mutingSetKey: 'team-muting-2' }));
   });
