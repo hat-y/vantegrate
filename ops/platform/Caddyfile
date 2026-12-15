@@ -6,14 +6,26 @@
 # braviktools-back no longer manages this file (it used to render it with `platform.sh apply`).
 #
 # Host names are literal on purpose: no {$API_HOST}/{$FRONT_*} placeholders, so the file does not
-# depend on any container environment. The live file had no global options block, and neither does
-# this one. The `*.my.vantegrateos.com` wildcard with on-demand TLS is a separate step (T4).
+# depend on any container environment.
 #
 # Upstreams are container aliases on the external network vantegrate_default.
 
-# Vantegrate Core tenant hosts. Path ownership (API vs web) is documented in ops/caddy/tenant-host.caddy.
-# Add a tenant host on this site line, comma separated, until the wildcard exists.
-bravik.my.vantegrateos.com, clisa.my.vantegrateos.com {
+# On-demand TLS for tenant hosts: Caddy obtains a certificate for `<slug>.my.vantegrateos.com` at the
+# first TLS handshake, only after the API answers 2xx for that domain (an existing, active tenant).
+# Unknown hosts get no certificate, so nobody can make Caddy request certificates for invented names.
+{
+	on_demand_tls {
+		ask http://core-api:3000/internal/tenant-status
+	}
+}
+
+# Vantegrate Core tenant hosts: every `<slug>.my.vantegrateos.com` (DNS is already a wildcard). A new
+# tenant needs no change here: provisioning it is enough (docs/runbooks/provisioning.md).
+# Path ownership (API vs web) is documented in ops/caddy/tenant-host.caddy.
+*.my.vantegrateos.com {
+	tls {
+		on_demand
+	}
 	@rust path /api/v1/* /readyz /livez /webhooks/meta/* /api/chat/send /api/chat/messages /api/chat/needs-human /api/chat/display-name /api/chat/folders/* /api/chat/folder-rules /api/chat/folder-rules/* /api/chat/conversations/*/human-in-the-loop /api/chat/conversations/*/display-name /api/chat/conversations/*/rating /api/chat/conversations/*/folder /api/chat/conversations/*/messages/*/retry /api/products /api/products/* /api/categories /api/customers/from-agent /api/admin/products/* /api/assistant-runtime-configs /api/assistant-runtime-configs/* /api/core/media/*
 	handle @rust {
 		reverse_proxy core-api:3000

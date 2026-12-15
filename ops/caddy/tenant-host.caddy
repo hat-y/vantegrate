@@ -3,9 +3,9 @@
 #
 # NOT DEPLOYED FROM HERE. The live Caddy (container platform-caddy-1 on the vantegrate_default
 # network) is configured by ops/platform/Caddyfile and deployed by .github/workflows/platform-cd.yml;
-# never edit /opt/platform/Caddyfile by hand. Add more tenant hosts on the tenant site line there,
-# comma separated (until the wildcard + on-demand TLS of T4):
-#   bravik.my.vantegrateos.com, sapsa.my.vantegrateos.com {
+# never edit /opt/platform/Caddyfile by hand. Tenant hosts are served by the `*.my.vantegrateos.com`
+# site there, with on-demand TLS gated by GET core-api:3000/internal/tenant-status?domain=<host>:
+# a new tenant needs no Caddy change.
 #
 # Upstreams (aliases on vantegrate_default, see ops/compose/docker-compose.prod.yml):
 #   core-api:3000       Rust API
