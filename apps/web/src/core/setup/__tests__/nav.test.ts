@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setupSectionsFor } from '../sections';
 import { setupNavFor } from '../nav';
-import { VANTIOS_MODELS_PERMISSION } from '../vantiosSection';
+import { VANTIOS_CONVERSATIONS_PERMISSION, VANTIOS_MODELS_PERMISSION } from '../vantiosSection';
 
 const nav = (modules: string[], permissions: string[] = []) =>
   setupNavFor(setupSectionsFor(modules, permissions));
@@ -36,6 +36,19 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       ],
       ['VantiOS', ['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']],
     ]);
+  });
+
+  it('lists every VantiOS page the tenant may see, including Conversaciones with its grant', () => {
+    const vantios = (perms: string[]) =>
+      nav(['vantios'], perms).find((g) => g.ID === 'vantios')!.items.map((i) => i.LABEL);
+    expect(vantios([VANTIOS_MODELS_PERMISSION, VANTIOS_CONVERSATIONS_PERMISSION])).toEqual([
+      'General',
+      'Modelos',
+      'Consumo y topes',
+      'Instrucciones por cliente',
+      'Conversaciones',
+    ]);
+    expect(vantios([])).not.toContain('Conversaciones');
   });
 
   it('hides Arconte and VantiOS without their licence', () => {

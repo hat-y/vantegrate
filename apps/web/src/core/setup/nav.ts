@@ -1,4 +1,5 @@
 import type { SetupItem, SetupSection } from './types';
+import { VANTIOS_SETUP_GROUP } from './vantiosSection';
 
 /** An existing registry item (`<section>/<item>`) shown in the sidebar, with the task-first copy. */
 interface NavEntry {
@@ -111,9 +112,8 @@ const NAV: NavGroupSpec[] = [
   {
     ID: 'vantios',
     LABEL: 'VantiOS',
-    entries: ['vantios', 'vantios-modelos', 'vantios-consumo', 'vantios-instrucciones'].map((id) => ({
-      ref: `administracion/${id}`,
-    })),
+    // Every VantiOS page, in its own order: a page added there shows up here (gated by its permission).
+    entries: VANTIOS_SETUP_GROUP.items.map((item) => ({ ref: `administracion/${item.ID}` })),
   },
 ];
 
