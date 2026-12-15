@@ -1,10 +1,12 @@
 name: backend
+# deploy/tenants/** (production tenant files) is validated by tenants.yml; the dev fixtures in
+# tenants/** stay here because the contract suites seed them.
 on:
   pull_request:
-    paths: ["backend/**", "tenants/**", "deploy/tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
   push:
     branches: [main]
-    paths: ["backend/**", "tenants/**", "deploy/tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read

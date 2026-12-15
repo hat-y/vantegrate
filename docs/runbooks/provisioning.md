@@ -1,15 +1,70 @@
 # Runbook: provisionar un tenant de producción
 
+## Cambiar permisos o licencias de un cliente (flujo diario, sin deploy de código)
+
+El `deploy/tenants/<slug>.toml` es la fuente de verdad. Editar → PR → verde → mergear → aplicado en
+~30 s:
+
+1. Editar `deploy/tenants/<slug>.toml` (grants de un conjunto, licencias, un conjunto nuevo).
+2. Abrir un PR. Corre solo el workflow `tenants` (1–2 min, sin el backend completo): valida que todos
+   los archivos de `deploy/tenants/` carguen y **comenta en el PR una vista previa** (por conjunto:
+   `+` / `−` grants, conjuntos nuevos, `managed`), calculada contra la rama base y sin credenciales de
+   producción. No hace falta que otra persona lo revise: el autor mergea su PR cuando está verde.
+3. Mergear. El workflow `provision` aplica el archivo en la VM (~30 s, sin aprobación manual: usa el
+   environment `provision`) y **imprime en su log el plan aplicado** (`+` / `−` grants por conjunto).
+   Cada conjunto cambiado deja una fila en `setup_audit_trail` (sección `permission_sets`, actor
+   vacío, nota `provision`).
+4. Para ver el plan real antes de mergear (contra los datos de producción): Actions › provision ›
+   Run workflow, `tenant` = slug, `dry_run` marcado, desde `main`. No escribe nada, no invita a
+   nadie y no reinicia `core-api`. Por línea de comandos: `provision --file <archivo> --dry-run`
+   (el plan va a stderr).
+
+### `managed = true`
+
+En cada `[[permission_sets]]`, `managed = true` (por defecto `false`) hace que el conjunto quede
+**exactamente** como el archivo: `provision` agrega los grants que faltan y **quita los que sobran**,
+y deja `permission_sets.managed_by_repo = true`. Consecuencias:
+
+- Setup › Conjuntos de permisos muestra «Gestionado desde el repositorio»; la API rechaza editar sus
+  grants y eliminarlo (409 `PERMISSION_SET_MANAGED`). Las personas asignadas, el nombre y la
+  descripción se siguen editando en Setup (el nombre y la descripción del archivo vuelven a
+  aplicarse en cada corrida).
+- **El archivo debe listar todo**: nada se agrega por fuera. Los grants que el seed da a todo conjunto
+  con `setup:manage` (herramientas de la consola y de VantiOS, apps y pestañas core de las licencias)
+  tampoco se agregan a un conjunto gestionado, ni lo que Setup crearía después (grants de campos u
+  objetos nuevos): van en el archivo. Un test
+  (`managed_administrator_sets_list_everything_the_seeds_give_setup_managers`) falla si un conjunto
+  de administrador gestionado omite alguno.
+- Pasar un conjunto existente a `managed = true` **quita** lo que tenga en producción y no esté en el
+  archivo: correr antes `dry_run` y revisar los `−`.
+- Los conjuntos sin `managed` siguen como siempre: solo se agregan grants, nunca se quitan (y quitar un
+  grant del archivo no lo quita en producción; la vista previa lo avisa).
+- Guardia de último admin: si el archivo dejaría al cliente sin un usuario activo con `setup:manage`,
+  `provision` aborta ese tenant con un error claro y no escribe nada.
+- `provision` nunca borra un conjunto que salió del archivo.
+
+### Alta única de la configuración en GitHub (la hace una persona con permisos de admin del repo)
+
+El workflow `provision` usa un environment propio, sin revisores, que solo acepta `main`:
+
+1. Settings › Environments › New environment: `provision`. Sin «Required reviewers». Deployment
+   branches: «Selected branches» → `main`.
+2. Cargar en ese environment `VM_HOST`, `VM_USER` y `SSH_PRIVATE_KEY` (los mismos valores que ya usa
+   `production` para `backend-cd`): `gh secret set <NAME> --env provision` para cada uno.
+3. El deploy de código (`backend-cd`) sigue detrás de `production` con su aprobación.
+
+Hasta que esos valores existan, el workflow `provision` falla en «Validate required secrets».
+
 ## Alta de un cliente nuevo (flujo normal)
 
 1. Escribir `deploy/tenants/<slug>.toml` (ver «Archivo de tenant»): licencias, perfiles, permission
    sets y el admin inicial con su email real. Copiar uno existente (`clisa.toml`) es lo más rápido.
-2. Abrir un PR. El check `backend` carga todos los archivos de `deploy/tenants/` y falla si alguno
-   no es válido (slug distinto del nombre del archivo, módulo desconocido, `CHANGE-ME`, etc.).
-3. Mergear. El workflow `provision` corre solo para cada archivo agregado o modificado, detrás del
-   environment `production` (si tiene aprobación, aprobarlo en Actions), copia el archivo a la VM,
+2. Abrir un PR. El check `tenants` (job `check`) carga todos los archivos de `deploy/tenants/` y falla si
+   alguno no es válido (slug distinto del nombre del archivo, módulo desconocido, `CHANGE-ME`, etc.).
+3. Mergear. El workflow `provision` corre solo para cada archivo agregado o modificado, en el
+   environment `provision` (sin aprobación manual), copia el archivo a la VM,
    corre `provision` y reinicia `core-api` para que tome licencias y permisos. El log muestra solo
-   `invitations sent: N`.
+   `invitations sent: N` y el plan de los conjuntos.
 4. El admin recibe el mail de invitación (48 h) con el link a `https://<slug>.my.vantegrateos.com`.
    Si vence sin usarse, volver a correr el workflow (Actions › provision › Run workflow, `tenant`
    = slug) reenvía la invitación.
@@ -29,7 +84,8 @@ Cuidados:
   por grupo. Si se mergean dos tenants seguidos, o un tenant mientras corre un deploy, revisar en
   Actions que cada `provision` haya terminado; si alguno quedó cancelado, lanzarlo a mano.
 - Cada corrida reaplica el archivo: lo editado a mano en Setup para lo que el archivo declara se
-  pierde. Los cambios permanentes de permisos van en el archivo, por PR.
+  pierde (en los conjuntos `managed = true`, también los grants que el archivo no lista). Los cambios
+  permanentes de permisos van en el archivo, por PR.
 
 ## Comando
 
@@ -38,8 +94,12 @@ Comando (T15, ADR-0001 D67):
 ```
 MIGRATION_DATABASE_URL=postgres://vantegrate_migrator:...@host/db \
 BASE_DOMAIN=... SMTP_USERNAME=... SMTP_PASSWORD=... \
-  vantegrate-core-api provision --file deploy/tenants/<slug>.toml
+  vantegrate-core-api provision --file deploy/tenants/<slug>.toml [--dry-run]
 ```
+
+`--dry-run` imprime el plan (por conjunto: `+` / `−` grants, conjuntos nuevos, cambio de `managed`) y
+no escribe nada (ni tenant, ni usuarios, ni auditoría, ni correo; no necesita SMTP). Una corrida
+normal imprime el mismo plan ya aplicado en stderr (stdout sigue siendo solo `invited<TAB>email`).
 
 Corre como rol migrador (el rol de la app no puede escribir `tenants`). No usa `SEED_PASSWORD` ni
 `dev_fixture`: `seed-dev` es solo para desarrollo y tests.
@@ -109,7 +169,8 @@ usuarios existentes intactos).
 
 ## Desde GitHub (workflow `provision`)
 
-Actions › provision › Run workflow (tenant `bravik`), con aprobación del entorno `production`.
+Actions › provision › Run workflow (tenant `bravik`; `dry_run` para ver solo el plan), en el entorno
+`provision` (sin aprobación; solo desde `main`).
 Copia `deploy/tenants/<slug>.toml` a `/opt/vantegrate-core/tenants/`, corre `provision` y recrea
 `core-api`. `provision` invita por correo a los usuarios nuevos con las variables SMTP de `vars.env`
 (el servicio `provision` del compose las recibe); el stdout ya no lleva secretos, solo

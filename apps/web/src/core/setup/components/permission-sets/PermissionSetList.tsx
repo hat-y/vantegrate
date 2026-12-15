@@ -17,6 +17,7 @@ import {
   setupThNum,
 } from '../ui/table';
 import { SETUP_APPS, appsOfGrants, type SetupApp } from './permissionSetMeta';
+import { ManagedBadge, MANAGED_LABEL } from './ManagedBadge';
 import { usePermissionSetUsage, type SetUsage } from './usePermissionSetUsage';
 
 type PeopleFilter = '' | 'con' | 'sin';
@@ -262,6 +263,11 @@ function Row({
         >
           <span className="line-clamp-2 break-words">{set.label}</span>
         </button>
+        {set.managedByRepo ? (
+          <span className="mt-1 block">
+            <ManagedBadge />
+          </span>
+        ) : null}
       </th>
       <td className={setupTd}>{description ? <CellText text={description} lines={2} /> : '—'}</td>
       <td className={setupTd}>{apps.length ? <CellText text={apps.join(', ')} lines={2} /> : '—'}</td>
@@ -338,7 +344,14 @@ function RowMenu({
             Clonar
           </button>
           <hr className="my-1 border-border-subtle" />
-          <button type="button" role="menuitem" onClick={pick(onDelete)} className={`${item} text-status-danger`}>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={pick(onDelete)}
+            disabled={set.managedByRepo === true}
+            title={set.managedByRepo ? MANAGED_LABEL : undefined}
+            className={`${item} text-status-danger disabled:cursor-not-allowed disabled:opacity-60`}
+          >
             <Trash2 aria-hidden="true" className="size-4" />
             Eliminar
           </button>

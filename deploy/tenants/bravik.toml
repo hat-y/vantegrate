@@ -35,9 +35,14 @@ parent = "ceo"
 [[permission_sets]]
 key = "system_administrator"
 label = "Administrador del sistema"
+managed = true
 description = "setup:manage más todas las acciones sobre todos los objetos y campos del fixture"
 grants = [
     "setup:manage",
+    # What the seeds give every setup:manage set (provision adds nothing to a managed set; the
+    # test managed_administrator_sets_list_everything_the_seeds_give_setup_managers checks it).
+    "app.sellium:visible", "tab.sellium.panel:visible", "tab.sellium.chat-console:visible",
+    "tool.vantios-models:execute", "tool.vantios-conversations:execute",
     # Chat console (T61): read, send, take and return control.
     "tool.chat-console-read:execute", "tool.chat-console-send:execute",
     "tool.chat-console-take-control:execute", "tool.chat-console-return-control:execute",
@@ -115,6 +120,7 @@ grants = [
 [[permission_sets]]
 key = "operator"
 label = "Operador de Sellium"
+managed = true
 description = "Todo Sellium: la consola de chat y todas las acciones sobre clientes, pedidos, productos y categorías, sin administrar la configuración"
 grants = [
     # Chat console (T61): read, send, take and return control, transfer, close and discard.
@@ -167,6 +173,7 @@ grants = [
 [[permission_sets]]
 key = "sales_agent"
 label = "Vendedor"
+managed = true
 description = "Lee clientes y productos y trabaja pedidos, sin crear clientes ni productos"
 grants = [
     "customers:read", "customers:edit",
@@ -180,6 +187,7 @@ grants = [
 [[permission_sets]]
 key = "arconte_operator"
 label = "Operador de Arconte"
+managed = true
 description = "Mesa de entrada, estadísticas y la consola: lee, corrige, aprueba y exporta comprobantes, sin administrar la configuración"
 grants = [
     "app.arconte:visible",

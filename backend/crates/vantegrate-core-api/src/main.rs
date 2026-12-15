@@ -228,11 +228,17 @@ async fn seed_dev() -> Result<(), String> {
     Ok(())
 }
 
-/// Production tenant provisioning (see `provision.rs`): `provision --file <tenant.toml>`. Invites
+/// Production tenant provisioning (see `provision.rs`): `provision --file <tenant.toml> [--dry-run]`. Invites
 /// every user it creates by e-mail and prints `invited<TAB>email` on stdout for each mail sent
 /// (no secrets); everything else goes to stderr. Exits non-zero if any invitation was not sent.
 async fn provision(args: &[String]) -> Result<(), String> {
-    let file = vantegrate_core_api::provision::parse_args(args)?;
+    let parsed = vantegrate_core_api::provision::parse_args(args)?;
+    let file = parsed.file;
+    if parsed.dry_run {
+        // Prints the plan only: no mailer, nothing written.
+        let (store, _) = admin_store().await?;
+        return vantegrate_core_api::provision::dry_run(&store, &file).await;
+    }
     // Before the database: without a mailer nobody could enter the tenant being created.
     let delivery = vantegrate_core_api::provision::Delivery::from_env()?;
     let (store, _) = admin_store().await?;

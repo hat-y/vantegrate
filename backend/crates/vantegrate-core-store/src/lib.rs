@@ -68,6 +68,10 @@ pub enum StoreError {
     SeedConflict(&'static str),
     #[error("password hashing failed: {0}")]
     PasswordHash(String),
+    #[error(
+        "tenant '{0}' would be left without an active user holding setup:manage; nothing was written for it"
+    )]
+    LastSetupManager(String),
     #[error("migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }

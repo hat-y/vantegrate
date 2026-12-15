@@ -131,9 +131,18 @@ fn provision(file: &Path) -> Run {
 /// Runs the binary with the sink as its SMTP server; `overrides` replace (`Some`) or remove
 /// (`None`) variables of that environment.
 fn provision_with(file: &Path, overrides: Overrides) -> Run {
+    provision_full(file, &[], overrides)
+}
+
+fn dry_run(file: &Path) -> Run {
+    provision_full(file, &["--dry-run"], &[])
+}
+
+fn provision_full(file: &Path, extra: &[&str], overrides: Overrides) -> Run {
     let mut cmd = Command::new(var("PROVISION_BIN"));
     cmd.args(["provision", "--file"])
         .arg(file)
+        .args(extra)
         .env(
             "MIGRATION_DATABASE_URL",
             var("PROVISION_MIGRATION_DATABASE_URL"),
@@ -741,5 +750,392 @@ async fn an_invalid_file_is_refused_before_anything_is_written() {
         "{}",
         run.stderr
     );
+    assert!(tenant_id(&sql().await, &slug).await.is_none());
+}
+
+// --- permission sets managed from the repository (tenant-permissions-sync T1: S2, S6) ----------
+
+const OPERATOR_BLOCK: &str = "key = \"operator\"\nlabel = \"Operator\"\ngrants = [\"orders:read\"]";
+const ADMIN_BLOCK: &str = "key = \"system_administrator\"\nlabel = \"Administrador del sistema\"\ngrants = [\"setup:manage\", \"orders:read\", \"orders:create\"]";
+
+/// The standard file with the `operator` set replaced by `operator` (a `key..grants` block).
+fn with_operator(base: &str, operator: &str) -> String {
+    assert!(base.contains(OPERATOR_BLOCK));
+    base.replace(OPERATOR_BLOCK, operator)
+}
+
+fn managed_operator(grants: &str) -> String {
+    format!("key = \"operator\"\nlabel = \"Operator\"\nmanaged = true\ngrants = {grants}")
+}
+
+async fn set_state(
+    pool: &sqlx::PgPool,
+    tenant: Uuid,
+    key: &str,
+) -> (bool, Vec<(String, String, i32)>) {
+    let managed: bool = sqlx::query_scalar(
+        "SELECT managed_by_repo FROM permission_sets WHERE tenant_id = $1 AND key = $2",
+    )
+    .bind(tenant)
+    .bind(key)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let grants = sqlx::query_as(
+        "SELECT g.resource_type, g.resource_key, g.actions_mask FROM permission_set_grants g \
+         JOIN permission_sets s ON s.id = g.permission_set_id \
+         WHERE s.tenant_id = $1 AND s.key = $2 ORDER BY 1, 2",
+    )
+    .bind(tenant)
+    .bind(key)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    (managed, grants)
+}
+
+struct AuditRow {
+    actor: Option<Uuid>,
+    action: String,
+    section: String,
+    target_type: String,
+    target_key: String,
+    before: Option<Value>,
+    after: Option<Value>,
+}
+
+async fn audit(pool: &sqlx::PgPool, tenant: Uuid) -> Vec<AuditRow> {
+    type Record = (
+        Option<Uuid>,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+    );
+    let rows: Vec<Record> = sqlx::query_as(
+        "SELECT actor_id, action, section, target_type, target_key, before::text, after::text \
+             FROM setup_audit_trail WHERE tenant_id = $1 AND section = 'permission_sets' \
+             ORDER BY created_at, id",
+    )
+    .bind(tenant)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(
+            |(actor, action, section, target_type, target_key, b, a)| AuditRow {
+                actor,
+                action,
+                section,
+                target_type,
+                target_key,
+                before: b.map(|t| serde_json::from_str(&t).unwrap()),
+                after: a.map(|t| serde_json::from_str(&t).unwrap()),
+            },
+        )
+        .collect()
+}
+
+fn grants_in(v: &Option<Value>) -> Vec<String> {
+    v.as_ref().expect("snapshot")["grants"]
+        .as_array()
+        .expect("grants")
+        .iter()
+        .map(|g| g.as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The `+ grant` / `- grant` lines of a plan.
+fn plan_lines(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("+ ") || l.starts_with("- "))
+        .map(str::to_string)
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_managed_set_is_synced_exactly_and_each_changed_set_leaves_one_audit_row() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+    let first = provision(&scratch.file(&slug, &base));
+    assert!(first.ok, "{}", first.stderr);
+    assert_eq!(first.stdout, format!("invited\t{admin}\n"));
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    assert!(!set_state(&pool, tenant, "operator").await.0);
+
+    // Both sets were created: one row each, written by `provision` (no actor).
+    let rows = audit(&pool, tenant).await;
+    let mut keys: Vec<_> = rows.iter().map(|r| r.target_key.as_str()).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["operator", "system_administrator"]);
+    for r in &rows {
+        assert_eq!(r.actor, None);
+        assert_eq!(
+            (
+                r.action.as_str(),
+                r.section.as_str(),
+                r.target_type.as_str()
+            ),
+            ("update", "permission_sets", "permission_set")
+        );
+        assert!(r.before.is_none(), "created: nothing before");
+        assert_eq!(r.after.as_ref().unwrap()["note"], "provision");
+    }
+
+    // Somebody added a grant by hand; the file now manages the set and lists two grants.
+    sqlx::query(
+        "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
+         SELECT gen_random_uuid(), tenant_id, id, 'object', 'customers', 1 FROM permission_sets \
+         WHERE tenant_id = $1 AND key = 'operator'",
+    )
+    .bind(tenant)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let managed = with_operator(
+        &base,
+        &managed_operator("[\"orders:read\", \"orders:create\"]"),
+    );
+    let file = scratch.file(&slug, &managed);
+    let run = provision(&file);
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout, "", "stdout stays for the invitations");
+    assert_eq!(
+        plan_lines(&run.stderr),
+        ["+ orders:create", "- customers:read"],
+        "{}",
+        run.stderr
+    );
+    assert!(run.stderr.contains("operator"), "{}", run.stderr);
+    assert!(
+        !run.stderr.contains("system_administrator"),
+        "unchanged sets are not listed"
+    );
+    let (flag, grants) = set_state(&pool, tenant, "operator").await;
+    assert!(flag);
+    assert_eq!(grants, [("object".to_string(), "orders".to_string(), 3)]);
+    // The unchanged administrator set got no row; the operator one has before and after.
+    let rows = audit(&pool, tenant).await;
+    assert_eq!(rows.len(), 3);
+    let last = rows.last().unwrap();
+    assert_eq!(last.target_key, "operator");
+    assert_eq!(last.actor, None);
+    assert_eq!(last.action, "update");
+    assert_eq!(grants_in(&last.before), ["customers:read", "orders:read"]);
+    assert_eq!(grants_in(&last.after), ["orders:create", "orders:read"]);
+    assert_eq!(last.after.as_ref().unwrap()["note"], "provision");
+
+    // Idempotent: the same file again changes nothing and plans nothing.
+    let again = provision(&file);
+    assert!(again.ok, "{}", again.stderr);
+    assert!(plan_lines(&again.stderr).is_empty(), "{}", again.stderr);
+    assert_eq!(audit(&pool, tenant).await.len(), 3);
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn an_unmanaged_set_keeps_its_extra_grants_and_only_gains_the_missing_ones() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+    assert!(provision(&scratch.file(&slug, &base)).ok);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    sqlx::query(
+        "INSERT INTO permission_set_grants (id, tenant_id, permission_set_id, resource_type, resource_key, actions_mask) \
+         SELECT gen_random_uuid(), tenant_id, id, 'object', 'customers', 1 FROM permission_sets \
+         WHERE tenant_id = $1 AND key = 'operator'",
+    )
+    .bind(tenant)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let edited = with_operator(
+        &base,
+        "key = \"operator\"\nlabel = \"Operator\"\ngrants = [\"orders:read\", \"orders:create\"]",
+    );
+    let run = provision(&scratch.file(&slug, &edited));
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(
+        plan_lines(&run.stderr),
+        ["+ orders:create"],
+        "{}",
+        run.stderr
+    );
+    let (flag, grants) = set_state(&pool, tenant, "operator").await;
+    assert!(!flag, "not managed");
+    assert_eq!(
+        grants,
+        [
+            ("object".to_string(), "customers".to_string(), 1),
+            ("object".to_string(), "orders".to_string(), 3)
+        ],
+        "the hand-made grant stays"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_managed_administrator_set_that_loses_setup_manage_aborts_the_tenant_before_writing() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+    assert!(provision(&scratch.file(&slug, &base)).ok);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    let before = snapshot(&pool, tenant).await;
+    let audit_before = audit(&pool, tenant).await.len();
+
+    let locked_out = with_operator(&base, &managed_operator("[\"orders:read\", \"orders:create\"]"))
+        .replace(
+            ADMIN_BLOCK,
+            "key = \"system_administrator\"\nlabel = \"Administrador del sistema\"\nmanaged = true\ngrants = [\"orders:read\"]",
+        );
+    let run = provision(&scratch.file(&slug, &locked_out));
+    assert!(!run.ok);
+    assert_eq!(run.stdout, "");
+    assert!(
+        run.stderr.contains("setup:manage") && run.stderr.contains(&slug),
+        "{}",
+        run.stderr
+    );
+    // Nothing of the file was applied, not even the operator set listed before the administrator.
+    assert_eq!(snapshot(&pool, tenant).await, before);
+    assert_eq!(
+        set_state(&pool, tenant, "operator").await,
+        (false, vec![("object".into(), "orders".into(), 1)])
+    );
+    assert!(
+        set_state(&pool, tenant, "system_administrator")
+            .await
+            .1
+            .iter()
+            .any(|g| g.1 == "setup")
+    );
+    assert_eq!(audit(&pool, tenant).await.len(), audit_before);
+
+    // Managing the administrator set while keeping setup:manage is fine.
+    let ok = base.replace(
+        ADMIN_BLOCK,
+        "key = \"system_administrator\"\nlabel = \"Administrador del sistema\"\nmanaged = true\ngrants = [\"setup:manage\", \"orders:read\"]",
+    );
+    let run = provision(&scratch.file(&slug, &ok));
+    assert!(run.ok, "{}", run.stderr);
+    // Managing the set removes whatever the seeds had added and the file does not list.
+    let lines = plan_lines(&run.stderr);
+    assert!(
+        lines.contains(&"- orders:create".to_string()),
+        "{}",
+        run.stderr
+    );
+    assert!(lines.iter().all(|l| l.starts_with("- ")), "{}", run.stderr);
+    let (managed, grants) = set_state(&pool, tenant, "system_administrator").await;
+    assert!(managed);
+    let kept: Vec<_> = grants.iter().map(|g| g.1.as_str()).collect();
+    assert_eq!(kept, ["orders", "setup"], "exactly the file");
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn dry_run_prints_the_plan_and_writes_nothing_and_the_real_run_applies_that_plan() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+
+    // A tenant that does not exist yet: the plan lists its sets, no tenant row appears.
+    let pool = sql().await;
+    let run = dry_run(&scratch.file(&slug, &base));
+    assert!(run.ok, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+    assert!(run.stderr.contains("dry-run"), "{}", run.stderr);
+    assert!(
+        run.stderr.contains("operator") && run.stderr.contains("new"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(
+        plan_lines(&run.stderr)
+            .iter()
+            .filter(|l| l.starts_with("+ "))
+            .count(),
+        4
+    );
+    assert!(tenant_id(&pool, &slug).await.is_none(), "no tenant written");
+    assert!(
+        mailbox::mails_to(&admin).is_empty(),
+        "a dry run sends nothing"
+    );
+
+    // An existing tenant: changes are planned, none applied (counts, audit, flags, invitations).
+    assert!(provision(&scratch.file(&slug, &base)).ok);
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    let before = snapshot(&pool, tenant).await;
+    let audit_before = audit(&pool, tenant).await.len();
+    let edited = with_operator(
+        &base,
+        &managed_operator("[\"orders:read\", \"orders:create\"]"),
+    );
+    let file = scratch.file(&slug, &edited);
+    let dry = dry_run(&file);
+    assert!(dry.ok, "{}", dry.stderr);
+    assert_eq!(dry.stdout, "");
+    assert_eq!(
+        plan_lines(&dry.stderr),
+        ["+ orders:create"],
+        "{}",
+        dry.stderr
+    );
+    assert_eq!(snapshot(&pool, tenant).await, before);
+    assert_eq!(audit(&pool, tenant).await.len(), audit_before);
+    assert_eq!(
+        set_state(&pool, tenant, "operator").await,
+        (false, vec![("object".into(), "orders".into(), 1)])
+    );
+
+    // The dry run needs no mailer; the real run then applies exactly the printed plan.
+    let no_mailer = provision_full(
+        &file,
+        &["--dry-run"],
+        &[("SMTP_USERNAME", None), ("SMTP_PASSWORD", None)],
+    );
+    assert!(no_mailer.ok, "{}", no_mailer.stderr);
+    let real = provision(&file);
+    assert!(real.ok, "{}", real.stderr);
+    assert_eq!(plan_lines(&real.stderr), plan_lines(&dry.stderr));
+    assert!(real.stderr.contains("operator"), "{}", real.stderr);
+    assert!(set_state(&pool, tenant, "operator").await.0);
+    assert_eq!(audit(&pool, tenant).await.len(), audit_before + 1);
+
+    // A bad flag is a usage error and writes nothing.
+    let bad = provision_full(&file, &["--dry"], &[]);
+    assert!(!bad.ok && bad.stderr.contains("usage"), "{}", bad.stderr);
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_non_boolean_managed_flag_is_refused_with_a_clear_error_and_nothing_is_written() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+    let bad = with_operator(
+        &base,
+        "key = \"operator\"\nlabel = \"Operator\"\nmanaged = \"yes\"\ngrants = [\"orders:read\"]",
+    );
+    let run = provision(&scratch.file(&slug, &bad));
+    assert!(!run.ok);
+    assert_eq!(run.stdout, "");
+    assert!(run.stderr.contains("managed"), "{}", run.stderr);
     assert!(tenant_id(&sql().await, &slug).await.is_none());
 }

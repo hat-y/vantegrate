@@ -35,9 +35,14 @@ parent = "ceo"
 [[permission_sets]]
 key = "system_administrator"
 label = "Administrador del sistema"
+managed = true
 description = "setup:manage, Arconte completo, la consola de chat y VantiOS"
 grants = [
     "setup:manage",
+    # What the seeds give every setup:manage set (provision adds nothing to a managed set; the
+    # test managed_administrator_sets_list_everything_the_seeds_give_setup_managers checks it).
+    "app.sellium:visible", "tab.sellium.panel:visible", "tab.sellium.chat-console:visible",
+    "tool.vantios-conversations:execute",
     # Arconte (T9): app and tabs, documents read/edit/delete, approve and export.
     "app.arconte:visible",
     "tab.arconte.estadisticas:visible", "tab.arconte.mesa-de-entrada:visible", "tab.arconte.consola:visible",
@@ -67,6 +72,7 @@ grants = [
 [[permission_sets]]
 key = "arconte_operator"
 label = "Operador de Arconte"
+managed = true
 description = "Mesa de entrada, estadísticas y la consola: lee, corrige, aprueba y exporta comprobantes y atiende las conversaciones, sin administrar la configuración"
 grants = [
     "app.arconte:visible",

@@ -96,6 +96,26 @@ const CORE_APPS: &[CoreApp] = &[
     },
 ];
 
+/// The `app.<slug>:visible` and `tab.<app>.<tab>:visible` grants the seed gives every set holding
+/// `setup:manage` for the core apps and component tabs a tenant licensed with `licensed` (module
+/// keys) can use. A permission set managed from the repository must list them itself (provision
+/// does not add anything to it), so `deploy/tenants` tests compare against this.
+pub fn core_navigation_grants(licensed: &[&str]) -> Vec<String> {
+    let ok = |module: Option<&str>| module.is_none_or(|m| licensed.contains(&m));
+    let mut out = Vec::new();
+    for app in CORE_APPS.iter().filter(|a| ok(a.module)) {
+        out.push(format!("app.{}:visible", app.slug));
+        for t in app
+            .tabs
+            .iter()
+            .filter(|t| ok(t.module) && t.object.is_none())
+        {
+            out.push(format!("tab.{}.{}:visible", app.slug, t.slug));
+        }
+    }
+    out
+}
+
 impl TenantTx {
     /// Creates the core apps and tabs this tenant does not have yet (builtin objects must exist:
     /// call after `seed_builtin_objects`).

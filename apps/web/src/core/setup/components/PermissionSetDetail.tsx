@@ -17,6 +17,7 @@ import { formatAuditDate } from '../permissions/formatAuditDate';
 import { FALLBACK_OBJECT_CATALOG, type SetupObjectCatalog } from '../permissions/objectCatalog';
 import type { PermissionSetDto } from '../permissions/types';
 import type { TabCatalogEntry } from '../permissions/tabCatalog';
+import { ManagedBadge, ManagedNotice, MANAGED_LABEL } from './permission-sets/ManagedBadge';
 import { AppsTab } from './permission-set-detail/AppsTab';
 import { DataTab } from './permission-set-detail/DataTab';
 import { PeopleTab } from './permission-set-detail/PeopleTab';
@@ -205,6 +206,10 @@ function PermissionSetDetailInner({
     dirty: dirtyTabs.includes(id),
   }));
   const modifiedBy = set.lastModifiedBy?.trim();
+  const managed = set.managedByRepo === true;
+  // Grants of a managed set belong to the repository: the editing tabs are read-only.
+  const lockGrants = managed && (tab === 'datos' || tab === 'apps');
+  const changeGrants = managed ? () => {} : setDraft;
 
   return (
     <div className="space-y-6">
@@ -219,11 +224,18 @@ function PermissionSetDetailInner({
         description={plainDescription(set.description) ?? 'Sin descripción.'}
         actions={
           <>
+            {managed ? <ManagedBadge /> : null}
             <button type="button" className={setupBtn} onClick={onClone}>
               <Copy className="size-4" aria-hidden="true" />
               Clonar
             </button>
-            <button type="button" className={`${setupBtn} text-status-danger`} onClick={onDelete}>
+            <button
+              type="button"
+              className={`${setupBtn} text-status-danger`}
+              onClick={onDelete}
+              disabled={managed}
+              title={managed ? MANAGED_LABEL : undefined}
+            >
               <Trash2 className="size-4" aria-hidden="true" />
               Eliminar
             </button>
@@ -238,6 +250,8 @@ function PermissionSetDetailInner({
         onChange={changeTab}
       />
 
+      {managed ? <ManagedNotice /> : null}
+      <Lock locked={lockGrants}>
       <div role="tabpanel" id={setupPanelId('ps', tab)} aria-labelledby={setupTabId('ps', tab)}>
         {tab === 'resumen' ? (
           <SummaryTab
@@ -259,7 +273,7 @@ function PermissionSetDetailInner({
             onRetry={() => void objectCatalogQuery.refetch()}
             initialResource={resource}
             onSelectResource={selectResource}
-            onChange={setDraft}
+            onChange={changeGrants}
           />
         ) : null}
         {tab === 'apps' ? (
@@ -270,11 +284,12 @@ function PermissionSetDetailInner({
             failed={tabCatalogQuery.isError}
             onRetry={() => void tabCatalogQuery.refetch()}
             vantiosActions={vantiosActions}
-            onChange={setDraft}
+            onChange={changeGrants}
           />
         ) : null}
         {tab === 'personas' ? <PeopleTab setKey={set.key} setLabel={set.label} /> : null}
       </div>
+      </Lock>
 
       <SaveBar dirty={dirty} saving={saving} dirtyTabs={dirtyTabs.map((t) => TAB_LABEL[t])} onDiscard={discard} onSave={() => void save()} />
 
@@ -291,5 +306,15 @@ function PermissionSetDetailInner({
         destructive
       />
     </div>
+  );
+}
+
+/** A disabled `<fieldset>` turns every control inside into a read-only one. */
+function Lock({ locked, children }: { locked: boolean; children: React.ReactNode }) {
+  if (!locked) return <>{children}</>;
+  return (
+    <fieldset disabled className="m-0 min-w-0 border-0 p-0">
+      {children}
+    </fieldset>
   );
 }

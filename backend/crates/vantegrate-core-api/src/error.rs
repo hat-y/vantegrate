@@ -36,6 +36,9 @@ pub mod code {
     pub const PERMISSION_SET_NOT_FOUND: &str = "PERMISSION_SET_NOT_FOUND";
     /// The write would leave the tenant without an active user holding `setup:manage` (S26).
     pub const LAST_SETUP_MANAGER: &str = "LAST_SETUP_MANAGER";
+    /// The set is declared `managed = true` in deploy/tenants/<slug>.toml: its grants cannot be
+    /// edited and it cannot be deleted from Setup.
+    pub const PERMISSION_SET_MANAGED: &str = "PERMISSION_SET_MANAGED";
     /// An administrator tried to deactivate their own account (user-admin S4).
     pub const CANNOT_DEACTIVATE_SELF: &str = "CANNOT_DEACTIVATE_SELF";
     /// A set with that key already exists (TS `DUPLICATE_PERMISSION_SET`).

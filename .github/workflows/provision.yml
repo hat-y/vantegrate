@@ -3,10 +3,14 @@ name: provision
 # Re-apply a production tenant file (deploy/tenants/<slug>.toml) with `vantegrate-core-api provision`
 # on the shared OCI VM: licences (tenant_modules), profiles, permission sets and their grants,
 # groups, navigation and new users. Runs on every merge to main that adds or changes a
-# deploy/tenants/<slug>.toml (one run per changed file), or by manual dispatch, always behind the
-# `production` environment, with the same VM secrets as backend-cd.yml. Idempotent
-# (docs/runbooks/provisioning.md): existing users are never touched; whatever was edited by hand in
-# Setup for the items the file declares is replaced by the file.
+# deploy/tenants/<slug>.toml (one run per changed file), or by manual dispatch, in the `provision`
+# environment (no required reviewers, deployment branch `main` only: tenant-permissions-sync S5;
+# the code deploy keeps the approval of `production`), with the same three VM variables as
+# backend-cd.yml (VM_HOST, VM_USER, SSH_PRIVATE_KEY) set in that environment. Idempotent
+# (docs/runbooks/provisioning.md): existing users are never touched; permission sets declared
+# `managed = true` end up exactly as the file says (extra grants are removed), the others only gain
+# grants. Every run prints the plan (`+` / `-` grants per set) in the log; a manual dispatch with
+# `dry_run` prints it and writes nothing.
 #
 # `provision` e-mails an invitation to every user it creates (or whose invitation lapsed) and prints
 # `invited<TAB><email>` per mail; there is no password anywhere. Only the count reaches the log.
@@ -22,9 +26,13 @@ on:
         type: string
         required: true
       restart_api:
-        description: "Recreate core-api afterwards so caches pick up licences and grants."
+        description: "Recreate core-api afterwards so caches pick up licences and grants (ignored by a dry run)."
         type: boolean
         default: true
+      dry_run:
+        description: "Only print the plan (provision --dry-run): nothing is written, nobody is invited, no restart."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,7 +91,7 @@ jobs:
       matrix:
         tenant: ${{ fromJSON(needs.plan.outputs.tenants) }}
     environment:
-      name: production
+      name: provision
     steps:
       - name: Validate required secrets
         env:
@@ -121,15 +129,16 @@ jobs:
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           SLUG: ${{ matrix.tenant }}
-          # A merge always restarts so caches pick up the new licences and grants.
-          RESTART_API: ${{ github.event_name == 'push' || inputs.restart_api }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          # A merge always restarts so caches pick up the new licences and grants; a dry run never.
+          RESTART_API: ${{ github.event_name == 'push' || (inputs.restart_api && !inputs.dry_run) }}
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           request_pty: false
           command_timeout: 10m
-          envs: SLUG,RESTART_API
+          envs: SLUG,RESTART_API,DRY_RUN
           script: |
             set -euo pipefail
             DIR=/opt/vantegrate-core
@@ -145,9 +154,15 @@ jobs:
             # stdout is one `invited<TAB><email>` line per invitation mailed: log the count only.
             OUT=$(mktemp)
             trap 'rm -f "${OUT}"' EXIT
-            ${COMPOSE} --profile tools run --rm -T provision --file "/tenants/${SLUG}.toml" > "${OUT}"
-            INVITED=$(grep -c '^invited' "${OUT}" || true)
-            echo "provision ${SLUG}: done; invitations sent: ${INVITED}"
+            # The plan of the permission sets (`+` / `-` grants) goes to stderr, i.e. to this log.
+            if [ "${DRY_RUN}" = "true" ]; then
+              ${COMPOSE} --profile tools run --rm -T provision --file "/tenants/${SLUG}.toml" --dry-run > "${OUT}"
+              echo "provision ${SLUG}: dry run, nothing was written"
+            else
+              ${COMPOSE} --profile tools run --rm -T provision --file "/tenants/${SLUG}.toml" > "${OUT}"
+              INVITED=$(grep -c '^invited' "${OUT}" || true)
+              echo "provision ${SLUG}: done; invitations sent: ${INVITED}"
+            fi
             if [ "${RESTART_API}" = "true" ]; then
               ${COMPOSE} up -d --no-deps --force-recreate core-api
               CID=$(${COMPOSE} ps -q core-api)
