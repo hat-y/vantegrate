@@ -1057,6 +1057,15 @@ async fn the_sales_query_reads_records_and_order_lines_by_index() {
     let pool = sql().await;
     let order = object_id("acme", "Order").await;
     let tenant = tenant_of("acme").await;
+    // The planner prices a plan from the table statistics: without them (autovacuum has not
+    // looked at tables a previous suite just filled) it picks between the two order_items
+    // indexes at random. Gather them first, as the server's own autovacuum eventually does.
+    for table in ["custom_object_records", "order_items"] {
+        sqlx::query(&format!("ANALYZE {table}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     for group in [SalesGroup::Month, SalesGroup::Status] {
         let mut tx = pool.begin().await.unwrap();
         // Tiny fixture tables make a sequential scan the cheapest plan; what matters is that the
@@ -1084,7 +1093,15 @@ async fn the_sales_query_reads_records_and_order_lines_by_index() {
         // tables are read through one of their indexes.
         assert!(!plan.contains("Seq Scan"), "{plan}");
         assert!(plan.contains("custom_object_records_"), "{plan}");
-
-        assert!(plan.contains("order_items_order_idx"), "{plan}");
+        // What matters for the order lines is that the index narrows them to ONE order: the
+        // `order_id` condition is an Index Cond. `order_items_product_idx` (tenant_id,
+        // product_id) can also serve a scan with `tenant_id` alone, which reads every line of the
+        // tenant and filters afterwards; there `order_id` shows up only as a Filter. Which of the
+        // two indexes the planner names is not the property, so the name is not asserted.
+        assert!(
+            plan.lines()
+                .any(|l| l.trim_start().starts_with("Index Cond:") && l.contains("order_id")),
+            "{plan}"
+        );
     }
 }
