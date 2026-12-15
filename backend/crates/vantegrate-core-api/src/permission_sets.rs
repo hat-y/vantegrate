@@ -17,7 +17,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::SecondsFormat;
 use vantegrate_core_store::permission_sets::{
-    NewPermissionSet, PermissionSetChanges, PermissionSetRow,
+    NewPermissionSet, PermissionSetChanges, PermissionSetRow, SetPeople,
 };
 use vantegrate_core_store::{StoreError, TenantContext, TenantTx};
 use vantegrate_core_types::FieldError;
@@ -111,6 +111,9 @@ fn render(row: PermissionSetRow) -> PermissionSet {
         updated_at: iso(row.updated_at),
         created_by: row.created_by,
         last_modified_by: row.last_modified_by,
+        people_direct: None,
+        people_via_groups: None,
+        people_total: None,
     }
 }
 
@@ -180,7 +183,25 @@ async fn list(
 ) -> Result<Json<Vec<PermissionSet>>, ApiError> {
     let mut tx = begin(&state, &guard.principal.tenant).await?;
     let rows = tx.list_permission_sets().await.map_err(|e| internal(&e))?;
-    Ok(Json(rows.into_iter().map(render).collect()))
+    let people = tx.permission_set_people().await.map_err(|e| internal(&e))?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|row| {
+                let counts = people.get(&row.id).copied();
+                let mut set = render(row);
+                // A set nobody holds has no row in the aggregate: it is a real zero.
+                let c = counts.unwrap_or(SetPeople {
+                    direct: 0,
+                    via_groups: 0,
+                    total: 0,
+                });
+                set.people_direct = Some(c.direct);
+                set.people_via_groups = Some(c.via_groups);
+                set.people_total = Some(c.total);
+                set
+            })
+            .collect(),
+    ))
 }
 
 async fn read(

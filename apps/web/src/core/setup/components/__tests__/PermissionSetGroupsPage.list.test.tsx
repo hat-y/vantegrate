@@ -24,7 +24,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const groups: PermissionSetGroupDto[] = [
-  { id: 'g1', key: 'ventas', label: 'Equipo de ventas', description: 'Atiende clientes', componentSets: [{ id: 's1', key: 'sales', label: 'Ventas' }], createdAt: AT, updatedAt: AT },
+  { id: 'g1', key: 'ventas', label: 'Equipo de ventas', description: 'Atiende clientes', componentSets: [{ id: 's1', key: 'sales', label: 'Ventas' }], peopleAssigned: 7, createdAt: AT, updatedAt: AT },
   { id: 'g2', key: 'admin', label: 'Administración', description: null, componentSets: [], createdAt: AT, updatedAt: AT },
 ];
 
@@ -75,6 +75,24 @@ describe('groups list', () => {
     expect(within(crumbs).getByRole('link', { name: 'Configuración' }).getAttribute('href')).toBe('/setup');
     expect(screen.getByRole('heading', { level: 1, name: 'Grupos de conjuntos' })).toBeTruthy();
     expect(document.body.textContent).not.toContain('Administración / Usuario');
+  });
+
+  it('S6: shows the people assigned from the list response, «—» when the count is absent, with no extra request', () => {
+    renderPage();
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
+    const cells = rows.map((r) => [r.querySelector('th')?.textContent, r.querySelectorAll('td')[2].textContent]);
+    expect(cells).toEqual([
+      ['Equipo de ventas', '7'],
+      ['Administración', '—'],
+    ]);
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Nombre',
+      'Para qué sirve',
+      'Conjuntos',
+      'Personas',
+      'Acciones',
+    ]);
+    expect(calls.filter((c) => c.url.includes('/assignments'))).toEqual([]);
   });
 
   it('searches by name, API name or description and counts what it shows', () => {

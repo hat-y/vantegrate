@@ -23,6 +23,7 @@ mod orders_store;
 mod password_tokens;
 mod product_media;
 mod records;
+mod session_generation;
 mod settings;
 mod setup_audit;
 mod sharing;
