@@ -1,4 +1,4 @@
-//! VantiOS attachments (vantios-knowledge S8, migration 0058): the files of a message. The bytes
+//! VantiOS attachments (vantios-knowledge S8, migration 0061): the files of a message. The bytes
 //! live in object storage (module `vantios`); `stored_objects` (0021) says which tenant owns the
 //! key and `ai_attachments` ties it to a conversation. Every function runs in the tenant
 //! transaction, and every read is scoped to the caller's own user id, so nobody reads another
