@@ -145,6 +145,31 @@ describe.each([
     expect(seen).toMatchObject({ method: 'DELETE', url: '/api/v1/ai/threads' });
   });
 
+  it('writes and withdraws the 👍/👎 of one answer (S28) through PUT and DELETE only on that route', async () => {
+    const body = '{"rating":"down","reason":"wrong_data","comment":"Tenía 38"}';
+    const put = await route.PUT(incoming('PUT', 'messages/m1/feedback', { body }), ctx('messages', 'm1', 'feedback'));
+    expect(put.status).toBe(200);
+    expect(seen).toMatchObject({ method: 'PUT', url: '/api/v1/ai/messages/m1/feedback', body });
+    expect(seen?.headers['content-type']).toBe('application/json');
+    expect(seen?.headers.cookie).toBe('vantegrate_session=tok');
+
+    const del = await route.DELETE(incoming('DELETE', 'messages/m1/feedback'), ctx('messages', 'm1', 'feedback'));
+    expect(del.status).toBe(204);
+    expect(seen).toMatchObject({ method: 'DELETE', url: '/api/v1/ai/messages/m1/feedback' });
+
+    seen = null;
+    for (const [name, call] of [
+      ['PUT prefs', () => route.PUT(incoming('PUT', 'prefs', { body: '{}' }), ctx('prefs'))],
+      ['PUT threads', () => route.PUT(incoming('PUT', 'threads/t1', { body: '{}' }), ctx('threads', 't1'))],
+      ['PUT message', () => route.PUT(incoming('PUT', 'messages/m1', { body: '{}' }), ctx('messages', 'm1'))],
+      ['PUT other', () => route.PUT(incoming('PUT', 'messages/m1/other', { body: '{}' }), ctx('messages', 'm1', 'other'))],
+      ['DELETE message', () => route.DELETE(incoming('DELETE', 'messages/m1'), ctx('messages', 'm1'))],
+    ] as const) {
+      expect((await call()).status, name).toBe(405);
+    }
+    expect(seen).toBeNull();
+  });
+
   it('refuses PATCH and DELETE on every other route without reaching the backend', async () => {
     const cases: [() => Promise<Response>, string][] = [
       [() => route.PATCH(incoming('PATCH', 'threads'), ctx('threads')), 'PATCH threads'],

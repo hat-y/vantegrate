@@ -13,6 +13,7 @@
 mod actions;
 pub(crate) mod actions_catalog;
 mod admin;
+mod conversations;
 mod models;
 mod playground;
 mod pricing;
@@ -39,6 +40,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 use vantegrate_core_store::new_id;
+use vantegrate_core_store::vantios_conversations::RunContextRow;
 use vantegrate_core_types::chat::TOOL_READ;
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::modules::{ARCONTE, SELLIUM_CHAT, SELLIUM_ORDERS, VANTIOS};
@@ -133,6 +135,10 @@ pub fn routes() -> Router<AppState> {
         .route("/suggestions", get(user::suggestions))
         .route("/threads/{id}/runs", post(run))
         .route("/threads/{id}/runs/{run_id}", get(replay))
+        .route(
+            "/messages/{id}/feedback",
+            axum::routing::put(conversations::put_feedback).delete(conversations::delete_feedback),
+        )
         .route("/actions/pending", get(actions::list_pending))
         .route("/actions/{id}/confirm", post(actions::confirm))
         .route("/actions/{id}/reject", post(actions::reject))
@@ -334,6 +340,10 @@ async fn read_thread(
         .list_ai_messages(thread.id)
         .await
         .map_err(|e| internal(&e))?;
+    let marks = tx
+        .list_ai_feedback_of(thread.id, guard.principal.user.id)
+        .await
+        .map_err(|e| internal(&e))?;
     let messages: Vec<VantiosMessageDto> = messages
         .into_iter()
         .filter_map(|m| {
@@ -349,6 +359,10 @@ async fn read_thread(
                 content: m.content,
                 tool_trace: stored_trace(m.id, m.tool_trace),
                 created_at: m.created_at.to_rfc3339(),
+                feedback: marks
+                    .iter()
+                    .find(|f| f.message_id == m.id)
+                    .and_then(conversations::feedback_dto),
             })
         })
         .collect();
@@ -444,6 +458,33 @@ async fn run(
     tx.insert_ai_message(thread.id, "user", &text, &serde_json::json!([]))
         .await
         .map_err(|e| internal(&e))?;
+    // Where the person was and which prompt layers this run uses: what an administrator needs to
+    // diagnose the turn later (S27, S30).
+    let stored = tx
+        .try_insert_ai_run_context(
+            run_id,
+            thread.id,
+            &RunContextRow {
+                run_id,
+                app_label: chip.as_ref().map(|c| c.app_label.clone()),
+                tab_label: chip.as_ref().map(|c| c.tab_label.clone()),
+                record_id: chip
+                    .as_ref()
+                    .and_then(|c| c.record_id)
+                    .map(|r| r.to_string()),
+                core_version: crate::vantios_prompt::NUCLEO_VERSION.to_string(),
+                profile_version: profile.as_ref().map(|p| p.version),
+            },
+        )
+        .await
+        .map_err(|e| internal(&e))?;
+    if !stored {
+        tracing::warn!(
+            thread_id = %thread.id,
+            run_id = %run_id,
+            "vantios: run context not stored"
+        );
+    }
     let title: String = text.chars().take(80).collect();
     tx.touch_ai_thread(thread.id, &title, chip.as_ref().map(|c| c.app.as_str()))
         .await

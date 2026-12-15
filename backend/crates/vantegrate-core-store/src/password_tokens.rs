@@ -115,6 +115,26 @@ impl TenantTx {
         Ok(())
     }
 
+    /// Whether the user still has to redeem an invitation that is no longer usable: they must
+    /// change their password (never redeemed), an invitation link was issued for them at some
+    /// point, and no invitation link is live now (expired, replaced by nothing, or retired because
+    /// the mail never went out). A user with no link at all (created with a password) is not.
+    pub async fn has_lapsed_invitation(&mut self, user_id: Uuid) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT u.must_change_password AND u.is_active \
+                AND EXISTS (SELECT 1 FROM password_tokens t \
+                            WHERE t.user_id = u.id AND t.purpose = 'invite') \
+                AND NOT EXISTS (SELECT 1 FROM password_tokens t \
+                                WHERE t.user_id = u.id AND t.purpose = 'invite' \
+                                  AND t.used_at IS NULL AND t.expires_at > now()) \
+             FROM users u WHERE u.id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut **self)
+        .await?
+        .unwrap_or(false))
+    }
+
     /// The link with this hash, with its user; `None` when this tenant has no such link.
     pub async fn find_password_token(
         &mut self,

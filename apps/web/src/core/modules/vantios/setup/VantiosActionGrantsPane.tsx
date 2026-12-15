@@ -18,13 +18,18 @@ const ACTION_APPS: Record<string, string> = {
 /**
  * Grants of VantiOS that are not write actions (S26): a normal grant like any other, included in
  * the administrator sets and assignable here. `tool.vantios-models:execute` opens Setup › VantiOS ›
- * Modelos.
+ * Modelos; `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27).
  */
 export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: string; description: string }> = [
   {
     grantKey: 'tool.vantios-models:execute',
     label: 'VantiOS · Modelos',
     description: 'Ver y cambiar los modelos de VantiOS',
+  },
+  {
+    grantKey: 'tool.vantios-conversations:execute',
+    label: 'VantiOS · Conversaciones',
+    description: 'Ver, abrir y exportar las conversaciones de otras personas para diagnosticarlas (cada apertura queda auditada)',
   },
 ];
 

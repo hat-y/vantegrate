@@ -1909,6 +1909,166 @@ export interface VantiosActionDto {
 	permissionSets: VantiosActionPermissionSet[];
 }
 
+/** Totals of one conversation (the strip over the detail). */
+export interface VantiosConversationTotalsDetailDto {
+	tokensIn: number;
+	tokensOut: number;
+	costMicroUsd: number;
+	totalMs: number;
+	errors: number;
+	feedbackUp: number;
+	feedbackDown: number;
+}
+
+/** Where the person was when asking. */
+export interface VantiosTurnContextDto {
+	app?: string;
+	tab?: string;
+	record?: string;
+}
+
+/** Outcome of a tool call. */
+export enum VantiosToolStatus {
+	Ok = "ok",
+	Error = "error",
+}
+
+/** One tool call of a turn with what it received and returned. */
+export interface VantiosTurnToolCallDto {
+	callId: string;
+	tool: string;
+	label: string;
+	status: VantiosToolStatus;
+	durationMs: number;
+	summary: string;
+	/** What the model asked for; `null` in turns that predate this record. */
+	arguments?: unknown;
+	/** What the tool gave back to the model (clipped); `null` in turns that predate this record. */
+	result?: string;
+	resultTruncated: boolean;
+	/** The pending action this call proposed, when it did. */
+	pendingActionId?: string;
+}
+
+/** A write the assistant proposed in the turn, with what the person decided. */
+export interface VantiosTurnActionDto {
+	id: string;
+	tool: string;
+	title: string;
+	summary: string;
+	status: VantiosPendingStatus;
+	proposedAt: string;
+	decidedAt?: string;
+	/** Milliseconds between the proposal and the decision. */
+	waitMs?: number;
+	/** The person who decided (always the owner of the conversation). */
+	decidedBy?: string;
+	payload: unknown;
+}
+
+/** Thumb up or down. */
+export enum VantiosRating {
+	Up = "up",
+	Down = "down",
+}
+
+/** Why a person marked an answer as bad (the chips of «¿Qué estuvo mal?»). A fixed set. */
+export enum VantiosFeedbackReason {
+	NotUnderstood = "not_understood",
+	WrongData = "wrong_data",
+	TooSlow = "too_slow",
+	Other = "other",
+}
+
+/** The mark of the author on one answer. */
+export interface VantiosFeedbackDto {
+	messageId: string;
+	rating: VantiosRating;
+	reason?: VantiosFeedbackReason;
+	comment?: string;
+	updatedAt: string;
+}
+
+/** One question and everything that happened to answer it. */
+export interface VantiosConversationTurnDto {
+	n: number;
+	askedAt: string;
+	questionMessageId: string;
+	question: string;
+	context: VantiosTurnContextDto;
+	toolCalls: VantiosTurnToolCallDto[];
+	answerMessageId?: string;
+	answer?: string;
+	/** The answer was cut (cancelled or interrupted). */
+	partial: boolean;
+	model?: string;
+	tokensIn: number;
+	tokensOut: number;
+	ttftMs?: number;
+	totalMs?: number;
+	costMicroUsd: number;
+	errorCode?: string;
+	errorMessage?: string;
+	coreVersion?: string;
+	profileVersion?: number;
+	pendingAction?: VantiosTurnActionDto;
+	feedback?: VantiosFeedbackDto;
+}
+
+/** `GET /api/v1/admin/vantios/conversations/:id`. */
+export interface VantiosConversationDetailDto {
+	id: string;
+	personId: string;
+	personName: string;
+	personRole?: string;
+	title?: string;
+	appSlug?: string;
+	createdAt: string;
+	updatedAt: string;
+	/** When the retention job will delete it (last activity + the client's retention days). */
+	deletesAt: string;
+	totals: VantiosConversationTotalsDetailDto;
+	turns: VantiosConversationTurnDto[];
+}
+
+/** One row of `GET /api/v1/admin/vantios/conversations`. */
+export interface VantiosConversationSummaryDto {
+	id: string;
+	personId: string;
+	personName: string;
+	title?: string;
+	/** `arconte`, `sellium`… the app the conversation was opened from, when known. */
+	appSlug?: string;
+	createdAt: string;
+	updatedAt: string;
+	turns: number;
+	toolCalls: number;
+	tokensIn: number;
+	tokensOut: number;
+	costMicroUsd: number;
+	/** Average total time per answered turn, `null` when none finished. */
+	avgLatencyMs?: number;
+	errors: number;
+	feedbackUp: number;
+	feedbackDown: number;
+}
+
+/** Totals of everything the filters match (not only the page). */
+export interface VantiosConversationTotalsDto {
+	conversations: number;
+	withErrors: number;
+	markedDown: number;
+	costMicroUsd: number;
+	avgLatencyMs?: number;
+}
+
+export interface VantiosConversationListDto {
+	items: VantiosConversationSummaryDto[];
+	totals: VantiosConversationTotalsDto;
+	page: number;
+	pageSize: number;
+}
+
 /** How a line changed between the published version and the draft. */
 export enum VantiosDiffKind {
 	Same = "same",
@@ -1919,6 +2079,16 @@ export enum VantiosDiffKind {
 export interface VantiosDiffLineDto {
 	kind: VantiosDiffKind;
 	text: string;
+}
+
+/**
+ * Body of `PUT /api/v1/ai/messages/:id/feedback`. `reason` and `comment` only go with a thumb
+ * down; the comment has at most 500 characters.
+ */
+export interface VantiosFeedbackRequest {
+	rating: VantiosRating;
+	reason?: VantiosFeedbackReason;
+	comment?: string;
 }
 
 /**
@@ -1937,12 +2107,6 @@ export enum VantiosRole {
 	User = "user",
 	Assistant = "assistant",
 	Tool = "tool",
-}
-
-/** Outcome of a tool call. */
-export enum VantiosToolStatus {
-	Ok = "ok",
-	Error = "error",
 }
 
 /** One tool call of an assistant message ("Usó N herramientas · X s"). */
@@ -1965,6 +2129,8 @@ export interface VantiosMessageDto {
 	/** The tools the assistant used to answer, in call order. Empty for user messages. */
 	toolTrace: VantiosToolTraceDto[];
 	createdAt: string;
+	/** The person's own thumb on this answer (S28); absent when there is none. */
+	feedback?: VantiosFeedbackDto;
 }
 
 /** Where the model list came from. */

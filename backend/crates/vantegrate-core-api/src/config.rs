@@ -155,13 +155,7 @@ impl Config {
                 reason: format!("must be at least {MIN_JWT_SECRET_LEN} characters"),
             });
         }
-        let base_domain = required(&get, "BASE_DOMAIN")?.trim().to_ascii_lowercase();
-        if base_domain.is_empty() || base_domain.contains(['/', ':']) {
-            return Err(ConfigError::Invalid {
-                name: "BASE_DOMAIN",
-                reason: "must be a bare domain such as vantegrate.com (no scheme or port)".into(),
-            });
-        }
+        let base_domain = base_domain(&get)?;
         let database_pool_max = number(&get, "DATABASE_POOL_MAX", 10, 1)?;
         let defaults = Limits::default();
         let limits = Limits {
@@ -347,6 +341,54 @@ impl Config {
     }
 }
 
+/// `BASE_DOMAIN`: required, a bare lowercase domain.
+fn base_domain(get: &impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
+    let base_domain = required(get, "BASE_DOMAIN")?.trim().to_ascii_lowercase();
+    if base_domain.is_empty() || base_domain.contains(['/', ':']) {
+        return Err(ConfigError::Invalid {
+            name: "BASE_DOMAIN",
+            reason: "must be a bare domain such as vantegrate.com (no scheme or port)".into(),
+        });
+    }
+    Ok(base_domain)
+}
+
+/// What the `provision` command needs to e-mail an invitation, from the same variables the server
+/// reads (`SMTP_*`, `BASE_DOMAIN`, `PUBLIC_WEB_URL_TEMPLATE`): the SMTP settings and the link
+/// template with `{slug}`.
+#[derive(Debug)]
+pub struct InviteConfig {
+    pub mailer: MailerConfig,
+    pub public_web_url_template: String,
+}
+
+impl InviteConfig {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|k| std::env::var(k).ok())
+    }
+
+    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let mailer = MailerConfig::from_lookup(&get).map_err(|e| ConfigError::Invalid {
+            name: e.name,
+            reason: e.reason,
+        })?;
+        if mailer.smtp.is_none() {
+            return Err(ConfigError::Invalid {
+                name: "SMTP_USERNAME",
+                reason: "the mailer is not configured: set SMTP_USERNAME and SMTP_PASSWORD \
+                         (and SMTP_HOST, SMTP_PORT, SMTP_FROM, SMTP_SECURITY if not Gmail) so \
+                         the invitations can be sent"
+                    .into(),
+            });
+        }
+        let public_web_url_template = public_web_url_template(&get, &base_domain(&get)?)?;
+        Ok(Self {
+            mailer,
+            public_web_url_template,
+        })
+    }
+}
+
 impl AdminConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
@@ -459,6 +501,29 @@ mod tests {
         ("JWT_SECRET", "0123456789abcdef0123456789abcdef"),
         ("BASE_DOMAIN", "Vantegrate.COM"),
     ];
+
+    #[test]
+    fn invite_config_needs_the_mailer_and_names_what_is_missing() {
+        let smtp = [("SMTP_USERNAME", "u@example.test"), ("SMTP_PASSWORD", "pw")];
+        let with = |extra: &[(&'static str, &'static str)]| {
+            let mut v = vec![("BASE_DOMAIN", "Vantegrate.COM")];
+            v.extend_from_slice(extra);
+            InviteConfig::from_lookup(env(&v))
+        };
+        let c = with(&smtp).unwrap();
+        assert_eq!(c.public_web_url_template, "https://{slug}.vantegrate.com");
+        let err = with(&[]).unwrap_err().to_string();
+        assert!(
+            err.contains("SMTP_USERNAME") && err.contains("SMTP_PASSWORD"),
+            "{err}"
+        );
+        let err = with(&[("SMTP_USERNAME", "u@example.test")]).unwrap_err();
+        assert!(err.to_string().contains("SMTP_PASSWORD"), "{err}");
+        let err = InviteConfig::from_lookup(env(&smtp)).unwrap_err();
+        assert!(err.to_string().contains("BASE_DOMAIN"), "{err}");
+        let err = with(&[smtp[0], smtp[1], ("PUBLIC_WEB_URL_TEMPLATE", "x")]).unwrap_err();
+        assert!(err.to_string().contains("PUBLIC_WEB_URL_TEMPLATE"), "{err}");
+    }
 
     #[test]
     fn the_mailer_is_off_without_credentials_and_links_default_to_the_tenant_domain() {

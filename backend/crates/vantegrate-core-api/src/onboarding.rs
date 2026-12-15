@@ -88,11 +88,51 @@ fn dto_purpose(purpose: TokenPurpose) -> PasswordLinkPurpose {
 
 /// `https://<tenant>.<domain>/restablecer-contrasena?token=<token>`.
 fn link_for(state: &AppState, tenant: &TenantContext, token: &str) -> String {
-    let base = state
-        .config
-        .public_web_url_template
-        .replace("{slug}", tenant.slug());
+    link_url(&state.config.public_web_url_template, tenant.slug(), token)
+}
+
+/// The link of `token` on the web of tenant `slug`, from a `{slug}` URL template.
+pub fn link_url(url_template: &str, slug: &str, token: &str) -> String {
+    let base = url_template.replace("{slug}", slug);
     format!("{}{LINK_PATH}?token={token}", base.trim_end_matches('/'))
+}
+
+/// The invitation e-mail Setup sends and `provision` sends: the same template and validity.
+pub fn invitation_mail(
+    url_template: &str,
+    slug: &str,
+    tenant_name: &str,
+    email: &str,
+    display_name: &str,
+    token: &str,
+) -> Mail {
+    Mail {
+        to: email.to_string(),
+        to_name: display_name.to_string(),
+        content: templates::invitation(
+            tenant_name,
+            display_name,
+            &link_url(url_template, slug, token),
+            INVITE_TTL_HOURS,
+        ),
+    }
+}
+
+/// A hash nobody can log in with: the password behind it is random and thrown away. It only
+/// makes the stored hash well formed for a user who sets the real one by redeeming a link.
+pub fn unusable_password_hash() -> Result<String, vantegrate_core_auth::HashError> {
+    hash_password(&new_link_token())
+}
+
+/// A fresh invitation token and the data to store for it: plaintext (for the e-mail only) and
+/// the hash and expiry that go to `password_tokens`.
+pub fn new_invite_token() -> (String, vantegrate_core_store::seed::InviteLink) {
+    let token = new_link_token();
+    let link = vantegrate_core_store::seed::InviteLink {
+        token_hash: hash_refresh_token(&token),
+        expires_at: Utc::now() + Duration::hours(i64::from(INVITE_TTL_HOURS)),
+    };
+    (token, link)
 }
 
 /// A fresh link for `user_id`, stored (hash only) in `tx` and replacing the earlier unused ones of
@@ -204,8 +244,7 @@ pub(crate) async fn create_invited_user(
         }]));
     }
     // Nobody ever learns this password: it only makes the stored hash well formed.
-    let secret = new_link_token();
-    let password_hash = tokio::task::spawn_blocking(move || hash_password(&secret))
+    let password_hash = tokio::task::spawn_blocking(unusable_password_hash)
         .await
         .map_err(|e| ApiError::internal(&e))?
         .map_err(|e| ApiError::internal(&e))?;

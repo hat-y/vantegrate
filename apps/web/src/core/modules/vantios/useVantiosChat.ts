@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VantiosEvent, VantiosRunContext, VantiosThreadDetailDto } from '@vantegrate/api-types';
-import type { ChatMessage, RunFailure, StepStatus, ToolStep } from './chatTypes';
+import type { ChatFeedback, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
 import { RunHttpError, resumeRun, startRun, type RunCursor } from './runStream';
 
 const THREAD_KEY = 'vantios-thread';
@@ -35,6 +35,14 @@ export function messagesFromThread(detail: VantiosThreadDetailDto): ChatMessage[
     .filter((m) => (m.role as string) === 'user' || (m.role as string) === 'assistant')
     .map((m) => ({
       id: m.id,
+      serverId: m.id,
+      feedback: m.feedback
+        ? {
+            rating: (m.feedback.rating as string) === 'down' ? 'down' : 'up',
+            reason: (m.feedback.reason as string | undefined | null as FeedbackReasonKey | null | undefined) ?? null,
+            comment: m.feedback.comment ?? null,
+          }
+        : null,
       role: m.role as string as 'user' | 'assistant',
       content: m.content,
       steps: (m.toolTrace ?? []).map(
@@ -69,7 +77,13 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
   const controllerRef = useRef<AbortController | null>(null);
   const cursorsRef = useRef(new Map<string, RunCursor>());
   const pendingRef = useRef<{ aid: string; text: string } | null>(null);
+  /** Server id of each live answer, learnt from its first text delta (what 👍/👎 is sent to). */
+  const serverIdsRef = useRef(new Map<string, string>());
   const frameRef = useRef<number | null>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  });
   const contextRef = useRef(getContext);
   useEffect(() => {
     contextRef.current = getContext;
@@ -103,6 +117,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
     (aid: string, event: VantiosEvent) => {
       switch (event.event) {
         case 'TEXT_MESSAGE_DELTA': {
+          if (!serverIdsRef.current.has(aid)) serverIdsRef.current.set(aid, event.data.message_id);
           const pending = pendingRef.current;
           if (pending && pending.aid === aid) pending.text += event.data.delta;
           else pendingRef.current = { aid, text: event.data.delta };
@@ -149,7 +164,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
         }
         case 'RUN_FINISHED':
           flush();
-          patch(aid, (m) => ({ ...m, streaming: false }));
+          patch(aid, (m) => ({ ...m, streaming: false, serverId: event.data.message_id }));
           return;
         case 'RUN_ERROR': {
           flush();
@@ -157,6 +172,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
           patch(aid, (m) => ({
             ...m,
             streaming: false,
+            serverId: serverIdsRef.current.get(aid) ?? m.serverId,
             error: { code: d.code, message: d.message, retryable: d.retryable },
           }));
           return;
@@ -302,11 +318,42 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
     [patch],
   );
 
+  /**
+   * Saves the person's 👍/👎 on an answer (`null` withdraws it). The mark shows at once and goes
+   * back if the server refuses it. Resolves whether it was saved.
+   */
+  const rate = useCallback(
+    async (aid: string, next: ChatFeedback | null): Promise<boolean> => {
+      const target = messagesRef.current.find((m) => m.id === aid);
+      const serverId = target?.serverId;
+      if (!target || !serverId) return false;
+      const before = target.feedback ?? null;
+      patch(aid, (m) => ({ ...m, feedback: next }));
+      try {
+        const url = `/api/ai/messages/${encodeURIComponent(serverId)}/feedback`;
+        const res = next
+          ? await fetch(url, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(next),
+            })
+          : await fetch(url, { method: 'DELETE' });
+        if (res.ok) return true;
+      } catch {
+        // Handled below like any other refusal.
+      }
+      patch(aid, (m) => ({ ...m, feedback: before }));
+      return false;
+    },
+    [patch],
+  );
+
   const newConversation = useCallback(() => {
     if (busyRef.current) return;
     threadRef.current = null;
     setThreadId(null);
     cursorsRef.current.clear();
+    serverIdsRef.current.clear();
     try {
       window.sessionStorage.removeItem(THREAD_KEY);
     } catch {
@@ -358,5 +405,5 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
     [],
   );
 
-  return { messages, busy, threadId, send, stop, resume, decide, newConversation, loadThread };
+  return { messages, busy, threadId, send, stop, resume, decide, rate, newConversation, loadThread };
 }

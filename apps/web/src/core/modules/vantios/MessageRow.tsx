@@ -4,17 +4,9 @@ import React, { memo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
-import {
-  BookOpen,
-  Check,
-  ChevronRight,
-  Copy,
-  ShieldCheck,
-  ThumbsDown,
-  ThumbsUp,
-  X,
-} from 'lucide-react';
-import type { ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
+import { BookOpen, Check, ChevronRight, Copy, ShieldCheck, X } from 'lucide-react';
+import type { ChatFeedback, ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
+import { FeedbackControl } from './FeedbackControl';
 import { UserAvatar, VantiosMark } from './parts';
 
 export function formatSeconds(ms: number): string {
@@ -177,11 +169,24 @@ function ConfirmCard({
   );
 }
 
-function Actions({ content }: { content: string }) {
+function Actions({
+  content,
+  feedback,
+  onFeedback,
+}: {
+  content: string;
+  feedback: ChatFeedback | null;
+  /** Without it (the Setup playground, answers the server never stored) there are no thumbs. */
+  onFeedback?: (next: ChatFeedback | null) => Promise<boolean>;
+}) {
   const [copied, setCopied] = useState(false);
-  const [vote, setVote] = useState<'up' | 'down' | null>(null);
   return (
-    <div className="vantios-acts" role="group" aria-label="Acciones sobre la respuesta">
+    <div
+      className="vantios-acts"
+      role="group"
+      aria-label="Acciones sobre la respuesta"
+      data-marked={feedback ? 'true' : undefined}
+    >
       <button
         type="button"
         className="vantios-ib vantios-ib-sm"
@@ -195,24 +200,7 @@ function Actions({ content }: { content: string }) {
       >
         {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
       </button>
-      <button
-        type="button"
-        className="vantios-ib vantios-ib-sm"
-        aria-label="Respuesta útil"
-        aria-pressed={vote === 'up'}
-        onClick={() => setVote(vote === 'up' ? null : 'up')}
-      >
-        <ThumbsUp size={14} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className="vantios-ib vantios-ib-sm"
-        aria-label="Respuesta no útil"
-        aria-pressed={vote === 'down'}
-        onClick={() => setVote(vote === 'down' ? null : 'down')}
-      >
-        <ThumbsDown size={14} aria-hidden="true" />
-      </button>
+      {onFeedback ? <FeedbackControl value={feedback} onChange={onFeedback} /> : null}
     </div>
   );
 }
@@ -226,6 +214,8 @@ export interface MessageRowProps {
   showToolIds?: boolean;
   onResume: (messageId: string) => void;
   onDecide: (messageId: string, actionId: string, decision: 'confirm' | 'reject') => void;
+  /** Saves (or withdraws, with `null`) the person's 👍/👎 on this answer (S28). */
+  onFeedback?: (messageId: string, next: ChatFeedback | null) => Promise<boolean>;
 }
 
 /**
@@ -240,6 +230,7 @@ export const MessageRow = memo(function MessageRow({
   showToolIds = false,
   onResume,
   onDecide,
+  onFeedback,
 }: MessageRowProps) {
   if (message.role === 'user') {
     return (
@@ -290,7 +281,15 @@ export const MessageRow = memo(function MessageRow({
             ) : null}
           </div>
         ) : null}
-        {!streaming && message.content ? <Actions content={message.content} /> : null}
+        {!streaming && message.content ? (
+          <Actions
+            content={message.content}
+            feedback={message.feedback ?? null}
+            onFeedback={
+              onFeedback && message.serverId ? (next) => onFeedback(message.id, next) : undefined
+            }
+          />
+        ) : null}
       </div>
     </div>
   );

@@ -402,6 +402,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
                   showSteps={prefs.showSteps}
                   onResume={chat.resume}
                   onDecide={decide}
+                  onFeedback={chat.rate}
                 />
               ))}
             </div>

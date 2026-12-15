@@ -1,10 +1,10 @@
 name: backend
 on:
   pull_request:
-    paths: ["backend/**", "tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "tenants/**", "deploy/tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
   push:
     branches: [main]
-    paths: ["backend/**", "tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
+    paths: ["backend/**", "tenants/**", "deploy/tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
 
 permissions:
   contents: read

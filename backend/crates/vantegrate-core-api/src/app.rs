@@ -97,6 +97,8 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health::health))
         .route("/livez", get(health::livez))
         .route("/readyz", get(health::readyz))
+        // Caddy's on-demand TLS `ask`: internal only (never routed from the public hosts).
+        .route("/internal/tenant-status", get(health::tenant_status))
         .nest("/api/v1", v1)
         // Meta's callback names the tenant in the path (S40): no Host-based resolution.
         .merge(crate::meta_webhook::routes())

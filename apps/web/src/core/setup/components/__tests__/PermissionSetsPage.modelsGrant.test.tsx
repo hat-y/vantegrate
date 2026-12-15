@@ -124,3 +124,48 @@ describe('the models grant in the permission set editor', () => {
     expect(puts[0].grants).toEqual(['orders:edit', MODELS]);
   });
 });
+
+describe('the conversations grant in the permission set editor (S27)', () => {
+  const CONVERSATIONS = 'tool.vantios-conversations:execute';
+  const withIt: PermissionSet = { ...admins, grants: [...admins.grants, CONVERSATIONS] };
+
+  it('is listed in the VantiOS pane as «VantiOS · Conversaciones», checked only for a set that holds it', async () => {
+    renderDetail(withIt, { id: 'vantios' });
+    const box = await screen.findByRole('checkbox', { name: 'VantiOS · Conversaciones' });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    expect(document.body.textContent).toContain('cada apertura queda auditada');
+    expect(document.body.textContent).toContain(CONVERSATIONS);
+    cleanup();
+    renderDetail(admins, { id: 'vantios' });
+    const unchecked = await screen.findByRole('checkbox', { name: 'VantiOS · Conversaciones' });
+    expect((unchecked as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('is added to a set and saved without touching the models grant or anything else', async () => {
+    renderDetail(admins, { id: 'vantios' });
+    await screen.findByRole('checkbox', { name: 'VantiOS · Conversaciones' });
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'VantiOS · Conversaciones' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].grants).toEqual([
+      'orders:edit',
+      'setup:manage',
+      CONVERSATIONS,
+      MODELS,
+      'tool.vantios-orders-confirm:execute',
+      'tool.vantios:execute',
+    ]);
+  });
+
+  it('is removed from a set and saved, keeping the models grant', async () => {
+    renderDetail(withIt, { id: 'vantios' });
+    await screen.findByRole('checkbox', { name: 'VantiOS · Conversaciones' });
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'VantiOS · Conversaciones' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].grants).toContain(MODELS);
+    expect(puts[0].grants).not.toContain(CONVERSATIONS);
+  });
+});
