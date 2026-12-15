@@ -47,8 +47,8 @@ PR, merge it, and the initial admin receives an invitation e-mail. One reviewed 
   after T6–T8 (interim: braviktools-back PR #117 keeps the Clisa host) — inline — commit: _
 - [x] T5 — S4 — runbook `docs/runbooks/provisioning.md` describes the new flow — inline — commit: d64251b
 
-- [ ] T6 — S6 — `ops/platform/`: full Caddyfile (every live site; demo -> Vantegrate), Caddy-only compose keeping
-  project `platform` and volumes `caddy_data`/`caddy_config`, `platform-cd.yml` (validate, reload, smoke) — worker — commit: _
+- [x] T6 — S6 — `ops/platform/`: full Caddyfile (every live site; demo -> Vantegrate), Caddy-only compose keeping
+  project `platform` and volumes `caddy_data`/`caddy_config`, `platform-cd.yml` (validate, reload, smoke) — worker — commit: 6757514
 - [ ] T7 — S6 — braviktools-back `cd.yml` stops running `platform.sh apply` / recreating Caddy on the VM
   (other repository; consented) — inline — commit: _
 - [ ] T8 — S6 — cutover: back up `platform_caddy_data`, first `platform-cd` run, smoke every host — inline — commit: _
