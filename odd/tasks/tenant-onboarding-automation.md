@@ -49,9 +49,9 @@ PR, merge it, and the initial admin receives an invitation e-mail. One reviewed 
 
 - [x] T6 — S6 — `ops/platform/`: full Caddyfile (every live site; demo -> Vantegrate) and `platform-cd.yml`
   (validate, reload, smoke); the existing `platform` compose project, container and volumes stay untouched — worker — commit: 6757514
-- [ ] T7 — S6 — braviktools-back `cd.yml` stops running `platform.sh apply` / recreating Caddy on the VM
+- [x] T7 — S6 — braviktools-back `cd.yml` stops running `platform.sh apply` / recreating Caddy on the VM
   (other repository; consented) — inline — commit: _
-- [ ] T8 — S6 — cutover: back up `platform_caddy_data`, first `platform-cd` run, smoke every host — inline — commit: _
+- [x] T8 — S6 — cutover: back up `platform_caddy_data`, first `platform-cd` run, smoke every host — inline — commit: _
 - [ ] T9 — S7 — back up and stop `platform-backend-postgres-1` (braviktools old DB); front stays — needs explicit go at
   run time (destructive) — commit: _
 
@@ -77,3 +77,4 @@ PR, merge it, and the initial admin receives an invitation e-mail. One reviewed 
   htglobal and usaautopartsexport (hand-added). `platform-backend-postgres-1` runs without its backend.
 - L9 (user decisions): demo -> "Que apunte a Vantegrate" (interpreted: redirect to the demo tenant
   https://bravik.my.vantegrateos.com); braviktools -> "Mantener el front, apagar la base vieja".
+- L10 (evidence, 2026-12-15): T7 merged (VantegrateOSBackend#118, 8182294), T6 merged (#75, 1a48e65); platform-cd run 49453904453 (production approved at the user's request: "hacelo vos") succeeded: bravik/clisa readyz 200, demo 302 -> bravik.my, braviktools 200, patagoniavoz 302 (own mirror), htglobal 200, usaautopartsexport 200. Backups on the VM: caddy_data-20261215T031702Z.tgz (7 certs), Caddyfile.pre-vantegrate-20261215T031702Z, Caddyfile.20261215T034339Z.

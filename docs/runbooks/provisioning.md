@@ -13,11 +13,12 @@
 4. El admin recibe el mail de invitación (48 h) con el link a `https://<slug>.my.vantegrateos.com`.
    Si vence sin usarse, volver a correr el workflow (Actions › provision › Run workflow, `tenant`
    = slug) reenvía la invitación.
-5. Dominio: mientras no esté el comodín `*.my.vantegrateos.com` con TLS on demand (T4 de
-   `odd/tasks/tenant-onboarding-automation.md`), sumar el host a la línea de tenants de
-   Vantegrate en `ops/platform/Caddyfile` (PR; al mergear, `platform-cd` valida, recarga Caddy y
-   prueba cada host). braviktools-back ya no interviene y `/opt/platform/Caddyfile` nunca se edita
-   a mano. El DNS ya es comodín.
+5. Dominio: no hay nada que hacer. El DNS es comodín y `ops/platform/Caddyfile` sirve
+   `*.my.vantegrateos.com` con TLS on demand: en el primer acceso a `https://<slug>.my.vantegrateos.com`
+   Caddy le pregunta a la API (`/internal/tenant-status`) si el tenant existe y está activo, y recién
+   ahí emite el certificado (el primer acceso tarda unos segundos más). Un host que no es tenant no
+   obtiene certificado. `/opt/platform/Caddyfile` nunca se edita a mano: cambios por PR, los despliega
+   `platform-cd`.
 
 Cuidados:
 
