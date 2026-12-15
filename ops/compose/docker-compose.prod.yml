@@ -176,8 +176,11 @@ services:
       CHAT_OPENROUTER_URL: ${CHAT_OPENROUTER_URL:-}
       CHAT_OPENROUTER_KEY: ${CHAT_OPENROUTER_KEY:-}
       VANTIOS_EMBEDDING_MODEL: ${VANTIOS_EMBEDDING_MODEL:-}
+    # `edge` is its route out to OpenRouter for the embeddings (`backend-db` is internal), like
+    # `provision` for SMTP.
     networks:
       - backend-db
+      - edge
     depends_on:
       postgres:
         condition: service_healthy
