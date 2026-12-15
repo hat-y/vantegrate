@@ -28,9 +28,9 @@ use vantegrate_core_store::auth::{NewRefreshToken, RotateOutcome};
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_store::{StoreError, TenantContext};
 use vantegrate_core_types::auth::{
-    ChangePasswordRequest, ChangePasswordResponse, LoginRequest, LoginResponse, LogoutAllResponse,
-    LogoutRequest, LogoutResponse, MeResponse, MeUser, RefreshRequest, RefreshResponse,
-    RegisterRequest, RegisterResponse,
+    ActingAs, ChangePasswordRequest, ChangePasswordResponse, LoginRequest, LoginResponse,
+    LogoutAllResponse, LogoutRequest, LogoutResponse, MeResponse, MeUser, RefreshRequest,
+    RefreshResponse, RegisterRequest, RegisterResponse,
 };
 use vantegrate_core_types::{FieldError, canonical_email};
 
@@ -61,7 +61,7 @@ fn internal(e: &StoreError) -> ApiError {
     ApiError::internal(e)
 }
 
-fn unix_now() -> u64 {
+pub(crate) fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -108,12 +108,15 @@ pub(crate) fn session_revoked(token_generation: u64, session_generation: i64) ->
     i128::from(token_generation) < i128::from(session_generation)
 }
 
-fn access_token(
+/// Signs an access token for `user_id`. `acting` is `(administrator, login_as session)` for the
+/// token of a "Ver como" view (claims `act` and `las`), `None` for every ordinary token.
+pub(crate) fn access_token(
     state: &AppState,
     user_id: Uuid,
     tenant: &TenantContext,
     now: u64,
     session_generation: i64,
+    acting: Option<(Uuid, Uuid)>,
 ) -> String {
     jwt::sign(
         &Claims {
@@ -125,6 +128,8 @@ fn access_token(
             exp: now + ACCESS_TTL_SECS,
             nbf: None,
             sg: Some(u64::try_from(session_generation).unwrap_or(0)),
+            act: acting.map(|(admin, _)| admin.to_string()),
+            las: acting.map(|(_, session)| session.to_string()),
         },
         state.config.jwt_secret.expose(),
     )
@@ -135,6 +140,11 @@ fn refresh_expiry(now: u64) -> Result<DateTime<Utc>, ApiError> {
         .ok()
         .and_then(|secs| DateTime::from_timestamp(secs, 0))
         .ok_or_else(|| ApiError::internal(&std::fmt::Error))
+}
+
+/// 403 for the credential and session routes that a "Ver como" view must not use.
+fn not_in_a_view() -> ApiError {
+    ApiError::forbidden("No disponible mientras ves como otra persona")
 }
 
 pub(crate) fn not_json(e: &serde_json::Error) -> ApiError {
@@ -292,7 +302,7 @@ async fn login(
     limiter.record_success(&tenant_key, &email);
 
     let now = unix_now();
-    let access_token = access_token(&state, user.id, &tenant, now, user.session_generation);
+    let access_token = access_token(&state, user.id, &tenant, now, user.session_generation, None);
     let refresh_token = new_refresh_token();
     let expires_at = refresh_expiry(now)?;
     let mut tx = state
@@ -392,7 +402,7 @@ async fn refresh(
         .ok_or_else(denied)?;
     tx.commit().await.map_err(|e| internal(&e))?;
 
-    let access = access_token(&state, user.id, &tenant, now, user.session_generation);
+    let access = access_token(&state, user.id, &tenant, now, user.session_generation, None);
     let cookies = session_cookies(&access, &next_token)?;
     let body = RefreshResponse {
         access_token: access,
@@ -439,6 +449,11 @@ async fn logout(
 /// the user must still exist and be active in this tenant, and the token must not predate a
 /// revocation.
 async fn logout_all(State(state): State<AppState>, auth: AuthUser) -> Result<Response, ApiError> {
+    // A "Ver como" token is the administrator's visit, not the person's session: it cannot close
+    // the person's sessions (login-as S2).
+    if auth.acting.is_some() {
+        return Err(not_in_a_view());
+    }
     let mut tx = state
         .store
         .begin_tenant(&auth.tenant)
@@ -565,6 +580,10 @@ async fn change_password(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, ApiError> {
+    // Nobody sets a person's password by viewing as them (login-as S2).
+    if principal.acting_admin.is_some() {
+        return Err(not_in_a_view());
+    }
     state
         .limiter
         .check_ip(ip, Instant::now())
@@ -725,6 +744,10 @@ async fn me(
         },
         modules: principal.modules.to_vec(),
         default_app_slug,
+        acting_as: principal.acting_admin.as_ref().map(|admin| ActingAs {
+            admin_display_name: admin.display_name.clone(),
+            user_display_name: principal.user.display_name.clone(),
+        }),
     }))
 }
 
@@ -768,9 +791,19 @@ pub struct AuthUser {
     /// The token's `sg` claim (0 when absent): compared with the user's `session_generation`
     /// where the user is loaded (`load_principal`, `logout-all`).
     pub generation: u64,
+    /// The token's `act` + `las` claims: a "Ver como" token (login-as L4). Only a pointer: the
+    /// principal validates it against the database on every request.
+    pub acting: Option<ActingClaim>,
 }
 
-const UNAUTHENTICATED: &str = "Invalid or missing token";
+/// The `act` (administrator) and `las` (login-as session) claims of a "Ver como" token.
+#[derive(Debug, Clone, Copy)]
+pub struct ActingClaim {
+    pub admin_id: Uuid,
+    pub session_id: Uuid,
+}
+
+pub(crate) const UNAUTHENTICATED: &str = "Invalid or missing token";
 
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = ApiError;
@@ -801,10 +834,20 @@ impl FromRequestParts<AppState> for AuthUser {
             return Err(deny());
         }
         let user_id = claims.sub.parse().map_err(|_| deny())?;
+        // Both actor claims or neither: half a "Ver como" token is a forgery or a bug, never valid.
+        let acting = match (&claims.act, &claims.las) {
+            (None, None) => None,
+            (Some(admin), Some(session)) => Some(ActingClaim {
+                admin_id: admin.parse().map_err(|_| deny())?,
+                session_id: session.parse().map_err(|_| deny())?,
+            }),
+            _ => return Err(deny()),
+        };
         Ok(Self {
             user_id,
             tenant,
             generation: claims.sg.unwrap_or(0),
+            acting,
         })
     }
 }

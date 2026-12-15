@@ -33,6 +33,7 @@ pub mod error;
 pub mod groups;
 pub mod hardening;
 pub mod health;
+pub mod login_as;
 pub mod media;
 pub mod media_image;
 pub mod meta_webhook;
