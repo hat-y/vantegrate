@@ -621,7 +621,9 @@ async fn run(
             .and_then(|c| c.record_id)
             .map(|r| r.to_string()),
         now: chrono::Utc::now(),
-        licensed_apps: licensed_app_labels(&principal.modules),
+        licensed_apps: licensed_app_labels(&principal.modules, |slug| {
+            crate::navigation::app_visible(&principal, slug)
+        }),
     };
     let mut messages = run::system_messages(profile.as_ref(), app, &runtime);
     messages.extend(run::history_window(&past));
