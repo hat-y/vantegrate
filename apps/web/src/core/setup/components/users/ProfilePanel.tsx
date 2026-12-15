@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AtSign, LogOut, Mail, Pencil, UserCheck, UserX } from 'lucide-react';
+import { AtSign, Eye, LogOut, Mail, Pencil, UserCheck, UserX } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { userStateLabel } from '../../users/access';
@@ -31,6 +31,7 @@ export function ProfilePanel({
   onRevokeSessions,
   onDeactivate,
   onReactivate,
+  onLoginAs,
 }: {
   user: AssignableUser;
   /** The signed-in administrator is this person: they cannot deactivate themselves. */
@@ -46,6 +47,8 @@ export function ProfilePanel({
   onRevokeSessions: () => void;
   onDeactivate: () => void;
   onReactivate: () => void;
+  /** Present only when «Ver como» may be offered for this person. */
+  onLoginAs?: () => void;
 }) {
   return (
     <aside aria-label="Ficha de la persona" className="space-y-5 min-[1180px]:sticky min-[1180px]:top-0 min-[1180px]:self-start">
@@ -124,6 +127,20 @@ export function ProfilePanel({
           <LogOut className="size-4 shrink-0" aria-hidden="true" />
           Cerrar sesiones
         </button>
+        {onLoginAs ? (
+          <>
+            <button
+              type="button"
+              className={`${setupBtn} mt-2 w-full justify-start`}
+              disabled={busy}
+              onClick={onLoginAs}
+            >
+              <Eye className="size-4 shrink-0" aria-hidden="true" />
+              Ver como
+            </button>
+            <p className={HINT}>Entrás como esta persona para comprobar qué ve y qué puede hacer.</p>
+          </>
+        ) : null}
       </section>
 
       <section aria-labelledby="h-estado" className={CARD}>

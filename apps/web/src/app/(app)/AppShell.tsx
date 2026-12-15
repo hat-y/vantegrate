@@ -19,6 +19,7 @@ import { VantiosChat } from '@/core/modules/vantios/VantiosChat';
 import { buildTabHref } from '@/core/tabs/VantegrateCatalogAdapter';
 import { installJwt401Interceptor } from '@/core/tabs/hooks/useLogoutCleanup';
 import { useLogout } from '@/core/auth/useLogout';
+import { LoginAsBanner } from '@/core/components/LoginAsBanner';
 import '@/core/components/icons';
 
 export interface AppShellProps {
@@ -31,6 +32,8 @@ export interface AppShellProps {
   canManageSetup: boolean;
   /** Tenant holds the `vantios` licence. The chat is not an app in the launcher. */
   vantios?: boolean;
+  /** Name of the person being viewed while an administrator is in «Ver como» (`/me` `actingAs`). */
+  actingAsName?: string | null;
 }
 
 export default function AppShell({
@@ -40,6 +43,7 @@ export default function AppShell({
   permissionSetLabel = null,
   canManageSetup,
   vantios = false,
+  actingAsName = null,
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -125,7 +129,13 @@ export default function AppShell({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-background text-text-main font-body">
+    <div
+      className={[
+        'min-h-screen flex flex-col bg-background text-text-main font-body',
+        // Room for the fixed «Ver como» banner so it never covers the end of the page.
+        actingAsName ? 'pb-24 sm:pb-16' : '',
+      ].join(' ')}
+    >
       <header className="sticky top-0 z-50 bg-surface border-b border-border-subtle shadow-sm">
         <div className="mx-auto flex h-14 w-full min-w-0 max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex flex-shrink-0 items-center gap-4">
@@ -234,6 +244,7 @@ export default function AppShell({
           {children}
         </section>
       </main>
+      {actingAsName ? <LoginAsBanner userName={actingAsName} /> : null}
       {vantios ? <VantiosChat username={username} /> : null}
     </div>
   );

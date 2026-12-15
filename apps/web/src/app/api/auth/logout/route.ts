@@ -3,6 +3,8 @@ import { backendFetch } from '@/core/lib/backend/backendFetch';
 import { REFRESH_COOKIE_NAME } from '@/core/auth/session-cookie';
 import { clearSessionCookies, readCookie } from '@/core/auth/sessionTokens';
 import { publicRedirectUrl } from '@/core/auth/publicRedirect';
+import { ADMIN_REFRESH_COOKIE } from '@/core/auth/session-cookie';
+import { exitViewUpstream, isInView } from '@/core/auth/loginAs';
 import { requestOrigin } from '@/core/auth/requestOrigin';
 
 /**
@@ -14,7 +16,10 @@ import { requestOrigin } from '@/core/auth/requestOrigin';
 const LOGOUT_TIMEOUT_MS = 5_000;
 
 async function revokeUpstream(req: Request): Promise<void> {
-  const refreshToken = readCookie(req, REFRESH_COOKIE_NAME);
+  // In a «Ver como» the view ends first, then the administrator's own session is revoked.
+  const inView = isInView(req);
+  if (inView) await exitViewUpstream(req);
+  const refreshToken = readCookie(req, inView ? ADMIN_REFRESH_COOKIE : REFRESH_COOKIE_NAME);
   if (!refreshToken) return;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LOGOUT_TIMEOUT_MS);

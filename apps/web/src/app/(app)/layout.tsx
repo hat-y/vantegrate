@@ -51,6 +51,7 @@ export default async function AppLayout({
         permissionSetLabel={me.user.permissionSetLabel ?? null}
         canManageSetup={manageSetup}
         vantios={canUseVantios(me)}
+        actingAsName={me.actingAs?.userDisplayName ?? null}
       >
         {children}
       </AppShell>
