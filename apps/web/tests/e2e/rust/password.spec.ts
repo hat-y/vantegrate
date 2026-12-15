@@ -1,80 +1,61 @@
 import { test, expect } from '@playwright/test';
+import { hasMailbox, tokenOf, waitForMail } from './mailbox';
 import { accountMenuButton, apiCall, bff, tenantUrl } from './support';
 
 /**
- * S29: a user created by `provision` holds a one-time password. The tenant `e2e-provisioned`
- * is created by the real `provision` command in scripts/e2e/run-e2e.sh, which hands the
- * printed email and password to this spec. One test, because the password changes for good.
+ * S29: a user created by `provision` is INVITED by e-mail: no password is printed or known. The
+ * tenant `e2e-provisioned` is created by the real `provision` command in scripts/e2e/run-e2e.sh
+ * against the SMTP sink; the invitation sits in E2E_MAIL_DIR. The user has no usable password until
+ * the link is redeemed (the forced "cambiar contraseña" page needs a login, which an invited user
+ * cannot do, so it is no longer reachable from provisioning). One serial test: the link is single-use.
  */
 const EMAIL = process.env.E2E_PROVISIONED_EMAIL ?? '';
-const TEMPORARY = process.env.E2E_PROVISIONED_PASSWORD ?? '';
-const NEW_PASSWORD = 'Nueva-clave-e2e-segura-1';
+const PASSWORD = 'Nueva-clave-e2e-segura-1';
 const SLUG = 'e2e-provisioned' as const;
 
-test.describe('temporary password', () => {
-  test.skip(!EMAIL || !TEMPORARY, 'needs the provisioned user of scripts/e2e/run-e2e.sh');
+test.describe('provisioned user invitation', () => {
+  test.skip(!EMAIL || !hasMailbox(), 'needs the provisioned user and SMTP sink of scripts/e2e/run-e2e.sh');
 
-  test('is forced to the change page, changes the password and logs in with the new one', async ({
-    page,
-  }) => {
+  test('opens the invitation link, creates a password and logs in', async ({ page }) => {
+    const invitation = await waitForMail(EMAIL, 1);
+    expect(invitation.subject).toContain('Te invitaron');
+    const token = tokenOf(invitation);
+
+    // Before redeeming the link the account cannot log in with any password.
     await page.goto(tenantUrl(SLUG, '/login'));
     await page.getByLabel('Correo electrónico').fill(EMAIL);
-    await page.getByLabel('Contraseña', { exact: true }).fill(TEMPORARY);
+    await page.getByLabel('Contraseña', { exact: true }).fill(PASSWORD);
     await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Correo o contraseña incorrectos.' })).toBeVisible();
 
-    // The login works, but every page of the app leads to the change page.
-    await page.waitForURL('**/account/password');
-    await expect(page.getByRole('heading', { name: 'Cambiar contraseña' })).toBeVisible();
-    await expect(page.getByText('Tu contraseña es temporal')).toBeVisible();
-    await page.goto(tenantUrl(SLUG, '/inicio'));
-    await page.waitForURL('**/account/password');
+    await page.goto(tenantUrl(SLUG, `/restablecer-contrasena?token=${token}`));
+    await expect(page.getByRole('heading', { name: 'Creá tu contraseña' })).toBeVisible();
+    await page.getByLabel('Contraseña', { exact: true }).fill(PASSWORD);
+    await page.getByLabel('Repetí la contraseña').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Guardar contraseña' }).click();
+    await page.waitForURL('**/login?reset=ok');
 
-    // The API agrees: /me says so and any other route is refused.
+    await page.getByLabel('Correo electrónico').fill(EMAIL);
+    await page.getByLabel('Contraseña', { exact: true }).fill(PASSWORD);
+    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+    // Landing: an app, or "sin aplicaciones" (/inicio); never the forced change page.
+    await page.waitForURL((url) => url.pathname !== '/login' && url.pathname !== '/account/password');
+    await expect(accountMenuButton(page)).toBeVisible();
+
+    // Redeeming the invitation cleared the one-time flag: /me says so and the API is open.
     const me = await bff(page, SLUG, 'GET', '/api/auth/me');
     expect(me.status()).toBe(200);
-    expect(((await me.json()) as { user: { mustChangePassword: boolean } }).user.mustChangePassword).toBe(true);
-    // Straight to the Rust API with the browser's session (the BFF maps its own schema check).
+    expect(((await me.json()) as { user: { mustChangePassword: boolean } }).user.mustChangePassword).toBe(false);
     const session = (await page.context().cookies()).find((c) => c.name === 'vantegrate_session');
     expect(session).toBeTruthy();
-    const gated = await apiCall(SLUG, 'GET', '/api/v1/objects/Customer/records', {
+    const open = await apiCall(SLUG, 'GET', '/api/v1/objects/Customer/records', {
       headers: { Cookie: `vantegrate_session=${session!.value}` },
     });
-    expect(gated.status).toBe(403);
-    expect((gated.body as { code?: string }).code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect((open.body as { code?: string }).code).not.toBe('PASSWORD_CHANGE_REQUIRED');
 
-    // A wrong current password is refused and nothing changes.
-    await page.getByLabel('Contraseña actual').fill('no-es-la-contraseña-1');
-    await page.getByLabel('Nueva contraseña', { exact: true }).fill(NEW_PASSWORD);
-    await page.getByLabel('Repetir nueva contraseña').fill(NEW_PASSWORD);
-    await page.getByRole('button', { name: 'Cambiar contraseña' }).click();
-    // (Next injects its own role=alert route announcer: match ours by text.)
-    await expect(
-      page.getByRole('alert').filter({ hasText: 'La contraseña actual no es correcta.' }),
-    ).toBeVisible();
-    await expect(page).toHaveURL(/\/account\/password$/);
-
-    // The right one unlocks the app without logging in again.
-    await page.getByLabel('Contraseña actual').fill(TEMPORARY);
-    await page.getByRole('button', { name: 'Cambiar contraseña' }).click();
-    // The change page is left for the landing: an app, or "sin aplicaciones" (/inicio) when the
-    // provisioned tenant has no app the user can see.
-    await page.waitForURL((url) => url.pathname !== '/account/password' && url.pathname !== '/login');
-    await expect(accountMenuButton(page)).toBeVisible();
-    const after = await bff(page, SLUG, 'GET', '/api/auth/me');
-    expect(((await after.json()) as { user: { mustChangePassword: boolean } }).user.mustChangePassword).toBe(false);
-
-    // The old password is dead, the new one logs in (and nothing forces a change any more).
-    await accountMenuButton(page).click();
-    await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
-    await page.waitForURL('**/login');
-    await page.getByLabel('Correo electrónico').fill(EMAIL);
-    await page.getByLabel('Contraseña', { exact: true }).fill(TEMPORARY);
-    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
-    await expect(page.locator('main [role="alert"]')).toBeVisible();
-    await page.getByLabel('Contraseña', { exact: true }).fill(NEW_PASSWORD);
-    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
-    // Same landing as above: no forced change any more.
-    await page.waitForURL((url) => url.pathname !== '/login' && url.pathname !== '/account/password');
-    expect(new URL(page.url()).pathname).not.toBe('/account/password');
+    // The link is single-use.
+    const spent = await page.context().newPage();
+    await spent.goto(tenantUrl(SLUG, `/restablecer-contrasena?token=${token}`));
+    await expect(spent.getByText('El enlace no es válido o ya se usó.')).toBeVisible();
   });
 });
