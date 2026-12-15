@@ -81,7 +81,8 @@ test('an administrator renames a user from Setup › Usuarios and the user sees 
     await dialog.getByLabel('Nombre').fill(newName);
     await dialog.getByRole('button', { name: 'Guardar nombre' }).click();
     await expect(admin.getByText(`Guardamos el nombre de ${OPERATOR.email}: ${newName}`)).toBeVisible();
-    await expect(admin.getByText(newName, { exact: true })).toBeVisible();
+    // The detail shows the name in its header and in the profile panel.
+    await expect(admin.getByText(newName, { exact: true }).first()).toBeVisible();
 
     const { context, page } = await loginAs(browser, OPERATOR);
     await expect(accountMenuButton(page)).toContainText(newName);
