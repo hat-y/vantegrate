@@ -6,6 +6,15 @@ role), `rbac_engine` (RBAC engine, below), `tenant_resolution` (HTTP, Host heade
 malformed HTTP, body/header limits), `auth_rust` (Rust-only auth checks, below), `roles_rust` (Rust-only role hierarchy checks, below), `permission_sets_rust` (Rust-only permission set checks, below), `groups_rust` (Rust-only group checks, below), `muting_rust` (Rust-only muting set checks, below), `custom_objects_rust` (Rust-only object/field definition checks, below), `records_rust` (Rust-only record and visibility/sharing checks, below), `navigation_admin_rust` (Rust-only navigation admin checks, below) `object_storage` (S3-compatible storage against the compose MinIO: `docker compose up -d minio minio-init`, `STORAGE_S3_*` variables, `STORAGE_TESTS_REQUIRED=1` makes a missing service a failure; D43) and `auth_limits` (login rate limits, below). `scripts/contracts/run-rust.sh` runs all of
 them against a throwaway database of the compose Postgres (see "Local Postgres").
 
+## Sharded runs (CI, T10/S10)
+
+`scripts/contracts/run-rust.sh` with no environment runs every suite (what you run locally).
+`CONTRACT_SHARD=<core|records|chat|vantios_a|vantios_b|vantios_c>` runs one group (CI runs the six in parallel,
+one runner and database each); `CONTRACT_SHARD_CHECK=1` only verifies that every suite is in exactly
+one shard and `CONTRACT_SHARD_LIST=1` prints the shard names. When you add a suite to the script,
+wrap it in `if step <name>; then ... fi` and add `<name>` to one `SHARD_*` array in its header; the
+script (and the CI `shards` job) fails loudly otherwise.
+
 ## Local Postgres (Docker / OrbStack, S20)
 
 ```sh

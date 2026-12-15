@@ -45,6 +45,13 @@ apps/web/
     └── e2e/                      # Playwright: 3 a 5 flujos críticos + chequeo CLS <= 0.1 y Reflow
 ```
 
+### CI del backend: trabajos en paralelo y fragmentos de contratos (T10, S10)
+`.github/workflows/backend.yml` ya no corre todo en serie (23-33 min). Trabajos paralelos, sin quitar ninguna compuerta: `lint` (`cargo fmt --check`, `clippy -D warnings`, `typeshare --check`), `unit` (`cargo test --workspace`) y `contracts`, una matriz de fragmentos de `scripts/contracts/run-rust.sh` (cada uno con su Postgres `pgvector/pgvector:pg17`, bootstrap, migrate, seed y servidores). El trabajo `check` depende de todos (`if: always()`, falla ante cualquier resultado distinto de `success`) y es el único estado que exige la protección de rama: conserva el nombre `check`.
+- **Fragmentos:** `CONTRACT_SHARD=<core|records|chat|vantios_a|vantios_b|vantios_c>` corre solo ese grupo de pasos; sin la variable (o `all`) corre TODO, como siempre en local (lección 3). Cada paso del script es un bloque `if step <nombre>; then ... fi` y el mapa `SHARD_*` del encabezado asigna cada paso a un fragmento. El setup, la migración y la comprobación final de SIGTERM corren en todos.
+- **Nada queda fuera:** el script verifica al arrancar que cada paso está en exactamente un fragmento (falla si falta, si se repite o si el mapa nombra un paso inexistente). `CONTRACT_SHARD_CHECK=1 scripts/contracts/run-rust.sh` hace solo esa verificación (sin base de datos) y el trabajo `shards` de CI la corre; la matriz sale de `CONTRACT_SHARD_LIST=1`, así que un fragmento nuevo no exige tocar el workflow. **Un suite nuevo:** agregar su bloque `if step` y su nombre en un fragmento; si se olvida el segundo, el CI falla enseguida.
+- **Balance:** el reparto sale de las duraciones de CI (`records_rust` ~295 s, partes de `vantios_rust` 60-180 s, `chat_console_rust` 120-180 s). Si un fragmento pasa del 60 % de su tiempo objetivo, mover pasos en el mapa (lección 7 sigue valiendo para cada `alarm`).
+- **Caché de Rust:** `unit` y los fragmentos comparten `shared-key: backend-test` (restauran dependencias; las crates del workspace se compilan en cada trabajo); solo `unit` guarda la caché. `lint` usa su propia clave.
+
 ### Qué tests SÍ se permiten (Alto Valor)
 1. **Aislamiento RLS y Seguridad:** tests reales con dos tenants sintéticos verificando que ninguna query, filtro JSONB ni tool MCP filtre datos cruzados.
 2. **Contratos y Reglas de Negocio:** validación de esquemas dinámicos, resolución de Permission Sets, compatibilidad de `/api/v1/`, respuestas RFC 9457 y lógica pura compleja (cálculos financieros, resolución de conflictos offline).

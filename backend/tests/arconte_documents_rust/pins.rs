@@ -52,6 +52,50 @@ async fn reading_jobs(id: Uuid) -> i64 {
     .unwrap()
 }
 
+/// Keeps the reading job of `id` from ever being claimed: a trigger pushes its `run_at` an hour
+/// ahead as it is enqueued. The job runners of the contract servers read a document with no file
+/// in milliseconds and move it out of `processing`, so without the hold the "reprocess while still
+/// processing" answer depends on who wins the race. Trigger and function are named after the
+/// document, so nothing else is touched.
+async fn hold_reading_job(id: Uuid) -> String {
+    let name = format!("pin_hold_{}", id.simple());
+    let pool = sql().await;
+    sqlx::query(&format!(
+        "CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN \
+           IF NEW.queue = 'arconte.read' AND NEW.payload::text LIKE '%{id}%' THEN \
+             NEW.run_at := clock_timestamp() + interval '1 hour'; \
+           END IF; RETURN NEW; END $f$"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(&format!(
+        "CREATE TRIGGER {name} BEFORE INSERT ON jobs FOR EACH ROW EXECUTE FUNCTION {name}()"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    name
+}
+
+/// Drops the hold and the job it kept, so no reading job outlives the test.
+async fn release_reading_job(hold: &str, id: Uuid) {
+    let pool = sql().await;
+    sqlx::query(&format!("DROP TRIGGER {hold} ON jobs"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(&format!("DROP FUNCTION {hold}()"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM jobs WHERE queue = 'arconte.read' AND payload::text LIKE $1")
+        .bind(format!("%{id}%"))
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn reprocess_and_export_keep_their_exact_responses_and_write_no_audit() {
@@ -61,6 +105,8 @@ async fn reprocess_and_export_keep_their_exact_responses_and_write_no_audit() {
     // Reprocess.
     let (id, code) = insert_doc(ACME, &fixed("review", "Pin Reproceso SA", "0001-PIN-R")).await;
     let names = vec![(id.to_string(), "id"), (code.clone(), "code")];
+    // The document must still be `processing` at the second call: hold its reading job.
+    let hold = hold_reading_job(id).await;
     let res = post(ACME, &format!("{}/reprocess", doc_path(id)), &t, None).await;
     seen.push(format!(
         "reprocess {} {}",
@@ -78,6 +124,7 @@ async fn reprocess_and_export_keep_their_exact_responses_and_write_no_audit() {
         res.status.as_u16(),
         res.json()["code"]
     ));
+    release_reading_job(&hold, id).await;
     let res = post(
         ACME,
         &format!("{API}/documents/{}/reprocess", Uuid::now_v7()),

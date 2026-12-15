@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import type { ChatFeedback, FeedbackReasonKey } from './chatTypes';
 
@@ -38,11 +38,13 @@ export function FeedbackControl({ value, onChange }: FeedbackControlProps) {
   /** Set when the popover closes: the focus goes back to 👎 once the buttons are enabled again. */
   const restoreFocus = useRef(false);
 
-  useEffect(() => {
+  // Layout effects: the focus moves in the same commit that shows or hides the popover, so there is
+  // no moment where the popover is gone (or open) and the focus has not caught up yet.
+  useLayoutEffect(() => {
     if (open) firstChipRef.current?.focus();
   }, [open]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (restoreFocus.current && !open && !busy) {
       restoreFocus.current = false;
       downRef.current?.focus();

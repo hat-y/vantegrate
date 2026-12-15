@@ -1057,8 +1057,69 @@ async fn the_sales_query_reads_records_and_order_lines_by_index() {
     let pool = sql().await;
     let order = object_id("acme", "Order").await;
     let tenant = tenant_of("acme").await;
+    let product_object = object_id("acme", "Product").await;
+    let owner = any_user("acme").await;
     for group in [SalesGroup::Month, SalesGroup::Status] {
+        // The plan is priced from the table statistics, and on the handful of rows the suites
+        // leave behind the planner legitimately prefers a tenant-only scan of
+        // `order_items_product_idx` (every line of the tenant is 26 rows) over the
+        // `order_id` index: ANALYZE alone does not make that choice deterministic. So the
+        // transaction first gives the tenant a realistic distribution (1500 orders of 4 lines
+        // over 200 products), where reading every line of the tenant for each order is
+        // clearly the worse plan, and gathers statistics on it. The transaction is never
+        // committed: the rows and the statistics vanish with it and no other test sees them.
         let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO custom_object_records (id, tenant_id, object_id, data, owner_id, \
+               created_by, created_at, updated_at) \
+             SELECT gen_random_uuid(), $1, $2, \
+               jsonb_build_object('Name', 'perf ' || g, 'status', 'confirmado'), $3, $3, now(), now() \
+             FROM generate_series(1, 1500) g",
+        )
+        .bind(tenant)
+        .bind(order)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO custom_object_records (id, tenant_id, object_id, data, owner_id, \
+               created_by, created_at, updated_at) \
+             SELECT gen_random_uuid(), $1, $2, \
+               jsonb_build_object('Name', 'perf ' || g, 'priceCents', 100), $3, $3, now(), now() \
+             FROM generate_series(1, 200) g",
+        )
+        .bind(tenant)
+        .bind(product_object)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, tenant_id, order_id, order_object_id, product_id, \
+               product_object_id, position, qty, unit_price_cents) \
+             SELECT gen_random_uuid(), o.tenant_id, o.id, o.object_id, p.id, p.object_id, pos, 1, 100 \
+             FROM (SELECT id, tenant_id, object_id, row_number() OVER (ORDER BY id) AS n \
+                   FROM custom_object_records \
+                   WHERE tenant_id = $1 AND object_id = $2 AND data ->> 'Name' LIKE 'perf %') o \
+             CROSS JOIN generate_series(0, 3) pos \
+             JOIN (SELECT id, object_id, row_number() OVER (ORDER BY id) AS n \
+                   FROM custom_object_records \
+                   WHERE tenant_id = $1 AND object_id = $3 AND data ->> 'Name' LIKE 'perf %') p \
+               ON p.n = (o.n * 4 + pos) % 200 + 1",
+        )
+        .bind(tenant)
+        .bind(order)
+        .bind(product_object)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for table in ["custom_object_records", "order_items"] {
+            sqlx::query(&format!("ANALYZE {table}"))
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
         // Tiny fixture tables make a sequential scan the cheapest plan; what matters is that the
         // indexes are usable for the shape of the filters.
         sqlx::query("SET LOCAL enable_seqscan = off")
@@ -1084,7 +1145,16 @@ async fn the_sales_query_reads_records_and_order_lines_by_index() {
         // tables are read through one of their indexes.
         assert!(!plan.contains("Seq Scan"), "{plan}");
         assert!(plan.contains("custom_object_records_"), "{plan}");
-
-        assert!(plan.contains("order_items_order_idx"), "{plan}");
+        // What matters for the order lines is that the index narrows them to ONE order: the
+        // `order_id` condition is an Index Cond. `order_items_product_idx` (tenant_id,
+        // product_id) can also serve a scan with `tenant_id` alone, which reads every line of the
+        // tenant and filters afterwards; there `order_id` shows up only as a Filter. Which of the
+        // two indexes the planner names is not the property, so the name is not asserted.
+        // (Tenant-only is no longer a contender at the distribution loaded above.)
+        assert!(
+            plan.lines()
+                .any(|l| l.trim_start().starts_with("Index Cond:") && l.contains("order_id")),
+            "{plan}"
+        );
     }
 }
