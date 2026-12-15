@@ -213,7 +213,7 @@ function Consumption({ turn, text }: { turn: VantiosConversationTurnDto; text?: 
 }
 
 const preClass =
-  'max-h-40 overflow-auto whitespace-pre rounded-lg border border-border-strong bg-surface-alt px-2.5 py-2 font-mono text-xs leading-[18px] text-text-main';
+  'max-h-40 w-full min-w-0 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border border-border-strong bg-surface-alt px-2.5 py-2 font-mono text-xs leading-[18px] text-text-main';
 
 function CallData({ call, turn }: { call: VantiosTurnToolCallDto; turn: VantiosConversationTurnDto }) {
   const action = call.pendingActionId && turn.pendingAction?.id === call.pendingActionId ? turn.pendingAction : null;
@@ -230,13 +230,13 @@ function CallData({ call, turn }: { call: VantiosTurnToolCallDto; turn: VantiosC
       ]
     : [];
   return (
-    <details className="group/data mt-1">
+    <details className="group/data mt-1 min-w-0">
       <summary className="inline-flex w-max max-w-full cursor-pointer list-none items-center gap-1.5 rounded text-xs font-medium text-primary [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} aria-hidden="true" className="transition-transform group-open/data:rotate-90" />
         Ver datos
       </summary>
-      <div className="mt-2 grid gap-2">
-        <div>
+      <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
+        <div className="min-w-0">
           <h4 className="mb-1 text-xs font-semibold text-text-muted">{action ? 'Argumentos propuestos' : 'Argumentos'}</h4>
           {recorded ? (
             <pre tabIndex={0} aria-label={`Argumentos de ${call.tool}`} className={preClass}>
