@@ -705,6 +705,21 @@ export interface CatalogProductPageDto {
 	pageSize: number;
 }
 
+/** Body of `POST /api/v1/admin/users/{id}/email`: the address the person should have. */
+export interface ChangeEmailRequest {
+	email: string;
+}
+
+/**
+ * Response (202) of `POST /api/v1/admin/users/{id}/email`: the change is pending until the
+ * owner of `newEmail` opens the link mailed there; the person keeps logging in with the current
+ * email meanwhile.
+ */
+export interface ChangeEmailResponse {
+	newEmail: string;
+	expiresAt: string;
+}
+
 /** `POST /api/v1/auth/password` request: the logged-in user replaces their own password. */
 export interface ChangePasswordRequest {
 	currentPassword?: string;
@@ -1075,6 +1090,11 @@ export interface ComponentRequest {
 	setKey?: string;
 }
 
+/** Body of `POST /api/v1/auth/email-change/confirm`. */
+export interface ConfirmEmailChangeRequest {
+	token: string;
+}
+
 /** `POST /apps` body. The slug is the permanent identity (immutable, `^[a-z][a-z0-9-]{0,39}$`). */
 export interface CreateAppRequest {
 	slug?: string;
@@ -1169,6 +1189,13 @@ export interface DisplayNameResponse {
 	displayName: string;
 }
 
+/** What the holder of an email-change link sees (`GET /api/v1/auth/email-change/token/{token}`). */
+export interface EmailChangeTokenInfo {
+	displayName: string;
+	newEmail: string;
+	expiresAt: string;
+}
+
 /** `PATCH /api/v1/users/:id/permission-sets/:key` body: the member must be present, `null` clears. */
 export interface ExpirationRequest {
 	expirationDate?: string;
@@ -1240,6 +1267,11 @@ export interface Group {
 	updatedAt: string;
 	createdBy?: string;
 	lastModifiedBy?: string;
+	/**
+	 * People assigned to the group (active users, non-expired assignment). Only the list route
+	 * fills it; the other routes leave it out.
+	 */
+	peopleAssigned?: number;
 }
 
 /** `GET /api/v1/permission-set-groups` response. */
@@ -1531,6 +1563,15 @@ export interface PermissionSet {
 	updatedAt: string;
 	createdBy?: string;
 	lastModifiedBy?: string;
+	/**
+	 * People who hold the set directly (active users, non-expired assignment). Only the list
+	 * route fills the three counts; the other routes leave them out.
+	 */
+	peopleDirect?: number;
+	/** People who get the set through a group they hold (same filters). */
+	peopleViaGroups?: number;
+	/** Distinct people holding the set either way. */
+	peopleTotal?: number;
 }
 
 /**
@@ -1658,6 +1699,14 @@ export interface ReorderRequest {
 export interface ResetPasswordRequest {
 	token?: string;
 	newPassword?: string;
+}
+
+/**
+ * Response of `sessions/revoke`: how many live refresh tokens were revoked. The access tokens
+ * already issued stop working at once whatever this number is.
+ */
+export interface RevokeSessionsResponse {
+	revoked: number;
 }
 
 /** A role as every roles route renders it. */
@@ -1847,6 +1896,17 @@ export interface UpdateTabRequest {
 	componentKey?: string | null;
 	config?: unknown;
 	isActive?: boolean;
+}
+
+/**
+ * Response of `deactivate` and `reactivate`: the state of the person after the call.
+ * `changed` is `false` when they were already in that state (the call is idempotent: nothing
+ * was written, no audit row).
+ */
+export interface UserActiveResponse {
+	id: string;
+	isActive: boolean;
+	changed: boolean;
 }
 
 /** `GET /api/v1/users` response. */

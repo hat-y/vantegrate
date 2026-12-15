@@ -169,6 +169,7 @@ fn claims(sub: Uuid, tenant: Uuid, slug: &str, iat: u64, exp: u64) -> Claims {
         iat,
         exp,
         nbf: None,
+        sg: None,
     }
 }
 
@@ -1553,4 +1554,83 @@ async fn seed_dev_users_do_not_have_to_change_their_password() {
     }
     let user = me_of(ACME, &login_token(ACME).await).await;
     assert_eq!(user["mustChangePassword"], false, "{user}");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and friends (run-rust.sh)"]
+async fn tokens_are_compared_with_the_session_generation_and_one_without_it_counts_as_zero() {
+    // Own user: bumping the generation of the shared fixture admin would kill the tokens other
+    // tests forge for it.
+    let pool = admin().await;
+    let acme = tenant_id(&pool, "acme").await;
+    let who = unique_email("generation");
+    insert_user(&pool, acme, &who, NEW_USER_PASSWORD, true).await;
+    let id = user_id(&pool, acme, &who).await;
+    let secret = env("JWT_SECRET");
+    let t = now();
+    let token = |sg: Option<u64>| {
+        let mut c = claims(id, acme, "acme", t, t + 600);
+        c.sg = sg;
+        bearer(&jwt::sign(&c, &secret))
+    };
+    let status = |sg: Option<u64>| {
+        let header = [token(sg)];
+        async move { me(ACME, &header).await.status }
+    };
+    let bump = || async {
+        sqlx::query("UPDATE users SET session_generation = session_generation + 1 WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(acme)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+
+    // Generation 0: with the claim at 0 or above, and without the claim, all are fine.
+    for sg in [None, Some(0), Some(7)] {
+        assert_eq!(status(sg).await, 200, "{sg:?} at generation 0");
+    }
+    // A real login carries the claim at the user's generation.
+    let login = login_as(ACME, &who, NEW_USER_PASSWORD).await;
+    assert_eq!(
+        jwt_payload(login.body["accessToken"].as_str().unwrap())["sg"],
+        0
+    );
+    let refresh = login.body["refreshToken"].as_str().unwrap().to_string();
+
+    // One event: whatever lacks the claim, or carries a lower generation, is refused at once.
+    bump().await;
+    assert_eq!(status(None).await, 401, "no claim = generation 0");
+    assert_eq!(status(Some(0)).await, 401);
+    assert_eq!(status(Some(1)).await, 200);
+    assert_eq!(status(Some(2)).await, 200);
+    // The refresh token issued at generation 0 is refused too, although it was never revoked,
+    // and the refusal changes nothing (not rotated, not revoked).
+    let res = refresh_via_cookie(ACME, &refresh).await;
+    assert_eq!(res.status, 401, "{}", res.body);
+    assert_eq!(res.body["code"], "UNAUTHORIZED");
+    let (_, revoked, replaced) = token_row(&pool, acme, &refresh).await;
+    assert!(!revoked && !replaced);
+
+    // The next login carries the new generation, and so does what it refreshes into.
+    let fresh = login_as(ACME, &who, NEW_USER_PASSWORD).await;
+    assert_eq!(
+        jwt_payload(fresh.body["accessToken"].as_str().unwrap())["sg"],
+        1
+    );
+    let rotated = refresh_via_cookie(ACME, fresh.body["refreshToken"].as_str().unwrap()).await;
+    assert_eq!(rotated.status, 200, "{}", rotated.body);
+    assert_eq!(
+        jwt_payload(rotated.body["accessToken"].as_str().unwrap())["sg"],
+        1
+    );
+    assert_eq!(status(None).await, 401);
+    bump().await;
+    assert_eq!(status(Some(1)).await, 401);
+    assert_eq!(
+        refresh_via_cookie(ACME, rotated.body["refreshToken"].as_str().unwrap())
+            .await
+            .status,
+        401
+    );
 }

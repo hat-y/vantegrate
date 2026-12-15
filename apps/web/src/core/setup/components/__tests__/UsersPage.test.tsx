@@ -38,6 +38,9 @@ vi.mock('next/navigation', async () => {
   };
 });
 
+const logout = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('@/core/auth/useLogout', () => ({ useLogout: () => logout }));
+
 import { UsersPage } from '../UsersPage';
 
 type Assignment = { userId: string; email: string; displayName: string; grantedAt: string; expirationDate?: string };
@@ -53,6 +56,11 @@ type Fake = {
   inviteReply: null | { status: number; body: unknown };
   linkReply: null | { status: number; body: unknown };
   mutateReply: null | { status: number; body: unknown };
+  /** Email of the signed-in administrator (`/api/auth/me`). */
+  meEmail: string;
+  /** Replies for the admin actions, keyed by `deactivate` | `reactivate` | `sessions` | `email`. */
+  adminReply: Record<string, { status: number; body: unknown }>;
+  admin: { method: string; url: string; body: unknown }[];
 };
 let fake: Fake;
 const VENTAS_GRANTS = ['orders:read', 'orders:delete', 'arconte_documents:read'];
@@ -90,7 +98,11 @@ beforeEach(() => {
     inviteReply: null,
     linkReply: null,
     mutateReply: null,
+    meEmail: 'root@acme.test',
+    adminReply: {},
+    admin: [],
   };
+  logout.mockClear();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -176,6 +188,23 @@ beforeEach(() => {
         const target = fake.users.find((u) => u.id === rename[1]);
         if (target) target.displayName = displayName;
         return json({ displayName });
+      }
+      if (url === '/api/auth/me') {
+        return json({ user: { email: fake.meEmail, displayName: 'Yo', permissions: ['setup:manage'], mustChangePassword: false }, modules: [] });
+      }
+      const act = /^\/api\/setup\/users\/([^/]+)\/(deactivate|reactivate|sessions\/revoke|email)$/.exec(url);
+      if (act && method === 'POST') {
+        const kind = act[2] === 'sessions/revoke' ? 'sessions' : act[2];
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        fake.admin.push({ method, url, body });
+        const reply = fake.adminReply[kind];
+        if (reply) return json(reply.body, reply.status);
+        const target = fake.users.find((u) => u.id === act[1])!;
+        if (kind === 'deactivate') target.isActive = false;
+        if (kind === 'reactivate') target.isActive = true;
+        if (kind === 'sessions') return json({ revoked: 2 });
+        if (kind === 'email') return json({ newEmail: body.email, expiresAt: '2026-12-16T00:00:00Z' }, 202);
+        return json({ id: target.id, isActive: target.isActive, changed: true });
       }
       const link = /^\/api\/setup\/users\/([^/]+)\/password-link$/.exec(url);
       if (link && method === 'POST') {
@@ -526,22 +555,14 @@ describe('Setup › Usuarios: detalle (dos columnas)', () => {
     expect(within(card).getByText('Activo')).toBeTruthy();
   });
 
-  it('Cerrar sesiones, Cambiar email and Desactivar are «Próximamente» and not interactive (Editar nombre is real)', async () => {
+  it('nothing in the right column is «Próximamente» any more: every action is a real button', async () => {
     await openDetail('u1', 'Ana');
     const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
-    for (const label of ['Cerrar sesiones', 'Cambiar email', 'Desactivar']) {
-      const row = within(side).getByText(label).closest('[aria-disabled="true"]') as HTMLElement;
-      expect(row, label).toBeTruthy();
-      expect(within(row).getByText('Próximamente')).toBeTruthy();
-      expect(within(row).queryByRole('button')).toBeNull();
-      expect(within(row).queryByRole('link')).toBeNull();
-      expect(row.getAttribute('tabindex')).toBeNull();
-      fireEvent.click(row);
+    expect(document.body.textContent).not.toContain('Próximamente');
+    for (const name of ['Cambiar email', 'Cerrar sesiones', 'Desactivar']) {
+      expect(within(side).getByRole('button', { name }), name).toBeTruthy();
     }
-    expect(within(side).queryByRole('button', { name: /Cerrar sesiones|Cambiar email|Desactivar|Reactivar/ })).toBeNull();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(fake.calls).toEqual([]);
-    expect(fake.links).toEqual([]);
+    expect(fake.admin).toEqual([]);
   });
 
   it('send link: confirms with a description, sends, and tells which email went out', async () => {
@@ -640,5 +661,203 @@ describe('Setup › Usuarios: Editar nombre (panel de la ficha)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar nombre' }));
     expect(await within(dialog).findByText('El usuario ya no existe.')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Editar nombre' })).toBeTruthy();
+  });
+});
+
+
+describe('Setup › Usuarios: administrar a la persona (ficha)', () => {
+  const side = () => screen.getByRole('complementary', { name: 'Ficha de la persona' });
+  const press = (name: string) => fireEvent.click(within(side()).getByRole('button', { name }));
+  const toastButton = (name: string) => screen.findByRole('button', { name });
+
+  describe('Cambiar email', () => {
+    async function openEmail() {
+      await openDetail('u1', 'Ana');
+      press('Cambiar email');
+      return await screen.findByRole('dialog', { name: 'Cambiar email' });
+    }
+
+    it('explains the flow, posts the trimmed email, toasts and leaves a visible «Cambio pendiente»', async () => {
+      const dialog = await openEmail();
+      expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+      expect(
+        within(dialog).getByText(
+          'Le avisamos al correo actual y tiene que confirmar el nuevo antes de usarlo para entrar.',
+        ),
+      ).toBeTruthy();
+      fireEvent.change(within(dialog).getByLabelText('Nuevo correo electrónico'), { target: { value: ' nuevo@acme.test ' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar enlace' }));
+
+      expect(await screen.findByText('Le mandamos el enlace a nuevo@acme.test')).toBeTruthy();
+      expect(fake.admin).toEqual([{ method: 'POST', url: '/api/setup/users/u1/email', body: { email: 'nuevo@acme.test' } }]);
+      expect(screen.queryByRole('dialog', { name: 'Cambiar email' })).toBeNull();
+      expect(within(side()).getByRole('status').textContent).toMatch(/Cambio pendiente.*nuevo@acme.test/);
+      // Until confirmed the person keeps the current email.
+      expect(within(side()).getByText('ana@acme.test')).toBeTruthy();
+    });
+
+    it('refuses an invalid address and the same address without calling the backend', async () => {
+      const dialog = await openEmail();
+      const input = within(dialog).getByLabelText('Nuevo correo electrónico');
+      fireEvent.change(input, { target: { value: 'no-es-un-correo' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar enlace' }));
+      expect((await within(dialog).findByRole('alert')).textContent).toBe('Escribí un correo válido.');
+      fireEvent.change(input, { target: { value: 'ANA@acme.test' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar enlace' }));
+      await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe('Ese ya es su correo actual.'));
+      expect(fake.admin).toEqual([]);
+    });
+
+    it.each([
+      ['EMAIL_IN_USE', 409, 'Ese correo ya lo usa otra persona de la organización.'],
+      ['EMAIL_NOT_SENT', 503, 'No pudimos enviar el correo. Probá de nuevo en unos minutos.'],
+      ['USER_INACTIVE', 409, 'Está inactivo: primero reactivalo para cambiarle el email.'],
+      ['USER_NOT_FOUND', 404, 'Esa persona ya no existe.'],
+      ['VALIDATION_ERROR', 400, 'Escribí un correo válido.'],
+    ])('%s is shown in plain Spanish inside the dialog, which stays open, with no pending note', async (code, status, text) => {
+      fake.adminReply.email = { status, body: { code, message: 'detalle técnico' } };
+      const dialog = await openEmail();
+      fireEvent.change(within(dialog).getByLabelText('Nuevo correo electrónico'), { target: { value: 'nuevo@acme.test' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar enlace' }));
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(text);
+      expect(screen.getByRole('dialog', { name: 'Cambiar email' })).toBeTruthy();
+      expect(within(side()).queryByText(/Cambio pendiente/)).toBeNull();
+      expect(document.body.textContent).not.toMatch(/EMAIL_|USER_|detalle técnico/);
+    });
+
+    it('an inactive person has no email change: it explains why', async () => {
+      await openDetail('u2', 'Baja');
+      expect(within(side()).queryByRole('button', { name: 'Cambiar email' })).toBeNull();
+      expect(within(side()).getByText(/Está inactivo: reactivalo para poder cambiarle el email/)).toBeTruthy();
+    });
+  });
+
+  describe('Cerrar sesiones', () => {
+    it('confirms with a description, posts, toasts and keeps the person in place', async () => {
+      await openDetail('u1', 'Ana');
+      press('Cerrar sesiones');
+      const confirm = await confirmDialog('Cerrar sesiones');
+      expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
+      expect(within(confirm).getByText(/cierra la sesión de Ana en todos sus dispositivos ahora mismo/)).toBeTruthy();
+      expect(fake.admin).toEqual([]);
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Cerrar sesiones' }));
+      expect(await screen.findByText('Cerramos las sesiones de Ana.')).toBeTruthy();
+      expect(fake.admin).toEqual([{ method: 'POST', url: '/api/setup/users/u1/sessions/revoke', body: undefined }]);
+      expect(logout).not.toHaveBeenCalled();
+    });
+
+    it('cancelling closes nothing', async () => {
+      await openDetail('u1', 'Ana');
+      press('Cerrar sesiones');
+      fireEvent.click(within(await confirmDialog('Cerrar sesiones')).getByRole('button', { name: 'Cancelar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(fake.admin).toEqual([]);
+    });
+
+    it('for yourself it warns that you are signed out too and, after it works, leaves for the login', async () => {
+      fake.meEmail = 'ana@acme.test';
+      await openDetail('u1', 'Ana');
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/auth/me', expect.anything()));
+      press('Cerrar sesiones');
+      const confirm = await confirmDialog('Cerrar sesiones');
+      await waitFor(() => expect(within(confirm).getByText(/También vas a salir vos/)).toBeTruthy());
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Cerrar sesiones' }));
+      await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+      expect(fake.admin).toHaveLength(1);
+    });
+
+    it('an error is a plain toast with Reintentar that repeats the call', async () => {
+      fake.adminReply.sessions = { status: 500, body: { code: 'INTERNAL', message: 'boom stack' } };
+      await openDetail('u1', 'Ana');
+      press('Cerrar sesiones');
+      fireEvent.click(within(await confirmDialog('Cerrar sesiones')).getByRole('button', { name: 'Cerrar sesiones' }));
+      expect(await screen.findByText('No pudimos cerrar las sesiones. Probá de nuevo.')).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/boom|INTERNAL/);
+      delete fake.adminReply.sessions;
+      fireEvent.click(await toastButton('Reintentar'));
+      expect(await screen.findByText('Cerramos las sesiones de Ana.')).toBeTruthy();
+      expect(fake.admin).toHaveLength(2);
+    });
+  });
+
+  describe('Desactivar y reactivar', () => {
+    it('Desactivar confirms with the consequences, posts, and the state pill and the button change', async () => {
+      await openDetail('u1', 'Ana');
+      press('Desactivar');
+      const confirm = await confirmDialog('Desactivar a Ana');
+      expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
+      expect(within(confirm).getByText(/no va a poder entrar/)).toBeTruthy();
+      expect(within(confirm).getByText(/cierran ahora mismo/)).toBeTruthy();
+      expect(within(confirm).getByText(/se conservan/)).toBeTruthy();
+      expect(fake.admin).toEqual([]);
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Desactivar' }));
+
+      expect(await screen.findByText('Desactivamos a Ana.')).toBeTruthy();
+      expect(fake.admin).toEqual([{ method: 'POST', url: '/api/setup/users/u1/deactivate', body: undefined }]);
+      await waitFor(() => expect(within(side()).getByText('Inactivo')).toBeTruthy());
+      expect(within(side()).getByRole('button', { name: 'Reactivar' })).toBeTruthy();
+      expect(within(side()).queryByRole('button', { name: 'Desactivar' })).toBeNull();
+    });
+
+    it('an inactive person shows Reactivar, which posts and brings the Activo state back', async () => {
+      await openDetail('u2', 'Baja');
+      expect(within(side()).queryByRole('button', { name: 'Desactivar' })).toBeNull();
+      press('Reactivar');
+      const confirm = await confirmDialog('Reactivar a Baja');
+      expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
+      expect(within(confirm).getByText(/misma contraseña/)).toBeTruthy();
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Reactivar' }));
+      expect(await screen.findByText('Reactivamos a Baja.')).toBeTruthy();
+      expect(fake.admin).toEqual([{ method: 'POST', url: '/api/setup/users/u2/reactivate', body: undefined }]);
+      await waitFor(() => expect(within(side()).getByText('Activo')).toBeTruthy());
+      expect(within(side()).getByRole('button', { name: 'Desactivar' })).toBeTruthy();
+    });
+
+    it('cancelling changes nothing', async () => {
+      await openDetail('u1', 'Ana');
+      press('Desactivar');
+      fireEvent.click(within(await confirmDialog('Desactivar a Ana')).getByRole('button', { name: 'Cancelar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(fake.admin).toEqual([]);
+      expect(within(side()).getByText('Activo')).toBeTruthy();
+    });
+
+    it('yourself: no Desactivar, a short reason instead', async () => {
+      fake.meEmail = 'Ana@acme.test';
+      await openDetail('u1', 'Ana');
+      await waitFor(() => expect(within(side()).queryByRole('button', { name: 'Desactivar' })).toBeNull());
+      expect(within(side()).getByText('No podés desactivar tu propia cuenta.')).toBeTruthy();
+    });
+
+    it.each([
+      ['LAST_SETUP_MANAGER', 'No se puede desactivar: es la única persona que administra la configuración. Dale ese permiso a otra persona primero.'],
+      ['CANNOT_DEACTIVATE_SELF', 'No podés desactivar tu propia cuenta.'],
+      ['USER_NOT_FOUND', 'Esa persona ya no existe.'],
+    ])('%s becomes a plain toast and the person stays active', async (code, text) => {
+      fake.adminReply.deactivate = { status: code === 'USER_NOT_FOUND' ? 404 : 409, body: { code, message: 'x' } };
+      await openDetail('u1', 'Ana');
+      press('Desactivar');
+      fireEvent.click(within(await confirmDialog('Desactivar a Ana')).getByRole('button', { name: 'Desactivar' }));
+      const toasts = await screen.findAllByText(text);
+      expect(toasts.length).toBeGreaterThan(0);
+      expect(document.body.textContent).not.toMatch(/LAST_SETUP|CANNOT_DEACT|USER_NOT/);
+      expect(within(side()).getByText('Activo')).toBeTruthy();
+    });
+
+    it('a server failure offers Reintentar, which repeats the deactivation', async () => {
+      fake.adminReply.deactivate = { status: 500, body: { code: 'INTERNAL', message: 'x' } };
+      await openDetail('u1', 'Ana');
+      press('Desactivar');
+      fireEvent.click(within(await confirmDialog('Desactivar a Ana')).getByRole('button', { name: 'Desactivar' }));
+      expect(await screen.findByText('No pudimos desactivar a Ana. Probá de nuevo.')).toBeTruthy();
+      delete fake.adminReply.deactivate;
+      fireEvent.click(await toastButton('Reintentar'));
+      expect(await screen.findByText('Desactivamos a Ana.')).toBeTruthy();
+    });
+  });
+
+  it('no technical text anywhere in the detail', async () => {
+    await openDetail('u1', 'Ana');
+    expect(document.body.textContent).not.toMatch(/\b[A-Z]{2,}_[A-Z_]+\b|\/api\/|Próximamente/);
   });
 });
