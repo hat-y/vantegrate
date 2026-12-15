@@ -16,6 +16,12 @@ kill_after() {
 }
 
 
+# The compose services (Postgres on 5433, MinIO on 9000) are one shared stack owned by project
+# `vantegrate` (the main checkout). A git worktree would otherwise derive its own compose project
+# from its directory name, find no running `minio` and fail `minio-init` (`lookup minio: no such
+# host`). Override with COMPOSE_PROJECT_NAME to use another stack. CI does not use compose.
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-vantegrate}"
+
 export PATH="$HOME/.orbstack/bin:/opt/homebrew/bin:$PATH"
 PGHOST_NAME="${PGHOST_NAME:-127.0.0.1}"
 PGPORT_NAME="${PGPORT_NAME:-5433}"

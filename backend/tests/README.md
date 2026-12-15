@@ -23,6 +23,11 @@ docker compose up -d --wait               # pgvector/pgvector:pg17 (postgres:17 
 docker compose down -v                    # wipe the volume (re-runs initdb)
 ```
 
+The runners force the compose project name `vantegrate` (`COMPOSE_PROJECT_NAME`, default set in
+`scripts/contracts/lib-db.sh`), so from a git worktree they reuse the shared Postgres and MinIO of the
+main checkout instead of a new, empty compose project (whose `minio-init` fails with
+`lookup minio ... no such host`). Set `COMPOSE_PROJECT_NAME` to use a different stack.
+
 Port 5433 on purpose: a brew Postgres on 5432 is not used by our scripts. On first start the
 container's initdb hook (`backend/db/docker-initdb.sh`) runs `backend/db/bootstrap.sql` with dev
 passwords from the environment (`POSTGRES_PASSWORD` default `postgres_dev`,

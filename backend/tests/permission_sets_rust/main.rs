@@ -85,7 +85,10 @@ fn key(prefix: &str) -> String {
 
 /// A new user of the host's tenant without any capability: `(id, token)`.
 async fn new_user(host: &str, admin: &str) -> (String, String) {
-    let email = format!("{}@example.test", key("psu"));
+    new_user_with_email(host, admin, format!("{}@example.test", key("psu"))).await
+}
+
+async fn new_user_with_email(host: &str, admin: &str, email: String) -> (String, String) {
     let body = json!({ "email": email, "displayName": "PS User" });
     let res = call(
         Method::POST,
@@ -825,6 +828,12 @@ async fn the_user_catalog_lists_email_role_and_state_sorted_by_email() {
     let h = host("acme");
     let a = admin(&h).await;
     let (uid, _) = new_user(&h, &a).await;
+    // Two emails whose order depends on the database collation: a linguistic one (en_US.utf8)
+    // ignores the `-` and puts `…er-…` first, bytewise order puts `…-…` first. The contract is
+    // bytewise (`COLLATE "C"`), so prod, CI and a local en_US Postgres agree.
+    let stem = key("coll");
+    new_user_with_email(&h, &a, format!("{stem}-x@example.test")).await;
+    new_user_with_email(&h, &a, format!("{stem}er-x@example.test")).await;
     let res = call(Method::GET, &h, "/api/v1/users", Some(&a), None).await;
     assert_eq!(res.status, 200, "{}", res.body);
     let users = res.body["users"].as_array().unwrap();
