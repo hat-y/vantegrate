@@ -669,12 +669,22 @@ async fn me(
     State(state): State<AppState>,
     SessionPrincipal(principal): SessionPrincipal,
 ) -> Result<Json<MeResponse>, ApiError> {
-    let default_app_slug = default_app_of(&state, &principal).await?;
+    let mut tx = crate::permission_sets::begin(&state, &principal.tenant).await?;
+    let default_app_slug = default_app_of(&mut tx, &principal).await?;
+    // Last on purpose: a failed statement aborts the transaction, and the label is cosmetic.
+    let permission_set_label = match tx.main_permission_set_label(principal.user.id).await {
+        Ok(label) => label,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not load the main permission set label for /me");
+            None
+        }
+    };
     Ok(Json(MeResponse {
         user: MeUser {
             email: principal.user.email.clone(),
             role_key: principal.role_key.clone(),
             display_name: principal.user.display_name.clone(),
+            permission_set_label,
             permissions: principal.capabilities.permissions(),
             must_change_password: principal.user.must_change_password,
         },
@@ -686,10 +696,9 @@ async fn me(
 /// The default app of the user's first group (label, case-insensitive, then key) that has one
 /// the user can see (see `MeResponse::default_app_slug`).
 async fn default_app_of(
-    state: &AppState,
+    tx: &mut vantegrate_core_store::TenantTx,
     principal: &crate::capability::Principal,
 ) -> Result<Option<String>, ApiError> {
-    let mut tx = crate::permission_sets::begin(state, &principal.tenant).await?;
     let mut groups = tx
         .user_group_default_apps(principal.user.id)
         .await

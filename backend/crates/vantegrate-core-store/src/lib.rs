@@ -27,6 +27,7 @@ pub mod orders;
 pub mod password_tokens;
 pub mod permission_sets;
 pub mod product_media;
+pub mod profile;
 pub mod rbac;
 pub mod records;
 pub mod secrets;

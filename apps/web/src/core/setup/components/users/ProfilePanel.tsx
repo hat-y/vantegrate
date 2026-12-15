@@ -1,11 +1,11 @@
 'use client';
 
 import React from 'react';
-import { Mail } from 'lucide-react';
+import { Mail, Pencil } from 'lucide-react';
 import type { AssignableUser } from '@vantegrate/api-types';
 import StatusBadge from '@/core/components/ui/StatusBadge';
 import { userStateLabel } from '../../users/access';
-import { setupBtnPrimary } from '../ui';
+import { setupBtn, setupBtnPrimary } from '../ui';
 
 /** Up to two initials of the name; the email's first letter when there is no name. */
 export function initialsOf(user: Pick<AssignableUser, 'displayName' | 'email'>): string {
@@ -36,10 +36,12 @@ const HINT = 'mt-1 text-xs text-text-muted';
 /** Right column of the user detail: who the person is, how they get in and their state. */
 export function ProfilePanel({
   user,
+  onRename,
   linkBusy,
   onSendLink,
 }: {
   user: AssignableUser;
+  onRename: () => void;
   linkBusy: boolean;
   onSendLink: () => void;
 }) {
@@ -61,7 +63,15 @@ export function ProfilePanel({
             <StatusBadge status={user.isActive ? 'success' : 'neutral'}>{userStateLabel(user)}</StatusBadge>
           </div>
         </div>
-        <SoonRow label="Editar nombre" />
+        <button
+          type="button"
+          className={`${setupBtn} mb-2 w-full justify-start`}
+          aria-label={`Editar nombre de ${user.email}`}
+          onClick={onRename}
+        >
+          <Pencil className="size-4 shrink-0" aria-hidden="true" />
+          Editar nombre
+        </button>
         <SoonRow label="Cambiar email" />
         <p className={HINT}>Al cambiar el email avisaremos a los dos correos.</p>
       </section>

@@ -1156,6 +1156,19 @@ export interface CurrencySettingDto {
 	currency: string;
 }
 
+/**
+ * `PUT /api/v1/me/display-name` and `PUT /api/v1/admin/users/{id}/display-name` request (user-profile
+ * S2): trimmed, 1..=120 characters, no control characters.
+ */
+export interface DisplayNameRequest {
+	displayName?: string;
+}
+
+/** Response of both display-name routes: the name as stored (trimmed). */
+export interface DisplayNameResponse {
+	displayName: string;
+}
+
 /** `PATCH /api/v1/users/:id/permission-sets/:key` body: the member must be present, `null` clears. */
 export interface ExpirationRequest {
 	expirationDate?: string;
@@ -1314,6 +1327,12 @@ export interface MeUser {
 	email: string;
 	role_key?: string;
 	displayName: string;
+	/**
+	 * Main permission set shown under the name (user-profile S1, L6): the set that grants
+	 * `setup:manage` if the user has one (directly or through a group), else the first assigned
+	 * by label; `null` without sets. The hierarchy role is never used.
+	 */
+	permissionSetLabel?: string;
 	permissions: string[];
 	/**
 	 * A temporary password is still in place (S29): every route except `/me`, `/logout`,

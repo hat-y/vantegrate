@@ -26,6 +26,7 @@ import type { CatalogContext } from '../permission-set-groups/grantPhrase';
 import { SetupPageHeader, SetupSection, setupBtn, setupBtnPrimary } from '../ui';
 import { AbilitiesCard } from './AbilitiesCard';
 import { AssignModal, type AssignKind, type AssignOption } from './AssignModal';
+import { RenameUserModal } from '../RenameUserModal';
 import { PermissionRowMenu } from './PermissionRowMenu';
 import { ProfilePanel } from './ProfilePanel';
 
@@ -59,12 +60,15 @@ export function UserDetail({
   accessFailed,
   onRetryAccess,
   onBack,
+  onRenamed,
 }: {
   user: AssignableUser;
   access: UserAccess | undefined;
   accessFailed: boolean;
   onRetryAccess: () => void;
   onBack: () => void;
+  /** The name was saved: the caller refreshes the users list. */
+  onRenamed: () => void;
 }) {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -72,6 +76,7 @@ export function UserDetail({
   const { showConfirm, dialog } = useConfirm();
   const [busy, setBusy] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
+  const [renaming, setRenaming] = useState(false);
 
   const held = access?.byUser[user.id] ?? NO_ACCESS;
 
@@ -273,7 +278,7 @@ export function UserDetail({
           <AbilitiesCard apps={abilities} loading={!!access && !catalogsSettled} />
         </div>
 
-        <ProfilePanel user={user} linkBusy={busy === 'link'} onSendLink={() => void sendLink()} />
+        <ProfilePanel user={user} onRename={() => setRenaming(true)} linkBusy={busy === 'link'} onSendLink={() => void sendLink()} />
       </div>
 
       {assigning && access ? (
@@ -282,6 +287,17 @@ export function UserDetail({
           busy={busy === 'set-add' || busy === 'group-add'}
           onAssign={(kind, option) => void assign(kind, option)}
           onClose={() => setAssigning(false)}
+        />
+      ) : null}
+      {renaming ? (
+        <RenameUserModal
+          user={user}
+          onClose={() => setRenaming(false)}
+          onRenamed={(renamed, displayName) => {
+            setRenaming(false);
+            onRenamed();
+            toast({ title: `Guardamos el nombre de ${renamed.email}: ${displayName}`, type: 'success' });
+          }}
         />
       ) : null}
       {dialog}
