@@ -26,6 +26,7 @@ mod run;
 mod tools;
 mod turn;
 mod user;
+pub mod voice;
 mod write_tools;
 
 use std::convert::Infallible;
@@ -140,6 +141,8 @@ pub fn routes() -> Router<AppState> {
         .route("/prefs", get(user::read_prefs).put(user::write_prefs))
         .route("/suggestions", get(user::suggestions))
         .route("/threads/{id}/attachments", post(attachments::upload))
+        .route("/threads/{id}/voice", post(voice::transcribe))
+        .route("/voice/config", get(voice::config))
         .route("/attachments/config", get(attachments::config))
         .route(
             "/attachments/{id}",
@@ -400,6 +403,7 @@ async fn read_thread(
                         .collect::<Vec<_>>(),
                 )
                 .filter(|list| !list.is_empty()),
+                voice_seconds: m.voice_seconds.and_then(|s| u32::try_from(s).ok()),
             })
         })
         .collect();
@@ -450,6 +454,15 @@ async fn run(
         .map_err(|e| internal(&e))?
         .ok_or_else(ApiError::not_found)?;
     let settings = tx.ai_settings().await.map_err(|e| internal(&e))?;
+    // A voice note needs the grant and the tenant setting again at send time, and a duration the
+    // setting allows. Its text is the transcript of `POST /threads/:id/voice`.
+    let voice_seconds = match req.voice_seconds {
+        None => None,
+        Some(seconds) => {
+            voice::ensure_allowed(&principal, settings.voice_enabled)?;
+            Some(voice::check_seconds(seconds, settings.max_voice_seconds)?)
+        }
+    };
     let spent = tx
         .ai_usage_month_to_date_micro_usd()
         .await
@@ -522,10 +535,14 @@ async fn run(
         .await
         .map_err(|e| internal(&e))?;
     attachments::note_earlier_files(&mut past, &earlier_files, &delimiter);
-    let message_row = tx
-        .insert_ai_message(thread.id, "user", &text, &serde_json::json!([]))
-        .await
-        .map_err(|e| internal(&e))?;
+    let message_row = match voice_seconds {
+        Some(seconds) => tx.insert_ai_voice_message(thread.id, &text, seconds).await,
+        None => {
+            tx.insert_ai_message(thread.id, "user", &text, &serde_json::json!([]))
+                .await
+        }
+    }
+    .map_err(|e| internal(&e))?;
     if !attachment_ids.is_empty() {
         let linked = tx
             .link_ai_attachments(message_row, thread.id, principal.user.id, &attachment_ids)

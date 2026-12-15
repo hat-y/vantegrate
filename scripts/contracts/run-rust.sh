@@ -330,7 +330,7 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 \
-    --skip writes:: --skip orders:: --skip stats:: --skip knowledge:: --skip permissions:: --skip attachments::
+    --skip writes:: --skip orders:: --skip stats:: --skip knowledge:: --skip permissions:: --skip attachments:: --skip voice:: --skip setup:: --skip conversations::
 # vantios_rust is split by module (lesson 7: the whole suite took ~212 s locally, 70% of its alarm,
 # and went past 300 s on the CI runner); every part keeps its own 300 s alarm.
 # writes:: alone then took ~231 s on CI (77%) and once went past 300 s, so it is split again:
@@ -353,6 +353,12 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 orders:: stats::
+# setup:: and conversations:: run apart (lesson 7): the first part reached 181 s (60%) with voice.
+echo "[rust] vantios_rust setup + conversations (Setup > VantiOS pages, profile drafts and publish, conversation diagnosis lists)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 setup:: conversations::
 # permissions:: runs apart (lesson 7): the first part reached 169 s (56%) once the read grants landed.
 echo "[rust] vantios_rust permissions (tools offered per grant and screen capability, per-app read grants)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
@@ -372,6 +378,14 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 attachments::
+# voice:: runs apart as well (lesson 7): its own partition and 300 s alarm. It needs the stand-in
+# OpenRouter for `/api/v1/audio/transcriptions` and the main server's object storage (to prove no
+# audio is ever stored there).
+echo "[rust] vantios_rust voice (grant + setting, duration/size bounds, magic-byte validation, one transcription then the audio is discarded, ledger row, budget pause, provider failures leave nothing, the model receives text only, voice-note mark)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" OPENROUTER_STUB_ADDR="$HOST:$OPENROUTER_STUB_PORT" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 300; exec @ARGV' cargo test -p vantegrate-integration-tests --test vantios_rust -- --ignored --test-threads=1 voice::
 
 echo "[rust] assistant_runtime_rust (assistant runtime: licence then setup:manage, draft lifecycle + generated template + validation, preview, publish replaces the previous published row, archive, duplicate, personality, chat-test against a stand-in OpenRouter with the draft prompt, chat-test-real against a stand-in n8n with the published prompt, n8n published read behind the provider gate, audit rows, tenant isolation)"
 TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \

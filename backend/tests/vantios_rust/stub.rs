@@ -21,6 +21,13 @@
 //! one (`vendor/free-model`, price "0") and one without tool support (`vendor/no-tools`, which
 //! the catalogue must drop).
 //!
+//! It also answers `POST /api/v1/audio/transcriptions` (voice notes, S8 of vantios-knowledge) and
+//! records those calls apart (`transcriptions_since`). What it answers depends on the audio bytes the
+//! request carries (`input_audio.data`, base64), so a test chooses the outcome with the audio:
+//! `SAY:<text>;` is the transcript (default `hola`), `FAIL:<status>;` answers that HTTP status,
+//! `NOCOST;` leaves the cost out of `usage`, `EMPTY;` answers an empty transcript. A normal answer
+//! is `{"text": ..., "usage": {"seconds": 12, "cost": 0.000123}}` (123 micro-USD).
+//!
 //! Every answered call reports usage 1000 prompt tokens (400 cached) and 20 completion tokens.
 
 use std::net::TcpListener as StdListener;
@@ -33,6 +40,7 @@ use tokio::net::{TcpListener, TcpStream};
 
 const PATH: &str = "/api/v1/chat/completions";
 const MODELS_PATH: &str = "/api/v1/models";
+const TRANSCRIPTION_PATH: &str = "/api/v1/audio/transcriptions";
 
 /// The `/models` body. Prices are decimal strings in USD per token.
 pub(crate) fn models_body() -> Value {
@@ -142,6 +150,53 @@ impl Call {
 fn calls() -> &'static Mutex<Vec<Call>> {
     static CALLS: OnceLock<Mutex<Vec<Call>>> = OnceLock::new();
     CALLS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn transcriptions() -> &'static Mutex<Vec<Call>> {
+    static CALLS: OnceLock<Mutex<Vec<Call>>> = OnceLock::new();
+    CALLS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+pub(crate) fn transcription_count() -> usize {
+    transcriptions().lock().unwrap().len()
+}
+
+/// The transcription calls received after the first `n`.
+pub(crate) fn transcriptions_since(n: usize) -> Vec<Call> {
+    transcriptions().lock().unwrap()[n..].to_vec()
+}
+
+/// The reply of the transcription stand-in for one request body: status and JSON.
+fn transcription_reply(body: &Value) -> (u16, Value) {
+    use base64::Engine;
+    let audio = body["input_audio"]["data"]
+        .as_str()
+        .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok())
+        .map(|b| String::from_utf8_lossy(&b).to_string())
+        .unwrap_or_default();
+    let marker = |name: &str| {
+        audio
+            .split(&format!("{name}:"))
+            .nth(1)
+            .and_then(|r| r.split(';').next())
+            .map(str::to_string)
+    };
+    if let Some(status) = marker("FAIL").and_then(|s| s.parse::<u16>().ok()) {
+        return (
+            status,
+            json!({"error": {"code": status, "message": "stub failure"}}),
+        );
+    }
+    let text = if audio.contains("EMPTY;") {
+        String::new()
+    } else {
+        marker("SAY").unwrap_or_else(|| "hola".into())
+    };
+    let mut usage = json!({"seconds": 12.0});
+    if !audio.contains("NOCOST;") {
+        usage["cost"] = json!(0.000123);
+    }
+    (200, json!({"text": text, "usage": usage}))
 }
 
 pub(crate) fn count() -> usize {
@@ -318,6 +373,19 @@ async fn serve(mut stream: TcpStream) -> std::io::Result<()> {
         let reply = models_body().to_string();
         let head = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+            reply.len()
+        );
+        return write_all(&mut stream, &head).await;
+    }
+    if path == TRANSCRIPTION_PATH {
+        transcriptions()
+            .lock()
+            .unwrap()
+            .push(Call { body: body.clone() });
+        let (status, reply) = transcription_reply(&body);
+        let reply = reply.to_string();
+        let head = format!(
+            "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
             reply.len()
         );
         return write_all(&mut stream, &head).await;

@@ -1125,6 +1125,7 @@ mod tests {
             content: content.into(),
             tool_trace: json!([]),
             created_at: when,
+            voice_seconds: None,
         }
     }
 

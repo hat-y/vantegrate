@@ -24,6 +24,7 @@ mod stats;
 mod stub;
 mod threads;
 mod turns;
+mod voice;
 mod writes;
 
 use std::time::Instant;

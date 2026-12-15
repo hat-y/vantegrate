@@ -450,6 +450,7 @@ mod tests {
             content: text.into(),
             tool_trace: Value::Array(vec![]),
             created_at: Utc::now(),
+            voice_seconds: None,
         }
     }
 
