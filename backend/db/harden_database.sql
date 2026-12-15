@@ -8,6 +8,7 @@
 -- * vantegrate_app may only CONNECT and USE the schema; table privileges are explicit GRANTs in
 --   the migrations (no ALTER DEFAULT PRIVILEGES).
 -- * The app search_path is pinned in this database. Roles are cluster-wide, hence IN DATABASE.
+-- * The `vector` extension (pgvector) exists in schema public (see the end of this file).
 SELECT format('ALTER DATABASE %I OWNER TO vantegrate_migrator', current_database()) \gexec
 SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database()) \gexec
 SELECT format('REVOKE ALL ON DATABASE %I FROM vantegrate_app', current_database()) \gexec
@@ -21,3 +22,8 @@ GRANT USAGE ON SCHEMA public TO vantegrate_app;
 GRANT ALL ON SCHEMA public TO vantegrate_migrator;
 
 SELECT format('ALTER ROLE vantegrate_app IN DATABASE %I SET search_path = public', current_database()) \gexec
+
+-- pgvector (VantiOS knowledge search, migration 0060). `vector` is not a trusted extension, so a
+-- superuser creates it here and the migration only checks that it exists (the migrator is not a
+-- superuser). The image must ship it: pgvector/pgvector:pg17 (docker-compose.yml, CI, prod).
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;

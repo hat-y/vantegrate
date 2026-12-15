@@ -15,6 +15,8 @@ Invalidación de caché atómica incrementando `meta_version` en la misma transa
 - **Secretos de clientes:** cifrados en reposo con KMS / *Envelope Encryption* por tenant (nunca en `config_json`).
 - **Seguridad en CI:** `cargo audit` y `pnpm audit` bloqueantes ante vulnerabilidades críticas; CORS restringido dinámicamente por subdominio de tenant.
 - **Noisy Neighbor & Observabilidad:** rate limiting y cuotas LLM por `tenant_id`; logs JSON + trazas OpenTelemetry con `tenant_id`, `user_id`, `request_id`; tareas > 2 s en cola asíncrona con `idempotency_key` y Dead-Letter Queue.
+- **Imagen de Postgres:** `pgvector/pgvector:pg17` en `docker-compose.yml`, en el servicio de CI (`.github/workflows/backend.yml`) y por defecto en `ops/compose/docker-compose.prod.yml` (`POSTGRES_IMAGE`; un host existente lo tiene fijo en su `vars.env`, hay que cambiarlo a mano). Es `postgres:17` más la extensión `vector` (búsqueda de conocimiento de VantiOS); el cambio de imagen es un reinicio y los datos quedan. Pasos de despliegue y de vuelta atrás: `docs/runbooks/pgvector.md`. Los runners de contratos (`scripts/contracts/lib-db.sh`) recrean el Postgres de compose si todavía corre `postgres:17`.
+- **Embeddings de OpenRouter:** `POST /api/v1/embeddings` (`VANTIOS_EMBEDDING_MODEL`, misma clave `CHAT_OPENROUTER_KEY` que el chat), un intento sin reintento, la clave nunca se loguea; es opcional: sin clave o con la llamada caída el conocimiento se busca solo por texto y `migrate` no falla.
 - **Migraciones Zero-Downtime:** patrón estricto Expand & Contract; backups PITR + exportación lógica por `tenant_id`.
 
 ### Trabajos en segundo plano (cola en Postgres, T38, ADR-0001 D44)

@@ -78,6 +78,10 @@ x-server-env: &server-env
   CHAT_OPENROUTER_KEY: ${CHAT_OPENROUTER_KEY:-}
   CHAT_OPENROUTER_MODEL: ${CHAT_OPENROUTER_MODEL:-}
   CHAT_OPENROUTER_TIMEOUT_MS: ${CHAT_OPENROUTER_TIMEOUT_MS:-}
+  # Embedding model of the VantiOS knowledge search (blank = openai/text-embedding-3-small, 1536
+  # dimensions). The API and `migrate` must use the same one: `migrate` writes the vectors, the API
+  # searches only the rows made by its own model.
+  VANTIOS_EMBEDDING_MODEL: ${VANTIOS_EMBEDDING_MODEL:-}
   META_GRAPH_BASE_URL: ${META_GRAPH_BASE_URL:-}
   META_TIMEOUT_MS: ${META_TIMEOUT_MS:-}
   # S3-compatible object storage (blank endpoint/bucket/keys = not configured; the TS deploy has
@@ -167,6 +171,11 @@ services:
     restart: "no"
     environment:
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?MIGRATION_DATABASE_URL is required (role vantegrate_migrator)}
+      # `migrate` embeds the global knowledge chunks (VantiOS knowledge search). Blank key = it skips
+      # that step with a warning and the search works on text alone; it never fails `migrate`.
+      CHAT_OPENROUTER_URL: ${CHAT_OPENROUTER_URL:-}
+      CHAT_OPENROUTER_KEY: ${CHAT_OPENROUTER_KEY:-}
+      VANTIOS_EMBEDDING_MODEL: ${VANTIOS_EMBEDDING_MODEL:-}
     networks:
       - backend-db
     depends_on:
@@ -206,7 +215,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: ${POSTGRES_IMAGE:-postgres:17}
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17}
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
