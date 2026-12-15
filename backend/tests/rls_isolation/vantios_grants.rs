@@ -56,7 +56,7 @@ async fn vantios_tools_of(
 }
 
 /// The four tools of migration 0047 (the models grant came later, with 0053, and the
-/// conversations one with 0055, the knowledge one with 0056).
+/// conversations one with 0055, the knowledge one with 0059).
 fn all_four() -> Vec<String> {
     let mut all: Vec<String> = VANTIOS_TOOLS
         .iter()
@@ -355,15 +355,15 @@ async fn migration_0055_gives_the_conversations_grant_to_setup_managers_only_onc
 }
 
 fn knowledge_backfill_sql() -> &'static str {
-    include_str!("../../migrations/0056_vantios_knowledge.sql")
+    include_str!("../../migrations/0059_vantios_knowledge.sql")
         .split("-- @backfill\n")
         .nth(1)
-        .expect("marker in migration 0056")
+        .expect("marker in migration 0059")
 }
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn migration_0056_gives_the_knowledge_grant_to_every_set_that_can_use_vantios_once() {
+async fn migration_0059_gives_the_knowledge_grant_to_every_set_that_can_use_vantios_once() {
     let pool = pool(1).await;
     let acme = tenant_id(&pool, "acme").await;
     let mut tx = pool.begin().await.unwrap();
