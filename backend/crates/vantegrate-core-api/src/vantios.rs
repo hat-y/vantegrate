@@ -58,7 +58,7 @@ use crate::error::ApiError;
 use crate::modules::{RequireModule, Vantios};
 use crate::navigation::assemble_navigation;
 use crate::permission_sets::{begin, internal};
-use crate::vantios_prompt::{RuntimeContext, VantiosApp, new_data_delimiter};
+use crate::vantios_prompt::{RuntimeContext, VantiosApp, licensed_app_labels, new_data_delimiter};
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use vantegrate_core_types::vantios::{TOOL_KNOWLEDGE, TOOL_VANTIOS};
@@ -517,6 +517,7 @@ async fn run(
             .and_then(|c| c.record_id)
             .map(|r| r.to_string()),
         now: chrono::Utc::now(),
+        licensed_apps: licensed_app_labels(&principal.modules),
     };
     let mut messages = run::system_messages(profile.as_ref(), app, &runtime);
     messages.extend(run::history_window(&past));

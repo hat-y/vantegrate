@@ -495,6 +495,7 @@ mod tests {
             tab_label: Some("Documentos".into()),
             record_id: None,
             now: Utc::now(),
+            licensed_apps: vec![],
         };
         let text: String = system_messages(Some(&profile), VantiosApp::Arconte, &runtime)
             .into_iter()
