@@ -6,7 +6,7 @@ import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { VantiosUsagePage } from '../VantiosUsagePage';
 import { VANTIOS_USER_CAP_UI_ENABLED } from '../flags';
-import { EMPTY_USAGE, MODELS_SETTINGS, SETTINGS, json, stubVantiosApi, type Api } from './fixtures';
+import { EMPTY_USAGE, USAGE, MODELS_SETTINGS, SETTINGS, json, stubVantiosApi, type Api } from './fixtures';
 
 let api: Api;
 
@@ -38,6 +38,28 @@ const kpi = (label: string) => screen.getByText(label).parentElement as HTMLElem
 // 13 days (9 weekdays at 4.155.556 and 4 weekend days at 950.000 micro-USD) projects the other
 // 18 days (14 weekdays, 4 weekend days) to US$ 61,98: US$ 103,18 for the month.
 describe('Setup > VantiOS > Consumo y topes', () => {
+  it('splits the month by app in a «Por app» card, with the rows without app as «Sin app»', async () => {
+    await renderPage();
+    const card = (await screen.findByRole('heading', { name: 'Por app' })).closest('section') as HTMLElement;
+    const rows = within(card).getAllByRole('row').slice(1);
+    const cells = rows.map((r) => within(r).getAllByRole('cell', { hidden: true }).map((c) => c.textContent));
+    expect(rows.map((r) => within(r).getByRole('rowheader').textContent)).toEqual([
+      'Arconte 59 %',
+      'Sellium 37 %',
+      'Sin app 2 %',
+    ]);
+    expect(cells).toEqual([['21.000', 'US$ 24,70'], ['13.200', 'US$ 15,60'], ['1.000', 'US$ 0,90']]);
+    expect(USAGE.byApp.reduce((n, a) => n + a.costMicroUsd, 0)).toBe(USAGE.monthToDateMicroUsd);
+  });
+
+  it('says so when no app used VantiOS this month', async () => {
+    api.usage = EMPTY_USAGE;
+    await renderPage();
+    const card = (await screen.findByRole('heading', { name: 'Por app' })).closest('section') as HTMLElement;
+    expect(within(card).getByText('Sin consumo por app este mes')).toBeTruthy();
+    expect(within(card).queryByRole('table')).toBeNull();
+  });
+
   it('shows the four KPI tiles with the month\'s real numbers', async () => {
     await renderPage();
     await screen.findByText('Gastado este mes');

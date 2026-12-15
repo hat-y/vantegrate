@@ -1188,6 +1188,14 @@ pub struct AiUsageByDay {
     pub cost_micro_usd: i64,
 }
 
+/// What one app spent this month; `app` is `None` for the rows that belong to no app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiUsageByApp {
+    pub app: Option<String>,
+    pub uses: i64,
+    pub cost_micro_usd: i64,
+}
+
 /// What one model spent this month.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiUsageByModel {
@@ -1428,6 +1436,32 @@ impl TenantTx {
             .into_iter()
             .map(|(day, cost_micro_usd)| AiUsageByDay {
                 day,
+                cost_micro_usd,
+            })
+            .collect())
+    }
+
+    /// This month's (Buenos Aires) uses (ledger rows) and cost per app, biggest cost first. The app
+    /// of a row is its run's app (the run context's label, else the thread's slug), lower-cased;
+    /// rows with no run (voice, knowledge search) or an unknown run are `None`.
+    pub async fn ai_usage_by_app(&mut self) -> Result<Vec<AiUsageByApp>, StoreError> {
+        let rows: Vec<(Option<String>, i64, i64)> = sqlx::query_as(
+            "SELECT lower(btrim(COALESCE(NULLIF(btrim(c.app_label), ''), t.app_slug))) AS app, \
+                    COUNT(*)::bigint, SUM(l.cost_micro_usd)::bigint \
+             FROM ai_usage_ledger l \
+             LEFT JOIN ai_run_contexts c ON c.run_id = l.run_id AND c.tenant_id = l.tenant_id \
+             LEFT JOIN ai_threads t ON t.id = c.thread_id AND t.tenant_id = c.tenant_id \
+             WHERE l.created_at >= $1 \
+             GROUP BY app ORDER BY SUM(l.cost_micro_usd) DESC, app NULLS LAST",
+        )
+        .bind(month_start(Utc::now()))
+        .fetch_all(&mut **self)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(app, uses, cost_micro_usd)| AiUsageByApp {
+                app: app.filter(|a| !a.is_empty()),
+                uses,
                 cost_micro_usd,
             })
             .collect())

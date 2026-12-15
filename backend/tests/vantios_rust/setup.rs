@@ -1834,6 +1834,140 @@ async fn usage_adds_the_daily_series_and_the_split_by_model_in_the_buenos_aires_
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn usage_splits_the_month_by_app_and_the_parts_add_up_to_the_total() {
+    reset_ledger().await;
+    set_settings(true, 5000, "degrade").await;
+    let token = admin().await;
+    let user = sub(&user_with_exact(&[]).await);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool).await;
+    // Two threads: Arconte (the run context names the app) and Sellium (only the thread does).
+    let (arconte_thread, sellium_thread) = (Uuid::now_v7(), Uuid::now_v7());
+    for (thread, slug) in [(arconte_thread, "arconte"), (sellium_thread, "sellium")] {
+        sqlx::query(
+            "INSERT INTO ai_threads (id, tenant_id, user_id, title, app_slug) \
+             VALUES ($1, $2, $3, 'Por app', $4)",
+        )
+        .bind(thread)
+        .bind(tenant)
+        .bind(user)
+        .bind(slug)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let (arconte_run, arconte_run_2, sellium_run) =
+        (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    for (run, thread, label) in [
+        (arconte_run, arconte_thread, Some("Arconte")),
+        (arconte_run_2, arconte_thread, Some("Arconte")),
+        (sellium_run, sellium_thread, None),
+    ] {
+        sqlx::query(
+            "INSERT INTO ai_run_contexts (run_id, tenant_id, thread_id, app_label, core_version) \
+             VALUES ($1, $2, $3, $4, 'test')",
+        )
+        .bind(run)
+        .bind(tenant)
+        .bind(thread)
+        .bind(label)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    // (run, source, cost, month offset): two Arconte runs, one Sellium run, a voice row outside
+    // any thread, and an Arconte row from last month (out of every figure).
+    let rows: [(Option<Uuid>, &str, i64, &str); 5] = [
+        (
+            Some(arconte_run),
+            "chat_web",
+            1_000_000,
+            "interval '1 hour'",
+        ),
+        (
+            Some(arconte_run_2),
+            "chat_web",
+            500_000,
+            "interval '2 hours'",
+        ),
+        (Some(sellium_run), "chat_web", 750_000, "interval '3 hours'"),
+        (None, "voice", 100_000, "interval '4 hours'"),
+        (
+            Some(arconte_run),
+            "chat_web",
+            9_000_000,
+            "-interval '1 second'",
+        ),
+    ];
+    for (run, source, cost, offset) in rows {
+        sqlx::query(&format!(
+            "INSERT INTO ai_usage_ledger (id, tenant_id, user_id, run_id, source, model, \
+             tokens_in, tokens_out, cost_micro_usd, created_at) \
+             VALUES ($1, $2, $3, $4, $5, 'm/alpha', 10, 1, $6, \
+                     date_trunc('month', clock_timestamp() AT TIME ZONE 'America/Argentina/Buenos_Aires') \
+                     AT TIME ZONE 'America/Argentina/Buenos_Aires' + {offset})"
+        ))
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(user)
+        .bind(run)
+        .bind(source)
+        .bind(cost)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let usage = admin_call(Method::GET, "/usage", &token, None).await;
+    usage.assert_status(200);
+    let by_app: Vec<(Option<String>, String, i64, i64, i64)> = usage.body["byApp"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            (
+                a["app"].as_str().map(str::to_string),
+                a["label"].as_str().unwrap().to_string(),
+                a["costMicroUsd"].as_i64().unwrap(),
+                a["costCents"].as_i64().unwrap(),
+                a["uses"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        by_app,
+        [
+            (
+                Some("arconte".to_string()),
+                "Arconte".to_string(),
+                1_500_000,
+                150,
+                2
+            ),
+            (
+                Some("sellium".to_string()),
+                "Sellium".to_string(),
+                750_000,
+                75,
+                1
+            ),
+            (None, "Sin app".to_string(), 100_000, 10, 1),
+        ]
+    );
+    let sum: i64 = by_app.iter().map(|a| a.2).sum();
+    assert_eq!(sum, usage.body["monthToDateMicroUsd"].as_i64().unwrap());
+    assert_eq!(usage.body["monthToDateMicroUsd"], 2_350_000);
+    reset_ledger().await;
+    reset_settings().await;
+    sqlx::query("DELETE FROM ai_threads WHERE id = ANY($1)")
+        .bind([arconte_thread, sellium_thread].to_vec())
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn usage_lists_every_person_with_their_status_against_the_cap() {
     reset_ledger().await;
     set_settings(true, 5000, "degrade").await;

@@ -212,6 +212,53 @@ function TierCard({
   );
 }
 
+function AppCard({ usage }: { usage: VantiosUsageDto }) {
+  const total = usage.monthToDateMicroUsd;
+  return (
+    <section className={cardClass} aria-labelledby="h-app">
+      <header className="mb-3">
+        <h2 id="h-app" className="font-display text-lg font-semibold text-text-main">
+          Por app
+        </h2>
+        <p className={`${hint} mt-0.5`}>
+          Gasto y usos del mes de cada app. «Sin app» reúne lo que no sale de una conversación, como la voz.
+        </p>
+      </header>
+      {usage.byApp.length === 0 ? (
+        <Empty title="Sin consumo por app este mes">Acá se reparte el gasto entre Arconte y Sellium.</Empty>
+      ) : (
+        <table className="w-full text-left text-sm">
+          <caption className="sr-only">Gasto del mes por app</caption>
+          <thead className="bg-surface-alt text-xs font-medium text-text-muted">
+            <tr>
+              <th scope="col" className="px-2 py-2 sm:px-3">
+                App
+              </th>
+              <th scope="col" className="px-2 py-2 text-right sm:px-3">
+                Usos
+              </th>
+              <th scope="col" className="px-2 py-2 text-right sm:px-3">
+                Gasto
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border-subtle">
+            {usage.byApp.map((a) => (
+              <tr key={a.app ?? 'none'}>
+                <th scope="row" className="px-2 py-2.5 font-semibold text-text-main sm:px-3">
+                  {a.label} <span className={`${hint} font-normal`}>{sharePercent(a.costMicroUsd, total)} %</span>
+                </th>
+                <td className="px-2 py-2.5 text-right tabular-nums sm:px-3">{nf0.format(a.uses)}</td>
+                <td className="px-2 py-2.5 text-right font-semibold tabular-nums sm:px-3">{usd(a.costMicroUsd)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 function PeopleCard({ usage }: { usage: VantiosUsageDto }) {
   const total = usage.monthToDateMicroUsd;
   return (
@@ -565,6 +612,7 @@ function UsageForm({ initial, canChooseModels }: { initial: VantiosSettingsDto; 
                 )}
               </section>
               <TierCard usage={usage} saved={saved} names={names} canChooseModels={canChooseModels} />
+              <AppCard usage={usage} />
             </>
           ) : null}
           {canChooseModels ? (

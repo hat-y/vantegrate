@@ -2647,6 +2647,18 @@ export interface VantiosThreadRenameRequest {
 	title: string;
 }
 
+/**
+ * What one app spent this month: the cost and the number of uses (ledger rows) it caused.
+ * `app` is `null` for the rows that belong to no app (labelled «Sin app»).
+ */
+export interface VantiosUsageAppDto {
+	app?: string;
+	label: string;
+	costMicroUsd: number;
+	costCents: number;
+	uses: number;
+}
+
 /** What one Buenos Aires calendar day of the month spent (only days with usage are listed). */
 export interface VantiosUsageDayDto {
 	/** `YYYY-MM-DD`, the day in Buenos Aires. */
@@ -2718,6 +2730,8 @@ export interface VantiosUsageDto {
 	byDay: VantiosUsageDayDto[];
 	/** Spend per model, biggest cost first. */
 	byModel: VantiosUsageModelDto[];
+	/** Spend per app (Arconte, Sellium, «Sin app»), biggest cost first; adds up to the total. */
+	byApp: VantiosUsageAppDto[];
 }
 
 /** `GET`/`PUT /api/v1/ai/prefs`: the caller's own panel preferences. */

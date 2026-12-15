@@ -88,6 +88,11 @@ export const USAGE: VantiosUsageDto = {
     model('google/gemini-2.5-pro', 410, 5_200_000, 480_000, 11_300_000),
     model('google/gemini-2.5-flash-lite', 21_400, 31_000_000, 6_750_000, 5_800_000),
   ],
+  byApp: [
+    { app: 'arconte', label: 'Arconte', costMicroUsd: 24_700_000, costCents: 2470, uses: 21_000 },
+    { app: 'sellium', label: 'Sellium', costMicroUsd: 15_600_000, costCents: 1560, uses: 13_200 },
+    { app: undefined, label: 'Sin app', costMicroUsd: 900_000, costCents: 90, uses: 1_000 },
+  ],
 };
 
 /** The month before anyone used VantiOS. */
@@ -99,6 +104,7 @@ export const EMPTY_USAGE: VantiosUsageDto = {
   users: [],
   byDay: [],
   byModel: [],
+  byApp: [],
   bySource: [],
 };
 

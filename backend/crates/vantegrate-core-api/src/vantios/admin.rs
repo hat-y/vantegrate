@@ -47,8 +47,8 @@ use vantegrate_core_types::vantios::{
     VantiosProfileContentDto, VantiosProfileDiffDto, VantiosProfileDto, VantiosProfileStatus,
     VantiosProfileVersionDto, VantiosProfileVersionSummaryDto, VantiosPublishResultDto,
     VantiosReviewDto, VantiosSettingsDto, VantiosSuggestedQuestion, VantiosTone,
-    VantiosUsageDayDto, VantiosUsageDto, VantiosUsageModelDto, VantiosUsageSourceDto,
-    VantiosUsageUserDto,
+    VantiosUsageAppDto, VantiosUsageDayDto, VantiosUsageDto, VantiosUsageModelDto,
+    VantiosUsageSourceDto, VantiosUsageUserDto,
 };
 
 use super::actions_catalog::CATALOG;
@@ -1152,6 +1152,17 @@ fn user_usage(u: AiUsageByUser, cap_cents: Option<i64>) -> VantiosUsageUserDto {
     }
 }
 
+/// The Spanish name of an app in the usage breakdown; an app this build does not know keeps its
+/// own name, and no app is «Sin app».
+fn app_usage_label(app: Option<&str>) -> String {
+    match app {
+        None => "Sin app".into(),
+        Some("arconte") => "Arconte".into(),
+        Some("sellium") => "Sellium".into(),
+        Some(other) => other.into(),
+    }
+}
+
 async fn read_usage(
     State(state): State<AppState>,
     guard: VantiosUsageViewer,
@@ -1166,6 +1177,7 @@ async fn read_usage(
     let sources = tx.ai_usage_by_source().await.map_err(|e| internal(&e))?;
     let by_day = tx.ai_usage_by_day().await.map_err(|e| internal(&e))?;
     let by_model = tx.ai_usage_by_model().await.map_err(|e| internal(&e))?;
+    let by_app = tx.ai_usage_by_app().await.map_err(|e| internal(&e))?;
     let (month_start, today, days_in_month) = buenos_aires_month_calendar(chrono::Utc::now());
     let users: Vec<VantiosUsageUserDto> = everyone
         .into_iter()
@@ -1214,6 +1226,16 @@ async fn read_usage(
                 tokens_out: m.tokens_out,
                 cost_micro_usd: m.cost_micro_usd,
                 cost_cents: cents(m.cost_micro_usd),
+            })
+            .collect(),
+        by_app: by_app
+            .into_iter()
+            .map(|a| VantiosUsageAppDto {
+                label: app_usage_label(a.app.as_deref()),
+                app: a.app,
+                cost_micro_usd: a.cost_micro_usd,
+                cost_cents: cents(a.cost_micro_usd),
+                uses: a.uses,
             })
             .collect(),
     }))
