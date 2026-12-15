@@ -279,14 +279,18 @@ impl TenantTx {
     /// Grants the console tools to every permission set holding `setup:manage` that does not have
     /// them yet (like the navigation grants; never widens or narrows an existing grant). Sets that
     /// already let their holders send also get `transfer` (assigning was part of send before the
-    /// split), so no operator loses the ability.
+    /// split), so no operator loses the ability. Sets managed from the repository are skipped: their grants
+    /// are exactly the file's (re-adding one here would be undone by the next `provision` sync).
     pub async fn seed_chat_console_grants(&mut self) -> Result<(), StoreError> {
         let execute = ActionMask::of(&[Action::Execute]);
         for tool in CONSOLE_TOOLS {
             self.grant_setup_managers("tool", tool, execute).await?;
         }
         let senders: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT permission_set_id FROM permission_set_grants              WHERE tenant_id = $1 AND resource_type = 'tool' AND resource_key = $2                AND (actions_mask & $3) = $3",
+            "SELECT g.permission_set_id FROM permission_set_grants g \
+             JOIN permission_sets s ON s.id = g.permission_set_id \
+             WHERE g.tenant_id = $1 AND g.resource_type = 'tool' AND g.resource_key = $2 \
+               AND (g.actions_mask & $3) = $3 AND NOT s.managed_by_repo",
         )
         .bind(self.tenant_id)
         .bind(TOOL_SEND)

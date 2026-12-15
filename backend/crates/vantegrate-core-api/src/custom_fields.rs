@@ -29,7 +29,7 @@ use crate::custom_objects::{
     MAX_LABEL_CHARS, actor, audit, bool_member, contains_nul, load_object, name_error, not_found,
     object_body, object_not_found, parse_id, reject_unknown, text_member,
 };
-use crate::error::ApiError;
+use crate::error::{ApiError, code};
 use crate::permission_sets::{begin, internal};
 use crate::validation::Fields;
 
@@ -334,7 +334,7 @@ async fn create(
     if input.kind == FieldKind::Lookup {
         check_lookup_target(&mut tx, &config).await?;
     }
-    let grants = access_grants(&mut tx, &input.field_access).await?;
+    let grants = access_grants(&mut tx, guard.principal.tenant.slug(), &input.field_access).await?;
     let created = tx
         .insert_field(&NewField {
             object_id: object.id,
@@ -388,6 +388,7 @@ async fn create(
 /// `SET_NOT_FOUND` for an unknown key. A set with an empty mask gets no row.
 async fn access_grants(
     tx: &mut TenantTx,
+    slug: &str,
     named: &[(String, bool, bool)],
 ) -> Result<Vec<(Uuid, String, ActionMask)>, ApiError> {
     let full = ActionMask::of(&[Action::Read, Action::Edit]);
@@ -410,6 +411,20 @@ async fn access_grants(
                 "No se encontró el conjunto de permisos",
             ));
         };
+        // A set managed from the repository keeps exactly the grants of its file.
+        if tx
+            .permission_set_is_managed(key)
+            .await
+            .map_err(|e| internal(&e))?
+            == Some(true)
+        {
+            return Err(ApiError::conflict(
+                code::PERMISSION_SET_MANAGED,
+                format!(
+                    "Este conjunto se gestiona desde el repositorio (deploy/tenants/{slug}.toml)."
+                ),
+            ));
+        }
         let mut actions = Vec::new();
         if *read || *edit {
             actions.push(Action::Read);
@@ -431,7 +446,7 @@ pub(crate) async fn grant_name_access(
     tx: &mut TenantTx,
     object: &ObjectRow,
 ) -> Result<(), ApiError> {
-    let grants = access_grants(tx, &[]).await?;
+    let grants = access_grants(tx, "", &[]).await?;
     let masks: Vec<(Uuid, ActionMask)> = grants.iter().map(|g| (g.0, g.2)).collect();
     let key = format!("{}.Name", object.permission_resource);
     tx.replace_field_grants(&key, &masks)

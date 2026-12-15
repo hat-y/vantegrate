@@ -942,6 +942,40 @@ async fn a_managed_set_is_synced_exactly_and_each_changed_set_leaves_one_audit_r
 
 #[tokio::test]
 #[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_managed_set_with_send_but_without_transfer_is_stable_across_runs() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+    let file = scratch.file(
+        &slug,
+        &with_operator(
+            &base,
+            &managed_operator("[\"tool.chat-console-send:execute\"]"),
+        ),
+    );
+    let first = provision(&file);
+    assert!(first.ok, "{}", first.stderr);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.unwrap();
+    let (flag, grants) = set_state(&pool, tenant, "operator").await;
+    assert!(flag);
+    assert_eq!(
+        grants,
+        [("tool".to_string(), "chat-console-send".to_string(), 1024)],
+        "the console re-grant leaves a managed set alone"
+    );
+    let rows = audit(&pool, tenant).await.len();
+
+    let again = provision(&file);
+    assert!(again.ok, "{}", again.stderr);
+    assert!(plan_lines(&again.stderr).is_empty(), "{}", again.stderr);
+    assert_eq!(audit(&pool, tenant).await.len(), rows, "no audit row");
+    assert_eq!(set_state(&pool, tenant, "operator").await.1, grants);
+}
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
 async fn an_unmanaged_set_keeps_its_extra_grants_and_only_gains_the_missing_ones() {
     let scratch = Scratch::new();
     let slug = new_slug();

@@ -165,3 +165,55 @@ async fn bad_field_access_is_404_or_400_and_creates_nothing() {
     .await;
     assert_eq!(api_names(&listed.body), ["Name__c"]);
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn field_access_naming_a_managed_set_is_409_and_creates_nothing() {
+    let host = host("acme");
+    let t = admin(&host).await;
+    let managed = new_set(&host, &t, &[]).await;
+    let n = sqlx::query(
+        "UPDATE permission_sets SET managed_by_repo = true \
+         WHERE key = $1 AND tenant_id = (SELECT id FROM tenants WHERE slug = 'acme')",
+    )
+    .bind(&managed)
+    .execute(&sql().await)
+    .await
+    .unwrap()
+    .rows_affected();
+    assert_eq!(n, 1);
+    let obj = object(&host, &t, &base("Fm")).await;
+    let (id, resource) = (
+        obj["id"].as_str().unwrap(),
+        obj["permissionResource"].as_str().unwrap(),
+    );
+    let body = json!({ "apiName": "Note", "label": "N", "kind": "text", "fieldAccess": [
+        { "permissionSetKey": managed, "read": true },
+    ]});
+    let res = field(&host, &t, id, body).await;
+    res.assert_problem(409, "PERMISSION_SET_MANAGED");
+    assert!(
+        res.body["detail"]
+            .as_str()
+            .unwrap()
+            .contains("se gestiona desde el repositorio (deploy/tenants/acme.toml)"),
+        "{}",
+        res.body
+    );
+    assert!(masks(resource, "Note__c").await.is_empty());
+    let listed = call(
+        Method::GET,
+        &host,
+        &format!("{ADMIN_PATH}/objects/{id}/fields"),
+        Some(&t),
+        None,
+    )
+    .await;
+    assert_eq!(api_names(&listed.body), ["Name__c"]);
+    assert!(
+        masks(resource, "Name")
+            .await
+            .iter()
+            .all(|(k, _)| *k != managed)
+    );
+}

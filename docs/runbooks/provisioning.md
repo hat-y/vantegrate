@@ -37,11 +37,24 @@ y deja `permission_sets.managed_by_repo = true`. Consecuencias:
   de administrador gestionado omite alguno.
 - Pasar un conjunto existente a `managed = true` **quita** lo que tenga en producción y no esté en el
   archivo: correr antes `dry_run` y revisar los `−`.
+- **Campos, objetos y pestañas nuevos**: los conjuntos de administrador gestionados no reciben acceso
+  por defecto a los campos, objetos o pestañas que se creen después (ese acceso por defecto es solo
+  para conjuntos no gestionados). Agregar esos grants al `.toml`. Crear un campo con `fieldAccess`
+  que nombre un conjunto gestionado se rechaza con 409 `PERMISSION_SET_MANAGED`.
 - Los conjuntos sin `managed` siguen como siempre: solo se agregan grants, nunca se quitan (y quitar un
   grant del archivo no lo quita en producción; la vista previa lo avisa).
 - Guardia de último admin: si el archivo dejaría al cliente sin un usuario activo con `setup:manage`,
   `provision` aborta ese tenant con un error claro y no escribe nada.
 - `provision` nunca borra un conjunto que salió del archivo.
+
+### Primer despliegue de esta función (orden obligatorio)
+
+1. Mergear el PR. El `provision` disparado por el push puede fallar contra la imagen vieja (todavía
+   sin la columna `managed_by_repo`): es inofensivo, no escribió nada.
+2. Esperar `backend-cd` (despliega la imagen nueva y aplica la migración `0070`).
+3. Por cada cliente: Actions › provision › Run workflow con `dry_run` marcado y revisar los `−`
+   (lo que se va a quitar de los conjuntos `managed = true`).
+4. Con los `−` revisados, volver a correr el workflow sin `dry_run`.
 
 ### Alta única de la configuración en GitHub (la hace una persona con permisos de admin del repo)
 
