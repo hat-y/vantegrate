@@ -804,6 +804,22 @@ pub struct VantiosUsageModelDto {
     pub cost_cents: i64,
 }
 
+/// What one app spent this month: the cost and the number of uses (ledger rows) it caused.
+/// `app` is `null` for the rows that belong to no app (labelled «Sin app»).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosUsageAppDto {
+    pub app: Option<String>,
+    pub label: String,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_micro_usd: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub cost_cents: i64,
+    #[typeshare(serialized_as = "i32")]
+    pub uses: i64,
+}
+
 /// `GET /api/v1/admin/vantios/usage`: the month so far (Buenos Aires month, from the 1st at 00:00 local time), integer money only.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -838,6 +854,8 @@ pub struct VantiosUsageDto {
     pub by_day: Vec<VantiosUsageDayDto>,
     /// Spend per model, biggest cost first.
     pub by_model: Vec<VantiosUsageModelDto>,
+    /// Spend per app (Arconte, Sellium, «Sin app»), biggest cost first; adds up to the total.
+    pub by_app: Vec<VantiosUsageAppDto>,
 }
 
 /// `GET /api/v1/ai/threads`: the caller's history, newest first.
