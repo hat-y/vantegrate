@@ -23,7 +23,9 @@ async fn thread_detail(thread: &str, token: &str) -> Value {
     res.body
 }
 
-async fn ledger_of(run: &str) -> Vec<(String, i32, i32, i32, i64, String, Option<Uuid>)> {
+pub(crate) async fn ledger_of(
+    run: &str,
+) -> Vec<(String, i32, i32, i32, i64, String, Option<Uuid>)> {
     sqlx::query_as(
         "SELECT model, tokens_in, tokens_cached, tokens_out, cost_micro_usd, source, user_id \
          FROM ai_usage_ledger WHERE run_id = $1 ORDER BY created_at",
@@ -350,7 +352,10 @@ async fn a_field_the_caller_cannot_read_never_reaches_the_model() {
 }
 
 /// A run the server refuses before streaming: its status, `Retry-After` and problem body.
-async fn refused_run(thread: &str, status: u16) -> (Option<reqwest::header::HeaderValue>, Value) {
+pub(crate) async fn refused_run(
+    thread: &str,
+    status: u16,
+) -> (Option<reqwest::header::HeaderValue>, Value) {
     refused_run_as(&admin().await, thread, status).await
 }
 

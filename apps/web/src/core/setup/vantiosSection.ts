@@ -1,4 +1,4 @@
-import type { SetupSection } from '@/core/setup/types';
+import type { SetupItem, SetupSection } from '@/core/setup/types';
 
 /** Module licence key that unlocks the VantiOS entries in Setup → Administración. */
 export const VANTIOS_MODULE_KEY = 'vantios';
@@ -52,4 +52,19 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
       REQUIRES_PERMISSION: VANTIOS_CONVERSATIONS_PERMISSION,
     },
   ],
+};
+
+/**
+ * «Modelo de IA» of an app (S13): the principal and savings model VantiOS uses inside that app. It
+ * lives in the Setup of the app, needs the VantiOS licence AND the grant `tool.vantios-models:execute`
+ * (so only administrators see it), and without a choice of its own the app uses the models of
+ * Consumo y topes.
+ */
+export const VANTIOS_APP_MODELS_ITEM: SetupItem = {
+  ID: 'modelo-ia',
+  LABEL: 'Modelo de IA',
+  DESCRIPTION: 'Elegí con qué modelo responde VantiOS dentro de esta app, o usá el de Consumo y topes.',
+  KEYWORDS: 'vantios ia modelo principal ahorro openrouter',
+  REQUIRES_MODULE: VANTIOS_MODULE_KEY,
+  REQUIRES_PERMISSION: VANTIOS_MODELS_PERMISSION,
 };

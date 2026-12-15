@@ -3,6 +3,7 @@ import type {
   VantiosConversationDetailDto,
   VantiosConversationListDto,
   VantiosActionDto,
+  VantiosAppModelsDto,
   VantiosModelCatalogDto,
   VantiosModelsSettingsDto,
   VantiosProfileContentDto,
@@ -32,6 +33,10 @@ export class AdminApiError extends Error {
 }
 
 const BASE = '/api/setup/vantios';
+
+/** The apps whose Setup chooses its own VantiOS models (S13). */
+export type VantiosAppSlug = 'arconte' | 'sellium';
+export const appModelsKey = (app: VantiosAppSlug) => ['vantios', 'app-models', app] as const;
 
 export async function parseError(res: Response): Promise<AdminApiError> {
   let message = `Error ${res.status}`;
@@ -116,6 +121,12 @@ export const vantiosAdmin = {
   getModelsSettings: () => request<VantiosModelsSettingsDto>('models-settings'),
   putModelsSettings: (dto: VantiosModelsSettingsDto) =>
     request<VantiosModelsSettingsDto>('models-settings', send('PUT', dto)),
+  /** Models VantiOS uses in one app (S13); needs the grant `tool.vantios-models:execute`. */
+  getAppModels: (app: VantiosAppSlug) => request<VantiosAppModelsDto>(`apps/${app}/models`),
+  putAppModels: (app: VantiosAppSlug, dto: VantiosModelsSettingsDto) =>
+    request<VantiosAppModelsDto>(`apps/${app}/models`, send('PUT', dto)),
+  /** Back to the models of Consumo y topes. */
+  deleteAppModels: (app: VantiosAppSlug) => request<VantiosAppModelsDto>(`apps/${app}/models`, send('DELETE')),
   getActions: () => request<VantiosActionDto[]>('actions'),
   /** Needs the grant `tool.vantios-conversations:execute` (S27). */
   listConversations: (filters: ConversationFilters) =>

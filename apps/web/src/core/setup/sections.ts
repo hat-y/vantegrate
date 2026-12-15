@@ -1,6 +1,7 @@
-import type { SetupSection } from './types';
+import { sectionLeafItems, type SetupSection } from './types';
 import { SETUP_REGISTRY } from './registry';
 import { ARCONTE_MODULE_KEY, ARCONTE_SETUP_SECTION } from './arconteSection';
+import { SELLIUM_MODULE_KEYS, SELLIUM_SETUP_SECTION } from './selliumSection';
 import { VANTIOS_MODULE_KEY, VANTIOS_SETUP_GROUP } from './vantiosSection';
 
 /**
@@ -18,8 +19,15 @@ export function setupSectionsFor(
   const platform = modules.includes(VANTIOS_MODULE_KEY)
     ? SETUP_REGISTRY.map(withVantiosGroup)
     : SETUP_REGISTRY;
-  const all = modules.includes(ARCONTE_MODULE_KEY) ? [...platform, ARCONTE_SETUP_SECTION] : platform;
-  return all.map((section) => visibleTo(section, permissions));
+  const all = [
+    ...platform,
+    ...(modules.some((m) => (SELLIUM_MODULE_KEYS as readonly string[]).includes(m)) ? [SELLIUM_SETUP_SECTION] : []),
+    ...(modules.includes(ARCONTE_MODULE_KEY) ? [ARCONTE_SETUP_SECTION] : []),
+  ];
+  // A section left with nothing to show (Sellium without the models grant) is not listed.
+  return all
+    .map((section) => visibleTo(section, modules, permissions))
+    .filter((section) => section.ID !== SELLIUM_SETUP_SECTION.ID || sectionLeafItems(section).length > 0);
 }
 
 /** The VantiOS entries live in Administración, after its platform groups. */
@@ -28,10 +36,15 @@ function withVantiosGroup(section: SetupSection): SetupSection {
   return { ...section, groups: [...(section.groups ?? []), VANTIOS_SETUP_GROUP] };
 }
 
-/** The section without the items whose required permission the caller does not hold. */
-function visibleTo(section: SetupSection, permissions: readonly string[]): SetupSection {
-  const allowed = <T extends { REQUIRES_PERMISSION?: string }>(item: T) =>
-    !item.REQUIRES_PERMISSION || permissions.includes(item.REQUIRES_PERMISSION);
+/** The section without the items whose required licence or permission the caller does not hold. */
+function visibleTo(
+  section: SetupSection,
+  modules: readonly string[],
+  permissions: readonly string[],
+): SetupSection {
+  const allowed = <T extends { REQUIRES_PERMISSION?: string; REQUIRES_MODULE?: string }>(item: T) =>
+    (!item.REQUIRES_PERMISSION || permissions.includes(item.REQUIRES_PERMISSION)) &&
+    (!item.REQUIRES_MODULE || modules.includes(item.REQUIRES_MODULE));
   if (
     section.items.every(allowed) &&
     (section.groups ?? []).every((g) => g.items.every(allowed))

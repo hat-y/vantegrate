@@ -8,7 +8,7 @@ use uuid::Uuid;
 use vantegrate_core_outbound::LlmMessage;
 use vantegrate_core_store::TenantContext;
 use vantegrate_core_store::vantios::{
-    AiMessage, AiProfile, AiSettings, AiUsageEntry, next_month_start,
+    AiAppModels, AiMessage, AiProfile, AiSettings, AiUsageEntry, next_month_start,
 };
 use vantegrate_core_store::vantios_conversations::ToolCallRow;
 use vantegrate_core_types::vantios::VantiosToolTraceDto;
@@ -52,6 +52,23 @@ pub fn choose_model(
     spent_micro_usd: i64,
     user_spent_micro_usd: i64,
 ) -> Result<ModelChoice, Gate> {
+    choose_app_model(settings, None, spent_micro_usd, user_spent_micro_usd)
+}
+
+/// [`choose_model`] inside an app (S13): the models the tenant chose for that app, when it chose
+/// any, replace the standard and light ones of `settings` (Consumo y topes). The budget, the cap per
+/// person and the pause/degrade policy are the tenant's and do not change; degrading uses the light
+/// model of the app.
+pub fn choose_app_model(
+    settings: &AiSettings,
+    app_models: Option<&AiAppModels>,
+    spent_micro_usd: i64,
+    user_spent_micro_usd: i64,
+) -> Result<ModelChoice, Gate> {
+    let (standard_model, light_model) = match app_models {
+        Some(m) => (&m.standard_model, &m.light_model),
+        None => (&settings.standard_model, &settings.light_model),
+    };
     if !settings.enabled {
         return Err(Gate::Disabled);
     }
@@ -62,7 +79,7 @@ pub fn choose_model(
         .is_some_and(|cap| user_spent_micro_usd >= cap.saturating_mul(MICRO_PER_CENT));
     if !tenant_spent && !user_spent {
         return Ok(ModelChoice {
-            model: settings.standard_model.clone(),
+            model: standard_model.clone(),
             degraded: false,
         });
     }
@@ -74,7 +91,7 @@ pub fn choose_model(
         });
     }
     Ok(ModelChoice {
-        model: settings.light_model.clone(),
+        model: light_model.clone(),
         degraded: true,
     })
 }
@@ -342,6 +359,51 @@ mod tests {
         let spent = choose_model(&settings(100, "degrade"), 1_000_000, 0).unwrap();
         assert_eq!(spent.model, "google/gemini-2.5-flash-lite");
         assert!(spent.degraded);
+    }
+
+    fn arconte_models() -> AiAppModels {
+        AiAppModels {
+            standard_model: "vendor/arconte-main".into(),
+            light_model: "vendor/arconte-light".into(),
+        }
+    }
+
+    #[test]
+    fn the_app_models_win_over_the_tenant_ones_and_the_tenant_ones_over_the_default() {
+        let tenant = AiSettings {
+            standard_model: "vendor/tenant-main".into(),
+            light_model: "vendor/tenant-light".into(),
+            ..settings(100, "degrade")
+        };
+        let app = arconte_models();
+        let own = choose_app_model(&tenant, Some(&app), 0, 0).unwrap();
+        assert_eq!(own.model, "vendor/arconte-main");
+        let without = choose_app_model(&tenant, None, 0, 0).unwrap();
+        assert_eq!(without.model, "vendor/tenant-main");
+        assert_eq!(without, choose_model(&tenant, 0, 0).unwrap());
+        let default = choose_app_model(&settings(100, "degrade"), None, 0, 0).unwrap();
+        assert_eq!(default.model, "openai/gpt-6-luna");
+    }
+
+    #[test]
+    fn degrading_uses_the_light_model_of_the_app_and_pausing_and_disabling_are_unchanged() {
+        let app = arconte_models();
+        let degraded =
+            choose_app_model(&settings(100, "degrade"), Some(&app), 1_000_000, 0).unwrap();
+        assert_eq!(degraded.model, "vendor/arconte-light");
+        assert!(degraded.degraded);
+        assert_eq!(
+            choose_app_model(&settings(100, "pause"), Some(&app), 1_000_000, 0),
+            Err(Gate::Paused)
+        );
+        let off = AiSettings {
+            enabled: false,
+            ..AiSettings::default()
+        };
+        assert_eq!(
+            choose_app_model(&off, Some(&app), 0, 0),
+            Err(Gate::Disabled)
+        );
     }
 
     #[test]

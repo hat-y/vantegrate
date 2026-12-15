@@ -20,6 +20,10 @@ const ROUTES: { method: string; pattern: RegExp }[] = [
   { method: 'GET', pattern: /^models$/ },
   { method: 'GET', pattern: /^models-settings$/ },
   { method: 'PUT', pattern: /^models-settings$/ },
+  // The models of one app (S13): Setup of Arconte and of Sellium.
+  { method: 'GET', pattern: /^apps\/(arconte|sellium)\/models$/ },
+  { method: 'PUT', pattern: /^apps\/(arconte|sellium)\/models$/ },
+  { method: 'DELETE', pattern: /^apps\/(arconte|sellium)\/models$/ },
   { method: 'GET', pattern: /^usage$/ },
   { method: 'GET', pattern: /^actions$/ },
   { method: 'GET', pattern: /^profile$/ },
@@ -92,3 +96,4 @@ async function streamPlayground(
 export const GET = relay;
 export const POST = relay;
 export const PUT = relay;
+export const DELETE = relay;

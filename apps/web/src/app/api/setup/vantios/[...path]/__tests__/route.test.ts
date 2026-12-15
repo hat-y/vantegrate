@@ -39,7 +39,7 @@ async function up(inner: (r: StubRequest) => StubReply = () => ({ body: '{}' }))
 }
 
 const call = (method: string, path: string, body?: string) =>
-  route[method as 'GET' | 'PUT' | 'POST'](
+  route[method as 'GET' | 'PUT' | 'POST' | 'DELETE'](
     new Request(`http://localhost:3000/api/setup/vantios/${path}`, { method, body }) as never,
     { params: Promise.resolve({ path: path.split('/') }) },
   );
@@ -99,6 +99,38 @@ describe('/api/setup/vantios/conversations (S27, S30)', () => {
     me.reply = { status: 200, body: JSON.stringify(meBody(['tool.vantios-conversations:execute'])) };
     await up();
     expect((await call('GET', 'conversations')).status).toBe(403);
+    expect(upstream()).toHaveLength(0);
+  });
+});
+
+describe('/api/setup/vantios/apps/:app/models (S13)', () => {
+  it('relays read, write and restore of the models of Arconte and Sellium, and nothing for another app', async () => {
+    await up(() => ({ body: '{"custom":true}' }));
+    for (const app of ['arconte', 'sellium']) {
+      expect((await call('GET', `apps/${app}/models`)).status).toBe(200);
+      expect((await call('PUT', `apps/${app}/models`, '{"standardModel":"a","lightModel":"b"}')).status).toBe(200);
+      expect((await call('DELETE', `apps/${app}/models`)).status).toBe(200);
+    }
+    expect(upstream().map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET /api/v1/admin/vantios/apps/arconte/models',
+      'PUT /api/v1/admin/vantios/apps/arconte/models',
+      'DELETE /api/v1/admin/vantios/apps/arconte/models',
+      'GET /api/v1/admin/vantios/apps/sellium/models',
+      'PUT /api/v1/admin/vantios/apps/sellium/models',
+      'DELETE /api/v1/admin/vantios/apps/sellium/models',
+    ]);
+    expect(upstream()[1].body).toBe('{"standardModel":"a","lightModel":"b"}');
+    const before = upstream().length;
+    expect((await call('GET', 'apps/otra/models')).status).toBe(404);
+    expect((await call('POST', 'apps/arconte/models', '{}')).status).toBe(405);
+    expect((await call('DELETE', 'models-settings')).status).toBe(405);
+    expect(upstream()).toHaveLength(before);
+  });
+
+  it('refuses an account without setup:manage before reaching the backend', async () => {
+    me.reply = { status: 200, body: JSON.stringify(meBody(['tool.vantios-models:execute'])) };
+    await up();
+    expect((await call('DELETE', 'apps/arconte/models')).status).toBe(403);
     expect(upstream()).toHaveLength(0);
   });
 });

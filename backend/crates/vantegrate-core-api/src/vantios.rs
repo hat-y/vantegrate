@@ -478,7 +478,27 @@ async fn run(
         .ai_usage_month_to_date_micro_usd_for_user(principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
-    let choice = run::choose_model(&settings, spent, user_spent)
+    // The app of the run decides which models answer (S13): the chip's app, else the app the
+    // person's modules point to. The navigation is read here, before the model is chosen.
+    let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
+    let nav = assemble_navigation(&rows, &principal);
+    let chip = req.context.as_ref().and_then(|c: &VantiosRunContext| {
+        let record_id = c.record_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
+        resolve_chip(&nav, &c.app, &c.tab, c.component_key.as_deref(), record_id)
+    });
+    let app = chip
+        .as_ref()
+        .and_then(|c| VantiosApp::from_slug(&c.app))
+        .unwrap_or(if principal.modules.iter().any(|m| m == ARCONTE) {
+            VantiosApp::Arconte
+        } else {
+            VantiosApp::Sellium
+        });
+    let app_models = tx
+        .ai_app_models(app.slug())
+        .await
+        .map_err(|e| internal(&e))?;
+    let choice = run::choose_app_model(&settings, app_models.as_ref(), spent, user_spent)
         .map_err(|gate| run::gate_error(gate, chrono::Utc::now()))?;
     let run_id = new_id();
     let mut store = run::DbRunStore {
@@ -524,12 +544,6 @@ async fn run(
     };
     let user_message = attachments::user_message(text.clone(), &loaded, &delimiter)?;
 
-    let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
-    let nav = assemble_navigation(&rows, &principal);
-    let chip = req.context.as_ref().and_then(|c: &VantiosRunContext| {
-        let record_id = c.record_id.as_deref().and_then(|s| Uuid::parse_str(s).ok());
-        resolve_chip(&nav, &c.app, &c.tab, c.component_key.as_deref(), record_id)
-    });
     let profile = tx.published_ai_profile().await.map_err(|e| internal(&e))?;
     let role_label = tx
         .ai_role_label(principal.user.id)
@@ -603,14 +617,6 @@ async fn run(
         .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
 
-    let app = chip
-        .as_ref()
-        .and_then(|c| VantiosApp::from_slug(&c.app))
-        .unwrap_or(if principal.modules.iter().any(|m| m == ARCONTE) {
-            VantiosApp::Arconte
-        } else {
-            VantiosApp::Sellium
-        });
     let runtime = RuntimeContext {
         user_display_name: principal.user.display_name.clone(),
         role_label: role_label.unwrap_or_else(|| "Sin rol".into()),
