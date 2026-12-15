@@ -320,3 +320,52 @@ async fn the_read_grants_alone_offer_no_screen_tool_and_navigation_needs_none() 
     assert!(nav.iter().any(|t| t == "nav.get_menu"), "{nav:?}");
     assert!(!nav.iter().any(|t| t == "records.list"), "{nav:?}");
 }
+
+/// The apps line of the context (layer 4) lists what THIS person can use: licensed and visible.
+/// The Sellium console shown inside Arconte must not make "Sellium" appear for an Arconte-only user.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_apps_line_lists_only_the_apps_the_person_can_see() {
+    stub::ensure();
+    reset_settings().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let system_of = |grants: Vec<String>| {
+        let base_url = base_url.clone();
+        async move {
+            let token = user_with_exact(&grants).await;
+            let thread = new_thread(&base_url, ACME, &token, None).await;
+            let before = stub::count();
+            let mut res =
+                post_run(&base_url, ACME, &token, &thread, "[[S:plain]] hola", None).await;
+            read_events(&mut res, |_| false).await;
+            stub::since(before)[0].context_text()
+        }
+    };
+    let arconte_only = system_of(vec![
+        USE.to_string(),
+        "app.arconte:visible".to_string(),
+        "tab.arconte.consola:visible".to_string(),
+        "tool.chat-console-read:execute".to_string(),
+    ])
+    .await;
+    assert!(
+        arconte_only.contains("- Apps que esta persona puede usar: Arconte."),
+        "{arconte_only}"
+    );
+    assert!(!arconte_only.contains("Sellium"), "{arconte_only}");
+    assert!(!arconte_only.contains("Apps contratadas"), "{arconte_only}");
+
+    let both = system_of(vec![
+        USE.to_string(),
+        "app.arconte:visible".to_string(),
+        "app.sellium:visible".to_string(),
+    ])
+    .await;
+    assert!(
+        both.contains("- Apps que esta persona puede usar: Arconte, Sellium."),
+        "{both}"
+    );
+
+    let none = system_of(vec![USE.to_string()]).await;
+    assert!(!none.contains("Apps que esta persona puede usar"), "{none}");
+}

@@ -294,7 +294,9 @@ pub(super) async fn run(
         tab_label: None,
         record_id: None,
         now: chrono::Utc::now(),
-        licensed_apps: licensed_app_labels(&tester.modules),
+        licensed_apps: licensed_app_labels(&tester.modules, |slug| {
+            crate::navigation::app_visible(&tester, slug)
+        }),
     };
     let composed = run::compose_prompt(profile.as_ref(), app, &runtime);
     let catalog = playground_catalog(&tester.modules, &narrowed);
