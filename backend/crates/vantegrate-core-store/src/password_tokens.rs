@@ -167,8 +167,11 @@ impl TenantTx {
 
     /// Marks the link used if it is unused, unexpired and its user is still active, atomically: of
     /// two concurrent uses exactly one gets [`ConsumeOutcome::Consumed`], and a user deactivated
-    /// after the link was issued consumes nothing (the user row is locked `FOR SHARE` in the same
-    /// statement). The caller commits only together with the password change.
+    /// after the link was issued consumes nothing (the user row is locked `FOR UPDATE` in the same
+    /// statement). `FOR UPDATE`, not `FOR SHARE`: two concurrent uses each took a share lock on the
+    /// user, then the winner's password UPDATE waited on the loser's share lock while the loser
+    /// waited on the winner's token row, a deadlock that surfaced as a 500. With an exclusive lock
+    /// the loser waits before touching anything and then finds the token used (410). The caller commits only together with the password change.
     pub async fn consume_password_token(
         &mut self,
         token_hash: &str,
@@ -178,7 +181,7 @@ impl TenantTx {
              WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now() \
                AND EXISTS (SELECT 1 FROM users u \
                            WHERE u.id = t.user_id AND u.tenant_id = t.tenant_id AND u.is_active \
-                           FOR SHARE) \
+                           FOR UPDATE) \
              RETURNING t.user_id, t.purpose",
         )
         .bind(token_hash)
