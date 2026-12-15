@@ -410,8 +410,9 @@ async fn revoke_group(
 /// 400 (same address) and 409 `EMAIL_IN_USE`, all before anything is stored. The person keeps
 /// their current email until the owner of the new one opens the link (24 h, one use, only its
 /// hash stored): a confirmation with the link goes to the NEW address and a notice without any
-/// link to the CURRENT one. A newer request ends the earlier pending link. `503 EMAIL_NOT_SENT`
-/// when either mail cannot be sent: the pending change is withdrawn, no link stays usable.
+/// link to the CURRENT one. A newer request ends the earlier pending link. The notice goes out
+/// first and the link only after it; `503 EMAIL_NOT_SENT` when either mail cannot be sent, and
+/// then nothing was stored (see the transaction note below), so no link stays usable.
 async fn change_email(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
@@ -472,7 +473,6 @@ async fn change_email(
         } => (current_email, display_name),
     };
     let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
-    tx.commit().await.map_err(|e| internal(&e))?;
 
     let link = link_url_at(
         &state.config.public_web_url_template,
@@ -496,17 +496,29 @@ async fn change_email(
         to_name: display_name.clone(),
         content: templates::email_change_notice(&tenant_name, &display_name, &new_email),
     };
-    for mail in [to_new, to_current] {
-        if let Err(e) = state.mailer.send(&mail).await {
-            // Nothing may stay usable when the owner of either mailbox was not told.
-            let mut tx = crate::permission_sets::begin(&state, tenant).await?;
-            tx.retire_email_change_tokens(user_id)
-                .await
-                .map_err(|e| internal(&e))?;
-            tx.commit().await.map_err(|e| internal(&e))?;
-            return Err(mail_not_sent("the change was requested", &e));
-        }
+    // The transaction stays open while the mail goes out and is committed only when BOTH were
+    // accepted: on any failure it is dropped (rolled back), so the token and the audit row never
+    // existed and there is no "retire the token" step that could itself fail and leave a live
+    // link. The cost is the user row lock (taken by `request_email_change`) held for the SMTP
+    // calls (bounded by the mailer timeout) on a rare admin action. A commit that fails after the
+    // mail is out leaves a link that finds nothing: dead, never live.
+    if let Err((stage, e)) = send_email_change(to_current, to_new, |m| {
+        let mailer = &state.mailer;
+        async move { mailer.send(&m).await }
+    })
+    .await
+    {
+        return Err(mail_not_sent(
+            match stage {
+                EmailChangeStage::Notice => "the change was not requested",
+                EmailChangeStage::Confirmation => {
+                    "the change was not requested (the owner of the current address was told)"
+                }
+            },
+            &e,
+        ));
     }
+    tx.commit().await.map_err(|e| internal(&e))?;
     Ok((
         StatusCode::ACCEPTED,
         Json(ChangeEmailResponse {
@@ -515,6 +527,33 @@ async fn change_email(
         }),
     )
         .into_response())
+}
+
+/// Which of the two mails of an email change failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EmailChangeStage {
+    Notice,
+    Confirmation,
+}
+
+/// Sends the notice to the CURRENT address first and only if it was accepted the confirmation
+/// (with the link) to the new one: a failed notice sends no link at all, and a link is never
+/// mailed for a change whose owner could not be told.
+async fn send_email_change<F, Fut, E>(
+    notice: Mail,
+    confirmation: Mail,
+    mut send: F,
+) -> Result<(), (EmailChangeStage, E)>
+where
+    F: FnMut(Mail) -> Fut,
+    Fut: std::future::Future<Output = Result<(), E>>,
+{
+    send(notice)
+        .await
+        .map_err(|e| (EmailChangeStage::Notice, e))?;
+    send(confirmation)
+        .await
+        .map_err(|e| (EmailChangeStage::Confirmation, e))
 }
 
 fn email_in_use() -> ApiError {
@@ -604,6 +643,52 @@ async fn confirm_email_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mail(to: &str) -> Mail {
+        Mail {
+            to: to.into(),
+            to_name: String::new(),
+            content: templates::email_change_notice("Acme", "Ana", "new@example.test"),
+        }
+    }
+
+    /// Runs `send_email_change` with a sender that refuses `failing` and records every attempt.
+    async fn run(failing: Option<&str>) -> (Vec<String>, Result<(), EmailChangeStage>) {
+        let attempts = std::sync::Mutex::new(Vec::new());
+        let result = send_email_change(mail("old@example.test"), mail("new@example.test"), |m| {
+            attempts.lock().unwrap().push(m.to.clone());
+            let refused = failing == Some(m.to.as_str());
+            async move { if refused { Err("refused") } else { Ok(()) } }
+        })
+        .await
+        .map_err(|(stage, _)| stage);
+        (attempts.into_inner().unwrap(), result)
+    }
+
+    #[tokio::test]
+    async fn the_notice_goes_first_and_the_link_only_after_it() {
+        let (sent, result) = run(None).await;
+        assert_eq!(sent, ["old@example.test", "new@example.test"]);
+        assert_eq!(result, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn a_failed_notice_sends_no_link() {
+        let (sent, result) = run(Some("old@example.test")).await;
+        assert_eq!(
+            sent,
+            ["old@example.test"],
+            "the new address is never mailed"
+        );
+        assert_eq!(result, Err(EmailChangeStage::Notice));
+    }
+
+    #[tokio::test]
+    async fn a_failed_confirmation_is_reported_after_the_notice_went_out() {
+        let (sent, result) = run(Some("new@example.test")).await;
+        assert_eq!(sent, ["old@example.test", "new@example.test"]);
+        assert_eq!(result, Err(EmailChangeStage::Confirmation));
+    }
 
     #[test]
     fn an_expiration_must_be_a_future_rfc3339_instant() {

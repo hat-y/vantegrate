@@ -23,6 +23,11 @@ pub struct Claims {
     /// "Not before": optional, never issued by us, but honored when a token carries it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nbf: Option<u64>,
+    /// Session generation of the user when the token was issued (user-admin follow-up). The token
+    /// is refused once the user's `session_generation` is above it; a token without the claim
+    /// counts as generation 0, so any "close the sessions" event kills it and it cannot bypass one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sg: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -94,6 +99,7 @@ mod tests {
             iat: 1000,
             exp,
             nbf: None,
+            sg: Some(3),
         }
     }
 
@@ -109,6 +115,32 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(&payload).unwrap();
         assert!(v["profile_id"].is_null() && v.get("profile_id").is_some());
         assert_eq!(v["org_slug"], "acme");
+    }
+
+    #[test]
+    fn the_session_generation_round_trips_and_a_token_without_it_still_verifies() {
+        let token = sign(&claims(2000), SECRET);
+        assert_eq!(verify(&token, SECRET, 1500).unwrap().sg, Some(3));
+        let payload = B64.decode(token.split('.').nth(1).unwrap()).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&payload).unwrap()["sg"],
+            3
+        );
+        let bare = sign(
+            &Claims {
+                sg: None,
+                ..claims(2000)
+            },
+            SECRET,
+        );
+        let payload = B64.decode(bare.split('.').nth(1).unwrap()).unwrap();
+        assert!(
+            serde_json::from_slice::<serde_json::Value>(&payload)
+                .unwrap()
+                .get("sg")
+                .is_none()
+        );
+        assert_eq!(verify(&bare, SECRET, 1500).unwrap().sg, None);
     }
 
     #[test]

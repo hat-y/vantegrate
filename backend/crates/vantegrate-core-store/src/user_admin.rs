@@ -24,8 +24,8 @@ pub enum ActiveChange {
 
 impl TenantTx {
     /// Sets `is_active` of `user_id` (row locked first, so two administrators cannot both
-    /// "change" it). Deactivating also closes every session of the user (`sessions_valid_after`
-    /// plus all refresh tokens); reactivating leaves the password and the marker alone, so what
+    /// "change" it). Deactivating also closes every session of the user (`session_generation`
+    /// plus all refresh tokens); reactivating leaves the password and the generation alone, so what
     /// was revoked stays revoked and only a new login works. Audited as `user_deactivate` /
     /// `user_reactivate` with the before/after state.
     pub async fn set_user_active(

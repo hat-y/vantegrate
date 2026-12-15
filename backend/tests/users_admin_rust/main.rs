@@ -1,7 +1,7 @@
 //! User administration (user-admin T2: S4 deactivate/reactivate, S5 close another person's
 //! sessions, S7 gate/tenant/audit/errors): `POST /api/v1/admin/users/{id}/deactivate`,
 //! `/reactivate` and `/sessions/revoke` behind `setup:manage`, and the immediate invalidation of
-//! access tokens through `users.sessions_valid_after` (also used by `logout-all` and by a password
+//! access tokens through `users.session_generation` (also moved by a password
 //! reset). HTTP against the running server (`TENANCY_BASE_URL`) plus superuser SQL
 //! (`TENANCY_ADMIN_DATABASE_URL`, bypasses RLS: every query filters the tenant) to build fixtures
 //! and read storage; `CONTRACT_USERNAME`/`CONTRACT_PASSWORD` give the password hash of the users.
@@ -1182,10 +1182,289 @@ async fn when_the_mail_cannot_be_sent_the_request_says_so_and_no_link_stays_usab
     .await;
     res.assert_problem(503, "EMAIL_NOT_SENT");
     assert!(!res.body.to_string().contains("token"), "{}", res.body);
-    let tokens = fx.email_tokens(u.id).await;
-    assert_eq!(tokens.len(), 1);
-    assert!(!tokens[0].0, "the pending link was withdrawn");
+    // The change rolled back with the failed mail: no token (live or retired), no audit row.
+    assert!(fx.email_tokens(u.id).await.is_empty());
+    assert_eq!(fx.audit("user_email_change_request").await.len(), 0);
     assert_eq!(fx.email_of(u.id).await, u.email);
     assert_eq!(fx.login_status(&u.email).await, 200);
+    fx.drop_tenant().await;
+}
+
+// ---- Session generation (user-admin follow-up): a counter, not a clock ----
+
+/// A person whose password changes during the test (a reset) and whose email changes (a confirmed
+/// change).
+struct Acct {
+    id: Uuid,
+    email: String,
+    password: String,
+}
+
+impl Fx {
+    async fn generation(&self, user: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT session_generation FROM users WHERE id = $1 AND tenant_id = $2")
+            .bind(user)
+            .bind(self.tid)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    /// A new session as `acct` (its current email and password): `(access, refresh)`.
+    async fn login_as(&self, acct: &Acct) -> (String, String) {
+        let body = json!({ "email": acct.email, "password": acct.password });
+        let res = call(
+            Method::POST,
+            &self.host,
+            "/api/v1/auth/login",
+            None,
+            Some(body),
+        )
+        .await;
+        res.assert_status(200);
+        (
+            res.body["accessToken"].as_str().unwrap().to_string(),
+            res.body["refreshToken"].as_str().unwrap().to_string(),
+        )
+    }
+
+    /// One "close the sessions" event of `kind`; `n` makes the new password / address unique.
+    async fn close_sessions(&self, admin: &Person, acct: &mut Acct, kind: &str, n: u32) {
+        match kind {
+            "revoke" => {
+                self.post(&admin.access, &revoke(acct.id))
+                    .await
+                    .assert_status(200);
+            }
+            "deactivate" => {
+                self.post(&admin.access, &deactivate(acct.id))
+                    .await
+                    .assert_status(200);
+                // Reactivating does not close anything by itself.
+                self.post(&admin.access, &reactivate(acct.id))
+                    .await
+                    .assert_status(200);
+            }
+            "reset" => {
+                let path = format!("/api/v1/admin/users/{}/password-link", acct.id);
+                self.post(&admin.access, &path).await.assert_status(202);
+                acct.password = format!("Zafiro-Montana-{}-Cobre-Lluvia", 40 + n);
+                onboarding::redeem_latest(
+                    &env("TENANCY_BASE_URL"),
+                    &self.host,
+                    &acct.email,
+                    &acct.password,
+                )
+                .await;
+            }
+            "email" => {
+                let new_email = fresh_email();
+                self.change_email(admin, acct.id, &new_email)
+                    .await
+                    .assert_status(202);
+                let mails = mailbox::wait_for_mails(&new_email, 1).await;
+                self.confirm(&mailbox::token_of(&mails[0]))
+                    .await
+                    .assert_status(204);
+                acct.email = new_email;
+            }
+            other => panic!("unknown event {other}"),
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn every_close_sessions_event_counts_once_and_refuses_the_old_tokens_whatever_the_timing() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    for kind in ["revoke", "deactivate", "reset", "email"] {
+        let (id, email) = fx.insert_user().await;
+        let mut acct = Acct {
+            id,
+            email,
+            password: env("CONTRACT_PASSWORD"),
+        };
+        let start = fx.generation(id).await;
+        let first = fx.login_as(&acct).await;
+
+        // Two events with a login in between, all back to back (normally inside one second): each
+        // adds exactly one to the counter, each kills what was issued before it, and the login
+        // that follows an event works at once.
+        let mut previous = vec![first];
+        for round in 1..=2_i64 {
+            fx.close_sessions(&a, &mut acct, kind, u32::try_from(round).unwrap())
+                .await;
+            assert_eq!(fx.generation(id).await, start + round, "{kind} #{round}");
+            for (access, refresh) in &previous {
+                assert_eq!(
+                    fx.me(access).await,
+                    401,
+                    "{kind} #{round}: old access token"
+                );
+                assert_eq!(
+                    fx.refresh_status(refresh).await,
+                    401,
+                    "{kind} #{round}: old refresh token"
+                );
+            }
+            let (access, refresh) = fx.login_as(&acct).await;
+            assert_eq!(fx.me(&access).await, 200, "{kind} #{round}: new login");
+            previous.push((access, refresh));
+        }
+        // The last login is the only one alive, and it refreshes into a token that works.
+        let (access, refresh) = previous.pop().unwrap();
+        assert_eq!(fx.me(&access).await, 200);
+        let body = json!({ "refreshToken": refresh });
+        let rotated = call(
+            Method::POST,
+            &fx.host,
+            "/api/v1/auth/refresh",
+            None,
+            Some(body),
+        )
+        .await;
+        rotated.assert_status(200);
+        assert_eq!(
+            fx.me(rotated.body["accessToken"].as_str().unwrap()).await,
+            200
+        );
+        assert_eq!(
+            fx.generation(id).await,
+            start + 2,
+            "{kind}: login and refresh never count"
+        );
+    }
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn a_token_issued_after_a_revocation_cannot_outlive_the_next_one_in_the_same_second() {
+    // The shape of the old clock bug: revoke, log in, revoke again inside the same second. A
+    // timestamp marker let the token of the middle login survive the second revocation.
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let u = fx.plain().await;
+    let mut tokens = Vec::new();
+    for _ in 0..4 {
+        fx.post(&a.access, &revoke(u.id)).await.assert_status(200);
+        let s = fx.session(u.id, u.email.clone()).await;
+        fx.post(&a.access, &revoke(u.id)).await.assert_status(200);
+        // Checked at once, while the second is still the same one.
+        assert_eq!(fx.me(&s.access).await, 401, "round {}", tokens.len());
+        tokens.push(s);
+    }
+    for s in &tokens {
+        assert_eq!(fx.me(&s.access).await, 401);
+        assert_eq!(fx.refresh_status(&s.refresh).await, 401);
+    }
+    assert_eq!(fx.generation(u.id).await, 8);
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn a_notice_that_cannot_be_delivered_sends_no_link_and_leaves_no_token() {
+    // The notice goes to the CURRENT address first. A person whose stored address the mailer
+    // refuses (inserted by SQL, like any legacy row) makes the notice fail: the new address must
+    // not get a link and nothing may be stored. (The confirmation-failure side and the order of
+    // the two mails are covered by the unit tests of `send_email_change`: the SMTP sink has no
+    // failure hook.)
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let (id, bad_email) = (Uuid::now_v7(), format!("{} broken@example.test", key("x")));
+    sqlx::query("INSERT INTO users (id, tenant_id, email, password_hash, display_name, is_active) VALUES ($1, $2, $3, 'x', 'Broken Address', true)")
+        .bind(id).bind(fx.tid).bind(&bad_email).execute(&fx.pool).await.unwrap();
+    let new_email = fresh_email();
+    let res = fx.change_email(&a, id, &new_email).await;
+    res.assert_problem(503, "EMAIL_NOT_SENT");
+    assert!(!res.body.to_string().contains("token"), "{}", res.body);
+    assert!(fx.email_tokens(id).await.is_empty());
+    assert_eq!(fx.audit("user_email_change_request").await.len(), 0);
+    assert_eq!(fx.email_of(id).await, bad_email);
+    assert!(
+        mailbox::mails_to(&new_email).is_empty(),
+        "no link reached the new address"
+    );
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn two_pending_changes_to_one_address_let_only_the_first_confirmation_win() {
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    let (first, second) = (fx.plain().await, fx.plain().await);
+    let shared = fresh_email();
+    fx.change_email(&a, first.id, &shared)
+        .await
+        .assert_status(202);
+    fx.change_email(&a, second.id, &shared)
+        .await
+        .assert_status(202);
+    let mails: Vec<_> = mailbox::wait_for_mails(&shared, 2)
+        .await
+        .into_iter()
+        .filter(|m| m.subject == "Confirmá tu nuevo correo")
+        .collect();
+    assert_eq!(mails.len(), 2);
+    let (t1, t2) = (mailbox::token_of(&mails[0]), mailbox::token_of(&mails[1]));
+
+    fx.confirm(&t1).await.assert_status(204);
+    let refused = fx.confirm(&t2).await;
+    refused.assert_problem(409, "EMAIL_IN_USE");
+    assert_eq!(
+        refused.body["detail"],
+        "Ese correo ya lo usa otra persona de la organización"
+    );
+    // Nothing changed for the loser: address, sessions, audit, and its link is not spent.
+    assert_eq!(fx.email_of(first.id).await, shared);
+    assert_eq!(fx.email_of(second.id).await, second.email);
+    assert_eq!(fx.me(&second.access).await, 200);
+    assert_eq!(fx.refresh_status(&second.refresh).await, 200);
+    assert_eq!(fx.login_status(&second.email).await, 200);
+    assert_eq!(fx.audit("user_email_change_confirm").await.len(), 1);
+    assert_eq!(
+        fx.email_tokens(second.id).await,
+        [(true, Some(shared.clone()))]
+    );
+    fx.drop_tenant().await;
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and SMTP_SINK_DIR"]
+async fn confirming_two_changes_to_one_address_at_the_same_time_leaves_exactly_one_owner() {
+    // Both confirmations can pass the "address is free" read; the unique index decides and the
+    // loser gets the same 409 with nothing changed (the unique-violation path of the store).
+    let fx = Fx::new().await;
+    let a = fx.admin("NULL").await;
+    for _ in 0..3 {
+        let (x, y) = (fx.plain().await, fx.plain().await);
+        let shared = fresh_email();
+        fx.change_email(&a, x.id, &shared).await.assert_status(202);
+        fx.change_email(&a, y.id, &shared).await.assert_status(202);
+        let mails = mailbox::wait_for_mails(&shared, 2).await;
+        let (tx_, ty) = (mailbox::token_of(&mails[0]), mailbox::token_of(&mails[1]));
+        let (rx, ry) = tokio::join!(fx.confirm(&tx_), fx.confirm(&ty));
+        let mut statuses = [rx.status.as_u16(), ry.status.as_u16()];
+        statuses.sort_unstable();
+        assert_eq!(statuses, [204, 409], "{} / {}", rx.body, ry.body);
+        let owners: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM users WHERE tenant_id = $1 AND email = $2")
+                .bind(fx.tid)
+                .bind(&shared)
+                .fetch_one(&fx.pool)
+                .await
+                .unwrap();
+        assert_eq!(owners, 1);
+        let loser = if rx.status == StatusCode::NO_CONTENT {
+            &y
+        } else {
+            &x
+        };
+        assert_eq!(fx.email_of(loser.id).await, loser.email);
+        assert_eq!(fx.me(&loser.access).await, 200);
+    }
     fx.drop_tenant().await;
 }

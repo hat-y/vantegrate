@@ -100,26 +100,12 @@ fn cleared_cookies() -> Result<CookiePair, ApiError> {
     ]))
 }
 
-/// Whether an access token issued at `issued_at` (unix seconds, the JWT `iat`) was invalidated by
-/// the user's `sessions_valid_after` marker (user-admin S4/S5): refused when it was issued at or
-/// before the marker's second, because `iat` has a one-second resolution and a token of the same
-/// second may predate the revocation. A token without `iat` never gets here: `iat` is a required
-/// claim of [`Claims`], so `jwt::verify` refuses it as malformed and it cannot bypass a revocation.
-pub(crate) fn session_revoked(issued_at: u64, sessions_valid_after: Option<DateTime<Utc>>) -> bool {
-    sessions_valid_after
-        .is_some_and(|marker| i128::from(issued_at) <= i128::from(marker.timestamp()))
-}
-
-/// The `iat` of a token issued at `now`: never inside the revoked second, so the login that
-/// follows a revocation in the same second gets a token that [`session_revoked`] accepts.
-fn issue_time(now: u64, sessions_valid_after: Option<DateTime<Utc>>) -> u64 {
-    sessions_valid_after.map_or(now, |marker| {
-        now.max(
-            u64::try_from(marker.timestamp())
-                .unwrap_or(0)
-                .saturating_add(1),
-        )
-    })
+/// Whether a token issued at session generation `token_generation` (the `sg` claim; a token
+/// without it counts as 0, so it cannot bypass a revocation) was invalidated by the user's
+/// `session_generation` (user-admin S4/S5): refused when it is lower. A pure comparison of two
+/// counters: no clock takes part, so no timing of events can let a token survive.
+pub(crate) fn session_revoked(token_generation: u64, session_generation: i64) -> bool {
+    i128::from(token_generation) < i128::from(session_generation)
 }
 
 fn access_token(
@@ -127,9 +113,8 @@ fn access_token(
     user_id: Uuid,
     tenant: &TenantContext,
     now: u64,
-    sessions_valid_after: Option<DateTime<Utc>>,
+    session_generation: i64,
 ) -> String {
-    let now = issue_time(now, sessions_valid_after);
     jwt::sign(
         &Claims {
             sub: user_id.to_string(),
@@ -139,6 +124,7 @@ fn access_token(
             iat: now,
             exp: now + ACCESS_TTL_SECS,
             nbf: None,
+            sg: Some(u64::try_from(session_generation).unwrap_or(0)),
         },
         state.config.jwt_secret.expose(),
     )
@@ -306,7 +292,7 @@ async fn login(
     limiter.record_success(&tenant_key, &email);
 
     let now = unix_now();
-    let access_token = access_token(&state, user.id, &tenant, now, user.sessions_valid_after);
+    let access_token = access_token(&state, user.id, &tenant, now, user.session_generation);
     let refresh_token = new_refresh_token();
     let expires_at = refresh_expiry(now)?;
     let mut tx = state
@@ -319,6 +305,7 @@ async fn login(
         family_id: vantegrate_core_store::new_id(),
         token_hash: hash_refresh_token(&refresh_token),
         expires_at,
+        session_generation: user.session_generation,
     })
     .await
     .map_err(|e| internal(&e))?;
@@ -392,7 +379,9 @@ async fn refresh(
             tx.commit().await.map_err(|e| internal(&e))?;
             return Err(denied());
         }
-        RotateOutcome::Unknown | RotateOutcome::Expired => return Err(denied()),
+        RotateOutcome::Unknown | RotateOutcome::Expired | RotateOutcome::Stale => {
+            return Err(denied());
+        }
     };
     // A deactivated (or vanished) user gets nothing: dropping `tx` rolls the rotation back.
     let user = tx
@@ -403,7 +392,7 @@ async fn refresh(
         .ok_or_else(denied)?;
     tx.commit().await.map_err(|e| internal(&e))?;
 
-    let access = access_token(&state, user.id, &tenant, now, user.sessions_valid_after);
+    let access = access_token(&state, user.id, &tenant, now, user.session_generation);
     let cookies = session_cookies(&access, &next_token)?;
     let body = RefreshResponse {
         access_token: access,
@@ -702,7 +691,7 @@ pub(crate) fn ensure_session_valid(
     auth: &AuthUser,
     user: &vantegrate_core_store::auth::AuthUser,
 ) -> Result<(), ApiError> {
-    if session_revoked(auth.issued_at, user.sessions_valid_after) {
+    if session_revoked(auth.generation, user.session_generation) {
         return Err(ApiError::unauthorized(UNAUTHENTICATED));
     }
     Ok(())
@@ -776,9 +765,9 @@ async fn default_app_of(
 pub struct AuthUser {
     pub user_id: Uuid,
     pub tenant: TenantContext,
-    /// The token's `iat` (unix seconds): compared with the user's `sessions_valid_after` where
-    /// the user is loaded (`load_principal`, `logout-all`).
-    pub issued_at: u64,
+    /// The token's `sg` claim (0 when absent): compared with the user's `session_generation`
+    /// where the user is loaded (`load_principal`, `logout-all`).
+    pub generation: u64,
 }
 
 const UNAUTHENTICATED: &str = "Invalid or missing token";
@@ -815,7 +804,7 @@ impl FromRequestParts<AppState> for AuthUser {
         Ok(Self {
             user_id,
             tenant,
-            issued_at: claims.iat,
+            generation: claims.sg.unwrap_or(0),
         })
     }
 }
@@ -848,44 +837,16 @@ mod tests {
     use super::*;
     use crate::client_ip::TrustedProxies;
 
-    fn at(secs: i64, millis: u32) -> Option<DateTime<Utc>> {
-        DateTime::from_timestamp(secs, millis * 1_000_000)
-    }
-
     #[test]
-    fn a_token_is_revoked_when_issued_at_or_before_the_marker_second() {
-        assert!(!session_revoked(100, None), "never revoked");
-        assert!(session_revoked(99, at(100, 0)));
-        assert!(session_revoked(100, at(100, 0)));
+    fn a_token_is_revoked_only_when_its_generation_is_below_the_users() {
+        assert!(!session_revoked(0, 0), "never revoked");
+        assert!(!session_revoked(3, 3), "issued at the current generation");
+        assert!(!session_revoked(4, 3));
+        assert!(session_revoked(2, 3));
         assert!(
-            session_revoked(100, at(100, 999)),
-            "same second may predate it"
+            session_revoked(0, 1),
+            "a token without the claim counts as 0: any revocation kills it"
         );
-        assert!(!session_revoked(101, at(100, 999)));
-        assert!(
-            !session_revoked(0, at(-5, 0)),
-            "a marker before 1970 revokes nothing"
-        );
-    }
-
-    #[test]
-    fn a_new_token_is_never_issued_inside_the_revoked_second() {
-        assert_eq!(issue_time(500, None), 500);
-        assert_eq!(
-            issue_time(500, at(100, 0)),
-            500,
-            "an old marker changes nothing"
-        );
-        assert_eq!(
-            issue_time(100, at(100, 400)),
-            101,
-            "same second: bumped past it"
-        );
-        assert_eq!(issue_time(99, at(100, 0)), 101, "clock behind the database");
-        assert!(!session_revoked(
-            issue_time(100, at(100, 400)),
-            at(100, 400)
-        ));
     }
 
     #[test]

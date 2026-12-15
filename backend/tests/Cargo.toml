@@ -59,7 +59,7 @@ name = "permission_sets_rust"
 path = "permission_sets_rust/main.rs"
 
 # User administration (user-admin T2, S4, S5, S7): deactivate/reactivate and close another person's
-# sessions behind setup:manage, immediate access-token invalidation (users.sessions_valid_after),
+# sessions behind setup:manage, immediate access-token invalidation (users.session_generation),
 # last-administrator and self guards, tenant isolation, audit rows (TENANCY_BASE_URL +
 # TENANCY_ADMIN_DATABASE_URL). Serial: every test builds its own tenants.
 [[test]]
