@@ -28,13 +28,18 @@ pub const TOOL_MODELS: &str = "vantios-models";
 /// Conversaciones, S27/S30). A normal grant like the models one: setup managers get it from the
 /// seed and Permission sets assign or remove it. Every opening and export is audited.
 pub const TOOL_CONVERSATIONS: &str = "vantios-conversations";
-pub const VANTIOS_TOOLS: [&str; 6] = [
+/// Search the knowledge base (`kb.search`, S1/S2): offered only to who holds it. A normal grant
+/// like the models one: setup managers get it from the seed, migration 0056 gives it to every set
+/// that already holds `tool.vantios:execute`, and Permission sets assign or remove it.
+pub const TOOL_KNOWLEDGE: &str = "vantios-knowledge";
+pub const VANTIOS_TOOLS: [&str; 7] = [
     TOOL_VANTIOS,
     TOOL_ATTACHMENTS,
     TOOL_VOICE,
     TOOL_USAGE,
     TOOL_MODELS,
     TOOL_CONVERSATIONS,
+    TOOL_KNOWLEDGE,
 ];
 
 // One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
@@ -1187,6 +1192,17 @@ mod tests {
         assert_eq!(grant.resource_key, TOOL_CONVERSATIONS);
         assert!(VANTIOS_TOOLS.contains(&TOOL_CONVERSATIONS));
         assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_CONVERSATIONS));
+    }
+
+    #[test]
+    fn the_knowledge_grant_is_a_normal_tool_grant() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        assert_eq!(TOOL_KNOWLEDGE, "vantios-knowledge");
+        assert!(is_valid_resource_key(ResourceType::Tool, TOOL_KNOWLEDGE));
+        let grant = parse_permission("tool.vantios-knowledge:execute").unwrap();
+        assert_eq!(grant.resource_key, TOOL_KNOWLEDGE);
+        assert!(VANTIOS_TOOLS.contains(&TOOL_KNOWLEDGE));
+        assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_KNOWLEDGE));
     }
 
     #[test]

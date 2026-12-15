@@ -14,6 +14,7 @@ mod actions;
 pub(crate) mod actions_catalog;
 mod admin;
 mod conversations;
+pub mod knowledge;
 mod models;
 mod playground;
 mod pricing;
@@ -60,7 +61,7 @@ use crate::permission_sets::{begin, internal};
 use crate::vantios_prompt::{RuntimeContext, VantiosApp, new_data_delimiter};
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use vantegrate_core_types::vantios::TOOL_VANTIOS;
+use vantegrate_core_types::vantios::{TOOL_KNOWLEDGE, TOOL_VANTIOS};
 
 const MAX_TEXT: usize = 8_000;
 /// Longest a run may take, tools and model rounds included.
@@ -205,6 +206,11 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     {
         tools.push("console.summarize_thread");
         tools.push("console.list_threads");
+    }
+    // The knowledge base needs its own grant (S1, rule 7 of AGENTS.md); the licence and the
+    // `vantios` route guard are already required.
+    if caps.allows(ResourceType::Tool, TOOL_KNOWLEDGE, Action::Execute) {
+        tools.push("kb.search");
     }
     tools.retain(|name| !is_write_tool(name));
     tools
@@ -689,6 +695,25 @@ mod tests {
         assert!(!with.contains(&"arconte.export_doc"));
         assert!(is_write_tool("records.create"));
         assert!(is_write_tool("console.reply_thread"));
+    }
+
+    #[test]
+    fn kb_search_is_offered_only_with_the_knowledge_grant_and_the_licence() {
+        let modules = vec!["vantios".to_string()];
+        let with = phase1_catalog(&modules, &caps(&["tool.vantios-knowledge:execute"]));
+        assert!(with.contains(&"kb.search"));
+        // The chat grant alone, or another vantios grant, does not offer it.
+        for other in [
+            caps(&[]),
+            caps(&["tool.vantios:execute"]),
+            caps(&["tool.vantios-conversations:execute"]),
+        ] {
+            assert!(!phase1_catalog(&modules, &other).contains(&"kb.search"));
+        }
+        // Without the vantios licence nothing is offered, grant or not.
+        let unlicensed = phase1_catalog(&[], &caps(&["tool.vantios-knowledge:execute"]));
+        assert!(unlicensed.is_empty());
+        assert!(!is_write_tool("kb.search"));
     }
 
     #[test]

@@ -18,7 +18,8 @@ const ACTION_APPS: Record<string, string> = {
 /**
  * Grants of VantiOS that are not write actions (S26): a normal grant like any other, included in
  * the administrator sets and assignable here. `tool.vantios-models:execute` opens Setup › VantiOS ›
- * Modelos; `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27).
+ * Modelos; `tool.vantios-conversations:execute` opens Setup › VantiOS › Conversaciones (S27);
+ * `tool.vantios-knowledge:execute` lets VantiOS search the knowledge base (`kb.search`).
  */
 export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: string; description: string }> = [
   {
@@ -30,6 +31,11 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     grantKey: 'tool.vantios-conversations:execute',
     label: 'VantiOS · Conversaciones',
     description: 'Ver, abrir y exportar las conversaciones de otras personas para diagnosticarlas (cada apertura queda auditada)',
+  },
+  {
+    grantKey: 'tool.vantios-knowledge:execute',
+    label: 'VantiOS · Conocimiento',
+    description: 'Consultar la base de conocimiento (Vantegrate y de tu organización)',
   },
 ];
 

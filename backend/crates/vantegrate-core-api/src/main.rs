@@ -157,6 +157,13 @@ async fn migrate() -> Result<(), String> {
     let (store, _) = admin_store().await?;
     store.migrate().await.map_err(|e| e.to_string())?;
     println!("migrations applied");
+    // The global knowledge of VantiOS (S1): the Markdown embedded in this binary, written with
+    // THIS owner connection because the RLS policies refuse global rows to the app role.
+    let report = vantegrate_core_api::vantios::knowledge::sync(&store).await?;
+    println!(
+        "knowledge synced ({} written, {} deleted)",
+        report.written, report.deleted
+    );
     Ok(())
 }
 

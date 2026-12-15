@@ -31,6 +31,7 @@ mod vantios;
 mod vantios_actions;
 mod vantios_conversations;
 mod vantios_grants;
+mod vantios_knowledge;
 mod vantios_retention;
 mod views;
 
@@ -727,6 +728,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "user_permission_set_groups",
             "user_permission_sets",
             "users",
+            "vantios_knowledge_chunks",
             "view_preferences"
         ]
     );

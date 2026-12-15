@@ -50,6 +50,10 @@ pub const PENDING_TTL_MINUTES: i64 = 15;
 pub const APPROVE_DOC: &str = "arconte.approve_doc";
 /// The read tool that finds the conversation ids the console actions need.
 pub const LIST_THREADS: &str = "console.list_threads";
+/// The read tool over the knowledge base (S1, S2): Vantegrate's own and the client's.
+pub const KB_SEARCH: &str = "kb.search";
+/// Chunks `kb.search` hands to the model.
+const KB_RESULTS: i64 = 5;
 
 pub fn tool_label(tool: &str) -> &'static str {
     match tool {
@@ -66,6 +70,7 @@ pub fn tool_label(tool: &str) -> &'static str {
         "arconte.purchase_prices" => "Revisando precios de compra...",
         "sellium.panel" => "Mirando el panel de Sellium...",
         "sellium.sales" => "Calculando ventas de Sellium...",
+        KB_SEARCH => "Buscando en la base de conocimiento...",
         APPROVE_DOC => "Preparando la aprobación...",
         other => super::write_tools::label(other).unwrap_or("Usando una herramienta..."),
     }
@@ -159,6 +164,12 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
                 "group_by": {"type": "string", "enum": ["month", "status"], "description": "Agrupar por mes o por estado. Por defecto month."},
             }}),
         ),
+        KB_SEARCH => (
+            "Busca en la base de conocimiento. Usala para preguntas sobre Vantegrate, sus productos (Sellium, Revio, Commerce, Arconte, Metrix, Trazzo), la empresa, la seguridad, la implementación o cómo se usa la plataforma. Devuelve hasta 5 fragmentos con título, sección, fuente y texto; respondé solo con lo que dicen y citá la fuente. Si no hay resultados, decilo: no inventes.",
+            json!({"type": "object", "properties": {
+                "query": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Qué buscar, con las palabras de la pregunta."},
+            }, "required": ["query"]}),
+        ),
         APPROVE_DOC => (
             "Propone aprobar un documento de Arconte. No lo aprueba: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
@@ -196,6 +207,16 @@ impl ToolExecutor for DbTools {
         if super::write_tools::is_write(tool) {
             return match self.propose_write(tool, args).await {
                 Ok(output) => output,
+                Err(failed) => failed.output(),
+            };
+        }
+        if tool == KB_SEARCH {
+            return match self.kb_search(args).await {
+                Ok((found, sources)) => {
+                    let mut output = self.found(tool, found);
+                    output.sources = sources;
+                    output
+                }
                 Err(failed) => failed.output(),
             };
         }
@@ -397,6 +418,55 @@ impl DbTools {
             source: "Tus aplicaciones".into(),
             data: Value::Array(apps).to_string(),
         }
+    }
+
+    /// The best chunks of the knowledge base for `query`, in the caller's tenant transaction
+    /// (RLS: global rows and the tenant's own). The sources are the citations, one per document
+    /// page. The model gets them as untrusted data like every other tool result.
+    async fn kb_search(&self, args: &Value) -> Result<(Found, Vec<String>), Failed> {
+        let query = text_arg(args, "query")
+            .ok_or_else(|| Failed::new("Falta qué buscar (hasta 200 caracteres)."))?;
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let hits = tx
+            .search_knowledge(&query, KB_RESULTS)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        if hits.is_empty() {
+            return Ok((
+                Found {
+                    summary: "Sin resultados en la base de conocimiento".into(),
+                    source: "Base de conocimiento".into(),
+                    data: json!({"resultados": [], "nota": "No hay nada sobre eso en la base de conocimiento."}).to_string(),
+                },
+                vec!["Base de conocimiento".into()],
+            ));
+        }
+        let mut sources: Vec<String> = Vec::new();
+        for hit in &hits {
+            if !sources.contains(&hit.source) {
+                sources.push(hit.source.clone());
+            }
+        }
+        let results: Vec<Value> = hits
+            .iter()
+            .map(|h| {
+                json!({
+                    "titulo": h.doc_title,
+                    "seccion": h.section,
+                    "fuente": h.source,
+                    "propio": h.own,
+                    "texto": h.body,
+                })
+            })
+            .collect();
+        Ok((
+            Found {
+                summary: format!("{} fragmentos de la base de conocimiento", hits.len()),
+                source: sources[0].clone(),
+                data: json!({"resultados": results}).to_string(),
+            },
+            sources,
+        ))
     }
 
     async fn describe_object(&self, args: &Value) -> Result<Found, Failed> {

@@ -3,3 +3,5 @@
 .git
 **/.DS_Store
 **/*.md
+# Knowledge Markdown is compiled into the API with include_str! (vantios/knowledge.rs).
+!knowledge/**/*.md

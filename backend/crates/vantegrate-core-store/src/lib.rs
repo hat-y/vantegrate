@@ -40,6 +40,7 @@ pub mod stored_objects;
 pub mod tenant;
 pub mod vantios;
 pub mod vantios_conversations;
+pub mod vantios_knowledge;
 pub mod view_preferences;
 
 use std::ops::{Deref, DerefMut};

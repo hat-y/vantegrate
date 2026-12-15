@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VantiosActionDto } from '@vantegrate/api-types';
-import { withActionGrants } from '../VantiosActionGrantsPane';
+import { VANTIOS_SETTING_GRANTS, withActionGrants } from '../VantiosActionGrantsPane';
 
 const action = (grantKey: string) => ({ grantKey }) as unknown as VantiosActionDto;
 
@@ -55,6 +55,22 @@ describe('withActionGrants and the conversations grant (S27)', () => {
     ]);
     // Switching it off removes only it.
     expect(withActionGrants([...base, CONVERSATIONS], [], new Set(['tool.vantios-models:execute']))).toEqual([
+      'orders:edit',
+      'tool.vantios-models:execute',
+      'tool.vantios:execute',
+    ]);
+  });
+});
+
+describe('withActionGrants and the knowledge grant', () => {
+  const KNOWLEDGE = 'tool.vantios-knowledge:execute';
+
+  it('is listed with a Spanish label and toggles like any other, keeping the rest', () => {
+    const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === KNOWLEDGE);
+    expect(listed?.description).toContain('base de conocimiento');
+    const base = ['orders:edit', 'tool.vantios-models:execute', 'tool.vantios:execute'];
+    expect(withActionGrants(base, [], new Set([KNOWLEDGE]))).toEqual(['orders:edit', KNOWLEDGE, 'tool.vantios:execute']);
+    expect(withActionGrants([...base, KNOWLEDGE], [], new Set(['tool.vantios-models:execute']))).toEqual([
       'orders:edit',
       'tool.vantios-models:execute',
       'tool.vantios:execute',
