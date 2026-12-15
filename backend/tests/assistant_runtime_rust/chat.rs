@@ -114,6 +114,44 @@ async fn chat_test_sends_the_drafts_prompt_and_the_message_to_openrouter() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, CONTRACT_USERNAME/PASSWORD"]
+async fn chat_test_uses_the_tenants_own_openrouter_credential_and_falls_back_to_the_platforms() {
+    use super::external_credential::{PLATFORM_KEY, clear, store_openrouter};
+    stub::ensure();
+    let pool = sql().await;
+    let acme = tenant_id(&pool, ACME).await;
+    clear(&pool, acme).await;
+    let token = admin(ACME).await;
+    let bot = unique("arc-key");
+    let draft = create(ACME, &token, &bot, "Borrador", &format!("B {TEMPLATE}"))
+        .await
+        .id();
+    let key_of = |message: &'static str| {
+        let (token, draft) = (token.clone(), draft.clone());
+        async move {
+            let n = stub::count(Which::OpenRouter);
+            run(
+                &token,
+                &draft,
+                "chat-test",
+                json!({ "session": {}, "message": message }),
+            )
+            .await
+            .assert_status(200);
+            let keys = stub::openrouter_keys_since(n);
+            assert_eq!(keys.len(), 1);
+            keys[0].clone()
+        }
+    };
+    assert_eq!(key_of("uno").await, PLATFORM_KEY);
+    let own = "sk-or-v1-acme-own-credential-0002";
+    store_openrouter(&pool, acme, own).await;
+    assert_eq!(key_of("dos").await, own);
+    clear(&pool, acme).await;
+    assert_eq!(key_of("tres").await, PLATFORM_KEY);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, OPENROUTER_STUB_ADDR, CONTRACT_USERNAME/PASSWORD"]
 async fn chat_test_rejects_bad_bodies_and_unknown_rows_without_calling_openrouter() {
     stub::ensure();
     let token = admin(ACME).await;

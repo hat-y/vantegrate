@@ -23,7 +23,7 @@ fn padded(mut head: Vec<u8>, tail: &str) -> Vec<u8> {
 }
 
 /// What a browser's MediaRecorder produces (`audio/webm;codecs=opus`): an EBML header.
-fn webm(tail: &str) -> Vec<u8> {
+pub(crate) fn webm(tail: &str) -> Vec<u8> {
     padded(vec![0x1A, 0x45, 0xDF, 0xA3], tail)
 }
 
@@ -72,7 +72,7 @@ fn form(audio: &[u8], seconds: Option<&str>) -> (Vec<u8>, String) {
     (body, format!("multipart/form-data; boundary={boundary}"))
 }
 
-async fn send(token: &str, thread: &str, audio: &[u8], seconds: Option<&str>) -> Res {
+pub(crate) async fn send(token: &str, thread: &str, audio: &[u8], seconds: Option<&str>) -> Res {
     let (body, content_type) = form(audio, seconds);
     let res = reqwest::Client::new()
         .post(format!(
@@ -95,7 +95,7 @@ async fn send(token: &str, thread: &str, audio: &[u8], seconds: Option<&str>) ->
     Res { status, body }
 }
 
-async fn set_voice(enabled: bool, max_seconds: i32) {
+pub(crate) async fn set_voice(enabled: bool, max_seconds: i32) {
     let pool = sql().await;
     sqlx::query(
         "INSERT INTO ai_tenant_settings (tenant_id, voice_enabled, max_voice_seconds) \
@@ -123,7 +123,7 @@ async fn config(token: &str) -> Res {
 }
 
 /// A user with the voice grant, a thread, and voice switched on at 90 s.
-async fn ready() -> (String, String) {
+pub(crate) async fn ready() -> (String, String) {
     stub::ensure();
     reset_settings().await;
     forget_spent().await;

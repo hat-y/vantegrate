@@ -32,6 +32,17 @@ fn log(which: Which) -> &'static Mutex<Vec<Value>> {
     }
 }
 
+/// The `Authorization` header of every OpenRouter call, in the order of the bodies (S12).
+fn bearers() -> &'static Mutex<Vec<String>> {
+    static BEARERS: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+    BEARERS.get_or_init(Default::default)
+}
+
+/// The keys (without `Bearer `) of the OpenRouter calls received after the first `n`.
+pub(crate) fn openrouter_keys_since(n: usize) -> Vec<String> {
+    bearers().lock().unwrap()[n..].to_vec()
+}
+
 /// How many bodies `which` has received so far.
 pub(crate) fn count(which: Which) -> usize {
     log(which).lock().unwrap().len()
@@ -116,6 +127,18 @@ async fn serve(which: Which, mut stream: TcpStream) -> std::io::Result<()> {
     };
     let (status, text) = if path == expected {
         log(which).lock().unwrap().push(body.clone());
+        if which == Which::OpenRouter {
+            let bearer = head
+                .lines()
+                .find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    k.eq_ignore_ascii_case("authorization").then(|| v.trim())
+                })
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .unwrap_or_default()
+                .to_string();
+            bearers().lock().unwrap().push(bearer);
+        }
         answer(which, &body)
     } else {
         (404, "{}".to_string())
