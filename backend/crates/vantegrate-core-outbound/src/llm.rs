@@ -28,6 +28,28 @@ pub struct LlmToolCall {
     pub arguments_json: String,
 }
 
+/// A binary part of a user message (VantiOS attachments, S8). `data_url` is a complete
+/// `data:<type>;base64,<bytes>` URL built by the caller: this crate never decodes or logs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LlmPart {
+    /// An image the model looks at (multimodal `image_url` part).
+    Image { data_url: String },
+    /// A document the provider reads itself (OpenRouter `file` part, e.g. a PDF).
+    File { filename: String, data_url: String },
+}
+
+impl LlmPart {
+    /// What the part weighs in the input estimate, in characters of text.
+    pub fn approx_chars(&self) -> usize {
+        match self {
+            // A picture costs roughly a thousand tokens, whatever its bytes.
+            Self::Image { .. } => 4_000,
+            // Base64 of the document; text of a PDF is about a tenth of that.
+            Self::File { data_url, .. } => data_url.len() / 10,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum LlmMessage {
     System {
@@ -35,6 +57,11 @@ pub enum LlmMessage {
     },
     User {
         content: String,
+    },
+    /// A user message with binary parts after its text.
+    UserParts {
+        content: String,
+        parts: Vec<LlmPart>,
     },
     Assistant {
         content: String,

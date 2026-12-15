@@ -6,7 +6,9 @@
 # Dev-only credentials; override through the environment.
 services:
   postgres:
-    image: postgres:17
+    # pgvector/pgvector:pg17 is postgres:17 plus the `vector` extension (VantiOS knowledge search,
+    # T6): same major version and data directory, so an existing volume starts as is.
+    image: pgvector/pgvector:pg17
     ports: ["127.0.0.1:5433:5432"]
     environment:
       POSTGRES_USER: postgres

@@ -173,6 +173,7 @@ mod tests {
             input_micro_per_mtok: 100_000,
             cached_input_micro_per_mtok: 10_000,
             output_micro_per_mtok: 500_000,
+            input_modalities: vec![],
         };
         let price = price_of_catalog(&catalog);
         assert_eq!(cost_with_price(price, 1_000, 400, 20), 74);

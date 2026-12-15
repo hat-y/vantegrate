@@ -57,6 +57,19 @@ fn is_media_upload(req: &Request) -> bool {
     req.method() == Method::POST && crate::media::is_upload_path(req.uri().path())
 }
 
+/// `POST /api/v1/ai/threads/{id}/attachments` (vantios-knowledge S8): one file of up to the
+/// tenant's `max_attachment_mb` (100 MiB at most) plus framing. The handler reads no more than that
+/// tenant's own limit, after its cheaper checks.
+fn is_vantios_upload(req: &Request) -> bool {
+    req.method() == Method::POST && crate::vantios::attachments::is_upload_path(req.uri().path())
+}
+
+/// `POST /api/v1/ai/threads/{id}/voice` (vantios-knowledge S8): one voice note of up to the tenant's
+/// `max_voice_seconds` (600 s at most) plus framing; the handler bounds it by that setting.
+fn is_vantios_voice(req: &Request) -> bool {
+    req.method() == Method::POST && crate::vantios::voice::is_upload_path(req.uri().path())
+}
+
 /// `POST /api/v1/arconte/documents/upload` (arconte-os T7): up to 8 files of 4 MB plus framing.
 pub const ARCONTE_UPLOAD_PATH: &str = "/api/v1/arconte/documents/upload";
 
@@ -72,6 +85,14 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
         limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
     } else if is_media_upload(req) {
         limits.max_body_bytes.max(MEDIA_UPLOAD_BODY_LIMIT)
+    } else if is_vantios_upload(req) {
+        limits
+            .max_body_bytes
+            .max(crate::vantios::attachments::UPLOAD_BODY_LIMIT)
+    } else if is_vantios_voice(req) {
+        limits
+            .max_body_bytes
+            .max(crate::vantios::voice::UPLOAD_BODY_LIMIT)
     } else {
         limits.max_body_bytes
     }

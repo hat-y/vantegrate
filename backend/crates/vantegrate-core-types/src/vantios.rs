@@ -15,9 +15,11 @@ use typeshare::typeshare;
 /// "see consumption" are execute grants of their own tool, like the chat console tools).
 /// `vantios` opens and uses the chat at all; it gates every `/api/v1/ai/*` route.
 pub const TOOL_VANTIOS: &str = "vantios";
-/// Attach files to a message (declared now, its endpoints come in a later phase).
+/// Attach files to a message (S8 of vantios-knowledge): images, PDF, Word and plain text. Needs
+/// the tenant setting `attachments_enabled` too.
 pub const TOOL_ATTACHMENTS: &str = "vantios-attachments";
-/// Dictate by voice (declared now, its endpoints come in a later phase).
+/// Send voice notes (S8 of vantios-knowledge): the audio is transcribed once and discarded. Needs
+/// the tenant setting `voice_enabled` too.
 pub const TOOL_VOICE: &str = "vantios-voice";
 /// See the consumption (usage and cost) of VantiOS.
 pub const TOOL_USAGE: &str = "vantios-usage";
@@ -28,13 +30,34 @@ pub const TOOL_MODELS: &str = "vantios-models";
 /// Conversaciones, S27/S30). A normal grant like the models one: setup managers get it from the
 /// seed and Permission sets assign or remove it. Every opening and export is audited.
 pub const TOOL_CONVERSATIONS: &str = "vantios-conversations";
-pub const VANTIOS_TOOLS: [&str; 6] = [
+/// Search the knowledge base (`kb.search`, S1/S2): offered only to who holds it. A normal grant
+/// like the models one: setup managers get it from the seed, migration 0059 gives it to every set
+/// that already holds `tool.vantios:execute`, and Permission sets assign or remove it.
+pub const TOOL_KNOWLEDGE: &str = "vantios-knowledge";
+/// Read grants per app (S6 of vantios-knowledge): each group of read tools needs its own grant IN
+/// ADDITION to the capability of the screen, so an administrator can take away, say, Arconte
+/// queries from one person. Setup managers get them from the seed, migration 0060 gives them to
+/// every set that already holds `tool.vantios:execute`, and Permission sets assign or remove them.
+/// Arconte: `arconte.list_docs`, `get_doc`, `insights`, `purchase_prices`.
+pub const TOOL_ARCONTE_READ: &str = "vantios-arconte-read";
+/// Sellium: `sellium.panel`, `sellium.sales`.
+pub const TOOL_SELLIUM_READ: &str = "vantios-sellium-read";
+/// Chat console: `console.read_panel`, `summarize_thread`, `list_threads`.
+pub const TOOL_CONSOLE_READ: &str = "vantios-console-read";
+/// Records: `records.list`, `records.get`, `meta.describe_object`.
+pub const TOOL_RECORDS_READ: &str = "vantios-records-read";
+pub const VANTIOS_TOOLS: [&str; 11] = [
     TOOL_VANTIOS,
     TOOL_ATTACHMENTS,
     TOOL_VOICE,
     TOOL_USAGE,
     TOOL_MODELS,
     TOOL_CONVERSATIONS,
+    TOOL_KNOWLEDGE,
+    TOOL_ARCONTE_READ,
+    TOOL_SELLIUM_READ,
+    TOOL_CONSOLE_READ,
+    TOOL_RECORDS_READ,
 ];
 
 // One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
@@ -125,6 +148,71 @@ pub struct VantiosMessageDto {
     /// The person's own thumb on this answer (S28); absent when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback: Option<VantiosFeedbackDto>,
+    /// The files that came with this message (user messages only); absent when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<Vec<VantiosAttachmentDto>>,
+    /// Seconds the voice note lasted, when this user message was a voice note (its `content` is
+    /// the transcript); absent for typed messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_seconds: Option<u32>,
+}
+
+/// At most this many files travel with one message.
+pub const ATTACHMENT_MAX_FILES: usize = 5;
+
+/// What the Composer may offer for attaching (`GET /api/v1/ai/attachments/config`). The backend
+/// decides: `enabled` is the tenant setting AND the caller's grant `tool.vantios-attachments`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosAttachmentConfigDto {
+    pub enabled: bool,
+    /// Largest file, in whole MiB (the tenant setting, capped by the storage ceiling).
+    pub max_mb: u32,
+    /// Most files per message.
+    pub max_files: u32,
+    /// Accepted media types (the real type is checked on the bytes, not on this list).
+    pub accept: Vec<String>,
+}
+
+/// A file attached to a message. `kind` is `image`, `pdf`, `docx` or `text`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosAttachmentDto {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub content_type: String,
+    #[typeshare(serialized_as = "i32")]
+    pub size_bytes: i64,
+}
+
+/// What the Composer may offer for voice notes (`GET /api/v1/ai/voice/config`). The backend
+/// decides: `enabled` is the tenant setting `voice_enabled` AND the caller's grant
+/// `tool.vantios-voice:execute` AND a configured transcription provider.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVoiceConfigDto {
+    pub enabled: bool,
+    /// Longest voice note, in seconds (the tenant setting, 1..=600).
+    pub max_seconds: u32,
+    /// Accepted media types (the real type is checked on the bytes, not on this list).
+    pub accept: Vec<String>,
+}
+
+/// Answer of `POST /api/v1/ai/threads/:id/voice`: the transcript, to be sent as the text of the
+/// message (with `voiceSeconds`). The audio is not kept.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVoiceTranscriptDto {
+    pub text: String,
+    /// Length of the note in seconds (what the recording reported, or the provider when it says).
+    pub seconds: u32,
+    /// The transcript was longer than a message can be (8 000 characters) and was cut.
+    pub truncated: bool,
 }
 
 /// One tool call of an assistant message ("Usó N herramientas · X s").
@@ -160,6 +248,14 @@ pub struct VantiosRunRequest {
     pub text: String,
     #[serde(default)]
     pub context: Option<VantiosRunContext>,
+    /// Ids of files uploaded to this conversation (`POST /threads/:id/attachments`) that travel
+    /// with the message; at most [`ATTACHMENT_MAX_FILES`].
+    #[serde(default)]
+    pub attachment_ids: Option<Vec<String>>,
+    /// Set when `text` is the transcript of a voice note (`POST /threads/:id/voice`): the message
+    /// is stored marked as a voice note of this many seconds. Needs the voice grant and setting.
+    #[serde(default)]
+    pub voice_seconds: Option<u32>,
 }
 
 /// Where the person is when asking (the chip over the composer).
@@ -1109,6 +1205,8 @@ mod tests {
             tool_trace: vec![],
             created_at: "2026-12-11T10:00:00+00:00".into(),
             feedback: None,
+            attachments: None,
+            voice_seconds: None,
         };
         assert_eq!(
             serde_json::to_value(&message).unwrap(),
@@ -1121,6 +1219,60 @@ mod tests {
         let ctx = request.context.unwrap();
         assert_eq!(ctx.component_key.as_deref(), Some("K"));
         assert_eq!(ctx.record_id.as_deref(), Some("r"));
+        let with_files: VantiosRunRequest =
+            serde_json::from_value(json!({"text":"hola","attachmentIds":["a","b"]})).unwrap();
+        assert_eq!(
+            with_files.attachment_ids.as_deref().map(<[String]>::len),
+            Some(2)
+        );
+        assert!(request.attachment_ids.is_none(), "absent means no files");
+        let attachment = VantiosAttachmentDto {
+            id: "a".into(),
+            name: "foto.png".into(),
+            kind: "image".into(),
+            content_type: "image/png".into(),
+            size_bytes: 12,
+        };
+        assert_eq!(
+            serde_json::to_value(&attachment).unwrap(),
+            json!({"id":"a","name":"foto.png","kind":"image","contentType":"image/png","sizeBytes":12})
+        );
+        let with_attachment = VantiosMessageDto {
+            attachments: Some(vec![attachment]),
+            ..message.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&with_attachment).unwrap()["attachments"][0]["name"],
+            "foto.png"
+        );
+        let config = VantiosAttachmentConfigDto {
+            enabled: true,
+            max_mb: 10,
+            max_files: 5,
+            accept: vec!["image/png".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(&config).unwrap(),
+            json!({"enabled":true,"maxMb":10,"maxFiles":5,"accept":["image/png"]})
+        );
+        let note: VantiosRunRequest =
+            serde_json::from_value(json!({"text":"hola","voiceSeconds":12})).unwrap();
+        assert_eq!(note.voice_seconds, Some(12));
+        assert!(request.voice_seconds.is_none(), "absent means typed");
+        let voiced = VantiosMessageDto {
+            voice_seconds: Some(12),
+            ..message.clone()
+        };
+        assert_eq!(serde_json::to_value(&voiced).unwrap()["voiceSeconds"], 12);
+        assert_eq!(
+            serde_json::to_value(VantiosVoiceConfigDto {
+                enabled: true,
+                max_seconds: 90,
+                accept: vec!["audio/webm".into()],
+            })
+            .unwrap(),
+            json!({"enabled":true,"maxSeconds":90,"accept":["audio/webm"]})
+        );
         let no_context: VantiosRunRequest =
             serde_json::from_value(json!({"text":"hola","context":null})).unwrap();
         assert!(no_context.context.is_none());
@@ -1187,6 +1339,40 @@ mod tests {
         assert_eq!(grant.resource_key, TOOL_CONVERSATIONS);
         assert!(VANTIOS_TOOLS.contains(&TOOL_CONVERSATIONS));
         assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_CONVERSATIONS));
+    }
+
+    #[test]
+    fn the_read_grants_are_normal_tool_grants_one_per_app() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        let read = [
+            (TOOL_ARCONTE_READ, "vantios-arconte-read"),
+            (TOOL_SELLIUM_READ, "vantios-sellium-read"),
+            (TOOL_CONSOLE_READ, "vantios-console-read"),
+            (TOOL_RECORDS_READ, "vantios-records-read"),
+        ];
+        for (key, expected) in read {
+            assert_eq!(key, expected);
+            assert!(is_valid_resource_key(ResourceType::Tool, key));
+            let grant = parse_permission(&format!("tool.{key}:execute")).unwrap();
+            assert_eq!(grant.resource_key, key);
+            assert!(VANTIOS_TOOLS.contains(&key), "{key}: setup managers get it");
+            assert!(
+                !VANTIOS_ACTION_TOOLS.contains(&key),
+                "{key}: not a write action"
+            );
+        }
+        assert_eq!(VANTIOS_TOOLS.len(), 11);
+    }
+
+    #[test]
+    fn the_knowledge_grant_is_a_normal_tool_grant() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        assert_eq!(TOOL_KNOWLEDGE, "vantios-knowledge");
+        assert!(is_valid_resource_key(ResourceType::Tool, TOOL_KNOWLEDGE));
+        let grant = parse_permission("tool.vantios-knowledge:execute").unwrap();
+        assert_eq!(grant.resource_key, TOOL_KNOWLEDGE);
+        assert!(VANTIOS_TOOLS.contains(&TOOL_KNOWLEDGE));
+        assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_KNOWLEDGE));
     }
 
     #[test]

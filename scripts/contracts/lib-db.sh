@@ -43,10 +43,24 @@ ensure_postgres() {
     sleep 1
   done
   [[ $ok -eq 1 ]] || { echo "[db] Postgres not reachable on $PGHOST_NAME:$PGPORT_NAME" >&2; return 1; }
+  # pgvector (VantiOS knowledge search, migration 0063): the server must ship the extension, i.e.
+  # the pgvector/pgvector:pg17 image. A compose container still running plain postgres:17 is
+  # recreated on the new image (same volume: an image swap is a restart, the data stays).
+  if [[ -z "$(psql_super -d postgres -Atc "select 1 from pg_available_extensions where name = 'vector'")" ]]; then
+    if [[ "$PGHOST_NAME" == "127.0.0.1" && "$PGPORT_NAME" == "5433" ]]; then
+      echo "[db] the compose Postgres has no pgvector: recreating it on pgvector/pgvector:pg17 (docker compose up -d --wait postgres)"
+      (cd "$REPO_ROOT" && kill_after 240 docker compose up -d --wait postgres >/dev/null) \
+        || { echo "[db] could not recreate the compose Postgres on the pgvector image" >&2; return 1; }
+    else
+      echo "[db] the Postgres on $PGHOST_NAME:$PGPORT_NAME has no pgvector extension: use the pgvector/pgvector:pg17 image" >&2
+      return 1
+    fi
+  fi
 }
 
 # Creates a throwaway database owned by the migrator with the same hardening as bootstrap.sql
-# (backend/db/harden_database.sql; the roles come from bootstrap.sql, run once by initdb/CI/ops).
+# (backend/db/harden_database.sql, which also creates the pgvector extension; the roles come from
+# bootstrap.sql, run once by initdb/CI/ops).
 create_hardened_database() {
   local name="$1"
   psql_super -d postgres -c "CREATE DATABASE \"$name\" OWNER $MIGRATOR_ROLE" \

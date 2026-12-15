@@ -197,7 +197,7 @@ function GeneralForm({ initial }: { initial: VantiosSettingsDto }) {
         <SwitchRow
           id="allowAttachments"
           label="Permitir adjuntos"
-          hint="PDF e imágenes. Se leen con OCR y no se guardan una vez terminada la conversación."
+          hint="Imágenes, PDF, Word y texto (.txt, .md). Cada persona necesita además el permiso «Adjuntar archivos». Se guardan con la conversación y se borran con ella."
           checked={draft.allowAttachments}
           onChange={(v) => update({ allowAttachments: v })}
         />

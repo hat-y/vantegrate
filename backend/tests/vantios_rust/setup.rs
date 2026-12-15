@@ -921,7 +921,7 @@ async fn the_profile_goes_draft_publish_versions_restore_and_diff_without_touchi
     let empty = admin_call(Method::GET, "/profile", &token, None).await;
     empty.assert_status(200);
     assert!(empty.body["published"].is_null() && empty.body["draft"].is_null());
-    assert_eq!(empty.body["nucleoVersion"], "1.5");
+    assert_eq!(empty.body["nucleoVersion"], "1.6");
     assert_eq!(empty.body["tenantName"], "Acme Corp");
     for path in ["/draft/diff", "/draft/review"] {
         let method = if path.ends_with("diff") {
@@ -1319,7 +1319,18 @@ async fn the_playground_answers_with_the_draft_as_a_narrower_set_and_stores_no_t
     )
     .await
     .assert_status(201);
-    let narrow = make_set(&token, &["app.arconte:visible", "arconte_documents:read"]).await;
+    // The read tools need their app's grant too: the set holds Arconte's and the records one, not
+    // Sellium's or the console's.
+    let narrow = make_set(
+        &token,
+        &[
+            "app.arconte:visible",
+            "arconte_documents:read",
+            "tool.vantios-arconte-read:execute",
+            "tool.vantios-records-read:execute",
+        ],
+    )
+    .await;
 
     let counts = || async {
         (
@@ -1353,7 +1364,7 @@ async fn the_playground_answers_with_the_draft_as_a_narrower_set_and_stores_no_t
     );
     let report = &events[0].data;
     assert_eq!(report["profileSource"], "draft");
-    assert_eq!(report["nucleoVersion"], "1.5");
+    assert_eq!(report["nucleoVersion"], "1.6");
     assert_eq!(report["asPermissionSet"], narrow);
     let layers: Vec<&str> = report["layers"]
         .as_array()
@@ -1455,6 +1466,8 @@ async fn answering_as_a_wider_set_never_gives_the_caller_more_than_the_caller_ha
             "app.arconte:visible",
             "arconte_documents:read",
             "tool.chat-console-read:execute",
+            "tool.vantios-arconte-read:execute",
+            "tool.vantios-console-read:execute",
         ],
     )
     .await;

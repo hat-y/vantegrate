@@ -117,6 +117,17 @@ pub async fn price_for(state: &AppState, model: &str) -> Price {
     price_in(snapshot.as_deref(), model)
 }
 
+/// Whether `model` can take images. Only a catalogue that says it does not (its
+/// `input_modalities` has no `image`) answers no: a model the catalogue does not list, or does not
+/// describe, gets the benefit of the doubt.
+pub async fn accepts_images(state: &AppState, model: &str) -> bool {
+    let snapshot = state.outbound.model_catalog().current().await;
+    snapshot
+        .as_deref()
+        .and_then(|s| s.find(model))
+        .is_none_or(vantegrate_core_outbound::CatalogModel::accepts_images)
+}
+
 fn price_in(snapshot: Option<&vantegrate_core_outbound::CatalogSnapshot>, model: &str) -> Price {
     snapshot
         .and_then(|s| s.find(model))
@@ -140,6 +151,7 @@ mod tests {
                 input_micro_per_mtok: 100_000,
                 cached_input_micro_per_mtok: 10_000,
                 output_micro_per_mtok: 500_000,
+                input_modalities: vec![],
             }],
             fetched_at: SystemTime::UNIX_EPOCH,
         }

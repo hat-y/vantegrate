@@ -42,7 +42,8 @@ use crate::error::ApiError;
 use crate::navigation::assemble_navigation;
 use crate::permission_sets::{begin, internal};
 use crate::vantios_prompt::{
-    NUCLEO_VERSION, PromptLayer, RuntimeContext, VantiosApp, new_data_delimiter,
+    NUCLEO_VERSION, PromptLayer, RuntimeContext, VantiosApp, licensed_app_labels,
+    new_data_delimiter,
 };
 
 /// What `as_permission_set` may give the test: for each grant of the set, only the actions the
@@ -293,6 +294,7 @@ pub(super) async fn run(
         tab_label: None,
         record_id: None,
         now: chrono::Utc::now(),
+        licensed_apps: licensed_app_labels(&tester.modules),
     };
     let composed = run::compose_prompt(profile.as_ref(), app, &runtime);
     let catalog = playground_catalog(&tester.modules, &narrowed);
@@ -440,6 +442,8 @@ mod tests {
             "arconte_documents:read",
             "arconte_documents:edit",
             "tool.chat-console-read:execute",
+            "tool.vantios-arconte-read:execute",
+            "tool.vantios-console-read:execute",
         ]);
         let modules: Vec<String> = ["vantios", "arconte", "sellium-chat"]
             .iter()

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { VantiosEvent, VantiosRunContext, VantiosThreadDetailDto } from '@vantegrate/api-types';
-import type { ChatFeedback, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
+import type { ChatAttachment, ChatFeedback, ChatVoice, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
 import { RunHttpError, resumeRun, startRun, type RunCursor } from './runStream';
 
 const THREAD_KEY = 'vantios-thread';
@@ -45,6 +45,12 @@ export function messagesFromThread(detail: VantiosThreadDetailDto): ChatMessage[
         : null,
       role: m.role as string as 'user' | 'assistant',
       content: m.content,
+      ...(m.attachments && m.attachments.length > 0
+        ? {
+            attachments: m.attachments.map((a) => ({ id: a.id, name: a.name, sizeBytes: a.sizeBytes })),
+          }
+        : {}),
+      ...(m.voiceSeconds ? { voiceSeconds: m.voiceSeconds } : {}),
       steps: (m.toolTrace ?? []).map(
         (t): ToolStep => ({
           callId: t.callId,
@@ -240,7 +246,7 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
   }, []);
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, files: ChatAttachment[] = [], voice?: ChatVoice) => {
       const clean = text.trim();
       if (!clean || busyRef.current) return;
       counter.current += 1;
@@ -250,6 +256,8 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
         id: `u-${n}`,
         role: 'user',
         content: clean,
+        ...(files.length > 0 ? { attachments: files } : {}),
+        ...(voice ? { voiceSeconds: voice.seconds } : {}),
         steps: [],
         streaming: false,
         stopped: false,
@@ -266,6 +274,8 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
           signal,
           text: clean,
           context: contextRef.current(),
+          attachmentIds: files.map((f) => f.id),
+          voiceSeconds: voice?.seconds,
           onEvent: (event) => applyEvent(aid, event),
         });
       });
@@ -405,5 +415,5 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
     [],
   );
 
-  return { messages, busy, threadId, send, stop, resume, decide, rate, newConversation, loadThread };
+  return { messages, busy, threadId, ensureThread, send, stop, resume, decide, rate, newConversation, loadThread };
 }

@@ -206,3 +206,117 @@ async fn me_lists_the_four_vantios_grants_for_the_admin_and_only_the_held_ones_f
         .collect();
     assert_eq!(perms, ["tool.vantios:execute"]);
 }
+
+/// The tools each read grant opens (S6), spelled out here on purpose.
+const READ_GROUPS: [(&str, &[&str]); 4] = [
+    (
+        "tool.vantios-arconte-read:execute",
+        &[
+            "arconte.list_docs",
+            "arconte.get_doc",
+            "arconte.insights",
+            "arconte.purchase_prices",
+        ],
+    ),
+    (
+        "tool.vantios-sellium-read:execute",
+        &["sellium.panel", "sellium.sales"],
+    ),
+    (
+        "tool.vantios-console-read:execute",
+        &[
+            "console.read_panel",
+            "console.summarize_thread",
+            "console.list_threads",
+        ],
+    ),
+    (
+        "tool.vantios-records-read:execute",
+        &["records.list", "records.get", "meta.describe_object"],
+    ),
+];
+
+/// What the screens allow (Arconte documents, the chat console, orders), so only the read grant
+/// decides.
+const SCREEN: [&str; 4] = [
+    "app.arconte:visible",
+    "arconte_documents:read",
+    "tool.chat-console-read:execute",
+    "orders:read",
+];
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_user_with_the_screen_capability_but_without_the_apps_read_grant_is_not_offered_its_tools()
+ {
+    use super::stats::{ask, offered, tool_event};
+    let screen: Vec<String> = SCREEN.iter().map(|g| (*g).to_string()).collect();
+    for (missing, hidden) in READ_GROUPS {
+        // Every capability and every OTHER read grant, but not this one.
+        let mut grants = vec![USE.to_string()];
+        grants.extend(screen.iter().cloned());
+        grants.extend(
+            READ_GROUPS
+                .iter()
+                .map(|(g, _)| (*g).to_string())
+                .filter(|g| g != missing),
+        );
+        let token = user_with_exact(&grants).await;
+        let tools = offered(&token).await;
+        for tool in hidden {
+            assert!(
+                !tools.iter().any(|t| t == tool),
+                "{missing}: {tool} in {tools:?}"
+            );
+        }
+        // The other groups are still offered: only this app was taken away.
+        for (grant, others) in READ_GROUPS.iter().filter(|(g, _)| *g != missing) {
+            for tool in *others {
+                assert!(
+                    tools.iter().any(|t| t == tool),
+                    "{grant}: {tool} in {tools:?}"
+                );
+            }
+        }
+        // A model that calls a hidden tool anyway is refused and reads nothing.
+        let asked = ask(&token, hidden[0], json!({})).await;
+        assert_eq!(
+            tool_event(&asked, "TOOL_CALL_RESULT").data["status"],
+            "error"
+        );
+        assert!(asked.result.is_none(), "{}", asked.raw);
+
+        // Contrast: the same person with the grant added gets the group back.
+        grants.push(missing.to_string());
+        let token = user_with_exact(&grants).await;
+        let tools = offered(&token).await;
+        for tool in hidden {
+            assert!(
+                tools.iter().any(|t| t == tool),
+                "{missing} granted: {tool} in {tools:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_read_grants_alone_offer_no_screen_tool_and_navigation_needs_none() {
+    use super::stats::offered;
+    let mut grants = vec![USE.to_string()];
+    grants.extend(READ_GROUPS.iter().map(|(g, _)| (*g).to_string()));
+    let tools = offered(&user_with_exact(&grants).await).await;
+    for hidden in [
+        "arconte.list_docs",
+        "sellium.panel",
+        "sellium.sales",
+        "console.read_panel",
+        "console.list_threads",
+    ] {
+        assert!(!tools.iter().any(|t| t == hidden), "{hidden} in {tools:?}");
+    }
+    // Navigation needs none of the four.
+    let nav = offered(&user_with_exact(&[USE.to_string()]).await).await;
+    assert!(nav.iter().any(|t| t == "nav.get_menu"), "{nav:?}");
+    assert!(!nav.iter().any(|t| t == "records.list"), "{nav:?}");
+}

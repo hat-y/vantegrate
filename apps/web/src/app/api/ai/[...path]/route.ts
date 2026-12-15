@@ -18,8 +18,21 @@ async function relay(req: NextRequest, path: string[], method: string) {
   const headers: Record<string, string> = { Cookie: auth.cookieHeader };
   const last = req.headers.get('last-event-id');
   if (last) headers['Last-Event-ID'] = last;
-  const body = method === 'GET' ? undefined : await req.text();
-  if (body) headers['Content-Type'] = 'application/json';
+  // A file or voice-note upload is multipart bytes: forwarded as they came, with their boundary (a text read
+  // would corrupt them). Everything else is JSON text.
+  const contentType = req.headers.get('content-type') ?? '';
+  const upload =
+    method === 'POST' &&
+    (isAttachmentUpload(path) || isVoiceUpload(path)) &&
+    contentType.startsWith('multipart/form-data');
+  const body =
+    method === 'GET'
+      ? undefined
+      : upload
+        ? new Uint8Array(await req.arrayBuffer())
+        : await req.text();
+  if (upload) headers['Content-Type'] = contentType;
+  else if (body) headers['Content-Type'] = 'application/json';
   let raw: Response;
   try {
     raw = await streamBackend(req, `/api/v1/ai/${tail}${new URL(req.url).search}`, {
@@ -33,11 +46,32 @@ async function relay(req: NextRequest, path: string[], method: string) {
     throw err;
   }
   const type = raw.headers.get('content-type') ?? 'application/json';
-  const out = new Headers({ 'Cache-Control': 'no-store', 'Content-Type': type });
+  const out = new Headers({
+    'Cache-Control': 'no-store',
+    'Content-Type': type,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  const disposition = raw.headers.get('content-disposition');
+  if (disposition) out.set('Content-Disposition', disposition);
   const run = raw.headers.get('x-run-id');
   if (run) out.set('x-run-id', run);
   if (type.startsWith('text/event-stream')) out.set('X-Accel-Buffering', 'no');
   return new NextResponse(raw.body, { status: raw.status, headers: out });
+}
+
+/** `threads/:id/attachments`: the one route that carries a file (S8 of vantios-knowledge). */
+function isAttachmentUpload(path: string[]): boolean {
+  return path.length === 3 && path[0] === 'threads' && path[2] === 'attachments';
+}
+
+/** `threads/:id/voice`: a voice note to transcribe (S8 of vantios-knowledge); the audio is not kept. */
+function isVoiceUpload(path: string[]): boolean {
+  return path.length === 3 && path[0] === 'threads' && path[2] === 'voice';
+}
+
+/** `attachments/:id`: a person's own file; unsent ones can be removed with DELETE. */
+function isAttachment(path: string[]): boolean {
+  return path.length === 2 && path[0] === 'attachments' && path[1] !== 'config';
 }
 
 export async function GET(req: NextRequest, ctx: Ctx) {
@@ -50,7 +84,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
  * the whole history. Anything else answers 405 here instead of reaching the backend.
  */
 function manageable(method: 'PATCH' | 'DELETE', path: string[]): boolean {
-  if (method === 'DELETE' && isFeedback(path)) return true;
+  if (method === 'DELETE' && (isFeedback(path) || isAttachment(path))) return true;
   if (path[0] !== 'threads') return false;
   if (method === 'PATCH') return path.length === 2;
   return path.length === 1 || path.length === 2;

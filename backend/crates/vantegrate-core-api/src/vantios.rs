@@ -13,7 +13,10 @@
 mod actions;
 pub(crate) mod actions_catalog;
 mod admin;
+mod attachment_files;
+pub mod attachments;
 mod conversations;
+pub mod knowledge;
 mod models;
 mod playground;
 mod pricing;
@@ -23,6 +26,7 @@ mod run;
 mod tools;
 mod turn;
 mod user;
+pub mod voice;
 mod write_tools;
 
 use std::convert::Infallible;
@@ -57,10 +61,13 @@ use crate::error::ApiError;
 use crate::modules::{RequireModule, Vantios};
 use crate::navigation::assemble_navigation;
 use crate::permission_sets::{begin, internal};
-use crate::vantios_prompt::{RuntimeContext, VantiosApp, new_data_delimiter};
+use crate::vantios_prompt::{RuntimeContext, VantiosApp, licensed_app_labels, new_data_delimiter};
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use vantegrate_core_types::vantios::TOOL_VANTIOS;
+use vantegrate_core_types::vantios::{
+    TOOL_ARCONTE_READ, TOOL_CONSOLE_READ, TOOL_KNOWLEDGE, TOOL_RECORDS_READ, TOOL_SELLIUM_READ,
+    TOOL_VANTIOS,
+};
 
 const MAX_TEXT: usize = 8_000;
 /// Longest a run may take, tools and model rounds included.
@@ -133,6 +140,14 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/prefs", get(user::read_prefs).put(user::write_prefs))
         .route("/suggestions", get(user::suggestions))
+        .route("/threads/{id}/attachments", post(attachments::upload))
+        .route("/threads/{id}/voice", post(voice::transcribe))
+        .route("/voice/config", get(voice::config))
+        .route("/attachments/config", get(attachments::config))
+        .route(
+            "/attachments/{id}",
+            get(attachments::download).delete(attachments::remove),
+        )
         .route("/threads/{id}/runs", post(run))
         .route("/threads/{id}/runs/{run_id}", get(replay))
         .route(
@@ -159,17 +174,19 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     if !has(VANTIOS) {
         return Vec::new();
     }
-    let mut tools = vec![
-        "nav.get_menu",
-        "meta.describe_object",
-        "records.list",
-        "records.get",
-    ];
+    // Every group below needs its own `tool.vantios-<app>-read:execute` grant (S6) on top of the
+    // capability of the screen; navigation stays open to whoever may use VantiOS.
+    let granted = |key: &str| caps.allows(ResourceType::Tool, key, Action::Execute);
+    let mut tools = vec!["nav.get_menu"];
+    if granted(TOOL_RECORDS_READ) {
+        tools.extend(["meta.describe_object", "records.list", "records.get"]);
+    }
     // The Arconte routes also need the app visible (licence, `app.arconte:visible`, not hidden):
     // a tool the executor would refuse is never offered.
     let arconte_visible = caps.allows(ResourceType::App, "arconte", Action::Visible)
         && !caps.allows(ResourceType::App, "arconte", Action::Hidden);
-    let arconte_read = has(ARCONTE)
+    let arconte_read = granted(TOOL_ARCONTE_READ)
+        && has(ARCONTE)
         && arconte_visible
         && (caps.allows(ResourceType::Object, "arconte_documents", Action::Read)
             || caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage));
@@ -187,24 +204,35 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         has(SELLIUM_ORDERS) && caps.allows(ResourceType::Object, "orders", Action::Read);
     let object_section = caps.allows(ResourceType::Object, "customers", Action::Read)
         || caps.allows(ResourceType::Object, "products", Action::Read);
-    if (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
+    if granted(TOOL_SELLIUM_READ)
+        && (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
         && (chat_section || orders_section || object_section)
     {
         tools.push("sellium.panel");
     }
-    if has(SELLIUM_ORDERS) && caps.allows(ResourceType::Object, "orders", Action::Read) {
+    if granted(TOOL_SELLIUM_READ)
+        && has(SELLIUM_ORDERS)
+        && caps.allows(ResourceType::Object, "orders", Action::Read)
+    {
         tools.push("sellium.sales");
     }
-    if (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
+    if granted(TOOL_CONSOLE_READ)
+        && (has(SELLIUM_CHAT) || has(SELLIUM_ORDERS))
         && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute)
     {
         tools.push("console.read_panel");
     }
-    if (has(SELLIUM_CHAT) || has(ARCONTE))
+    if granted(TOOL_CONSOLE_READ)
+        && (has(SELLIUM_CHAT) || has(ARCONTE))
         && caps.allows(ResourceType::Tool, TOOL_READ, Action::Execute)
     {
         tools.push("console.summarize_thread");
         tools.push("console.list_threads");
+    }
+    // The knowledge base needs its own grant (S1, rule 7 of AGENTS.md); the licence and the
+    // `vantios` route guard are already required.
+    if granted(TOOL_KNOWLEDGE) {
+        tools.push("kb.search");
     }
     tools.retain(|name| !is_write_tool(name));
     tools
@@ -344,6 +372,10 @@ async fn read_thread(
         .list_ai_feedback_of(thread.id, guard.principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
+    let files = tx
+        .list_ai_attachments_of_thread(thread.id)
+        .await
+        .map_err(|e| internal(&e))?;
     let messages: Vec<VantiosMessageDto> = messages
         .into_iter()
         .filter_map(|m| {
@@ -363,6 +395,15 @@ async fn read_thread(
                     .iter()
                     .find(|f| f.message_id == m.id)
                     .and_then(conversations::feedback_dto),
+                attachments: Some(
+                    files
+                        .iter()
+                        .filter(|f| f.message_id == Some(m.id))
+                        .map(attachments::dto)
+                        .collect::<Vec<_>>(),
+                )
+                .filter(|list| !list.is_empty()),
+                voice_seconds: m.voice_seconds.and_then(|s| u32::try_from(s).ok()),
             })
         })
         .collect();
@@ -405,6 +446,7 @@ async fn run(
         ));
     }
     let principal = guard.principal;
+    let attachment_ids = attachments::parse_ids(req.attachment_ids.as_deref())?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let thread = tx
         .find_ai_thread(id, principal.user.id)
@@ -412,6 +454,15 @@ async fn run(
         .map_err(|e| internal(&e))?
         .ok_or_else(ApiError::not_found)?;
     let settings = tx.ai_settings().await.map_err(|e| internal(&e))?;
+    // A voice note needs the grant and the tenant setting again at send time, and a duration the
+    // setting allows. Its text is the transcript of `POST /threads/:id/voice`.
+    let voice_seconds = match req.voice_seconds {
+        None => None,
+        Some(seconds) => {
+            voice::ensure_allowed(&principal, settings.voice_enabled)?;
+            Some(voice::check_seconds(seconds, settings.max_voice_seconds)?)
+        }
+    };
     let spent = tx
         .ai_usage_month_to_date_micro_usd()
         .await
@@ -440,6 +491,30 @@ async fn run(
         return Ok(sse_response(&[event], run_id));
     };
 
+    // Files of this message: the grant and the setting are asked again at send time, the files
+    // must be the caller's own pending ones, and the chosen model must be able to see images.
+    // Their bytes are read now so a failure is told to the person before anything is stored.
+    let delimiter = new_data_delimiter();
+    let loaded = if attachment_ids.is_empty() {
+        Vec::new()
+    } else {
+        attachments::ensure_allowed(&principal, settings.attachments_enabled)?;
+        let rows = tx
+            .find_pending_ai_attachments(thread.id, principal.user.id, &attachment_ids)
+            .await
+            .map_err(|e| internal(&e))?;
+        if rows.len() != attachment_ids.len() {
+            return Err(attachments::not_available());
+        }
+        let loaded = attachments::load(&state, &principal, rows).await?;
+        if attachments::has_images(&loaded) && !models::accepts_images(&state, &choice.model).await
+        {
+            return Err(attachments::model_without_images(&choice.model));
+        }
+        loaded
+    };
+    let user_message = attachments::user_message(text.clone(), &loaded, &delimiter)?;
+
     let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
     let nav = assemble_navigation(&rows, &principal);
     let chip = req.context.as_ref().and_then(|c: &VantiosRunContext| {
@@ -451,13 +526,33 @@ async fn run(
         .ai_role_label(principal.user.id)
         .await
         .map_err(|e| internal(&e))?;
-    let past = tx
+    let mut past = tx
         .list_ai_messages(thread.id)
         .await
         .map_err(|e| internal(&e))?;
-    tx.insert_ai_message(thread.id, "user", &text, &serde_json::json!([]))
+    let earlier_files = tx
+        .list_ai_attachments_of_thread(thread.id)
         .await
         .map_err(|e| internal(&e))?;
+    attachments::note_earlier_files(&mut past, &earlier_files, &delimiter);
+    let message_row = match voice_seconds {
+        Some(seconds) => tx.insert_ai_voice_message(thread.id, &text, seconds).await,
+        None => {
+            tx.insert_ai_message(thread.id, "user", &text, &serde_json::json!([]))
+                .await
+        }
+    }
+    .map_err(|e| internal(&e))?;
+    if !attachment_ids.is_empty() {
+        let linked = tx
+            .link_ai_attachments(message_row, thread.id, principal.user.id, &attachment_ids)
+            .await
+            .map_err(|e| internal(&e))?;
+        if usize::try_from(linked).ok() != Some(attachment_ids.len()) {
+            // Another request took a file first (the same file sent twice): nothing is stored.
+            return Err(attachments::not_available());
+        }
+    }
     // Where the person was and which prompt layers this run uses: what an administrator needs to
     // diagnose the turn later (S27, S30).
     let stored = tx
@@ -511,10 +606,11 @@ async fn run(
             .and_then(|c| c.record_id)
             .map(|r| r.to_string()),
         now: chrono::Utc::now(),
+        licensed_apps: licensed_app_labels(&principal.modules),
     };
     let mut messages = run::system_messages(profile.as_ref(), app, &runtime);
     messages.extend(run::history_window(&past));
-    messages.push(vantegrate_core_outbound::LlmMessage::User { content: text });
+    messages.push(user_message);
 
     let catalog = catalog(&principal);
     let price = models::price_for(&state, &choice.model).await;
@@ -533,7 +629,7 @@ async fn run(
         principal,
         nav,
         chip,
-        delimiter: new_data_delimiter(),
+        delimiter,
         thread_id: thread.id,
     };
     let (client_tx, client_rx) = mpsc::channel::<Result<Bytes, Infallible>>(CLIENT_BUFFER);
@@ -654,14 +750,21 @@ mod tests {
         assert!(!without.contains(&"console.read_panel"));
         let panel = phase1_catalog(
             &["vantios".into(), "sellium-chat".into()],
-            &caps(&["tool.chat-console-read:execute"]),
+            &caps(&[
+                "tool.chat-console-read:execute",
+                "tool.vantios-console-read:execute",
+            ]),
         );
         assert!(panel.contains(&"console.read_panel"));
         assert!(!without.iter().any(|t| t.starts_with("arconte.")));
         assert!(!without.iter().any(|t| is_write_tool(t)));
         let with = phase1_catalog(
             &modules,
-            &caps(&["app.arconte:visible", "arconte_documents:read"]),
+            &caps(&[
+                "app.arconte:visible",
+                "arconte_documents:read",
+                "tool.vantios-arconte-read:execute",
+            ]),
         );
         // The Arconte routes need the app visible too: the read grant alone, or a hidden app,
         // offers nothing the executor would then refuse.
@@ -691,13 +794,158 @@ mod tests {
         assert!(is_write_tool("console.reply_thread"));
     }
 
+    const READ_GROUPS: [(&str, &[&str]); 4] = [
+        (
+            "tool.vantios-arconte-read:execute",
+            &[
+                "arconte.list_docs",
+                "arconte.get_doc",
+                "arconte.insights",
+                "arconte.purchase_prices",
+            ],
+        ),
+        (
+            "tool.vantios-sellium-read:execute",
+            &["sellium.panel", "sellium.sales"],
+        ),
+        (
+            "tool.vantios-console-read:execute",
+            &[
+                "console.read_panel",
+                "console.summarize_thread",
+                "console.list_threads",
+            ],
+        ),
+        (
+            "tool.vantios-records-read:execute",
+            &["records.list", "records.get", "meta.describe_object"],
+        ),
+    ];
+
+    /// Everything the screens would allow: licences plus the capability of each screen.
+    fn all_modules() -> Vec<String> {
+        ["vantios", "arconte", "sellium-chat", "sellium-orders"]
+            .iter()
+            .map(|m| (*m).to_string())
+            .collect()
+    }
+
+    fn screen_caps() -> Vec<&'static str> {
+        vec![
+            "app.arconte:visible",
+            "arconte_documents:read",
+            "tool.chat-console-read:execute",
+            "orders:read",
+        ]
+    }
+
+    #[test]
+    fn each_read_group_is_offered_only_with_its_own_grant_and_the_screen_capability() {
+        let modules = all_modules();
+        let screen = screen_caps();
+        for (grant, tools) in READ_GROUPS {
+            // Grant + capability: the whole group is offered.
+            let mut both = screen.clone();
+            both.push(grant);
+            let offered = phase1_catalog(&modules, &caps(&both));
+            for tool in tools {
+                assert!(offered.contains(tool), "{grant} + capability offers {tool}");
+            }
+            // Capability without the grant: none of the group, but the other groups stay.
+            let offered = phase1_catalog(&modules, &caps(&screen));
+            for tool in tools {
+                assert!(!offered.contains(tool), "no grant must hide {tool}");
+            }
+            // The other three grants and the chat grant do not stand in for it.
+            let mut others: Vec<&str> = READ_GROUPS
+                .iter()
+                .map(|(g, _)| *g)
+                .filter(|g| *g != grant)
+                .collect();
+            others.extend(screen.iter().copied());
+            others.push("tool.vantios:execute");
+            let offered = phase1_catalog(&modules, &caps(&others));
+            for tool in tools {
+                assert!(
+                    !offered.contains(tool),
+                    "another grant must not offer {tool}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_read_grant_without_the_screen_capability_offers_nothing_of_that_screen() {
+        let modules = all_modules();
+        let grants: Vec<&str> = READ_GROUPS.iter().map(|(g, _)| *g).collect();
+        let offered = phase1_catalog(&modules, &caps(&grants));
+        for hidden in [
+            "arconte.list_docs",
+            "arconte.get_doc",
+            "arconte.insights",
+            "arconte.purchase_prices",
+            "sellium.panel",
+            "sellium.sales",
+            "console.read_panel",
+            "console.summarize_thread",
+            "console.list_threads",
+        ] {
+            assert!(
+                !offered.contains(&hidden),
+                "{hidden} needs the capability too"
+            );
+        }
+        // The records group has no screen capability in the catalog (the executor checks the
+        // object per call), so its grant alone offers it.
+        for tool in ["records.list", "records.get", "meta.describe_object"] {
+            assert!(offered.contains(&tool), "{tool}");
+        }
+    }
+
+    #[test]
+    fn navigation_and_knowledge_do_not_depend_on_the_read_grants() {
+        let modules = vec!["vantios".to_string()];
+        let offered = phase1_catalog(&modules, &caps(&[]));
+        assert_eq!(offered, vec!["nav.get_menu"]);
+        let kb = phase1_catalog(&modules, &caps(&["tool.vantios-knowledge:execute"]));
+        assert_eq!(kb, vec!["nav.get_menu", "kb.search"]);
+        // Without the licence nothing is offered, read grants or not.
+        let grants: Vec<&str> = READ_GROUPS.iter().map(|(g, _)| *g).collect();
+        assert!(phase1_catalog(&[], &caps(&grants)).is_empty());
+    }
+
+    #[test]
+    fn kb_search_is_offered_only_with_the_knowledge_grant_and_the_licence() {
+        let modules = vec!["vantios".to_string()];
+        let with = phase1_catalog(&modules, &caps(&["tool.vantios-knowledge:execute"]));
+        assert!(with.contains(&"kb.search"));
+        // The chat grant alone, or another vantios grant, does not offer it.
+        for other in [
+            caps(&[]),
+            caps(&["tool.vantios:execute"]),
+            caps(&["tool.vantios-conversations:execute"]),
+        ] {
+            assert!(!phase1_catalog(&modules, &other).contains(&"kb.search"));
+        }
+        // Without the vantios licence nothing is offered, grant or not.
+        let unlicensed = phase1_catalog(&[], &caps(&["tool.vantios-knowledge:execute"]));
+        assert!(unlicensed.is_empty());
+        assert!(!is_write_tool("kb.search"));
+    }
+
     #[test]
     fn sellium_statistics_follow_the_licence_and_the_orders_read_grant() {
         let chat = vec!["vantios".to_string(), "sellium-chat".to_string()];
         let orders = vec!["vantios".to_string(), "sellium-orders".to_string()];
-        let read = caps(&["orders:read"]);
+        let read = caps(&["orders:read", "tool.vantios-sellium-read:execute"]);
         assert!(!phase1_catalog(&chat, &caps(&[])).contains(&"sellium.panel"));
-        let panel_chat = phase1_catalog(&chat, &caps(&["tool.chat-console-read:execute"]));
+        let panel_chat = phase1_catalog(
+            &chat,
+            &caps(&[
+                "tool.chat-console-read:execute",
+                "tool.vantios-sellium-read:execute",
+            ]),
+        );
         assert!(panel_chat.contains(&"sellium.panel"));
         assert!(!panel_chat.contains(&"sellium.sales"));
         // Chat licence alone never offers sales, even with the grant.

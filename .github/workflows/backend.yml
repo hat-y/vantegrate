@@ -9,12 +9,81 @@ on:
 permissions:
   contents: read
 
+# Parallel jobs (T10, S10): the old single `check` job ran everything in series (23-33 min). The same
+# gates now run side by side and the final `check` job (the status name branch protection and the
+# web workflow already use) fails unless every one of them succeeded. Nothing was dropped:
+#   lint       = fmt + clippy + typeshare drift
+#   unit       = cargo test --workspace
+#   contracts  = scripts/contracts/run-rust.sh split in shards (one runner, one Postgres, one set of
+#                servers each); the shard list and the proof that every suite is in exactly one
+#                shard live in the script (CONTRACT_SHARD_LIST / CONTRACT_SHARD_CHECK), and the
+#                matrix is built from that list, so a suite cannot be left out of CI.
+# Rust cache: `unit` and the shards share one key (same dev profile: deps are restored, the
+# workspace crates are compiled per job); only `unit` saves it so the shards do not race to write it.
 jobs:
-  check:
+  shards:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      # Fails when a suite of run-rust.sh is in no shard (or in two): it would otherwise never run.
+      - name: Contract shard map covers every suite exactly once
+        run: CONTRACT_SHARD_CHECK=1 scripts/contracts/run-rust.sh
+      - id: list
+        run: echo "matrix=$(CONTRACT_SHARD_LIST=1 scripts/contracts/run-rust.sh | jq -Rsc 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          shared-key: backend-lint
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Contract drift: packages/api-types/src/index.ts must equal the typeshare output (T47).
+      - name: typeshare check (packages/api-types)
+        working-directory: .
+        run: scripts/typeshare/generate.sh --check
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+        with:
+          install_args: rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          shared-key: backend-test
+      - run: cargo test --workspace
+
+  contracts:
+    needs: shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shards.outputs.matrix) }}
+    name: contracts (${{ matrix.shard }})
     services:
       postgres:
-        image: postgres:17
+        # postgres:17 plus the pgvector extension (VantiOS knowledge search, T6).
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -25,26 +94,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2
+        with:
+          install_args: rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      # Contract drift: packages/api-types/src/index.ts must equal the typeshare output (T47).
-      - name: typeshare check (packages/api-types)
-        working-directory: .
-        run: scripts/typeshare/generate.sh --check
+          shared-key: backend-test
+          save-if: false
       # Roles + database hardening: bootstrap.sql runs ONCE as the superuser (same file as the
       # local initdb and prod ops). Passwords are CI-only throwaway values.
       - name: Bootstrap roles (backend/db/bootstrap.sql)
-        working-directory: .
         env:
           PGPASSWORD: postgres
         run: >-
@@ -52,11 +114,12 @@ jobs:
           -v migrator_password=vantegrate_migrator_ci -v app_password=vantegrate_app_ci
           -f backend/db/bootstrap.sql
       # Throwaway DB owned by vantegrate_migrator: migrate + seed as the migrator, start the server
-      # as the NON-superuser vantegrate_app, run rls_isolation + tenant_resolution + http_hardening +
-      # contracts + auth suites, then check SIGTERM graceful shutdown. Dev fixtures: tenants/*/tenant.toml.
-      - name: RLS isolation and Rust contract foundations
-        working-directory: .
+      # as the NON-superuser vantegrate_app, run this shard's suites (rls_isolation, tenant_resolution,
+      # http_hardening, contracts, auth, ...), then check SIGTERM graceful shutdown. Dev fixtures:
+      # tenants/*/tenant.toml. CONTRACT_SHARD selects the group of suites (see run-rust.sh).
+      - name: RLS isolation and Rust contract suites (shard ${{ matrix.shard }})
         env:
+          CONTRACT_SHARD: ${{ matrix.shard }}
           PGUSER_NAME: postgres
           PGPASSWORD: postgres
           PGHOST_NAME: localhost
@@ -64,3 +127,19 @@ jobs:
           VANTEGRATE_MIGRATOR_PASSWORD: vantegrate_migrator_ci
           VANTEGRATE_APP_PASSWORD: vantegrate_app_ci
         run: scripts/contracts/run-rust.sh
+
+  # Single required status (the name the web workflow and branch protection use). `always()` so a
+  # failed or cancelled dependency fails this job instead of leaving it "skipped" (which GitHub
+  # treats as passing for a required check).
+  check:
+    if: always()
+    needs: [shards, lint, unit, contracts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every backend job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          echo "$RESULTS" | jq -e 'all(. == "success")' >/dev/null

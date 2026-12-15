@@ -50,7 +50,7 @@ describe('Setup sidebar', () => {
     ]);
   });
 
-  it('hides Arconte and VantiOS without licence and VantiOS Modelos without its grant', () => {
+  it('hides Arconte and VantiOS without licence and never lists VantiOS Modelos', () => {
     mount([]);
     expect(screen.queryByRole('navigation', { name: 'Arconte' })).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'VantiOS' })).toBeNull();
@@ -62,11 +62,12 @@ describe('Setup sidebar', () => {
     expect(v.getByRole('link', { name: 'General' })).toBeTruthy();
   });
 
-  it('marks the open page and keeps VantiOS General apart from VantiOS Modelos', () => {
-    nav.pathname = '/setup/administracion/vantios-modelos';
+  it('does not list Modelos even with its grant, and marks the open page', () => {
+    nav.pathname = '/setup/administracion/vantios-consumo';
     mount(['vantios'], [GRANT]);
     const v = within(screen.getByRole('navigation', { name: 'VantiOS' }));
-    expect(v.getByRole('link', { name: 'Modelos' }).getAttribute('aria-current')).toBe('page');
+    expect(v.queryByRole('link', { name: 'Modelos' })).toBeNull();
+    expect(v.getByRole('link', { name: 'Consumo y topes' }).getAttribute('aria-current')).toBe('page');
     expect(v.getByRole('link', { name: 'General' }).getAttribute('aria-current')).toBeNull();
   });
 

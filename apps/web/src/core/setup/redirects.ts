@@ -15,5 +15,9 @@ export function legacySetupRedirect(section: string, item?: string): string | nu
   if (sectionId === 'administracion' && item.toLowerCase() === 'permission-catalog') {
     return '/setup/administracion/permission-sets';
   }
+  // Modelos was a page of its own; it is a section of Consumo y topes now (S7).
+  if (sectionId === 'administracion' && item.toLowerCase() === 'vantios-modelos') {
+    return '/setup/administracion/vantios-consumo#modelos';
+  }
   return null;
 }

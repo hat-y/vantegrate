@@ -22,6 +22,12 @@ describe('legacySetupRedirect', () => {
     expect(legacySetupRedirect('administracion', 'permission-catalog')).toBe('/setup/administracion/permission-sets');
   });
 
+  it('sends the retired VantiOS Modelos page to the Modelos section of Consumo y topes', () => {
+    expect(legacySetupRedirect('administracion', 'vantios-modelos')).toBe(
+      '/setup/administracion/vantios-consumo#modelos',
+    );
+  });
+
   it('leaves every live item URL alone', () => {
     expect(legacySetupRedirect('administracion', 'users')).toBeNull();
     expect(legacySetupRedirect('agentes', 'general')).toBeNull();

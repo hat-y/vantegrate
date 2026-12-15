@@ -89,10 +89,29 @@ describe('VantiOS mobile sheet', () => {
     expect(within(sheet()).getAllByText('Arconte · Mesa de entrada').length).toBeGreaterThan(0);
   });
 
-  it('does not render attach, microphone or camera controls in this phase', async () => {
+  it('renders no attach, microphone or camera controls unless the backend enables attachments', async () => {
     render(<VantiosChat username="Lucía" />);
     await openSheet();
     expect(within(sheet()).queryByRole('button', { name: /adjunt|micr|voz|c[aá]mara/i })).toBeNull();
+  });
+
+  it('offers the attach button in the sheet when the backend enables it, still with no microphone or camera', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === '/api/ai/attachments/config'
+          ? new Response(
+              JSON.stringify({ enabled: true, maxMb: 10, maxFiles: 5, accept: ['image/png'] }),
+              { status: 200 },
+            )
+          : new Response('{}', { status: 404 }),
+      ),
+    );
+    render(<VantiosChat username="Lucía" />);
+    await openSheet();
+    const attach = await within(sheet()).findByRole('button', { name: 'Adjuntar archivos' });
+    expect(attach.className).toContain('vantios-attach');
+    expect(within(sheet()).queryByRole('button', { name: /micr|voz|c[aá]mara/i })).toBeNull();
   });
 
   it('closes with Esc and with the close button, returning focus to the tab', async () => {

@@ -7,7 +7,9 @@
 CORE_API_IMAGE=
 # Written by .github/workflows/web-cd.yml (digest-pinned); the web is not started without it.
 WEB_IMAGE=
-POSTGRES_IMAGE=postgres:17
+# postgres:17 plus the pgvector extension (VantiOS knowledge search). An existing host keeps the
+# value it has in vars.env: change it there by hand (docs/runbooks/pgvector.md).
+POSTGRES_IMAGE=pgvector/pgvector:pg17
 
 # --- Postgres container (initdb runs backend/db/bootstrap.sql on the first start) ---
 POSTGRES_PASSWORD=
@@ -33,6 +35,8 @@ N8N_WEBHOOK_URL=
 N8N_ARCONTE_WEBHOOK_URL=
 CHAT_OPENROUTER_URL=
 CHAT_OPENROUTER_KEY=
+# Optional: embedding model of the VantiOS knowledge search (default openai/text-embedding-3-small).
+VANTIOS_EMBEDDING_MODEL=
 META_GRAPH_BASE_URL=
 STORAGE_S3_ENDPOINT=
 STORAGE_S3_BUCKET=

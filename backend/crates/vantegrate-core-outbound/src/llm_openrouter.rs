@@ -11,7 +11,9 @@ use tokio::sync::mpsc;
 
 use crate::config::OpenRouterConfig;
 use crate::http::Transport;
-use crate::llm::{LlmChunk, LlmError, LlmFuture, LlmMessage, LlmProvider, LlmRequest, LlmStream};
+use crate::llm::{
+    LlmChunk, LlmError, LlmFuture, LlmMessage, LlmPart, LlmProvider, LlmRequest, LlmStream,
+};
 
 /// Total time a streamed answer may take (the config timeout is for short one-shot calls).
 const STREAM_TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -37,6 +39,19 @@ fn request_body(request: &LlmRequest) -> Value {
         .map(|m| match m {
             LlmMessage::System { content } => json!({"role": "system", "content": content}),
             LlmMessage::User { content } => json!({"role": "user", "content": content}),
+            LlmMessage::UserParts { content, parts } => {
+                let mut blocks = vec![json!({"type": "text", "text": content})];
+                blocks.extend(parts.iter().map(|p| match p {
+                    LlmPart::Image { data_url } => {
+                        json!({"type": "image_url", "image_url": {"url": data_url}})
+                    }
+                    LlmPart::File { filename, data_url } => json!({
+                        "type": "file",
+                        "file": {"filename": filename, "file_data": data_url},
+                    }),
+                }));
+                json!({"role": "user", "content": blocks})
+            }
             LlmMessage::Assistant {
                 content,
                 tool_calls,
@@ -352,6 +367,8 @@ mod tests {
             base_url: format!("http://127.0.0.1:{port}").parse().unwrap(),
             api_key: Secret::new("sk-test-key-0123456789"),
             model: "m".into(),
+            transcription_model: "t".into(),
+            embedding_model: "e".into(),
             timeout: Duration::from_secs(5),
         };
         let transport = Transport::new(Duration::from_secs(2), 1024 * 1024).unwrap();
@@ -558,6 +575,37 @@ mod tests {
         assert_eq!(b["tools"][0]["function"]["name"], "buscar");
         assert_eq!(b["messages"][1]["tool_calls"][0]["id"], "c1");
         assert_eq!(b["messages"][2]["tool_call_id"], "c1");
+    }
+
+    #[test]
+    fn a_message_with_parts_is_a_content_array_of_text_image_and_file_blocks() {
+        let mut r = request();
+        r.messages.push(LlmMessage::UserParts {
+            content: "mirá esto".into(),
+            parts: vec![
+                LlmPart::Image {
+                    data_url: "data:image/png;base64,AAAA".into(),
+                },
+                LlmPart::File {
+                    filename: "informe.pdf".into(),
+                    data_url: "data:application/pdf;base64,BBBB".into(),
+                },
+            ],
+        });
+        let b = request_body(&r);
+        let content = &b["messages"][1]["content"];
+        assert_eq!(b["messages"][1]["role"], "user");
+        assert_eq!(content[0], json!({"type": "text", "text": "mirá esto"}));
+        assert_eq!(
+            content[1],
+            json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}})
+        );
+        assert_eq!(
+            content[2],
+            json!({"type": "file", "file": {
+                "filename": "informe.pdf", "file_data": "data:application/pdf;base64,BBBB"}})
+        );
+        assert_eq!(content.as_array().unwrap().len(), 3);
     }
 
     #[tokio::test]

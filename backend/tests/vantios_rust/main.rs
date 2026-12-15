@@ -13,8 +13,10 @@ mod onboarding;
 mod licence_guard;
 
 mod actions;
+mod attachments;
 mod conversations;
 mod diagnosis;
+mod knowledge;
 mod orders;
 mod permissions;
 mod setup;
@@ -22,6 +24,7 @@ mod stats;
 mod stub;
 mod threads;
 mod turns;
+mod voice;
 mod writes;
 
 use std::time::Instant;
@@ -125,7 +128,7 @@ pub(crate) async fn admin() -> String {
     .await
 }
 
-fn sub(token: &str) -> Uuid {
+pub(crate) fn sub(token: &str) -> Uuid {
     use base64::Engine;
     let payload = token.split('.').nth(1).unwrap();
     let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -157,10 +160,22 @@ pub(crate) async fn tenant_id(pool: &PgPool) -> Uuid {
 /// The grant every route of `/api/v1/ai/*` now asks for (T7).
 pub(crate) const USE: &str = "tool.vantios:execute";
 
-/// A fresh acme user who may use VantiOS (`tool.vantios:execute`) plus `grants` (acme has the
-/// `vantios` licence).
+/// The four read grants per app (S6 of vantios-knowledge), spelled out here on purpose. Every read
+/// tool needs its group's grant on top of the capability of the screen, so the helpers that make
+/// "a user who may use VantiOS" hold them too; a test about the missing grant uses
+/// `user_with_exact`.
+pub(crate) const READ_GRANTS: [&str; 4] = [
+    "tool.vantios-arconte-read:execute",
+    "tool.vantios-sellium-read:execute",
+    "tool.vantios-console-read:execute",
+    "tool.vantios-records-read:execute",
+];
+
+/// A fresh acme user who may use VantiOS (`tool.vantios:execute` and the four read grants) plus
+/// `grants` (acme has the `vantios` licence).
 pub(crate) async fn user_with(grants: &[String]) -> String {
     let mut all = vec![USE.to_string()];
+    all.extend(READ_GRANTS.iter().map(|g| (*g).to_string()));
     all.extend(grants.iter().cloned());
     user_with_exact(&all).await
 }
@@ -326,7 +341,8 @@ pub(crate) fn grant_of(tool: &str) -> String {
     format!("tool.vantios-{key}:execute")
 }
 
-/// Replaces every permission set of the user with one holding `tool.vantios:execute` + `grants`.
+/// Replaces every permission set of the user with one holding `tool.vantios:execute`, the four
+/// read grants and `grants`.
 pub(crate) async fn set_grants(token: &str, grants: &[String]) {
     let admin_token = admin().await;
     let user = sub(token);
@@ -344,6 +360,7 @@ pub(crate) async fn set_grants(token: &str, grants: &[String]) {
         assert_eq!(res.status, 204, "{}", res.body);
     }
     let mut all = vec![USE.to_string()];
+    all.extend(READ_GRANTS.iter().map(|g| (*g).to_string()));
     all.extend(grants.iter().cloned());
     let key = base("vos-set-");
     let body = json!({ "key": key, "label": "Vos set", "grants": all });

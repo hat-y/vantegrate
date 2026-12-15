@@ -1329,3 +1329,231 @@
   gap: 8px;
   margin: 12px 4px 0;
 }
+
+/* ---- attachments (S8): chips over the composer and the files of a sent message ---- */
+.vantios-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 8px 0;
+  list-style: none;
+}
+.vantios-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg-token);
+  background: var(--color-surface-alt);
+  color: var(--color-text-main);
+  font-size: 12px;
+  line-height: 16px;
+  overflow: hidden;
+}
+.vantios-file[data-status='error'] {
+  border-color: var(--color-status-danger);
+}
+.vantios-file-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.vantios-file-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vantios-file-note {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+.vantios-file-err {
+  color: var(--color-status-danger);
+  white-space: normal;
+}
+/* Upload progress: the size of a file is not known to the server until it ends, so the bar is
+   indeterminate (transform only, like the rest of the panel's motion). */
+.vantios-file-bar {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 2px;
+  background: var(--color-primary-soft);
+  overflow: hidden;
+}
+.vantios-file-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: var(--color-primary);
+  animation: vantios-upload 1.1s var(--ease-standard) infinite;
+}
+@keyframes vantios-upload {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.vantios-file button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.vantios-file button:hover {
+  background: var(--color-surface);
+  color: var(--color-text-main);
+}
+.vantios-tools {
+  gap: 4px;
+}
+.vantios-attach {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-right: auto;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.vantios-attach:hover:not(:disabled) {
+  background: var(--color-surface-alt);
+  color: var(--color-text-main);
+}
+.vantios-attach:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.vantios-msgfiles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.vantios-msgfiles li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+@media (max-width: 639px) {
+  .vantios-panel .vantios-attach {
+    width: 44px;
+    height: 44px;
+  }
+  .vantios-panel .vantios-file button {
+    width: 44px;
+    height: 44px;
+    margin: -8px -4px -8px 0;
+  }
+}
+.vantios-rec,
+.vantios-voice-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 8px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface-alt);
+  font-size: 13px;
+  color: var(--color-text-main);
+}
+.vantios-rec-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-status-danger);
+  animation: vantios-rec-pulse 1.2s ease-in-out infinite;
+}
+.vantios-rec-time {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+.vantios-rec-btn,
+.vantios-voice-note button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.vantios-voice-note button {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  margin-left: auto;
+}
+.vantios-rec-btn:hover:not(:disabled),
+.vantios-voice-note button:hover:not(:disabled) {
+  background: var(--color-surface);
+  color: var(--color-text-main);
+}
+.vantios-rec-btn:disabled,
+.vantios-voice-note button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.vantios-mic {
+  margin-right: 0;
+}
+.vantios-voicetag {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+@keyframes vantios-rec-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (max-width: 639px) {
+  .vantios-panel .vantios-rec-btn,
+  .vantios-panel .vantios-voice-note button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vantios-rec-dot {
+    animation: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vantios-file-bar::after {
+    animation: none;
+    width: 100%;
+  }
+}

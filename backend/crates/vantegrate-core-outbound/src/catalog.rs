@@ -42,6 +42,17 @@ pub struct CatalogModel {
     /// OpenRouter's `input_cache_read`; the input price when the model does not publish one.
     pub cached_input_micro_per_mtok: u64,
     pub output_micro_per_mtok: u64,
+    /// OpenRouter's `architecture.input_modalities` (`text`, `image`, `file`, `audio`...), as
+    /// published; empty when the entry does not say.
+    pub input_modalities: Vec<String>,
+}
+
+impl CatalogModel {
+    /// `false` only when the catalogue says the model takes no images; a model that does not
+    /// publish its modalities is given the benefit of the doubt.
+    pub fn accepts_images(&self) -> bool {
+        self.input_modalities.is_empty() || self.input_modalities.iter().any(|m| m == "image")
+    }
 }
 
 /// A good copy of the catalogue, sorted by id.
@@ -278,6 +289,17 @@ fn parse_model(entry: &Value) -> Option<CatalogModel> {
         input_micro_per_mtok: input,
         cached_input_micro_per_mtok: cached,
         output_micro_per_mtok: output,
+        input_modalities: entry
+            .get("architecture")
+            .and_then(|a| a.get("input_modalities"))
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_ascii_lowercase)
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -330,6 +352,27 @@ mod tests {
             "supported_parameters": params,
             "pricing": {"prompt": prompt, "completion": completion},
         })
+    }
+
+    #[test]
+    fn the_input_modalities_of_a_model_tell_whether_it_takes_images() {
+        let mut text_only = model("vendor/text", &["tools"], "0.000001", "0.000002");
+        text_only["architecture"] = json!({"input_modalities": ["text"]});
+        let mut vision = model("vendor/vision", &["tools"], "0.000001", "0.000002");
+        vision["architecture"] = json!({"input_modalities": ["Text", "IMAGE", "file"]});
+        let unknown = model("vendor/unknown", &["tools"], "0.000001", "0.000002");
+        let parsed = parse_catalog(&body(json!([text_only, vision, unknown]))).unwrap();
+        let find = |id: &str| parsed.iter().find(|m| m.id == id).unwrap();
+        assert_eq!(find("vendor/text").input_modalities, vec!["text"]);
+        assert!(!find("vendor/text").accepts_images());
+        assert_eq!(
+            find("vendor/vision").input_modalities,
+            vec!["text", "image", "file"]
+        );
+        assert!(find("vendor/vision").accepts_images());
+        // Not published: the benefit of the doubt.
+        assert!(find("vendor/unknown").input_modalities.is_empty());
+        assert!(find("vendor/unknown").accepts_images());
     }
 
     #[test]
@@ -505,6 +548,8 @@ mod tests {
             base_url: format!("http://127.0.0.1:{port}").parse().unwrap(),
             api_key: Secret::new("sk-test-key-0123456789"),
             model: "m".into(),
+            transcription_model: "t".into(),
+            embedding_model: "e".into(),
             timeout: Duration::from_secs(5),
         };
         let transport = Transport::new(Duration::from_secs(2), 1024 * 1024).unwrap();

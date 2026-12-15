@@ -1970,6 +1970,29 @@ export interface VantiosActionDto {
 	permissionSets: VantiosActionPermissionSet[];
 }
 
+/**
+ * What the Composer may offer for attaching (`GET /api/v1/ai/attachments/config`). The backend
+ * decides: `enabled` is the tenant setting AND the caller's grant `tool.vantios-attachments`.
+ */
+export interface VantiosAttachmentConfigDto {
+	enabled: boolean;
+	/** Largest file, in whole MiB (the tenant setting, capped by the storage ceiling). */
+	maxMb: number;
+	/** Most files per message. */
+	maxFiles: number;
+	/** Accepted media types (the real type is checked on the bytes, not on this list). */
+	accept: string[];
+}
+
+/** A file attached to a message. `kind` is `image`, `pdf`, `docx` or `text`. */
+export interface VantiosAttachmentDto {
+	id: string;
+	name: string;
+	kind: string;
+	contentType: string;
+	sizeBytes: number;
+}
+
 /** Totals of one conversation (the strip over the detail). */
 export interface VantiosConversationTotalsDetailDto {
 	tokensIn: number;
@@ -2192,6 +2215,13 @@ export interface VantiosMessageDto {
 	createdAt: string;
 	/** The person's own thumb on this answer (S28); absent when there is none. */
 	feedback?: VantiosFeedbackDto;
+	/** The files that came with this message (user messages only); absent when there are none. */
+	attachments?: VantiosAttachmentDto[];
+	/**
+	 * Seconds the voice note lasted, when this user message was a voice note (its `content` is
+	 * the transcript); absent for typed messages.
+	 */
+	voiceSeconds?: number;
 }
 
 /** Where the model list came from. */
@@ -2407,6 +2437,16 @@ export interface VantiosRunContext {
 export interface VantiosRunRequest {
 	text: string;
 	context?: VantiosRunContext;
+	/**
+	 * Ids of files uploaded to this conversation (`POST /threads/:id/attachments`) that travel
+	 * with the message; at most [`ATTACHMENT_MAX_FILES`].
+	 */
+	attachmentIds?: string[];
+	/**
+	 * Set when `text` is the transcript of a voice note (`POST /threads/:id/voice`): the message
+	 * is stored marked as a voice note of this many seconds. Needs the voice grant and setting.
+	 */
+	voiceSeconds?: number;
 }
 
 /** A suggested question shown in an empty chat of an app (up to 4 per app). */
@@ -2580,6 +2620,31 @@ export interface VantiosUserPrefsDto {
 	enterSends: boolean;
 	/** BCP 47 tag of the dictation language, e.g. `es-AR`. */
 	voiceLanguage: string;
+}
+
+/**
+ * What the Composer may offer for voice notes (`GET /api/v1/ai/voice/config`). The backend
+ * decides: `enabled` is the tenant setting `voice_enabled` AND the caller's grant
+ * `tool.vantios-voice:execute` AND a configured transcription provider.
+ */
+export interface VantiosVoiceConfigDto {
+	enabled: boolean;
+	/** Longest voice note, in seconds (the tenant setting, 1..=600). */
+	maxSeconds: number;
+	/** Accepted media types (the real type is checked on the bytes, not on this list). */
+	accept: string[];
+}
+
+/**
+ * Answer of `POST /api/v1/ai/threads/:id/voice`: the transcript, to be sent as the text of the
+ * message (with `voiceSeconds`). The audio is not kept.
+ */
+export interface VantiosVoiceTranscriptDto {
+	text: string;
+	/** Length of the note in seconds (what the recording reported, or the provider when it says). */
+	seconds: number;
+	/** The transcript was longer than a message can be (8 000 characters) and was cut. */
+	truncated: boolean;
 }
 
 export interface ViewDto {

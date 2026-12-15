@@ -30,8 +30,10 @@ mod sharing;
 mod stored_objects;
 mod vantios;
 mod vantios_actions;
+mod vantios_attachments;
 mod vantios_conversations;
 mod vantios_grants;
+mod vantios_knowledge;
 mod vantios_retention;
 mod views;
 
@@ -666,6 +668,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
     assert_eq!(
         owners.iter().map(|o| o.0.as_str()).collect::<Vec<_>>(),
         [
+            "ai_attachments",
             "ai_message_feedback",
             "ai_messages",
             "ai_pending_actions",
@@ -728,6 +731,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "user_permission_set_groups",
             "user_permission_sets",
             "users",
+            "vantios_knowledge_chunks",
             "view_preferences"
         ]
     );

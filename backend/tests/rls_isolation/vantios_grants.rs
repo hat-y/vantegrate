@@ -5,7 +5,18 @@
 //! role; everything rolls back on drop.
 
 use super::*;
-use vantegrate_core_types::vantios::{TOOL_CONVERSATIONS, TOOL_MODELS, VANTIOS_TOOLS};
+use vantegrate_core_types::vantios::{
+    TOOL_ARCONTE_READ, TOOL_CONSOLE_READ, TOOL_CONVERSATIONS, TOOL_KNOWLEDGE, TOOL_MODELS,
+    TOOL_RECORDS_READ, TOOL_SELLIUM_READ, VANTIOS_TOOLS,
+};
+
+/// The four read grants of migration 0060 (S6).
+const READ_GRANTS: [&str; 4] = [
+    TOOL_ARCONTE_READ,
+    TOOL_CONSOLE_READ,
+    TOOL_RECORDS_READ,
+    TOOL_SELLIUM_READ,
+];
 
 async fn insert_set(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
@@ -54,11 +65,16 @@ async fn vantios_tools_of(
 }
 
 /// The four tools of migration 0047 (the models grant came later, with 0053, and the
-/// conversations one with 0055).
+/// conversations one with 0055, the knowledge one with 0059, the read ones with 0060).
 fn all_four() -> Vec<String> {
     let mut all: Vec<String> = VANTIOS_TOOLS
         .iter()
-        .filter(|t| **t != TOOL_MODELS && **t != TOOL_CONVERSATIONS)
+        .filter(|t| {
+            **t != TOOL_MODELS
+                && **t != TOOL_CONVERSATIONS
+                && **t != TOOL_KNOWLEDGE
+                && !READ_GRANTS.contains(t)
+        })
         .map(|t| (*t).to_string())
         .collect();
     all.sort();
@@ -107,7 +123,20 @@ async fn the_seed_gives_the_vantios_tools_models_and_conversations_grants_to_set
         )
         .bind(set)
     };
-    assert_eq!(count(id).fetch_one(&mut *tx).await.unwrap(), 6);
+    assert_eq!(count(id).fetch_one(&mut *tx).await.unwrap(), 11);
+    let reads: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM permission_set_grants WHERE permission_set_id = $1 \
+         AND resource_type = 'tool' AND resource_key = ANY($2) AND actions_mask = 1024",
+    )
+    .bind(id)
+    .bind(READ_GRANTS.map(String::from).to_vec())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        reads, 4,
+        "setup managers get the four read grants from the seed"
+    );
     let conversations: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM permission_set_grants WHERE permission_set_id = $1 \
          AND resource_type = 'tool' AND resource_key = 'vantios-conversations' AND actions_mask = 1024",
@@ -340,6 +369,127 @@ async fn migration_0055_gives_the_conversations_grant_to_setup_managers_only_onc
             ["vantios"],
             "round {round}: using the chat never brings the right to read other people's chats"
         );
+        let total: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM permission_set_grants WHERE tenant_id = $1")
+                .bind(acme)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        snapshots.push(total);
+    }
+    assert_eq!(snapshots[0], snapshots[1], "the second run changes nothing");
+    // Rolled back on drop.
+}
+
+fn knowledge_backfill_sql() -> &'static str {
+    include_str!("../../migrations/0059_vantios_knowledge.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0059")
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0059_gives_the_knowledge_grant_to_every_set_that_can_use_vantios_once() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = pool.begin().await.unwrap();
+    enter_tenant(&mut tx, acme).await;
+    let chat_user = insert_set(&mut tx, acme, &[("tool", "vantios", 1024)]).await;
+    let admin_only = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
+    let reader = insert_set(&mut tx, acme, &[("tool", "chat-console-read", 1024)]).await;
+    let holder = insert_set(
+        &mut tx,
+        acme,
+        &[
+            ("tool", "vantios", 1024),
+            ("tool", "vantios-knowledge", 1024),
+        ],
+    )
+    .await;
+    let mut snapshots = Vec::new();
+    for round in 0..2 {
+        sqlx::raw_sql(knowledge_backfill_sql())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        enter_tenant(&mut tx, acme).await;
+        let expected = ["vantios", "vantios-knowledge"];
+        assert_eq!(
+            vantios_tools_of(&mut tx, chat_user).await,
+            expected,
+            "round {round}"
+        );
+        assert_eq!(vantios_tools_of(&mut tx, holder).await, expected);
+        assert!(
+            vantios_tools_of(&mut tx, admin_only).await.is_empty(),
+            "round {round}: setup:manage alone does not hold vantios"
+        );
+        assert!(vantios_tools_of(&mut tx, reader).await.is_empty());
+        let total: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM permission_set_grants WHERE tenant_id = $1")
+                .bind(acme)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        snapshots.push(total);
+    }
+    assert_eq!(snapshots[0], snapshots[1], "the second run changes nothing");
+    // Rolled back on drop.
+}
+
+fn read_grants_backfill_sql() -> &'static str {
+    include_str!("../../migrations/0060_vantios_read_grants.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0060")
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn migration_0060_gives_the_four_read_grants_to_every_set_that_can_use_vantios_once() {
+    let pool = pool(1).await;
+    let acme = tenant_id(&pool, "acme").await;
+    let mut tx = pool.begin().await.unwrap();
+    enter_tenant(&mut tx, acme).await;
+    let chat_user = insert_set(&mut tx, acme, &[("tool", "vantios", 1024)]).await;
+    let admin_only = insert_set(&mut tx, acme, &[("setup", "setup", 512)]).await;
+    let reader = insert_set(&mut tx, acme, &[("tool", "chat-console-read", 1024)]).await;
+    // Holds one of the four already: it gets the other three, the existing one is kept.
+    let partial = insert_set(
+        &mut tx,
+        acme,
+        &[
+            ("tool", "vantios", 1024),
+            ("tool", "vantios-arconte-read", 1024),
+        ],
+    )
+    .await;
+    let mut expected: Vec<&str> = vec!["vantios"];
+    expected.extend(READ_GRANTS);
+    expected.sort_unstable();
+    let mut snapshots = Vec::new();
+    for round in 0..2 {
+        sqlx::raw_sql(read_grants_backfill_sql())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        enter_tenant(&mut tx, acme).await;
+        assert_eq!(
+            vantios_tools_of(&mut tx, chat_user).await,
+            expected,
+            "round {round}"
+        );
+        assert_eq!(
+            vantios_tools_of(&mut tx, partial).await,
+            expected,
+            "round {round}"
+        );
+        assert!(
+            vantios_tools_of(&mut tx, admin_only).await.is_empty(),
+            "round {round}: setup:manage alone does not hold vantios"
+        );
+        assert!(vantios_tools_of(&mut tx, reader).await.is_empty());
         let total: i64 =
             sqlx::query_scalar("SELECT count(*) FROM permission_set_grants WHERE tenant_id = $1")
                 .bind(acme)

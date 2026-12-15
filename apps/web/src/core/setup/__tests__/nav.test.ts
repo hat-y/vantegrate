@@ -34,7 +34,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
           'Pantallas y exportación',
         ],
       ],
-      ['VantiOS', ['General', 'Modelos', 'Consumo y topes', 'Instrucciones por cliente']],
+      ['VantiOS', ['General', 'Consumo y topes', 'Instrucciones por cliente']],
     ]);
   });
 
@@ -43,7 +43,6 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       nav(['vantios'], perms).find((g) => g.ID === 'vantios')!.items.map((i) => i.LABEL);
     expect(vantios([VANTIOS_MODELS_PERMISSION, VANTIOS_CONVERSATIONS_PERMISSION])).toEqual([
       'General',
-      'Modelos',
       'Consumo y topes',
       'Instrucciones por cliente',
       'Conversaciones',
@@ -60,13 +59,13 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     ]);
   });
 
-  it('keeps VantiOS Modelos behind its grant', () => {
+  it('has no VantiOS Modelos entry, with or without its grant: it lives inside Consumo y topes', () => {
     const items = (perms: string[]) =>
       nav(['vantios'], perms)
         .find((g) => g.ID === 'vantios')
         ?.items.map((i) => i.LABEL);
     expect(items([])).toEqual(['General', 'Consumo y topes', 'Instrucciones por cliente']);
-    expect(items([VANTIOS_MODELS_PERMISSION])).toContain('Modelos');
+    expect(items([VANTIOS_MODELS_PERMISSION])).toEqual(['General', 'Consumo y topes', 'Instrucciones por cliente']);
   });
 
   it('keeps every existing URL as the link of its item', () => {
@@ -88,7 +87,6 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       '/setup/arconte/alertas',
       '/setup/arconte/pantallas',
       '/setup/administracion/vantios',
-      '/setup/administracion/vantios-modelos',
       '/setup/administracion/vantios-consumo',
       '/setup/administracion/vantios-instrucciones',
     ]);

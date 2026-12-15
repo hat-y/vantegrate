@@ -85,6 +85,16 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
     else setCapInput(capText(capParsed));
   };
 
+  /**
+   * The models were saved on their own endpoint (Modelos section): take them in without making the
+   * draft dirty, so the next settings save (which carries them too) does not bring the old ones back.
+   */
+  const applyModels = (models: Pick<VantiosSettingsDto, 'standardModel' | 'lightModel'>) => {
+    setSaved((s) => ({ ...s, ...models }));
+    setDraft((d) => ({ ...d, ...models }));
+    queryClient.setQueryData<VantiosSettingsDto>(SETTINGS_KEY, (s) => (s ? { ...s, ...models } : s));
+  };
+
   const discard = () => {
     setDraft(saved);
     setBudgetText(formatCents(saved.monthlyBudgetCents));
@@ -148,6 +158,7 @@ export function useSettingsEditor(initial: VantiosSettingsDto) {
     onCapChange,
     onCapBlur,
     discard,
+    applyModels,
     save,
   };
 }

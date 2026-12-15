@@ -195,18 +195,17 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: the VantiOS pages (General, Modelos, Consumo y topes, Instrucciones, Conversaciones) render for the administrator, without permissions', async ({ browser }, info) => {
+  test('setup: the VantiOS pages (General, Consumo y topes con sus Modelos, Instrucciones, Conversaciones) render for the administrator, without permissions', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin);
     try {
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios'));
       await expect(page.getByRole('heading', { level: 1, name: 'General' })).toBeVisible();
-      // The group has exactly these entries, in this order: Modelos (S26) and Conversaciones (S27) come with the admin grants.
+      // The group has exactly these entries, in this order: Conversaciones (S27) comes with its admin grant; Modelos is a section of Consumo y topes (S7).
       const entries = page
         .getByRole('navigation', { name: 'VantiOS', exact: true })
         .locator('a[href^="/setup/administracion/vantios"]');
       await expect(entries).toHaveText([
         'General',
-        'Modelos',
         'Consumo y topes',
         'Instrucciones por cliente',
         'Conversaciones',
@@ -233,23 +232,23 @@ test.describe('VantiOS chat', () => {
       await expect(bar).toHaveCount(0);
       await expect(name).toHaveValue(original);
 
-      // Modelos: the administrator holds `tool.vantios-models:execute`; two models only (S26).
-      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
-      await expect(page.getByRole('heading', { level: 1, name: 'Modelos' })).toBeVisible();
-      await expect(page.getByRole('tab')).toHaveText([/Modelo principal/, /Modelo de ahorro/]);
-      await expect(page.getByText('Profundo')).toHaveCount(0);
-      await expect(page.getByRole('article').first()).toBeVisible();
-      await page.waitForLoadState('networkidle');
-      await shot(page, info, 'setup-2-modelos');
-      const read = await bff(page, 'bravik', 'GET', '/api/setup/vantios/models-settings');
-      expect(read.status()).toBe(200);
-      expect(Object.keys(await read.json()).sort()).toEqual(['lightModel', 'standardModel']);
-
       await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
       await expect(page.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
       await expect(page.getByLabel('Presupuesto mensual del cliente (USD)')).toBeVisible();
       // The per-person cap is hidden in the code (L49).
       await expect(page.getByLabel(/Tope mensual por persona/)).toHaveCount(0);
+      // Modelos (S7): a section of this page; the administrator holds `tool.vantios-models:execute`; two models only (S26).
+      const modelos = page.getByRole('region', { name: 'Modelos' });
+      await expect(modelos).toBeVisible();
+      await expect(modelos.getByRole('searchbox')).toHaveCount(2);
+      await expect(page.getByText('Profundo')).toHaveCount(0);
+      const read = await bff(page, 'bravik', 'GET', '/api/setup/vantios/models-settings');
+      expect(read.status()).toBe(200);
+      expect(Object.keys(await read.json()).sort()).toEqual(['lightModel', 'standardModel']);
+      // The old Modelos URL lands on that section instead of a 404.
+      await page.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
+      await expect(page).toHaveURL(/\/setup\/administracion\/vantios-consumo#modelos$/);
+      await expect(page.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
       await page.waitForLoadState('networkidle');
       await shot(page, info, 'setup-3-consumo');
 
@@ -291,7 +290,7 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup: Modelos is a normal grant: a set without it gets 404 and 403, and it is assigned and removed in a permission set (S26)', async ({ browser }) => {
+  test('setup: Modelos is a normal grant: a set without it gets no section and 403, and it is assigned and removed in a permission set (S26)', async ({ browser }) => {
     const admin = await loginIn(browser, USERS.bravikAdmin);
     const operator = await loginIn(browser, USERS.bravikOperator);
     const key = 'tool.vantios-models:execute';
@@ -326,22 +325,23 @@ test.describe('VantiOS chat', () => {
       expect(assign.status(), await assign.text()).toBe(201);
       assigned = true;
 
-      // Setup opens for them, but Modelos is a 404 and its API a 403.
+      // Consumo y topes opens for them, but without the Modelos section, and its API is a 403.
       const op = operator.page;
-      const missing = await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
-      expect(missing?.status()).toBe(404);
-      await expect(op.getByRole('heading', { level: 1, name: 'Modelos' })).toHaveCount(0);
+      await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
+      await expect(op.getByRole('heading', { level: 1, name: 'Consumo y topes' })).toBeVisible();
+      await expect(op.getByLabel('Presupuesto mensual del cliente (USD)')).toBeVisible();
+      await expect(op.getByRole('region', { name: 'Modelos' })).toHaveCount(0);
       expect((await bff(op, 'bravik', 'GET', '/api/setup/vantios/models-settings')).status()).toBe(403);
       expect((await bff(op, 'bravik', 'GET', '/api/setup/vantios/models')).status()).toBe(403);
 
-      // The administrator assigns the grant to that set: Modelos opens (200 and the page).
+      // The administrator assigns the grant to that set: the Modelos section appears (200 and the section).
       const add = await bff(page, 'bravik', 'PUT', `/api/setup/permission-sets/${setKey}`, {
         grants: ['setup:manage', key],
       });
       expect(add.status(), await add.text()).toBe(200);
       expect((await bff(op, 'bravik', 'GET', '/api/setup/vantios/models-settings')).status()).toBe(200);
-      await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-modelos'));
-      await expect(op.getByRole('heading', { level: 1, name: 'Modelos' })).toBeVisible();
+      await op.goto(tenantUrl('bravik', '/setup/administracion/vantios-consumo'));
+      await expect(op.getByRole('region', { name: 'Modelos' })).toBeVisible();
 
       // And removes it again: back to 403.
       const remove = await bff(page, 'bravik', 'PUT', `/api/setup/permission-sets/${setKey}`, {
@@ -368,12 +368,11 @@ test.describe('VantiOS chat', () => {
     }
   });
 
-  test('setup mobile: Modelos and Consumo y topes fit a 390 px phone without horizontal scroll', async ({ browser }, info) => {
+  test('setup mobile: Consumo y topes (with its Modelos) fits a 390 px phone without horizontal scroll', async ({ browser }, info) => {
     const { context, page } = await loginIn(browser, USERS.bravikAdmin, true);
     try {
       for (const [slug, heading] of [
         ['vantios-consumo', 'Consumo y topes'],
-        ['vantios-modelos', 'Modelos'],
         ['vantios', 'General'],
       ] as const) {
         await page.goto(tenantUrl('bravik', `/setup/administracion/${slug}`));

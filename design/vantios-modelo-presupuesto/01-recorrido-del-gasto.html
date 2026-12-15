@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recorrido del gasto · VantiOS · Configuración</title>
+<style>:root{--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);--color-secondary:#f59e0b;--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;--color-vantios-ink:#0B105D;--color-vantios-fab:#FFFFFF;--color-vantios-fab-border:#E7E2D9;--font-display:'Outfit',sans-serif;--font-body:'Inter',sans-serif;--radius-lg:.5rem;--radius-xl:.75rem;--shadow-custom:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);--duration-base:200ms;--ease-standard:cubic-bezier(.4,0,.2,1);--ring-focus:0 0 0 2px var(--color-focus)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:400 14px/20px var(--font-body),'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--color-text-main);background:var(--color-background);-webkit-font-smoothing:antialiased;overflow:hidden;position:fixed;inset:0;width:100%}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i.s20{width:20px;height:20px}.i.s14{width:14px;height:14px}
+.mono{font-family:ui-monospace,'JetBrains Mono',SFMono-Regular,Menlo,monospace;font-size:12px;line-height:16px}
+.num{font-variant-numeric:tabular-nums}
+h1,h2,h3,h4,p{margin:0}
+.top{position:relative;z-index:30;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:var(--shadow-custom)}
+.top-in{height:56px;padding:0 32px;display:flex;align-items:center;gap:12px}
+.logo{display:block;width:142px;height:36px}
+.logo text{font-family:var(--font-display),'Outfit','Avenir Next',system-ui,sans-serif;font-weight:600;font-size:25px;fill:var(--color-text-main);letter-spacing:-.4px}
+.launch{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);box-shadow:var(--shadow-card);font-weight:600}
+.launch .i{color:var(--color-primary)}
+.sech{flex:1;display:flex;justify-content:center}
+.search{display:flex;align-items:center;gap:8px;width:256px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface-alt);color:var(--color-text-muted);text-align:left}
+.search span{flex:1}
+kbd{display:inline-flex;align-items:center;font:600 12px/16px var(--font-body),system-ui,sans-serif;padding:0 6px;border:1px solid var(--color-border-subtle);border-radius:4px;background:var(--color-background);color:var(--color-text-muted)}
+.right{display:flex;align-items:center;gap:12px}
+.gear{width:36px;height:36px;display:grid;place-items:center;border:0;background:var(--color-primary-soft);border-radius:var(--radius-lg)}
+.vr{width:1px;height:16px;background:var(--color-border-subtle)}
+.user{display:flex;align-items:center;gap:12px;padding:6px;border:0;background:transparent;border-radius:var(--radius-lg);text-align:right}
+.user b{display:block;font-size:14px;line-height:14px;font-weight:700;margin-bottom:4px}
+.user span.r{display:block;font-size:12px;line-height:12px;color:var(--color-text-muted)}
+.av{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;background:var(--color-primary-soft);color:var(--color-primary);border:1px solid var(--color-primary-soft);font-weight:700;flex:none}
+.av.sm{width:28px;height:28px;font-size:12px}
+.setup{position:relative;display:grid;grid-template-columns:248px minmax(0,1fr);height:calc(100vh - 57px);height:calc(100dvh - 57px);background:linear-gradient(to right,var(--color-surface) 248px,var(--color-background) 248px)}
+.side{overflow-y:auto;background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:16px 12px}
+.back{display:flex;align-items:center;gap:6px;padding:6px;margin-bottom:12px;border-radius:2px;font-size:12px;line-height:16px;color:var(--color-text-muted);font-weight:500}
+.back:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
+.grp{padding:6px 6px 2px;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;text-transform:uppercase;color:var(--color-text-muted)}
+.side h2{display:flex;align-items:center;gap:8px;margin:0 0 4px;padding:6px;font:600 13px/18px var(--font-body),system-ui,sans-serif}
+.nav{list-style:none;margin:0 0 0 10px;padding:0 0 0 4px;border-left:1px solid var(--color-border-subtle);display:flex;flex-direction:column;gap:1px}
+.nav a{position:relative;display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;border-radius:2px;font-size:13px;line-height:18px}
+.nav a:hover{background:var(--color-surface-alt)}
+.nav a[aria-current=page]{background:var(--color-primary-soft);color:var(--color-primary);font-weight:600}
+.nav a[aria-current=page]::before{content:"";position:absolute;left:-5px;top:0;bottom:0;width:2px;background:var(--color-primary)}
+.nav a:focus-visible{outline-offset:-2px}
+.nav .i{color:var(--color-text-muted)}
+.nav a[aria-current=page] .i{color:var(--color-primary)}
+.side .perm{margin:16px 6px 0;padding:10px;border:1px dashed var(--color-border-strong);border-radius:var(--radius-lg);font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.side .perm code{font-weight:600;color:var(--color-text-main)}
+.main{min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 32px 96px}
+.wrap{max-width:1180px;display:flex;flex-direction:column;gap:20px}
+.crumbs{font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.crumbs .sep{margin:0 6px}.crumbs b{font-weight:600;color:var(--color-text-main)}
+.hd{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.hd .mk{width:44px;height:44px;border-radius:999px;display:grid;place-items:center;background:var(--color-vantios-fab);border:1px solid var(--color-vantios-fab-border);color:var(--color-vantios-ink);flex:none}
+.hd .grow{flex:1;min-width:260px}
+h1{font:700 24px/32px var(--font-display),'Outfit',system-ui,sans-serif;letter-spacing:-.02em}
+.hd p{margin-top:2px;color:var(--color-text-muted);max-width:720px}
+.note{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border-radius:var(--radius-lg);border:1px solid var(--color-status-info);background:var(--color-status-info-soft);color:var(--color-status-info);font-size:13px;line-height:18px;font-weight:600}
+.note b{font-weight:700}
+.note.warn{border-color:var(--color-status-warning);background:var(--color-status-warning-soft);color:var(--color-status-warning)}
+.note.bad{border-color:var(--color-status-danger);background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.note .i{margin-top:1px}
+.card{background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-card);padding:16px 20px}
+.card>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}
+.card h2{font:600 18px/24px var(--font-display),'Outfit',system-ui,sans-serif;letter-spacing:-.015em}
+.card h3{font:600 16px/22px var(--font-display),'Outfit',system-ui,sans-serif}
+.hp{margin-top:2px;font-size:12px;line-height:16px;color:var(--color-text-muted)}
+.pill{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;border-radius:999px;padding:2px 8px;font-size:12px;line-height:16px;font-weight:600}
+.pill.ok{background:var(--color-status-success-soft);color:var(--color-status-success)}
+.pill.warn{background:var(--color-status-warning-soft);color:var(--color-status-warning)}
+.pill.bad{background:var(--color-status-danger-soft);color:var(--color-status-danger)}
+.pill.info{background:var(--color-status-info-soft);color:var(--color-status-info)}
+.pill.neutral{background:var(--color-surface-alt);color:var(--color-text-muted);border:1px solid var(--color-border-subtle)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 14px;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);background:var(--color-surface);font-weight:600;font-size:13px;transition:background var(--duration-base) var(--ease-standard)}
+.btn:hover:not(:disabled){background:var(--color-surface-alt)}
+.btn.primary{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.btn.primary:hover:not(:disabled){background:var(--color-primary-strong)}
+.btn.sm{min-height:28px;padding:2px 10px;font-size:12px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.seg{display:inline-flex;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);overflow:hidden;background:var(--color-surface)}
+.seg button{border:0;border-right:1px solid var(--color-border-subtle);background:transparent;padding:6px 12px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--color-surface-alt)}
+.seg button[aria-pressed=true]{background:var(--color-primary);color:var(--color-surface)}
+.seg button:focus-visible{outline-offset:-2px}
+.stateseg{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--color-text-muted)}
+.fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fld>label,.lbl{font-weight:600;font-size:13px;line-height:18px}
+.inp{height:40px;width:100%;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg);padding:0 12px;background:var(--color-surface);font-variant-numeric:tabular-nums}
+select.inp{padding-right:8px}
+.inp:focus-visible{outline:none;box-shadow:var(--ring-focus);border-color:var(--color-primary)}
+.ig{display:flex;align-items:stretch}
+.ig>span{display:grid;place-items:center;padding:0 10px;border:1px solid var(--color-border-strong);border-right:0;background:var(--color-surface-alt);border-radius:var(--radius-lg) 0 0 var(--radius-lg);color:var(--color-text-muted);font-weight:600;font-size:13px}
+.ig>.inp{border-radius:0 var(--radius-lg) var(--radius-lg) 0}
+.ig.suf>span{border-right:1px solid var(--color-border-strong);border-left:0;border-radius:0 var(--radius-lg) var(--radius-lg) 0}
+.ig.suf>.inp{border-radius:var(--radius-lg) 0 0 var(--radius-lg)}
+.radios{display:flex;flex-direction:column;gap:8px;border:0;padding:0;margin:0}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg);background:var(--color-surface);cursor:pointer}
+.radio:hover{background:var(--color-surface-alt)}
+.radio:has(input:checked){border-color:var(--color-primary);background:var(--color-primary-soft)}
+.radio:has(input:focus-visible){box-shadow:var(--ring-focus)}
+.radio input{margin-top:3px;accent-color:var(--color-primary)}
+.radio b{display:block}
+.radio .hp{margin-top:0}
+.bar{position:relative;height:8px;border-radius:999px;background:var(--color-border-subtle);overflow:hidden}
+.bar>i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--color-primary);transition:width 500ms var(--ease-standard)}
+.bar.warn>i{background:var(--color-status-warning)}
+.bar.bad>i{background:var(--color-status-danger)}
+.bar.thin{height:6px}
+.big{font:700 28px/32px var(--font-display),'Outfit',system-ui,sans-serif;letter-spacing:-.025em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.big small{font-size:14px;font-weight:600;color:var(--color-text-muted);letter-spacing:0}
+.muted{color:var(--color-text-muted)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+details.est{border-top:1px solid var(--color-border-subtle);padding-top:10px;margin-top:4px}
+details.est summary{cursor:pointer;font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px;list-style:none;border-radius:4px}
+details.est summary::-webkit-details-marker{display:none}
+details.est summary .i{transition:transform var(--duration-base) var(--ease-standard)}
+details.est[open] summary .i{transform:rotate(90deg)}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--color-border-subtle);background:var(--color-surface-alt);white-space:nowrap}
+th.r,td.r{text-align:right}
+td{padding:8px 10px;border-bottom:1px solid var(--color-border-subtle);vertical-align:middle}
+tbody tr:last-child td{border-bottom:0}
+.tw{overflow-x:auto}
+.ppl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.ppl li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.ppl .nm{font-weight:600}
+.ppl .bar{grid-column:2/4}
+.foot{display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:12px;margin-top:4px;border-top:1px solid var(--color-border-subtle)}
+.foot .st{margin-right:auto;font-size:12px;color:var(--color-text-muted)}
+.toast{position:fixed;right:24px;bottom:24px;z-index:60;min-width:300px;max-width:400px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl);box-shadow:var(--shadow-modal);padding:12px 16px;font-weight:500;animation:te var(--duration-base) var(--ease-standard) both}
+.toast[hidden]{display:none}
+@keyframes te{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media (max-width:1023px){.setup{grid-template-columns:minmax(0,1fr);background:var(--color-background)}.side{display:none}.main{padding:16px 16px 96px}.top-in{padding:0 16px}.sech,.launch span{display:none}.user span:first-child{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 16v4M17 18h4"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15v3M12 10v8M17 6v12"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+</defs></svg>
+<header class="top"><div class="top-in">
+<svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="2" y="26" textLength="118" lengthAdjust="spacingAndGlyphs">Vantegrate</text><path d="M112 8.5c9-5.5 25 .5 25 10.5 0 8.5-9 13.5-19 12" fill="none" stroke="var(--color-secondary)" stroke-width="3" stroke-linecap="round"/></svg>
+<button type="button" class="launch"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span>Aplicaciones</span></button>
+<div class="sech"><button type="button" class="search" aria-label="Buscar (⌘K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd>⌘K</kbd></button></div>
+<div class="right"><a class="gear" href="#" aria-current="page" aria-label="Configuración"><svg class="i s20" aria-hidden="true"><use href="#i-gear"/></svg></a><span class="vr" aria-hidden="true"></span>
+<button type="button" class="user" aria-label="Cuenta de Bravik Tool Admin, Administrador"><span><b>Bravik Tool Admin</b><span class="r">Administrador</span></span><span class="av" aria-hidden="true">B</span></button></div>
+</div></header>
+<div class="setup">
+<aside class="side" aria-label="Configuración de VantiOS">
+<a class="back" href="#"><svg class="i s14" aria-hidden="true" style="transform:rotate(180deg)"><use href="#i-chev"/></svg>Configuración</a>
+<p class="grp">Administración</p>
+<h2><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>VantiOS</h2>
+<nav aria-label="Páginas de VantiOS"><ul class="nav">
+<li><a href="#"><svg class="i s14" aria-hidden="true"><use href="#i-sliders"/></svg>General</a></li>
+<li><a href="#" aria-current="page"><svg class="i s14" aria-hidden="true"><use href="#i-chart"/></svg>Modelo y presupuesto</a></li>
+<li><a href="#"><svg class="i s14" aria-hidden="true"><use href="#i-file"/></svg>Instrucciones por cliente</a></li>
+</ul></nav>
+<p class="perm">Ver el consumo es para todo administrador. Cambiar los modelos requiere el permiso <code>tool.vantios-models:execute</code>.</p>
+</aside>
+<main class="main"><div class="wrap">
+<p class="crumbs"><a href="#">Configuración</a><span class="sep" aria-hidden="true">›</span>Administración<span class="sep" aria-hidden="true">›</span>VantiOS<span class="sep" aria-hidden="true">›</span><b>Modelo y presupuesto</b></p>
+<div class="hd"><span class="mk" aria-hidden="true"><svg class="i s20"><use href="#i-chart"/></svg></span><div class="grow"><h1>Modelo y presupuesto</h1><p>Con qué modelo responde VantiOS en Bravik y cuánto puede gastar por mes. El principal contesta todo; el de ahorro entra solo si se llega al presupuesto y elegiste degradar.</p></div><div class="stateseg" role="group" aria-label="Estado de la maqueta"><span>Ver estado:</span><div class="seg" id="stateSeg"><button type="button" data-s="ok" aria-pressed="true">Dentro del presupuesto</button><button type="button" data-s="spent" aria-pressed="false">Presupuesto agotado</button></div></div></div>
+<div id="note" class="note" role="status" aria-live="polite"></div>
+<form id="f" autocomplete="off" class="wrap" style="gap:20px">
+<section class="card" aria-labelledby="t1">
+<header><div><h2 id="t1">Qué modelo responde a medida que gastan</h2><p class="hp">Leelo de izquierda a derecha: el gasto del mes va llenando la barra y, al llegar al presupuesto, cambia quién contesta.</p></div><div class="big" id="spentBig"></div></header>
+<div id="journey" style="padding:4px 0 8px">
+<div style="position:relative;padding-top:22px">
+<span id="alertTag" class="hp" style="position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;font-weight:600"></span>
+<div class="bar" id="mbar" role="img"><i></i></div>
+<span id="alertTick" aria-hidden="true" style="position:absolute;top:18px;bottom:-4px;width:2px;background:var(--color-status-warning)"></span>
+<div class="row" style="justify-content:space-between;margin-top:6px"><span class="hp num">US$ 0</span><span class="hp num" id="budgetEnd"></span></div></div>
+</div>
+<div style="display:grid;grid-template-columns:1fr 36px 1fr;gap:12px;align-items:stretch;margin-top:8px" id="stops">
+<div class="card" id="stopMain" style="box-shadow:none"><div class="row" style="margin-bottom:8px"><h3 class="grow">Mientras haya presupuesto</h3><span id="pMain"></span></div>
+<div class="fld"><label for="mMain">Modelo principal</label><select class="inp" id="mMain"><option value="gemini-2.5-flash" selected>Gemini 2.5 Flash · gemini-2.5-flash</option><option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite · gemini-2.5-flash-lite</option><option value="gpt-4.1-mini">GPT-4.1 mini · gpt-4.1-mini</option><option value="gemini-2.5-pro">Gemini 2.5 Pro · gemini-2.5-pro</option></select></div>
+<p class="hp" style="margin-top:6px">Responde todo: consultas con herramientas, resúmenes de documentos y listados. <span class="num" id="priceMain"></span></p>
+<details class="est" id="est" style="margin-top:12px"></details></div>
+<div aria-hidden="true" style="display:grid;place-items:center;color:var(--color-text-muted)"><svg class="i s20" style="transform:rotate(-90deg)"><use href="#i-down"/></svg></div>
+<div class="card" id="stopSave" style="box-shadow:none"><div class="row" style="margin-bottom:8px"><h3 class="grow" id="saveTitle">Al llegar al presupuesto</h3><span id="pSave"></span></div>
+<div id="saveBody"><div class="fld"><label for="mSave">Modelo de ahorro</label><select class="inp" id="mSave"><option value="gemini-2.5-flash">Gemini 2.5 Flash · gemini-2.5-flash</option><option value="gemini-2.5-flash-lite" selected>Gemini 2.5 Flash-Lite · gemini-2.5-flash-lite</option><option value="gpt-4.1-mini">GPT-4.1 mini · gpt-4.1-mini</option><option value="gemini-2.5-pro">Gemini 2.5 Pro · gemini-2.5-pro</option></select></div><p class="hp" style="margin-top:6px">Solo se usa cuando se llega al presupuesto. Conviene uno más barato. <span class="num" id="priceSave"></span></p></div>
+<p class="hp" id="pauseBody" hidden style="margin-top:6px">Con la pausa no responde ningún modelo: el de ahorro queda guardado pero no se usa.</p>
+<div style="margin-top:12px"><fieldset class="radios"><legend class="lbl" style="margin-bottom:6px">Al llegar al presupuesto</legend>
+<label class="radio"><input type="radio" name="policy" value="degrade" checked><span><b>Degradar al modelo de ahorro</b><span class="hp">VantiOS sigue respondiendo, con el modelo más barato.</span></span></label>
+<label class="radio"><input type="radio" name="policy" value="pause"><span><b>Pausar VantiOS</b><span class="hp">Nadie lo puede usar hasta el mes siguiente o hasta subir el presupuesto.</span></span></label></fieldset></div></div>
+</div></section>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start" id="two">
+<section class="card" aria-labelledby="t2"><header><div><h2 id="t2">Presupuesto y aviso</h2></div></header><div style="display:grid;grid-template-columns:1fr 1fr;gap:16px"><div class="fld"><label for="budget">Presupuesto mensual del cliente</label><div class="ig"><span aria-hidden="true">US$</span><input class="inp" id="budget" inputmode="decimal" value="50,00" aria-describedby="h-budget"></div><p class="hp" id="h-budget">Se renueva el 1 de cada mes.</p></div>
+<div class="fld"><label for="alert">Avisar al llegar a</label><div class="ig suf"><input class="inp" id="alert" inputmode="numeric" value="80" aria-describedby="h-alert"><span aria-hidden="true">%</span></div><p class="hp" id="h-alert">Le llega un aviso a los administradores.</p></div></div></section>
+<section class="card" aria-labelledby="t3"><header><div><h2 id="t3">Tope por persona</h2></div></header><div class="fld"><label for="cap">Tope mensual por persona</label><div class="ig"><span aria-hidden="true">US$</span><input class="inp" id="cap" inputmode="decimal" value="5,00" aria-describedby="h-cap"></div><p class="hp" id="h-cap">Opcional. Pasado el tope, esa persona no puede usar VantiOS hasta el mes siguiente.</p></div><div style="margin-top:16px"><p class="lbl" style="margin-bottom:8px">Quiénes más usaron este mes</p><div id="people"></div></div></section>
+</div>
+<div class="card" style="padding-top:4px;padding-bottom:16px"><div class="foot"><span class="st" id="st" role="status"></span><button type="button" class="btn" id="discard">Descartar cambios</button><button type="submit" class="btn primary" id="save">Guardar</button></div></div>
+</form>
+</div></main></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+var $=function(s,r){return (r||document).querySelector(s)},$$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+var usd=function(n){return 'US$ '+n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})};
+var pctf=function(n){return Math.round(n).toLocaleString('es-AR')+' %'};
+var num=function(v){var n=parseFloat(String(v).replace(/\./g,'').replace(',','.'));return isNaN(n)?0:n};
+var DAYS=31;
+var MODELS=[
+ {id:'gemini-2.5-flash',name:'Gemini 2.5 Flash',inp:0.30,out:2.50,ctx:'1 M tokens'},
+ {id:'gemini-2.5-flash-lite',name:'Gemini 2.5 Flash-Lite',inp:0.10,out:0.40,ctx:'1 M tokens'},
+ {id:'gpt-4.1-mini',name:'GPT-4.1 mini',inp:0.40,out:1.60,ctx:'1 M tokens'},
+ {id:'gemini-2.5-pro',name:'Gemini 2.5 Pro',inp:1.25,out:10.00,ctx:'1 M tokens'}];
+var byId=function(id){return MODELS.filter(function(m){return m.id===id})[0]};
+var TOK={inM:62,outM:5.12};
+var STATES={
+ ok:{day:18,reachedDay:null,principal:31.40,saving:0,people:[['Lucía Benítez','LB',4.72],['Martín Oyola','MO',3.90],['Sofía Ramírez','SR',2.95],['Diego Acosta','DA',2.31]],others:[11,17.52]},
+ spent:{day:29,reachedDay:28,principal:50.02,saving:0.82,people:[['Lucía Benítez','LB',5.00],['Martín Oyola','MO',4.96],['Sofía Ramírez','SR',4.10],['Diego Acosta','DA',3.52]],others:[11,33.26]}};
+var cost=function(m,k){return (TOK.inM*m.inp+TOK.outM*m.out)*k};
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+function toast(t){var e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(function(){e.hidden=true},3600)}
+function ctx(S){
+ var budget=num($('#budget').value),alert=num($('#alert').value),cap=num($('#cap').value),policy=$('input[name=policy]:checked').value;
+ var main=byId($('#mMain').value),save=byId($('#mSave').value);
+ var spent=S.principal+(policy==='degrade'?S.saving:0);
+ var reached=budget>0&&spent>=budget;
+ var k=S.principal/(TOK.inM*0.30+TOK.outM*2.5);
+ var rate=spent/S.day;
+ return {S:S,budget:budget,alert:alert,cap:cap,policy:policy,main:main,save:save,spent:spent,pct:budget?spent/budget*100:0,reached:reached,k:k,rate:rate,hit:rate>0?Math.ceil(budget/rate):null,proj:rate*DAYS,active:reached?(policy==='degrade'?'save':'paused'):'main'};
+}
+function statusNote(c){
+ var ic='<svg class="i" aria-hidden="true"><use href="#i-%"/></svg>';
+ if(c.reached&&c.policy==='degrade')return {cls:'warn',html:ic.replace('%','warn')+'<span>'+(c.S.reachedDay?'El '+c.S.reachedDay+' de diciembre se llegó al presupuesto. ':'Ya se llegó al presupuesto. ')+'Desde ahí VantiOS responde con <b>'+esc(c.save.id)+'</b>. El 1 de enero vuelve al modelo principal.</span>'};
+ if(c.reached)return {cls:'bad',html:ic.replace('%','warn')+'<span>VantiOS está <b>en pausa</b>'+(c.S.reachedDay?' desde el '+c.S.reachedDay+' de diciembre':'')+': nadie puede usarlo hasta el 1 de enero o hasta que subas el presupuesto.</span>'};
+ if(c.pct>=c.alert)return {cls:'warn',html:ic.replace('%','warn')+'<span>Ya gastaron el <b>'+pctf(c.pct)+'</b> del presupuesto, pasaste el aviso del '+pctf(c.alert)+'.</span>'};
+ var when=c.hit&&c.hit<=DAYS?'Al ritmo de hoy llegarían al presupuesto el <b>'+c.hit+' de diciembre</b>, '+(DAYS-c.hit)+' días antes de fin de mes. '+(c.policy==='degrade'?'Ahí VantiOS pasaría al modelo de ahorro.':'Ahí VantiOS se pausaría.'):'Al ritmo de hoy cerrarían el mes por debajo del presupuesto.';
+ return {cls:'',html:ic.replace('%','chart')+'<span>Van por el <b>'+pctf(c.pct)+'</b> del presupuesto. '+when+'</span>'};
+}
+function estimateHtml(c){
+ var cur=c.main,base=cost(cur,c.k)/c.S.day*DAYS;
+ var rows=MODELS.map(function(m){var p=cost(m,c.k)/c.S.day*DAYS,d=p-base,same=m.id===cur.id;
+  var delta=same?'<span class="pill neutral">El actual</span>':'<span class="pill '+(d>0?'bad':'ok')+'">'+(d>0?'+':'−')+usd(Math.abs(d))+'</span>';
+  var fit=p<=c.budget?'<span class="muted">Entra</span>':'<b style="color:var(--color-status-danger)">Pasa el presupuesto</b>';
+  return '<tr><td><b>'+esc(m.name)+'</b><div class="mono muted">'+m.id+'</div></td><td class="r num">'+usd(p)+'</td><td class="r">'+delta+'</td><td>'+fit+'</td><td class="r">'+(same?'':'<button type="button" class="btn sm" data-pick="'+m.id+'" aria-label="Elegir '+esc(m.name)+' como modelo principal">Elegir</button>')+'</td></tr>'}).join('');
+ return '<summary><svg class="i s14" aria-hidden="true"><use href="#i-chev"/></svg>¿Cuánto costaría este mes con otro modelo?</summary><p class="hp" style="margin:6px 0 8px">Con lo que ya consumieron ('+TOK.inM*Math.round(c.k*100)/100+' M de tokens de entrada y '+(Math.round(TOK.outM*c.k*10)/10).toLocaleString('es-AR')+' M de salida) y al ritmo de hoy. Es una estimación; el costo real depende de qué pregunten.</p><div class="tw"><table><thead><tr><th scope="col">Modelo</th><th scope="col" class="r">Cierre del mes</th><th scope="col" class="r">Diferencia</th><th scope="col">Contra tu presupuesto</th><th scope="col"><span class="sr">Acción</span></th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+function peopleHtml(c,all){
+ var list=c.S.people.map(function(p){return {n:p[0],i:p[1],v:p[2]}});
+ return '<ul class="ppl">'+list.map(function(p){var r=c.cap?p.v/c.cap*100:0,tone=r>=100?'bad':r>=80?'warn':'';
+  var pill=r>=100?'<span class="pill bad">Llegó al tope</span>':r>=80?'<span class="pill warn">Cerca del tope</span>':'';
+  return '<li><span class="av sm" aria-hidden="true">'+p.i+'</span><span class="nm">'+p.n+'</span><span class="num">'+pill+' '+usd(p.v)+(c.cap?' <span class="muted">de '+usd(c.cap)+'</span>':'')+'</span><div class="bar thin '+tone+'" role="img" aria-label="'+esc(p.n)+': '+pctf(r)+' del tope"><i style="width:'+Math.min(100,r)+'%"></i></div></li>'}).join('')+'</ul><p class="hp" style="margin-top:10px">y '+c.S.others[0]+' personas más, con '+usd(c.S.others[1])+' entre todas.</p>';
+}
+function track(render){
+ var f=$('#f'),snap=[];$$('input,select',f).forEach(function(e){snap.push([e,e.type==='radio'||e.type==='checkbox'?e.checked:e.value])});
+ function dirty(v){$('#save').disabled=!v;$('#discard').disabled=!v;$('#st').textContent=v?'Hay cambios sin guardar.':'Todo guardado.'}
+ f.addEventListener('input',function(){dirty(true);render()});f.addEventListener('change',function(){dirty(true);render()});
+ f.addEventListener('submit',function(e){e.preventDefault();snap=snap.map(function(s){return [s[0],s[0].type==='radio'||s[0].type==='checkbox'?s[0].checked:s[0].value]});dirty(false);toast('Guardado. Los cambios rigen desde ahora para todo Bravik.')});
+ $('#discard').addEventListener('click',function(){snap.forEach(function(s){if(s[0].type==='radio'||s[0].type==='checkbox')s[0].checked=s[1];else s[0].value=s[1]});dirty(false);render()});
+ document.addEventListener('click',function(e){var b=e.target.closest('[data-pick]');if(!b)return;$('#mMain').value=b.getAttribute('data-pick');dirty(true);render();toast('Elegiste '+byId(b.getAttribute('data-pick')).name+' como principal. Falta guardar.')});
+ dirty(false);
+}
+
+var S=STATES.ok;$$('#stateSeg button').forEach(function(b){b.addEventListener('click',function(){S=STATES[b.getAttribute('data-s')];$$('#stateSeg button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});render()})});
+function render(){var c=ctx(S),n=statusNote(c);
+ var el=$('#note');el.className='note '+n.cls;el.innerHTML=n.html;
+ $('#spentBig').innerHTML=usd(c.spent)+' <small>de '+usd(c.budget)+'</small>';
+ var bar=$('#mbar');bar.className='bar'+(c.reached?' bad':c.pct>=c.alert?' warn':'');bar.setAttribute('aria-label','Gastado del mes: '+pctf(c.pct)+' del presupuesto');bar.firstChild.style.width=Math.min(100,c.pct)+'%';
+ $('#alertTick').style.left=Math.min(100,c.alert)+'%';$('#alertTag').style.left=Math.min(100,c.alert)+'%';$('#alertTag').textContent='Aviso al '+pctf(c.alert);$('#budgetEnd').textContent=usd(c.budget)+' · presupuesto';
+ var onMain=c.active==='main',onSave=c.active==='save';
+ $('#stopMain').style.borderColor=onMain?'var(--color-primary)':'';$('#stopMain').style.background=onMain?'var(--color-primary-soft)':'';
+ $('#stopSave').style.borderColor=(onSave||c.active==='paused')?'var(--color-status-warning)':'';$('#stopSave').style.background=(onSave||c.active==='paused')?'var(--color-status-warning-soft)':'';
+ $('#pMain').innerHTML=onMain?'<span class="pill info"><svg class="i s14" aria-hidden="true"><use href="#i-check"/></svg>Responde ahora</span>':'<span class="pill neutral">En espera hasta el 1 de enero</span>';
+ $('#pSave').innerHTML=onSave?'<span class="pill warn">Responde ahora</span>':c.active==='paused'?'<span class="pill bad">VantiOS en pausa</span>':'<span class="pill neutral">Todavía no se usa</span>';
+ $('#saveBody').hidden=c.policy==='pause';$('#pauseBody').hidden=c.policy!=='pause';$('#saveTitle').textContent=c.policy==='pause'?'Al llegar: pausar':'Al llegar: degradar';
+ $('#priceMain').textContent='Entrada '+usd(c.main.inp)+' / salida '+usd(c.main.out)+' por millón de tokens.';
+ $('#priceSave').textContent='Entrada '+usd(c.save.inp)+' / salida '+usd(c.save.out)+' por millón de tokens.';
+ $('#est').innerHTML=estimateHtml(c);
+ $('#people').innerHTML=peopleHtml(c);
+}
+document.addEventListener('DOMContentLoaded',function(){});
+track(render);render();
+</script>
+</body>
+</html>

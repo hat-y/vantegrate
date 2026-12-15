@@ -36,10 +36,12 @@ fn thread_from_row(
 }
 
 /// What one retention pass did for one tenant. Counts only, never content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetentionReport {
     pub retention_days: i32,
     pub threads_deleted: u64,
+    /// Bucket keys of the attachments of the purged conversations; the job deletes the objects.
+    pub object_keys: Vec<String>,
 }
 
 type AiThreadRow = (
@@ -316,7 +318,13 @@ pub struct AiMessage {
     pub content: String,
     pub tool_trace: Value,
     pub created_at: DateTime<Utc>,
+    /// Seconds of the voice note this user message was transcribed from (`content` is the
+    /// transcript); `None` for typed messages.
+    pub voice_seconds: Option<i32>,
 }
+
+/// `id, role, content, tool_trace, created_at, voice_seconds` of an `ai_messages` row.
+type AiMessageRow = (Uuid, String, String, String, DateTime<Utc>, Option<i32>);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AiRunEvent {
@@ -435,21 +443,47 @@ impl TenantTx {
         retention_days: i32,
         limit: i64,
     ) -> Result<u64, StoreError> {
-        let done = sqlx::query(
-            "DELETE FROM ai_threads WHERE id IN ( \
+        Ok(self
+            .purge_ai_threads_with_objects(now, retention_days, limit)
+            .await?
+            .0)
+    }
+
+    /// Like [`Self::purge_ai_threads`], and also returns the object keys of the attachments the
+    /// purged conversations carried. Their `stored_objects` rows are soft-deleted in the same
+    /// statement (the attachment rows themselves go with the thread, ON DELETE CASCADE), so the
+    /// caller only has to remove the bucket copies.
+    pub async fn purge_ai_threads_with_objects(
+        &mut self,
+        now: DateTime<Utc>,
+        retention_days: i32,
+        limit: i64,
+    ) -> Result<(u64, Vec<String>), StoreError> {
+        let (purged, keys): (i64, Vec<String>) = sqlx::query_as(
+            "WITH doomed AS ( \
                 SELECT id FROM ai_threads \
                 WHERE updated_at < $1 - make_interval(hours => $2) \
                    OR (deleted_at IS NOT NULL AND deleted_at < $1 - make_interval(hours => $3)) \
-                ORDER BY updated_at, id LIMIT $4 FOR UPDATE SKIP LOCKED)",
+                ORDER BY updated_at, id LIMIT $4 FOR UPDATE SKIP LOCKED), \
+             gone AS ( \
+                UPDATE stored_objects SET deleted_at = clock_timestamp() \
+                WHERE deleted_at IS NULL AND id IN ( \
+                    SELECT stored_object_id FROM ai_attachments \
+                    WHERE thread_id IN (SELECT id FROM doomed)) \
+                RETURNING object_key), \
+             purged AS ( \
+                DELETE FROM ai_threads WHERE id IN (SELECT id FROM doomed) RETURNING id) \
+             SELECT (SELECT count(*) FROM purged), \
+                    COALESCE((SELECT array_agg(object_key) FROM gone), '{}')",
         )
         .bind(now)
         // Hours, not days: a day is always 24 h here whatever the session time zone does.
         .bind(retention_days.saturating_mul(24))
         .bind(i32::try_from(SOFT_DELETE_GRACE_HOURS).unwrap_or(24))
         .bind(limit)
-        .execute(&mut **self)
+        .fetch_one(&mut **self)
         .await?;
-        Ok(done.rows_affected())
+        Ok((u64::try_from(purged).unwrap_or(0), keys))
     }
 
     /// Bumps `updated_at`; the title and the app the thread started in are set once and kept.
@@ -482,6 +516,30 @@ impl TenantTx {
         let id = new_id();
         self.insert_ai_message_with_id(id, thread_id, role, content, tool_trace)
             .await?;
+        Ok(id)
+    }
+
+    /// A user message that is the transcript of a voice note of `voice_seconds` seconds (1..=600,
+    /// the table checks it). The audio is not stored anywhere; only this mark remains.
+    pub async fn insert_ai_voice_message(
+        &mut self,
+        thread_id: Uuid,
+        transcript: &str,
+        voice_seconds: i32,
+    ) -> Result<Uuid, StoreError> {
+        let id = new_id();
+        sqlx::query(
+            "INSERT INTO ai_messages (id, tenant_id, thread_id, role, content, tool_trace, \
+                 voice_seconds) \
+             VALUES ($1, $2, $3, 'user', $4, '[]'::jsonb, $5)",
+        )
+        .bind(id)
+        .bind(self.tenant_id)
+        .bind(thread_id)
+        .bind(transcript)
+        .bind(voice_seconds)
+        .execute(&mut **self)
+        .await?;
         Ok(id)
     }
 
@@ -525,8 +583,8 @@ impl TenantTx {
         &mut self,
         thread_id: Uuid,
     ) -> Result<Vec<AiMessage>, StoreError> {
-        let rows: Vec<(Uuid, String, String, String, DateTime<Utc>)> = sqlx::query_as(
-            "SELECT m.id, m.role, m.content, m.tool_trace::text, m.created_at \
+        let rows: Vec<AiMessageRow> = sqlx::query_as(
+            "SELECT m.id, m.role, m.content, m.tool_trace::text, m.created_at, m.voice_seconds \
              FROM ai_messages m \
              JOIN ai_threads t ON t.id = m.thread_id AND t.tenant_id = m.tenant_id \
              WHERE m.thread_id = $1 AND t.deleted_at IS NULL \
@@ -537,14 +595,17 @@ impl TenantTx {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, role, content, tool_trace, created_at)| AiMessage {
-                id,
-                role,
-                content,
-                tool_trace: serde_json::from_str(&tool_trace)
-                    .unwrap_or_else(|_| Value::Array(Vec::new())),
-                created_at,
-            })
+            .map(
+                |(id, role, content, tool_trace, created_at, voice_seconds)| AiMessage {
+                    id,
+                    role,
+                    content,
+                    tool_trace: serde_json::from_str(&tool_trace)
+                        .unwrap_or_else(|_| Value::Array(Vec::new())),
+                    created_at,
+                    voice_seconds,
+                },
+            )
             .collect())
     }
 
@@ -1356,11 +1417,13 @@ impl Store {
         }
         let retention_days = tx.ai_settings().await?.retention_days;
         let mut threads_deleted = 0;
+        let mut object_keys = Vec::new();
         for _ in 0..RETENTION_MAX_BATCHES {
-            let n = tx
-                .purge_ai_threads(now, retention_days, RETENTION_BATCH)
+            let (n, keys) = tx
+                .purge_ai_threads_with_objects(now, retention_days, RETENTION_BATCH)
                 .await?;
             threads_deleted += n;
+            object_keys.extend(keys);
             if i64::try_from(n).unwrap_or(i64::MAX) < RETENTION_BATCH {
                 break;
             }
@@ -1369,6 +1432,7 @@ impl Store {
         Ok(Some(RetentionReport {
             retention_days,
             threads_deleted,
+            object_keys,
         }))
     }
 }

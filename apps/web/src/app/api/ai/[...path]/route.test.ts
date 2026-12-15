@@ -17,7 +17,13 @@ const ctx = (...path: string[]) => ({ params: Promise.resolve({ path }) });
 
 let server: http.Server;
 let base: string;
-let seen: { url?: string; method?: string; body: string; headers: http.IncomingHttpHeaders } | null;
+let seen: {
+  url?: string;
+  method?: string;
+  body: string;
+  raw: Buffer;
+  headers: http.IncomingHttpHeaders;
+} | null;
 let release: () => void;
 let upstreamClosed: Promise<void>;
 
@@ -29,8 +35,11 @@ beforeEach(async () => {
   let closed!: () => void;
   upstreamClosed = new Promise<void>((r) => (closed = r));
   server = http.createServer((req, res) => {
-    seen = { url: req.url, method: req.method, body: '', headers: req.headers };
-    req.on('data', (chunk) => (seen!.body += String(chunk)));
+    seen = { url: req.url, method: req.method, body: '', raw: Buffer.alloc(0), headers: req.headers };
+    req.on('data', (chunk: Buffer) => {
+      seen!.body += String(chunk);
+      seen!.raw = Buffer.concat([seen!.raw, chunk]);
+    });
     if (req.method === 'DELETE') {
       res.writeHead(204);
       res.end();
@@ -41,6 +50,14 @@ beforeEach(async () => {
       res.write('id: 1\nevent: TEXT_MESSAGE_DELTA\ndata: {"message_id":"m","delta":"a"}\n\n');
       res.on('close', closed);
       void held.then(() => res.end('id: 2\nevent: RUN_FINISHED\ndata: {}\n\n'));
+      return;
+    }
+    if (req.url?.startsWith('/api/v1/ai/attachments/')) {
+      res.writeHead(200, {
+        'content-type': 'image/png',
+        'content-disposition': 'attachment; filename="foto.png"',
+      });
+      res.end('png');
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -168,6 +185,96 @@ describe.each([
       expect((await call()).status, name).toBe(405);
     }
     expect(seen).toBeNull();
+  });
+
+  it('forwards a file upload as the bytes it came with, boundary and length intact (S8)', async () => {
+    // Bytes that are not UTF-8 (a PNG signature): a text read would corrupt them.
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0x80]);
+    const boundary = '----vos123';
+    const body = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="foto.png"\r\nContent-Type: image/png\r\n\r\n`,
+      ),
+      png,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const res = await route.POST(
+      incoming('POST', 'threads/t1/attachments', {
+        body,
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      }),
+      ctx('threads', 't1', 'attachments'),
+    );
+    expect(res.status).toBe(200);
+    expect(seen).toMatchObject({ method: 'POST', url: '/api/v1/ai/threads/t1/attachments' });
+    expect(seen?.headers['content-type']).toBe(`multipart/form-data; boundary=${boundary}`);
+    expect(seen?.headers.cookie).toBe('vantegrate_session=tok');
+    expect(Number(seen?.headers['content-length'])).toBe(body.length);
+    expect(seen?.raw.equals(body)).toBe(true);
+  });
+
+  it('forwards a voice note as the bytes it came with, to threads/:id/voice only (S8)', async () => {
+    // Opus-in-WebM starts with an EBML header: not UTF-8.
+    const audio = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0xff, 0xfe, 0x00, 0x80, 0x9f]);
+    const boundary = '----vosvoice';
+    const body = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="nota-de-voz"\r\nContent-Type: audio/webm\r\n\r\n`,
+      ),
+      audio,
+      Buffer.from(`\r\n--${boundary}\r\nContent-Disposition: form-data; name="seconds"\r\n\r\n12\r\n--${boundary}--\r\n`),
+    ]);
+    const res = await route.POST(
+      incoming('POST', 'threads/t1/voice', {
+        body,
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      }),
+      ctx('threads', 't1', 'voice'),
+    );
+    expect(res.status).toBe(200);
+    expect(seen).toMatchObject({ method: 'POST', url: '/api/v1/ai/threads/t1/voice' });
+    expect(seen?.headers['content-type']).toBe(`multipart/form-data; boundary=${boundary}`);
+    expect(seen?.headers.cookie).toBe('vantegrate_session=tok');
+    expect(Number(seen?.headers['content-length'])).toBe(body.length);
+    expect(seen?.raw.equals(body)).toBe(true);
+  });
+
+  it('reads the voice config with GET and offers no other verb for voice', async () => {
+    const res = await route.GET(incoming('GET', 'voice/config'), ctx('voice', 'config'));
+    expect(res.status).toBe(200);
+    expect(seen).toMatchObject({ method: 'GET', url: '/api/v1/ai/voice/config' });
+    for (const [name, call] of [
+      ['DELETE voice', () => route.DELETE(incoming('DELETE', 'threads/t1/voice'), ctx('threads', 't1', 'voice'))],
+      ['PUT voice', () => route.PUT(incoming('PUT', 'threads/t1/voice', { body: '{}' }), ctx('threads', 't1', 'voice'))],
+    ] as const) {
+      seen = null;
+      expect((await call()).status, name).toBe(405);
+      expect(seen, name).toBeNull();
+    }
+  });
+
+  it('removes an unsent file with DELETE on attachments/:id only, and never the config route', async () => {
+    const one = await route.DELETE(incoming('DELETE', 'attachments/a1'), ctx('attachments', 'a1'));
+    expect(one.status).toBe(204);
+    expect(seen).toMatchObject({ method: 'DELETE', url: '/api/v1/ai/attachments/a1' });
+    seen = null;
+    for (const [name, call] of [
+      ['DELETE config', () => route.DELETE(incoming('DELETE', 'attachments/config'), ctx('attachments', 'config'))],
+      ['DELETE attachments', () => route.DELETE(incoming('DELETE', 'attachments'), ctx('attachments'))],
+      ['DELETE thread attachments', () => route.DELETE(incoming('DELETE', 'threads/t1/attachments'), ctx('threads', 't1', 'attachments'))],
+      ['PUT attachment', () => route.PUT(incoming('PUT', 'attachments/a1', { body: '{}' }), ctx('attachments', 'a1'))],
+    ] as const) {
+      expect((await call()).status, name).toBe(405);
+    }
+    expect(seen).toBeNull();
+  });
+
+  it('hands a downloaded file back with its type, its disposition and nosniff', async () => {
+    const res = await route.GET(incoming('GET', 'attachments/a1'), ctx('attachments', 'a1'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="foto.png"');
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 
   it('refuses PATCH and DELETE on every other route without reaching the backend', async () => {

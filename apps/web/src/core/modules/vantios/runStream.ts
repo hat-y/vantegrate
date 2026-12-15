@@ -83,13 +83,25 @@ export async function resumeRun(opts: RunOptions): Promise<void> {
  * with `Last-Event-ID`; a second drop throws `StreamDropped` (the UI offers "Retomar").
  */
 export async function startRun(
-  opts: RunOptions & { text: string; context: VantiosRunContext | null },
+  opts: RunOptions & {
+    text: string;
+    context: VantiosRunContext | null;
+    /** Ids of the files uploaded for this message. */
+    attachmentIds?: string[];
+    /** Set when `text` is the transcript of a voice note of this many seconds. */
+    voiceSeconds?: number;
+  },
 ): Promise<void> {
-  const { cursor, signal, text, context } = opts;
+  const { cursor, signal, text, context, attachmentIds, voiceSeconds } = opts;
   const res = await fetch(`/api/ai/threads/${cursor.threadId}/runs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ text, context }),
+    body: JSON.stringify({
+      text,
+      context,
+      ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {}),
+      ...(voiceSeconds ? { voiceSeconds } : {}),
+    }),
     signal,
   });
   if (!res.ok) throw new RunHttpError(res.status, await problemMessage(res));

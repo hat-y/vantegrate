@@ -4,8 +4,8 @@ import type { SetupSection } from '@/core/setup/types';
 export const VANTIOS_MODULE_KEY = 'vantios';
 
 /**
- * Grant (S26) that shows Modelos and lets the page change them. A normal grant: included in the
- * administrator sets and assigned in Permission sets like any other.
+ * Grant (S26) that shows the Modelos section of Consumo y topes (S7) and lets it change the models. A
+ * normal grant: included in the administrator sets and assigned in Permission sets like any other.
  */
 export const VANTIOS_MODELS_PERMISSION = 'tool.vantios-models:execute';
 
@@ -18,7 +18,7 @@ export const VANTIOS_CONVERSATIONS_PERMISSION = 'tool.vantios-conversations:exec
 type SetupGroup = NonNullable<SetupSection['groups']>[number];
 
 /**
- * Setup → Administración → VantiOS: General, Modelos (only with the models grant, S26), Consumo y topes, Instrucciones por cliente (S20) and Conversaciones (only with the conversations grant, S27).
+ * Setup → Administración → VantiOS: General, Consumo y topes (with the Modelos section behind the models grant, S26/S7), Instrucciones por cliente (S20) and Conversaciones (only with the conversations grant, S27).
  * The items are views of `/api/v1/admin/vantios/*` (see `core/modules/vantios/setup`). Shown only to tenants that hold the VantiOS licence
  * (see `./sections.ts`); the whole Setup area already requires `setup:manage`.
  */
@@ -33,17 +33,10 @@ export const VANTIOS_SETUP_GROUP: SetupGroup = {
         'Encendé el asistente, elegí cómo se presenta y qué preguntas sugiere, y revisá la privacidad y la retención de las conversaciones.',
     },
     {
-      ID: 'vantios-modelos',
-      LABEL: 'Modelos',
-      DESCRIPTION:
-        'Elegí el modelo principal y el de ahorro de VantiOS, compará precios y mirá cuánto cambiaría el gasto del mes.',
-      REQUIRES_PERMISSION: VANTIOS_MODELS_PERMISSION,
-    },
-    {
       ID: 'vantios-consumo',
       LABEL: 'Consumo y topes',
       DESCRIPTION:
-        'Mirá cuánto gasta el equipo con VantiOS, quién lo usa y fijá el presupuesto mensual, el aviso y qué pasa al llegar al tope.',
+        'Mirá cuánto gasta el equipo con VantiOS, quién lo usa, fijá el presupuesto mensual, el aviso y qué pasa al llegar al tope, y elegí los modelos.',
     },
     {
       ID: 'vantios-instrucciones',
