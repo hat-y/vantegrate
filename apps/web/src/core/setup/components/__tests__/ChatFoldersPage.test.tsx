@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ChatFolderAdminDto } from '@vantegrate/api-types';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ChatFolderAdminDto, ChatFolderRuleDto } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { ChatFoldersPage } from '../ChatFoldersPage';
 
@@ -15,6 +15,18 @@ const folder: ChatFolderAdminDto = {
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
+const rule: ChatFolderRuleDto = {
+  id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a30',
+  name: 'WhatsApp → Ventas',
+  folderId: folder.id,
+  priority: 5,
+  enabled: true,
+  matchChannel: 'Whatsapp',
+  matchNeedsHuman: true,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+} as ChatFolderRuleDto;
+
 function problem(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -22,10 +34,10 @@ function problem(status: number, body: unknown): Response {
   });
 }
 
-function renderPage() {
+function renderPage(rules: ChatFolderRuleDto[] = []) {
   return render(
     <ToastProvider>
-      <ChatFoldersPage initialFolders={[folder]} initialRules={[]} />
+      <ChatFoldersPage initialFolders={[folder]} initialRules={rules} />
     </ToastProvider>,
   );
 }
@@ -60,7 +72,8 @@ describe('ChatFoldersPage problem errors', () => {
       vi.fn(async () => problem(409, { error: 'FOLDER_ARCHIVED', message: 'La carpeta ya está archivada' })),
     );
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: 'Archivar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archivar carpeta Ventas' }));
+    fireEvent.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: 'Sí, archivar' }));
     await waitFor(() => expect(screen.getByText('La carpeta ya está archivada')).toBeTruthy());
   });
 
@@ -70,5 +83,70 @@ describe('ChatFoldersPage problem errors', () => {
     fireEvent.change(screen.getByPlaceholderText('Ventas'), { target: { value: 'Otra' } });
     fireEvent.click(screen.getByRole('button', { name: 'Crear carpeta' }));
     await waitFor(() => expect(screen.getByText('No se pudo crear la carpeta')).toBeTruthy());
+  });
+});
+
+describe('ChatFoldersPage layout and destructive actions', () => {
+  it('has one h1 and says that new conversations are sorted by these rules, top to bottom', () => {
+    renderPage();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Carpetas y reglas');
+    expect(
+      screen.getByText(/Las conversaciones nuevas se acomodan solas según estas reglas, de arriba hacia abajo\./),
+    ).toBeTruthy();
+    expect(screen.getByText(/La consola de chat es una sola: es la de Sellium/)).toBeTruthy();
+  });
+
+  it('summarises, under each folder, the rules that send chats to it in plain words', () => {
+    renderPage([rule]);
+    const row = screen.getByRole('listitem', { name: 'Carpeta Ventas' });
+    expect(within(row).getByText('Cuando viene por WhatsApp y pide una persona.')).toBeTruthy();
+    expect(screen.queryByText(/canal=/)).toBeNull();
+    expect(screen.queryByText(/HITL/)).toBeNull();
+  });
+
+  it('says a folder without rules only gets what is moved by hand', () => {
+    renderPage();
+    const row = screen.getByRole('listitem', { name: 'Carpeta Ventas' });
+    expect(
+      within(row).getByText('Sin reglas: solo entran las conversaciones que se mueven a mano.'),
+    ).toBeTruthy();
+  });
+
+  it('asks before archiving, sends nothing on «Cancelar» and archives on confirm with a toast', async () => {
+    const archived = { ...folder, archivedAt: '2026-02-01T00:00:00.000Z' };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(archived), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archivar carpeta Ventas' }));
+    const dialog = screen.getByTestId('confirm-dialog');
+    expect(within(dialog).getByText(/pasan a «Sin carpeta»/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByTestId('confirm-dialog')).toBeNull());
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archivar carpeta Ventas' }));
+    fireEvent.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: 'Sí, archivar' }));
+    await screen.findByText('Carpeta archivada · chats en Sin carpeta');
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/setup/chat-folders/${folder.id}`,
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ archived: true }) }),
+    );
+  });
+
+  it('asks before deleting a rule and deletes it on confirm', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderPage([rule]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar regla WhatsApp → Ventas' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: 'Sí, eliminar' }));
+    await screen.findByText('Regla eliminada');
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/setup/chat-folder-rules/${rule.id}`,
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+    expect(screen.queryByRole('button', { name: 'Eliminar regla WhatsApp → Ventas' })).toBeNull();
   });
 });

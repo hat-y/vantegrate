@@ -3,7 +3,6 @@ import type {
   CreateGroupRequest,
   CreateMutingSetRequest,
   CreatePermissionSetRequest,
-  ExpirationRequest,
   GroupsResponse,
   UpdateGroupRequest,
   UpdateMutingSetRequest,
@@ -27,9 +26,6 @@ import type {
  * Rust `/api/v1` routes with the exact same bodies; wire DTOs are the typeshare types.
  * Users are addressed by id and shown by email; groups, sets and muting are addressed by key.
  */
-
-/** RFC 3339 instant or `null` (no expiration / clear it). */
-export type ExpirationInput = string | null;
 
 function normalizeSet(raw: PermissionSetDto): PermissionSetDto {
   return { ...raw, description: raw.description ?? null };
@@ -148,42 +144,16 @@ export async function listAssignableUsers(): Promise<AssignableUserDto[]> {
   return body.users;
 }
 
-function assignmentBody(expirationDate?: string | null): string {
-  return JSON.stringify(expirationDate ? { expirationDate } : {});
-}
-
-function expirationBody(expirationDate: ExpirationInput): string {
-  // Typeshare emits `expirationDate?: string`; Rust takes an explicit null to clear.
-  return JSON.stringify({ expirationDate } as unknown as ExpirationRequest);
-}
-
 export async function grantPermissionSetToUser(
   userId: string,
   setKey: string,
-  expirationDate?: string | null,
 ): Promise<void> {
   const res = await fetch(
     `/api/setup/users/${encodeURIComponent(userId)}/permission-sets/${encodeURIComponent(setKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: assignmentBody(expirationDate),
-    },
-  );
-  if (!res.ok) throw await parseError(res);
-}
-
-export async function setPermissionSetExpiration(
-  userId: string,
-  setKey: string,
-  expirationDate: ExpirationInput,
-): Promise<void> {
-  const res = await fetch(
-    `/api/setup/users/${encodeURIComponent(userId)}/permission-sets/${encodeURIComponent(setKey)}`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: expirationBody(expirationDate),
+      body: '{}',
     },
   );
   if (!res.ok) throw await parseError(res);
@@ -318,30 +288,13 @@ export async function listPermissionSetGroupAssignments(
 export async function grantPermissionSetGroupToUser(
   userId: string,
   groupKey: string,
-  expirationDate?: string | null,
 ): Promise<void> {
   const res = await fetch(
     `/api/setup/users/${encodeURIComponent(userId)}/permission-set-groups/${encodeURIComponent(groupKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: assignmentBody(expirationDate),
-    },
-  );
-  if (!res.ok) throw await parseError(res);
-}
-
-export async function setPermissionSetGroupExpiration(
-  userId: string,
-  groupKey: string,
-  expirationDate: ExpirationInput,
-): Promise<void> {
-  const res = await fetch(
-    `/api/setup/users/${encodeURIComponent(userId)}/permission-set-groups/${encodeURIComponent(groupKey)}`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: expirationBody(expirationDate),
+      body: '{}',
     },
   );
   if (!res.ok) throw await parseError(res);

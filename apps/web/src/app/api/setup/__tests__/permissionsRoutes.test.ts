@@ -267,7 +267,7 @@ describe('setup permissions BFF -> Rust /api/v1', () => {
     jar.session = undefined;
     const res = await c.call();
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: 'No autorizado.' });
+    expect(await res.json()).toEqual({ error: 'Tu sesión venció. Iniciá sesión de nuevo.' });
     expect(stub.requests).toHaveLength(0);
   });
 
@@ -275,6 +275,7 @@ describe('setup permissions BFF -> Rust /api/v1', () => {
     jar.session = jwt.sign({ sub: USER_ID }, 'another-secret');
     const res = await c.call();
     expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'Tu sesión venció. Iniciá sesión de nuevo.' });
     expect(stub.requests).toHaveLength(0);
   });
 
@@ -282,7 +283,7 @@ describe('setup permissions BFF -> Rust /api/v1', () => {
     me.reply = { status: 200, body: JSON.stringify(meBody(['orders:read'])) };
     const res = await c.call();
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'No tienes permiso para administrar la configuración.' });
+    expect(await res.json()).toEqual({ error: 'No tenés permiso para administrar la configuración.' });
     expect(upstream()).toHaveLength(0);
   });
 
@@ -290,7 +291,7 @@ describe('setup permissions BFF -> Rust /api/v1', () => {
     me.reply = { status: 500, body: '{}' };
     const res = await c.call();
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: 'No se pudo verificar tu sesión.' });
+    expect(await res.json()).toEqual({ error: 'No se pudo verificar tu sesión. Intentá de nuevo.' });
     expect(upstream()).toHaveLength(0);
   });
 

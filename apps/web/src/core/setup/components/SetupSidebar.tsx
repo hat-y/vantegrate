@@ -1,352 +1,164 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
+import { ChevronDown } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import type { SetupItem, SetupSection } from '../types';
-import { shouldFlattenGroups } from '../hierarchy';
 
-const TREE_FOCUS =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 focus-visible:ring-offset-surface';
+const LINK_FOCUS =
+  'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary';
 
-function Chevron({ open }: { open: boolean }) {
-  return (
-    <svg
-      className={[
-        'h-3.5 w-3.5 flex-shrink-0 text-text-muted transition-transform duration-150',
-        open ? 'rotate-90' : '',
-      ].join(' ')}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      aria-hidden="true"
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-    </svg>
-  );
+function isActive(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function LeafLink({
-  href,
-  label,
-  active,
-  emphasize,
-  pending,
-}: {
-  href: string;
-  label: string;
-  active: boolean;
-  emphasize?: boolean;
-  pending?: boolean;
-}) {
-  return (
-    <Link
-      href={href}
-      aria-current={active ? 'page' : undefined}
-      className={[
-        'relative block rounded-sm py-1.5 pl-7 pr-2 text-[13px] leading-snug transition-colors',
-        TREE_FOCUS,
-        active
-          ? 'bg-primary/[0.08] font-semibold text-primary before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-primary'
-          : pending
-            ? 'text-text-muted hover:bg-black/[0.03]'
-            : emphasize
-              ? 'font-medium text-text-main hover:bg-black/[0.04]'
-              : 'text-text-main hover:bg-black/[0.04]',
-      ].join(' ')}
-    >
-      <span className="flex items-center gap-1.5">
-        <span className="min-w-0 truncate">{label}</span>
-        {pending ? (
-          <span className="flex-shrink-0 text-[10px] font-semibold uppercase tracking-wide text-text-muted">
-            Pronto
+function SidebarItem({ item, pathname }: { item: SetupItem; pathname: string }) {
+  if (item.COMING_SOON || !item.HREF) {
+    return (
+      <li>
+        <span
+          aria-disabled="true"
+          className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm text-text-muted"
+        >
+          <span className="min-w-0">{item.LABEL}</span>
+          <span className="flex-shrink-0 rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs font-semibold">
+            Próximamente
           </span>
-        ) : null}
-      </span>
-    </Link>
+        </span>
+      </li>
+    );
+  }
+  const active = isActive(pathname, item.HREF);
+  return (
+    <li>
+      <Link
+        href={item.HREF}
+        aria-current={active ? 'page' : undefined}
+        className={[
+          'block rounded-lg px-3 py-2 text-sm transition-colors',
+          LINK_FOCUS,
+          active
+            ? 'bg-primary/10 font-semibold text-primary'
+            : 'text-text-main hover:bg-surface-alt',
+        ].join(' ')}
+      >
+        {item.LABEL}
+      </Link>
+      {item.HINT ? <p className="px-3 pb-1 text-xs text-text-muted">{item.HINT}</p> : null}
+    </li>
   );
 }
 
 export interface SetupSidebarProps {
+  /** The regrouped navigation (`setupNavFor`). */
   sections: SetupSection[];
-  matchedSectionIds: ReadonlySet<string>;
-  matchedGroupKeys: ReadonlySet<string>;
   matchedItemKeys: ReadonlySet<string>;
   searchActive?: boolean;
 }
 
-type ExpandState = {
-  sections: ReadonlySet<string>;
-  groups: ReadonlySet<string>;
-};
+const STORAGE_KEY = 'setup-sidebar-groups';
 
-type ExpandAction =
-  | { type: 'toggle-section'; id: string }
-  | { type: 'toggle-group'; id: string }
-  | {
-      type: 'sync-route';
-      sectionId: string | null;
-      groupKey: string | null;
-    };
-
-/**
- * When a section has groups, prefer those over flat items for the leaf list
- * used by flatten helpers. Flattening is currently off (see hierarchy.ts).
- */
-
-function sectionDirectLeaves(section: SetupSection): SetupItem[] {
-  if (shouldFlattenGroups(section) && section.groups) {
-    return section.groups[0].items;
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+function snapshot(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
   }
-  return section.items;
+}
+function parseStored(raw: string | null): Record<string, boolean> {
+  try {
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    if (!parsed || typeof parsed !== 'object') return {};
+    return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
+function writeStored(state: Record<string, boolean>): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    /* private mode or full storage: the state just is not remembered */
+  }
+  listeners.forEach((l) => l());
 }
 
 /**
- * Sidebar tree for /setup.
- * Section → group folders (e.g. Usuario) → leaves.
- * Only the leaf (or section landing) owns the active wash.
+ * Sidebar of /setup: one large collapsible header per task area and its items, no icons. The group
+ * of the open page starts open (the first one when none is), the rest are remembered in
+ * localStorage. While searching it keeps only the items Quick Find matched, shown whatever the
+ * state of their group (so «Próximamente» rows disappear).
  */
-export function SetupSidebar({
-  sections,
-  matchedSectionIds,
-  matchedGroupKeys,
-  matchedItemKeys,
-  searchActive = false,
-}: SetupSidebarProps) {
+export function SetupSidebar({ sections, matchedItemKeys, searchActive = false }: SetupSidebarProps) {
   const pathname = usePathname() ?? '';
-  const router = useRouter();
+  const currentGroup =
+    sections.find((g) => g.items.some((i) => i.HREF && isActive(pathname, i.HREF)))?.ID ?? sections[0]?.ID;
+  // Server render and hydration see `null` (nothing stored); the stored state comes right after.
+  const raw = useSyncExternalStore(subscribe, snapshot, () => null);
+  const stored = useMemo(() => parseStored(raw), [raw]);
+  // The group of the open page is open when arriving at it; closing it only lasts this visit.
+  const [closedHere, setClosedHere] = useState<{ group: string | undefined; closed: boolean }>({
+    group: currentGroup,
+    closed: false,
+  });
+  const currentClosed = closedHere.group === currentGroup && closedHere.closed;
+  if (closedHere.group !== currentGroup) setClosedHere({ group: currentGroup, closed: false });
 
-  const match = pathname.match(/^\/setup\/([^/]+)(?:\/([^/]+))?/);
-  const activeSectionId = match?.[1] ?? null;
-  const activeItemId = match?.[2] ?? null;
-
-  const activeGroupId = useMemo(() => {
-    if (!activeSectionId || !activeItemId) return null;
-    const section = sections.find((s) => s.ID === activeSectionId);
-    if (!section?.groups) return null;
-    const group = section.groups.find((g) =>
-      g.items.some((i) => i.ID === activeItemId),
-    );
-    return group?.ID ?? null;
-  }, [sections, activeSectionId, activeItemId]);
-
-  const activeGroupKey =
-    activeSectionId && activeGroupId
-      ? `${activeSectionId}:${activeGroupId}`
-      : null;
-
-  const [expanded, dispatch] = useReducer(
-    (current: ExpandState, action: ExpandAction): ExpandState => {
-      if (action.type === 'toggle-section') {
-        const next = new Set(current.sections);
-        if (next.has(action.id)) next.delete(action.id);
-        else next.add(action.id);
-        return { ...current, sections: next };
-      }
-      if (action.type === 'toggle-group') {
-        const next = new Set(current.groups);
-        if (next.has(action.id)) next.delete(action.id);
-        else next.add(action.id);
-        return { ...current, groups: next };
-      }
-      const sectionsNext = new Set(current.sections);
-      const groupsNext = new Set(current.groups);
-      if (action.sectionId) sectionsNext.add(action.sectionId);
-      if (action.groupKey) groupsNext.add(action.groupKey);
-      return { sections: sectionsNext, groups: groupsNext };
-    },
-    undefined,
-    (): ExpandState => {
-      const sectionIds = new Set<string>();
-      const groupIds = new Set<string>();
-      const seedSectionId = activeSectionId ?? sections[0]?.ID ?? null;
-      if (seedSectionId) {
-        sectionIds.add(seedSectionId);
-        if (activeGroupKey) {
-          groupIds.add(activeGroupKey);
-        } else {
-          const section = sections.find((s) => s.ID === seedSectionId);
-          const firstGroup = section?.groups?.[0];
-          if (firstGroup) {
-            groupIds.add(`${seedSectionId}:${firstGroup.ID}`);
-          }
-        }
-      }
-      return { sections: sectionIds, groups: groupIds };
-    },
-  );
-
-  const routeKey = `${activeSectionId ?? ''}/${activeGroupKey ?? ''}`;
-  const lastSyncedRoute = useRef<string | null>(null);
-  useEffect(() => {
-    if (lastSyncedRoute.current === routeKey) return;
-    lastSyncedRoute.current = routeKey;
-    dispatch({
-      type: 'sync-route',
-      sectionId: activeSectionId,
-      groupKey: activeGroupKey,
-    });
-  }, [routeKey, activeSectionId, activeGroupKey]);
-
-  const expandedSections = useMemo<ReadonlySet<string>>(() => {
-    const result = new Set<string>(expanded.sections);
-    if (searchActive) {
-      for (const id of matchedSectionIds) result.add(id);
+  const isOpen = (id: string): boolean =>
+    id === currentGroup ? !currentClosed : (stored[id] ?? false);
+  const toggle = (id: string): void => {
+    if (id === currentGroup) {
+      setClosedHere({ group: currentGroup, closed: !currentClosed });
+      return;
     }
-    return result;
-  }, [expanded.sections, matchedSectionIds, searchActive]);
-
-  const expandedGroups = useMemo<ReadonlySet<string>>(() => {
-    const result = new Set<string>(expanded.groups);
-    if (searchActive) {
-      for (const key of matchedGroupKeys) result.add(key);
-    }
-    return result;
-  }, [expanded.groups, matchedGroupKeys, searchActive]);
-
-  const toggleSection = useCallback((sectionId: string): void => {
-    dispatch({ type: 'toggle-section', id: sectionId });
-  }, []);
-
-  const onSectionRowClick = useCallback(
-    (sectionId: string, isExpanded: boolean): void => {
-      toggleSection(sectionId);
-      if (!isExpanded) {
-        router.push(`/setup/${sectionId}`);
-      }
-    },
-    [router, toggleSection],
-  );
-
-  const toggleGroup = useCallback((sectionId: string, groupId: string): void => {
-    dispatch({ type: 'toggle-group', id: `${sectionId}:${groupId}` });
-  }, []);
-
-  const visibleSections = searchActive
-    ? sections.filter((s) => matchedSectionIds.has(s.ID))
-    : sections;
+    writeStored({ ...stored, [id]: !isOpen(id) });
+  };
 
   return (
-    <nav aria-label="Secciones de Configuración" className="w-full">
-      <ul className="flex flex-col gap-1">
-        {visibleSections.map((section) => {
-          const isSectionRoute = section.ID === activeSectionId;
-          const isSectionLanding = isSectionRoute && !activeItemId;
-          const isExpanded = expandedSections.has(section.ID);
-          const flatten = shouldFlattenGroups(section);
-
-          const directLeaves = sectionDirectLeaves(section).filter((item) =>
-            searchActive
-              ? matchedItemKeys.has(`${section.ID}/${item.ID}`)
-              : true,
-          );
-
-          const multiGroups = flatten
-            ? []
-            : (section.groups ?? []).filter((group) => {
-                if (!searchActive) return true;
-                return matchedGroupKeys.has(`${section.ID}:${group.ID}`);
-              });
-
-          return (
-            <li key={section.ID}>
-              <button
-                type="button"
-                onClick={() => onSectionRowClick(section.ID, isExpanded)}
-                aria-expanded={isExpanded}
-                aria-controls={`setup-section-items-${section.ID}`}
-                className={[
-                  'flex w-full items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-left text-[13px] font-semibold transition-colors',
-                  TREE_FOCUS,
-                  isSectionLanding
-                    ? 'bg-primary/[0.08] text-primary'
-                    : 'text-text-main hover:bg-black/[0.04]',
-                ].join(' ')}
-              >
-                <Chevron open={isExpanded} />
-                <span className="min-w-0 flex-1 truncate">{section.LABEL}</span>
-              </button>
-
-              {isExpanded ? (
-                <ul
-                  id={`setup-section-items-${section.ID}`}
-                  className="mt-0.5 flex flex-col gap-px border-l border-border-subtle ml-2.5 pl-1"
-                >
-                  {multiGroups.map((group) => {
-                    const groupKey = `${section.ID}:${group.ID}`;
-                    const groupOpen = expandedGroups.has(groupKey);
-                    const groupItems = group.items.filter((item) =>
-                      searchActive
-                        ? matchedItemKeys.has(`${section.ID}/${item.ID}`)
-                        : true,
-                    );
-                    if (searchActive && groupItems.length === 0) return null;
-
-                    return (
-                      <li key={group.ID}>
-                        <button
-                          type="button"
-                          onClick={() => toggleGroup(section.ID, group.ID)}
-                          aria-expanded={groupOpen}
-                          aria-controls={`setup-group-${groupKey}`}
-                          className={[
-                            'flex w-full items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-[12px] font-medium text-text-muted transition-colors hover:bg-black/[0.04] hover:text-text-main',
-                            TREE_FOCUS,
-                          ].join(' ')}
-                        >
-                          <Chevron open={groupOpen} />
-                          <span className="truncate">{group.LABEL}</span>
-                        </button>
-                        {groupOpen ? (
-                          <ul
-                            id={`setup-group-${groupKey}`}
-                            className="flex flex-col gap-px"
-                          >
-                            {groupItems.map((item) => (
-                              <li key={item.ID}>
-                                <LeafLink
-                                  href={`/setup/${section.ID}/${item.ID}`}
-                                  label={item.LABEL}
-                                  active={
-                                    isSectionRoute && item.ID === activeItemId
-                                  }
-                                  emphasize={
-                                    searchActive &&
-                                    matchedItemKeys.has(
-                                      `${section.ID}/${item.ID}`,
-                                    )
-                                  }
-                                  pending={Boolean(item.BADGE)}
-                                />
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-
-                  {directLeaves.map((item) => (
-                    <li key={item.ID}>
-                      <LeafLink
-                        href={`/setup/${section.ID}/${item.ID}`}
-                        label={item.LABEL}
-                        active={isSectionRoute && item.ID === activeItemId}
-                        emphasize={
-                          searchActive &&
-                          matchedItemKeys.has(`${section.ID}/${item.ID}`)
-                        }
-                        pending={Boolean(item.BADGE)}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <div className="flex flex-col gap-1">
+      {sections.map((group) => {
+        const items = group.items.filter((item) =>
+          searchActive ? matchedItemKeys.has(`${group.ID}/${item.ID}`) : true,
+        );
+        if (items.length === 0) return null;
+        const open = searchActive || isOpen(group.ID);
+        const listId = `setup-nav-${group.ID}`;
+        return (
+          <nav key={group.ID} aria-label={group.LABEL}>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => toggle(group.ID)}
+              className={[
+                'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors hover:bg-surface-alt',
+                LINK_FOCUS,
+              ].join(' ')}
+            >
+              <span className="min-w-0">{group.LABEL}</span>
+              <ChevronDown
+                className={`size-4 shrink-0 text-text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+            <ul id={listId} hidden={!open} className="flex flex-col gap-px pb-2 pt-1">
+              {items.map((item) => (
+                <SidebarItem key={item.ID} item={item} pathname={pathname} />
+              ))}
+            </ul>
+          </nav>
+        );
+      })}
+    </div>
   );
 }

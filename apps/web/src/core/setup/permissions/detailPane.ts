@@ -3,8 +3,12 @@
  * Kept free of 'use client' so Server Components can parse searchParams.
  */
 
+/** The four tabs of a set: Resumen, Datos, Apps y acciones, Personas. */
+export type EditorTab = 'resumen' | 'datos' | 'apps' | 'personas';
+
 export type DetailPane =
   | { id: 'overview' }
+  | { id: 'apps' }
   | { id: 'object-settings' }
   | { id: 'object'; resource: string }
   | { id: 'tab'; tabId: string }
@@ -26,6 +30,7 @@ export function parseDetailPane(query: {
   if (pane === 'object-settings') return { id: 'object-settings' };
   if (pane === 'assignments') return { id: 'assignments' };
   if (pane === 'vantios') return { id: 'vantios' };
+  if (pane === 'apps') return { id: 'apps' };
   if (pane === 'object' && query.resource?.trim()) {
     return { id: 'object', resource: query.resource.trim() };
   }
@@ -56,6 +61,8 @@ export function detailPaneSearchParams(
       return { pane: 'assignments' };
     case 'vantios':
       return { pane: 'vantios' };
+    case 'apps':
+      return { pane: 'apps' };
     case 'object':
       return { pane: 'object', resource: pane.resource };
     case 'tab':
@@ -71,4 +78,35 @@ export function groupDetailPaneSearchParams(
 ): Record<string, string> {
   if (pane.id === 'overview') return {};
   return { pane: pane.id };
+}
+
+/** The tab a deep link opens: the old panes of the object, tab and VantiOS screens map onto the four tabs. */
+export function tabOfPane(pane: DetailPane): EditorTab {
+  switch (pane.id) {
+    case 'object-settings':
+    case 'object':
+      return 'datos';
+    case 'apps':
+    case 'tab':
+    case 'vantios':
+      return 'apps';
+    case 'assignments':
+      return 'personas';
+    default:
+      return 'resumen';
+  }
+}
+
+/** The URL pane of a tab (`resource` keeps the object that is open in «Datos»). */
+export function paneOfTab(tab: EditorTab, resource?: string): DetailPane {
+  switch (tab) {
+    case 'datos':
+      return resource ? { id: 'object', resource } : { id: 'object-settings' };
+    case 'apps':
+      return { id: 'apps' };
+    case 'personas':
+      return { id: 'assignments' };
+    default:
+      return { id: 'overview' };
+  }
 }

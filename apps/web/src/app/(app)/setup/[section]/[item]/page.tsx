@@ -1,11 +1,10 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { canChooseVantiosModels, fetchMe, requireSetupManage } from '@/core/auth/me';
 import { setupSectionsFor } from '@/core/setup/sections';
-import ArconteSetupPage, {
-  isArconteSetupView,
-} from '@/core/modules/arconte/components/ArconteSetupPage';
-import { StubItemForm } from '@/core/setup/components/StubItemForm';
+import ArconteSetupPage from '@/core/modules/arconte/components/ArconteSetupPage';
+import { isArconteSetupView } from '@/core/modules/arconte/lib/setupViews';
+import { legacySetupRedirect } from '@/core/setup/redirects';
 import { sectionLeafItems } from '@/core/setup/types';
 import AssistantRuntimeSettings from '@/core/modules/assistant/components/AssistantRuntimeSettings';
 import {
@@ -83,6 +82,8 @@ export default async function SetupItemPage({
   await requireSetupManage();
 
   const { section, item } = await params;
+  const moved = legacySetupRedirect(section, item);
+  if (moved) redirect(moved);
   const query = await searchParams;
   const me = await fetchMe();
   // Items that need a grant (Modelos) are not in the list without it: 404.
@@ -172,7 +173,7 @@ export default async function SetupItemPage({
     return await renderChatFoldersPage();
   }
 
-  return <StubItemForm section={knownSection} item={knownItem} />;
+  notFound();
 }
 
 function firstQuery(
@@ -281,34 +282,9 @@ async function renderAssistantRuntimePage(): Promise<React.ReactElement> {
     return <AssistantRuntimeSettings initialItems={envelope.items} />;
   } catch (err: unknown) {
     if (err instanceof AssistantRuntimeConfigError) {
-      return (
-        <section className="space-y-4 p-6">
-          <header>
-            <h1 className="font-display text-2xl font-bold text-text-main">
-              Configuración General
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm text-text-muted">
-              Edita el prompt del sistema y los parámetros comerciales del
-              agente asignado a este bot.
-            </p>
-          </header>
-          <div
-            role="alert"
-            className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-5 text-sm text-status-danger"
-          >
-            <h2 className="text-base font-semibold">
-              No se pudo cargar la configuración
-            </h2>
-            <p className="mt-1">{err.message}</p>
-            <p className="mt-3 text-xs text-status-danger/80">
-              Definí las variables{' '}
-              <code>ASSISTANT_RUNTIME_TENANT_ID</code> y{' '}
-              <code>ASSISTANT_RUNTIME_BOT_ID</code> en el entorno del
-              servidor para habilitar esta vista.
-            </p>
-          </div>
-        </section>
-      );
+      // The cause (missing deployment settings) is for whoever deploys: server log only.
+      console.warn(`[setup] ${err.message}`);
+      return <AssistantRuntimeSettings notConfigured />;
     }
     return (
       <AssistantRuntimeSettings

@@ -17,30 +17,9 @@ export const SETUP_REGISTRY: SetupSection[] = [
     items: [
       {
         ID: 'general',
-        LABEL: 'Configuración General',
+        LABEL: 'Asistente del chat',
         DESCRIPTION:
-          'Prompt del sistema, temperatura y parámetros base de los agentes de IA.',
-      },
-      {
-        ID: 'modelos',
-        LABEL: 'Modelos de Lenguaje',
-        DESCRIPTION:
-          'Qué modelo de IA usa cada agente (GPT-4, Claude, etc.) y sus parámetros.',
-        BADGE: 'Pronto',
-      },
-      {
-        ID: 'plantillas',
-        LABEL: 'Plantillas de Prompt',
-        DESCRIPTION:
-          'Plantillas pre-armadas que se pueden asignar a un agente como punto de partida.',
-        BADGE: 'Pronto',
-      },
-      {
-        ID: 'herramientas',
-        LABEL: 'Herramientas',
-        DESCRIPTION:
-          'Tools y funciones que los agentes pueden invocar durante una conversación.',
-        BADGE: 'Pronto',
+          'Instrucciones y parámetros del asistente que responde en el chat de Sellium.',
       },
     ],
   },

@@ -1,19 +1,11 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { fetchMe, requireSetupManage } from '@/core/auth/me';
 import { setupSectionsFor } from '@/core/setup/sections';
-import { SetupHome } from '@/core/setup/components/SetupHome';
+import { legacySetupRedirect } from '@/core/setup/redirects';
 
 /**
- * /setup/[section] — section landing.
- *
- * Renders the same `SetupHome` layout as `/setup`, but with the
- * target section preselected via `initialSectionId`. This gives a
- * stable deep-link to each section (and a logical home for the
- * breadcrumb on item pages) without introducing a separate page
- * component.
- *
- * Next.js 16: dynamic `params` is a Promise, must be awaited before
- * destructuring (see node_modules/next/dist/docs/.../page.md).
+ * /setup/[section] — old section landing, kept so existing links work: it redirects to /setup.
+ * Unknown or unlicensed sections are still a 404.
  */
 export default async function SetupSectionPage({
   params,
@@ -37,5 +29,6 @@ export default async function SetupSectionPage({
     notFound();
   }
 
-  return <SetupHome sections={sections} />;
+  // The sidebar is grouped by task now: the old section landings go to the home.
+  redirect(legacySetupRedirect(knownSection.ID) ?? '/setup');
 }

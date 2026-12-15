@@ -6,6 +6,8 @@ import {
   findFeatureForTabSlug,
   grantsToFeatureMatrix,
   isConsoleFeatureGrantKey,
+  APP_LEVEL_ACTIONS,
+  isAppActionGrantKey,
 } from '@/core/setup/permissions/featureCatalog';
 import { tabMatrixToGrants } from '@/core/setup/permissions/tabCatalog';
 
@@ -21,7 +23,8 @@ describe('featureCatalog', () => {
   it('maps tab slugs to feature defs', () => {
     expect(findFeatureForTabSlug('comparator')).toBeUndefined();
     expect(findFeatureForTabSlug('chat-console')?.resource).toBe('chat');
-    expect(findFeatureForTabSlug('process')?.resource).toBe('process');
+    // «Arconte · Procesar» was retired with migration 0041: no tab opens a `process` feature.
+    expect(findFeatureForTabSlug('process')).toBeUndefined();
   });
 
   it('round-trips feature grants without wiping unrelated keys', () => {
@@ -95,7 +98,7 @@ describe('featureCatalog', () => {
     expect(grants).toContain('tab.sellium.chat-console:available');
     expect(grants).toContain('tab.sellium.chat-console:visible');
     expect(CONSOLE_FEATURE_CATALOG.some((f) => f.resource === 'process')).toBe(
-      true,
+      false,
     );
   });
 
@@ -109,5 +112,45 @@ describe('featureCatalog', () => {
       'manage_folders',
       'configure_agent',
     ]);
+  });
+
+  it('keeps the keys of the remaining features exactly as they were', () => {
+    expect(
+      CONSOLE_FEATURE_CATALOG.map((f) => [f.resource, f.tabSlugs, f.actions.map((a) => featureGrantKey(f.resource, a.action))]),
+    ).toEqual([
+      [
+        'chat',
+        ['chat-console'],
+        [
+          'chat:read',
+          'chat:send',
+          'chat:take_control',
+          'chat:return_control',
+          'chat:manage_folders',
+          'chat:configure_agent',
+        ],
+      ],
+      ['assistant_runtime', [], ['assistant_runtime:read']],
+    ]);
+    expect(CONSOLE_FEATURE_CATALOG.some((f) => f.label.includes('Procesar'))).toBe(false);
+  });
+
+  it('app-level actions of Arconte are exactly the five the backend checks, outside any tab feature', () => {
+    const arconte = APP_LEVEL_ACTIONS.filter((a) => a.appName === 'arconte');
+    expect(arconte.map((a) => [a.key, a.label, a.sensitive])).toEqual([
+      ['arconte_documents:read', 'Ver documentos', false],
+      ['arconte_documents:edit', 'Editar y reprocesar', false],
+      ['arconte_documents:delete', 'Eliminar documentos', true],
+      ['tool.arconte_approve:execute', 'Aprobar facturas', true],
+      ['tool.arconte_export:execute', 'Exportar facturas aprobadas', true],
+    ]);
+    expect(APP_LEVEL_ACTIONS.some((a) => a.key.startsWith('tool.vantios-'))).toBe(false);
+    expect(arconte.every((a) => a.hint.length > 0 && !a.hint.includes('_'))).toBe(true);
+    // They are not a tab feature: the tab-feature keys stay what they were.
+    expect(CONSOLE_FEATURE_CATALOG.some((f) => f.resource === 'arconte_documents')).toBe(false);
+    expect(isAppActionGrantKey('tool.arconte_approve:execute')).toBe(true);
+    expect(isAppActionGrantKey('tool.vantios-arconte-approve:execute')).toBe(false);
+    expect(isAppActionGrantKey('arconte_documents:read')).toBe(true);
+    expect(isConsoleFeatureGrantKey('arconte_documents:read')).toBe(false);
   });
 });

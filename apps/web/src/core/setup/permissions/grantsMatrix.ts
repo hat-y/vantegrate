@@ -42,7 +42,7 @@ function isMatrixObjectAction(action: string): boolean {
   return OBJECT_MATRIX_ACTION_SET.has(action) || action === 'write';
 }
 
-function isObjectLevelGrant(
+export function isObjectLevelGrant(
   key: string,
   catalog: ReadonlyArray<ObjectCatalogEntry>,
 ): boolean {
@@ -131,7 +131,7 @@ export function toggleObjectAction(
   };
 }
 
-function isFieldLevelGrant(key: string): boolean {
+export function isFieldLevelGrant(key: string): boolean {
   // Configuración de pestañas + Profile app access also contain dots —
   // they must not be treated as FLS or they get wiped on object save.
   if (isTabGrantKey(key) || isAppAccessGrantKey(key)) return false;

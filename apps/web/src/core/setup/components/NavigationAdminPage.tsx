@@ -13,10 +13,11 @@ import type {
   UpdateAppRequest,
   UpdateTabRequest,
 } from '@vantegrate/api-types';
-import { SetupBreadcrumbs } from './SetupBreadcrumbs';
+import { useToast } from '@/core/components/ui/Toast';
+import { CellText, SetupPageHeader } from './ui';
 
 /**
- * Setup → Administración → Apps y pestañas (S30, T53).
+ * Setup → Apps y menú → Apps y pestañas del menú (S30, T53).
  *
  * Administers the tenant navigation on Rust `/api/v1/admin/navigation` through
  * the `/api/setup/navigation/**` BFF. Apps and tabs are never deleted (system
@@ -46,7 +47,7 @@ const CODE_MESSAGES: Record<string, string> = {
   INVALID_OBJECT: 'El objeto no existe o está desactivado.',
   INVALID_ORDER: 'La lista cambió mientras la editabas. Se recargó; volvé a intentarlo.',
   MODULE_NOT_LICENSED: 'Tu organización no tiene licencia para ese módulo.',
-  FORBIDDEN: 'No tienes permiso para administrar la configuración.',
+  FORBIDDEN: 'No tenés permiso para administrar la configuración.',
 };
 
 const POINTER_MESSAGES: Record<string, string> = {
@@ -130,11 +131,25 @@ function move<T>(list: readonly T[], index: number, delta: -1 | 1): T[] {
 
 // ---- UI ----------------------------------------------------------------------------------------
 
-type Run = (op: Write) => Promise<boolean>;
+/**
+ * `scope` says where the error is drawn (the row or form that failed); `done` is the success toast.
+ */
+type RunMeta = { scope: string; done: string };
+type Run = (op: Write, meta: RunMeta) => Promise<boolean>;
+type Errors = Record<string, string>;
+
+function RowError({ errors, scope }: { errors: Errors; scope: string }) {
+  const text = errors[scope];
+  return text ? (
+    <p role="alert" className="w-full text-xs font-medium text-status-danger">
+      {text}
+    </p>
+  ) : null;
+}
 
 function Badge({ children }: { children: React.ReactNode }) {
   return (
-    <span className="rounded-full bg-surface-alt px-2 py-0.5 text-[11px] font-semibold text-text-muted">
+    <span className="rounded-full bg-surface-alt px-2 py-0.5 text-xs font-semibold text-text-muted">
       {children}
     </span>
   );
@@ -222,14 +237,14 @@ function TabRow(props: {
   index: number;
   busy: boolean;
   run: Run;
+  errors: Errors;
 }) {
-  const { app, tab, index, busy, run } = props;
+  const { app, tab, index, busy, run, errors } = props;
   const [renaming, setRenaming] = useState(false);
   const path = `/apps/${seg(app.slug)}/tabs/${seg(tab.slug)}`;
-  const patch = (body: UpdateTabRequest) => run({ method: 'PATCH', path, body });
-  const kind = tab.objectApiName
-    ? `Objeto ${tab.objectApiName}`
-    : `Componente ${tab.componentKey ?? ''}`;
+  const scope = `tab:${app.slug}/${tab.slug}`;
+  const patch = (body: UpdateTabRequest, done: string) =>
+    run({ method: 'PATCH', path, body }, { scope, done });
   return (
     <li
       className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2 ${tab.isActive ? '' : 'opacity-60'}`}
@@ -239,17 +254,14 @@ function TabRow(props: {
           <RenameForm
             current={tab.label}
             busy={busy}
-            onSave={(label) => patch({ label })}
+            onSave={(label) => patch({ label }, `Renombraste la pestaña «${tab.label}» a «${label}».`)}
             onClose={() => setRenaming(false)}
           />
         ) : (
           <>
-            <p className="flex items-center gap-2 text-sm font-semibold text-text-main">
-              {tab.label}
+            <p className="flex min-w-0 items-center gap-2 text-sm font-semibold text-text-main">
+              <CellText text={tab.label} />
               {tab.isActive ? null : <Badge>Oculta</Badge>}
-            </p>
-            <p className="font-mono text-[11px] text-text-muted">
-              <span>{tab.slug}</span> · {kind}
             </p>
           </>
         )}
@@ -269,7 +281,10 @@ function TabRow(props: {
                 delta,
               ),
             };
-            void run({ method: 'PUT', path: `/apps/${seg(app.slug)}/tabs/order`, body });
+            void run(
+              { method: 'PUT', path: `/apps/${seg(app.slug)}/tabs/order`, body },
+              { scope, done: `Moviste la pestaña «${tab.label}».` },
+            );
           }}
         />
         <button
@@ -286,7 +301,12 @@ function TabRow(props: {
           className={btnGhost}
           aria-label={`${tab.isActive ? 'Ocultar' : 'Mostrar'} pestaña ${tab.label}`}
           disabled={busy}
-          onClick={() => void patch({ isActive: !tab.isActive })}
+          onClick={() =>
+            void patch(
+              { isActive: !tab.isActive },
+              `${tab.isActive ? 'Ocultaste' : 'Mostraste'} la pestaña «${tab.label}».`,
+            )
+          }
         >
           {tab.isActive ? (
             <EyeOff className="h-3.5 w-3.5" aria-hidden />
@@ -295,11 +315,22 @@ function TabRow(props: {
           )}
         </button>
       </div>
+      <RowError errors={errors} scope={scope} />
     </li>
   );
 }
 
-function AddTabForm({ app, busy, run }: { app: AdminAppDto; busy: boolean; run: Run }) {
+function AddTabForm({
+  app,
+  busy,
+  run,
+  errors,
+}: {
+  app: AdminAppDto;
+  busy: boolean;
+  run: Run;
+  errors: Errors;
+}) {
   const [open, setOpen] = useState(false);
   const [label, setLabel] = useState('');
   const [slug, setSlug] = useState('');
@@ -322,7 +353,12 @@ function AddTabForm({ app, busy, run }: { app: AdminAppDto; busy: boolean; run: 
     const body: CreateTabRequest = { slug: slug.trim(), label: label.trim() };
     if (componentKey.trim()) body.componentKey = componentKey.trim();
     if (objectApiName.trim()) body.objectApiName = objectApiName.trim();
-    if (await run({ method: 'POST', path: `/apps/${seg(app.slug)}/tabs`, body })) {
+    if (
+      await run(
+        { method: 'POST', path: `/apps/${seg(app.slug)}/tabs`, body },
+        { scope: `add-tab:${app.slug}`, done: `Creaste la pestaña «${body.label}» en «${app.label}».` },
+      )
+    ) {
       setOpen(false);
       setLabel('');
       setSlug('');
@@ -332,6 +368,7 @@ function AddTabForm({ app, busy, run }: { app: AdminAppDto; busy: boolean; run: 
   };
   return (
     <form
+      aria-label={`Crear pestaña en ${app.label}`}
       className="flex flex-wrap items-end gap-3"
       onSubmit={(event) => {
         event.preventDefault();
@@ -372,6 +409,7 @@ function AddTabForm({ app, busy, run }: { app: AdminAppDto; busy: boolean; run: 
       <button type="button" className={btnGhost} onClick={() => setOpen(false)}>
         Cancelar
       </button>
+      <RowError errors={errors} scope={`add-tab:${app.slug}`} />
     </form>
   );
 }
@@ -382,11 +420,13 @@ function AppCard(props: {
   apps: readonly AdminAppDto[];
   busy: boolean;
   run: Run;
+  errors: Errors;
 }) {
-  const { app, index, apps, busy, run } = props;
+  const { app, index, apps, busy, run, errors } = props;
   const [renaming, setRenaming] = useState(false);
-  const patch = (body: UpdateAppRequest) =>
-    run({ method: 'PATCH', path: `/apps/${seg(app.slug)}`, body });
+  const scope = `app:${app.slug}`;
+  const patch = (body: UpdateAppRequest, done: string) =>
+    run({ method: 'PATCH', path: `/apps/${seg(app.slug)}`, body }, { scope, done });
   return (
     <section
       aria-label={`App ${app.label}`}
@@ -398,18 +438,17 @@ function AppCard(props: {
             <RenameForm
               current={app.label}
               busy={busy}
-              onSave={(label) => patch({ label })}
+              onSave={(label) => patch({ label }, `Renombraste la app «${app.label}» a «${label}».`)}
               onClose={() => setRenaming(false)}
             />
           ) : (
             <>
-              <h2 className="flex items-center gap-2 font-display text-base font-semibold text-text-main">
-                {app.label}
+              <h2 className="flex min-w-0 items-center gap-2 font-display text-base font-semibold text-text-main">
+                <CellText text={app.label} />
                 {app.isSystem ? <Badge>Sistema</Badge> : null}
                 {app.isActive ? null : <Badge>Oculta</Badge>}
                 {app.licensed ? null : <Badge>Sin licencia</Badge>}
               </h2>
-              <p className="font-mono text-[11px] text-text-muted">{app.slug}</p>
             </>
           )}
         </div>
@@ -428,7 +467,10 @@ function AppCard(props: {
                   delta,
                 ),
               };
-              void run({ method: 'PUT', path: '/apps/order', body });
+              void run(
+                { method: 'PUT', path: '/apps/order', body },
+                { scope, done: `Moviste la app «${app.label}».` },
+              );
             }}
           />
           <button
@@ -445,7 +487,12 @@ function AppCard(props: {
             className={btnGhost}
             aria-label={`${app.isActive ? 'Ocultar' : 'Mostrar'} app ${app.label}`}
             disabled={busy}
-            onClick={() => void patch({ isActive: !app.isActive })}
+            onClick={() =>
+              void patch(
+                { isActive: !app.isActive },
+                `${app.isActive ? 'Ocultaste' : 'Mostraste'} la app «${app.label}».`,
+              )
+            }
           >
             {app.isActive ? (
               <EyeOff className="h-3.5 w-3.5" aria-hidden />
@@ -455,34 +502,45 @@ function AppCard(props: {
           </button>
         </div>
       </header>
+      {errors[scope] ? (
+        <div className="border-b border-border-subtle px-4 py-2">
+          <RowError errors={errors} scope={scope} />
+        </div>
+      ) : null}
       {app.tabs.length === 0 ? (
         <p className="px-4 py-3 text-sm text-text-muted">Esta app todavía no tiene pestañas.</p>
       ) : (
         <ul className="divide-y divide-border-subtle">
           {app.tabs.map((tab, i) => (
-            <TabRow key={tab.slug} app={app} tab={tab} index={i} busy={busy} run={run} />
+            <TabRow key={tab.slug} app={app} tab={tab} index={i} busy={busy} run={run} errors={errors} />
           ))}
         </ul>
       )}
       <div className="border-t border-border-subtle px-4 py-3">
-        <AddTabForm app={app} busy={busy} run={run} />
+        <AddTabForm app={app} busy={busy} run={run} errors={errors} />
       </div>
     </section>
   );
 }
 
-function CreateAppForm({ busy, run }: { busy: boolean; run: Run }) {
+function CreateAppForm({ busy, run, errors }: { busy: boolean; run: Run; errors: Errors }) {
   const [label, setLabel] = useState('');
   const [slug, setSlug] = useState('');
   const submit = async () => {
     const body: CreateAppRequest = { slug: slug.trim(), label: label.trim() };
-    if (await run({ method: 'POST', path: '/apps', body })) {
+    if (
+      await run(
+        { method: 'POST', path: '/apps', body },
+        { scope: 'create-app', done: `Creaste la app «${body.label}».` },
+      )
+    ) {
       setLabel('');
       setSlug('');
     }
   };
   return (
     <form
+      aria-label="Crear app"
       className="flex flex-wrap items-end gap-3 rounded-xl border border-border-subtle bg-surface p-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -504,30 +562,33 @@ function CreateAppForm({ busy, run }: { busy: boolean; run: Run }) {
       <button type="submit" className={btnPrimary} disabled={busy || !label.trim() || !slug.trim()}>
         Crear app
       </button>
+      <RowError errors={errors} scope="create-app" />
     </form>
   );
 }
 
 export function NavigationAdminPage() {
   const queryClient = useQueryClient();
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { toast } = useToast();
+  const [errors, setErrors] = useState<Errors>({});
 
   const query = useQuery({ queryKey: QUERY_KEY, queryFn: fetchNavigation, retry: false });
 
   const mutation = useMutation({
     mutationFn: write,
-    onMutate: () => setActionError(null),
-    onError: (err: unknown) =>
-      setActionError(err instanceof Error ? err.message : 'No se pudo completar la operación.'),
     onSettled: () => queryClient.invalidateQueries({ queryKey: QUERY_KEY }),
   });
 
-  const run: Run = async (op) => {
+  const run: Run = async (op, { scope, done }) => {
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== scope)));
     try {
       await mutation.mutateAsync(op);
+      toast({ title: done, type: 'success' });
       return true;
-    } catch {
-      return false; // shown by onError
+    } catch (err) {
+      const text = err instanceof Error ? err.message : 'No se pudo completar la operación.';
+      setErrors((prev) => ({ ...prev, [scope]: text }));
+      return false;
     }
   };
   const busy = mutation.isPending;
@@ -535,30 +596,15 @@ export function NavigationAdminPage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <SetupBreadcrumbs
-          crumbs={[
-            { label: 'Configuración', href: '/setup' },
-            { label: 'Administración', href: '/setup/administracion' },
-            { label: 'Apps y pestañas' },
-          ]}
-        />
-        <h1 className="font-display text-2xl font-bold text-text-main">Apps y pestañas</h1>
-        <p className="mt-1 max-w-2xl text-sm text-text-muted">
-          Ordená, renombrá, ocultá y creá las apps y pestañas del menú. Nada se elimina: las apps
-          del sistema y las pestañas solo se ocultan. Quién las ve se define en los Permission
-          Sets.
-        </p>
-      </header>
-
-      {actionError ? (
-        <p
-          role="alert"
-          className="rounded-xl border border-status-danger/40 bg-status-danger/10 p-3 text-sm text-status-danger"
-        >
-          {actionError}
-        </p>
-      ) : null}
+      <SetupPageHeader
+        crumbs={[
+          { label: 'Configuración', href: '/setup' },
+          { label: 'Apps y menú' },
+          { label: 'Apps y pestañas del menú' },
+        ]}
+        title="Apps y pestañas del menú"
+        description="Ordená, renombrá, ocultá y creá las apps y pestañas del menú. Nada se elimina: se ocultan. Estas apps y pestañas son también lo que los conjuntos de permisos pueden otorgar."
+      />
 
       {query.isPending ? (
         <p className="text-sm text-text-muted">Cargando apps y pestañas…</p>
@@ -574,10 +620,18 @@ export function NavigationAdminPage() {
         </div>
       ) : (
         <>
-          <CreateAppForm busy={busy} run={run} />
+          <CreateAppForm busy={busy} run={run} errors={errors} />
           <div className="space-y-4">
             {apps.map((app, index) => (
-              <AppCard key={app.slug} app={app} index={index} apps={apps} busy={busy} run={run} />
+              <AppCard
+                key={app.slug}
+                app={app}
+                index={index}
+                apps={apps}
+                busy={busy}
+                run={run}
+                errors={errors}
+              />
             ))}
           </div>
         </>

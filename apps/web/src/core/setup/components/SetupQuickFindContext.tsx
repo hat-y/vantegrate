@@ -8,6 +8,8 @@ export type SetupQuickFindContextValue = {
   setQuery: (next: string) => void;
   searchActive: boolean;
   match: SetupQuickFindMatch;
+  /** Opens the first real result (Enter). */
+  openFirstHit: () => void;
 };
 
 const SetupQuickFindContext =
@@ -37,6 +39,7 @@ export function useSetupQuickFind(): SetupQuickFindContextValue {
   return {
     query: '',
     setQuery: () => undefined,
+    openFirstHit: () => undefined,
     searchActive: false,
     match: {
       matchedSectionIds: new Set(),

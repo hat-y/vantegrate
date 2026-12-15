@@ -101,6 +101,9 @@ function route(url: string, init: RequestInit | undefined): Response {
       return json(a.tabs[a.tabs.length - 1], 201);
     }
     if (method === 'PATCH' && m[2]) {
+      if (body.label === 'Invalida') {
+        return json({ code: 'VALIDATION_ERROR', status: 400, errors: [{ pointer: '/label' }] }, 400);
+      }
       const t = a.tabs.find((x) => x.slug === m[2]);
       if (!t) return problem(404, 'TAB_NOT_FOUND');
       Object.assign(t, body);
@@ -150,7 +153,8 @@ describe('NavigationAdminPage', () => {
     const sellium = within(appBox('Sellium'));
     expect(sellium.getByText('Chat Console')).toBeTruthy();
     expect(sellium.getByText('Clientes')).toBeTruthy();
-    expect(sellium.getByText('chat-console')).toBeTruthy();
+    // S13/S16: no slug, object or component name under the labels.
+    expect(sellium.queryByText(/chat-console|Componente|Objeto/)).toBeNull();
     expect(sellium.getByText('Sistema')).toBeTruthy();
     expect(within(appBox('Arconte')).getByText('Procesar')).toBeTruthy();
     expect(within(appBox('Vieja')).getByText('Oculta')).toBeTruthy();
@@ -227,6 +231,8 @@ describe('NavigationAdminPage', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Ya existe una app con ese identificador.');
     expect(alert.textContent).not.toContain('English detail');
+    expect(screen.getByRole('form', { name: 'Crear app' }).contains(alert)).toBe(true);
+    expect(screen.queryByText('Creaste la app «Otra».')).toBeNull();
   });
 
   it('adds a tab, renames and hides it, and reorders tabs with the full list', async () => {
@@ -281,6 +287,8 @@ describe('NavigationAdminPage', () => {
     click('Crear pestaña');
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('El objeto no existe o está desactivado.');
+    // Next to the form that failed, not in another app's.
+    expect(within(appBox('Arconte')).getByRole('alert')).toBe(alert);
     expect(writes()[0].body).toEqual({ slug: 'cosas', label: 'Cosas', objectApiName: 'Nope' });
   });
 
@@ -294,13 +302,83 @@ describe('NavigationAdminPage', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('La lista cambió');
     await screen.findByRole('region', { name: 'App Nueva' });
+    // The error stays next to the app whose arrow was pressed.
+    expect(within(appBox('Arconte')).getByRole('alert').textContent).toContain('La lista cambió');
+    expect(within(appBox('Sellium')).queryByRole('alert')).toBeNull();
   });
 
   it('shows the BFF permission message on 403 and the list is not rendered', async () => {
-    forced = { status: 403, body: { error: 'No tienes permiso para administrar la configuración.' } };
+    forced = { status: 403, body: { error: 'No tenés permiso para administrar la configuración.' } };
     renderPage();
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('No tienes permiso para administrar la configuración.');
+    expect(alert.textContent).toContain('No tenés permiso para administrar la configuración.');
     expect(screen.queryAllByRole('region', { name: /^App / })).toHaveLength(0);
+  });
+
+  it('explains that these apps and tabs are also what permission sets grant', async () => {
+    renderPage();
+    await screen.findByRole('region', { name: 'App Sellium' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Apps y pestañas del menú');
+    expect(
+      screen.getByText(/Estas apps y pestañas son también lo que los conjuntos de permisos pueden otorgar\./),
+    ).toBeTruthy();
+  });
+
+  it('confirms every successful change with a toast', async () => {
+    renderPage();
+    await screen.findByRole('region', { name: 'App Sellium' });
+
+    click('Renombrar app Sellium');
+    fireEvent.change(screen.getByLabelText('Nuevo nombre de Sellium'), { target: { value: 'Ventas' } });
+    click('Guardar nombre de Sellium');
+    await screen.findByText('Renombraste la app «Sellium» a «Ventas».');
+
+    click('Ocultar app Ventas');
+    await screen.findByText('Ocultaste la app «Ventas».');
+    click('Mostrar app Ventas');
+    await screen.findByText('Mostraste la app «Ventas».');
+
+    click('Subir app Arconte');
+    await screen.findByText('Moviste la app «Arconte».');
+
+    fireEvent.change(screen.getByLabelText('Nombre de la app'), { target: { value: 'Compras' } });
+    fireEvent.change(screen.getByLabelText('Identificador de la app'), { target: { value: 'compras' } });
+    click('Crear app');
+    await screen.findByText('Creaste la app «Compras».');
+
+    click('Agregar pestaña a Compras');
+    fireEvent.change(screen.getByLabelText('Nombre de la pestaña'), { target: { value: 'Panel' } });
+    fireEvent.change(screen.getByLabelText('Identificador de la pestaña'), { target: { value: 'panel' } });
+    fireEvent.change(screen.getByLabelText('Clave del componente'), { target: { value: 'PanelPage' } });
+    click('Crear pestaña');
+    await screen.findByText('Creaste la pestaña «Panel» en «Compras».');
+
+    click('Ocultar pestaña Panel');
+    await screen.findByText('Ocultaste la pestaña «Panel».');
+    click('Subir pestaña Clientes');
+    await screen.findByText('Moviste la pestaña «Clientes».');
+  });
+
+  it('shows a failed rename next to its row and keeps the editor open', async () => {
+    renderPage();
+    await screen.findByRole('region', { name: 'App Sellium' });
+    click('Renombrar pestaña Procesar');
+    fireEvent.change(screen.getByLabelText('Nuevo nombre de Procesar'), { target: { value: 'Invalida' } });
+    click('Guardar nombre de Procesar');
+    const alert = await within(appBox('Arconte')).findByRole('alert');
+    expect(alert.textContent).toContain('El nombre es obligatorio (máximo 80 caracteres).');
+    expect(within(appBox('Sellium')).queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Nuevo nombre de Procesar')).toBeTruthy();
+    expect(screen.queryByText(/Renombraste/)).toBeNull();
+  });
+
+  it('does not show a success toast when the change failed', async () => {
+    renderPage();
+    await screen.findByRole('region', { name: 'App Arconte' });
+    state.push(app('nueva', 'Nueva', [], { isSystem: false }));
+    renumber();
+    click('Subir app Arconte');
+    await within(appBox('Arconte')).findByRole('alert');
+    expect(screen.queryByText('Moviste la app «Arconte».')).toBeNull();
   });
 });

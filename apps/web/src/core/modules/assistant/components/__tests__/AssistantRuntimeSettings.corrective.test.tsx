@@ -24,7 +24,8 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithToasts as render } from './AssistantRuntimeSettings.testUtils';
 
 // next/navigation hooks need an app router context; mock the hooks we use.
 vi.mock('next/navigation', () => ({
@@ -142,7 +143,8 @@ describe('AssistantRuntimeSettings — server-provided initial data', () => {
     await waitFor(() => {
       const alert = screen.getByRole('alert');
       expect(alert.textContent).toContain('El backend no responde');
-      expect(alert.textContent).toContain('BACKEND_UNAVAILABLE');
+      // Technical codes are never shown to the person using the page.
+      expect(alert.textContent).not.toContain('BACKEND_UNAVAILABLE');
     });
   });
 

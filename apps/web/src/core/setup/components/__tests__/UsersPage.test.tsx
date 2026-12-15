@@ -1,70 +1,176 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
+
+/** The URL is the state of the page (`?usuario=<id>`): a tiny store the router mock writes and the hook reads. */
+const nav = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let params = new URLSearchParams();
+  return {
+    set(next: string) {
+      params = new URLSearchParams(next);
+      listeners.forEach((l) => l());
+    },
+    subscribe(l: () => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    get: () => params,
+    pushes: [] as string[],
+  };
+});
+vi.mock('next/navigation', async () => {
+  const React = await import('react');
+  return {
+    usePathname: () => '/setup/administracion/users',
+    useRouter: () => ({
+      push: (href: string) => {
+        nav.pushes.push(href);
+        nav.set(href.includes('?') ? href.split('?')[1] : '');
+      },
+      replace: (href: string) => nav.set(href.includes('?') ? href.split('?')[1] : ''),
+      back: () => nav.set(''),
+    }),
+    useSearchParams: () => React.useSyncExternalStore(nav.subscribe, nav.get, nav.get),
+  };
+});
+
 import { UsersPage } from '../UsersPage';
 
-/**
- * The network boundary is a small stateful fake of the BFF (`/api/setup/users...`,
- * `/api/setup/permission-sets`): it keeps the users it created and refuses what the backend
- * refuses, so the page is tested through what an admin sees.
- */
+type Assignment = { userId: string; email: string; displayName: string; grantedAt: string; expirationDate?: string };
 type Fake = {
   users: { id: string; email: string; displayName: string; isActive: boolean; createdAt: string }[];
+  setAssignments: Record<string, Assignment[]>;
+  groupAssignments: Record<string, Assignment[]>;
   invites: unknown[];
   links: string[];
+  calls: { method: string; url: string; body: unknown }[];
   inviteReply: null | { status: number; body: unknown };
   linkReply: null | { status: number; body: unknown };
+  mutateReply: null | { status: number; body: unknown };
 };
 let fake: Fake;
+const VENTAS_GRANTS = ['orders:read', 'orders:delete', 'arconte_documents:read'];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const problem = (status: number, code: string, message: string) => json({ code, message }, status);
+const AT = '2026-01-01T00:00:00Z';
+const assignment = (userId: string, email: string, name: string, expirationDate?: string): Assignment => ({
+  userId,
+  email,
+  displayName: name,
+  grantedAt: AT,
+  ...(expirationDate ? { expirationDate } : {}),
+});
 
 beforeEach(() => {
+  nav.set('');
+  nav.pushes.length = 0;
   fake = {
     users: [
-      { id: 'u1', email: 'ana@acme.test', displayName: 'Ana', isActive: true, createdAt: '2026-01-01T00:00:00Z' },
-      { id: 'u2', email: 'baja@acme.test', displayName: 'Baja', isActive: false, createdAt: '2026-01-01T00:00:00Z' },
+      { id: 'u1', email: 'ana@acme.test', displayName: 'Ana', isActive: true, createdAt: AT },
+      { id: 'u2', email: 'baja@acme.test', displayName: 'Baja', isActive: false, createdAt: AT },
     ],
+    setAssignments: {
+      ventas: [assignment('u1', 'ana@acme.test', 'Ana', '2030-05-10T23:59:59Z')],
+      soporte: [],
+    },
+    groupAssignments: { equipo: [assignment('u1', 'ana@acme.test', 'Ana')], externos: [] },
     invites: [],
     links: [],
+    calls: [],
     inviteReply: null,
     linkReply: null,
+    mutateReply: null,
   };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
       if (url === '/api/setup/permission-sets') {
         return json([
-          { key: 'ventas', label: 'Ventas', grants: [] },
-          { key: 'soporte', label: 'Soporte', grants: [] },
+          { key: 'ventas', label: 'Ventas', grants: VENTAS_GRANTS },
+          { key: 'soporte', label: 'Soporte', grants: ['customers:read'] },
+          { key: 'catalogo', label: 'Catálogo', grants: ['products:read', 'products:delete'] },
         ]);
       }
-      if (url === '/api/setup/users' && init?.method === 'POST') {
-        const body = JSON.parse(String(init.body)) as { email: string; name: string };
+      if (url === '/api/setup/object-catalog') {
+        return json({
+          objects: [
+            { resource: 'orders', label: 'Pedido', apiName: 'Order', isSystem: true },
+            { resource: 'customers', label: 'Cliente', apiName: 'Customer', isSystem: true },
+            { resource: 'products', label: 'Producto', apiName: 'Product', isSystem: true },
+          ],
+          fields: [],
+        });
+      }
+      if (url === '/api/setup/tab-catalog') {
+        return json({
+          tabs: [
+            { appName: 'arconte', appLabel: 'Arconte', tabSlug: 'facturas', tabLabel: 'Facturas', tabId: 't1', permApp: 'arconte', permTab: 'facturas' },
+          ],
+        });
+      }
+      if (url === '/api/setup/vantios/actions') return json([]);
+      if (url === '/api/setup/muting-permission-sets/equipo-muting') {
+        return json({ key: 'equipo-muting', label: 'Sin borrar productos', description: null, mutes: ['products:delete'] });
+      }
+      if (url === '/api/setup/permission-set-groups') {
+        return json({
+          groups: [
+            {
+              id: 'g1',
+              key: 'equipo',
+              label: 'Equipo comercial',
+              componentSets: [{ id: 's3', key: 'catalogo', label: 'Catálogo' }],
+              mutingSetKey: 'equipo-muting',
+              createdAt: AT,
+              updatedAt: AT,
+            },
+            { id: 'g2', key: 'externos', label: 'Externos', componentSets: [], createdAt: AT, updatedAt: AT },
+          ],
+        });
+      }
+      const listed = /^\/api\/setup\/(permission-sets|permission-set-groups)\/([^/]+)\/assignments$/.exec(url);
+      if (listed) {
+        const table = listed[1] === 'permission-sets' ? fake.setAssignments : fake.groupAssignments;
+        return json({ assignments: table[listed[2]] ?? [] });
+      }
+      const mut = /^\/api\/setup\/users\/([^/]+)\/(permission-sets|permission-set-groups)\/([^/]+)$/.exec(url);
+      if (mut) {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        fake.calls.push({ method, url, body });
+        if (fake.mutateReply) return json(fake.mutateReply.body, fake.mutateReply.status);
+        const user = fake.users.find((u) => u.id === mut[1])!;
+        const table = mut[2] === 'permission-sets' ? fake.setAssignments : fake.groupAssignments;
+        const rows = (table[mut[3]] ??= []);
+        if (method === 'POST') rows.push(assignment(user.id, user.email, user.displayName, body?.expirationDate));
+        if (method === 'DELETE') table[mut[3]] = rows.filter((r) => r.userId !== user.id);
+        if (method === 'PATCH') {
+          const row = rows.find((r) => r.userId === user.id);
+          if (row) row.expirationDate = body.expirationDate ?? undefined;
+        }
+        return new Response(null, { status: 204 });
+      }
+      if (url === '/api/setup/users' && method === 'POST') {
+        const body = JSON.parse(String(init!.body)) as { email: string; name: string };
         fake.invites.push(body);
         if (fake.inviteReply) return json(fake.inviteReply.body, fake.inviteReply.status);
-        fake.users.push({
-          id: 'u3',
-          email: body.email,
-          displayName: body.name,
-          isActive: true,
-          createdAt: '2026-01-02T00:00:00Z',
-        });
+        fake.users.push({ id: 'u3', email: body.email, displayName: body.name, isActive: true, createdAt: AT });
         return json({ id: 'u3', email: body.email, displayName: body.name, permissionSetKeys: [], expiresAt: 'x' }, 201);
       }
       if (url === '/api/setup/users') return json({ users: fake.users });
       const link = /^\/api\/setup\/users\/([^/]+)\/password-link$/.exec(url);
-      if (link && init?.method === 'POST') {
+      if (link && method === 'POST') {
         fake.links.push(link[1]);
         if (fake.linkReply) return json(fake.linkReply.body, fake.linkReply.status);
         return json({ purpose: 'reset', expiresAt: 'x' }, 202);
       }
-      throw new Error(`unexpected fetch ${url}`);
+      throw new Error(`unexpected fetch ${method} ${url}`);
     }),
   );
 });
@@ -94,6 +200,88 @@ function fillForm(dialog: HTMLElement, name: string, email: string) {
   fireEvent.change(within(dialog).getByLabelText('Nombre'), { target: { value: name } });
   fireEvent.change(within(dialog).getByLabelText('Correo electrónico'), { target: { value: email } });
 }
+
+async function openDetail(id: string, heading: string) {
+  nav.set(`usuario=${id}`);
+  renderPage();
+  await screen.findByRole('heading', { level: 1, name: heading });
+  await screen.findByRole('heading', { level: 2, name: 'Permisos asignados' });
+}
+
+const confirmDialog = (name: string) => screen.findByRole('dialog', { name });
+
+describe('Setup › Usuarios: lista', () => {
+  it('shows Nombre, Email, Conjuntos and Estado with sets and groups per person', async () => {
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Nombre',
+      'Email',
+      'Conjuntos',
+      'Estado',
+    ]);
+    const ana = within(table).getByText('ana@acme.test').closest('tr')!;
+    await waitFor(() => expect(within(ana).getByText('Ventas')).toBeTruthy());
+    expect(within(ana).getByText('Equipo comercial')).toBeTruthy();
+    expect(within(ana).getByText('Activo')).toBeTruthy();
+    const baja = within(table).getByText('baja@acme.test').closest('tr')!;
+    expect(within(baja).getByText('Inactivo')).toBeTruthy();
+    expect(within(baja).getByText('Sin conjuntos')).toBeTruthy();
+    expect(screen.queryByText('Invitación pendiente')).toBeNull();
+  });
+
+  it('searches by name or email', async () => {
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar usuarios' }), { target: { value: 'baja@' } });
+    await waitFor(() => expect(screen.queryByText('ana@acme.test')).toBeNull());
+    expect(screen.getByText('baja@acme.test')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar usuarios' }), { target: { value: 'ANA' } });
+    await waitFor(() => expect(screen.getByText('ana@acme.test')).toBeTruthy());
+    expect(screen.queryByText('baja@acme.test')).toBeNull();
+  });
+
+  it('filters by state', async () => {
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'inactive' } });
+    expect(screen.queryByText('ana@acme.test')).toBeNull();
+    expect(screen.getByText('baja@acme.test')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Estado'), { target: { value: 'active' } });
+    expect(screen.getByText('ana@acme.test')).toBeTruthy();
+    expect(screen.queryByText('baja@acme.test')).toBeNull();
+  });
+
+  it('a row opens the detail through ?usuario= and back returns to the list', async () => {
+    renderPage();
+    await screen.findByText('ana@acme.test');
+    fireEvent.click(screen.getByText('ana@acme.test').closest('tr')!);
+    expect(nav.pushes).toEqual(['/setup/administracion/users?usuario=u1']);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ana' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a usuarios' }));
+    expect(await screen.findByRole('table')).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Ana' })).toBeNull();
+  });
+
+  it('a 403 from the list shows the permission notice', async () => {
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(async () =>
+      problem(403, 'FORBIDDEN', 'forbidden'),
+    );
+    renderPage();
+    expect((await screen.findByRole('alert')).textContent).toContain('No tenés permiso');
+  });
+
+  it('a failed list shows an error with Reintentar that loads it again', async () => {
+    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(async () =>
+      problem(500, 'INTERNAL', 'se rompió'),
+    );
+    renderPage();
+    const alert = await screen.findByRole('alert');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('ana@acme.test')).toBeTruthy();
+  });
+});
 
 describe('Setup › Usuarios: Nuevo usuario', () => {
   it('describes the dialog and offers the permission sets as a multi-select, with no password field', async () => {
@@ -147,64 +335,252 @@ describe('Setup › Usuarios: Nuevo usuario', () => {
   });
 });
 
-describe('Setup › Usuarios: Enviar enlace', () => {
-  it('asks for confirmation (with a description) and then sends the link', async () => {
-    renderPage();
-    await screen.findByText('ana@acme.test');
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace a ana@acme.test' }));
+const permissionsCard = () => screen.getByRole('region', { name: 'Permisos asignados' });
+const rowOf = (name: string) => within(permissionsCard()).getByText(name).closest('li') as HTMLElement;
 
-    const confirm = await screen.findByRole('dialog', { name: 'Enviar enlace' });
+async function chooseInAssign(kind: 'Un conjunto' | 'Un grupo', option: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Asignar permisos' });
+  expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: kind }));
+  fireEvent.click(await within(dialog).findByRole('radio', { name: new RegExp(option) }));
+  return dialog;
+}
+
+describe('Setup › Usuarios: detalle (dos columnas)', () => {
+  it('header: name as title, short description, way back and the breadcrumb of the redesign', async () => {
+    await openDetail('u1', 'Ana');
+    expect(screen.getByText('Qué tiene asignado y cómo entra a la plataforma.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Volver a usuarios' })).toBeTruthy();
+    const crumbs = screen.getByRole('navigation', { name: /migas|ruta|breadcrumb/i });
+    expect(within(crumbs).getByText('Personas y acceso')).toBeTruthy();
+    expect(within(crumbs).queryByText('Administración')).toBeNull();
+    expect(within(crumbs).getByText('Ana')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a usuarios' }));
+    expect(nav.pushes.at(-1)).toBe('/setup/administracion/users');
+  });
+
+  it('Permisos asignados mixes groups and sets, each with its label and one plain line', async () => {
+    await openDetail('u1', 'Ana');
+    await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
+    const ventas = rowOf('Ventas');
+    expect(within(ventas).getByText('Conjunto')).toBeTruthy();
+    expect(within(ventas).getByText('Permite trabajar con Pedido y Arconte.')).toBeTruthy();
+    const equipo = rowOf('Equipo comercial');
+    expect(within(equipo).getByText('Grupo')).toBeTruthy();
+    expect(within(equipo).getByText('Suma «Catálogo» con 1 excepción.')).toBeTruthy();
+    expect(within(permissionsCard()).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(permissionsCard()).getByText('2 asignados · Grupos y conjuntos que le dan acceso.')).toBeTruthy();
+  });
+
+  it('shows no expiration and no technical text anywhere', async () => {
+    await openDetail('u1', 'Ana');
+    await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
+    const text = document.body.textContent ?? '';
+    expect(text).not.toMatch(/venc|expira/i);
+    expect(text).not.toMatch(/orders:|arconte_documents|tool\.|tab\.|\/api\//);
+    expect(screen.queryByLabelText(/Vence/)).toBeNull();
+  });
+
+  it('empty state when the person holds nothing', async () => {
+    await openDetail('u2', 'Baja');
+    expect(await screen.findByText('Todavía no tiene permisos')).toBeTruthy();
+    expect(within(permissionsCard()).queryAllByRole('listitem')).toHaveLength(0);
+  });
+
+  it('Asignar: picks a set and assigns it (no expiration), then lists it', async () => {
+    await openDetail('u1', 'Ana');
+    await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
+    const dialog = await chooseInAssign('Un conjunto', 'Soporte');
+    expect(within(dialog).queryByRole('radio', { name: /Ventas/ })).toBeNull();
+    expect(fake.calls).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
+
+    expect(await screen.findByText('Agregamos «Soporte» a Ana.')).toBeTruthy();
+    expect(fake.calls).toEqual([{ method: 'POST', url: '/api/setup/users/u1/permission-sets/soporte', body: {} }]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Asignar permisos' })).toBeNull());
+    await waitFor(() => expect(within(rowOf('Soporte')).getByText('Conjunto')).toBeTruthy());
+  });
+
+  it('Asignar: picks a group and assigns it', async () => {
+    await openDetail('u2', 'Baja');
+    await screen.findByText('Todavía no tiene permisos');
+    const dialog = await chooseInAssign('Un grupo', 'Externos');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
+    expect(await screen.findByText('Agregamos «Externos» a Baja.')).toBeTruthy();
+    expect(fake.calls).toEqual([{ method: 'POST', url: '/api/setup/users/u2/permission-set-groups/externos', body: {} }]);
+    await waitFor(() => expect(within(rowOf('Externos')).getByText('Grupo')).toBeTruthy());
+  });
+
+  it('Asignar stays disabled until something is picked and cancel assigns nothing', async () => {
+    await openDetail('u2', 'Baja');
+    await screen.findByText('Todavía no tiene permisos');
+    fireEvent.click(screen.getByRole('button', { name: 'Asignar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Asignar permisos' });
+    expect((within(dialog).getByRole('button', { name: 'Asignar' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(fake.calls).toEqual([]);
+  });
+
+  it('a failed assignment keeps the modal and the toast Reintentar repeats it', async () => {
+    await openDetail('u2', 'Baja');
+    await screen.findByText('Todavía no tiene permisos');
+    const dialog = await chooseInAssign('Un conjunto', 'Soporte');
+    fake.mutateReply = { status: 500, body: { code: 'INTERNAL', message: 'falló el servidor' } };
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Asignar' }));
+    expect(await screen.findByText('falló el servidor')).toBeTruthy();
+    fake.mutateReply = null;
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    });
+    expect(await screen.findByText('Agregamos «Soporte» a Baja.')).toBeTruthy();
+    expect(fake.calls.map((c) => c.method)).toEqual(['POST', 'POST']);
+  });
+
+  it('row menu «Quitar» confirms with a description, revokes the set and toasts', async () => {
+    await openDetail('u1', 'Ana');
+    await waitFor(() => expect(within(permissionsCard()).getByText('Ventas')).toBeTruthy());
+    fireEvent.click(within(rowOf('Ventas')).getByRole('button', { name: 'Acciones de «Ventas»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Quitar' }));
+    const dialog = await confirmDialog('Quitar conjunto');
+    expect(dialog.getAttribute('aria-describedby')).toBeTruthy();
+    expect(fake.calls).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Quitar' }));
+    expect(await screen.findByText('Quitamos «Ventas» a Ana.')).toBeTruthy();
+    expect(fake.calls).toEqual([{ method: 'DELETE', url: '/api/setup/users/u1/permission-sets/ventas', body: undefined }]);
+    await waitFor(() => expect(within(permissionsCard()).queryByText('Ventas')).toBeNull());
+  });
+
+  it('row menu «Quitar» on a group revokes the group; cancelling changes nothing', async () => {
+    await openDetail('u1', 'Ana');
+    await waitFor(() => expect(within(permissionsCard()).getByText('Equipo comercial')).toBeTruthy());
+    fireEvent.click(within(rowOf('Equipo comercial')).getByRole('button', { name: 'Acciones de «Equipo comercial»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Quitar' }));
+    fireEvent.click(within(await confirmDialog('Quitar grupo')).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(fake.calls).toEqual([]);
+
+    fireEvent.click(within(rowOf('Equipo comercial')).getByRole('button', { name: 'Acciones de «Equipo comercial»' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Quitar' }));
+    fireEvent.click(within(await confirmDialog('Quitar grupo')).getByRole('button', { name: 'Quitar' }));
+    expect(await screen.findByText('Quitamos «Equipo comercial» a Ana.')).toBeTruthy();
+    expect(fake.calls).toEqual([
+      { method: 'DELETE', url: '/api/setup/users/u1/permission-set-groups/equipo', body: undefined },
+    ]);
+  });
+
+  it.each([
+    ['Ventas', '/setup/administracion/permission-sets?key=ventas'],
+    ['Equipo comercial', '/setup/administracion/permission-set-groups?key=equipo'],
+  ])('row menu «Ver» opens «%s»', async (name, href) => {
+    await openDetail('u1', 'Ana');
+    await waitFor(() => expect(within(permissionsCard()).getByText(name)).toBeTruthy());
+    fireEvent.click(within(rowOf(name)).getByRole('button', { name: `Acciones de «${name}»` }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ver' }));
+    expect(nav.pushes.at(-1)).toBe(href);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it('Qué puede hacer is collapsed, opens per app and subtracts the group exceptions from its sets', async () => {
+    await openDetail('u1', 'Ana');
+    const toggle = screen.getByRole('button', { name: /Qué puede hacer/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    await waitFor(() => expect(within(panel).getByText('Arconte')).toBeTruthy());
+    expect(within(panel).getByRole('heading', { name: 'Datos' })).toBeTruthy();
+    expect(within(panel).getByText(/Pedido/).textContent).toBe('Pedido · ver, eliminar.');
+    expect(within(panel).getByText('Ver documentos.')).toBeTruthy();
+    // «Catálogo» gives ver + eliminar productos, the group exception takes «eliminar» away.
+    expect(within(panel).getByText(/Producto/).textContent).toBe('Producto · ver.');
+  });
+
+  it('Qué puede hacer for someone with nothing says so', async () => {
+    await openDetail('u2', 'Baja');
+    await screen.findByText('Todavía no tiene permisos');
+    fireEvent.click(screen.getByRole('button', { name: /Qué puede hacer/ }));
+    expect(await screen.findByText('Todavía no puede hacer nada en la plataforma.')).toBeTruthy();
+  });
+
+  it('right column: profile card with initials, name, email and state', async () => {
+    await openDetail('u1', 'Ana');
+    const card = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    expect(within(card).getByText('A')).toBeTruthy();
+    expect(within(card).getByText('Ana')).toBeTruthy();
+    expect(within(card).getByText('ana@acme.test')).toBeTruthy();
+    expect(within(card).getByText('Activo')).toBeTruthy();
+  });
+
+  it('Cerrar sesiones, Editar nombre, Cambiar email and Desactivar are «Próximamente» and not interactive', async () => {
+    await openDetail('u1', 'Ana');
+    const side = screen.getByRole('complementary', { name: 'Ficha de la persona' });
+    for (const label of ['Cerrar sesiones', 'Editar nombre', 'Cambiar email', 'Desactivar']) {
+      const row = within(side).getByText(label).closest('[aria-disabled="true"]') as HTMLElement;
+      expect(row, label).toBeTruthy();
+      expect(within(row).getByText('Próximamente')).toBeTruthy();
+      expect(within(row).queryByRole('button')).toBeNull();
+      expect(within(row).queryByRole('link')).toBeNull();
+      expect(row.getAttribute('tabindex')).toBeNull();
+      fireEvent.click(row);
+    }
+    expect(within(side).queryByRole('button', { name: /Cerrar sesiones|Editar nombre|Cambiar email|Desactivar|Reactivar/ })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fake.calls).toEqual([]);
+    expect(fake.links).toEqual([]);
+  });
+
+  it('send link: confirms with a description, sends, and tells which email went out', async () => {
+    await openDetail('u1', 'Ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace para cambiar contraseña' }));
+    const confirm = await confirmDialog('Enviar enlace');
     expect(confirm.getAttribute('aria-describedby')).toBeTruthy();
     expect(fake.links).toEqual([]);
     fireEvent.click(within(confirm).getByRole('button', { name: 'Enviar enlace' }));
-
     expect(await screen.findByText('Le enviamos el enlace de recuperación a ana@acme.test')).toBeTruthy();
     expect(fake.links).toEqual(['u1']);
   });
 
   it('an invitation resend says invitation', async () => {
     fake.linkReply = { status: 202, body: { purpose: 'invite', expiresAt: 'x' } };
-    renderPage();
-    await screen.findByText('ana@acme.test');
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace a ana@acme.test' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Enviar enlace' });
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Enviar enlace' }));
+    await openDetail('u1', 'Ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace para cambiar contraseña' }));
+    fireEvent.click(within(await confirmDialog('Enviar enlace')).getByRole('button', { name: 'Enviar enlace' }));
     expect(await screen.findByText('Le enviamos la invitación a ana@acme.test')).toBeTruthy();
   });
 
   it('cancelling the confirmation sends nothing', async () => {
-    renderPage();
-    await screen.findByText('ana@acme.test');
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace a ana@acme.test' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Enviar enlace' });
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancelar' }));
+    await openDetail('u1', 'Ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace para cambiar contraseña' }));
+    fireEvent.click(within(await confirmDialog('Enviar enlace')).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(fake.links).toEqual([]);
   });
 
-  it('503 EMAIL_NOT_SENT shows an error toast, not the success one', async () => {
+  it('503 EMAIL_NOT_SENT shows an error toast with Reintentar, not the success one', async () => {
     fake.linkReply = { status: 503, body: { code: 'EMAIL_NOT_SENT', message: 'x' } };
-    renderPage();
-    await screen.findByText('ana@acme.test');
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace a ana@acme.test' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Enviar enlace' });
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Enviar enlace' }));
+    await openDetail('u1', 'Ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar enlace para cambiar contraseña' }));
+    fireEvent.click(within(await confirmDialog('Enviar enlace')).getByRole('button', { name: 'Enviar enlace' }));
     expect(await screen.findByText('No pudimos enviar el correo. Probá de nuevo en unos minutos.')).toBeTruthy();
     expect(screen.queryByText(/Le enviamos/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });
 
-  it('an inactive user cannot be sent a link from the list', async () => {
-    renderPage();
-    await screen.findByText('baja@acme.test');
-    const button = screen.getByRole('button', { name: 'Enviar enlace a baja@acme.test' }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+  it('an inactive user explains why the link is unavailable instead of a mute disabled button', async () => {
+    await openDetail('u2', 'Baja');
+    expect(screen.getByText('Inactivo')).toBeTruthy();
+    expect(
+      screen.getByText(/Está inactivo: no se le puede enviar un enlace hasta que vuelva a estar activo/),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Enviar enlace para cambiar contraseña' })).toBeNull();
   });
 
-  it('a 403 from the list shows the permission notice', async () => {
-    (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementationOnce(async () =>
-      problem(403, 'FORBIDDEN', 'forbidden'),
-    );
+  it('an unknown ?usuario= says so and offers the way back', async () => {
+    nav.set('usuario=nope');
     renderPage();
-    expect((await screen.findByRole('alert')).textContent).toContain('No tenés permiso');
+    expect(await screen.findByText('No encontramos a esa persona.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Volver a usuarios' })).toBeTruthy();
   });
 });

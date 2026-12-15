@@ -18,9 +18,11 @@ export type SetupQuickFindMatch = {
 };
 
 function itemTextMatch(item: SetupItem, query: string): boolean {
+  if (item.COMING_SOON) return false;
   return (
     item.LABEL.toLowerCase().includes(query) ||
-    item.DESCRIPTION.toLowerCase().includes(query)
+    item.DESCRIPTION.toLowerCase().includes(query) ||
+    (item.KEYWORDS ?? '').toLowerCase().includes(query)
   );
 }
 
@@ -66,6 +68,7 @@ export function matchSetupQuickFind(
   const hits: SetupQuickFindHit[] = [];
 
   const pushHit = (sectionId: string, item: SetupItem): void => {
+    if (item.COMING_SOON) return;
     const key = `${sectionId}/${item.ID}`;
     if (matchedItemKeys.has(key)) return;
     matchedItemKeys.add(key);

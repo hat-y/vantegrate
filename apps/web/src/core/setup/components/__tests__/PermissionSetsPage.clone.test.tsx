@@ -3,7 +3,7 @@
 // carries every grant of the source, that one included.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { PermissionSet } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 
@@ -75,7 +75,7 @@ describe('cloning a permission set', () => {
       </ToastProvider>,
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Clonar' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Guardar' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clonar' }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].grants).toEqual(['orders:edit', 'setup:manage', MODELS, 'tool.vantios:execute']);
   });

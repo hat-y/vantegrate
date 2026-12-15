@@ -18,6 +18,8 @@ export type FieldCatalogEntry = {
   objectLabel: string;
   fieldApiName: string;
   fieldLabel: string;
+  /** Why the system owns this field; present only on the fields the person cannot change. */
+  lockedReason?: string;
 };
 
 export type SetupObjectCatalog = {

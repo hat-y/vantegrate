@@ -6,7 +6,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import ArconteSetupPage, { type ArconteSetupView } from '../ArconteSetupPage';
+import ArconteSetupPage, { ARCONTE_SETUP_VIEWS, type ArconteSetupView } from '../ArconteSetupPage';
 import { ARCONTE_SETUP_SECTION } from '@/core/setup/arconteSection';
 import { SETTINGS, installFetch, json, renderWithProviders } from './kit';
 import type { ArconteSettings } from '../../lib/contract';
@@ -106,8 +106,8 @@ describe('Setup de Arconte', () => {
 
   it('lists a message that points at nothing on this page instead of losing it', async () => {
     api(() => validation([{ pointer: '/features/Nope', detail: 'No existe la función «Nope».' }]));
-    open('preguntas');
-    fireEvent.click(await screen.findByRole('switch', { name: 'Preguntas en lenguaje natural' }));
+    open('alertas');
+    fireEvent.click(await screen.findByRole('switch', { name: 'Alertas sobre lo leído' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText('No existe la función «Nope».')).toBeTruthy();
   });
@@ -173,5 +173,38 @@ describe('Setup de Arconte', () => {
     fail = false;
     fireEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByLabelText('Minutos que lleva cargar un documento a mano')).toBeTruthy();
+  });
+
+  it('does not offer the reserved «Preguntas» switch: it has no effect, so it is not a Setup page', () => {
+    expect(ARCONTE_SETUP_VIEWS).not.toContain('preguntas');
+    expect(ARCONTE_SETUP_SECTION.groups?.flatMap((g) => g.items.map((i) => i.ID))).not.toContain('preguntas');
+  });
+
+  it('says why «Formatos que se cruzan» is disabled while the code cross-check is off, and enables it when turned on', async () => {
+    installFetch((c) =>
+      c.url.pathname === '/api/arconte/settings' && c.method === 'GET'
+        ? json({ ...STORED, features: { ...STORED.features, FiscalCode: false } })
+        : undefined,
+    );
+    open('fiscal');
+    const ar = (await screen.findByRole('checkbox', { name: /Argentina/ })) as HTMLInputElement;
+    expect(ar.matches(':disabled')).toBe(true);
+    const reason = screen.getByText(
+      'Está deshabilitado porque «Cruzar con el código del documento» está apagado. Activalo arriba para elegir los formatos.',
+    );
+    expect(ar.closest('fieldset')?.contains(reason)).toBe(true);
+    expect(ar.closest('fieldset')?.getAttribute('aria-describedby')).toBe(reason.id);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Cruzar con el código del documento' }));
+    expect(ar.matches(':disabled')).toBe(false);
+    expect(screen.queryByText(/Está deshabilitado porque/)).toBeNull();
+  });
+
+  it('does not show the FiscalCode reason when the cross-check is on', async () => {
+    api();
+    open('fiscal');
+    const ar = (await screen.findByRole('checkbox', { name: /Argentina/ })) as HTMLInputElement;
+    expect(ar.matches(':disabled')).toBe(false);
+    expect(screen.queryByText(/Está deshabilitado porque/)).toBeNull();
   });
 });
