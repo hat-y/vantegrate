@@ -2260,6 +2260,22 @@ export interface VantiosConversationListDto {
 	pageSize: number;
 }
 
+/**
+ * One fixed read-only layer of the VantiOS system prompt (core or app base), exposed in
+ * `GET /api/v1/admin/vantios/profile` so administrators can audit the exact text sent to the model.
+ */
+export interface VantiosCoreLayerDto {
+	/** `nucleo`, `arconte`, `sellium`, or future app slugs. */
+	key: string;
+	title: string;
+	version?: string;
+	description: string;
+	content: string;
+	tokensEstimate: number;
+	/** `true` for the locked core; `false` for app bases (still read-only, extended via addenda). */
+	locked: boolean;
+}
+
 /** How a line changed between the published version and the draft. */
 export enum VantiosDiffKind {
 	Same = "same",
@@ -2454,6 +2470,8 @@ export interface VantiosProfileDto {
 	nucleoVersion: string;
 	/** Display name of the tenant the profile belongs to (for "para los usuarios de <tenant>"). */
 	tenantName: string;
+	/** Read-only core and licensed app-base prompt layers sent to the model. */
+	coreLayers?: VantiosCoreLayerDto[];
 }
 
 /** One row of the version history (`GET .../versions`). */
@@ -2474,6 +2492,8 @@ export interface VantiosPromptLayerDto {
 	label: string;
 	tokensEstimate: number;
 	cacheable: boolean;
+	/** Full system message text sent for this layer. */
+	content?: string;
 }
 
 /** Payload of the `PROMPT_REPORT` event, the first one of a playground run ("Ver cómo se armó"). */

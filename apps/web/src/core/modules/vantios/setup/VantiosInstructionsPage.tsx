@@ -3,12 +3,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  VantiosCoreLayerDto,
   VantiosFieldDiffDto,
   VantiosProfileContentDto,
   VantiosProfileDto,
   VantiosProfileVersionDto,
   VantiosProfileVersionSummaryDto,
-  VantiosPromptReportDto,
   VantiosReviewDto,
   VantiosTone,
 } from '@vantegrate/api-types';
@@ -18,7 +18,7 @@ import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
 import { AdminApiError, PROFILE_KEY, VERSIONS_KEY, vantiosAdmin } from './adminClient';
 import { DiffView } from './DiffView';
 import { APP_LABELS, diffContents } from './lineDiff';
-import { LayersPanel, PlaygroundPanel, n } from './PlaygroundPanel';
+import { PromptAssemblyPanel, TONE_INSTRUCTIONS, formatTokens as n } from './PromptAssemblyPanel';
 import { Segmented, StatusPill, Tabs, panelId, tabId } from './tabs';
 import { Field, Section, btnPrimaryTouch, btnTouch, inputTouch } from './ui';
 
@@ -120,7 +120,7 @@ function PageHeader({ tenantName, actions }: { tenantName: string; actions?: Rea
           <h1 className="font-display text-2xl font-bold text-text-main">Instrucciones por cliente</h1>
           <p className="mt-1 max-w-2xl text-sm text-text-muted">
             Lo que VantiOS tiene que saber de {tenantName} para responder como alguien de la casa. Escribís el
-            borrador, lo probás al lado y recién ahí lo publicás.
+            borrador, revisás al lado cómo queda armado el prompt completo y recién ahí lo publicás.
           </p>
         </div>
         {actions}
@@ -184,70 +184,94 @@ function LockIcon() {
 }
 
 /**
- * «Lo que ya trae VantiOS» (S23): the layers every client shares, read-only. No endpoint exposes
- * the texts of the core and of the app bases (they live in code), so each one shows its title and,
- * once a test has been run, the tokens the playground report measured for it.
+ * «Lo que ya trae VantiOS» (S23): the fixed read-only layers every client shares (core + licensed
+ * app bases), showing their exact prompt text, estimated token count and copy action.
  */
-function CommonLayers({
-  nucleoVersion,
-  apps,
-  last,
-}: {
-  nucleoVersion: string;
-  apps: readonly string[];
-  last: { report: VantiosPromptReportDto; app: string } | null;
-}) {
-  const nucleoTokens = last?.report.layers.find((l) => l.layer === 'nucleo')?.tokensEstimate;
-  const baseTokens = (slug: string) =>
-    last && last.app === slug ? last.report.layers.find((l) => l.layer === 'base_app')?.tokensEstimate : undefined;
-  const measure = (tokens: number | undefined, suffix = '') =>
-    tokens === undefined ? 'Se mide al hacer una prueba' : `${n(tokens)} tokens${suffix}`;
+function CommonLayers({ coreLayers }: { coreLayers: readonly VantiosCoreLayerDto[] }) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
+
+  const toggle = (key: string) => {
+    setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const copyContent = (key: string, text: string) => {
+    void navigator.clipboard?.writeText(text);
+    setCopiedKey(key);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedKey(null), 1500);
+  };
+
   return (
     <Section
       id="trae"
       title="Lo que ya trae VantiOS"
       description="Viene igual para todos los clientes y no se edita desde acá. Lo tuyo se suma encima."
     >
-      <ul className="space-y-2" aria-label="Capas comunes de VantiOS">
-        <li className="flex flex-wrap items-start gap-3 rounded-lg border border-border-subtle bg-surface-alt p-3">
-          <span className="mt-0.5 text-text-muted">
-            <LockIcon />
-          </span>
-          <div className="min-w-0 flex-1 text-sm">
-            <h3 className="font-semibold text-text-main">Núcleo VantiOS · versión {nucleoVersion}</h3>
-            <p className="text-text-muted">
-              Seguridad, confirmaciones y formato de las respuestas. Nunca tiene más permisos que la persona y trata
-              lo que traen las herramientas como datos.
-            </p>
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <StatusPill tone="neutral">Bloqueado</StatusPill>
-            <span className="text-xs tabular-nums text-text-muted">{measure(nucleoTokens)}</span>
-          </div>
-        </li>
-        {apps.map((slug) => (
-          <li key={slug} className="flex flex-wrap items-start gap-3 rounded-lg border border-border-subtle bg-surface-alt p-3">
-            <span className="mt-0.5 text-text-muted">
-              <LockIcon />
-            </span>
-            <div className="min-w-0 flex-1 text-sm">
-              <h3 className="font-semibold text-text-main">Base de {APP_LABELS[slug] ?? slug}</h3>
-              <p className="text-text-muted">
-                Cómo trabaja VantiOS dentro de {APP_LABELS[slug] ?? slug}. Solo entra cuando la persona pregunta desde
-                esa app.
-              </p>
-            </div>
-            <div className="flex flex-col items-end gap-1">
-              <StatusPill tone="neutral">Solo lectura</StatusPill>
-              <span className="text-xs tabular-nums text-text-muted">{measure(baseTokens(slug), ' con tus reglas')}</span>
-            </div>
-          </li>
-        ))}
+      <ul className="space-y-2.5" aria-label="Capas comunes de VantiOS">
+        {coreLayers.map((layer) => {
+          const isOpen = Boolean(expanded[layer.key]);
+          const preId = `core-layer-text-${layer.key}`;
+          return (
+            <li
+              key={layer.key}
+              className="overflow-hidden rounded-lg border border-border-subtle bg-surface-alt"
+            >
+              <div className="flex flex-wrap items-start gap-3 p-3">
+                <span className="mt-0.5 text-text-muted">
+                  <LockIcon />
+                </span>
+                <div className="min-w-0 flex-1 text-sm">
+                  <h3 className="font-semibold text-text-main">{layer.title}</h3>
+                  <p className="text-text-muted">{layer.description}</p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={btnTouch}
+                      aria-expanded={isOpen}
+                      aria-controls={preId}
+                      onClick={() => toggle(layer.key)}
+                    >
+                      {isOpen ? 'Ocultar texto completo' : 'Ver texto completo'}
+                    </button>
+                    <button
+                      type="button"
+                      className={btnTouch}
+                      aria-label={`Copiar texto de ${layer.title}`}
+                      onClick={() => copyContent(layer.key, layer.content)}
+                    >
+                      {copiedKey === layer.key ? '¡Copiado!' : 'Copiar'}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <StatusPill tone="neutral">{layer.locked ? 'Bloqueado' : 'Solo lectura'}</StatusPill>
+                  <span className="text-xs tabular-nums text-text-muted">~{n(layer.tokensEstimate)} tokens</span>
+                </div>
+              </div>
+              {isOpen ? (
+                <pre
+                  id={preId}
+                  className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words border-t border-border-subtle bg-surface p-3.5 font-mono text-xs leading-relaxed text-text-main"
+                >
+                  {layer.content}
+                </pre>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       <p className="text-xs text-text-muted">
-        Acá ves el título y lo que pesa cada capa en tu última prueba. El texto completo vive en el código de
-        Vantegrate y todavía no se muestra en Setup. Las herramientas que el modelo ve dependen de los permisos de
-        quien pregunta; ninguna instrucción puede sumarlas.
+        Acá ves el texto exacto y el peso estimado en tokens de cada capa fija (solo lectura para administradores). Las
+        herramientas que el modelo ve dependen de los permisos de quien pregunta; ninguna instrucción puede sumarlas.
       </p>
     </Section>
   );
@@ -426,7 +450,6 @@ function VersionsMenu({
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 type EditorTab = 'negocio' | 'reglas' | 'tono';
 type RulesScope = 'generales' | string;
-type LiveTab = 'probar' | 'arma';
 
 const errorsIn = (errors: Record<string, string>, ...pointers: string[]) =>
   Object.keys(errors).some((p) => pointers.some((q) => p === q || p.startsWith(`${q}/`)));
@@ -457,8 +480,6 @@ function ProfileEditor({
   const [restoring, setRestoring] = useState<number | null>(null);
   const [editorTab, setEditorTab] = useState<EditorTab>('negocio');
   const [scope, setScope] = useState<RulesScope>('generales');
-  const [liveTab, setLiveTab] = useState<LiveTab>('probar');
-  const [lastReport, setLastReport] = useState<{ report: VantiosPromptReportDto; app: string } | null>(null);
 
   const versions = useQuery({ queryKey: VERSIONS_KEY, queryFn: vantiosAdmin.listVersions, retry: false });
 
@@ -858,6 +879,13 @@ function ProfileEditor({
                     </label>
                   ))}
                 </fieldset>
+                <div
+                  aria-live="polite"
+                  className="rounded-lg border border-status-info/40 bg-status-info/10 p-3 text-xs text-status-info"
+                >
+                  <b className="mb-1 block font-semibold">Instrucción real que recibe el modelo</b>
+                  <span>{TONE_INSTRUCTIONS[content.tone] ?? content.tone}</span>
+                </div>
                 <Field
                   id="f-tone-note"
                   label="Nota de tono (opcional)"
@@ -938,46 +966,19 @@ function ProfileEditor({
           </section>
 
           <ReviewPanel review={review} hasDraft={Boolean(draft)} />
-          <CommonLayers nucleoVersion={profile.nucleoVersion} apps={licensedApps} last={lastReport} />
+          <CommonLayers coreLayers={profile.coreLayers ?? []} />
         </div>
 
         <section
-          aria-label="Vista previa del borrador"
+          aria-label="Cómo se arma el prompt"
           className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface xl:sticky xl:top-0"
         >
-          <Tabs<LiveTab>
-            label="Vista previa"
-            prefix="live"
-            value={liveTab}
-            onChange={setLiveTab}
-            tabs={[
-              { id: 'probar', label: 'Probar' },
-              { id: 'arma', label: 'Cómo se arma' },
-            ]}
+          <PromptAssemblyPanel
+            coreLayers={profile.coreLayers ?? []}
+            nucleoVersion={profile.nucleoVersion}
+            content={content}
+            profileSource={draft ? 'draft' : published ? 'published' : 'none'}
           />
-          <div
-            role="tabpanel"
-            id={panelId('live', 'probar')}
-            aria-labelledby={tabId('live', 'probar')}
-            hidden={liveTab !== 'probar'}
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <PlaygroundPanel
-              draftLabel={draft ? `borrador v${draft.version}` : 'la versión publicada'}
-              prepare={saveNow}
-              licensedApps={licensedApps}
-              onReport={(report, app) => setLastReport({ report, app })}
-            />
-          </div>
-          <div
-            role="tabpanel"
-            id={panelId('live', 'arma')}
-            aria-labelledby={tabId('live', 'arma')}
-            hidden={liveTab !== 'arma'}
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <LayersPanel report={lastReport?.report ?? null} nucleoVersion={profile.nucleoVersion} />
-          </div>
         </section>
       </div>
       {dialog}
@@ -987,8 +988,8 @@ function ProfileEditor({
 
 /**
  * Setup → VantiOS → Instrucciones por cliente (artboard 02, S23): the draft editor in three
- * blocks with autosave, the draft status strip, what VantiOS already brings, review before
- * publishing, versions, and «Probar» / «Cómo se arma» next to the editor.
+ * blocks with autosave, the draft status strip, what VantiOS already brings (read-only viewer),
+ * review before publishing, versions, and the live «Cómo se arma el prompt» auditor.
  */
 export function VantiosInstructionsPage({
   debounceMs = 800,

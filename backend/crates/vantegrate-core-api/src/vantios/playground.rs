@@ -314,13 +314,14 @@ pub(super) async fn run(
         profile_source: profile_source.into(),
         nucleo_version: NUCLEO_VERSION.into(),
         layers: composed
-            .token_report()
-            .into_iter()
-            .map(|l| VantiosPromptLayerDto {
-                layer: layer_key(l.layer).into(),
-                label: l.layer.label().into(),
-                tokens_estimate: l.tokens_estimate,
-                cacheable: l.cacheable,
+            .parts
+            .iter()
+            .map(|p| VantiosPromptLayerDto {
+                layer: layer_key(p.layer).into(),
+                label: p.layer.label().into(),
+                tokens_estimate: p.tokens_estimate,
+                cacheable: p.layer.is_stable(),
+                content: Some(p.content.clone()),
             })
             .collect(),
         total_tokens: composed.total_tokens_estimate(),

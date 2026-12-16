@@ -570,6 +570,24 @@ pub struct VantiosProfileVersionDto {
     pub published_at: Option<String>,
 }
 
+/// One fixed read-only layer of the VantiOS system prompt (core or app base), exposed in
+/// `GET /api/v1/admin/vantios/profile` so administrators can audit the exact text sent to the model.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosCoreLayerDto {
+    /// `nucleo`, `arconte`, `sellium`, or future app slugs.
+    pub key: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub description: String,
+    pub content: String,
+    pub tokens_estimate: u32,
+    /// `true` for the locked core; `false` for app bases (still read-only, extended via addenda).
+    pub locked: bool,
+}
+
 /// `GET /api/v1/admin/vantios/profile`: what is live, the draft in progress and the core version.
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -581,6 +599,9 @@ pub struct VantiosProfileDto {
     pub nucleo_version: String,
     /// Display name of the tenant the profile belongs to (for "para los usuarios de <tenant>").
     pub tenant_name: String,
+    /// Read-only core and licensed app-base prompt layers sent to the model.
+    #[serde(default)]
+    pub core_layers: Vec<VantiosCoreLayerDto>,
 }
 
 /// One row of the version history (`GET .../versions`).
@@ -719,6 +740,9 @@ pub struct VantiosPromptLayerDto {
     pub label: String,
     pub tokens_estimate: u32,
     pub cacheable: bool,
+    /// Full system message text sent for this layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
 }
 
 /// Payload of the `PROMPT_REPORT` event, the first one of a playground run ("Ver cómo se armó").
