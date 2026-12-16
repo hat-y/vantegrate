@@ -26,6 +26,7 @@ mod run;
 mod tools;
 mod turn;
 mod user;
+mod visual_stats;
 pub mod voice;
 mod write_tools;
 
@@ -51,7 +52,7 @@ use vantegrate_core_types::modules::{ARCONTE, SELLIUM_CHAT, SELLIUM_ORDERS, VANT
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::{
     VantiosEvent, VantiosMessageDto, VantiosRole, VantiosRunContext, VantiosRunRequest,
-    VantiosThreadDetailDto, VantiosThreadDto, VantiosToolTraceDto,
+    VantiosThreadDetailDto, VantiosThreadDto, VantiosToolTraceDto, VantiosVisualReportDto,
 };
 
 use crate::app::AppState;
@@ -66,7 +67,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use vantegrate_core_types::vantios::{
     TOOL_ARCONTE_READ, TOOL_CONSOLE_READ, TOOL_KNOWLEDGE, TOOL_RECORDS_READ, TOOL_SELLIUM_READ,
-    TOOL_VANTIOS,
+    TOOL_USERS_READ, TOOL_VANTIOS, TOOL_VISUAL_STATS,
 };
 
 const MAX_TEXT: usize = 8_000;
@@ -98,6 +99,7 @@ const WRITE_TOOLS: &[&str] = &[
     "orders.rollback",
     "orders.ship",
     "orders.deliver",
+    "users.create",
 ];
 
 /// Route guard of every `/api/v1/ai/*` endpoint: the tenant holds the `vantios` licence (403
@@ -157,6 +159,19 @@ pub fn routes() -> Router<AppState> {
         .route("/actions/pending", get(actions::list_pending))
         .route("/actions/{id}/confirm", post(actions::confirm))
         .route("/actions/{id}/reject", post(actions::reject))
+        .route(
+            "/visual-stats/query",
+            post(visual_stats::query_visual_report),
+        )
+        .route(
+            "/saved",
+            get(visual_stats::list_saved).post(visual_stats::create_saved),
+        )
+        .route(
+            "/saved/{id}",
+            axum::routing::delete(visual_stats::delete_saved),
+        )
+        .route("/saved/{id}/refresh", post(visual_stats::refresh_saved))
 }
 
 /// Setup > VantiOS, mounted at `/api/v1/admin/vantios` (`setup:manage`, see [`admin`]).
@@ -195,6 +210,7 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         tools.push("arconte.get_doc");
         tools.push("arconte.insights");
         tools.push("arconte.purchase_prices");
+        tools.push("arconte.analyze");
     }
     // The panel's sections are null unless the caller could read that data elsewhere, so it is
     // offered only when at least one section would have figures.
@@ -210,10 +226,10 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     {
         tools.push("sellium.panel");
     }
-    if granted(TOOL_SELLIUM_READ)
+    let sellium_sales_read = granted(TOOL_SELLIUM_READ)
         && has(SELLIUM_ORDERS)
-        && caps.allows(ResourceType::Object, "orders", Action::Read)
-    {
+        && caps.allows(ResourceType::Object, "orders", Action::Read);
+    if sellium_sales_read {
         tools.push("sellium.sales");
     }
     if granted(TOOL_CONSOLE_READ)
@@ -233,6 +249,13 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     // `vantios` route guard are already required.
     if granted(TOOL_KNOWLEDGE) {
         tools.push("kb.search");
+    }
+    if granted(TOOL_VISUAL_STATS) && (arconte_read || sellium_sales_read) {
+        tools.push("ui.render_stats");
+    }
+    if granted(TOOL_USERS_READ) && caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage) {
+        tools.push("users.list");
+        tools.push("users.get");
     }
     tools.retain(|name| !is_write_tool(name));
     tools
@@ -404,6 +427,7 @@ async fn read_thread(
                 )
                 .filter(|list| !list.is_empty()),
                 voice_seconds: m.voice_seconds.and_then(|s| u32::try_from(s).ok()),
+                visual_reports: stored_reports(m.id, m.visual_reports),
             })
         })
         .collect();
@@ -425,6 +449,17 @@ fn stored_trace(message_id: Uuid, stored: Value) -> Vec<VantiosToolTraceDto> {
         Err(_) => {
             tracing::warn!(%message_id, "vantios: stored tool_trace is invalid, returned empty");
             Vec::new()
+        }
+    }
+}
+
+fn stored_reports(message_id: Uuid, stored: Value) -> Option<Vec<VantiosVisualReportDto>> {
+    match serde_json::from_value::<Vec<VantiosVisualReportDto>>(stored) {
+        Ok(list) if !list.is_empty() => Some(list),
+        Ok(_) => None,
+        Err(_) => {
+            tracing::warn!(%message_id, "vantios: stored visual_reports is invalid, returned none");
+            None
         }
     }
 }
@@ -811,8 +846,10 @@ mod tests {
         assert!(with.contains(&"arconte.get_doc"));
         assert!(with.contains(&"arconte.insights"));
         assert!(with.contains(&"arconte.purchase_prices"));
+        assert!(with.contains(&"arconte.analyze"));
         assert!(!without.contains(&"arconte.insights"));
         assert!(!without.contains(&"arconte.purchase_prices"));
+        assert!(!without.contains(&"arconte.analyze"));
         assert!(!with.contains(&"arconte.approve_doc"));
         assert!(!with.contains(&"arconte.export_doc"));
         assert!(is_write_tool("records.create"));
@@ -827,6 +864,7 @@ mod tests {
                 "arconte.get_doc",
                 "arconte.insights",
                 "arconte.purchase_prices",
+                "arconte.analyze",
             ],
         ),
         (
@@ -909,6 +947,7 @@ mod tests {
             "arconte.get_doc",
             "arconte.insights",
             "arconte.purchase_prices",
+            "arconte.analyze",
             "sellium.panel",
             "sellium.sales",
             "console.read_panel",
@@ -956,6 +995,47 @@ mod tests {
         let unlicensed = phase1_catalog(&[], &caps(&["tool.vantios-knowledge:execute"]));
         assert!(unlicensed.is_empty());
         assert!(!is_write_tool("kb.search"));
+    }
+
+    #[test]
+    fn visual_stats_requires_its_own_grant_and_at_least_one_readable_source() {
+        let arconte = vec!["vantios".to_string(), "arconte".to_string()];
+        let both = caps(&[
+            "tool.vantios-visual-stats:execute",
+            "tool.vantios-arconte-read:execute",
+            "app.arconte:visible",
+            "arconte_documents:read",
+        ]);
+        assert!(phase1_catalog(&arconte, &both).contains(&"ui.render_stats"));
+
+        // Without visual-stats grant, it is never offered even with Arconte read.
+        let no_visual = caps(&[
+            "tool.vantios-arconte-read:execute",
+            "app.arconte:visible",
+            "arconte_documents:read",
+        ]);
+        assert!(!phase1_catalog(&arconte, &no_visual).contains(&"ui.render_stats"));
+
+        // Visual-stats grant alone without readable data source offers nothing.
+        let only_visual = caps(&["tool.vantios-visual-stats:execute"]);
+        assert!(!phase1_catalog(&arconte, &only_visual).contains(&"ui.render_stats"));
+    }
+
+    #[test]
+    fn users_read_tools_require_both_users_read_grant_and_setup_manage() {
+        let modules = vec!["vantios".to_string()];
+        let both = caps(&["tool.vantios-users-read:execute", "setup:manage"]);
+        let offered = phase1_catalog(&modules, &both);
+        assert!(offered.contains(&"users.list"));
+        assert!(offered.contains(&"users.get"));
+
+        let grant_only = phase1_catalog(&modules, &caps(&["tool.vantios-users-read:execute"]));
+        assert!(!grant_only.contains(&"users.list"));
+        assert!(!grant_only.contains(&"users.get"));
+
+        let setup_only = phase1_catalog(&modules, &caps(&["setup:manage"]));
+        assert!(!setup_only.contains(&"users.list"));
+        assert!(!setup_only.contains(&"users.get"));
     }
 
     #[test]

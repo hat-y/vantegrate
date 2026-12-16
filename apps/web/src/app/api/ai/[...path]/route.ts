@@ -74,6 +74,11 @@ function isAttachment(path: string[]): boolean {
   return path.length === 2 && path[0] === 'attachments' && path[1] !== 'config';
 }
 
+/** `saved/:id`: a user's own saved artifact in VantiOS. */
+function isSavedArtifact(path: string[]): boolean {
+  return path.length === 2 && path[0] === 'saved';
+}
+
 export async function GET(req: NextRequest, ctx: Ctx) {
   const { path } = await ctx.params;
   return relay(req, path ?? [], 'GET');
@@ -84,7 +89,9 @@ export async function GET(req: NextRequest, ctx: Ctx) {
  * the whole history. Anything else answers 405 here instead of reaching the backend.
  */
 function manageable(method: 'PATCH' | 'DELETE', path: string[]): boolean {
-  if (method === 'DELETE' && (isFeedback(path) || isAttachment(path))) return true;
+  if (method === 'DELETE' && (isFeedback(path) || isAttachment(path) || isSavedArtifact(path))) {
+    return true;
+  }
   if (path[0] !== 'threads') return false;
   if (method === 'PATCH') return path.length === 2;
   return path.length === 1 || path.length === 2;

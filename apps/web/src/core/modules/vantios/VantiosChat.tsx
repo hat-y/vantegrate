@@ -3,8 +3,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { ArrowLeft, Clock, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
-import type { VantiosAttachmentConfigDto, VantiosRunContext, VantiosVoiceConfigDto } from '@vantegrate/api-types';
+import { ArrowLeft, Bookmark, Clock, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import type {
+  VantiosAttachmentConfigDto,
+  VantiosRunContext,
+  VantiosVisualQuerySpecDto,
+  VantiosVisualReportDto,
+  VantiosVoiceConfigDto,
+} from '@vantegrate/api-types';
 import { fetchAttachmentConfig } from './attachments';
 import { fetchVoiceConfig } from './voice';
 import { useLauncherNavigation } from '@/core/navigation/useLauncherNavigation';
@@ -17,13 +23,34 @@ import { isVantiosShortcut } from './sse';
 import { useSuggestions } from './suggestions';
 import { useSheetDrag, useSheetEffects } from './mobileSheet';
 import { useVantiosChat } from './useVantiosChat';
+import { listSavedArtifacts, queryVisualReport, saveVisualReportArtifact } from './savedArtifacts';
+import { SavedArtifactsView } from './SavedArtifactsView';
+import { VisualReportModal } from './VisualReportModal';
 import { HistoryView, PrefsView } from './Views';
 import './vantios.css';
 
 /** `data-vantios-docked` on <html> while the panel is open; vantios.css makes <main> leave room. */
 export const DOCKED_ATTRIBUTE = 'data-vantios-docked';
 
-type PanelView = 'chat' | 'history' | 'prefs';
+type PanelView = 'chat' | 'saved' | 'history' | 'prefs';
+
+function reportKey(r: VantiosVisualReportDto): string {
+  return `${r.appSlug}:${r.refreshQuery.groupBy}:${r.periodLabel}:${r.title}`;
+}
+
+function queryForPeriod(base: VantiosVisualQuerySpecDto, periodKey: string): VantiosVisualQuerySpecDto {
+  if (base.source === 'sellium') {
+    const months = Number.parseInt(periodKey.replace(/m$/i, ''), 10);
+    return { ...base, months: Number.isFinite(months) ? months : base.months };
+  }
+  const days = Number.parseInt(periodKey.replace(/d$/i, ''), 10);
+  return {
+    ...base,
+    days: Number.isFinite(days) ? days : base.days,
+    from: undefined,
+    to: undefined,
+  };
+}
 
 const SUGGESTIONS: Record<string, string[]> = {
   arconte: [
@@ -146,6 +173,88 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
       cancelled = true;
     };
   }, [open]);
+
+  const [savedCount, setSavedCount] = useState<number>(0);
+  const [savedKeys, setSavedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [savingReportId, setSavingReportId] = useState<string | null>(null);
+  const [wideningReportId, setWideningReportId] = useState<string | null>(null);
+  const [modalState, setModalState] = useState<{
+    messageId: string | null;
+    report: VantiosVisualReportDto;
+  } | null>(null);
+  const [modalLoadingPeriod, setModalLoadingPeriod] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void listSavedArtifacts()
+      .then((list) => {
+        if (cancelled) return;
+        setSavedCount(list.length);
+        const keys = new Set<string>();
+        for (const item of list) {
+          if (item.visualReport) keys.add(reportKey(item.visualReport));
+        }
+        setSavedKeys(keys);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const handleSaveReport = useCallback(
+    async (messageId: string | null, report: VantiosVisualReportDto) => {
+      setSavingReportId(report.id);
+      try {
+        const msg = messageId ? chat.messages.find((m) => m.id === messageId) : undefined;
+        await saveVisualReportArtifact(report, {
+          threadId: chat.threadId,
+          messageId: msg?.serverId,
+        });
+        setSavedKeys((prev) => new Set([...prev, reportKey(report)]));
+        setSavedCount((c) => c + 1);
+      } finally {
+        setSavingReportId(null);
+      }
+    },
+    [chat.messages, chat.threadId],
+  );
+
+  const handleWidenReport = useCallback(
+    async (messageId: string, report: VantiosVisualReportDto, periodKey: string) => {
+      setWideningReportId(report.id);
+      try {
+        const nextReport = await queryVisualReport(
+          queryForPeriod(report.refreshQuery, periodKey),
+          report.title,
+        );
+        chat.replaceVisualReport(messageId, report.id, nextReport);
+      } finally {
+        setWideningReportId(null);
+      }
+    },
+    [chat],
+  );
+
+  const handleModalPeriodChange = useCallback(
+    async (report: VantiosVisualReportDto, periodKey: string) => {
+      setModalLoadingPeriod(true);
+      try {
+        const nextReport = await queryVisualReport(
+          queryForPeriod(report.refreshQuery, periodKey),
+          report.title,
+        );
+        setModalState((prev) => (prev ? { ...prev, report: nextReport } : prev));
+        if (modalState?.messageId) {
+          chat.replaceVisualReport(modalState.messageId, report.id, nextReport);
+        }
+      } finally {
+        setModalLoadingPeriod(false);
+      }
+    },
+    [chat, modalState?.messageId],
+  );
 
   const fabRef = useRef<HTMLButtonElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -361,6 +470,17 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
           <button
             type="button"
             className="vantios-ib"
+            aria-label="Guardados"
+            title="Guardados"
+            aria-pressed={panelView === 'saved'}
+            onClick={() => setPanelView((v) => (v === 'saved' ? 'chat' : 'saved'))}
+          >
+            <Bookmark size={16} aria-hidden="true" />
+            {savedCount > 0 ? <span className="vantios-ib-badge">{savedCount}</span> : null}
+          </button>
+          <button
+            type="button"
+            className="vantios-ib"
             aria-label="Historial"
             title="Historial"
             aria-pressed={panelView === 'history'}
@@ -432,9 +552,22 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
                   onResume={chat.resume}
                   onDecide={decide}
                   onFeedback={chat.rate}
+                  savedReportKeys={savedKeys}
+                  savingReportId={savingReportId}
+                  wideningReportId={wideningReportId}
+                  onSaveReport={(mid, rep) => void handleSaveReport(mid, rep)}
+                  onExpandReport={(mid, rep) => setModalState({ messageId: mid, report: rep })}
+                  onWidenReport={(mid, rep, p) => void handleWidenReport(mid, rep, p)}
                 />
               ))}
             </div>
+          </section>
+          <section className="vantios-view" aria-label="Guardados" hidden={panelView !== 'saved'}>
+            <SavedArtifactsView
+              active={panelView === 'saved'}
+              onCountChange={setSavedCount}
+              onOpenReport={(report) => setModalState({ messageId: null, report })}
+            />
           </section>
           <section className="vantios-view" aria-label="Historial de conversaciones" hidden={panelView !== 'history'}>
             {panelView === 'history' ? (
@@ -481,6 +614,16 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
         </div>
       </aside>,
       )}
+      <VisualReportModal
+        open={Boolean(modalState)}
+        report={modalState?.report ?? null}
+        saved={modalState ? savedKeys.has(reportKey(modalState.report)) : false}
+        saving={Boolean(modalState && savingReportId === modalState.report.id)}
+        loadingPeriod={modalLoadingPeriod}
+        onClose={() => setModalState(null)}
+        onSave={(rep) => void handleSaveReport(modalState?.messageId ?? null, rep)}
+        onChangePeriod={(rep, p) => void handleModalPeriodChange(rep, p)}
+      />
     </>
   );
 }

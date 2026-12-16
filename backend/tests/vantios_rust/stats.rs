@@ -283,6 +283,7 @@ async fn each_statistics_tool_is_offered_only_with_its_licence_and_capability() 
     let stats = [
         "arconte.insights",
         "arconte.purchase_prices",
+        "arconte.analyze",
         "sellium.panel",
         "sellium.sales",
     ];
@@ -296,7 +297,11 @@ async fn each_statistics_tool_is_offered_only_with_its_licence_and_capability() 
         );
     }
     let arconte = offered(&user_with(&grants(&ARCONTE_READ)).await).await;
-    assert!(has(&arconte, "arconte.insights") && has(&arconte, "arconte.purchase_prices"));
+    assert!(
+        has(&arconte, "arconte.insights")
+            && has(&arconte, "arconte.purchase_prices")
+            && has(&arconte, "arconte.analyze")
+    );
     assert!(!has(&arconte, "sellium.sales"), "{arconte:?}");
     // The route needs `app.arconte:visible` too, but the catalog only offers on the read grant.
     let orders = offered(&user_with(&grants(&["orders:read"])).await).await;
@@ -304,7 +309,11 @@ async fn each_statistics_tool_is_offered_only_with_its_licence_and_capability() 
         has(&orders, "sellium.sales") && has(&orders, "sellium.panel"),
         "{orders:?}"
     );
-    assert!(!has(&orders, "arconte.insights") && !has(&orders, "arconte.purchase_prices"));
+    assert!(
+        !has(&orders, "arconte.insights")
+            && !has(&orders, "arconte.purchase_prices")
+            && !has(&orders, "arconte.analyze")
+    );
     // Orders licence without `orders:read`: the panel (its sections are null) but no sales.
     let panel_only = offered(&user_with(&grants(&["customers:read"])).await).await;
     assert!(has(&panel_only, "sellium.panel") && !has(&panel_only, "sellium.sales"));
@@ -329,6 +338,7 @@ async fn each_statistics_tool_is_offered_only_with_its_licence_and_capability() 
         "{no_arconte_no_orders:?}"
     );
     assert!(!has(&no_arconte_no_orders, "arconte.purchase_prices"));
+    assert!(!has(&no_arconte_no_orders, "arconte.analyze"));
     assert!(!has(&no_arconte_no_orders, "sellium.sales"));
     assert!(
         has(&no_arconte_no_orders, "sellium.panel"),
@@ -355,6 +365,7 @@ async fn a_caller_without_the_capability_gets_a_refusal_not_the_numbers() {
     for (tool, args) in [
         ("arconte.insights", json!({"days": 30})),
         ("arconte.purchase_prices", json!({"days": 30})),
+        ("arconte.analyze", json!({"group_by": "supplier"})),
         ("sellium.sales", json!({"months": 3})),
     ] {
         let asked = ask(&token, tool, args).await;

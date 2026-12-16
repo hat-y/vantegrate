@@ -1134,6 +1134,7 @@ mod tests {
             tool_trace: json!([]),
             created_at: when,
             voice_seconds: None,
+            visual_reports: json!([]),
         }
     }
 

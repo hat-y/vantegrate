@@ -45,6 +45,7 @@ pub mod vantios;
 pub mod vantios_attachments;
 pub mod vantios_conversations;
 pub mod vantios_knowledge;
+pub mod vantios_saved;
 pub mod view_preferences;
 
 use std::ops::{Deref, DerefMut};

@@ -406,6 +406,168 @@ async fn check_unique(
 
 // ── Routes ─────────────────────────────────────────────────────────────────────────────────────
 
+/// Validated create payload ready to write inside an open tenant transaction.
+pub(crate) async fn preview_create_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    api_name: &str,
+    input: &Map<String, Value>,
+) -> Result<(ObjectRow, Map<String, Value>), ApiError> {
+    let object = load_by_api_name(tx, api_name).await?;
+    if !object.is_active {
+        return Err(object_not_found());
+    }
+    principal.require(
+        ResourceType::Object,
+        &object.permission_resource,
+        Action::Create,
+    )?;
+    if orders::is_order(&object) {
+        return Err(ApiError::bad_request(
+            "ORDER_CREATE_UNSUPPORTED",
+            "Los pedidos se crean desde Sellium con sus ítems y stock.",
+        ));
+    }
+    let mut fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    apply_tenant_currency(tx, &object, &mut fields).await?;
+    let given = records::given_keys(&fields, input).map_err(record_error)?;
+    check_writable(principal, &object, create_keys(&fields, given).into_iter())?;
+    let data = records::prepare_create(&fields, input).map_err(record_error)?;
+    let keys: Vec<String> = data.keys().cloned().collect();
+    check_lookups(tx, principal, &fields, &data, &keys).await?;
+    check_unique(tx, &object, &fields, &data, &keys, None).await?;
+    Ok((object, data))
+}
+
+/// Inserts a non-Order record inside `tx` with capability, FLS, lookup, unique and audit checks.
+pub(crate) async fn create_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    api_name: &str,
+    input: &Map<String, Value>,
+    origin: Option<&Value>,
+) -> Result<(ObjectRow, RecordRow), ApiError> {
+    let (object, data) = preview_create_in_tx(tx, principal, api_name, input).await?;
+    let user = principal.user.id;
+    let row = match tx.insert_record(object.id, &data, user).await {
+        Ok(row) => row,
+        Err(e) if e.is_foreign_key_violation() => return Err(object_not_found()),
+        Err(e) => return Err(internal(&e)),
+    };
+    let entry = audit(&object, &row, "create", None, Some(row.data()), user);
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    if let Some(origin) = origin {
+        let mut after = serde_json::json!({ "object": object.api_name });
+        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+            members.extend(extra.clone());
+        }
+        tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
+            actor: user,
+            action: "create_record",
+            section: "records",
+            target_type: "record",
+            target_key: &row.id.to_string(),
+            before: None,
+            after: Some(&after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    Ok((object, row))
+}
+
+/// Validated update payload ready to apply inside an open tenant transaction.
+pub(crate) async fn preview_update_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    api_name: &str,
+    id: Uuid,
+    input: &Map<String, Value>,
+) -> Result<(ObjectRow, RecordRow, Map<String, Value>, Vec<String>), ApiError> {
+    let object = load_by_api_name(tx, api_name).await?;
+    if !object.is_active {
+        return Err(object_not_found());
+    }
+    principal.require(
+        ResourceType::Object,
+        &object.permission_resource,
+        Action::Edit,
+    )?;
+    if orders::is_order(&object) {
+        orders::reject_read_only(input)?;
+    }
+    let fields = tx
+        .record_fields(object.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let given = records::given_keys(&fields, input).map_err(record_error)?;
+    check_writable(principal, &object, given.into_iter())?;
+    let patch = records::prepare_patch(&fields, input).map_err(record_error)?;
+    let user = principal.user.id;
+    let visibility =
+        record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);
+    let row = tx
+        .find_record(object.id, id, visibility, false, true)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(record_not_found)?;
+    let before = row.data();
+    let (after, changed) = records::apply_patch(&before, &patch);
+    if !changed.is_empty() {
+        check_lookups(tx, principal, &fields, &after, &changed).await?;
+        check_unique(tx, &object, &fields, &after, &changed, Some(row.id)).await?;
+    }
+    Ok((object, row, after, changed))
+}
+
+/// Updates a record inside `tx` with capability, write visibility, FLS, lookup, unique and audit checks.
+pub(crate) async fn update_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    api_name: &str,
+    id: Uuid,
+    input: &Map<String, Value>,
+    origin: Option<&Value>,
+) -> Result<(ObjectRow, RecordRow, Vec<String>), ApiError> {
+    let (object, row, after, changed) =
+        preview_update_in_tx(tx, principal, api_name, id, input).await?;
+    if changed.is_empty() {
+        return Ok((object, row, changed));
+    }
+    let before = row.data();
+    let user = principal.user.id;
+    let updated = tx
+        .update_record_data(row.id, &after, user)
+        .await
+        .map_err(|e| internal(&e))?;
+    let entry = audit(&object, &updated, "update", Some(before), Some(after), user);
+    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    if let Some(origin) = origin {
+        let mut audit_after = serde_json::json!({
+            "object": object.api_name,
+            "changed": changed,
+        });
+        if let (Value::Object(extra), Some(members)) = (origin, audit_after.as_object_mut()) {
+            members.extend(extra.clone());
+        }
+        tx.insert_setup_audit(&vantegrate_core_store::setup_audit::SetupAuditEntry {
+            actor: user,
+            action: "update_record",
+            section: "records",
+            target_type: "record",
+            target_key: &updated.id.to_string(),
+            before: None,
+            after: Some(&audit_after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    Ok((object, updated, changed))
+}
+
 /// 201 with the record (an Order: with its lines, `items` in the body). Order: body 400, object
 /// 404, capability 403, Order read-only members 400, value rules 400, lookups 422, unique 409,
 /// Order products 404.
@@ -418,34 +580,30 @@ async fn create(
     let extra: &[&str] = if api_name == ORDER { &["items"] } else { &[] };
     let (input, whole) = data_body_with(&body, extra)?;
     let (mut tx, object) = open(&state, &principal, &api_name, Action::Create).await?;
-    let order = orders::is_order(&object);
-    if order {
+    let row = if orders::is_order(&object) {
         orders::reject_read_only(&input)?;
-    }
-    let mut fields = tx
-        .record_fields(object.id)
-        .await
-        .map_err(|e| internal(&e))?;
-    apply_tenant_currency(&mut tx, &object, &mut fields).await?;
-    let given = records::given_keys(&fields, &input).map_err(record_error)?;
-    check_writable(&principal, &object, create_keys(&fields, given).into_iter())?;
-    let data = records::prepare_create(&fields, &input).map_err(record_error)?;
-    let keys: Vec<String> = data.keys().cloned().collect();
-    check_lookups(&mut tx, &principal, &fields, &data, &keys).await?;
-    check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
-    let user = principal.user.id;
-    let row = if order {
+        let mut fields = tx
+            .record_fields(object.id)
+            .await
+            .map_err(|e| internal(&e))?;
+        apply_tenant_currency(&mut tx, &object, &mut fields).await?;
+        let given = records::given_keys(&fields, &input).map_err(record_error)?;
+        check_writable(&principal, &object, create_keys(&fields, given).into_iter())?;
+        let data = records::prepare_create(&fields, &input).map_err(record_error)?;
+        let keys: Vec<String> = data.keys().cloned().collect();
+        check_lookups(&mut tx, &principal, &fields, &data, &keys).await?;
+        check_unique(&mut tx, &object, &fields, &data, &keys, None).await?;
+        let user = principal.user.id;
         let items = orders::parse_items(whole.get("items"))?;
-        orders::create_order(&mut tx, &object, data, &items, user).await?
+        let row = orders::create_order(&mut tx, &object, data, &items, user).await?;
+        let entry = audit(&object, &row, "create", None, Some(row.data()), user);
+        tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+        row
     } else {
-        match tx.insert_record(object.id, &data, user).await {
-            Ok(row) => row,
-            Err(e) if e.is_foreign_key_violation() => return Err(object_not_found()),
-            Err(e) => return Err(internal(&e)),
-        }
+        create_in_tx(&mut tx, &principal, &api_name, &input, None)
+            .await?
+            .1
     };
-    let entry = audit(&object, &row, "create", None, Some(row.data()), user);
-    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
     let res = respond(
         &mut tx,
         &principal,
@@ -524,40 +682,13 @@ async fn update(
 ) -> Result<Response, ApiError> {
     let id = record_id(&raw_id)?;
     let input = data_body(&body)?;
-    let (mut tx, object) = open(&state, &principal, &api_name, Action::Edit).await?;
-    if orders::is_order(&object) {
-        orders::reject_read_only(&input)?;
-    }
-    let fields = tx
-        .record_fields(object.id)
-        .await
-        .map_err(|e| internal(&e))?;
-    let given = records::given_keys(&fields, &input).map_err(record_error)?;
-    check_writable(&principal, &object, given.into_iter())?;
-    let patch = records::prepare_patch(&fields, &input).map_err(record_error)?;
-    let user = principal.user.id;
-    let visibility =
-        record_visibility_predicate(user, &principal.capabilities, &object, AccessMode::Write);
-    let row = tx
-        .find_record(object.id, id, visibility, false, true)
-        .await
-        .map_err(|e| internal(&e))?
-        .ok_or_else(record_not_found)?;
-    let before = row.data();
-    let (after, changed) = records::apply_patch(&before, &patch);
-    if changed.is_empty() {
-        return respond(&mut tx, &principal, &object, &row, None, StatusCode::OK).await;
-    }
-    check_lookups(&mut tx, &principal, &fields, &after, &changed).await?;
-    check_unique(&mut tx, &object, &fields, &after, &changed, Some(row.id)).await?;
-    let updated = tx
-        .update_record_data(row.id, &after, user)
-        .await
-        .map_err(|e| internal(&e))?;
-    let entry = audit(&object, &updated, "update", Some(before), Some(after), user);
-    tx.insert_audit(&entry).await.map_err(|e| internal(&e))?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let (object, updated, changed) =
+        update_in_tx(&mut tx, &principal, &api_name, id, &input, None).await?;
     let res = respond(&mut tx, &principal, &object, &updated, None, StatusCode::OK).await?;
-    commit(tx).await?;
+    if !changed.is_empty() {
+        commit(tx).await?;
+    }
     Ok(res)
 }
 

@@ -269,6 +269,17 @@ describe.each([
     expect(seen).toBeNull();
   });
 
+  it('forwards DELETE on saved/:id and refuses DELETE on saved root', async () => {
+    const res = await route.DELETE(incoming('DELETE', 'saved/s1'), ctx('saved', 's1'));
+    expect(res.status).toBe(204);
+    expect(seen).toMatchObject({ method: 'DELETE', url: '/api/v1/ai/saved/s1' });
+
+    seen = null;
+    const root = await route.DELETE(incoming('DELETE', 'saved'), ctx('saved'));
+    expect(root.status).toBe(405);
+    expect(seen).toBeNull();
+  });
+
   it('hands a downloaded file back with its type, its disposition and nosniff', async () => {
     const res = await route.GET(incoming('GET', 'attachments/a1'), ctx('attachments', 'a1'));
     expect(res.status).toBe(200);

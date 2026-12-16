@@ -1,7 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { VantiosEvent, VantiosRunContext, VantiosThreadDetailDto } from '@vantegrate/api-types';
+import type {
+  VantiosEvent,
+  VantiosRunContext,
+  VantiosThreadDetailDto,
+  VantiosVisualReportDto,
+} from '@vantegrate/api-types';
 import type { ChatAttachment, ChatFeedback, ChatVoice, ChatMessage, FeedbackReasonKey, RunFailure, StepStatus, ToolStep } from './chatTypes';
 import { RunHttpError, resumeRun, startRun, type RunCursor } from './runStream';
 
@@ -51,6 +56,7 @@ export function messagesFromThread(detail: VantiosThreadDetailDto): ChatMessage[
           }
         : {}),
       ...(m.voiceSeconds ? { voiceSeconds: m.voiceSeconds } : {}),
+      ...(m.visualReports && m.visualReports.length > 0 ? { visualReports: m.visualReports } : {}),
       steps: (m.toolTrace ?? []).map(
         (t): ToolStep => ({
           callId: t.callId,
@@ -166,6 +172,21 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
               state: { kind: 'pending' },
             },
           }));
+          return;
+        }
+        case 'VISUAL_REPORT': {
+          flush();
+          const { report } = event.data;
+          patch(aid, (m) => {
+            const current = m.visualReports ?? [];
+            const exists = current.some((r) => r.id === report.id);
+            return {
+              ...m,
+              visualReports: exists
+                ? current.map((r) => (r.id === report.id ? report : r))
+                : [...current, report],
+            };
+          });
           return;
         }
         case 'RUN_FINISHED':
@@ -299,6 +320,16 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
     [applyEvent, drive, patch],
   );
 
+  const replaceVisualReport = useCallback(
+    (aid: string, reportId: string, nextReport: VantiosVisualReportDto) => {
+      patch(aid, (m) => ({
+        ...m,
+        visualReports: (m.visualReports ?? []).map((r) => (r.id === reportId ? nextReport : r)),
+      }));
+    },
+    [patch],
+  );
+
   const decide = useCallback(
     async (aid: string, actionId: string, decision: 'confirm' | 'reject') => {
       const set = (state: NonNullable<ChatMessage['confirm']>['state']) =>
@@ -415,5 +446,18 @@ export function useVantiosChat(getContext: () => VantiosRunContext | null) {
     [],
   );
 
-  return { messages, busy, threadId, ensureThread, send, stop, resume, decide, rate, newConversation, loadThread };
+  return {
+    messages,
+    busy,
+    threadId,
+    ensureThread,
+    send,
+    stop,
+    resume,
+    decide,
+    rate,
+    replaceVisualReport,
+    newConversation,
+    loadThread,
+  };
 }
