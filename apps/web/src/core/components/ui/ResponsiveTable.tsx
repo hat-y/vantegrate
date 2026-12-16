@@ -44,9 +44,9 @@ export default function ResponsiveTable<T>({
   const visibleColumns = columns.filter((col) => col.priority !== 'hide');
 
   return (
-    <div className="bg-surface border border-border-subtle rounded-lg shadow-sm overflow-hidden">
-      {/* Desktop table view (hidden on mobile) */}
-      <div className="hidden sm:block overflow-x-auto">
+    <div className="@container bg-surface border border-border-subtle rounded-lg shadow-sm overflow-hidden">
+      {/* Desktop table view (hidden on narrow containers) */}
+      <div className="hidden @[640px]:block overflow-x-auto">
         <div className={minWidthClass}>
           <table className="w-full" role="table" aria-label={ariaLabel}>
             <thead>
@@ -101,11 +101,11 @@ export default function ResponsiveTable<T>({
         </div>
       </div>
 
-      {/* Mobile stacked cards (shown only on mobile) */}
+      {/* Mobile stacked cards (shown on narrow containers) */}
       <div
         role="listbox"
         aria-label={ariaLabel}
-        className="sm:hidden divide-y divide-border-subtle"
+        className="@[640px]:hidden divide-y divide-border-subtle"
       >
         {rows.map((row) => {
           const key = rowKey(row);

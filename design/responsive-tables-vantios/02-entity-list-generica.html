@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mockup 02 · EntityList genérica usando la misma DataTable (@container + VantiOS)</title>
+  <style>
+    :root {
+      --palette-primary: #0B1058;
+      --palette-primary-strong: #060A2A;
+      --palette-primary-soft: #E8EAF5;
+      --color-primary: var(--palette-primary);
+      --color-primary-strong: var(--palette-primary-strong);
+      --color-primary-soft: var(--palette-primary-soft);
+      --color-deep-navy: #060A2A;
+      --color-vantios-ink: #0B105D;
+      --color-vantios-arc: #FCA811;
+      --color-background: #F7F5F1;
+      --color-surface: #FFFFFF;
+      --color-surface-alt: #F1F5F9;
+      --color-surface-workspace: #F5F0E8;
+      --color-text-main: #0B1058;
+      --color-text-muted: #5C6470;
+      --color-border-subtle: #E2E8F0;
+      --color-border-strong: #CBD5E1;
+      --color-status-success: #047857;
+      --color-status-success-soft: #D1FAE5;
+      --color-status-warning: #B45309;
+      --color-status-warning-soft: #FEF3C7;
+      --color-status-danger: #B91C1C;
+      --color-status-danger-soft: #FEE2E2;
+      --color-status-info: #1D4ED8;
+      --color-status-info-soft: #DBEAFE;
+      --color-focus: var(--color-primary);
+      --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-display: 'Outfit', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 1px rgba(15, 23, 42, .02);
+      --shadow-modal: 0 10px 25px -5px rgba(15, 23, 42, .12), 0 8px 10px -6px rgba(15, 23, 42, .08), 0 0 0 1px rgba(15, 23, 42, .04);
+      --duration-fast: 150ms;
+      --duration-base: 200ms;
+      --ease-standard: cubic-bezier(.4, 0, .2, 1);
+      --vantios-w: 416px;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font: 400 14px/20px var(--font-body);
+      color: var(--color-text-main);
+      background: var(--color-surface-alt);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+    .mono { font-family: var(--font-mono); font-size: 13px; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--color-text-muted); }
+    .i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+    /* Preview bar */
+    .preview-bar {
+      position: sticky; top: 0; z-index: 100;
+      background: var(--color-deep-navy); color: var(--color-surface);
+      padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, .12);
+    }
+    .preview-bar strong { font-family: var(--font-display); font-size: 13px; }
+    .preview-group { display: inline-flex; gap: 4px; background: rgba(255, 255, 255, .08); padding: 3px; border-radius: 8px; }
+    .pbtn { border: 0; background: transparent; color: rgba(255, 255, 255, .82); padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+    .pbtn:hover { background: rgba(255, 255, 255, .12); color: var(--color-surface); }
+    .pbtn[aria-pressed='true'] { background: var(--color-surface); color: var(--color-deep-navy); }
+    .pbtn.accent[aria-pressed='true'] { background: var(--color-vantios-arc); color: var(--color-deep-navy); }
+    .preview-meta { margin-left: auto; font-size: 12px; color: rgba(255, 255, 255, .75); display: flex; align-items: center; gap: 10px; }
+    .preview-nav { display: inline-flex; gap: 6px; }
+    .preview-nav a { color: rgba(255, 255, 255, .85); text-decoration: none; font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .18); }
+
+    .stage-wrap { flex: 1; padding: 16px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
+    .viewport-frame {
+      flex: none;
+      width: 1440px; min-height: 760px; background: var(--color-background);
+      border-radius: 12px; border: 1px solid var(--color-border-strong); box-shadow: var(--shadow-modal);
+      overflow: hidden; display: flex; flex-direction: column; position: relative;
+      transition: width var(--duration-base) var(--ease-standard);
+    }
+    .viewport-frame[data-vp='1440'] { width: 1440px; }
+    .viewport-frame[data-vp='1280'] { width: 1280px; }
+    .viewport-frame[data-vp='820']  { width: 820px; }
+    .viewport-frame[data-vp='390']  { width: 390px; }
+
+    .shell-header { background: var(--color-surface); border-bottom: 1px solid var(--color-border-subtle); height: 56px; display: flex; align-items: center; padding: 0 24px; gap: 12px; flex: none; }
+    .viewport-frame[data-vp='390'] .shell-header { padding: 0 16px; }
+    .viewport-frame[data-vp='390'] .desktop-only { display: none; }
+    .brand-word { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 700; font-size: 17px; color: var(--color-primary); }
+    .avatar { margin-left: auto; width: 32px; height: 32px; border-radius: 9999px; background: var(--color-primary-soft); color: var(--color-primary); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+    .tab-bar { background: var(--color-surface-workspace); border-bottom: 1px solid var(--color-border-subtle); height: 52px; display: flex; align-items: center; padding: 0 24px; gap: 24px; flex: none; }
+    .viewport-frame[data-vp='390'] .tab-bar { display: none; }
+    .tab-item { height: 100%; display: inline-flex; align-items: center; font-size: 14px; font-weight: 500; color: var(--color-text-muted); position: relative; text-decoration: none; }
+    .tab-item.active { color: var(--color-text-main); font-weight: 600; }
+    .tab-item.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--color-primary); }
+
+    .shell-body { flex: 1; display: flex; min-height: 0; position: relative; }
+    main.app-main {
+      flex: 1; min-width: 0;
+      container-type: inline-size; container-name: workspace;
+      padding: 24px 28px 32px; overflow-y: auto;
+    }
+    .viewport-frame[data-vp='390'] main.app-main { padding: 16px 14px 72px; }
+    .main-inner { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+    aside.vantios-panel { width: var(--vantios-w); flex: none; background: var(--color-surface); border-left: 1px solid var(--color-border-subtle); display: none; flex-direction: column; }
+    .viewport-frame[data-vantios='true'] aside.vantios-panel { display: flex; }
+    .viewport-frame[data-vp='820'][data-vantios='true'] aside.vantios-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 88%); z-index: 40; box-shadow: var(--shadow-modal); }
+    .viewport-frame[data-vp='390'][data-vantios='true'] aside.vantios-panel { position: absolute; inset: 56px 0 0 0; width: 100%; z-index: 40; border-left: 0; }
+    .v-head { padding: 12px 16px; border-bottom: 1px solid var(--color-border-subtle); display: flex; align-items: center; gap: 10px; }
+    .v-head b { display: block; font-size: 14px; }
+    .v-head small { display: block; font-size: 12px; color: var(--color-text-muted); }
+    .v-body { flex: 1; padding: 16px; font-size: 13.5px; color: var(--color-text-muted); }
+
+    .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .page-head h1 { margin: 0; font: 700 24px/32px var(--font-display); letter-spacing: -.02em; }
+    .sub-pill { font-size: 12px; font-weight: 600; color: var(--color-text-muted); background: var(--color-surface); border: 1px solid var(--color-border-subtle); padding: 3px 8px; border-radius: 9999px; }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--color-border-subtle); border-radius: 8px; background: var(--color-surface); font-size: 13px; font-weight: 600; white-space: nowrap; }
+    .btn.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-surface); }
+    .btn.danger { background: var(--color-status-danger); border-color: var(--color-status-danger); color: var(--color-surface); min-height: 32px; font-size: 12px; }
+
+    .card { background: var(--color-surface); border: 1px solid var(--color-border-subtle); border-radius: 12px; box-shadow: var(--shadow-card); overflow: hidden; min-width: 0; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; background: var(--color-surface-workspace); border-bottom: 1px solid var(--color-border-subtle); }
+    .search-wrap { position: relative; flex: 1 1 220px; min-width: 0; }
+    .search-wrap .i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; }
+    .search-input { width: 100%; height: 36px; border-radius: 8px; border: 1px solid var(--color-border-subtle); background: var(--color-surface); padding: 0 12px 0 34px; font-size: 13.5px; }
+
+    .chips-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--color-border-subtle); }
+    .fchip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--color-primary) 25%, transparent); background: var(--color-primary-soft); color: var(--color-primary); font-size: 12px; font-weight: 600; }
+    .fls-note { margin-left: auto; font-size: 12px; color: var(--color-text-muted); }
+
+    .bulk-bar { display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--color-primary-soft); border-bottom: 1px solid var(--color-border-subtle); }
+    .bulk-bar[data-open='true'] { display: flex; }
+
+    /* ===== SAME UNIFIED DataTable PRIMITIVE ===== */
+    .dt-root { container-type: inline-size; container-name: datatable; position: relative; }
+    .dt-scroll-wrap { position: relative; }
+    .dt-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+    .dt-scroll-hint { display: none; align-items: center; justify-content: space-between; padding: 6px 16px; background: var(--color-surface-alt); border-bottom: 1px solid var(--color-border-subtle); font-size: 12px; color: var(--color-text-muted); }
+    .dt-scroll-wrap[data-overflow-right='true']::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 24px; pointer-events: none; background: linear-gradient(to left, rgba(11, 16, 88, .10), transparent); z-index: 15; }
+
+    table.dt-table { width: 100%; min-width: 920px; table-layout: fixed; border-collapse: collapse; text-align: left; font-size: 14px; }
+    table.dt-table thead { background: var(--color-surface-alt); }
+    table.dt-table th { padding: 10px 12px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--color-border-subtle); }
+    table.dt-table th.num, table.dt-table td.num { text-align: right; }
+    table.dt-table td { padding: 12px; border-top: 1px solid var(--color-border-subtle); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    table.dt-table tbody tr:hover { background: var(--color-surface-alt); }
+    table.dt-table tbody tr.selected { background: var(--color-primary-soft); }
+
+    .dt-sort-btn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; color: inherit; font: inherit; text-transform: inherit; }
+    .dt-sort-btn:hover { background: var(--color-border-subtle); color: var(--color-text-main); }
+    .dt-sort-btn[data-active='true'] { color: var(--color-primary); }
+
+    .badge { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+    .badge.ok { background: var(--color-status-success-soft); color: var(--color-status-success); }
+    .badge.pending { background: var(--color-status-warning-soft); color: var(--color-status-warning); }
+    .badge.info { background: var(--color-status-info-soft); color: var(--color-status-info); }
+
+    .dt-cards { display: none; }
+    @container datatable (max-width: 919px) { .dt-scroll-hint { display: flex; } }
+    @container datatable (max-width: 639px) {
+      .dt-scroll-wrap, .dt-scroll-hint { display: none; }
+      .dt-cards { display: flex; flex-direction: column; }
+    }
+    .dt-card { padding: 14px 16px; border-top: 1px solid var(--color-border-subtle); display: flex; flex-direction: column; gap: 8px; }
+    .dt-card:first-child { border-top: 0; }
+    .dt-card.selected { background: var(--color-primary-soft); }
+    .dt-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .dt-card-meta { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 12.5px; color: var(--color-text-muted); }
+
+    .card-foot { padding: 10px 16px; border-top: 1px solid var(--color-border-subtle); background: var(--color-surface-alt); display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--color-text-muted); }
+  </style>
+</head>
+<body>
+  <div class="preview-bar">
+    <strong>Mockup 02 · EntityList (meta_objects) sobre la MISMA DataTable</strong>
+    <div class="preview-group">
+      <button type="button" class="pbtn" data-set-vp="1440" aria-pressed="true">Desktop 1440px</button>
+      <button type="button" class="pbtn" data-set-vp="1280" aria-pressed="false">Laptop 1280px</button>
+      <button type="button" class="pbtn" data-set-vp="820" aria-pressed="false">Tablet 820px</button>
+      <button type="button" class="pbtn" data-set-vp="390" aria-pressed="false">Mobile 390px</button>
+    </div>
+    <div class="preview-group">
+      <button type="button" class="pbtn accent" id="toggleVantios" aria-pressed="true">VantiOS: Abierto</button>
+    </div>
+    <div class="preview-meta">
+      <span id="widthReadout"></span>
+      <nav class="preview-nav">
+        <a href="./01-arconte-mesa-de-entrada.html">01 · Arconte</a>
+        <a href="./03-consola-con-vantios.html">03 · Consola + VantiOS</a>
+      </nav>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="viewport-frame" id="frame" data-vp="1440" data-vantios="true">
+      <header class="shell-header">
+        <div class="brand-word">Vantegrate</div>
+        <div class="avatar">B</div>
+      </header>
+      <nav class="tab-bar">
+        <strong style="font-size:14px;">Sellium</strong>
+        <a href="#p" class="tab-item" onclick="return false">Panel</a>
+        <a href="#o" class="tab-item active" onclick="return false">Pedidos</a>
+        <a href="#c" class="tab-item" onclick="return false">Clientes</a>
+        <a href="#pr" class="tab-item" onclick="return false">Productos</a>
+      </nav>
+
+      <div class="shell-body">
+        <main class="app-main" id="appMain">
+          <div class="main-inner">
+            <div class="page-head">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <h1>Pedidos</h1>
+                <span class="sub-pill">EntityList · meta_objects + FLS</span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn">Papelera</button>
+                <button type="button" class="btn primary">+ Nuevo pedido</button>
+              </div>
+            </div>
+
+            <section class="card" aria-label="Listado de pedidos">
+              <div class="toolbar">
+                <div class="search-wrap">
+                  <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input type="search" class="search-input" placeholder="Buscar en registros… (atajo /)" />
+                </div>
+                <span class="muted" style="font-size:12px">Vista guardada</span>
+                <button type="button" class="btn">Filtros (1)</button>
+                <button type="button" class="btn">Columnas</button>
+              </div>
+
+              <div class="chips-bar">
+                <span class="fchip">Estado = Confirmado ✕</span>
+                <span class="fls-note">Columnas filtradas por FLS del usuario</span>
+              </div>
+
+              <div class="bulk-bar" id="bulkBar" data-open="false">
+                <strong id="bulkLabel">0 seleccionados</strong>
+                <div style="display:flex;gap:8px">
+                  <button type="button" class="btn" id="clearSel" style="min-height:32px;font-size:12px">Quitar selección</button>
+                  <button type="button" class="btn danger">Eliminar</button>
+                </div>
+              </div>
+
+              <!-- EXACT SAME DataTable PRIMITIVE as Arconte -->
+              <div class="dt-root">
+                <div class="dt-scroll-hint">
+                  <span>Misma primitiva DataTable: scroll controlado en contenedor intermedio, tarjetas en mobile.</span>
+                </div>
+                <div class="dt-scroll-wrap" id="scrollWrap" data-overflow-right="false">
+                  <div class="dt-scroll" id="dtScroll">
+                    <table class="dt-table" aria-label="Pedidos">
+                      <colgroup>
+                        <col style="width: 44px" />
+                        <col style="width: 150px" />
+                        <col style="width: 220px" />
+                        <col style="width: 130px" />
+                        <col style="width: 130px" />
+                        <col style="width: 120px" />
+                        <col style="width: 110px" />
+                        <col style="width: 56px" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th><input type="checkbox" id="selAll" aria-label="Seleccionar todos" /></th>
+                          <th><button type="button" class="dt-sort-btn" data-active="true">Pedido ↓</button></th>
+                          <th><button type="button" class="dt-sort-btn">Cliente ↕</button></th>
+                          <th><button type="button" class="dt-sort-btn">Estado ↕</button></th>
+                          <th class="num"><button type="button" class="dt-sort-btn">Total ↕</button></th>
+                          <th>Canal</th>
+                          <th><button type="button" class="dt-sort-btn">Fecha ↕</button></th>
+                          <th></th>
+                        </tr>
+                      </thead>
+                      <tbody id="tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="dt-cards" id="cards"></div>
+              </div>
+
+              <div class="card-foot">
+                <span>Mostrando 1–4 de 48 pedidos</span>
+                <div style="display:flex;gap:6px">
+                  <button type="button" class="btn" style="min-height:30px;font-size:12px">Anterior</button>
+                  <button type="button" class="btn" style="min-height:30px;font-size:12px">Siguiente</button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+
+        <aside class="vantios-panel">
+          <div class="v-head">
+            <div><b>VantiOS</b><small>Sellium · Pedidos</small></div>
+          </div>
+          <div class="v-body">
+            Panel de VantiOS acoplado (416 px). Como <code>&lt;main&gt;</code> expone <code>@container</code>, <strong>EntityList</strong> adapta la tabla y pasa a tarjetas automáticamente sin duplicar lógica ni perder permisos FLS.
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ORDERS = [
+      { id: '1', code: 'PED-00412', customer: 'Ferretería San Martín SA', status: 'Confirmado', tone: 'ok', total: '$ 482.500,00', channel: 'WhatsApp', date: '15/12/2026' },
+      { id: '2', code: 'PED-00411', customer: 'Distribuidora del Sur SRL', status: 'Confirmado', tone: 'ok', total: '$ 1.120.000,00', channel: 'Web', date: '15/12/2026' },
+      { id: '3', code: 'PED-00410', customer: 'Corralón La Loma', status: 'Pendiente', tone: 'pending', total: '$ 195.400,00', channel: 'WhatsApp', date: '14/12/2026' },
+      { id: '4', code: 'PED-00409', customer: 'Constructora Norte', status: 'En preparación', tone: 'info', total: '$ 890.000,00', channel: 'Manual', date: '13/12/2026' },
+    ];
+    const sel = new Set();
+    const frame = document.getElementById('frame');
+    const appMain = document.getElementById('appMain');
+    const dtScroll = document.getElementById('dtScroll');
+    const scrollWrap = document.getElementById('scrollWrap');
+    const widthReadout = document.getElementById('widthReadout');
+
+    function fitStage() {
+      const target = Number(frame.dataset.vp || 1440);
+      const avail = Math.max(320, document.documentElement.clientWidth - 32);
+      const scale = Math.min(1, avail / target);
+      frame.style.zoom = scale < 1 ? String(scale) : '';
+    }
+
+    function updateReadout() {
+      fitStage();
+      const w = Math.round(appMain.clientWidth);
+      const mode = w < 640 ? 'Tarjetas (mobile)' : w < 920 ? 'Tabla + scroll controlado' : 'Tabla completa';
+      widthReadout.textContent = `<main>: ${w}px · ${mode}`;
+      scrollWrap.dataset.overflowRight = (dtScroll.scrollWidth - dtScroll.clientWidth - dtScroll.scrollLeft) > 2 ? 'true' : 'false';
+    }
+    window.addEventListener('resize', updateReadout);
+    new ResizeObserver(updateReadout).observe(appMain);
+    dtScroll.addEventListener('scroll', updateReadout);
+
+    function render() {
+      const bulkBar = document.getElementById('bulkBar');
+      bulkBar.dataset.open = sel.size > 0 ? 'true' : 'false';
+      document.getElementById('bulkLabel').textContent = sel.size === 1 ? '1 seleccionado' : `${sel.size} seleccionados`;
+
+      document.getElementById('tbody').innerHTML = ORDERS.map((o) => `
+        <tr class="${sel.has(o.id) ? 'selected' : ''}">
+          <td><input type="checkbox" data-id="${o.id}" ${sel.has(o.id) ? 'checked' : ''} /></td>
+          <td><strong style="color:var(--color-primary)">${o.code}</strong></td>
+          <td title="${o.customer}"><strong>${o.customer}</strong></td>
+          <td><span class="badge ${o.tone}">${o.status}</span></td>
+          <td class="num tabular"><strong>${o.total}</strong></td>
+          <td class="muted">${o.channel}</td>
+          <td class="tabular muted">${o.date}</td>
+          <td style="text-align:right">⋯</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('cards').innerHTML = ORDERS.map((o) => `
+        <article class="dt-card ${sel.has(o.id) ? 'selected' : ''}">
+          <div class="dt-card-top">
+            <div style="display:flex;align-items:center;gap:8px">
+              <input type="checkbox" data-id="${o.id}" ${sel.has(o.id) ? 'checked' : ''} />
+              <strong style="color:var(--color-primary)">${o.code}</strong>
+            </div>
+            <span class="badge ${o.tone}">${o.status}</span>
+          </div>
+          <strong>${o.customer}</strong>
+          <div class="dt-card-meta">
+            <span>${o.channel} · ${o.date}</span>
+            <strong class="tabular" style="color:var(--color-text-main);font-size:15px">${o.total}</strong>
+          </div>
+        </article>
+      `).join('');
+
+      document.querySelectorAll('[data-id]').forEach((cb) => {
+        cb.addEventListener('change', (e) => {
+          if (e.target.checked) sel.add(e.target.dataset.id);
+          else sel.delete(e.target.dataset.id);
+          render();
+        });
+      });
+    }
+
+    document.getElementById('clearSel').addEventListener('click', () => { sel.clear(); render(); });
+    document.getElementById('selAll').addEventListener('change', (e) => {
+      sel.clear();
+      if (e.target.checked) ORDERS.forEach((o) => sel.add(o.id));
+      render();
+    });
+
+    document.querySelectorAll('[data-set-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        frame.dataset.vp = btn.dataset.setVp;
+        document.querySelectorAll('[data-set-vp]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        if (btn.dataset.setVp === '390') setVantios(false);
+        setTimeout(updateReadout, 220);
+      });
+    });
+
+    function setVantios(open) {
+      frame.dataset.vantios = open ? 'true' : 'false';
+      const t = document.getElementById('toggleVantios');
+      t.setAttribute('aria-pressed', String(open));
+      t.textContent = open ? 'VantiOS: Abierto' : 'VantiOS: Cerrado';
+      setTimeout(updateReadout, 220);
+    }
+    document.getElementById('toggleVantios').addEventListener('click', () => setVantios(frame.dataset.vantios !== 'true'));
+
+    render();
+    updateReadout();
+  </script>
+</body>
+</html>

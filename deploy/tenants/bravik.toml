@@ -35,8 +35,7 @@ parent = "ceo"
 [[permission_sets]]
 key = "system_administrator"
 label = "Administrador del sistema"
-managed = true
-description = "setup:manage más todas las acciones sobre todos los objetos y campos del fixture"
+description = "Acceso completo de administración sobre la plataforma y sus módulos"
 grants = [
     "setup:manage",
     # What the seeds give every setup:manage set (provision adds nothing to a managed set; the
@@ -126,7 +125,6 @@ grants = [
 [[permission_sets]]
 key = "operator"
 label = "Operador de Sellium"
-managed = true
 description = "Todo Sellium: la consola de chat y todas las acciones sobre clientes, pedidos, productos y categorías, sin administrar la configuración"
 grants = [
     # Chat console (T61): read, send, take and return control, transfer, close and discard.
@@ -179,7 +177,6 @@ grants = [
 [[permission_sets]]
 key = "sales_agent"
 label = "Vendedor"
-managed = true
 description = "Lee clientes y productos y trabaja pedidos, sin crear clientes ni productos"
 grants = [
     "customers:read", "customers:edit",
@@ -193,7 +190,6 @@ grants = [
 [[permission_sets]]
 key = "arconte_operator"
 label = "Operador de Arconte"
-managed = true
 description = "Mesa de entrada, estadísticas y la consola: lee, corrige, aprueba y exporta comprobantes, sin administrar la configuración"
 grants = [
     "app.arconte:visible",

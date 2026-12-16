@@ -805,54 +805,61 @@ export default async function EntityList({
               </th>
             </>
           }
-          rows={result.items.map((record) => ({
-            record,
-            disabled: rowDisabled,
-            disabledTitle: rowDisabled ? UNREADABLE_ROW_TITLE : undefined,
-            cells: columns.map((field) => {
-              const content = renderCellValue(
-                record,
-                field,
-                lookupOptions,
-              );
+          rows={result.items.map((record) => {
+            const actionControl = (
+              <EntityListRowActions
+                objectKey={objectKey}
+                slug={slug}
+                fields={fields}
+                record={record}
+                lookupOptions={lookupOptions}
+              />
+            );
+            const cardFields = columns.map((field) => {
+              const content = renderCellValue(record, field, lookupOptions);
               const isPrimary = nameColumn?.id === field.id;
               const primaryValue = isPrimary
-                ? String(
-                    record?.data?.[nameColumn?.apiName ?? ''] ?? '',
-                  )
+                ? String(record?.data?.[nameColumn?.apiName ?? ''] ?? '')
                 : '';
               const isRefPrimary = looksLikeOrderReference(primaryValue);
-              return (
-                <td key={field.id} className="px-4 py-3.5 text-text-main">
-                  {isPrimary ? (
-                    <Link
-                      href={`/sellium/${slug}/${record.id}`}
-                      className={
-                        isRefPrimary
-                          ? 'font-mono text-xs text-primary hover:underline block max-w-[18rem]'
-                          : 'font-semibold text-primary hover:underline block max-w-[18rem]'
-                      }
-                    >
-                      {content}
-                    </Link>
-                  ) : (
-                    content
-                  )}
+              return {
+                key: field.id,
+                label: displayFieldLabel(field),
+                isPrimary,
+                value: isPrimary ? (
+                  <Link
+                    href={`/sellium/${slug}/${record.id}`}
+                    className={
+                      isRefPrimary
+                        ? 'font-mono text-xs text-primary hover:underline block max-w-[18rem] truncate'
+                        : 'font-semibold text-primary hover:underline block max-w-[18rem] truncate'
+                    }
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  content
+                ),
+              };
+            });
+            return {
+              record,
+              disabled: rowDisabled,
+              disabledTitle: rowDisabled ? UNREADABLE_ROW_TITLE : undefined,
+              cardFields,
+              cardActions: actionControl,
+              cells: cardFields.map((cf) => (
+                <td key={cf.key} className="px-4 py-3.5 text-text-main">
+                  {cf.value}
                 </td>
-              );
-            }),
-            actions: (
-              <td key="actions" className="px-4 py-3.5 text-right">
-                <EntityListRowActions
-                  objectKey={objectKey}
-                  slug={slug}
-                  fields={fields}
-                  record={record}
-                  lookupOptions={lookupOptions}
-                />
-              </td>
-            ),
-          }))}
+              )),
+              actions: (
+                <td key="actions" className="px-4 py-3.5 text-right">
+                  {actionControl}
+                </td>
+              ),
+            };
+          })}
         />
         <Pagination
           apiName={objectKey}

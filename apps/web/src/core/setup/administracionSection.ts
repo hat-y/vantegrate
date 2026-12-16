@@ -41,6 +41,12 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
       LABEL: 'General',
       items: [
         {
+          ID: 'empresa',
+          LABEL: 'Datos de la empresa',
+          DESCRIPTION:
+            'Configurá el nombre visible, el logo del inicio de sesión y los datos generales de tu organización.',
+        },
+        {
           ID: 'moneda',
           LABEL: 'Moneda',
           DESCRIPTION:

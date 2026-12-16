@@ -98,8 +98,19 @@ async function json<T>(
 
 export interface ListQuery {
   days: number;
+  status?: string;
+  alertsOnly?: boolean;
   source?: string;
   q?: string;
+  documentType?: string;
+  supplier?: string;
+  minTotal?: string;
+  maxTotal?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sort?: string;
+  page?: number;
+  pageSize?: number;
 }
 
 export const arconteDocuments = {
@@ -110,8 +121,19 @@ export const arconteDocuments = {
       undefined,
       {
         days: query.days,
+        status: query.status,
+        alertsOnly: query.alertsOnly ? 'true' : undefined,
         source: query.source,
         q: query.q,
+        documentType: query.documentType,
+        supplier: query.supplier,
+        minTotal: query.minTotal,
+        maxTotal: query.maxTotal,
+        dateFrom: query.dateFrom,
+        dateTo: query.dateTo,
+        sort: query.sort,
+        page: query.page,
+        pageSize: query.pageSize,
       },
       signal,
     ),

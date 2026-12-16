@@ -104,7 +104,7 @@ export function CurrencySettingsPage() {
           <SetupSection
             id="moneda-defecto"
             title="Moneda por defecto"
-            hint="Hoy es lo único que se configura de la empresa: pesos (ARS) o dólares (USD)."
+            hint="Elegí entre pesos argentinos (ARS) o dólares estadounidenses (USD)."
           >
             <fieldset className="space-y-2" disabled={save.isPending}>
               <legend className="sr-only">Moneda por defecto</legend>

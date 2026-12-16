@@ -158,7 +158,7 @@ pub struct ArconteDocument {
     pub lines: Option<Vec<ArconteDocumentLine>>,
 }
 
-/// Counts for the filter bar: per status and per source (each ignores its own filter).
+/// Counts for the filter bar: per status, per source, and with alerts (each ignores its own filter).
 #[typeshare]
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,6 +167,8 @@ pub struct ArconteDocumentCounts {
     pub by_status: BTreeMap<String, i64>,
     #[typeshare(serialized_as = "HashMap<String, i32>")]
     pub by_source: BTreeMap<String, i64>,
+    #[typeshare(serialized_as = "i32")]
+    pub alerts: i64,
 }
 
 /// Numbers above the list.
@@ -192,6 +194,8 @@ pub struct ArconteDocumentList {
     pub days: i32,
     #[typeshare(serialized_as = "i32")]
     pub total: i64,
+    pub page: i32,
+    pub page_size: i32,
     pub documents: Vec<ArconteDocument>,
     pub counts: ArconteDocumentCounts,
     pub summary: ArconteDocumentSummary,

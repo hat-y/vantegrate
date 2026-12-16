@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fase 3 · Mockup 02 · Inicio de sesión (Vantegrate izquierda · Logo empresa derecha)</title>
+  <style>
+    :root {
+      --color-primary: #0B1058;
+      --color-primary-strong: #060A2A;
+      --color-primary-soft: #E8EAF5;
+      --color-vantios-arc: #FCA811;
+      --color-background: #F7F5F1;
+      --color-surface: #FFFFFF;
+      --color-surface-alt: #F1F5F9;
+      --color-text-main: #0B1058;
+      --color-text-muted: #5C6470;
+      --color-border-subtle: #E2E8F0;
+      --color-border-strong: #CBD5E1;
+      --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-display: 'Outfit', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --shadow-modal: 0 10px 25px -5px rgba(15, 23, 42, .12);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font: 400 14px/20px var(--font-body);
+      color: var(--color-text-main);
+      background: var(--color-surface-alt);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    .preview-bar {
+      position: sticky; top: 0; z-index: 100;
+      background: var(--color-primary-strong); color: var(--color-surface);
+      padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    }
+    .preview-bar strong { font-family: var(--font-display); font-size: 13px; }
+    .preview-group { display: inline-flex; gap: 4px; background: rgba(255,255,255,.08); padding: 3px; border-radius: 8px; }
+    .pbtn { border: 0; background: transparent; color: rgba(255,255,255,.82); padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+    .pbtn[aria-pressed='true'] { background: var(--color-surface); color: var(--color-primary-strong); }
+    .pbtn.accent[aria-pressed='true'] { background: var(--color-vantios-arc); color: var(--color-primary-strong); }
+    .preview-nav { margin-left: auto; }
+    .preview-nav a { color: #FFFFFF; text-decoration: none; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,.25); }
+
+    .stage-wrap { flex: 1; padding: 16px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
+    .viewport-frame {
+      flex: none;
+      width: 1280px;
+      height: 760px;
+      background: var(--color-background);
+      border-radius: 12px;
+      border: 1px solid var(--color-border-strong);
+      box-shadow: var(--shadow-modal);
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 5fr 6fr;
+    }
+    .viewport-frame[data-vp='390'] {
+      width: 390px;
+      height: 760px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Left Brand Panel — 100% Vantegrate (untouched platform brand) */
+    .brand-aside {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      padding: 44px;
+      background: linear-gradient(135deg, var(--color-primary), var(--color-primary-strong));
+      color: var(--color-surface);
+      overflow: hidden;
+    }
+    .viewport-frame[data-vp='390'] .brand-aside { display: none; }
+
+    .aside-top { display: flex; align-items: center; gap: 12px; position: relative; z-index: 2; }
+    .aside-brand-name { font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -.015em; }
+    .tenant-pill { margin-left: auto; border: 1px solid rgba(255,255,255,.35); border-radius: 9999px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
+
+    .aside-illustration {
+      position: absolute;
+      right: -70px;
+      top: 96px;
+      width: 480px;
+      opacity: .92;
+      pointer-events: none;
+    }
+
+    .aside-copy { position: relative; z-index: 2; margin-top: auto; max-width: 420px; }
+    .aside-copy h2 { margin: 0 0 14px; font: 700 34px/40px var(--font-display); letter-spacing: -.02em; }
+    .aside-copy p { margin: 0; font-size: 15px; line-height: 22px; color: var(--color-primary-soft); }
+    .aside-foot { position: relative; z-index: 2; margin-top: 28px; font-size: 13.5px; color: var(--color-primary-soft); }
+
+    /* Mobile Header — Vantegrate platform bar */
+    .mobile-head {
+      display: none;
+      align-items: center; gap: 10px;
+      padding: 12px 16px;
+      background: linear-gradient(135deg, var(--color-primary), var(--color-primary-strong));
+      color: var(--color-surface);
+    }
+    .viewport-frame[data-vp='390'] .mobile-head { display: flex; }
+
+    /* Right Form Pane — Client Company Welcome & Logo sits right above "Iniciá sesión en Bravik"! */
+    .form-pane {
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      padding: 36px 28px;
+      flex: 1;
+    }
+    .viewport-frame[data-vp='390'] .form-pane { justify-content: flex-start; padding: 28px 18px; }
+    .form-box { width: 100%; max-width: 400px; }
+
+    .company-welcome {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .company-logo-box {
+      height: 52px;
+      min-width: 52px;
+      max-width: 180px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-subtle);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, .06);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+    .company-welcome-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .company-welcome-kicker {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: var(--color-text-muted);
+    }
+    .company-welcome-name {
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--color-text-main);
+      line-height: 22px;
+    }
+
+    .form-box h1 { margin: 0 0 6px; font: 700 28px/34px var(--font-display); letter-spacing: -.02em; }
+    .viewport-frame[data-vp='390'] .form-box h1 { font-size: 24px; line-height: 30px; }
+    .form-lead { margin: 0 0 24px; color: var(--color-text-muted); font-size: 15px; }
+
+    .fgroup { margin-bottom: 16px; }
+    .fgroup label { display: block; margin-bottom: 5px; font-size: 13.5px; font-weight: 600; }
+    .finput {
+      width: 100%; height: 44px; border-radius: 8px;
+      border: 1px solid var(--color-border-strong);
+      background: var(--color-surface-alt);
+      padding: 0 14px; font-size: 15px;
+    }
+    .finput:focus { background: var(--color-surface); border-color: var(--color-primary); outline: none; }
+    .forgot { display: flex; justify-content: flex-end; margin: -4px 0 18px; }
+    .forgot a { font-size: 13.5px; font-weight: 600; color: var(--color-primary); text-decoration: underline; text-underline-offset: 4px; }
+    .submit-btn {
+      width: 100%; height: 44px; border-radius: 8px; border: 0;
+      background: var(--color-primary); color: var(--color-surface);
+      font-size: 15px; font-weight: 600;
+    }
+    .submit-btn:hover { background: var(--color-primary-strong); }
+  </style>
+</head>
+<body>
+  <div class="preview-bar">
+    <strong>Fase 3 · Mockup 02 · Login (Vantegrate izq · Logo de Bravik arriba del formulario)</strong>
+    <div class="preview-group">
+      <button type="button" class="pbtn" data-set-vp="1280" aria-pressed="true">Desktop 1280px</button>
+      <button type="button" class="pbtn" data-set-vp="390" aria-pressed="false">Mobile 390px</button>
+    </div>
+    <div class="preview-group" role="group" aria-label="Logo de empresa">
+      <button type="button" class="pbtn accent" data-logo="square" aria-pressed="true">Con logo (isotipo)</button>
+      <button type="button" class="pbtn accent" data-logo="wide" aria-pressed="false">Con logo (horizontal)</button>
+      <button type="button" class="pbtn accent" data-logo="none" aria-pressed="false">Sin logo</button>
+    </div>
+    <div class="preview-nav">
+      <a href="./01-setup-empresa.html">← Volver a Setup → Empresa</a>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="viewport-frame" id="frame" data-vp="1280">
+      <!-- Left Panel: ALWAYS Vantegrate (untouched platform brand & illustration) -->
+      <aside class="brand-aside" aria-label="Vantegrate">
+        <div class="aside-top">
+          <svg width="44" height="44" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/>
+            <path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/>
+            <circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/>
+            <circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/>
+            <path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/>
+          </svg>
+          <span class="aside-brand-name">Vantegrate</span>
+          <span class="tenant-pill">Bravik</span>
+        </div>
+
+        <svg class="aside-illustration" viewBox="0 0 520 340" fill="none" aria-hidden="true">
+          <rect x="64" y="24" width="380" height="240" rx="20" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.14)"/>
+          <rect x="92" y="56" width="160" height="16" rx="8" fill="rgba(255,255,255,0.18)"/>
+          <rect x="92" y="88" width="320" height="10" rx="5" fill="rgba(255,255,255,0.10)"/>
+          <rect x="92" y="110" width="260" height="10" rx="5" fill="rgba(255,255,255,0.10)"/>
+          <rect x="92" y="148" width="150" height="84" rx="12" fill="rgba(252,168,17,0.16)" stroke="rgba(252,168,17,0.32)"/>
+          <rect x="260" y="148" width="150" height="84" rx="12" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.14)"/>
+        </svg>
+
+        <div class="aside-copy">
+          <h2>Las conversaciones, las facturas y tu equipo, en un solo lugar.</h2>
+          <p>Entrá con tu correo de Bravik para seguir donde lo dejaste.</p>
+        </div>
+
+        <p class="aside-foot">Acceso para el equipo de Bravik · bravik.vantegrate.com</p>
+      </aside>
+
+      <!-- Mobile Header: ALWAYS Vantegrate -->
+      <div class="mobile-head">
+        <svg width="34" height="34" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/>
+          <path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/>
+          <circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/>
+          <circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/>
+          <path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/>
+        </svg>
+        <strong style="font-family:var(--font-display);font-size:16px">Vantegrate</strong>
+        <span class="tenant-pill">Bravik</span>
+      </div>
+
+      <!-- Right Pane: Client Company Logo welcomes the user right above "Iniciá sesión en Bravik" -->
+      <main class="form-pane">
+        <div class="form-box">
+          <div class="company-welcome" id="companyWelcome">
+            <div class="company-logo-box" id="clientLogoSlot"></div>
+            <div class="company-welcome-meta" id="clientMeta">
+              <span class="company-welcome-kicker">Espacio de trabajo</span>
+              <span class="company-welcome-name">Bravik</span>
+            </div>
+          </div>
+
+          <h1>Iniciá sesión en Bravik</h1>
+          <p class="form-lead">Usá tu correo y tu contraseña para entrar.</p>
+
+          <form onsubmit="return false">
+            <div class="fgroup">
+              <label for="em">Correo electrónico</label>
+              <input id="em" class="finput" type="email" placeholder="nombre@empresa.com" />
+            </div>
+            <div class="fgroup">
+              <label for="pw">Contraseña</label>
+              <input id="pw" class="finput" type="password" value="••••••••••••" />
+            </div>
+            <div class="forgot"><a href="#" onclick="return false">¿Olvidaste tu contraseña?</a></div>
+            <button type="submit" class="submit-btn">Iniciar sesión</button>
+          </form>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const LOGO_SQUARE = `<svg width="36" height="36" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="8" fill="#12B886"/><path d="M10 10H20C23.3 10 25.5 11.7 25.5 14.3C25.5 16.1 24.4 17.3 22.8 17.8C24.8 18.3 26.2 19.7 26.2 21.8C26.2 24.7 23.8 26.5 20.2 26.5H10V10ZM14.2 16.4H19.1C20.5 16.4 21.3 15.7 21.3 14.6C21.3 13.5 20.5 12.9 19.1 12.9H14.2V16.4ZM14.2 23.6H19.6C21.1 23.6 22 22.8 22 21.6C22 20.4 21.1 19.6 19.6 19.6H14.2V23.6Z" fill="#FFFFFF"/></svg>`;
+    const LOGO_WIDE = `<svg width="132" height="32" viewBox="0 0 132 32" fill="none"><rect width="32" height="32" rx="7" fill="#12B886"/><path d="M9 9H18C20.8 9 22.6 10.4 22.6 12.6C22.6 14.1 21.7 15.1 20.3 15.5C22 16 23.2 17.2 23.2 19C23.2 21.5 21.2 23 18.1 23H9V9ZM12.6 14.4H17.1C18.3 14.4 19 13.8 19 12.9C19 12 18.3 11.4 17.1 11.4H12.6V14.4ZM12.6 20.6H17.5C18.8 20.6 19.6 19.9 19.6 18.9C19.6 17.9 18.8 17.2 17.5 17.2H12.6V20.6Z" fill="#FFFFFF"/><text x="40" y="22" fill="#0B1058" font-family="Outfit,Inter,sans-serif" font-weight="800" font-size="20" letter-spacing="-0.02em">BRAVIK</text></svg>`;
+
+    let logoMode = 'square';
+    const frame = document.getElementById('frame');
+
+    function fitStage() {
+      const target = Number(frame.dataset.vp || 1280);
+      const avail = Math.max(320, document.documentElement.clientWidth - 32);
+      const scale = Math.min(1, avail / target);
+      frame.style.zoom = scale < 1 ? String(scale) : '';
+    }
+    window.addEventListener('resize', fitStage);
+
+    function sync() {
+      const wrap = document.getElementById('companyWelcome');
+      const slot = document.getElementById('clientLogoSlot');
+      const meta = document.getElementById('clientMeta');
+      if (logoMode === 'none') {
+        wrap.hidden = true;
+      } else {
+        wrap.hidden = false;
+        slot.innerHTML = logoMode === 'wide' ? LOGO_WIDE : LOGO_SQUARE;
+        meta.hidden = logoMode === 'wide'; // Horizontal wordmark already spells the name
+      }
+      document.querySelectorAll('[data-logo]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.logo === logoMode)));
+    }
+
+    document.querySelectorAll('[data-logo]').forEach((btn) => {
+      btn.addEventListener('click', () => { logoMode = btn.dataset.logo; sync(); });
+    });
+    document.querySelectorAll('[data-set-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        frame.dataset.vp = btn.dataset.setVp;
+        document.querySelectorAll('[data-set-vp]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        fitStage();
+      });
+    });
+
+    sync();
+    fitStage();
+  </script>
+</body>
+</html>

@@ -177,7 +177,7 @@ pub struct ArconteHistoryLine {
     pub unit_price: String,
 }
 
-/// Filters of the list; `status` / `source` are single keys.
+/// Filters of the list; `status` / `source` / `document_type` are single keys.
 #[derive(Debug, Clone, Default)]
 pub struct ArconteDocumentFilter {
     pub status: Option<String>,
@@ -185,6 +185,20 @@ pub struct ArconteDocumentFilter {
     pub since: Option<DateTime<Utc>>,
     pub search: Option<String>,
     pub alerts_only: bool,
+    pub document_type: Option<String>,
+    pub supplier: Option<String>,
+    /// Decimal text compared as NUMERIC in SQL (never float).
+    pub min_total: Option<String>,
+    pub max_total: Option<String>,
+    pub date_from: Option<NaiveDate>,
+    pub date_to: Option<NaiveDate>,
+}
+
+/// Whitelisted SQL sort specification for `arconte_documents`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArconteDocumentSort {
+    pub column: &'static str,
+    pub desc: bool,
 }
 
 /// Numbers above the list (see `ArconteDocumentSummary`).
@@ -293,8 +307,13 @@ fn push_filters(
     with_source: bool,
 ) {
     q.push(" WHERE deleted_at IS NULL");
-    if with_status && let Some(status) = &f.status {
-        q.push(" AND status = ").push_bind(status.clone());
+    if with_status {
+        if let Some(status) = &f.status {
+            q.push(" AND status = ").push_bind(status.clone());
+        }
+        if f.alerts_only {
+            q.push(" AND alert_count > 0");
+        }
     }
     if with_source && let Some(source) = &f.source {
         q.push(" AND source = ").push_bind(source.clone());
@@ -312,8 +331,32 @@ fn push_filters(
             .push_bind(pattern)
             .push(")");
     }
-    if f.alerts_only {
-        q.push(" AND alert_count > 0");
+    if let Some(doc_type) = &f.document_type {
+        q.push(" AND document_type = ").push_bind(doc_type.clone());
+    }
+    if let Some(supplier) = &f.supplier {
+        let pattern = like_pattern(supplier);
+        q.push(" AND (supplier_name ILIKE ")
+            .push_bind(pattern.clone())
+            .push(" OR supplier_tax_id ILIKE ")
+            .push_bind(pattern)
+            .push(")");
+    }
+    if let Some(min_total) = &f.min_total {
+        q.push(" AND total_amount >= ")
+            .push_bind(min_total.clone())
+            .push("::numeric");
+    }
+    if let Some(max_total) = &f.max_total {
+        q.push(" AND total_amount <= ")
+            .push_bind(max_total.clone())
+            .push("::numeric");
+    }
+    if let Some(date_from) = f.date_from {
+        q.push(" AND issue_date >= ").push_bind(date_from);
+    }
+    if let Some(date_to) = f.date_to {
+        q.push(" AND issue_date <= ").push_bind(date_to);
     }
 }
 
@@ -323,29 +366,60 @@ impl TenantTx {
         f: &ArconteDocumentFilter,
         limit: i64,
     ) -> Result<Vec<ArconteDocumentRow>, StoreError> {
+        self.list_arconte_documents_page(f, None, limit, 0).await
+    }
+
+    pub async fn list_arconte_documents_page(
+        &mut self,
+        f: &ArconteDocumentFilter,
+        sort: Option<ArconteDocumentSort>,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<ArconteDocumentRow>, StoreError> {
         let mut q = QueryBuilder::new(format!("SELECT {DOC_COLS} FROM arconte_documents"));
         push_filters(&mut q, f, true, true);
-        q.push(" ORDER BY created_at DESC, id DESC LIMIT ")
-            .push_bind(limit);
+        match sort {
+            Some(s) => {
+                let dir = if s.desc { "DESC" } else { "ASC" };
+                q.push(format!(
+                    " ORDER BY {} {dir} NULLS LAST, created_at DESC, id DESC LIMIT ",
+                    s.column
+                ));
+            }
+            None => {
+                q.push(" ORDER BY created_at DESC, id DESC LIMIT ");
+            }
+        }
+        q.push_bind(limit);
+        if offset > 0 {
+            q.push(" OFFSET ").push_bind(offset);
+        }
         Ok(q.build_query_as().fetch_all(&mut **self).await?)
     }
 
-    /// `(total, per status, per source)`: each breakdown ignores its own filter.
+    /// `(total, alerts_total, per status, per source)`: each breakdown ignores its own filter.
     #[allow(clippy::type_complexity)]
     pub async fn arconte_document_counts(
         &mut self,
         f: &ArconteDocumentFilter,
-    ) -> Result<(i64, Vec<(String, i64)>, Vec<(String, i64)>), StoreError> {
+    ) -> Result<(i64, i64, Vec<(String, i64)>, Vec<(String, i64)>), StoreError> {
         let mut total = QueryBuilder::new("SELECT count(*) FROM arconte_documents");
         push_filters(&mut total, f, true, true);
         let total: i64 = total.build_query_scalar().fetch_one(&mut **self).await?;
-        let mut by_status = QueryBuilder::new("SELECT status, count(*) FROM arconte_documents");
+
+        let mut by_status = QueryBuilder::new(
+            "SELECT status, count(*), count(*) FILTER (WHERE alert_count > 0) FROM arconte_documents",
+        );
         push_filters(&mut by_status, f, false, true);
         by_status.push(" GROUP BY status");
-        let by_status = by_status
-            .build_query_as::<(String, i64)>()
+        let status_rows = by_status
+            .build_query_as::<(String, i64, i64)>()
             .fetch_all(&mut **self)
             .await?;
+        let alerts_total: i64 = status_rows.iter().map(|(_, _, a)| *a).sum();
+        let by_status: Vec<(String, i64)> =
+            status_rows.into_iter().map(|(s, c, _)| (s, c)).collect();
+
         let mut by_source = QueryBuilder::new("SELECT source, count(*) FROM arconte_documents");
         push_filters(&mut by_source, f, true, false);
         by_source.push(" GROUP BY source");
@@ -353,7 +427,7 @@ impl TenantTx {
             .build_query_as::<(String, i64)>()
             .fetch_all(&mut **self)
             .await?;
-        Ok((total, by_status, by_source))
+        Ok((total, alerts_total, by_status, by_source))
     }
 
     pub async fn arconte_document_summary(

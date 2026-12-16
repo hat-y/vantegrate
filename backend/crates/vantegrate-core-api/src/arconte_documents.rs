@@ -24,8 +24,8 @@ use uuid::Uuid;
 use vantegrate_core_storage::{ObjectKey, ObjectStore, Scope};
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::arconte_documents::{
-    ArconteDocumentFilter, ArconteDocumentRow, ArconteLineRow, ArcontePurchasePriceRow,
-    ArconteSettingsRow, PatchValue, STUCK_PROCESSING_MINUTES,
+    ArconteDocumentFilter, ArconteDocumentRow, ArconteDocumentSort, ArconteLineRow,
+    ArcontePurchasePriceRow, ArconteSettingsRow, PatchValue, STUCK_PROCESSING_MINUTES,
 };
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::arconte_documents::{
@@ -610,10 +610,53 @@ async fn put_settings(
 
 const MAX_DAYS: i64 = 365;
 const MAX_ROWS: i64 = 500;
+const DEFAULT_PAGE_SIZE: i64 = 20;
+const MAX_PAGE_SIZE: i64 = 100;
 
 struct ListArgs {
     filter: ArconteDocumentFilter,
     days: Option<i64>,
+    sort: Option<ArconteDocumentSort>,
+    page: i64,
+    page_size: i64,
+}
+
+fn parse_sort(raw: &str) -> Option<ArconteDocumentSort> {
+    let (field, desc) = match raw.split_once(':') {
+        Some((k, "asc")) => (k, false),
+        Some((k, "desc")) => (k, true),
+        Some(_) => return None,
+        None => (raw, false),
+    };
+    let column = match field {
+        "createdAt" => "created_at",
+        "code" => "code",
+        "supplierName" => "supplier_name",
+        "issueDate" => "issue_date",
+        "totalAmount" => "total_amount",
+        "confidence" => "confidence",
+        "status" => "status",
+        "alertCount" => "alert_count",
+        _ => return None,
+    };
+    Some(ArconteDocumentSort { column, desc })
+}
+
+fn valid_decimal_str(raw: &str) -> bool {
+    let s = raw.strip_prefix('-').unwrap_or(raw);
+    if s.is_empty() || s.len() > 20 {
+        return false;
+    }
+    let mut parts = s.split('.');
+    let whole = parts.next().unwrap_or("");
+    let frac = parts.next();
+    if parts.next().is_some() || whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    match frac {
+        None => true,
+        Some(f) => !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()),
+    }
 }
 
 fn parse_list(q: &HashMap<String, String>) -> Result<ListArgs, ApiError> {
@@ -630,6 +673,7 @@ fn parse_list(q: &HashMap<String, String>) -> Result<ListArgs, ApiError> {
     };
     filter.status = choice("status", &STATUSES, &mut f);
     filter.source = choice("source", &SOURCES, &mut f);
+    filter.document_type = choice("documentType", &DOCUMENT_TYPES, &mut f);
     let mut days = None;
     if let Some(v) = q.get("days").filter(|v| !v.is_empty()) {
         match v.parse::<i64>() {
@@ -646,6 +690,54 @@ fn parse_list(q: &HashMap<String, String>) -> Result<ListArgs, ApiError> {
             filter.search = Some(v.trim().to_string()).filter(|v| !v.is_empty());
         }
     }
+    if let Some(v) = q.get("supplier").filter(|v| !v.is_empty()) {
+        if v.contains('\0') || v.chars().count() > 200 {
+            f.reject(
+                "/query/supplier",
+                "El proveedor admite hasta 200 caracteres.",
+            );
+        } else {
+            filter.supplier = Some(v.trim().to_string()).filter(|v| !v.is_empty());
+        }
+    }
+    if let Some(v) = q.get("minTotal").filter(|v| !v.is_empty()) {
+        let trimmed = v.trim();
+        if valid_decimal_str(trimmed) {
+            filter.min_total = Some(trimmed.to_string());
+        } else {
+            f.reject("/query/minTotal", "El importe mínimo debe ser numérico.");
+        }
+    }
+    if let Some(v) = q.get("maxTotal").filter(|v| !v.is_empty()) {
+        let trimmed = v.trim();
+        if valid_decimal_str(trimmed) {
+            filter.max_total = Some(trimmed.to_string());
+        } else {
+            f.reject("/query/maxTotal", "El importe máximo debe ser numérico.");
+        }
+    }
+    if let Some(v) = q.get("dateFrom").filter(|v| !v.is_empty()) {
+        match NaiveDate::parse_from_str(v, "%Y-%m-%d") {
+            Ok(d) => filter.date_from = Some(d),
+            Err(_) => {
+                f.reject(
+                    "/query/dateFrom",
+                    "La fecha desde debe tener formato YYYY-MM-DD.",
+                );
+            }
+        }
+    }
+    if let Some(v) = q.get("dateTo").filter(|v| !v.is_empty()) {
+        match NaiveDate::parse_from_str(v, "%Y-%m-%d") {
+            Ok(d) => filter.date_to = Some(d),
+            Err(_) => {
+                f.reject(
+                    "/query/dateTo",
+                    "La fecha hasta debe tener formato YYYY-MM-DD.",
+                );
+            }
+        }
+    }
     match q.get("alertsOnly").map(String::as_str) {
         None | Some("") | Some("false") => {}
         Some("true") => filter.alerts_only = true,
@@ -653,8 +745,54 @@ fn parse_list(q: &HashMap<String, String>) -> Result<ListArgs, ApiError> {
             f.reject("/query/alertsOnly", "Debe ser true o false.");
         }
     }
+    let mut sort = None;
+    if let Some(v) = q.get("sort").filter(|v| !v.is_empty()) {
+        match parse_sort(v) {
+            Some(s) => sort = Some(s),
+            None => {
+                f.reject("/query/sort", format!("Orden inválido: {v}."));
+            }
+        }
+    }
+    let page_param = q.get("page").filter(|v| !v.is_empty());
+    let size_param = q.get("pageSize").filter(|v| !v.is_empty());
+    let paginated = page_param.is_some() || size_param.is_some();
+    let mut page: i64 = 1;
+    let mut page_size: i64 = if paginated {
+        DEFAULT_PAGE_SIZE
+    } else {
+        MAX_ROWS
+    };
+    if let Some(v) = page_param {
+        match v.parse::<i64>() {
+            Ok(n) if (1..=10_000).contains(&n) => page = n,
+            _ => {
+                f.reject(
+                    "/query/page",
+                    "La página debe ser un entero mayor o igual a 1.",
+                );
+            }
+        }
+    }
+    if let Some(v) = size_param {
+        match v.parse::<i64>() {
+            Ok(n) if (1..=MAX_PAGE_SIZE).contains(&n) => page_size = n,
+            _ => {
+                f.reject(
+                    "/query/pageSize",
+                    format!("El tamaño de página debe estar entre 1 y {MAX_PAGE_SIZE}."),
+                );
+            }
+        }
+    }
     f.finish()?;
-    Ok(ListArgs { filter, days })
+    Ok(ListArgs {
+        filter,
+        days,
+        sort,
+        page,
+        page_size,
+    })
 }
 
 async fn list_documents(
@@ -671,11 +809,12 @@ async fn list_documents(
     };
     let since = Utc::now() - Duration::days(days);
     args.filter.since = Some(since);
+    let offset = (args.page - 1).saturating_mul(args.page_size);
     let rows = tx
-        .list_arconte_documents(&args.filter, MAX_ROWS)
+        .list_arconte_documents_page(&args.filter, args.sort, args.page_size, offset)
         .await
         .map_err(|e| internal(&e))?;
-    let (total, by_status, by_source) = tx
+    let (total, alerts_total, by_status, by_source) = tx
         .arconte_document_counts(&args.filter)
         .await
         .map_err(|e| internal(&e))?;
@@ -691,10 +830,13 @@ async fn list_documents(
     Ok(Json(ArconteDocumentList {
         days: days as i32,
         total,
+        page: args.page as i32,
+        page_size: args.page_size as i32,
         documents: rows.into_iter().map(|r| to_dto(r, None)).collect(),
         counts: ArconteDocumentCounts {
             by_status: zero(&STATUSES, by_status),
             by_source: zero(&SOURCES, by_source),
+            alerts: alerts_total,
         },
         summary: ArconteDocumentSummary {
             to_review: summary.to_review,
@@ -1838,5 +1980,63 @@ mod tests {
         assert_eq!(by["/askObjects"], "No existe la entidad «x».");
         assert_eq!(by["/features/Nope"], "No existe la función «Nope».");
         assert!(by.contains_key("/defaultDays") && by.contains_key("/color"));
+    }
+
+    #[test]
+    fn list_query_parses_sort_pagination_and_extra_filters() {
+        let q: HashMap<String, String> = [
+            ("sort", "totalAmount:desc"),
+            ("page", "2"),
+            ("pageSize", "50"),
+            ("documentType", "Factura"),
+            ("supplier", "Pampa"),
+            ("minTotal", "1000.50"),
+            ("maxTotal", "50000"),
+            ("dateFrom", "2026-01-01"),
+            ("dateTo", "2026-12-31"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
+        let args = parse_list(&q).unwrap();
+        assert_eq!(
+            args.sort,
+            Some(ArconteDocumentSort {
+                column: "total_amount",
+                desc: true
+            })
+        );
+        assert_eq!(args.page, 2);
+        assert_eq!(args.page_size, 50);
+        assert_eq!(args.filter.document_type.as_deref(), Some("Factura"));
+        assert_eq!(args.filter.supplier.as_deref(), Some("Pampa"));
+        assert_eq!(args.filter.min_total.as_deref(), Some("1000.50"));
+        assert_eq!(args.filter.max_total.as_deref(), Some("50000"));
+        assert_eq!(
+            args.filter.date_from,
+            Some(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
+        );
+        assert_eq!(
+            args.filter.date_to,
+            Some(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())
+        );
+
+        let bad: HashMap<String, String> = [
+            ("sort", "drop_table:asc"),
+            ("page", "0"),
+            ("pageSize", "101"),
+            ("minTotal", "abc"),
+            ("dateFrom", "2026/01/01"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect();
+        let err = parse_list(&bad).err().unwrap();
+        let pointers: Vec<&str> = err.errors.iter().map(|e| e.pointer.as_str()).collect();
+        assert!(pointers.contains(&"/query/sort"));
+        assert!(pointers.contains(&"/query/page"));
+        assert!(pointers.contains(&"/query/pageSize"));
+        assert!(pointers.contains(&"/query/minTotal"));
+        assert!(pointers.contains(&"/query/dateFrom"));
     }
 }

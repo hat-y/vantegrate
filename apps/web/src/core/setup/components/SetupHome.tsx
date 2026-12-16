@@ -137,7 +137,10 @@ export function SetupHome({ sections }: SetupHomeProps) {
 
           {nav.map((group) => (
             <section key={group.ID} aria-labelledby={`setup-home-${group.ID}`} className="space-y-3">
-              <h2 id={`setup-home-${group.ID}`} className="font-display text-xl font-semibold text-text-main">
+              <h2
+                id={`setup-home-${group.ID}`}
+                className="scroll-mt-20 font-display text-xl font-semibold text-text-main"
+              >
                 {group.LABEL}
               </h2>
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">

@@ -1,33 +1,15 @@
-//! External credentials (S12 of vantios-knowledge), Setup > Credenciales externas: the secrets a
-//! CLIENT brings for services the platform calls on its behalf, per tenant, encrypted at rest and
-//! write-only, like Salesforce's Named/External Credentials. OpenRouter is the first provider; with
-//! one stored, EVERY AI call of that tenant uses it instead of the platform's `CHAT_OPENROUTER_KEY`
-//! (VantiOS chat, playground, voice and query embeddings; chat summaries; the assistant runtime's
-//! test chat) through [`openrouter_for`].
+//! External credentials (S12 of vantios-knowledge + migration 0073), Setup > Credenciales externas:
+//! encrypted, write-only credentials a tenant stores for external services, like Salesforce's
+//! Named/External Credentials.
 //!
-//! `/api/v1/admin/external-credentials` needs the grant `tool.external-credentials:execute`
-//! ([`TOOL_EXTERNAL_CREDENTIALS`]; 403 `FORBIDDEN`), re-read inside the transaction of a write. No
-//! module licence: the credentials belong to the tenant.
+//! - `openrouter`: validated live against OpenRouter; every AI call of the tenant uses it through
+//!   [`openrouter_for`].
+//! - Any other valid identifier (`^[a-z0-9][a-z0-9_-]{0,47}$`): Bearer token, custom header API
+//!   key, or Basic auth with optional base URL. Referenced strictly by identifier so secrets never
+//!   enter LLM prompts or plaintext logs.
 //!
-//! | Route | Success | Errors |
-//! |---|---|---|
-//! | `GET /` | 200 `{credentials: [{provider, label, configured, last4, validatedAt, updatedAt}]}`, one per supported provider | |
-//! | `PUT /{provider}` `{secret, label?}` | 200 that provider's entry | 400 shape, 404 unknown provider, 422 `CREDENTIAL_INVALID` (the provider refused it; nothing is stored), 503 `CREDENTIALS_NOT_CONFIGURED` (no `CHANNEL_SECRETS_KEY`) or `UPSTREAM_NOT_CONFIGURED`, 502/504 when the provider cannot say |
-//! | `DELETE /{provider}` | 200 the entry, `configured: false` | 404 unknown provider |
-//!
-//! The secret is write-only: no response, audit row or log line carries it, only its last four
-//! characters. The same cipher and master key as the channel credentials seal it. It is decrypted per
-//! request by [`openrouter_for`]. A credential that cannot be opened (the master key changed) is an
-//! error, never a silent switch to the platform's key, which would bill the platform for the
-//! tenant's traffic. The model catalogue and its prices are public data and keep using the
-//! platform's configuration. Arconte's document reading is an n8n workflow with its own key: it does
-//! not go through OpenRouter from here.
-//!
-//! Where a per-app model (Arconte vs Sellium) would plug in: the credential is chosen here, the
-//! MODEL is chosen by each feature (`ai_tenant_settings.standard_model/light_model` for VantiOS,
-//! the request's `model` for summaries and the assistant runtime). An app-specific override would be
-//! a model choice next to those, read by the feature that builds its request, not part of this
-//! resolver.
+//! `/api/v1/admin/external-credentials` requires `tool.external-credentials:execute`
+//! ([`TOOL_EXTERNAL_CREDENTIALS`]; 403 `FORBIDDEN`), re-checked inside the write transaction.
 
 use axum::Json;
 use axum::Router;
@@ -43,11 +25,14 @@ use vantegrate_core_outbound::{
 };
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::channel_integrations::CredentialsError;
-use vantegrate_core_store::external_credentials::ExternalCredentialStatus;
+use vantegrate_core_store::external_credentials::{
+    ExternalCredentialInput, ExternalCredentialStatus,
+};
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::external_credentials::{
-    EXTERNAL_PROVIDERS, ExternalCredentialDto, ExternalCredentialsDto, PROVIDER_OPENROUTER,
-    TOOL_EXTERNAL_CREDENTIALS, default_label,
+    AUTH_TYPE_BASIC, AUTH_TYPE_BEARER, AUTH_TYPE_HEADER, ExternalCredentialDto,
+    ExternalCredentialsDto, OPENROUTER_BASE_URL, PROVIDER_OPENROUTER, SUPPORTED_AUTH_TYPES,
+    TOOL_EXTERNAL_CREDENTIALS, default_label, is_valid_credential_key, is_valid_header_name,
 };
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType};
 
@@ -57,10 +42,23 @@ use crate::error::ApiError;
 use crate::permission_sets::{begin, internal, iso};
 
 const MAX_SECRET_BYTES: usize = 4096;
+const MIN_CUSTOM_SECRET_BYTES: usize = 4;
 const MAX_LABEL_CHARS: usize = 80;
+const MAX_USERNAME_CHARS: usize = 128;
+const MAX_BASE_URL_CHARS: usize = 255;
+
 pub const CREDENTIAL_INVALID: &str = "CREDENTIAL_INVALID";
 pub const CREDENTIALS_NOT_CONFIGURED: &str = "CREDENTIALS_NOT_CONFIGURED";
 pub const CREDENTIAL_UNREADABLE: &str = "CREDENTIAL_UNREADABLE";
+
+const ALLOWED_FIELDS: [&str; 6] = [
+    "secret",
+    "label",
+    "authType",
+    "headerName",
+    "username",
+    "baseUrl",
+];
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -68,7 +66,6 @@ pub fn routes() -> Router<AppState> {
         .route("/{provider}", put(write).delete(remove))
 }
 
-/// The grant in these capabilities, or 403.
 fn require_grant(caps: &CapabilitySet) -> Result<(), ApiError> {
     if caps.allows(
         ResourceType::Tool,
@@ -83,8 +80,6 @@ fn require_grant(caps: &CapabilitySet) -> Result<(), ApiError> {
     }
 }
 
-/// Asks the database again, inside the transaction that is about to write, whether the actor still
-/// holds the grant: a revocation after the extractor ran must not let the write through.
 async fn recheck_grant(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
     let caps = tx
         .effective_capabilities(actor)
@@ -93,24 +88,277 @@ async fn recheck_grant(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
     require_grant(&caps)
 }
 
-fn dto(provider: &str, stored: Option<&ExternalCredentialStatus>) -> ExternalCredentialDto {
+fn dto_stored(status: &ExternalCredentialStatus) -> ExternalCredentialDto {
     ExternalCredentialDto {
-        provider: provider.to_string(),
-        label: stored.map_or_else(|| default_label(provider).to_string(), |s| s.label.clone()),
-        configured: stored.is_some(),
-        last4: stored.map(|s| s.last4.clone()),
-        validated_at: stored.map(|s| iso(s.validated_at)),
-        updated_at: stored.map(|s| iso(s.updated_at)),
+        provider: status.provider.clone(),
+        label: status.label.clone(),
+        configured: true,
+        auth_type: status.auth_type.clone(),
+        header_name: status.header_name.clone(),
+        username: status.username.clone(),
+        base_url: status.base_url.clone(),
+        last4: Some(status.last4.clone()),
+        validated_at: status.validated_at.map(iso),
+        updated_at: Some(iso(status.updated_at)),
     }
 }
 
-/// The supported provider named in the path, or 404.
-fn provider_of(raw: &str) -> Result<&'static str, ApiError> {
-    EXTERNAL_PROVIDERS
-        .iter()
-        .find(|p| **p == raw)
-        .copied()
-        .ok_or_else(ApiError::not_found)
+fn dto_removed(provider: &str) -> ExternalCredentialDto {
+    let fallback = default_label(provider);
+    ExternalCredentialDto {
+        provider: provider.to_string(),
+        label: if fallback.is_empty() {
+            provider.to_string()
+        } else {
+            fallback.to_string()
+        },
+        configured: false,
+        auth_type: AUTH_TYPE_BEARER.to_string(),
+        header_name: None,
+        username: None,
+        base_url: (provider == PROVIDER_OPENROUTER).then(|| OPENROUTER_BASE_URL.to_string()),
+        last4: None,
+        validated_at: None,
+        updated_at: None,
+    }
+}
+
+fn validate_provider_key(raw: &str) -> Result<String, ApiError> {
+    if is_valid_credential_key(raw) {
+        Ok(raw.to_string())
+    } else {
+        Err(ApiError::validation(vec![FieldError {
+            pointer: "/provider".into(),
+            detail:
+                "El identificador solo admite minúsculas, números, '_' o '-' (1 a 48 caracteres)."
+                    .into(),
+        }]))
+    }
+}
+
+fn is_valid_base_url(value: &str) -> bool {
+    if !(8..=MAX_BASE_URL_CHARS).contains(&value.len())
+        || value.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return false;
+    }
+    let rest = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"));
+    let Some(rest) = rest else {
+        return false;
+    };
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("");
+    !host.is_empty()
+        && (host == "localhost"
+            || (host.contains('.') && !host.starts_with('.') && !host.ends_with('.')))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ParsedCredential {
+    secret: String,
+    label: String,
+    auth_type: String,
+    header_name: Option<String>,
+    username: Option<String>,
+    base_url: Option<String>,
+}
+
+/// Parses `{ secret, label?, authType?, headerName?, username?, baseUrl? }`.
+/// Error details never echo back any secret value supplied by the caller.
+fn parse_request(body: &Bytes, provider: &str) -> Result<ParsedCredential, ApiError> {
+    let bad = |pointer: &str, detail: &str| {
+        ApiError::validation(vec![FieldError {
+            pointer: pointer.into(),
+            detail: detail.into(),
+        }])
+    };
+    let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(body) else {
+        return Err(bad("", "El cuerpo debe ser un objeto JSON."));
+    };
+    if map.keys().any(|k| !ALLOWED_FIELDS.contains(&k.as_str())) {
+        return Err(bad("", "El cuerpo contiene campos no permitidos."));
+    }
+
+    let is_openrouter = provider == PROVIDER_OPENROUTER;
+    let min_secret_len = if is_openrouter {
+        MIN_API_KEY_LEN
+    } else {
+        MIN_CUSTOM_SECRET_BYTES
+    };
+
+    let Some(Value::String(secret)) = map.get("secret") else {
+        return Err(bad(
+            "/secret",
+            "La credencial es obligatoria y debe ser texto.",
+        ));
+    };
+    let secret = secret.trim();
+    if secret.len() < min_secret_len || secret.len() > MAX_SECRET_BYTES {
+        return Err(bad(
+            "/secret",
+            &format!(
+                "La credencial debe tener entre {min_secret_len} y {MAX_SECRET_BYTES} caracteres."
+            ),
+        ));
+    }
+    if !secret.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(bad(
+            "/secret",
+            "La credencial solo puede tener caracteres imprimibles, sin espacios.",
+        ));
+    }
+
+    let fallback_label = default_label(provider);
+    let label = match map.get("label") {
+        None | Some(Value::Null) => {
+            if fallback_label.is_empty() {
+                provider.to_string()
+            } else {
+                fallback_label.to_string()
+            }
+        }
+        Some(Value::String(l)) => {
+            let l = l.trim();
+            if l.is_empty()
+                || l.chars().count() > MAX_LABEL_CHARS
+                || l.chars().any(char::is_control)
+            {
+                return Err(bad(
+                    "/label",
+                    &format!("El nombre debe tener entre 1 y {MAX_LABEL_CHARS} caracteres."),
+                ));
+            }
+            l.to_string()
+        }
+        Some(_) => return Err(bad("/label", "El nombre debe ser texto.")),
+    };
+
+    if is_openrouter {
+        return Ok(ParsedCredential {
+            secret: secret.to_string(),
+            label,
+            auth_type: AUTH_TYPE_BEARER.to_string(),
+            header_name: None,
+            username: None,
+            base_url: Some(OPENROUTER_BASE_URL.to_string()),
+        });
+    }
+
+    let auth_type = match map.get("authType") {
+        None | Some(Value::Null) => AUTH_TYPE_BEARER.to_string(),
+        Some(Value::String(v)) => {
+            let trimmed = v.trim();
+            if !SUPPORTED_AUTH_TYPES.contains(&trimmed) {
+                return Err(bad(
+                    "/authType",
+                    "Tipo de autenticación inválido. Elegí bearer, header o basic.",
+                ));
+            }
+            trimmed.to_string()
+        }
+        Some(_) => return Err(bad("/authType", "El tipo de autenticación debe ser texto.")),
+    };
+
+    let header_name = if auth_type == AUTH_TYPE_HEADER {
+        match map.get("headerName") {
+            Some(Value::String(h)) => {
+                let h = h.trim();
+                if !is_valid_header_name(h) {
+                    return Err(bad(
+                        "/headerName",
+                        "Ingresá un nombre de header válido (ej. X-API-Key).",
+                    ));
+                }
+                Some(h.to_string())
+            }
+            _ => {
+                return Err(bad(
+                    "/headerName",
+                    "El nombre del header es obligatorio para este tipo de autenticación.",
+                ));
+            }
+        }
+    } else {
+        None
+    };
+
+    let username = if auth_type == AUTH_TYPE_BASIC {
+        match map.get("username") {
+            Some(Value::String(u)) => {
+                let u = u.trim();
+                if u.is_empty()
+                    || u.chars().count() > MAX_USERNAME_CHARS
+                    || u.chars().any(char::is_control)
+                {
+                    return Err(bad(
+                        "/username",
+                        "Ingresá un usuario válido (hasta 128 caracteres).",
+                    ));
+                }
+                Some(u.to_string())
+            }
+            _ => {
+                return Err(bad(
+                    "/username",
+                    "El usuario es obligatorio para autenticación Basic.",
+                ));
+            }
+        }
+    } else {
+        None
+    };
+
+    let base_url = match map.get("baseUrl") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else if !is_valid_base_url(trimmed) {
+                return Err(bad(
+                    "/baseUrl",
+                    "La URL base debe comenzar con https:// o http://.",
+                ));
+            } else {
+                Some(trimmed.to_string())
+            }
+        }
+        Some(_) => return Err(bad("/baseUrl", "La URL base debe ser texto.")),
+    };
+
+    Ok(ParsedCredential {
+        secret: secret.to_string(),
+        label,
+        auth_type,
+        header_name,
+        username,
+        base_url,
+    })
+}
+
+async fn validate_openrouter(state: &AppState, secret: &str) -> Result<(), ApiError> {
+    match state
+        .outbound
+        .check_openrouter_key(&Secret::new(secret))
+        .await?
+    {
+        KeyCheck::Valid => Ok(()),
+        KeyCheck::Rejected => Err(ApiError::unprocessable(
+            CREDENTIAL_INVALID,
+            "OpenRouter no aceptó esa clave. Revisá que esté completa y activa.",
+            vec![FieldError {
+                pointer: "/secret".into(),
+                detail: "OpenRouter no aceptó esa clave.".into(),
+            }],
+        )),
+    }
 }
 
 async fn list(
@@ -128,90 +376,8 @@ async fn list(
         .await
         .map_err(|e| internal(&e))?;
     Ok(Json(ExternalCredentialsDto {
-        credentials: EXTERNAL_PROVIDERS
-            .iter()
-            .map(|p| dto(p, stored.iter().find(|s| s.provider == *p)))
-            .collect(),
+        credentials: stored.iter().map(dto_stored).collect(),
     }))
-}
-
-/// `{ "secret": "<value>", "label": "<name>"? }` and nothing else. Every complaint is generic:
-/// nothing the caller sent is echoed back, not even inside a serde type error.
-fn parse_request(body: &Bytes, provider: &str) -> Result<(String, String), ApiError> {
-    let bad = |pointer: &str, detail: &str| {
-        ApiError::validation(vec![FieldError {
-            pointer: pointer.into(),
-            detail: detail.into(),
-        }])
-    };
-    let Ok(Value::Object(map)) = serde_json::from_slice::<Value>(body) else {
-        return Err(bad("", "El cuerpo debe ser un objeto JSON."));
-    };
-    if map.keys().any(|k| k != "secret" && k != "label") {
-        return Err(bad("", "Solo se aceptan los campos secret y label."));
-    }
-    let Some(Value::String(secret)) = map.get("secret") else {
-        return Err(bad(
-            "/secret",
-            "La credencial es obligatoria y debe ser texto.",
-        ));
-    };
-    let secret = secret.trim();
-    if secret.len() < MIN_API_KEY_LEN || secret.len() > MAX_SECRET_BYTES {
-        return Err(bad(
-            "/secret",
-            &format!(
-                "La credencial debe tener entre {MIN_API_KEY_LEN} y {MAX_SECRET_BYTES} caracteres."
-            ),
-        ));
-    }
-    if !secret.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err(bad(
-            "/secret",
-            "La credencial solo puede tener caracteres imprimibles, sin espacios.",
-        ));
-    }
-    let label = match map.get("label") {
-        None | Some(Value::Null) => default_label(provider).to_string(),
-        Some(Value::String(l)) => {
-            let l = l.trim();
-            if l.is_empty()
-                || l.chars().count() > MAX_LABEL_CHARS
-                || l.chars().any(char::is_control)
-            {
-                return Err(bad(
-                    "/label",
-                    &format!("El nombre debe tener entre 1 y {MAX_LABEL_CHARS} caracteres."),
-                ));
-            }
-            l.to_string()
-        }
-        Some(_) => return Err(bad("/label", "El nombre debe ser texto.")),
-    };
-    Ok((secret.to_string(), label))
-}
-
-/// Asks the provider whether it accepts `secret`; 422 when it refuses, the provider's own error
-/// (502/503/504) when it cannot say. Nothing is stored before this passes.
-async fn validate(state: &AppState, provider: &str, secret: &str) -> Result<(), ApiError> {
-    match provider {
-        PROVIDER_OPENROUTER => match state
-            .outbound
-            .check_openrouter_key(&Secret::new(secret))
-            .await?
-        {
-            KeyCheck::Valid => Ok(()),
-            KeyCheck::Rejected => Err(ApiError::unprocessable(
-                CREDENTIAL_INVALID,
-                "OpenRouter no aceptó esa clave. Revisá que esté completa y activa.",
-                vec![FieldError {
-                    pointer: "/secret".into(),
-                    detail: "OpenRouter no aceptó esa clave.".into(),
-                }],
-            )),
-        },
-        _ => Err(ApiError::not_found()),
-    }
 }
 
 async fn write(
@@ -225,25 +391,41 @@ async fn write(
         TOOL_EXTERNAL_CREDENTIALS,
         Action::Execute,
     )?;
-    let provider = provider_of(&provider)?;
-    let (secret, label) = parse_request(&body, provider)?;
+    let provider = validate_provider_key(&provider)?;
+    let parsed = parse_request(&body, &provider)?;
     let Some(keys) = state.config.channel_keys.clone() else {
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             CREDENTIALS_NOT_CONFIGURED,
-            "Este servidor no puede guardar credenciales cifradas todavía. Pedile al equipo de Vantegrate que lo configure.",
+            "Este servidor no puede guardar credenciales cifradas todavía.",
         ));
     };
-    validate(&state, provider, &secret).await?;
+    let is_openrouter = provider == PROVIDER_OPENROUTER;
+    if is_openrouter {
+        validate_openrouter(&state, &parsed.secret).await?;
+    }
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
     recheck_grant(&mut tx, actor).await?;
     let status = tx
-        .put_external_credential(&keys, provider, &label, &secret, actor)
+        .put_external_credential_full(
+            &keys,
+            &ExternalCredentialInput {
+                provider: &provider,
+                label: &parsed.label,
+                auth_type: &parsed.auth_type,
+                header_name: parsed.header_name.as_deref(),
+                username: parsed.username.as_deref(),
+                base_url: parsed.base_url.as_deref(),
+                secret: &parsed.secret,
+                validated: is_openrouter,
+            },
+            actor,
+        )
         .await
         .map_err(|e| ApiError::internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(dto(provider, Some(&status))))
+    Ok(Json(dto_stored(&status)))
 }
 
 async fn remove(
@@ -256,15 +438,15 @@ async fn remove(
         TOOL_EXTERNAL_CREDENTIALS,
         Action::Execute,
     )?;
-    let provider = provider_of(&provider)?;
+    let provider = validate_provider_key(&provider)?;
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
     recheck_grant(&mut tx, actor).await?;
-    tx.delete_external_credential(provider, actor)
+    tx.delete_external_credential(&provider, actor)
         .await
         .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(dto(provider, None)))
+    Ok(Json(dto_removed(&provider)))
 }
 
 // ---- Runtime: the resolver other features call -------------------------------------------------
@@ -273,7 +455,7 @@ fn unreadable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         CREDENTIAL_UNREADABLE,
-        "No se pudo leer la clave de OpenRouter de este cliente. Un administrador debe volver a cargarla.",
+        "No se pudo leer la clave de OpenRouter de esta organización. Un administrador debe volver a cargarla.",
     )
 }
 
@@ -295,12 +477,10 @@ pub async fn openrouter_for<'a>(
 }
 
 impl TenantOpenRouter<'_> {
-    /// Whether the tenant's own key is the one in use.
     pub fn is_own_key(&self) -> bool {
         self.key.is_some()
     }
 
-    /// The streaming chat provider; `None` = OpenRouter is not configured at all.
     pub fn llm_provider(&self) -> Option<OpenRouterProvider> {
         match &self.key {
             Some(k) => self.state.outbound.llm_provider_with_key(k).ok(),
@@ -322,7 +502,6 @@ impl TenantOpenRouter<'_> {
         }
     }
 
-    /// The one-shot completion client (summaries, Arconte reading, assistant runtime).
     pub fn client(&self) -> Result<OpenRouterClient, OutboundError> {
         match &self.key {
             Some(k) => self.state.outbound.openrouter_with_key(k),
@@ -333,8 +512,6 @@ impl TenantOpenRouter<'_> {
 
 async fn tenant_key(state: &AppState, tx: &mut TenantTx) -> Result<Option<Secret>, ApiError> {
     let Some(keys) = state.config.channel_keys.as_deref() else {
-        // Without the master key a stored secret cannot be opened; with none stored there is
-        // nothing to open.
         let stored = tx
             .external_credential_statuses()
             .await
@@ -370,16 +547,18 @@ mod tests {
             "openrouter",
         )
         .unwrap();
-        assert_eq!(
-            ok,
-            ("sk-or-v1-0123456789abcdef".into(), "Clave de Bravik".into())
-        );
+        assert_eq!(ok.secret, "sk-or-v1-0123456789abcdef");
+        assert_eq!(ok.label, "Clave de Bravik");
+        assert_eq!(ok.auth_type, AUTH_TYPE_BEARER);
+        assert_eq!(ok.base_url.as_deref(), Some(OPENROUTER_BASE_URL));
+
         let default = parse_request(
             &body(r#"{"secret":"sk-or-v1-0123456789abcdef"}"#),
             "openrouter",
         )
         .unwrap();
-        assert_eq!(default.1, "OpenRouter");
+        assert_eq!(default.label, "OpenRouter");
+
         let long = format!(r#"{{"secret":"{}"}}"#, "x".repeat(MAX_SECRET_BYTES + 1));
         let long_label = format!(
             r#"{{"secret":"sk-or-v1-0123456789abcdef","label":"{}"}}"#,
@@ -415,11 +594,62 @@ mod tests {
     }
 
     #[test]
-    fn only_listed_providers_are_accepted() {
-        assert_eq!(provider_of("openrouter").unwrap(), "openrouter");
+    fn custom_credentials_support_bearer_header_and_basic_with_strict_validation() {
+        let header_cred = parse_request(
+            &body(
+                r#"{
+                    "label": "Webhook Facturación n8n",
+                    "authType": "header",
+                    "headerName": "X-API-Key",
+                    "baseUrl": "https://n8n.bravik.com.ar/webhook",
+                    "secret": "n8n_secret_41e0"
+                }"#,
+            ),
+            "n8n_facturas",
+        )
+        .unwrap();
+        assert_eq!(header_cred.label, "Webhook Facturación n8n");
+        assert_eq!(header_cred.auth_type, AUTH_TYPE_HEADER);
+        assert_eq!(header_cred.header_name.as_deref(), Some("X-API-Key"));
         assert_eq!(
-            provider_of("twilio").unwrap_err().status,
-            StatusCode::NOT_FOUND
+            header_cred.base_url.as_deref(),
+            Some("https://n8n.bravik.com.ar/webhook")
+        );
+
+        let basic_cred = parse_request(
+            &body(
+                r#"{
+                    "label": "ERP Legacy",
+                    "authType": "basic",
+                    "username": "api_bravik",
+                    "secret": "pass_1234"
+                }"#,
+            ),
+            "erp_legacy",
+        )
+        .unwrap();
+        assert_eq!(basic_cred.auth_type, AUTH_TYPE_BASIC);
+        assert_eq!(basic_cred.username.as_deref(), Some("api_bravik"));
+
+        for bad in [
+            r#"{"authType":"header","secret":"abcd1234"}"#,
+            r#"{"authType":"header","headerName":"Host","secret":"abcd1234"}"#,
+            r#"{"authType":"basic","secret":"abcd1234"}"#,
+            r#"{"authType":"oauth","secret":"abcd1234"}"#,
+            r#"{"baseUrl":"ftp://bad.example.com","secret":"abcd1234"}"#,
+        ] {
+            let err = parse_request(&body(bad), "erp_bravik").unwrap_err();
+            assert_eq!(err.status, StatusCode::BAD_REQUEST, "{bad}");
+        }
+    }
+
+    #[test]
+    fn provider_keys_validate_strictly() {
+        assert_eq!(validate_provider_key("openrouter").unwrap(), "openrouter");
+        assert_eq!(validate_provider_key("erp_bravik").unwrap(), "erp_bravik");
+        assert_eq!(
+            validate_provider_key("Invalid Key").unwrap_err().status,
+            StatusCode::BAD_REQUEST
         );
     }
 }
