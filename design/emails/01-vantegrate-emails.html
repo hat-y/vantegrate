@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vantegrate — Mockup de Correos Transaccionales</title>
+  <style>
+    :root {
+      --bg-app: #ECE9E2;
+      --surface: #FFFFFF;
+      --border: #E2E8F0;
+      --navy: #0B1058;
+      --text: #1E293B;
+      --muted: #5C6470;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-app);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 1px 3px rgba(11, 16, 88, 0.05);
+    }
+    .brand-title h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+    .brand-title p {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: #F1F5F9;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .tab-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .tab-btn:hover {
+      color: var(--navy);
+    }
+    .tab-btn.active {
+      background: var(--navy);
+      color: #FFFFFF;
+    }
+    .viewport-group {
+      display: inline-flex;
+      gap: 4px;
+      background: #F1F5F9;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .vp-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .vp-btn.active {
+      background: var(--surface);
+      color: var(--navy);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    .logo-group, .align-group {
+      display: inline-flex;
+      gap: 4px;
+      background: #F1F5F9;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .logo-btn, .align-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .logo-btn.active, .align-btn.active {
+      background: var(--surface);
+      color: var(--navy);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    .external-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--navy);
+      background: #FFF8EB;
+      border: 1px solid #FDE68A;
+      padding: 8px 12px;
+      border-radius: 8px;
+    }
+    .external-link:hover {
+      background: #FEF3C7;
+    }
+    .stage {
+      max-width: 900px;
+      margin: 24px auto 40px;
+      padding: 0 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .envelope {
+      width: 100%;
+      max-width: 680px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 14px;
+      font-size: 13px;
+      box-shadow: 0 1px 2px rgba(11, 16, 88, 0.04);
+    }
+    .envelope .lbl {
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .envelope .val {
+      color: var(--navy);
+      font-weight: 500;
+      word-break: break-word;
+    }
+    .envelope .subject {
+      font-weight: 700;
+    }
+    .preview-shell {
+      width: 680px;
+      max-width: 100%;
+      background: #F7F5F1;
+      border: 1px solid #D6D3CD;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(11, 16, 88, 0.08);
+      transition: width 180ms ease, border-radius 180ms ease;
+    }
+    .preview-shell.mobile {
+      width: 390px;
+      border: 8px solid #0F172A;
+      border-radius: 28px;
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.22);
+    }
+    iframe#preview-frame {
+      display: block;
+      width: 100%;
+      min-height: 600px;
+      border: 0;
+      background: #F7F5F1;
+    }
+    .tech-note {
+      width: 100%;
+      max-width: 680px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-title">
+      <h1>Vantegrate — Estética de Emails</h1>
+      <p>Logo de Vantegrate arriba y empresa cliente destacada debajo (<code>cid:vantegrate-logo</code> + <code>cid:tenant-logo</code> desde Setup → Empresa)</p>
+    </div>
+    <div class="controls">
+      <div class="tabs" role="tablist" aria-label="Plantillas de correo">
+        <button class="tab-btn active" data-tpl="recovery" type="button">Recuperar contraseña</button>
+        <button class="tab-btn" data-tpl="invitation" type="button">Invitación</button>
+        <button class="tab-btn" data-tpl="email_change_confirmation" type="button">Confirmar correo</button>
+        <button class="tab-btn" data-tpl="email_change_notice" type="button">Aviso de cambio</button>
+      </div>
+      <div class="align-group" role="group" aria-label="Posición del logo de Vantegrate">
+        <button class="align-btn active" data-align="center" type="button">Logo centrado</button>
+        <button class="align-btn" data-align="left" type="button">Logo a la izquierda</button>
+      </div>
+      <div class="logo-group" role="group" aria-label="Logo de la empresa cliente">
+        <button class="logo-btn active" data-logo="with" type="button">Con logo de empresa</button>
+        <button class="logo-btn" data-logo="without" type="button">Sin logo de empresa</button>
+      </div>
+      <div class="viewport-group" role="group" aria-label="Ancho de vista">
+        <button class="vp-btn active" data-vp="desktop" type="button">Desktop (600px)</button>
+        <button class="vp-btn" data-vp="mobile" type="button">Celular (390px)</button>
+      </div>
+      <a class="external-link" href="http://127.0.0.1:4189/02-wordmark-svg-comparison.html" target="_blank" rel="noopener">
+        Ver logo SVG vs PNG ↗
+      </a>
+    </div>
+  </header>
+
+  <main class="stage">
+    <section class="envelope" aria-label="Cabecera del correo">
+      <span class="lbl">De:</span>
+      <span class="val">Vantegrate &lt;no-reply@vantegrate.com&gt;</span>
+      <span class="lbl">Para:</span>
+      <span class="val" id="env-to">facundo@bravik.com</span>
+      <span class="lbl">Asunto:</span>
+      <span class="val subject" id="env-subject">Restablecer tu contraseña</span>
+    </section>
+
+    <div class="preview-shell" id="preview-shell">
+      <iframe id="preview-frame" title="Vista previa del correo"></iframe>
+    </div>
+
+    <p class="tech-note">
+      En producción (Rust), tanto el wordmark de Vantegrate (<code>cid:vantegrate-logo</code>) como el logo configurado en
+      <strong>Setup → Empresa</strong> (<code>cid:tenant-logo</code>, si la empresa subió uno) viajan adjuntos inline por MIME CID,
+      sin depender de imágenes externas ni mostrar nada roto si aún no cargaron logo.
+    </p>
+  </main>
+
+  <script>
+    const SAMPLE = {
+      tenant: 'Bravik',
+      user: 'Facundo Gayoso',
+      oldEmail: 'facundo@bravik.com',
+      newEmail: 'facundo.nuevo@bravik.com',
+      link: 'https://bravik.vantegrate.com/restablecer-contrasena?token=vnt_9f8a7c6b5d4e'
+    };
+
+    function escapeHtml(raw) {
+      return raw
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function buildEmailHtml({ tenantName, hasTenantLogo, align, title, paragraphs, detailHtml, ctaLabel, ctaLink, footer }) {
+      const safeTenant = escapeHtml(tenantName);
+      const safeInitial = escapeHtml((tenantName.trim()[0] || 'V').toUpperCase());
+      const safeTitle = escapeHtml(title);
+      const safeFooter = escapeHtml(footer);
+      const isCentered = align !== 'left';
+      const headerAlign = isCentered ? 'center' : 'left';
+      const logoMargin = isCentered ? '0 auto' : '0';
+
+      const clientLogoCell = hasTenantLogo
+        ? `
+          <td valign="middle">
+            <img src="/assets/bravik-logo.png" width="36" height="36" alt="${safeTenant}" style="display:block;border:0;outline:none;text-decoration:none;height:36px;width:auto;max-width:120px;border-radius:8px;">
+          </td>
+        `
+        : `
+          <td width="36" height="36" align="center" valign="middle" bgcolor="#FFFFFF" style="width:36px;height:36px;background-color:#FFFFFF;border:1px solid #E5E2DC;border-radius:8px;font-size:15px;font-weight:700;color:#0B1058;text-align:center;line-height:34px;">
+            ${safeInitial}
+          </td>
+        `;
+
+      const clientIdentityHtml = `
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px 0;">
+          <tr>
+            <td bgcolor="#FAF9F6" style="background-color:#FAF9F6;border:1px solid #EAE5DC;border-radius:10px;padding:12px 16px;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  ${clientLogoCell}
+                  <td valign="middle" style="padding-left:12px;">
+                    <div style="font-size:16px;font-weight:700;color:#0B1058;letter-spacing:-0.015em;line-height:1.25;">${safeTenant}</div>
+                    <div style="font-size:12px;font-weight:400;color:#64748B;line-height:1.3;margin-top:2px;">Cuenta de empresa en Vantegrate</div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      `;
+
+      const paragraphsHtml = paragraphs
+        .map(p => `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.65;color:#334155;">${p}</p>`)
+        .join('');
+
+      const ctaHtml = ctaLabel && ctaLink
+        ? `
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" class="vnt-cta-table" style="margin:26px 0 26px 0;">
+            <tr>
+              <td align="center" bgcolor="#0B1058" style="border-radius:8px;">
+                <a href="${escapeHtml(ctaLink)}" class="vnt-cta" style="display:inline-block;padding:13px 26px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;line-height:1.2;color:#FFFFFF;text-decoration:none;border-radius:8px;background-color:#0B1058;">${escapeHtml(ctaLabel)}</a>
+              </td>
+            </tr>
+          </table>
+        `
+        : '';
+
+      const detailBoxHtml = detailHtml
+        ? `
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 0 0;">
+            <tr>
+              <td bgcolor="#FAF9F6" style="background-color:#FAF9F6;border:1px solid #ECE8E0;border-radius:8px;padding:14px 16px;">
+                ${detailHtml}
+              </td>
+            </tr>
+          </table>
+        `
+        : '';
+
+      const fallbackHtml = ctaLink
+        ? `
+          <p style="margin:22px 0 0 0;font-size:12px;line-height:1.6;color:#64748B;">
+            Si el botón no funciona, copiá y pegá este enlace en tu navegador:<br>
+            <a href="${escapeHtml(ctaLink)}" style="color:#0B1058;text-decoration:underline;word-break:break-all;">${escapeHtml(ctaLink)}</a>
+          </p>
+        `
+        : '';
+
+      return `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${safeTitle}</title>
+  <style>
+    @media only screen and (max-width: 480px) {
+      .vnt-outer { padding: 20px 12px !important; }
+      .vnt-header { padding: 22px 24px 18px 24px !important; }
+      .vnt-divider-cell { padding: 0 24px !important; }
+      .vnt-body { padding: 22px 24px 28px 24px !important; }
+      .vnt-h1 { font-size: 20px !important; }
+      .vnt-cta-table, .vnt-cta { width: 100% !important; text-align: center !important; box-sizing: border-box !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:#F7F5F1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#334155;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F7F5F1">
+    <tr>
+      <td align="center" class="vnt-outer" style="padding:40px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;background-color:#FFFFFF;border:1px solid #E5E2DC;border-radius:12px;border-collapse:separate;">
+          <!-- Row 1: Vantegrate Logo Alone -->
+          <tr>
+            <td align="${headerAlign}" class="vnt-header" style="padding:28px 40px 22px 40px;background-color:#FFFFFF;border-radius:12px 12px 0 0;">
+              <img src="/assets/logo-vantegrate.png" width="152" height="32" alt="Vantegrate" style="display:block;margin:${logoMargin};border:0;outline:none;text-decoration:none;width:152px;height:auto;max-width:100%;">
+            </td>
+          </tr>
+          <!-- Subtle Inset Divider -->
+          <tr>
+            <td class="vnt-divider-cell" style="padding:0 40px;background-color:#FFFFFF;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="border-bottom:1px solid #EFECE6;height:1px;line-height:1px;font-size:1px;">&nbsp;</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Card Body (with Row 2 Prominent Client Identity Block above H1) -->
+          <tr>
+            <td class="vnt-body" style="padding:28px 40px 36px 40px;background-color:#FFFFFF;border-radius:0 0 12px 12px;">
+              ${clientIdentityHtml}
+              <h1 class="vnt-h1" style="margin:0 0 18px 0;font-size:22px;line-height:1.3;font-weight:600;letter-spacing:-0.02em;color:#0B1058;">${safeTitle}</h1>
+              ${paragraphsHtml}
+              ${ctaHtml}
+              ${detailBoxHtml}
+              ${fallbackHtml}
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0 0;">
+                <tr>
+                  <td style="border-top:1px solid #EFECE6;padding-top:20px;font-size:13px;line-height:1.55;color:#64748B;">
+                    ${safeFooter}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+        <!-- Enterprise Footer -->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;">
+          <tr>
+            <td align="center" style="padding:20px 16px 8px 16px;font-size:12px;line-height:1.6;color:#64748B;">
+              <span style="color:#475569;font-weight:500;">Vantegrate · ${safeTenant}</span><br>
+              Este es un correo automático. Por favor, no respondas a este mensaje.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+    }
+
+    const TEMPLATES = {
+      recovery: {
+        to: SAMPLE.oldEmail,
+        subject: 'Restablecer tu contraseña',
+        render: (hasTenantLogo, align) => buildEmailHtml({
+          tenantName: SAMPLE.tenant,
+          hasTenantLogo,
+          align,
+          title: 'Restablecé tu contraseña',
+          paragraphs: [
+            `Hola ${escapeHtml(SAMPLE.user)},`,
+            `Recibimos tu pedido para restablecer la contraseña de tu cuenta en <strong style="color:#0B1058;font-weight:600;">${escapeHtml(SAMPLE.tenant)}</strong>. Para elegir una nueva, hacé clic en el botón de abajo:`
+          ],
+          ctaLabel: 'Restablecer mi contraseña',
+          ctaLink: SAMPLE.link,
+          detailHtml: '<div style="font-size:13px;line-height:1.55;color:#475569;">Por seguridad, este enlace vence en <strong style="color:#0B1058;font-weight:600;">1 hora</strong> y solo se puede usar una vez.</div>',
+          footer: 'Si no fuiste vos quien lo pidió, ignorá este correo con tranquilidad: tu contraseña actual sigue intacta y tu cuenta está protegida.'
+        })
+      },
+      invitation: {
+        to: SAMPLE.oldEmail,
+        subject: `Te invitaron a Vantegrate · ${SAMPLE.tenant}`,
+        render: (hasTenantLogo, align) => buildEmailHtml({
+          tenantName: SAMPLE.tenant,
+          hasTenantLogo,
+          align,
+          title: `Te damos la bienvenida a ${SAMPLE.tenant}`,
+          paragraphs: [
+            `Hola ${escapeHtml(SAMPLE.user)},`,
+            `Te invitaron a sumarte al equipo de <strong style="color:#0B1058;font-weight:600;">${escapeHtml(SAMPLE.tenant)}</strong> en Vantegrate. Para activar tu cuenta y empezar a trabajar, creá tu contraseña desde acá:`
+          ],
+          ctaLabel: 'Crear mi contraseña',
+          ctaLink: SAMPLE.link,
+          detailHtml: '<div style="font-size:13px;line-height:1.55;color:#475569;">Este enlace vence en <strong style="color:#0B1058;font-weight:600;">48 horas</strong> y solo se puede usar una vez. Una vez que elijas tu contraseña, vas a poder ingresar siempre con este correo.</div>',
+          footer: 'Si no esperabas esta invitación, simplemente ignorá este correo y no se va a crear ningún acceso.'
+        })
+      },
+      email_change_confirmation: {
+        to: SAMPLE.newEmail,
+        subject: 'Confirmá tu nuevo correo',
+        render: (hasTenantLogo, align) => buildEmailHtml({
+          tenantName: SAMPLE.tenant,
+          hasTenantLogo,
+          align,
+          title: 'Confirmá tu nuevo correo',
+          paragraphs: [
+            `Hola ${escapeHtml(SAMPLE.user)},`,
+            `El equipo administrador de <strong style="color:#0B1058;font-weight:600;">${escapeHtml(SAMPLE.tenant)}</strong> pidió actualizar el correo de tu cuenta en Vantegrate a <strong style="color:#0B1058;font-weight:600;">${escapeHtml(SAMPLE.newEmail)}</strong>. Para confirmar que esta dirección es tuya, hacé clic acá:`
+          ],
+          ctaLabel: 'Confirmar mi nuevo correo',
+          ctaLink: SAMPLE.link,
+          detailHtml: '<div style="font-size:13px;line-height:1.55;color:#475569;">Este enlace vence en <strong style="color:#0B1058;font-weight:600;">24 horas</strong> y solo se puede usar una vez. Hasta que lo confirmes, seguís entrando con tu correo de siempre; después vas a ingresar con este.</div>',
+          footer: 'Si no esperabas este cambio, ignorá este correo con tranquilidad: no se va a modificar nada en tu cuenta.'
+        })
+      },
+      email_change_notice: {
+        to: SAMPLE.oldEmail,
+        subject: 'Pidieron cambiar tu correo',
+        render: (hasTenantLogo, align) => buildEmailHtml({
+          tenantName: SAMPLE.tenant,
+          hasTenantLogo,
+          align,
+          title: 'Te avisamos sobre un cambio de correo',
+          paragraphs: [
+            `Hola ${escapeHtml(SAMPLE.user)},`,
+            `Te escribimos para contarte que una persona administradora de <strong style="color:#0B1058;font-weight:600;">${escapeHtml(SAMPLE.tenant)}</strong> solicitó cambiar el correo de tu cuenta en Vantegrate. Quedate tranquilo: el cambio recién se aplica si se confirma desde la nueva dirección; mientras tanto seguís entrando como siempre.`
+          ],
+          detailHtml: `<div style="font-size:12px;line-height:1.4;color:#64748B;margin:0 0 4px 0;">Nuevo correo solicitado</div><div style="font-size:14px;line-height:1.4;font-weight:600;color:#0B1058;">${escapeHtml(SAMPLE.newEmail)}</div>`,
+          footer: `Si no esperabas este cambio o tenés alguna duda, avisale al equipo administrador de ${SAMPLE.tenant}.`
+        })
+      }
+    };
+
+    const frame = document.getElementById('preview-frame');
+    const shell = document.getElementById('preview-shell');
+    const envTo = document.getElementById('env-to');
+    const envSubject = document.getElementById('env-subject');
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const vpBtns = document.querySelectorAll('.vp-btn');
+    const logoBtns = document.querySelectorAll('.logo-btn');
+    const alignBtns = document.querySelectorAll('.align-btn');
+
+    let currentTpl = 'recovery';
+    let currentHasLogo = true;
+    let currentAlign = 'center';
+
+    function resizeFrame() {
+      try {
+        const doc = frame.contentDocument;
+        if (doc && doc.body) {
+          frame.style.height = Math.max(580, doc.body.scrollHeight + 4) + 'px';
+        }
+      } catch (_) {}
+    }
+
+    frame.addEventListener('load', resizeFrame);
+
+    function renderCurrent() {
+      const tpl = TEMPLATES[currentTpl];
+      if (!tpl) return;
+      envTo.textContent = tpl.to;
+      envSubject.textContent = tpl.subject;
+      frame.srcdoc = tpl.render(currentHasLogo, currentAlign);
+      tabBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.tpl === currentTpl));
+      logoBtns.forEach(btn => btn.classList.toggle('active', (btn.dataset.logo === 'with') === currentHasLogo));
+      alignBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.align === currentAlign));
+    }
+
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentTpl = btn.dataset.tpl;
+        renderCurrent();
+      });
+    });
+
+    alignBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentAlign = btn.dataset.align;
+        renderCurrent();
+      });
+    });
+
+    logoBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentHasLogo = btn.dataset.logo === 'with';
+        renderCurrent();
+      });
+    });
+
+    vpBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const isMobile = btn.dataset.vp === 'mobile';
+        shell.classList.toggle('mobile', isMobile);
+        vpBtns.forEach(b => b.classList.toggle('active', b === btn));
+        setTimeout(resizeFrame, 200);
+      });
+    });
+
+    renderCurrent();
+  </script>
+</body>
+</html>

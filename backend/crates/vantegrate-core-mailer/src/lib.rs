@@ -9,7 +9,8 @@ mod config;
 mod simulator;
 pub mod templates;
 
-use lettre::message::{Mailbox, MultiPart};
+use lettre::message::header::ContentType;
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -20,7 +21,7 @@ pub use config::{
 };
 #[cfg(feature = "test-util")]
 pub use simulator::{ReceivedMail, SmtpSimulator};
-pub use templates::MailContent;
+pub use templates::{InlineImage, MailContent, TenantLogo};
 
 /// Whether `address` is a mailbox the mailer can send to (RFC 5321 shape: at most 64 characters
 /// before the `@`, valid domain labels). Checked before anything is stored so a user is never
@@ -122,14 +123,29 @@ impl Mailer {
             Some(mail.to_name.clone()).filter(|n| !n.trim().is_empty()),
             mail.to.parse().map_err(|_| MailError::InvalidAddress)?,
         );
+        let body = if mail.content.inline_images.is_empty() {
+            MultiPart::alternative_plain_html(mail.content.text.clone(), mail.content.html.clone())
+        } else {
+            let mut related =
+                MultiPart::related().singlepart(SinglePart::html(mail.content.html.clone()));
+            for image in &mail.content.inline_images {
+                let content_type = ContentType::parse(&image.content_type).unwrap_or_else(|_| {
+                    ContentType::parse("application/octet-stream").expect("valid fallback mime")
+                });
+                related = related.singlepart(
+                    Attachment::new_inline(image.content_id.clone())
+                        .body(image.bytes.clone(), content_type),
+                );
+            }
+            MultiPart::alternative()
+                .singlepart(SinglePart::plain(mail.content.text.clone()))
+                .multipart(related)
+        };
         let message = Message::builder()
             .from(smtp.from.clone())
             .to(to)
             .subject(mail.content.subject.clone())
-            .multipart(MultiPart::alternative_plain_html(
-                mail.content.text.clone(),
-                mail.content.html.clone(),
-            ))
+            .multipart(body)
             .map_err(|_| MailError::InvalidAddress)?;
         match smtp.transport.send(message).await {
             Ok(_) => Ok(()),
@@ -220,7 +236,40 @@ mod tests {
         assert_eq!(m.subject, "Te invitaron a Vantegrate · Acme");
         assert!(m.text.contains("token=tok_123-abc"), "{}", m.text);
         assert!(m.html.contains("token=tok_123-abc"), "{}", m.html);
+        assert!(
+            m.inline_content_ids
+                .contains(&"vantegrate-logo".to_string()),
+            "{:?}",
+            m.inline_content_ids
+        );
         assert_eq!(sim.auth_attempts(), 1, "the credentials were presented");
+    }
+
+    #[tokio::test]
+    async fn a_configured_mailer_delivers_inline_tenant_logo_cid_when_present() {
+        let sim = SmtpSimulator::start().await;
+        let mailer = Mailer::new(&config(sim.port())).unwrap();
+        let tenant_logo = TenantLogo {
+            content_type: "image/png".into(),
+            bytes: vec![137, 80, 78, 71, 13, 10, 26, 10],
+        };
+        let msg = Mail {
+            to: "ana@example.test".into(),
+            to_name: "Ana Pérez".into(),
+            content: templates::recovery_with_logo(
+                "Bravik",
+                "Ana Pérez",
+                "https://bravik.vantegrate.test/restablecer-contrasena?token=tok_123",
+                1,
+                Some(&tenant_logo),
+            ),
+        };
+        mailer.send(&msg).await.unwrap();
+        let got = sim.received();
+        assert_eq!(got.len(), 1);
+        let ids = &got[0].inline_content_ids;
+        assert!(ids.contains(&"vantegrate-logo".to_string()), "{ids:?}");
+        assert!(ids.contains(&"tenant-logo".to_string()), "{ids:?}");
     }
 
     #[tokio::test]

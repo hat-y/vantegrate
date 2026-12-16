@@ -31,9 +31,9 @@ export function PasswordLinkCard({
       >
         <div className="flex items-center">
           <Image
-            src="/logo-vantegrate-white.png"
+            src="/logo-vantegrate-white.svg"
             alt="Vantegrate"
-            width={168}
+            width={169}
             height={36}
             unoptimized
             priority
@@ -54,7 +54,7 @@ export function PasswordLinkCard({
       <div className="flex min-w-0 flex-col">
         <div className="flex items-center bg-linear-to-br from-primary to-deep-navy px-4 py-3 text-surface min-[821px]:hidden">
           <Image
-            src="/logo-vantegrate-white.png"
+            src="/logo-vantegrate-white.svg"
             alt="Vantegrate"
             width={131}
             height={28}

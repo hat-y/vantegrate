@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wordmark Vantegrate · Comparación PNG vs SVG</title>
+  <style>
+    :root {
+      --bg: #F7F5F1;
+      --surface: #FFFFFF;
+      --surface-alt: #F1F5F9;
+      --primary: #0B1058;
+      --deep-navy: #060A2A;
+      --text: #0B1058;
+      --muted: #5C6470;
+      --border: #E2E8F0;
+      --success: #047857;
+      --success-soft: #D1FAE5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 28px 24px 64px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+    header h1 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+    header p { margin: 0; color: var(--muted); max-width: 72ch; font-size: 14px; line-height: 1.5; }
+    .metrics {
+      display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+    }
+    .pill.ok { background: var(--success-soft); border-color: transparent; color: var(--success); }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex; flex-direction: column; gap: 14px;
+      box-shadow: 0 1px 3px rgba(11, 16, 88, 0.05);
+    }
+    .card h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .card .sub { font-size: 12.5px; color: var(--muted); }
+
+    .stage-light {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 22px 24px;
+      display: flex; align-items: center; justify-content: center;
+      min-height: 112px;
+    }
+    .stage-header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      height: 56px;
+      padding: 0 20px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .stage-dark {
+      background: linear-gradient(135deg, var(--primary), var(--deep-navy));
+      border-radius: 12px;
+      padding: 32px;
+      display: flex; align-items: center; justify-content: space-between;
+      color: #fff;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .zoom-box {
+      overflow: hidden;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .fake-nav { display: flex; gap: 14px; font-size: 13px; color: var(--muted); font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Wordmark oficial Vantegrate: PNG original vs SVG</h1>
+      <p>
+        Vectorización exacta de <code>logo_v5.png</code> (colores <code>#0B105D</code> y <code>#FFA400</code>)
+        en <code>logo-vantegrate.svg</code> para el header interno de la app y <code>logo-vantegrate-white.svg</code> para el login.
+      </p>
+      <div class="metrics">
+        <span class="pill">Original PNG: 8334×2130 · 214 KB</span>
+        <span class="pill ok">Nuevo SVG: vectorial · 32.6 KB (−85 % peso)</span>
+        <span class="pill ok">Fidelidad RMSE: 0.047</span>
+      </div>
+    </header>
+
+    <div class="grid-2">
+      <section class="card">
+        <div>
+          <h2>Original (PNG · 214 KB)</h2>
+          <div class="sub">Tamaño real en header (36 px de alto)</div>
+        </div>
+        <div class="stage-header">
+          <img src="assets/logo_v5_ref.png" alt="Vantegrate PNG" style="height:36px;width:auto;" />
+          <div class="fake-nav"><span>Inicio</span><span>Sellium</span><span>Arconte</span></div>
+        </div>
+        <div class="zoom-box">
+          <img src="assets/logo_v5_ref.png" alt="Vantegrate PNG zoom" style="height:96px;width:auto;" />
+        </div>
+      </section>
+
+      <section class="card">
+        <div>
+          <h2>Nuevo SVG (32.6 KB)</h2>
+          <div class="sub">Tamaño real en header (36 px de alto) + zoom nítido</div>
+        </div>
+        <div class="stage-header">
+          <img src="assets/logo-vantegrate.svg" alt="Vantegrate SVG" style="height:36px;width:auto;" />
+          <div class="fake-nav"><span>Inicio</span><span>Sellium</span><span>Arconte</span></div>
+        </div>
+        <div class="zoom-box">
+          <img src="assets/logo-vantegrate.svg" alt="Vantegrate SVG zoom" style="height:96px;width:auto;" />
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div>
+        <h2>Login · Variante blanca en SVG (<code>logo-vantegrate-white.svg</code>)</h2>
+        <div class="sub">Misma geometría vectorial sobre el gradiente institucional (#0B1058 → #060A2A)</div>
+      </div>
+      <div class="stage-dark">
+        <img src="assets/logo-vantegrate-white.svg" alt="Vantegrate SVG blanco" style="height:44px;width:auto;" />
+        <img src="assets/logo-vantegrate-white.svg" alt="Vantegrate SVG blanco 80px" style="height:80px;width:auto;" />
+      </div>
+    </section>
+  </div>
+</body>
+</html>

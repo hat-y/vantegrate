@@ -141,10 +141,11 @@ export default function AppShell({
           <div className="flex flex-shrink-0 items-center gap-4">
             <Link href="/inicio" aria-label="Volver al inicio">
               <Image
-                src="/logo_v5.png"
+                src="/logo-vantegrate.svg"
                 alt="Vantegrate"
-                width={144}
+                width={169}
                 height={36}
+                unoptimized
                 priority
                 className="h-9 w-auto object-contain"
               />
