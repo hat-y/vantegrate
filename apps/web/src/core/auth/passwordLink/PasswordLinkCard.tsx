@@ -1,14 +1,14 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Image from 'next/image';
 import { useClientBrand } from '../clientBrand';
 import { AuthIllustration } from './AuthIllustration';
 
 /**
  * Split layout of the login and the password-link pages (user-onboarding S8, design
- * `design/auth-pages/02-panel-dividido.html`): brand panel on the left, the form on the right.
- * Up to 820 px the panel collapses into a compact header.
+ * `design/auth-pages/02-panel-dividido.html`): Vantegrate brand panel on the left,
+ * the client-branded form on the right. Up to 820 px the panel collapses into a compact header.
  */
 export function PasswordLinkCard({
   title,
@@ -20,21 +20,25 @@ export function PasswordLinkCard({
   children: React.ReactNode;
 }) {
   const brand = useClientBrand();
-  const client = brand?.name ?? null;
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
+  const showClientLogo = Boolean(brand?.logoUrl && brand.logoUrl !== failedLogoUrl);
+
   return (
     <div className="min-h-dvh bg-background text-text-main min-[821px]:grid min-[821px]:grid-cols-[5fr_6fr]">
       <aside
         aria-label="Vantegrate"
         className="relative hidden h-dvh flex-col overflow-hidden bg-linear-to-br from-primary to-deep-navy p-12 text-surface min-[821px]:sticky min-[821px]:top-0 min-[821px]:flex max-[1100px]:p-8"
       >
-        <div className="flex items-center gap-3">
-          <Image src="/icon.svg" alt="" width={44} height={44} unoptimized className="size-11 flex-none" />
-          <span className="text-xl font-bold leading-tight tracking-tight">Vantegrate</span>
-          {client ? (
-            <span className="ml-auto rounded-full border border-surface/35 px-3 py-1 text-xs font-semibold tracking-wide">
-              {client}
-            </span>
-          ) : null}
+        <div className="flex items-center">
+          <Image
+            src="/logo-vantegrate-white.svg"
+            alt="Vantegrate"
+            width={169}
+            height={36}
+            unoptimized
+            priority
+            className="h-9 w-auto flex-none"
+          />
         </div>
         <AuthIllustration className="pointer-events-none absolute -right-16 top-24 w-[520px] max-w-none opacity-95 max-[1100px]:-right-24 max-[1100px]:w-[440px]" />
         <div className="relative z-10 mt-auto max-w-[420px]">
@@ -42,30 +46,38 @@ export function PasswordLinkCard({
             Las conversaciones, las facturas y tu equipo, en un solo lugar.
           </h2>
           <p className="text-base text-primary-soft">
-            {client
-              ? `Entrá con tu correo de ${client} para seguir donde lo dejaste.`
-              : 'Entrá con tu correo para seguir donde lo dejaste.'}
+            Entrá con tu correo para seguir donde lo dejaste.
           </p>
         </div>
-        {brand ? (
-          <p className="relative z-10 mt-8 text-sm text-primary-soft">
-            Acceso para el equipo de {brand.name} · {brand.host}
-          </p>
-        ) : null}
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <div className="flex items-center gap-3 bg-linear-to-br from-primary to-deep-navy px-4 py-3 text-surface min-[821px]:hidden">
-          <Image src="/icon.svg" alt="" width={36} height={36} unoptimized className="size-9 flex-none" />
-          <span className="text-base font-bold leading-tight tracking-tight">Vantegrate</span>
-          {client ? (
-            <span className="ml-auto rounded-full border border-surface/35 px-3 py-1 text-xs font-semibold tracking-wide">
-              {client}
-            </span>
-          ) : null}
+        <div className="flex items-center bg-linear-to-br from-primary to-deep-navy px-4 py-3 text-surface min-[821px]:hidden">
+          <Image
+            src="/logo-vantegrate-white.svg"
+            alt="Vantegrate"
+            width={131}
+            height={28}
+            unoptimized
+            priority
+            className="h-7 w-auto flex-none"
+          />
         </div>
         <main className="flex flex-1 items-start justify-center px-4 pb-10 pt-6 min-[821px]:items-center min-[821px]:px-6 min-[821px]:py-12">
           <div className="w-full max-w-100">
+            {showClientLogo && brand?.logoUrl ? (
+              <div className="mb-5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={brand.logoUrl}
+                  alt={brand.name}
+                  width={brand.logoWidth ?? undefined}
+                  height={brand.logoHeight ?? undefined}
+                  onError={() => setFailedLogoUrl(brand.logoUrl)}
+                  className="max-h-12 max-w-[200px] w-auto object-contain"
+                />
+              </div>
+            ) : null}
             <h1 className="mb-2 text-2xl font-bold leading-tight tracking-tight min-[821px]:text-[28px]">
               {title}
             </h1>

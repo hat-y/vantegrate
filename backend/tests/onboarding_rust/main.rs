@@ -302,7 +302,20 @@ async fn inviting_a_user_sends_exactly_one_email_with_a_working_link_and_stores_
     );
     assert!(mail.text.contains("Crear mi contraseña"), "{}", mail.text);
     assert!(mail.text.contains("48 horas"), "{}", mail.text);
-    assert!(mail.html.contains("Crear mi contraseña") && !mail.html.contains("<img"));
+    assert!(mail.html.contains("Crear mi contraseña"), "{}", mail.html);
+    assert!(
+        mail.html.contains("src=\"cid:vantegrate-logo\""),
+        "{}",
+        mail.html
+    );
+    assert!(!mail.html.contains("<script"), "{}", mail.html);
+    for segment in mail.html.split("src=\"").skip(1) {
+        let src = segment.split('"').next().unwrap_or("");
+        assert!(
+            src.starts_with("cid:"),
+            "email images must be inline cid: only, got {src:?}"
+        );
+    }
     let link = mailbox::link_of(mail);
     assert!(
         link.starts_with("http://acme.localhost:3000/restablecer-contrasena?token="),

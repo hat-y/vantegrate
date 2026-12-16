@@ -17,6 +17,7 @@ use tower_http::catch_panic::CatchPanicLayer;
 use vantegrate_core_types::arconte::PROCESS_BODY_LIMIT;
 use vantegrate_core_types::arconte_documents::UPLOAD_BODY_LIMIT;
 use vantegrate_core_types::media::MEDIA_UPLOAD_BODY_LIMIT;
+use vantegrate_core_types::settings::COMPANY_LOGO_BODY_LIMIT;
 
 use std::time::Duration;
 
@@ -77,6 +78,13 @@ fn is_arconte_upload(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == ARCONTE_UPLOAD_PATH
 }
 
+/// `POST /api/v1/admin/settings/company/logo`: up to 2 MiB logo plus multipart framing.
+pub const COMPANY_LOGO_UPLOAD_PATH: &str = "/api/v1/admin/settings/company/logo";
+
+fn is_company_logo_upload(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == COMPANY_LOGO_UPLOAD_PATH
+}
+
 /// Body limit of this request: the global one, or the route-scoped one of a large-body route.
 fn body_limit_for(req: &Request, limits: &Limits) -> usize {
     if is_arconte_upload(req) {
@@ -85,6 +93,8 @@ fn body_limit_for(req: &Request, limits: &Limits) -> usize {
         limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
     } else if is_media_upload(req) {
         limits.max_body_bytes.max(MEDIA_UPLOAD_BODY_LIMIT)
+    } else if is_company_logo_upload(req) {
+        limits.max_body_bytes.max(COMPANY_LOGO_BODY_LIMIT)
     } else if is_vantios_upload(req) {
         limits
             .max_body_bytes

@@ -61,13 +61,7 @@ async fn a_credential_is_validated_then_stored_encrypted_replaced_removed_and_ne
 
     let none = credentials(Method::GET, "", &token, None).await;
     none.assert_status(200);
-    assert_eq!(
-        none.body,
-        json!({"credentials": [{
-            "provider": "openrouter", "label": "OpenRouter", "configured": false,
-            "last4": null, "validatedAt": null, "updatedAt": null,
-        }]})
-    );
+    assert_eq!(none.body, json!({"credentials": []}));
 
     // Set: the stand-in saw THIS key once, and the answer carries only the last four characters.
     let checks = stub::key_checks_count();
@@ -158,8 +152,8 @@ async fn a_credential_is_validated_then_stored_encrypted_replaced_removed_and_ne
         .await
         .assert_status(200);
     assert_eq!(
-        openrouter(&credentials(Method::GET, "", &token, None).await)["configured"],
-        false
+        credentials(Method::GET, "", &token, None).await.body,
+        json!({"credentials": []})
     );
 }
 
@@ -216,18 +210,42 @@ async fn a_secret_openrouter_refuses_or_cannot_check_is_never_stored_and_a_bad_r
         assert_eq!(res.status, 400, "{bad}: {}", res.body);
         assert!(!res.body.to_string().contains("12345678901234567890"));
     }
-    // A provider nobody supports.
+    // Invalid provider identifiers are refused with 400.
     credentials(
         Method::PUT,
-        "/twilio",
+        "/Bad_Key",
         &token,
         Some(json!({"secret": TENANT_KEY})),
     )
     .await
-    .assert_status(404);
-    credentials(Method::DELETE, "/twilio", &token, None)
+    .assert_status(400);
+    credentials(Method::DELETE, "/_invalid", &token, None)
         .await
-        .assert_status(404);
+        .assert_status(400);
+
+    // Custom external credentials store cleanly without calling OpenRouter, then remove cleanly.
+    let custom = credentials(
+        Method::PUT,
+        "/erp_bravik",
+        &token,
+        Some(json!({
+            "label": "ERP Bravik",
+            "authType": "header",
+            "headerName": "X-API-Key",
+            "baseUrl": "https://api.erp.bravik.com.ar",
+            "secret": "erp_secret_8c2d"
+        })),
+    )
+    .await;
+    custom.assert_status(200);
+    assert_eq!(custom.body["provider"], "erp_bravik");
+    assert_eq!(custom.body["authType"], "header");
+    assert_eq!(custom.body["headerName"], "X-API-Key");
+    assert_eq!(custom.body["last4"], "8c2d");
+    assert!(!custom.body.to_string().contains("erp_secret_8c2d"));
+    credentials(Method::DELETE, "/erp_bravik", &token, None)
+        .await
+        .assert_status(200);
     assert_eq!(stub::key_checks_count(), checks);
     assert!(stored().await.is_empty());
 }

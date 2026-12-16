@@ -5,7 +5,7 @@
  * Colors and radii come only from the design-system tokens (Tailwind theme of `sellium.css`).
  */
 
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentPropsWithRef, type ReactNode } from 'react';
 
 export const FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1';
@@ -22,7 +22,7 @@ const VARIANT: Record<Variant, string> = {
   ghost: 'border border-transparent bg-transparent text-text-main hover:bg-surface-alt text-xs px-3',
 };
 
-interface BtnProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface BtnProps extends ComponentPropsWithRef<'button'> {
   variant?: Variant;
   size?: 'md' | 'sm' | 'icon';
 }

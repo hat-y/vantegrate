@@ -1,48 +1,68 @@
 'use client';
 
 /**
- * Mesa de entrada (Arconte): drop zone + upload panel, origin chips, status filters, period,
- * search, the documents table and the export menu. Mirrors design/arconte-os/01-mesa-de-entrada.
+ * Mesa de entrada (Arconte): full-width drop zone + upload panel, shared FilterPanel (period,
+ * origin, document type, supplier, amount, date), status filters, search, server-backed sort
+ * and pagination (`10 / 20 / 50 / 100`, default `20`), and unified responsive `DataTable`.
  *
- * One list request per (period, origin, search); the status and "Con alertas" filters narrow that
- * list in the browser, so every chip shows its count and a status change costs no request. Period,
- * origin, search and status live in the URL, so a reload keeps them. The list is polled while any
- * document is `processing`, and a new filter keeps the previous rows until the next answer arrives.
+ * Period, filters, search, status, sort, page, and pageSize live in the URL so reload keeps
+ * the exact view. The list polls while any document is `processing`, and `keepPreviousData`
+ * avoids flashing empty states while fetching the next page or sort order.
  */
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, Columns3, Download, Search, Upload, X } from 'lucide-react';
 import {
-  ChevronDown,
-  Download,
-  Columns3,
-  Filter,
-  Search,
-  Upload,
-  X,
-} from 'lucide-react';
+  DataTablePagination,
+  TABLE_PAGE_SIZE_OPTIONS,
+  type DataTableSort,
+  type SortDirection,
+} from '@/core/components/ui/DataTable';
 import { useToast } from '@/core/components/ui/Toast';
 import { arconteDocuments, exportDocuments } from '../lib/client';
+import type { ArconteServerFilters } from '../lib/arconteFilterCatalog';
 import {
   DEFAULT_DAYS,
   DEFAULT_THRESHOLD,
+  DOCUMENT_TYPE_LABEL,
   EXPORT_FORMATS,
   PERIODS,
   SOURCE_LABEL,
-  SOURCE_LONG_LABEL,
   STATUS_LABEL,
   type DocumentSource,
   type DocumentStatus,
 } from '../lib/contract';
 import { useUploads, type UploadNotice } from '../lib/useUploads';
-import { inboxDays, oneOf, useUrlPatch } from '../lib/urlState';
-import DocumentsTable, { COLUMN_LABEL, SOURCE_ICON, isExportable, type ColumnKey } from './DocumentsTable';
+import { dateParam, inboxDays, oneOf, useUrlPatch } from '../lib/urlState';
+import ArconteFilterPanelTrigger from './ArconteFilterPanelTrigger';
+import DocumentsTable, { COLUMN_LABEL, isExportable, type ColumnKey } from './DocumentsTable';
 import UploadPanel from './UploadPanel';
 import { Btn, Card, FOCUS, useDismiss, useFocusTrap } from './ui';
 
 const POLL_MS = 4000;
 const FRESH_MS = 9000;
+const DEFAULT_PAGE_SIZE = 20;
 const SOURCES: DocumentSource[] = ['upload', 'whatsapp', 'email'];
+const VALID_SORT_KEYS = new Set([
+  'code',
+  'supplierName',
+  'issueDate',
+  'totalAmount',
+  'confidence',
+  'status',
+  'alertCount',
+]);
+
+const SORT_LABELS: Record<string, string> = {
+  code: 'Documento',
+  supplierName: 'Proveedor',
+  issueDate: 'Fecha',
+  totalAmount: 'Total',
+  confidence: 'Confianza',
+  status: 'Estado',
+  alertCount: 'Alertas',
+};
 
 type StatusFilter = 'all' | DocumentStatus | 'alerts';
 
@@ -68,14 +88,29 @@ const FILTER_NAME: Record<StatusFilter, string> = {
   alerts: 'Con alertas',
 };
 
-const ORIGIN_HINT: Record<DocumentSource, string> = {
-  upload: 'Arrastrar o elegir archivos',
-  whatsapp: 'Documentos que llegan por WhatsApp',
-  email: 'Documentos que llegan por correo',
-};
-
 function readStatus(raw: string | null): StatusFilter {
   return FILTERS.some((f) => f.key === raw) ? (raw as StatusFilter) : 'all';
+}
+
+function readSort(raw: string | null): DataTableSort | null {
+  if (!raw) return null;
+  const [key, dir] = raw.split(':');
+  if (!key || !VALID_SORT_KEYS.has(key)) return null;
+  const direction: SortDirection = dir === 'desc' ? 'desc' : 'asc';
+  return { key, direction };
+}
+
+function readPositiveInt(raw: string | null, fallback: number, max = 10_000): number {
+  if (!raw) return fallback;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(n, max);
+}
+
+function readNumericParam(raw: string | null): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  return /^-?\d+(\.\d+)?$/.test(trimmed) ? trimmed : '';
 }
 
 function triggerDownload(blob: Blob, fileName: string) {
@@ -99,30 +134,119 @@ export default function InboxPage() {
     queryKey: ['arconte', 'settings'],
     queryFn: ({ signal }) => arconteDocuments.settings(signal),
   });
+
   const periodChoice = inboxDays(sp.get('days'));
   const days = periodChoice ?? settings.data?.defaultDays ?? (settings.isError ? DEFAULT_DAYS : null);
   const threshold = settings.data?.confidenceThreshold ?? DEFAULT_THRESHOLD;
 
   const origin = oneOf(sp.get('source'), SOURCES);
+  const documentType = sp.get('documentType');
+  const validDocType = documentType && documentType in DOCUMENT_TYPE_LABEL ? documentType : null;
+  const supplier = (sp.get('supplier') ?? '').trim();
+  const minTotal = readNumericParam(sp.get('minTotal'));
+  const maxTotal = readNumericParam(sp.get('maxTotal'));
+  const dateFrom = dateParam(sp.get('dateFrom'));
+  const dateTo = dateParam(sp.get('dateTo'));
   const filter = readStatus(sp.get('status'));
+  const sort = readSort(sp.get('sort'));
+  const page = readPositiveInt(sp.get('page'), 1);
+  const pageSize = readPositiveInt(sp.get('pageSize'), DEFAULT_PAGE_SIZE, 100);
   const [search, setSearch] = useState(() => sp.get('q') ?? '');
   const query = useDeferredValue(search.trim());
 
-  function setOrigin(next: DocumentSource | null) {
+  const serverFilters = useMemo<ArconteServerFilters>(
+    () => ({
+      days: periodChoice,
+      source: origin,
+      documentType: validDocType,
+      supplier,
+      minTotal,
+      maxTotal,
+      dateFrom,
+      dateTo,
+    }),
+    [periodChoice, origin, validDocType, supplier, minTotal, maxTotal, dateFrom, dateTo],
+  );
+
+  function applyServerFilters(next: ArconteServerFilters) {
     replace((p) => {
-      if (next) p.set('source', next);
+      if (next.days !== null) p.set('days', String(next.days));
+      else p.delete('days');
+      if (next.source) p.set('source', next.source);
       else p.delete('source');
+      if (next.documentType) p.set('documentType', next.documentType);
+      else p.delete('documentType');
+      if (next.supplier) p.set('supplier', next.supplier);
+      else p.delete('supplier');
+      if (next.minTotal) p.set('minTotal', next.minTotal);
+      else p.delete('minTotal');
+      if (next.maxTotal) p.set('maxTotal', next.maxTotal);
+      else p.delete('maxTotal');
+      if (next.dateFrom) p.set('dateFrom', next.dateFrom);
+      else p.delete('dateFrom');
+      if (next.dateTo) p.set('dateTo', next.dateTo);
+      else p.delete('dateTo');
+      p.delete('page');
     });
   }
+
+  function clearSingleParam(key: string) {
+    replace((p) => {
+      p.delete(key);
+      p.delete('page');
+    });
+  }
+
   function setFilter(next: StatusFilter) {
     replace((p) => {
       if (next === 'all') p.delete('status');
       else p.set('status', next);
+      p.delete('page');
     });
   }
+
   function setPeriodChoice(next: number) {
     replace((p) => {
       p.set('days', String(next));
+      p.delete('page');
+    });
+  }
+
+  function setSortChoice(next: DataTableSort | null) {
+    replace((p) => {
+      if (next) p.set('sort', `${next.key}:${next.direction}`);
+      else p.delete('sort');
+      p.delete('page');
+    });
+  }
+
+  function setPageChoice(next: number) {
+    replace((p) => {
+      if (next <= 1) p.delete('page');
+      else p.set('page', String(next));
+    });
+  }
+
+  function setPageSizeChoice(next: number) {
+    replace((p) => {
+      if (next === DEFAULT_PAGE_SIZE) p.delete('pageSize');
+      else p.set('pageSize', String(next));
+      p.delete('page');
+    });
+  }
+
+  function clearAllExtraFilters() {
+    setSearch('');
+    replace((p) => {
+      p.delete('source');
+      p.delete('documentType');
+      p.delete('supplier');
+      p.delete('minTotal');
+      p.delete('maxTotal');
+      p.delete('dateFrom');
+      p.delete('dateTo');
+      p.delete('q');
+      p.delete('page');
     });
   }
 
@@ -132,8 +256,10 @@ export default function InboxPage() {
     replace((p) => {
       if (query) p.set('q', query);
       else p.delete('q');
+      p.delete('page');
     });
   }, [query, replace, sp]);
+
   const [hiddenCols, setHiddenCols] = useState<ReadonlySet<ColumnKey>>(new Set());
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
@@ -149,10 +275,8 @@ export default function InboxPage() {
   const uploads = useUploads({
     notify,
     onAccepted: (id) => {
-      // A new document is only visible when nothing hides it: show everything again.
       setFilter('all');
-      setSearch('');
-      setOrigin(null);
+      clearAllExtraFilters();
       setFresh((prev) => new Set(prev).add(id));
       setTimeout(
         () =>
@@ -168,35 +292,79 @@ export default function InboxPage() {
   });
   const { onDocuments } = uploads;
 
+  const sortParam = sort ? `${sort.key}:${sort.direction}` : undefined;
+  const statusParam = filter !== 'all' && filter !== 'alerts' ? filter : undefined;
+  const alertsOnlyParam = filter === 'alerts' ? true : undefined;
+
   const list = useQuery({
-    queryKey: ['arconte', 'documents', { days, origin, q: query }],
+    queryKey: [
+      'arconte',
+      'documents',
+      {
+        days,
+        status: statusParam,
+        alertsOnly: alertsOnlyParam,
+        source: origin,
+        documentType: validDocType,
+        supplier,
+        minTotal,
+        maxTotal,
+        dateFrom,
+        dateTo,
+        q: query,
+        sort: sortParam,
+        page,
+        pageSize,
+      },
+    ],
     enabled: days !== null,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       const out = await arconteDocuments.list(
         {
           days: days as number,
+          status: statusParam,
+          alertsOnly: alertsOnlyParam,
           source: origin ?? undefined,
+          documentType: validDocType ?? undefined,
+          supplier: supplier || undefined,
+          minTotal: minTotal || undefined,
+          maxTotal: maxTotal || undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
           q: query || undefined,
+          sort: sortParam,
+          page,
+          pageSize,
         },
         signal,
       );
       onDocuments(out.documents);
       return out;
     },
-    refetchInterval: (q) => (q.state.data?.documents.some((d) => d.status === 'processing') ? POLL_MS : false),
+    refetchInterval: (q) =>
+      q.state.data?.documents.some((d) => d.status === 'processing') ? POLL_MS : false,
   });
 
   const docs = useMemo(() => list.data?.documents ?? [], [list.data]);
+  // Defensive client narrowing while `keepPreviousData` holds the previous filter's page.
   const visible = useMemo(() => {
     if (filter === 'all') return docs;
     if (filter === 'alerts') return docs.filter((d) => d.alertCount > 0);
     return docs.filter((d) => d.status === filter);
   }, [docs, filter]);
 
+  const allStatusTotal = useMemo(() => {
+    const byStatus = list.data?.counts.byStatus;
+    if (!byStatus) return list.data?.total ?? 0;
+    return Object.values(byStatus).reduce((sum, n) => sum + n, 0);
+  }, [list.data]);
+
   const countOf = (key: StatusFilter): number => {
-    if (key === 'all') return list.data?.total ?? 0;
-    if (key === 'alerts') return docs.filter((d) => d.alertCount > 0).length;
+    if (key === 'all') return allStatusTotal;
+    if (key === 'alerts') {
+      return list.data?.counts.alerts ?? docs.filter((d) => d.alertCount > 0).length;
+    }
     return list.data?.counts.byStatus[key] ?? 0;
   };
 
@@ -241,18 +409,20 @@ export default function InboxPage() {
     }
   }
 
-  // ── Popovers ────────────────────────────────────────────────────────
-  const [popover, setPopover] = useState<'filters' | 'columns' | null>(null);
-  const closePopover = useCallback(() => setPopover(null), []);
-  const popoverRef = useDismiss(popover !== null, closePopover);
-  const filtersTrap = useFocusTrap<HTMLDivElement>(popover === 'filters');
-  const columnsTrap = useFocusTrap<HTMLDivElement>(popover === 'columns');
+  // ── Columnas popover ────────────────────────────────────────────────
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const closeColumns = useCallback(() => setColumnsOpen(false), []);
+  const columnsRef = useDismiss(columnsOpen, closeColumns);
+  const columnsTrap = useFocusTrap<HTMLDivElement>(columnsOpen);
 
   const base = list.data;
   const baseCount = base?.total ?? 0;
-  const noFilters = filter === 'all' && !origin && !query;
+  const hasExtraFilters = Boolean(
+    origin || validDocType || supplier || minTotal || maxTotal || dateFrom || dateTo || query,
+  );
+  const noFilters = filter === 'all' && !hasExtraFilters;
   const periodLabel = PERIODS.find((p) => p.days === days)?.label ?? `Últimos ${days} días`;
-  const truncated = base !== undefined && base.total > docs.length;
+  const summary = base?.summary;
 
   function pickFiles(files: FileList | File[] | null) {
     const arr = files ? Array.from(files) : [];
@@ -260,8 +430,6 @@ export default function InboxPage() {
     setPanelOpen(true);
     uploads.addFiles(arr);
   }
-
-  const summary = base?.summary;
 
   // "/" focuses the search (as in every list of the app), unless the person is typing somewhere.
   useEffect(() => {
@@ -277,32 +445,35 @@ export default function InboxPage() {
   }, []);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-bold tracking-tight text-text-main">Mesa de entrada</h1>
-        <div className="flex items-center gap-3">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-text-main @max-[639px]/workspace:text-xl">
+          Mesa de entrada
+        </h1>
+        <div className="flex flex-wrap items-center gap-2 @max-[639px]/workspace:grid @max-[639px]/workspace:w-full @max-[639px]/workspace:grid-cols-2">
           <div ref={menuRef} className="relative">
             <Btn
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               disabled={exportCount === 0 || exporting}
               title="Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados"
+              className="@max-[639px]/workspace:min-h-11 @max-[639px]/workspace:w-full @max-[639px]/workspace:!px-2.5 @max-[639px]/workspace:!text-xs"
               onClick={() => setMenuOpen((o) => !o)}
             >
-              <Download className="size-4" aria-hidden="true" />
-              <span>
+              <Download className="size-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">
                 {selected.size
                   ? `Exportar seleccionados (${selected.size})`
                   : `Exportar aprobados (${readyToExport})`}
               </span>
-              <ChevronDown className="size-4" aria-hidden="true" />
+              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
             </Btn>
             {menuOpen ? (
               <ul
                 ref={menuTrap}
                 role="menu"
                 aria-label="Formato de exportación"
-                className="absolute right-0 top-11 z-40 m-0 min-w-[340px] list-none rounded-xl border border-border-subtle bg-surface p-1 shadow-modal"
+                className="absolute right-0 top-11 z-40 m-0 min-w-[300px] max-w-[calc(100vw-2rem)] list-none rounded-xl border border-border-subtle bg-surface p-1 shadow-modal"
               >
                 <li
                   role="presentation"
@@ -329,13 +500,21 @@ export default function InboxPage() {
               </ul>
             ) : null}
           </div>
-          <Btn variant="primary" onClick={() => fileInput.current?.click()}>
+          <Btn
+            variant="primary"
+            className="@max-[639px]/workspace:min-h-11 @max-[639px]/workspace:w-full @max-[639px]/workspace:!px-2.5 @max-[639px]/workspace:!text-xs"
+            onClick={() => fileInput.current?.click()}
+          >
             + Subir documentos
           </Btn>
         </div>
       </div>
 
-      <section aria-label="Ingreso de documentos" className="flex items-stretch gap-3">
+      {/* Full-width dropzone on desktop/laptop/tablet; hidden on narrow mobile where "+ Subir documentos" is primary */}
+      <section
+        aria-label="Ingreso de documentos"
+        className="@max-[639px]/workspace:hidden"
+      >
         <div
           data-testid="arconte-dropzone"
           data-over={dragging}
@@ -357,74 +536,50 @@ export default function InboxPage() {
             pickFiles(ev.dataTransfer?.files ?? null);
           }}
           className={[
-            'flex min-w-0 flex-1 items-center gap-3 rounded-xl border-2 border-dashed px-4 py-2.5 transition-colors',
-            dragging ? 'border-solid border-primary bg-primary-soft' : 'border-border-strong bg-surface',
+            'flex min-w-0 items-center gap-3 rounded-xl border-2 border-dashed px-4 py-3 transition-colors',
+            dragging
+              ? 'border-solid border-primary bg-primary-soft'
+              : 'border-border-strong bg-surface',
           ].join(' ')}
         >
-          <span aria-hidden="true" className="grid size-9 flex-none place-items-center rounded-full bg-primary-soft text-primary">
+          <span
+            aria-hidden="true"
+            className="grid size-9 flex-none place-items-center rounded-full bg-primary-soft text-primary"
+          >
             <Upload className="size-[18px]" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="font-display text-base font-bold leading-[22px] tracking-tight">Soltá los documentos acá</h2>
-            <p className="text-[13px] leading-[18px] text-text-muted">PDF, JPG, PNG o WEBP · hasta 4 MB por archivo</p>
+            <h2 className="font-display text-base font-bold leading-[22px] tracking-tight">
+              Soltá los documentos acá
+            </h2>
+            <p className="text-[13px] leading-[18px] text-text-muted">
+              PDF, JPG, PNG o WEBP · hasta 4 MB por archivo
+            </p>
           </div>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            accept=".pdf,.png,.jpg,.jpeg,.webp"
-            className="sr-only"
-            tabIndex={-1}
-            aria-label="Elegir documentos"
-            onChange={(ev) => {
-              pickFiles(ev.target.files);
-              ev.target.value = '';
-            }}
-          />
         </div>
-        <Card role="group" aria-labelledby="arconte-origin-title" className="flex flex-none items-center gap-1 py-1.5 pl-3.5 pr-2">
-          <h2 id="arconte-origin-title" className="whitespace-nowrap text-xs font-semibold text-text-muted">
-            Filtrar por origen
-          </h2>
-          <div className="flex gap-1">
-            {SOURCES.map((src) => {
-              const Icon = SOURCE_ICON[src] ?? Upload;
-              const n = base?.counts.bySource[src] ?? 0;
-              const on = origin === src;
-              return (
-                <button
-                  key={src}
-                  type="button"
-                  aria-pressed={on}
-                  title={ORIGIN_HINT[src]}
-                  onClick={() => setOrigin(on ? null : src)}
-                  className={[
-                    'flex min-h-10 items-center gap-2 rounded-lg border px-2.5 py-1 text-left hover:bg-surface-alt',
-                    FOCUS,
-                    on ? 'border-primary/40 bg-primary-soft' : 'border-transparent',
-                  ].join(' ')}
-                >
-                  <span className={['grid size-7 place-items-center rounded-full', on ? 'bg-surface' : 'bg-surface-alt'].join(' ')}>
-                    <Icon className="size-4" aria-hidden="true" />
-                  </span>
-                  <b className="whitespace-nowrap text-sm font-semibold">{SOURCE_LONG_LABEL[src]}</b>
-                  <span
-                    aria-label={`${n} documentos`}
-                    className="rounded-md border border-border-subtle bg-surface-alt px-2 text-xs font-semibold leading-4 tabular-nums"
-                  >
-                    {n}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </Card>
       </section>
 
-      <Card aria-label="Documentos recibidos">
-        <div className="relative z-10 flex items-center gap-3 border-b border-border-subtle bg-surface-workspace px-4 py-3">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-text-muted" aria-hidden="true" />
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        accept=".pdf,.png,.jpg,.jpeg,.webp"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="Elegir documentos"
+        onChange={(ev) => {
+          pickFiles(ev.target.files);
+          ev.target.value = '';
+        }}
+      />
+
+      <Card aria-label="Documentos recibidos" className="!overflow-visible">
+        <div className="relative z-10 flex flex-wrap items-center gap-2.5 rounded-t-xl border-b border-border-subtle bg-surface-workspace px-4 py-3 @max-[639px]/workspace:px-3">
+          <div className="relative min-w-0 flex-1 basis-[220px] @max-[639px]/workspace:basis-full">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted"
+              aria-hidden="true"
+            />
             <input
               ref={searchInput}
               type="search"
@@ -436,59 +591,49 @@ export default function InboxPage() {
               onKeyDown={(ev) => {
                 if (ev.key === 'Escape') setSearch('');
               }}
-              className={`h-9 w-full rounded-md border border-border-subtle bg-surface pl-9 pr-3 text-sm placeholder:text-text-muted ${FOCUS}`}
+              className={`h-9 w-full rounded-md border border-border-subtle bg-surface pl-9 pr-3 text-sm placeholder:text-text-muted @max-[639px]/workspace:h-10 ${FOCUS}`}
             />
           </div>
-          <div ref={popoverRef} className="flex items-center gap-3">
-            <div className="relative">
-              <Btn
-                aria-expanded={popover === 'filters'}
-                aria-controls="arconte-popover-filters"
-                className="!px-3 !text-xs"
-                onClick={() => setPopover((p) => (p === 'filters' ? null : 'filters'))}
+
+          <div className="flex items-center gap-2 @max-[639px]/workspace:grid @max-[639px]/workspace:w-full @max-[639px]/workspace:grid-cols-[auto_1fr]">
+            <ArconteFilterPanelTrigger
+              filters={serverFilters}
+              sourceCounts={base?.counts.bySource}
+              onApply={applyServerFilters}
+            />
+
+            {/* Mobile sort selector (aligned cleanly beside Filtros on narrow containers) */}
+            <div className="hidden min-w-0 @max-[639px]/workspace:block">
+              <select
+                aria-label="Ordenar documentos"
+                value={sortParam ?? ''}
+                onChange={(ev) => setSortChoice(readSort(ev.target.value || null))}
+                className={`h-10 w-full rounded-md border border-border-subtle bg-surface px-2.5 text-xs font-semibold text-text-main ${FOCUS}`}
               >
-                <Filter className="size-4" aria-hidden="true" />
-                Filtros
-              </Btn>
-              {popover === 'filters' ? (
-                <div
-                  ref={filtersTrap}
-                  id="arconte-popover-filters"
-                  className="absolute right-0 top-11 z-40 min-w-[260px] rounded-xl border border-border-subtle bg-surface p-3 shadow-modal"
-                >
-                  <h3 className="mb-2 font-display text-sm font-bold">Filtros</h3>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">Recibidos</span>
-                    <select
-                      value={days ?? DEFAULT_DAYS}
-                      onChange={(ev) => setPeriodChoice(Number(ev.target.value))}
-                      className={`h-9 rounded-md border border-border-strong bg-surface px-2.5 text-sm ${FOCUS}`}
-                    >
-                      {PERIODS.map((p) => (
-                        <option key={p.days} value={p.days}>
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              ) : null}
+                <option value="">Ordenar: Recientes</option>
+                <option value="supplierName:asc">Proveedor (A–Z)</option>
+                <option value="issueDate:desc">Fecha (más nueva)</option>
+                <option value="totalAmount:desc">Total (mayor primero)</option>
+                <option value="totalAmount:asc">Total (menor primero)</option>
+                <option value="confidence:asc">Confianza (menor primero)</option>
+              </select>
             </div>
-            <div className="relative">
+
+            <div ref={columnsRef} className="relative @max-[639px]/workspace:hidden">
               <Btn
-                aria-expanded={popover === 'columns'}
+                aria-expanded={columnsOpen}
                 aria-controls="arconte-popover-columns"
                 className="!px-3 !text-xs"
-                onClick={() => setPopover((p) => (p === 'columns' ? null : 'columns'))}
+                onClick={() => setColumnsOpen((o) => !o)}
               >
                 <Columns3 className="size-4" aria-hidden="true" />
                 Columnas
               </Btn>
-              {popover === 'columns' ? (
+              {columnsOpen ? (
                 <div
                   ref={columnsTrap}
                   id="arconte-popover-columns"
-                  className="absolute right-0 top-11 z-40 min-w-[260px] rounded-xl border border-border-subtle bg-surface p-3 shadow-modal"
+                  className="absolute right-0 top-11 z-40 min-w-[240px] rounded-xl border border-border-subtle bg-surface p-3 shadow-modal"
                 >
                   <h3 className="mb-2 font-display text-sm font-bold">Columnas</h3>
                   {(Object.keys(COLUMN_LABEL) as ColumnKey[]).map((c) => (
@@ -515,7 +660,10 @@ export default function InboxPage() {
           </div>
         </div>
 
-        <div aria-label="Filtros activos" className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-2">
+        <div
+          aria-label="Filtros activos"
+          className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-2 @max-[639px]/workspace:px-3"
+        >
           <span className="inline-flex items-center rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium">
             Recibidos: {periodLabel}
           </span>
@@ -523,11 +671,77 @@ export default function InboxPage() {
             <button
               type="button"
               aria-label={`Quitar filtro de origen ${SOURCE_LABEL[origin]}`}
-              onClick={() => setOrigin(null)}
-              className={`inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium hover:border-primary/40 ${FOCUS}`}
+              onClick={() => clearSingleParam('source')}
+              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
             >
               Origen: {SOURCE_LABEL[origin]}
-              <X className="size-3 text-text-muted" aria-hidden="true" />
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {validDocType ? (
+            <button
+              type="button"
+              aria-label={`Quitar filtro de tipo ${DOCUMENT_TYPE_LABEL[validDocType]}`}
+              onClick={() => clearSingleParam('documentType')}
+              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+            >
+              Tipo: {DOCUMENT_TYPE_LABEL[validDocType]}
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {supplier ? (
+            <button
+              type="button"
+              aria-label={`Quitar filtro de proveedor ${supplier}`}
+              onClick={() => clearSingleParam('supplier')}
+              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+            >
+              Proveedor: {supplier}
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {minTotal ? (
+            <button
+              type="button"
+              aria-label="Quitar filtro de total mínimo"
+              onClick={() => clearSingleParam('minTotal')}
+              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+            >
+              Total ≥ {minTotal}
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {maxTotal ? (
+            <button
+              type="button"
+              aria-label="Quitar filtro de total máximo"
+              onClick={() => clearSingleParam('maxTotal')}
+              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+            >
+              Total ≤ {maxTotal}
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {dateFrom ? (
+            <button
+              type="button"
+              aria-label="Quitar filtro de fecha desde"
+              onClick={() => clearSingleParam('dateFrom')}
+              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+            >
+              Fecha ≥ {dateFrom}
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {dateTo ? (
+            <button
+              type="button"
+              aria-label="Quitar filtro de fecha hasta"
+              onClick={() => clearSingleParam('dateTo')}
+              className={`inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary hover:border-primary/50 ${FOCUS}`}
+            >
+              Fecha ≤ {dateTo}
+              <X className="size-3" aria-hidden="true" />
             </button>
           ) : null}
           {query ? (
@@ -541,13 +755,21 @@ export default function InboxPage() {
               <X className="size-3 text-text-muted" aria-hidden="true" />
             </button>
           ) : null}
-          {origin || query ? (
+          {sort ? (
             <button
               type="button"
-              onClick={() => {
-                setOrigin(null);
-                setSearch('');
-              }}
+              aria-label="Quitar orden"
+              onClick={() => setSortChoice(null)}
+              className={`inline-flex items-center gap-1 rounded-md border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium hover:border-primary/40 ${FOCUS}`}
+            >
+              Orden: {SORT_LABELS[sort.key] ?? sort.key} ({sort.direction === 'asc' ? 'asc' : 'desc'})
+              <X className="size-3 text-text-muted" aria-hidden="true" />
+            </button>
+          ) : null}
+          {hasExtraFilters ? (
+            <button
+              type="button"
+              onClick={clearAllExtraFilters}
               className="rounded px-1 text-xs font-semibold text-primary hover:underline"
             >
               Limpiar
@@ -555,16 +777,21 @@ export default function InboxPage() {
           ) : null}
         </div>
 
-        <nav aria-label="Estados" className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-2.5">
+        <nav
+          aria-label="Estados"
+          className="flex items-center gap-2 overflow-x-auto border-b border-border-subtle px-4 py-2.5 @max-[639px]/workspace:px-3"
+        >
           {FILTERS.map((f) => (
             <span key={f.key} className="contents">
-              {f.key === 'alerts' ? <span aria-hidden="true" className="mx-1 h-5 w-px bg-border-subtle" /> : null}
+              {f.key === 'alerts' ? (
+                <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border-subtle" />
+              ) : null}
               <button
                 type="button"
                 aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
                 className={[
-                  'inline-flex min-h-8 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors',
+                  'inline-flex min-h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors',
                   FOCUS,
                   filter === f.key
                     ? 'border-primary bg-primary text-white'
@@ -574,11 +801,20 @@ export default function InboxPage() {
                 {f.dot ? (
                   <span
                     aria-hidden="true"
-                    className={['size-2 rounded-full', f.dot, filter === f.key ? 'ring-2 ring-white' : ''].join(' ')}
+                    className={[
+                      'size-2 rounded-full',
+                      f.dot,
+                      filter === f.key ? 'ring-2 ring-white' : '',
+                    ].join(' ')}
                   />
                 ) : null}
                 <span>{f.label}</span>
-                <span className={['tabular-nums', filter === f.key ? 'text-white' : 'text-text-muted'].join(' ')}>
+                <span
+                  className={[
+                    'tabular-nums',
+                    filter === f.key ? 'text-white' : 'text-text-muted',
+                  ].join(' ')}
+                >
                   {countOf(f.key)}
                 </span>
               </button>
@@ -589,7 +825,9 @@ export default function InboxPage() {
         {list.isError ? (
           <div role="alert" className="px-4 py-16 text-center">
             <h3 className="text-lg text-text-muted">No se pudieron cargar los documentos.</h3>
-            <p className="mb-4 mt-1 text-sm">{list.error instanceof Error ? list.error.message : ''}</p>
+            <p className="mb-4 mt-1 text-sm">
+              {list.error instanceof Error ? list.error.message : ''}
+            </p>
             <Btn onClick={() => void list.refetch()}>Reintentar</Btn>
           </div>
         ) : list.isPending ? (
@@ -597,31 +835,44 @@ export default function InboxPage() {
             Cargando documentos…
           </p>
         ) : visible.length > 0 ? (
-          <DocumentsTable
-            docs={visible}
-            hidden={hiddenCols}
-            selected={selected}
-            fresh={fresh}
-            threshold={threshold}
-            onToggle={(id, on) =>
-              setSelectedIds((prev) => {
-                const next = new Set(prev);
-                if (on) next.add(id);
-                else next.delete(id);
-                return next;
-              })
-            }
-            onToggleAll={(on) =>
-              setSelectedIds((prev) => {
-                const next = new Set(prev);
-                for (const d of visible.filter(isExportable)) {
-                  if (on) next.add(d.id);
-                  else next.delete(d.id);
-                }
-                return next;
-              })
-            }
-          />
+          <>
+            <DocumentsTable
+              docs={visible}
+              hidden={hiddenCols}
+              selected={selected}
+              fresh={fresh}
+              threshold={threshold}
+              sort={sort}
+              onSortChange={setSortChoice}
+              onToggle={(id, on) =>
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  if (on) next.add(id);
+                  else next.delete(id);
+                  return next;
+                })
+              }
+              onToggleAll={(on) =>
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  for (const d of visible.filter(isExportable)) {
+                    if (on) next.add(d.id);
+                    else next.delete(d.id);
+                  }
+                  return next;
+                })
+              }
+            />
+            <DataTablePagination
+              page={base?.page ?? page}
+              pageSize={base?.pageSize ?? pageSize}
+              total={base?.total ?? visible.length}
+              pageSizeOptions={TABLE_PAGE_SIZE_OPTIONS}
+              onPageChange={setPageChoice}
+              onPageSizeChange={setPageSizeChoice}
+              itemLabel="documentos"
+            />
+          </>
         ) : (
           <div className="min-h-64 px-4 py-16 text-center" data-testid="arconte-empty">
             <h3 className="text-lg leading-7 text-text-muted">
@@ -634,46 +885,52 @@ export default function InboxPage() {
             <p className="mb-4 mt-1 text-sm">
               Filtros activos: {FILTER_NAME[filter]}
               {origin ? ` · origen ${SOURCE_LABEL[origin]}` : ''}
-              {query ? ` · búsqueda «${query}»` : ''} · {periodLabel}. Ampliá la búsqueda o subí un documento para ver
-              Arconte en acción.
+              {query ? ` · búsqueda «${query}»` : ''} · {periodLabel}. Ampliá la búsqueda o subí un
+              documento para ver Arconte en acción.
             </p>
-            <div className="flex justify-center gap-2">
-              {filter !== 'all' || origin || query ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              {filter !== 'all' || hasExtraFilters ? (
                 <Btn
                   onClick={() => {
                     setFilter('all');
-                    setOrigin(null);
-                    setSearch('');
+                    clearAllExtraFilters();
                   }}
                 >
                   Ver todos los estados
                 </Btn>
               ) : null}
-              {days !== 365 ? <Btn onClick={() => setPeriodChoice(365)}>Ampliar al último año</Btn> : null}
+              {days !== 365 ? (
+                <Btn onClick={() => setPeriodChoice(365)}>Ampliar al último año</Btn>
+              ) : null}
             </div>
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-4 border-t border-border-subtle px-4 py-3.5 text-xs leading-4 text-text-muted">
+        <div className="flex flex-wrap items-center gap-4 rounded-b-xl border-t border-border-subtle px-4 py-3 text-xs leading-4 text-text-muted @max-[639px]/workspace:px-3">
           <span>
-            <b className="font-semibold tabular-nums text-text-main">{visible.length}</b>{' '}
-            {visible.length === 1 ? 'documento' : 'documentos'}
+            <b className="font-semibold tabular-nums text-text-main">{base?.total ?? visible.length}</b>{' '}
+            {(base?.total ?? visible.length) === 1 ? 'documento' : 'documentos'}
           </span>
           {summary ? (
             <span>
-              <b className="font-semibold tabular-nums text-text-main">{summary.toReview}</b> para revisar ·{' '}
-              <b className="font-semibold tabular-nums text-text-main">{summary.readyToExport}</b> listos para exportar ·{' '}
-              <b className="font-semibold tabular-nums text-text-main">{summary.straightThroughPct}%</b> pasan sin que
-              nadie los toque
+              <b className="font-semibold tabular-nums text-text-main">{summary.toReview}</b> para
+              revisar ·{' '}
+              <b className="font-semibold tabular-nums text-text-main">
+                {summary.readyToExport}
+              </b>{' '}
+              listos para exportar ·{' '}
+              <b className="font-semibold tabular-nums text-text-main">
+                {summary.straightThroughPct}%
+              </b>{' '}
+              pasan sin que nadie los toque
             </span>
-          ) : null}
-          {truncated ? (
-            <span>Mostrando los {docs.length} más recientes de {base?.total}: acotá el período o buscá.</span>
           ) : null}
         </div>
       </Card>
 
-      {panelOpen ? <UploadPanel items={uploads.items} onClose={() => setPanelOpen(false)} /> : null}
+      {panelOpen ? (
+        <UploadPanel items={uploads.items} onClose={() => setPanelOpen(false)} />
+      ) : null}
     </div>
   );
 }

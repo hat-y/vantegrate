@@ -10,6 +10,7 @@ Este repositorio aloja **Vantegrate Core**, un monorepo multi-tenant (modelo Bri
 5. **Cero Valores Hardcodeados en UI:** prohibido escribir colores hex/RGB directos o saltarse las primitivas de `core/design-system/`.
 6. **Cero Tests Cosméticos:** nunca escribas unit tests con mocks tautológicos ni pruebes detalles privados de implementación.
 7. **Toda capacidad se otorga con Conjuntos de permisos:** prohibido crear listas de habilitación paralelas (switches por tenant, arrays `enabled_*`, flags en Setup); toda funcionalidad nueva, incluidas las acciones de IA, expone un grant `tool.<clave>:execute` que el admin asigna en Conjuntos de permisos, y las acciones de IA exigen su grant propio **y** la capacidad de la pantalla.
+8. **Credenciales Externas Centralizadas y Cero Secretos en LLMs:** toda API key, token o secreto de servicios externos y de clientes se gestiona únicamente en **Setup → Integraciones → Credenciales externas** (`external_credentials`, cifrada con AES-256-GCM, de solo escritura y gobernada por `tool.external-credentials:execute`). Nunca exponer secretos en texto plano en respuestas, logs ni prompts de LLM; los flujos y agentes solo referencian el identificador de la credencial y el backend inyecta el secreto en memoria. Tampoco exponer rutas internas del repositorio ni jerga de infraestructura en la UI o errores de API.
 
 ## Enrutamiento de Lectura Progresiva (Carga Solo lo que Necesites)
 Antes de modificar código, abre **únicamente** el documento de la capa que vas a tocar:

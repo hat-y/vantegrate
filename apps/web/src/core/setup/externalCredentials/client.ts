@@ -1,6 +1,12 @@
-import type { ExternalCredentialDto, ExternalCredentialsDto } from '@vantegrate/api-types';
+import type {
+  ExternalCredentialDto,
+  ExternalCredentialRequest,
+  ExternalCredentialsDto,
+} from '@vantegrate/api-types';
 
 export const EXTERNAL_CREDENTIALS_QUERY_KEY = ['setup', 'external-credentials'] as const;
+
+export type ExternalCredentialAuthType = 'bearer' | 'header' | 'basic';
 
 const URL_BASE = '/api/setup/external-credentials';
 
@@ -16,20 +22,20 @@ export class ExternalCredentialsApiError extends Error {
 }
 
 /**
- * Spanish copy of a failed write, chosen by the problem code and the status. The server's own message
- * is never shown: it could carry text the caller sent.
+ * Spanish copy of a failed write, chosen by the problem code and status. The server's raw detail
+ * is never echoed verbatim in case it contains user-supplied input.
  */
 export function credentialErrorMessage(err: unknown): string {
   const status = err instanceof ExternalCredentialsApiError ? err.status : 0;
   const code = err instanceof ExternalCredentialsApiError ? err.code : undefined;
   if (code === 'CREDENTIAL_INVALID') return 'OpenRouter rechazó esa clave. Revisala y probá de nuevo.';
   if (code === 'CREDENTIALS_NOT_CONFIGURED') {
-    return 'Este servidor todavía no puede guardar credenciales. Avisale a Vantegrate.';
+    return 'Este servidor todavía no tiene habilitado el cifrado de credenciales.';
   }
   if (status === 403) return 'No tenés permiso para administrar credenciales externas.';
-  if (status === 400 || status === 422) return 'La clave no tiene un formato válido.';
+  if (status === 400 || status === 422) return 'Revisá los datos ingresados: algún campo no tiene un formato válido.';
   if (status === 401) return 'Tu sesión venció. Iniciá sesión de nuevo.';
-  if (status === 404) return 'Ese proveedor ya no está disponible.';
+  if (status === 404) return 'Esa credencial no está disponible.';
   if (status === 502 || status === 504) {
     return 'No se pudo verificar la clave con OpenRouter. Intentá de nuevo.';
   }
@@ -55,7 +61,7 @@ export async function fetchExternalCredentials(): Promise<ExternalCredentialDto[
 
 export async function saveExternalCredential(
   provider: string,
-  input: { secret: string; label?: string },
+  input: ExternalCredentialRequest,
 ): Promise<ExternalCredentialDto> {
   const res = await fetch(`${URL_BASE}/${encodeURIComponent(provider)}`, {
     method: 'PUT',

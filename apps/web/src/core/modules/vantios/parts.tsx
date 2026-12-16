@@ -35,15 +35,16 @@ export function VantiosMark({
       <g className="vantios-mark-arc">
         <path
           className="vantios-mark-arc-stroke"
-          d="M14.5 20.5A21.5 21.5 0 1 1 20.5 50.5"
+          d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6"
           strokeWidth="3.2"
-          strokeLinecap="round"
+          strokeLinecap="butt"
         />
-        <circle className="vantios-mark-arc-dot" cx="14.5" cy="20.5" r="2.6" />
+        <circle className="vantios-mark-arc-dot" cx="19.6" cy="14.7" r="2.6" />
+        <circle className="vantios-mark-arc-dot" cx="16.8" cy="47.2" r="2.6" />
       </g>
       <path
         className="vantios-mark-v"
-        d="M19.2 19.2H24.6L32 39.4L39.4 19.2H44.8L34.6 46.8H29.4L19.2 19.2Z"
+        d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z"
       />
     </svg>
   );

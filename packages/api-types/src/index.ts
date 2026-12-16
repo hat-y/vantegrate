@@ -256,10 +256,11 @@ export interface ArconteConversationDocuments {
 	documents: ArconteDocument[];
 }
 
-/** Counts for the filter bar: per status and per source (each ignores its own filter). */
+/** Counts for the filter bar: per status, per source, and with alerts (each ignores its own filter). */
 export interface ArconteDocumentCounts {
 	byStatus: Record<string, number>;
 	bySource: Record<string, number>;
+	alerts: number;
 }
 
 /** Numbers above the list. */
@@ -276,6 +277,8 @@ export interface ArconteDocumentSummary {
 export interface ArconteDocumentList {
 	days: number;
 	total: number;
+	page: number;
+	pageSize: number;
 	documents: ArconteDocument[];
 	counts: ArconteDocumentCounts;
 	summary: ArconteDocumentSummary;
@@ -1086,6 +1089,22 @@ export interface ChatViewCountsDto {
 	arconte?: ArconteConsoleCounts;
 }
 
+/** Company profile returned by `GET`/`PUT /api/v1/admin/settings/company` and logo mutations. */
+export interface CompanyProfileDto {
+	displayName: string;
+	slug: string;
+	legalName?: string;
+	taxId?: string;
+	supportEmail?: string;
+	website?: string;
+	timezone: string;
+	hasLogo: boolean;
+	logoVersion?: string;
+	logoWidth?: number;
+	logoHeight?: number;
+	logoContentType?: string;
+}
+
 /** A set that is a component of a group. */
 export interface Component {
 	id: string;
@@ -1210,33 +1229,42 @@ export interface ExpirationRequest {
 }
 
 /**
- * One provider's credential of the tenant. The secret is never part of it: only its last four
- * characters and when OpenRouter (or the provider) last accepted it.
+ * One stored external credential of the tenant. The secret is never part of it: only its last
+ * four characters and metadata.
  */
 export interface ExternalCredentialDto {
-	/** `openrouter`. */
+	/** Unique identifier (`openrouter`, `erp_bravik`, `n8n_facturas`, ...). */
 	provider: string;
-	/** Name the administrator gave it (default: the provider's name). */
+	/** Human-readable display name. */
 	label: string;
-	/** `false`: the tenant has none and the platform's credential is used. */
+	/** `true` for stored credentials; `false` on deletion response. */
 	configured: boolean;
+	/** `"bearer"`, `"header"`, or `"basic"`. */
+	authType: string;
+	/** Present when `auth_type == "header"` (e.g. `"X-API-Key"`). */
+	headerName?: string;
+	/** Present when `auth_type == "basic"`. */
+	username?: string;
+	/** Optional base URL the credential belongs to. */
+	baseUrl?: string;
 	last4?: string;
-	/** RFC 3339 UTC instant the provider accepted the secret. */
+	/** RFC 3339 UTC instant the provider accepted the secret (built-in providers with live check). */
 	validatedAt?: string;
 	/** RFC 3339 UTC instant of the last change. */
 	updatedAt?: string;
 }
 
-/**
- * `PUT /api/v1/admin/external-credentials/{provider}`: the secret to store (printable ASCII, no
- * spaces) and an optional name.
- */
+/** `PUT /api/v1/admin/external-credentials/{provider}`: write-only secret and optional metadata. */
 export interface ExternalCredentialRequest {
 	secret: string;
 	label?: string;
+	authType?: string;
+	headerName?: string;
+	username?: string;
+	baseUrl?: string;
 }
 
-/** `GET /api/v1/admin/external-credentials`: one entry per supported provider. */
+/** `GET /api/v1/admin/external-credentials`: stored credentials of the tenant. */
 export interface ExternalCredentialsDto {
 	credentials: ExternalCredentialDto[];
 }
@@ -1695,6 +1723,16 @@ export interface ProductMediaDto {
 	createdAt: string;
 }
 
+/** Public tenant branding returned by `GET /api/v1/auth/brand` (no session required). */
+export interface PublicBrandDto {
+	name: string;
+	slug: string;
+	hasLogo: boolean;
+	logoVersion?: string;
+	logoWidth?: number;
+	logoHeight?: number;
+}
+
 /** `PUT .../credentials/{kind}` body: `{ "value": "<the credential>" }`. Not `Debug`. */
 export interface PutChannelCredentialRequest {
 	value?: string;
@@ -1947,6 +1985,16 @@ export interface UpdateBotEnvironmentRequest {
 export interface UpdateChannelLineRequest {
 	displayName?: string;
 	isActive?: boolean;
+}
+
+/** Body of `PUT /api/v1/admin/settings/company`. */
+export interface UpdateCompanyProfileRequest {
+	displayName: string;
+	legalName?: string;
+	taxId?: string;
+	supportEmail?: string;
+	website?: string;
+	timezone: string;
 }
 
 /** Body of `PUT /api/v1/admin/settings/currency`: `{ "currency": "USD" }` and nothing else. */

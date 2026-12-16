@@ -89,7 +89,7 @@ pub(crate) async fn keep_a_setup_manager(tx: &mut TenantTx, before: i64) -> Resu
 /// grants (and its existence) belong to `provision`. A missing set is 404.
 async fn refuse_if_managed(
     tx: &mut TenantTx,
-    tenant: &TenantContext,
+    _tenant: &TenantContext,
     key: &str,
 ) -> Result<(), ApiError> {
     match tx
@@ -101,10 +101,7 @@ async fn refuse_if_managed(
         Some(false) => Ok(()),
         Some(true) => Err(ApiError::conflict(
             code::PERMISSION_SET_MANAGED,
-            format!(
-                "Este conjunto se gestiona desde el repositorio (deploy/tenants/{}.toml).",
-                tenant.slug()
-            ),
+            "Este conjunto de permisos es de solo lectura y no se puede modificar.",
         )),
     }
 }

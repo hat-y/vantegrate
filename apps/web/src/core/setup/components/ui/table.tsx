@@ -10,7 +10,7 @@ import React from 'react';
 /** `<table>` with fixed layout: widths come from `<colgroup>` (`setupCol`). */
 export const setupTable = 'w-full table-fixed border-collapse text-left text-sm';
 /** Header cell: one line, left-aligned, 12px caption. */
-export const setupTh = 'whitespace-nowrap px-3 py-2 text-left text-xs font-medium tracking-wide text-text-muted';
+export const setupTh = 'overflow-hidden text-ellipsis whitespace-nowrap px-3 py-2 text-left text-xs font-medium tracking-wide text-text-muted';
 /** Numeric header cell: right-aligned. */
 export const setupThNum = `${setupTh} !text-right`;
 /** Body cell. */

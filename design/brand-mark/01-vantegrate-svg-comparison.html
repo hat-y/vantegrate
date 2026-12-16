@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fase 2 · Comparación SVG oficial de Vantegrate y Favicons</title>
+  <style>
+    :root {
+      --color-primary: #0B1058;
+      --color-primary-strong: #060A2A;
+      --color-primary-soft: #E8EAF5;
+      --color-vantios-ink: #0B105D;
+      --color-vantios-arc: #FCA811;
+      --color-vantios-fab: #FFFFFF;
+      --color-vantios-fab-border: #E7E2D9;
+      --color-background: #F7F5F1;
+      --color-surface: #FFFFFF;
+      --color-surface-alt: #F1F5F9;
+      --color-text-main: #0B1058;
+      --color-text-muted: #5C6470;
+      --color-border-subtle: #E2E8F0;
+      --color-border-strong: #CBD5E1;
+      --color-status-success: #047857;
+      --color-status-success-soft: #D1FAE5;
+      --color-status-warning: #B45309;
+      --color-status-warning-soft: #FEF3C7;
+      --color-status-danger: #B91C1C;
+      --color-status-danger-soft: #FEE2E2;
+      --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-display: 'Outfit', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --shadow-card: 0 1px 3px rgba(15, 23, 42, .06);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font: 400 14px/20px var(--font-body);
+      color: var(--color-text-main);
+      background: var(--color-background);
+      padding: 28px 24px 64px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+
+    header h1 { margin: 0 0 6px; font: 700 26px/32px var(--font-display); letter-spacing: -.02em; }
+    header p { margin: 0; color: var(--color-text-muted); max-width: 72ch; }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-subtle);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .card.recommended { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary), var(--shadow-card); }
+    .card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .card h2 { margin: 0; font: 700 17px/22px var(--font-display); }
+    .card p { margin: 4px 0 0; font-size: 13px; color: var(--color-text-muted); }
+
+    .pill {
+      font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 9999px; white-space: nowrap;
+    }
+    .pill.bad { background: var(--color-status-danger-soft); color: var(--color-status-danger); }
+    .pill.ok  { background: var(--color-primary-soft); color: var(--color-primary); }
+    .pill.rec { background: var(--color-status-success-soft); color: var(--color-status-success); }
+
+    .preview-stage {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      gap: 16px;
+      padding: 20px 14px;
+      border-radius: 10px;
+      background: var(--color-background);
+      border: 1px solid var(--color-border-subtle);
+    }
+    .preview-stage.dark { background: var(--color-primary-strong); border-color: transparent; }
+
+    .sizes {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--color-surface-alt);
+    }
+    .size-item { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .size-item span { font-size: 11px; font-weight: 600; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+
+    /* Browser Tab Simulation */
+    .tabs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+    .browser-bar {
+      border-radius: 10px;
+      padding: 10px 12px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .browser-bar.light { background: #E2E8F0; color: var(--color-text-main); }
+    .browser-bar.dark  { background: #1E293B; color: #F8FAFC; }
+    .browser-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 8px 8px 0 0;
+      font-size: 12.5px;
+      font-weight: 500;
+      max-width: 240px;
+    }
+    .browser-bar.light .browser-tab { background: #FFFFFF; color: #0B1058; }
+    .browser-bar.dark .browser-tab  { background: #334155; color: #FFFFFF; }
+
+    /* Context cards: Login + VantiOS FAB */
+    .context-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .login-strip {
+      background: linear-gradient(135deg, var(--color-primary), var(--color-primary-strong));
+      color: var(--color-surface);
+      padding: 18px 20px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .login-strip strong { font-family: var(--font-display); font-size: 19px; letter-spacing: -.01em; }
+    .login-strip .tenant-pill { margin-left: auto; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 9999px; border: 1px solid rgba(255,255,255,.35); }
+
+    .vantios-demo {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 16px 20px;
+      border-radius: 12px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-subtle);
+    }
+    .spin-arc {
+      transform-box: view-box;
+      transform-origin: 32px 32px;
+      animation: spin 3.2s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Fase 2 · Unificación de marca Vantegrate en SVG</h1>
+      <p>
+        Comparación entre el <code>icon.svg</code> actual del repo (que tiene otra geometría y sin puntos terminales) y las dos propuestas vectorizadas a partir de la marca oficial. El SVG ganador será la fuente única para <code>icon.svg</code>, <code>favicon.ico</code>, <code>apple-icon.png</code>, PWA icons y login.
+      </p>
+    </header>
+
+    <section class="grid-3" aria-label="Comparación de variantes">
+      <!-- ACTUAL -->
+      <article class="card">
+        <div class="card-top">
+          <div>
+            <h2>Actual en el repo (<code>icon.svg</code>)</h2>
+            <p>Arco aproximado a mano, orientado distinto y sin los dos nodos terminales.</p>
+          </div>
+          <span class="pill bad">Inconsistente</span>
+        </div>
+        <div class="preview-stage">
+          <!-- Exact current apps/web/src/app/icon.svg -->
+          <svg width="96" height="96" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/>
+            <path d="M50.1 19.3A22 22 0 1 1 16.4 47.6" stroke="#FCA811" stroke-width="4.2" stroke-linecap="round"/>
+            <path d="M18.2 18.8H24.6L32 39.2L39.4 18.8H45.8L34.9 47.6H29.1L18.2 18.8Z" fill="#0B105D"/>
+          </svg>
+        </div>
+        <div class="sizes">
+          <div class="size-item">
+            <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M50.1 19.3A22 22 0 1 1 16.4 47.6" stroke="#FCA811" stroke-width="4.2" stroke-linecap="round"/><path d="M18.2 18.8H24.6L32 39.2L39.4 18.8H45.8L34.9 47.6H29.1L18.2 18.8Z" fill="#0B105D"/></svg>
+            <span>16px</span>
+          </div>
+          <div class="size-item">
+            <svg width="32" height="32" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M50.1 19.3A22 22 0 1 1 16.4 47.6" stroke="#FCA811" stroke-width="4.2" stroke-linecap="round"/><path d="M18.2 18.8H24.6L32 39.2L39.4 18.8H45.8L34.9 47.6H29.1L18.2 18.8Z" fill="#0B105D"/></svg>
+            <span>32px</span>
+          </div>
+          <div class="size-item">
+            <svg width="44" height="44" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M50.1 19.3A22 22 0 1 1 16.4 47.6" stroke="#FCA811" stroke-width="4.2" stroke-linecap="round"/><path d="M18.2 18.8H24.6L32 39.2L39.4 18.8H45.8L34.9 47.6H29.1L18.2 18.8Z" fill="#0B105D"/></svg>
+            <span>44px</span>
+          </div>
+          <div class="size-item">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M50.1 19.3A22 22 0 1 1 16.4 47.6" stroke="#FCA811" stroke-width="4.2" stroke-linecap="round"/><path d="M18.2 18.8H24.6L32 39.2L39.4 18.8H45.8L34.9 47.6H29.1L18.2 18.8Z" fill="#0B105D"/></svg>
+            <span>64px</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- PROPUESTA A: FIEL -->
+      <article class="card">
+        <div class="card-top">
+          <div>
+            <h2>Propuesta A · Fiel al original</h2>
+            <p>Geometría exacta medida de <code>app-icon-1024.png</code>: arco abierto a la izquierda (-125° a +135°) con sus dos nodos.</p>
+          </div>
+          <span class="pill ok">Fiel</span>
+        </div>
+        <div class="preview-stage">
+          <!-- Light variant -->
+          <svg width="96" height="96" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/>
+            <path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/>
+            <circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/>
+            <circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/>
+            <path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/>
+          </svg>
+          <!-- Navy variant -->
+          <svg width="96" height="96" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="#0B105D"/>
+            <path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/>
+            <circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/>
+            <circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/>
+            <path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#FFFFFF"/>
+          </svg>
+        </div>
+        <div class="sizes">
+          <div class="size-item">
+            <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/><circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/><circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/><path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/></svg>
+            <span>16px</span>
+          </div>
+          <div class="size-item">
+            <svg width="32" height="32" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/><circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/><circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/><path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/></svg>
+            <span>32px</span>
+          </div>
+          <div class="size-item">
+            <svg width="44" height="44" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/><circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/><circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/><path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/></svg>
+            <span>44px</span>
+          </div>
+          <div class="size-item">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/><circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/><circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/><path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/></svg>
+            <span>64px</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- PROPUESTA B: PULIDO SIMÉTRICO (RECOMENDADA) -->
+      <article class="card recommended">
+        <div class="card-top">
+          <div>
+            <h2>Propuesta B · Pulido simétrico</h2>
+            <p>Misma marca oficial con arco simétrico, nodos centrados sin muesca y trazo ligeramente más firme (<code>3.8</code>) para leerse perfecto en <code>16px</code>.</p>
+          </div>
+          <span class="pill rec">Recomendada</span>
+        </div>
+        <div class="preview-stage">
+          <!-- Light variant -->
+          <svg width="96" height="96" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/>
+            <path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/>
+            <circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/>
+            <circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/>
+            <path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#0B105D"/>
+          </svg>
+          <!-- Navy variant -->
+          <svg width="96" height="96" viewBox="0 0 64 64" fill="none">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="#0B105D"/>
+            <path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/>
+            <circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/>
+            <circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/>
+            <path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#FFFFFF"/>
+          </svg>
+        </div>
+        <div class="sizes">
+          <div class="size-item">
+            <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/><circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/><circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/><path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#0B105D"/></svg>
+            <span>16px</span>
+          </div>
+          <div class="size-item">
+            <svg width="32" height="32" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/><circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/><circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/><path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#0B105D"/></svg>
+            <span>32px</span>
+          </div>
+          <div class="size-item">
+            <svg width="44" height="44" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/><circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/><circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/><path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#0B105D"/></svg>
+            <span>44px</span>
+          </div>
+          <div class="size-item">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/><circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/><circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/><path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#0B105D"/></svg>
+            <span>64px</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Browser Tab Simulation -->
+    <section class="card" aria-label="Vista en pestaña de navegador">
+      <div>
+        <h2>Cómo se ve en la pestaña del navegador (16×16)</h2>
+        <p>Comparación de Propuesta B sobre barra clara y oscura (Windows/macOS).</p>
+      </div>
+      <div class="tabs-grid">
+        <div class="browser-bar light">
+          <div class="browser-tab">
+            <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/><circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/><circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/><path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#0B105D"/></svg>
+            <span>Vantegrate OS · Arconte</span>
+          </div>
+        </div>
+        <div class="browser-bar dark">
+          <div class="browser-tab">
+            <svg width="16" height="16" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/><circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/><circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/><path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#0B105D"/></svg>
+            <span>Vantegrate OS · Arconte</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Context preview: Login + VantiOS FAB -->
+    <section class="context-grid" aria-label="Vista en contexto">
+      <div class="login-strip">
+        <svg width="44" height="44" viewBox="0 0 64 64" fill="none">
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/>
+          <path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.8" stroke-linecap="round"/>
+          <circle cx="19.3" cy="15.8" r="3.1" fill="#FCA811"/>
+          <circle cx="19.3" cy="48.2" r="3.1" fill="#FCA811"/>
+          <path d="M18.6 18.5H24.0L32 39.2L40.0 18.5H45.4L34.8 46.5H29.2L18.6 18.5Z" fill="#0B105D"/>
+        </svg>
+        <strong>Vantegrate</strong>
+        <span class="tenant-pill">Bravik</span>
+      </div>
+
+      <div class="vantios-demo">
+        <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
+          <circle cx="32" cy="32" r="30" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="1.5"/>
+          <g class="spin-arc">
+            <path d="M19.3 15.8A20.6 20.6 0 1 1 19.3 48.2" stroke="#FCA811" stroke-width="3.4" stroke-linecap="round"/>
+            <circle cx="19.3" cy="15.8" r="2.8" fill="#FCA811"/>
+            <circle cx="19.3" cy="48.2" r="2.8" fill="#FCA811"/>
+          </g>
+          <path d="M19.2 19.2H24.4L32 39.2L39.6 19.2H44.8L34.6 46.2H29.4L19.2 19.2Z" fill="#0B105D"/>
+        </svg>
+        <div>
+          <strong style="display:block;font-family:var(--font-display)">VantiOS FAB alineado (opcional)</strong>
+          <span style="font-size:12.5px;color:var(--color-text-muted)">El mismo arco con ambos nodos girando alrededor de la V, en lugar de un solo punto.</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

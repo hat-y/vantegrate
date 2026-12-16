@@ -7,7 +7,7 @@ import { Btn, Card, FOCUS } from './ui';
 
 const CELL =
   'h-8 w-full rounded-lg border border-border-strong bg-surface px-2 text-sm disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted';
-const TH = 'px-3 py-3 text-xs font-semibold uppercase leading-4 tracking-wider whitespace-nowrap';
+const TH = 'px-3 py-3 text-xs font-semibold uppercase leading-4 tracking-wider whitespace-nowrap overflow-hidden text-ellipsis';
 
 const NUMERIC: LineField[] = ['quantity', 'unitPrice', 'vatRate', 'amount'];
 
@@ -70,7 +70,7 @@ export default function LinesTab({
         <span className="text-xs text-text-muted">Suma: {total}</span>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1000px] table-fixed border-collapse text-left">
+        <table className="w-full min-w-[1060px] table-fixed border-collapse text-left">
           <caption className="sr-only">Renglones del documento</caption>
           <colgroup>
             <col style={{ width: 92 }} />

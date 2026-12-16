@@ -13,7 +13,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
   it('groups a tenant with every licence by task, in the approved order', () => {
     expect(labels(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION, EXTERNAL_CREDENTIALS_PERMISSION])).toEqual([
       ['Personas y acceso', ['Usuarios', 'Conjuntos de permisos', 'Grupos de conjuntos']],
-      ['Empresa', ['Moneda']],
+      ['Empresa', ['Datos de la empresa', 'Moneda']],
       ['Apps y menú', ['Apps y pestañas del menú']],
       ['Integraciones', ['Credenciales externas']],
       [
@@ -80,6 +80,7 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
       '/setup/administracion/users',
       '/setup/administracion/permission-sets',
       '/setup/administracion/permission-set-groups',
+      '/setup/administracion/empresa',
       '/setup/administracion/moneda',
       '/setup/administracion/navegacion',
       '/setup/administracion/carpetas',

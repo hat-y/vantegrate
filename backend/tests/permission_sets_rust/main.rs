@@ -1472,7 +1472,7 @@ async fn a_set_managed_from_the_repository_refuses_grant_edits_and_delete_but_ke
         res.assert_problem(409, "PERMISSION_SET_MANAGED");
         assert_eq!(
             res.body["detail"],
-            "Este conjunto se gestiona desde el repositorio (deploy/tenants/acme.toml).",
+            "Este conjunto de permisos es de solo lectura y no se puede modificar.",
             "{}",
             res.body
         );

@@ -39,8 +39,8 @@ describe('permission-set list with managed sets', () => {
         <PermissionSetsPage initialSets={[{ ...admins, managedByRepo: true }, sellers]} />
       </ToastProvider>,
     );
-    expect(within(rowOf('Administradores')).getByText('Gestionado desde el repositorio')).toBeTruthy();
-    expect(within(rowOf('Vendedores')).queryByText('Gestionado desde el repositorio')).toBeNull();
+    expect(within(rowOf('Administradores')).getByText('Estándar')).toBeTruthy();
+    expect(within(rowOf('Vendedores')).queryByText('Estándar')).toBeNull();
 
     fireEvent.click(within(rowOf('Administradores')).getByRole('button', { name: /^Acciones de/ }));
     const managedMenu = screen.getByRole('menu');

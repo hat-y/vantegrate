@@ -759,13 +759,12 @@ impl DbTools {
         let limit = i64::from(limit_arg(args, 10));
         let filter = ArconteDocumentFilter {
             status: text_arg(args, "status"),
-            source: None,
-            since: None,
             search: text_arg(args, "search"),
             alerts_only: args
                 .get("alerts_only")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            ..Default::default()
         };
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let rows = tx

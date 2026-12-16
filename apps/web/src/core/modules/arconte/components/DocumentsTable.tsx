@@ -1,12 +1,21 @@
 'use client';
 
-import { useState } from 'react';
+/**
+ * DocumentsTable — Arconte Mesa de entrada table built on the unified `DataTable` primitive.
+ *
+ * Uses guaranteed minimum column widths (preventing supplier/number overlap when VantiOS is
+ * docked or on laptop viewports), server-backed column sorting, conditional exportable selection,
+ * and automatic mobile card rendering when the container narrows below 640px.
+ */
+
+import { useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { arconteDocuments } from '../lib/client';
-import { CircleCheck, TriangleAlert, MessageCircle, Mail, Upload } from 'lucide-react';
+import { CircleCheck, Mail, MessageCircle, TriangleAlert, Upload } from 'lucide-react';
+import DataTable, { type DataTableColumn, type DataTableSort } from '@/core/components/ui/DataTable';
 import StatusBadge from '@/core/components/ui/StatusBadge';
+import { arconteDocuments } from '../lib/client';
 import {
   DOCUMENT_TYPE_LABEL,
   SOURCE_LABEL,
@@ -45,10 +54,9 @@ export function documentHref(id: string): string {
 
 function numberOf(doc: ArconteDocument): string {
   if (!doc.documentNumber) return '';
-  const head = [doc.letter, [doc.pointOfSale, doc.documentNumber].filter(Boolean).join('-')]
+  return [doc.letter, [doc.pointOfSale, doc.documentNumber].filter(Boolean).join('-')]
     .filter(Boolean)
     .join(' ');
-  return head;
 }
 
 function SupplierCell({ doc }: { doc: ArconteDocument }) {
@@ -77,7 +85,10 @@ function ConfidenceCell({ doc, threshold }: { doc: ArconteDocument; threshold: n
   const low = value < threshold;
   return (
     <span
-      className={['flex items-center justify-end gap-2 tabular-nums', low ? 'font-semibold text-status-warning' : ''].join(' ')}
+      className={[
+        'inline-flex items-center justify-end gap-2 tabular-nums',
+        low ? 'font-semibold text-status-warning' : '',
+      ].join(' ')}
       title={low ? `Por debajo del umbral de ${threshold}%` : undefined}
     >
       {value}%
@@ -108,27 +119,14 @@ function AlertCell({ doc }: { doc: ArconteDocument }) {
   );
 }
 
-const TH = 'px-3 py-3 text-xs font-semibold uppercase leading-4 tracking-wider whitespace-nowrap';
-const TD = 'px-3 py-3 align-middle overflow-hidden text-ellipsis whitespace-nowrap border-t border-border-subtle';
-
-/** Fixed row window. The list is capped at 500, and only the rows in view are painted. */
-const ROW_PX = 72;
-const VIEW_PX = 512;
-const OVERSCAN = 8;
-
-function windowOf(count: number, scrollTop: number) {
-  const start = Math.max(0, Math.floor(scrollTop / ROW_PX) - OVERSCAN);
-  const span = Math.ceil(VIEW_PX / ROW_PX) + OVERSCAN * 2;
-  const end = Math.min(count, start + span);
-  return { start, end };
-}
-
 export default function DocumentsTable({
   docs,
   hidden,
   selected,
   fresh,
   threshold,
+  sort,
+  onSortChange,
   onToggle,
   onToggleAll,
 }: {
@@ -137,190 +135,263 @@ export default function DocumentsTable({
   selected: ReadonlySet<string>;
   fresh: ReadonlySet<string>;
   threshold: number;
+  sort?: DataTableSort | null;
+  onSortChange?: (next: DataTableSort | null) => void;
   onToggle: (id: string, on: boolean) => void;
   onToggleAll: (on: boolean) => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [scrollTop, setScrollTop] = useState(0);
-  const exportable = docs.filter(isExportable);
-  const allOn = exportable.length > 0 && exportable.every((d) => selected.has(d.id));
-  const someOn = !allOn && exportable.some((d) => selected.has(d.id));
-  const { start, end } = windowOf(docs.length, scrollTop);
-  const rows = docs.slice(start, end);
-  const colSpan =
-    6 + (hidden.has('num') ? 0 : 1) + (hidden.has('fecha') ? 0 : 1) + (hidden.has('conf') ? 0 : 1);
+
+  const columns = useMemo<DataTableColumn<ArconteDocument>[]>(() => {
+    const cols: DataTableColumn<ArconteDocument>[] = [
+      {
+        key: 'code',
+        header: 'Documento',
+        width: 210,
+        sortable: true,
+        cell: (doc) => {
+          const source = doc.source as DocumentSource;
+          const SourceIcon = SOURCE_ICON[source] ?? Upload;
+          return (
+            <>
+              <Link
+                href={documentHref(doc.id)}
+                title={`Abrir ${doc.code}`}
+                className="block font-semibold text-primary hover:underline"
+              >
+                {doc.code}
+                {doc.qrStatus === 'verified' ? (
+                  <span
+                    role="img"
+                    aria-label="Verificado: coincide con el código impreso en el documento"
+                    title="Verificado: coincide con el código impreso en el documento"
+                    className="ml-1 inline-flex align-[-3px] text-status-success"
+                  >
+                    <CircleCheck className="size-4" />
+                  </span>
+                ) : null}
+              </Link>
+              <span
+                className="flex items-center gap-1 overflow-hidden text-xs leading-4 text-text-muted"
+                title={`Origen: ${SOURCE_LABEL[source] ?? doc.source}`}
+              >
+                <SourceIcon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate" title={doc.fileName ?? undefined}>
+                  {doc.fileName}
+                </span>
+              </span>
+            </>
+          );
+        },
+      },
+      {
+        key: 'supplierName',
+        header: 'Proveedor',
+        minWidth: 200,
+        sortable: true,
+        cell: (doc) => <SupplierCell doc={doc} />,
+      },
+    ];
+
+    if (!hidden.has('num')) {
+      cols.push({
+        key: 'num',
+        header: 'Número',
+        width: 156,
+        cell: (doc) => {
+          const number = numberOf(doc);
+          if (number) {
+            return (
+              <>
+                <span className="font-mono text-[13px]">{number}</span>
+                <span className="block truncate text-xs leading-4 text-text-muted">
+                  {DOCUMENT_TYPE_LABEL[doc.documentType ?? ''] ?? ''}
+                </span>
+              </>
+            );
+          }
+          if (doc.documentType) {
+            return DOCUMENT_TYPE_LABEL[doc.documentType] ?? doc.documentType;
+          }
+          return <span className="text-text-muted">—</span>;
+        },
+      });
+    }
+
+    if (!hidden.has('fecha')) {
+      cols.push({
+        key: 'issueDate',
+        header: 'Fecha',
+        width: 108,
+        sortable: true,
+        cell: (doc) =>
+          doc.issueDate ? isoToDmy(doc.issueDate) : <span className="text-text-muted">—</span>,
+      });
+    }
+
+    cols.push({
+      key: 'totalAmount',
+      header: 'Total',
+      width: 148,
+      align: 'right',
+      sortable: true,
+      cellClassName: 'tabular-nums',
+      cell: (doc) =>
+        doc.totalAmount ? (
+          <b className="font-semibold">{formatMoney(doc.totalAmount, doc.currency)}</b>
+        ) : (
+          <span className="text-text-muted">—</span>
+        ),
+    });
+
+    if (!hidden.has('conf')) {
+      cols.push({
+        key: 'confidence',
+        header: 'Confianza',
+        width: 112,
+        align: 'right',
+        sortable: true,
+        cell: (doc) => <ConfidenceCell doc={doc} threshold={threshold} />,
+      });
+    }
+
+    cols.push(
+      {
+        key: 'status',
+        header: 'Estado',
+        width: 128,
+        sortable: true,
+        cell: (doc) => {
+          const status = statusOf(doc);
+          return (
+            <>
+              <StatusBadge status={STATUS_TONE[status] ?? 'neutral'} className="gap-1.5">
+                {status === 'processing' ? <Pulse /> : null}
+                {STATUS_LABEL[status] ?? doc.status}
+              </StatusBadge>
+              {status === 'error' && doc.errorMessage ? (
+                <span
+                  className="block truncate text-xs leading-4 text-status-danger"
+                  title={doc.errorMessage}
+                >
+                  {doc.errorMessage}
+                </span>
+              ) : null}
+            </>
+          );
+        },
+      },
+      {
+        key: 'alertCount',
+        header: 'Alertas',
+        headerNode: (
+          <>
+            <span className="sr-only">Alertas</span>
+            <TriangleAlert className="size-4" aria-hidden="true" />
+          </>
+        ),
+        width: 72,
+        sortable: true,
+        cell: (doc) => <AlertCell doc={doc} />,
+      },
+    );
+
+    return cols;
+  }, [hidden, threshold]);
 
   return (
-    <div
-      data-testid="arconte-table-scroll"
-      className="max-h-[32rem] overflow-auto"
-      onScroll={(ev) => setScrollTop(ev.currentTarget.scrollTop)}
-    >
-      <table className="w-full min-w-[1000px] table-fixed border-collapse text-left text-sm">
-        <caption className="sr-only">Documentos recibidos por Arconte</caption>
-        <colgroup>
-          <col style={{ width: 44 }} />
-          <col style={{ width: 220 }} />
-          <col />
-          {hidden.has('num') ? null : <col style={{ width: 156 }} />}
-          {hidden.has('fecha') ? null : <col style={{ width: 108 }} />}
-          <col style={{ width: 136 }} />
-          {hidden.has('conf') ? null : <col style={{ width: 104 }} />}
-          <col style={{ width: 132 }} />
-          <col style={{ width: 80 }} />
-        </colgroup>
-        <thead className="sticky top-0 z-10 bg-surface-alt">
-          <tr>
-            <th className={`${TH} pl-4 pr-0`}>
-              <input
-                type="checkbox"
-                aria-label="Seleccionar todos los documentos que se pueden exportar"
-                className="size-4 accent-primary"
-                disabled={exportable.length === 0}
-                checked={allOn}
-                ref={(el) => {
-                  if (el) el.indeterminate = someOn;
-                }}
-                onChange={(ev) => onToggleAll(ev.target.checked)}
-              />
-            </th>
-            <th scope="col" className={TH}>Documento</th>
-            <th scope="col" className={TH}>Proveedor</th>
-            {hidden.has('num') ? null : <th scope="col" className={TH}>Número</th>}
-            {hidden.has('fecha') ? null : <th scope="col" className={TH}>Fecha</th>}
-            <th scope="col" className={`${TH} text-right`}>Total</th>
-            {hidden.has('conf') ? null : <th scope="col" className={`${TH} text-right`}>Confianza</th>}
-            <th scope="col" className={TH}>Estado</th>
-            <th scope="col" className={TH}>
-              <span className="sr-only">Alertas</span>
-              <TriangleAlert className="size-4" aria-hidden="true" />
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {start > 0 ? (
-            <tr aria-hidden="true" style={{ height: start * ROW_PX }}>
-              <td colSpan={colSpan} />
-            </tr>
-          ) : null}
-          {rows.map((doc) => {
-            const status = statusOf(doc);
-            const source = doc.source as DocumentSource;
-            const SourceIcon = SOURCE_ICON[source] ?? Upload;
-            const isSelected = selected.has(doc.id);
-            const number = numberOf(doc);
-            return (
-              <tr
-                key={doc.id}
-                data-testid={`arconte-row-${doc.code}`}
-                className={[
-                  'cursor-pointer hover:bg-surface-alt/60',
-                  isSelected ? 'bg-primary-soft/50' : fresh.has(doc.id) ? 'bg-primary-soft/55' : '',
-                ].join(' ')}
-                onMouseEnter={() => {
-                  void queryClient.prefetchQuery({
-                    queryKey: ['arconte', 'document', doc.id],
-                    queryFn: ({ signal }) => arconteDocuments.get(doc.id, signal),
-                  });
-                }}
-                onClick={(ev) => {
-                  const target = ev.target as HTMLElement;
-                  if (target.closest('input,a,button')) return;
-                  router.push(documentHref(doc.id));
-                }}
-              >
-                <td className={`${TD} pl-4 pr-0`}>
-                  {isExportable(doc) ? (
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      aria-label={`Seleccionar ${doc.code} para exportar`}
-                      checked={isSelected}
-                      onChange={(ev) => onToggle(doc.id, ev.target.checked)}
-                    />
-                  ) : null}
-                </td>
-                <td className={TD}>
-                  <Link
-                    href={documentHref(doc.id)}
-                    title={`Abrir ${doc.code}`}
-                    className="block font-semibold text-primary hover:underline"
-                  >
-                    {doc.code}
-                    {doc.qrStatus === 'verified' ? (
-                      <span
-                        role="img"
-                        aria-label="Verificado: coincide con el código impreso en el documento"
-                        title="Verificado: coincide con el código impreso en el documento"
-                        className="ml-1 inline-flex align-[-3px] text-status-success"
-                      >
-                        <CircleCheck className="size-4" />
-                      </span>
-                    ) : null}
-                  </Link>
-                  <span
-                    className="flex items-center gap-1 overflow-hidden text-xs leading-4 text-text-muted"
-                    title={`Origen: ${SOURCE_LABEL[source] ?? doc.source}`}
-                  >
-                    <SourceIcon className="size-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate" title={doc.fileName}>{doc.fileName}</span>
-                  </span>
-                </td>
-                <td className={TD}><SupplierCell doc={doc} /></td>
-                {hidden.has('num') ? null : (
-                  <td className={TD}>
-                    {number ? (
-                      <>
-                        <span className="font-mono text-[13px]">{number}</span>
-                        <span className="block truncate text-xs leading-4 text-text-muted">
-                          {DOCUMENT_TYPE_LABEL[doc.documentType ?? ''] ?? ''}
-                        </span>
-                      </>
-                    ) : doc.documentType ? (
-                      DOCUMENT_TYPE_LABEL[doc.documentType] ?? doc.documentType
-                    ) : (
-                      <span className="text-text-muted">—</span>
-                    )}
-                  </td>
-                )}
-                {hidden.has('fecha') ? null : (
-                  <td className={TD}>
-                    {doc.issueDate ? isoToDmy(doc.issueDate) : <span className="text-text-muted">—</span>}
-                  </td>
-                )}
-                <td className={`${TD} text-right tabular-nums`}>
-                  {doc.totalAmount ? (
-                    <b className="font-semibold">{formatMoney(doc.totalAmount, doc.currency)}</b>
-                  ) : (
-                    <span className="text-text-muted">—</span>
-                  )}
-                </td>
-                {hidden.has('conf') ? null : (
-                  <td className={`${TD} text-right`}><ConfidenceCell doc={doc} threshold={threshold} /></td>
-                )}
-                <td className={TD}>
-                  <StatusBadge status={STATUS_TONE[status] ?? 'neutral'} className="gap-1.5">
-                    {status === 'processing' ? <Pulse /> : null}
-                    {STATUS_LABEL[status] ?? doc.status}
-                  </StatusBadge>
-                  {status === 'error' && doc.errorMessage ? (
-                    <span className="block truncate text-xs leading-4 text-status-danger" title={doc.errorMessage}>
-                      {doc.errorMessage}
-                    </span>
-                  ) : null}
-                </td>
-                <td className={TD}><AlertCell doc={doc} /></td>
-              </tr>
-            );
-          })}
-          {end < docs.length ? (
-            <tr aria-hidden="true" style={{ height: (docs.length - end) * ROW_PX }}>
-              <td colSpan={colSpan} />
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      rows={docs}
+      columns={columns}
+      rowKey={(d) => d.id}
+      ariaLabel="Documentos recibidos por Arconte"
+      caption="Documentos recibidos por Arconte"
+      sort={sort}
+      onSortChange={onSortChange}
+      scrollContainerTestId="arconte-table-scroll"
+      rowTestId={(d) => `arconte-row-${d.code}`}
+      rowClassName={(d) =>
+        selected.has(d.id)
+          ? 'bg-primary-soft/50'
+          : fresh.has(d.id)
+            ? 'bg-primary-soft/55'
+            : ''
+      }
+      selection={{
+        selectedIds: selected,
+        onToggleRow: onToggle,
+        onToggleAll,
+        isRowSelectable: isExportable,
+        selectAllLabel: 'Seleccionar todos los documentos que se pueden exportar',
+        selectRowLabel: (d) => `Seleccionar ${d.code} para exportar`,
+      }}
+      onRowMouseEnter={(doc) => {
+        void queryClient.prefetchQuery({
+          queryKey: ['arconte', 'document', doc.id],
+          queryFn: ({ signal }) => arconteDocuments.get(doc.id, signal),
+        });
+      }}
+      onRowClick={(doc) => router.push(documentHref(doc.id))}
+      renderMobileCard={(doc, { selected: isSelected, selectable }) => {
+        const status = statusOf(doc);
+        const number = numberOf(doc);
+        const source = doc.source as DocumentSource;
+        const SourceIcon = SOURCE_ICON[source] ?? Upload;
+
+        return (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                {selectable ? (
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-primary"
+                    aria-label={`Seleccionar ${doc.code} para exportar`}
+                    checked={isSelected}
+                    onChange={(ev) => onToggle(doc.id, ev.target.checked)}
+                  />
+                ) : null}
+                <Link
+                  href={documentHref(doc.id)}
+                  className="font-semibold text-primary hover:underline"
+                >
+                  {doc.code}
+                </Link>
+                <AlertCell doc={doc} />
+              </div>
+              <StatusBadge status={STATUS_TONE[status] ?? 'neutral'} className="shrink-0 gap-1.5">
+                {status === 'processing' ? <Pulse /> : null}
+                {STATUS_LABEL[status] ?? doc.status}
+              </StatusBadge>
+            </div>
+
+            <div className="truncate text-sm font-medium text-text-main">
+              {doc.supplierName ?? (
+                <span className="inline-flex items-center gap-1 text-xs text-text-muted">
+                  <SourceIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{doc.fileName ?? 'Sin proveedor'}</span>
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-baseline justify-between gap-2 text-xs text-text-muted">
+              <span className="truncate">
+                {number ? <span className="font-mono">{number}</span> : null}
+                {number && doc.issueDate ? ' · ' : null}
+                {doc.issueDate ? isoToDmy(doc.issueDate) : null}
+              </span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums text-text-main">
+                {doc.totalAmount ? formatMoney(doc.totalAmount, doc.currency) : '—'}
+              </span>
+            </div>
+
+            {status === 'error' && doc.errorMessage ? (
+              <p className="truncate text-xs text-status-danger">{doc.errorMessage}</p>
+            ) : null}
+          </div>
+        );
+      }}
+    />
   );
 }

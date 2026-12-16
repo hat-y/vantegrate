@@ -26,6 +26,8 @@ pub struct ReceivedMail {
     pub text: String,
     /// Decoded `text/html` part.
     pub html: String,
+    /// `Content-ID` values of inline binary attachments (without surrounding `<...>`).
+    pub inline_content_ids: Vec<String>,
 }
 
 #[derive(Default)]
@@ -109,6 +111,7 @@ fn parse(raw: &[u8], from: String, to: Vec<String>) -> ReceivedMail {
         header_names: Vec::new(),
         text: String::new(),
         html: String::new(),
+        inline_content_ids: Vec::new(),
     };
     let Ok(parsed) = mailparse::parse_mail(raw) else {
         return mail;
@@ -123,11 +126,20 @@ fn parse(raw: &[u8], from: String, to: Vec<String>) -> ReceivedMail {
     let mut stack = vec![&parsed];
     while let Some(part) = stack.pop() {
         if part.subparts.is_empty() {
-            let body = part.get_body().unwrap_or_default();
             match part.ctype.mimetype.as_str() {
-                "text/plain" => mail.text = body,
-                "text/html" => mail.html = body,
-                _ => {}
+                "text/plain" => mail.text = part.get_body().unwrap_or_default(),
+                "text/html" => mail.html = part.get_body().unwrap_or_default(),
+                _ => {
+                    if let Some(cid) = mailparse::MailHeaderMap::get_first_value(
+                        part.headers.as_slice(),
+                        "Content-ID",
+                    ) {
+                        let cleaned = cid.trim().trim_start_matches('<').trim_end_matches('>');
+                        if !cleaned.is_empty() {
+                            mail.inline_content_ids.push(cleaned.to_string());
+                        }
+                    }
+                }
             }
         } else {
             stack.extend(part.subparts.iter());

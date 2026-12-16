@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mockup 01 · Arconte Mesa de entrada (DataTable @container + VantiOS)</title>
+  <style>
+    :root {
+      --palette-primary: #0B1058;
+      --palette-primary-strong: #060A2A;
+      --palette-primary-soft: #E8EAF5;
+      --color-primary: var(--palette-primary);
+      --color-primary-strong: var(--palette-primary-strong);
+      --color-primary-soft: var(--palette-primary-soft);
+      --color-secondary: #f59e0b;
+      --color-deep-navy: #060A2A;
+      --color-vantios-ink: #0B105D;
+      --color-vantios-arc: #FCA811;
+      --color-vantios-fab: #FFFFFF;
+      --color-vantios-fab-border: #E7E2D9;
+      --color-background: #F7F5F1;
+      --color-surface: #FFFFFF;
+      --color-surface-alt: #F1F5F9;
+      --color-surface-workspace: #F5F0E8;
+      --color-text-main: #0B1058;
+      --color-text-muted: #5C6470;
+      --color-border-subtle: #E2E8F0;
+      --color-border-strong: #CBD5E1;
+      --color-status-success: #047857;
+      --color-status-success-soft: #D1FAE5;
+      --color-status-warning: #B45309;
+      --color-status-warning-soft: #FEF3C7;
+      --color-status-danger: #B91C1C;
+      --color-status-danger-soft: #FEE2E2;
+      --color-status-info: #1D4ED8;
+      --color-status-info-soft: #DBEAFE;
+      --color-focus: var(--color-primary);
+      --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-display: 'Outfit', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 1px rgba(15, 23, 42, .02);
+      --shadow-modal: 0 10px 25px -5px rgba(15, 23, 42, .12), 0 8px 10px -6px rgba(15, 23, 42, .08), 0 0 0 1px rgba(15, 23, 42, .04);
+      --duration-fast: 150ms;
+      --duration-base: 200ms;
+      --ease-standard: cubic-bezier(.4, 0, .2, 1);
+      --vantios-w: 416px;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font: 400 14px/20px var(--font-body);
+      color: var(--color-text-main);
+      background: var(--color-surface-alt);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+    .mono { font-family: var(--font-mono); font-size: 13px; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .muted { color: var(--color-text-muted); }
+    .i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+    /* ===== Preview Bar ===== */
+    .preview-bar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--color-deep-navy);
+      color: var(--color-surface);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, .12);
+    }
+    .preview-bar strong { font-family: var(--font-display); font-size: 13px; letter-spacing: -.01em; margin-right: 4px; }
+    .preview-group { display: inline-flex; align-items: center; gap: 4px; background: rgba(255, 255, 255, .08); padding: 3px; border-radius: 8px; }
+    .pbtn { border: 0; background: transparent; color: rgba(255, 255, 255, .82); padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+    .pbtn:hover { background: rgba(255, 255, 255, .12); color: var(--color-surface); }
+    .pbtn[aria-pressed='true'] { background: var(--color-surface); color: var(--color-deep-navy); }
+    .pbtn.accent[aria-pressed='true'] { background: var(--color-vantios-arc); color: var(--color-deep-navy); }
+    .preview-meta { margin-left: auto; font-size: 12px; color: rgba(255, 255, 255, .75); display: flex; align-items: center; gap: 10px; }
+    .preview-nav { display: inline-flex; gap: 6px; }
+    .preview-nav a { color: rgba(255, 255, 255, .85); text-decoration: none; font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .18); }
+
+    /* ===== Stage ===== */
+    .stage-wrap { flex: 1; padding: 16px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
+    .viewport-frame {
+      flex: none;
+      width: 1440px;
+      min-height: 780px;
+      background: var(--color-background);
+      border-radius: 12px;
+      border: 1px solid var(--color-border-strong);
+      box-shadow: var(--shadow-modal);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transition: width var(--duration-base) var(--ease-standard);
+    }
+    .viewport-frame[data-vp='1440'] { width: 1440px; }
+    .viewport-frame[data-vp='1280'] { width: 1280px; }
+    .viewport-frame[data-vp='820']  { width: 820px; }
+    .viewport-frame[data-vp='390']  { width: 390px; }
+
+    /* ===== AppShell Chrome ===== */
+    .shell-header { background: var(--color-surface); border-bottom: 1px solid var(--color-border-subtle); height: 56px; display: flex; align-items: center; padding: 0 24px; gap: 12px; flex: none; }
+    .viewport-frame[data-vp='390'] .shell-header { padding: 0 16px; }
+    .viewport-frame[data-vp='390'] .desktop-only { display: none; }
+    .brand-word { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 700; font-size: 17px; color: var(--color-primary); }
+    .app-pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--color-border-subtle); border-radius: 8px; font-size: 13px; font-weight: 600; background: var(--color-surface); }
+    .shell-search { margin: 0 auto; width: 260px; height: 32px; border-radius: 8px; border: 1px solid var(--color-border-subtle); background: var(--color-surface-alt); color: var(--color-text-muted); font-size: 13px; display: flex; align-items: center; gap: 8px; padding: 0 10px; }
+    .shell-user { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+    .avatar { width: 32px; height: 32px; border-radius: 9999px; background: var(--color-primary-soft); color: var(--color-primary); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+
+    .tab-bar { background: var(--color-surface-workspace); border-bottom: 1px solid var(--color-border-subtle); height: 52px; display: flex; align-items: center; padding: 0 24px; gap: 24px; flex: none; }
+    .viewport-frame[data-vp='390'] .tab-bar { display: none; }
+    .tab-item { height: 100%; display: inline-flex; align-items: center; font-size: 14px; font-weight: 500; color: var(--color-text-muted); position: relative; text-decoration: none; }
+    .tab-item.active { color: var(--color-text-main); font-weight: 600; }
+    .tab-item.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--color-primary); }
+
+    /* ===== Body + VantiOS Docking ===== */
+    .shell-body { flex: 1; display: flex; min-height: 0; position: relative; }
+    main.app-main {
+      flex: 1;
+      min-width: 0;
+      container-type: inline-size;
+      container-name: workspace;
+      padding: 24px 28px 32px;
+      overflow-y: auto;
+    }
+    .viewport-frame[data-vp='390'] main.app-main { padding: 14px 12px 76px; }
+    .main-inner { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    aside.vantios-panel { width: var(--vantios-w); flex: none; background: var(--color-surface); border-left: 1px solid var(--color-border-subtle); display: none; flex-direction: column; min-height: 670px; }
+    .viewport-frame[data-vantios='true'] aside.vantios-panel { display: flex; }
+    .viewport-frame[data-vp='820'][data-vantios='true'] aside.vantios-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 88%); z-index: 40; box-shadow: var(--shadow-modal); }
+    .viewport-frame[data-vp='390'][data-vantios='true'] aside.vantios-panel { position: absolute; inset: 56px 0 0 0; width: 100%; z-index: 40; border-left: 0; box-shadow: var(--shadow-modal); }
+    .v-head { padding: 12px 16px; border-bottom: 1px solid var(--color-border-subtle); display: flex; align-items: center; gap: 10px; }
+    .v-head-title { flex: 1; min-width: 0; }
+    .v-head-title b { display: block; font-size: 14px; }
+    .v-head-title small { display: block; font-size: 12px; color: var(--color-text-muted); }
+    .v-msgs { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 14px; font-size: 13.5px; line-height: 20px; overflow-y: auto; }
+    .v-tool { background: var(--color-surface-alt); border: 1px solid var(--color-border-subtle); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--color-text-muted); }
+    .v-user-bub { align-self: flex-end; background: var(--color-primary); color: var(--color-surface); padding: 10px 14px; border-radius: 14px 14px 4px 14px; max-width: 85%; }
+    .v-composer { padding: 12px 14px; border-top: 1px solid var(--color-border-subtle); background: var(--color-surface); }
+    .v-box { border: 1px solid var(--color-border-strong); border-radius: 12px; padding: 10px 12px; color: var(--color-text-muted); font-size: 13px; }
+    .v-ctx-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--color-surface-alt); color: var(--color-text-main); margin-bottom: 6px; }
+
+    /* ===== Page Header ===== */
+    .page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .page-head h1 { margin: 0; font: 700 24px/30px var(--font-display); letter-spacing: -.02em; }
+    .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-height: 36px; padding: 0 12px; border: 1px solid var(--color-border-subtle);
+      border-radius: 8px; background: var(--color-surface); font-size: 13px; font-weight: 600;
+      color: var(--color-text-main); white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--color-border-strong); background: var(--color-surface-alt); }
+    .btn.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-surface); }
+    .btn.primary:hover { background: var(--color-primary-strong); }
+    .btn[aria-expanded='true'] { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); }
+
+    @container workspace (max-width: 639px) {
+      .page-head h1 { font-size: 20px; line-height: 26px; }
+      .head-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .head-actions .btn { min-height: 42px; padding: 0 10px; font-size: 12.5px; }
+    }
+
+    /* ===== Clean Full-Width Dropzone (hidden on mobile where + Subir handles file picking) ===== */
+    .dropzone {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      border: 2px dashed var(--color-border-strong);
+      border-radius: 12px;
+      background: var(--color-surface);
+    }
+    .drop-ic { width: 36px; height: 36px; border-radius: 9999px; background: var(--color-primary-soft); color: var(--color-primary); display: grid; place-items: center; flex: none; }
+    .drop-txt { min-width: 0; }
+    .drop-txt h2 { margin: 0; font: 700 15px/20px var(--font-display); }
+    .drop-txt p { margin: 2px 0 0; font-size: 12.5px; color: var(--color-text-muted); }
+    /* On touch/mobile narrow containers, drag-and-drop isn't used — the "+ Subir" button is already primary! */
+    @container workspace (max-width: 639px) {
+      .dropzone { display: none; }
+    }
+
+    /* ===== Surface Card ===== */
+    .card { background: var(--color-surface); border: 1px solid var(--color-border-subtle); border-radius: 12px; box-shadow: var(--shadow-card); overflow: visible; min-width: 0; }
+    .toolbar {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 14px;
+      background: var(--color-surface-workspace);
+      border-bottom: 1px solid var(--color-border-subtle);
+      border-radius: 12px 12px 0 0;
+    }
+    .search-wrap { position: relative; flex: 1 1 220px; min-width: 0; }
+    .search-wrap .i { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; }
+    .search-input { width: 100%; height: 38px; border-radius: 8px; border: 1px solid var(--color-border-subtle); background: var(--color-surface); padding: 0 12px 0 34px; font-size: 13.5px; }
+
+    .toolbar-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+    .mobile-sort-wrap { display: none; }
+    .mobile-sort-select {
+      height: 38px; width: 100%; border-radius: 8px; border: 1px solid var(--color-border-subtle);
+      background: var(--color-surface); padding: 0 8px; font-size: 12.5px; font-weight: 600; color: var(--color-text-main);
+    }
+
+    @container workspace (max-width: 639px) {
+      .toolbar { padding: 10px 12px; gap: 8px; }
+      .search-wrap { flex: 1 1 100%; }
+      .search-input { height: 42px; font-size: 14px; }
+      .toolbar-actions { width: 100%; display: grid; grid-template-columns: auto 1fr; gap: 8px; }
+      .toolbar-actions .btn { min-height: 40px; }
+      .desktop-col-btn { display: none; }
+      .mobile-sort-wrap { display: block; min-width: 0; }
+      .mobile-sort-select { height: 40px; }
+    }
+
+    /* ===== Filters Popover (now includes Period + Origin!) ===== */
+    .filter-anchor { position: relative; }
+    .filter-popover {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      z-index: 60;
+      width: 290px;
+      max-width: calc(100cqi - 24px);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-subtle);
+      border-radius: 12px;
+      box-shadow: var(--shadow-modal);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    @container workspace (max-width: 639px) {
+      .filter-popover { left: 0; right: auto; width: 320px; }
+    }
+    .filter-popover h3 { margin: 0; font: 700 14px/18px var(--font-display); }
+    .fp-field { display: flex; flex-direction: column; gap: 5px; }
+    .fp-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-muted); }
+    .fp-select { height: 36px; border-radius: 8px; border: 1px solid var(--color-border-strong); background: var(--color-surface); padding: 0 10px; font-size: 13.5px; }
+    .fp-origin-list { display: flex; flex-direction: column; gap: 4px; }
+    .fp-opt {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 10px; border-radius: 8px; border: 1px solid var(--color-border-subtle);
+      background: var(--color-surface); font-size: 13px; font-weight: 500; text-align: left;
+    }
+    .fp-opt:hover { background: var(--color-surface-alt); }
+    .fp-opt[aria-pressed='true'] { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+    .fp-opt .cnt { font-size: 11.5px; padding: 1px 6px; border-radius: 9999px; background: var(--color-surface-alt); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+    .fp-opt[aria-pressed='true'] .cnt { background: var(--color-surface); color: var(--color-primary); }
+
+    /* ===== Active Filter Chips ===== */
+    .active-filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--color-border-subtle);
+    }
+    .f-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--color-border-subtle);
+      background: var(--color-surface);
+    }
+    .f-tag.removable {
+      border-color: color-mix(in srgb, var(--color-primary) 30%, transparent);
+      background: var(--color-primary-soft);
+      color: var(--color-primary);
+      font-weight: 600;
+    }
+
+    .status-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--color-border-subtle);
+      overflow-x: auto;
+      scrollbar-width: thin;
+    }
+    .schip {
+      display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
+      border-radius: 8px; border: 1px solid var(--color-border-subtle); background: var(--color-surface);
+      font-size: 12.5px; font-weight: 600; white-space: nowrap; flex: none;
+    }
+    .schip[aria-pressed='true'] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-surface); }
+    .schip .dot { width: 7px; height: 7px; border-radius: 9999px; }
+    .schip .n { opacity: .75; font-variant-numeric: tabular-nums; }
+
+    /* =====================================================================
+       UNIFIED DataTable PRIMITIVE (@container-driven)
+       ===================================================================== */
+    .dt-root { container-type: inline-size; container-name: datatable; position: relative; }
+    .dt-scroll-wrap { position: relative; }
+    .dt-scroll { overflow-x: auto; overflow-y: auto; max-height: 520px; overscroll-behavior-x: contain; }
+    .dt-scroll-hint { display: none; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px; background: var(--color-surface-alt); border-bottom: 1px solid var(--color-border-subtle); font-size: 12px; color: var(--color-text-muted); }
+    .dt-scroll-wrap[data-overflow-right='true']::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 24px; pointer-events: none; background: linear-gradient(to left, rgba(11, 16, 88, .10), transparent); z-index: 15; }
+    .dt-scroll-wrap[data-overflow-left='true']::before { content: ""; position: absolute; top: 0; left: 0; bottom: 0; width: 18px; pointer-events: none; background: linear-gradient(to right, rgba(11, 16, 88, .08), transparent); z-index: 15; }
+
+    /* Total min-width = 44 + 210 + 210 + 156 + 104 + 148 + 108 + 112 + 64 = 1156px (TOTAL gets 148px so 7-digit amounts never truncate!) */
+    table.dt-table { width: 100%; min-width: 1156px; table-layout: fixed; border-collapse: collapse; text-align: left; font-size: 14px; }
+    table.dt-table thead { position: sticky; top: 0; z-index: 10; background: var(--color-surface-alt); }
+    table.dt-table th { padding: 10px 12px; font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--color-border-subtle); }
+    table.dt-table th.num, table.dt-table td.num { text-align: right; }
+    .dt-sort-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 0; background: transparent; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; }
+    .dt-sort-btn:hover { background: var(--color-border-subtle); color: var(--color-text-main); }
+    .dt-sort-btn[data-active='true'] { color: var(--color-primary); }
+    .dt-sort-ic { width: 13px; height: 13px; flex: none; opacity: .55; }
+    .dt-sort-btn[data-active='true'] .dt-sort-ic { opacity: 1; }
+
+    table.dt-table td { padding: 12px; border-top: 1px solid var(--color-border-subtle); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    table.dt-table tbody tr { cursor: pointer; }
+    table.dt-table tbody tr:hover { background: var(--color-surface-alt); }
+    table.dt-table tbody tr.selected { background: var(--color-primary-soft); }
+
+    .doc-code { display: block; font-weight: 700; color: var(--color-primary); }
+    .doc-file { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--color-text-muted); overflow: hidden; }
+    .doc-file span { overflow: hidden; text-overflow: ellipsis; }
+    .sup-name { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+    .sup-cuit { display: block; font-family: var(--font-mono); font-size: 12px; color: var(--color-text-muted); }
+
+    .conf { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; font-variant-numeric: tabular-nums; font-size: 13px; }
+    .conf-bar { width: 34px; height: 5px; border-radius: 9999px; background: var(--color-border-subtle); overflow: hidden; flex: none; }
+    .conf-fill { display: block; height: 100%; background: var(--color-status-success); }
+
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid transparent; }
+    .badge.validated { background: var(--color-primary-soft); color: var(--color-primary); border-color: color-mix(in srgb, var(--color-primary) 20%, transparent); }
+    .badge.approved  { background: var(--color-status-success-soft); color: var(--color-status-success); border-color: color-mix(in srgb, var(--color-status-success) 25%, transparent); }
+
+    .alert-pill { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border-radius: 6px; background: var(--color-status-warning-soft); border: 1px solid color-mix(in srgb, var(--color-status-warning) 30%, transparent); color: var(--color-status-warning); font-size: 12px; font-weight: 700; }
+
+    /* ===== Mobile Card View ===== */
+    .dt-cards { display: none; }
+    @container datatable (max-width: 1155px) { .dt-scroll-hint { display: flex; } }
+    @container datatable (max-width: 639px) {
+      .dt-scroll-wrap, .dt-scroll-hint { display: none; }
+      .dt-cards { display: flex; flex-direction: column; }
+    }
+
+    .dt-card {
+      padding: 13px 14px;
+      border-top: 1px solid var(--color-border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .dt-card:first-child { border-top: 0; }
+    .dt-card:hover { background: var(--color-surface-alt); }
+    .dt-card.selected { background: var(--color-primary-soft); }
+    .dt-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .dt-card-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .dt-card-sup { font-weight: 600; font-size: 14px; line-height: 19px; color: var(--color-text-main); }
+    .dt-card-bottom {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .dt-card-sub { font-size: 12px; color: var(--color-text-muted); }
+    .dt-card-amount { font-size: 15px; font-weight: 700; color: var(--color-text-main); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .card-foot { padding: 10px 14px; border-top: 1px solid var(--color-border-subtle); background: var(--color-surface-alt); border-radius: 0 0 12px 12px; font-size: 12px; color: var(--color-text-muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+    .card-foot b { color: var(--color-text-main); }
+
+    .mobile-vtab { display: none; position: absolute; inset: auto 0 0 0; height: 56px; background: var(--color-surface); border-top: 1px solid var(--color-border-subtle); justify-content: center; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; z-index: 30; }
+    .viewport-frame[data-vp='390'] .mobile-vtab { display: flex; }
+  </style>
+</head>
+<body>
+  <div class="preview-bar">
+    <strong>Mockup 01 · Arconte + DataTable (@container)</strong>
+    <div class="preview-group" role="group" aria-label="Tamaño de pantalla">
+      <button type="button" class="pbtn" data-set-vp="1440" aria-pressed="true">Desktop 1440px</button>
+      <button type="button" class="pbtn" data-set-vp="1280" aria-pressed="false">Laptop 1280px</button>
+      <button type="button" class="pbtn" data-set-vp="820" aria-pressed="false">Tablet 820px</button>
+      <button type="button" class="pbtn" data-set-vp="390" aria-pressed="false">Mobile 390px</button>
+    </div>
+    <div class="preview-group" role="group" aria-label="Panel VantiOS">
+      <button type="button" class="pbtn accent" id="toggleVantios" aria-pressed="true">VantiOS: Abierto</button>
+    </div>
+    <div class="preview-meta">
+      <span id="widthReadout"></span>
+      <nav class="preview-nav" aria-label="Otros mockups">
+        <a href="./02-entity-list-generica.html">02 · EntityList</a>
+        <a href="./03-consola-con-vantios.html">03 · Consola + VantiOS</a>
+      </nav>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="viewport-frame" id="frame" data-vp="1440" data-vantios="true">
+      <header class="shell-header">
+        <div class="brand-word">
+          <svg width="26" height="26" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/>
+            <path d="M21 15.5A21 21 0 1 1 18.5 47.5" stroke="#FCA811" stroke-width="4.4" stroke-linecap="round"/>
+            <circle cx="20" cy="15" r="3.4" fill="#FCA811"/>
+            <circle cx="17.5" cy="48" r="3.4" fill="#FCA811"/>
+            <path d="M19 19H25.2L32 38.8L38.8 19H45L34.8 46.5H29.2L19 19Z" fill="#0B105D"/>
+          </svg>
+          <span>Vantegrate</span>
+        </div>
+        <button type="button" class="app-pill desktop-only">Aplicaciones</button>
+        <div class="shell-search desktop-only"><span>Buscar en Vantegrate…</span></div>
+        <div class="shell-user"><span class="avatar">B</span></div>
+      </header>
+
+      <nav class="tab-bar" aria-label="Pestañas de Arconte">
+        <strong style="font-size:14px;">Arconte</strong>
+        <a href="#est" class="tab-item" onclick="return false">Estadísticas</a>
+        <a href="#mesa" class="tab-item active" onclick="return false">Mesa de entrada</a>
+        <a href="#cons" class="tab-item" onclick="return false">Consola</a>
+      </nav>
+
+      <div class="shell-body">
+        <main class="app-main" id="appMain">
+          <div class="main-inner">
+            <div class="page-head">
+              <h1>Mesa de entrada</h1>
+              <div class="head-actions">
+                <button type="button" class="btn" id="exportBtn">Exportar aprobados (1)</button>
+                <button type="button" class="btn primary">+ Subir documentos</button>
+              </div>
+            </div>
+
+            <!-- Full-width Dropzone on Desktop/Laptop/Tablet (origin filter moved inside Filtros!) -->
+            <div class="dropzone" aria-label="Subida de documentos">
+              <span class="drop-ic" aria-hidden="true">
+                <svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </span>
+              <div class="drop-txt">
+                <h2>Soltá los documentos acá</h2>
+                <p>PDF, JPG, PNG o WEBP · hasta 4 MB por archivo</p>
+              </div>
+            </div>
+
+            <section class="card" aria-label="Documentos recibidos">
+              <div class="toolbar">
+                <div class="search-wrap">
+                  <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                  <input type="search" id="searchInput" class="search-input" placeholder="Buscar en registros… (atajo /)" />
+                </div>
+                <div class="toolbar-actions">
+                  <div class="filter-anchor">
+                    <button type="button" class="btn" id="filtersBtn" aria-expanded="false">
+                      <svg class="i" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                      <span id="filtersBtnLabel">Filtros</span>
+                    </button>
+                    <div class="filter-popover" id="filterPopover" hidden>
+                      <h3>Filtros</h3>
+                      <label class="fp-field">
+                        <span class="fp-label">Recibidos</span>
+                        <select class="fp-select" id="periodSelect">
+                          <option value="30">Últimos 30 días</option>
+                          <option value="90">Últimos 90 días</option>
+                          <option value="365">Último año</option>
+                        </select>
+                      </label>
+                      <div class="fp-field">
+                        <span class="fp-label">Origen</span>
+                        <div class="fp-origin-list">
+                          <button type="button" class="fp-opt" data-origin="" aria-pressed="true">Todos los orígenes <span class="cnt">6</span></button>
+                          <button type="button" class="fp-opt" data-origin="upload" aria-pressed="false">Subida manual <span class="cnt">6</span></button>
+                          <button type="button" class="fp-opt" data-origin="whatsapp" aria-pressed="false">WhatsApp <span class="cnt">0</span></button>
+                          <button type="button" class="fp-opt" data-origin="email" aria-pressed="false">Correo <span class="cnt">0</span></button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <button type="button" class="btn desktop-col-btn">Columnas</button>
+                  <div class="mobile-sort-wrap">
+                    <select id="mobileSort" class="mobile-sort-select" aria-label="Ordenar documentos">
+                      <option value="">Ordenar: Recientes</option>
+                      <option value="supplier:asc">Proveedor (A–Z)</option>
+                      <option value="date:desc">Fecha (más nueva)</option>
+                      <option value="total:desc">Total (mayor primero)</option>
+                      <option value="total:asc">Total (menor primero)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="active-filters">
+                <span class="f-tag" id="periodTag">Recibidos: Últimos 30 días</span>
+                <button type="button" class="f-tag removable" id="originTag" hidden></button>
+                <button type="button" class="f-tag removable" id="sortTag" hidden></button>
+              </div>
+
+              <div class="status-strip" role="group" aria-label="Estados">
+                <button type="button" class="schip" data-status="all" aria-pressed="true">Todos <span class="n">6</span></button>
+                <button type="button" class="schip" data-status="review" aria-pressed="false"><span class="dot" style="background:var(--color-status-warning)"></span>Revisión <span class="n">0</span></button>
+                <button type="button" class="schip" data-status="validated" aria-pressed="false"><span class="dot" style="background:var(--color-primary)"></span>Validado <span class="n">5</span></button>
+                <button type="button" class="schip" data-status="approved" aria-pressed="false"><span class="dot" style="background:var(--color-status-success)"></span>Aprobado <span class="n">1</span></button>
+                <button type="button" class="schip" data-status="alerts" aria-pressed="false"><span class="dot" style="background:var(--color-status-warning)"></span>Con alertas <span class="n">4</span></button>
+              </div>
+
+              <div class="dt-root">
+                <div class="dt-scroll-hint">
+                  <span>Deslizá horizontalmente para ver todas las columnas.</span>
+                  <strong>Tabla con scroll</strong>
+                </div>
+
+                <div class="dt-scroll-wrap" id="scrollWrap" data-overflow-right="false" data-overflow-left="false">
+                  <div class="dt-scroll" id="dtScroll">
+                    <table class="dt-table" aria-label="Documentos recibidos por Arconte">
+                      <colgroup>
+                        <col style="width: 44px" />
+                        <col style="width: 210px" />
+                        <col style="width: 210px" />
+                        <col style="width: 156px" />
+                        <col style="width: 104px" />
+                        <col style="width: 148px" />
+                        <col style="width: 108px" />
+                        <col style="width: 112px" />
+                        <col style="width: 64px" />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th><input type="checkbox" id="checkAll" aria-label="Seleccionar exportables" /></th>
+                          <th><button type="button" class="dt-sort-btn" data-sort="code">Documento <span class="dt-sort-ic">↕</span></button></th>
+                          <th><button type="button" class="dt-sort-btn" data-sort="supplier">Proveedor <span class="dt-sort-ic">↕</span></button></th>
+                          <th>Número</th>
+                          <th><button type="button" class="dt-sort-btn" data-sort="date">Fecha <span class="dt-sort-ic">↕</span></button></th>
+                          <th class="num"><button type="button" class="dt-sort-btn" data-sort="total">Total <span class="dt-sort-ic">↕</span></button></th>
+                          <th class="num"><button type="button" class="dt-sort-btn" data-sort="confidence">Confianza <span class="dt-sort-ic">↕</span></button></th>
+                          <th><button type="button" class="dt-sort-btn" data-sort="status">Estado <span class="dt-sort-ic">↕</span></button></th>
+                          <th title="Alertas">⚠</th>
+                        </tr>
+                      </thead>
+                      <tbody id="tableBody"></tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div class="dt-cards" id="cardBody" role="list" aria-label="Documentos recibidos"></div>
+              </div>
+
+              <div class="card-foot">
+                <span><b>6</b> documentos</span>
+                <span><b>5</b> para revisar</span>
+                <span><b>1</b> listo para exportar</span>
+              </div>
+            </section>
+          </div>
+        </main>
+
+        <aside class="vantios-panel" aria-label="VantiOS">
+          <div class="v-head">
+            <svg width="30" height="30" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <circle cx="32" cy="32" r="30" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="1.5"/>
+              <path d="M21 15.5A21 21 0 1 1 18.5 47.5" stroke="#FCA811" stroke-width="3.6" stroke-linecap="round"/>
+              <circle cx="20" cy="15" r="2.8" fill="#FCA811"/>
+              <circle cx="17.5" cy="48" r="2.8" fill="#FCA811"/>
+              <path d="M19 19H25.2L32 38.8L38.8 19H45L34.8 46.5H29.2L19 19Z" fill="#0B105D"/>
+            </svg>
+            <div class="v-head-title">
+              <b>VantiOS</b>
+              <small>Arconte · Mesa de entrada</small>
+            </div>
+            <button type="button" class="btn" style="min-height:30px;padding:0 8px" id="closeVantiosBtn">✕</button>
+          </div>
+          <div class="v-msgs">
+            <div class="v-tool">Revisando documentos de Arconte · 1 documento (2 ms)</div>
+            <div>
+              Encontré este documento de <strong>RIOSHIP S A</strong>:
+              <ul style="margin:6px 0;padding-left:18px">
+                <li><strong>Código:</strong> ARC-000005 · Factura 00001025</li>
+                <li><strong>Importe:</strong> $ 1.306.800 ARS</li>
+                <li><strong>Estado:</strong> Aprobado · 25/11/2024</li>
+              </ul>
+            </div>
+            <div class="v-user-bub">¿Qué documentos tienen alertas pendientes?</div>
+            <div>Tenés <strong>4 documentos con alertas</strong> (ARC-000001 a ARC-000004).</div>
+          </div>
+          <div class="v-composer">
+            <div class="v-box">
+              <div class="v-ctx-pill">Arconte · Mesa de entrada</div>
+              <div>Preguntá sobre Mesa de entrada…</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <button type="button" class="mobile-vtab" id="mobileVantiosBtn">Abrir VantiOS</button>
+    </div>
+  </div>
+
+  <script>
+    const DOCS = [
+      { id: '6', code: 'ARC-000006', file: 'ARC-00061 Maderera El Par...', supplier: 'Maderera El Paraíso SRL', cuit: '30-71234567-8', number: 'A 00006-00008197', type: 'Factura', date: '2024-11-27', dateLabel: '27/11/2024', total: 307239.97, confidence: 97, status: 'validated', statusLabel: 'Validado', alerts: 0, exportable: false, origin: 'upload' },
+      { id: '5', code: 'ARC-000005', file: 'ARC-00056 RIOSHIP S A.pdf', supplier: 'RIOSHIP S A', cuit: '30-68901234-1', number: 'A 00002-00001025', type: 'Factura', date: '2024-11-25', dateLabel: '25/11/2024', total: 1306800.00, confidence: 100, status: 'approved', statusLabel: 'Aprobado', alerts: 0, exportable: true, origin: 'upload' },
+      { id: '4', code: 'ARC-000004', file: 'ARC-00057 LUCAS CAROLI...', supplier: 'Lucas Carolina Distribuciones', cuit: '20-34567890-3', number: 'A 00003-00000802', type: 'Factura', date: '2026-11-20', dateLabel: '20/11/2026', total: 2186999.68, confidence: 100, status: 'validated', statusLabel: 'Validado', alerts: 1, exportable: false, origin: 'upload' },
+      { id: '3', code: 'ARC-000003', file: 'ARC-00058 MAXLEY SAS.pdf', supplier: 'MAXLEY SAS', cuit: '30-71654321-9', number: 'A 00004-00000465', type: 'Factura', date: '2024-12-10', dateLabel: '10/12/2024', total: 135999.99, confidence: 100, status: 'validated', statusLabel: 'Validado', alerts: 1, exportable: false, origin: 'upload' },
+      { id: '2', code: 'ARC-000002', file: 'ARC-00055 ROJAS CARDOZ...', supplier: 'Rojas Cardozo Logística', cuit: '27-29876543-4', number: 'C 00002-00000087', type: 'Factura', date: '2026-08-20', dateLabel: '20/08/2026', total: 220000.00, confidence: 100, status: 'validated', statusLabel: 'Validado', alerts: 1, exportable: false, origin: 'upload' },
+      { id: '1', code: 'ARC-000001', file: 'ARC-00054 LA CUEVA DEL ...', supplier: 'La Cueva del Insumo SA', cuit: '30-70987654-2', number: 'A 00005-00021237', type: 'Factura', date: '2026-12-04', dateLabel: '04/12/2026', total: 748000.00, confidence: 100, status: 'validated', statusLabel: 'Validado', alerts: 1, exportable: false, origin: 'upload' },
+    ];
+
+    const ORIGIN_LABEL = { upload: 'Subida manual', whatsapp: 'WhatsApp', email: 'Correo' };
+    const SORT_LABELS = { code: 'Documento', supplier: 'Proveedor', date: 'Fecha', total: 'Total', confidence: 'Confianza', status: 'Estado' };
+    const state = { status: 'all', origin: '', q: '', sortKey: null, sortDir: null, selected: new Set() };
+    const fmt = (n) => '$ ' + n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    const frame = document.getElementById('frame');
+    const appMain = document.getElementById('appMain');
+    const dtScroll = document.getElementById('dtScroll');
+    const scrollWrap = document.getElementById('scrollWrap');
+    const widthReadout = document.getElementById('widthReadout');
+    const sortTag = document.getElementById('sortTag');
+    const originTag = document.getElementById('originTag');
+    const exportBtn = document.getElementById('exportBtn');
+    const filterPopover = document.getElementById('filterPopover');
+    const filtersBtn = document.getElementById('filtersBtn');
+
+    function fitStage() {
+      const target = Number(frame.dataset.vp || 1440);
+      const avail = Math.max(320, document.documentElement.clientWidth - 32);
+      const scale = Math.min(1, avail / target);
+      frame.style.zoom = scale < 1 ? String(scale) : '';
+    }
+
+    function updateReadout() {
+      fitStage();
+      const w = Math.round(appMain.clientWidth);
+      const mode = w < 640 ? 'Tarjetas (mobile)' : w < 1156 ? 'Tabla + scroll controlado' : 'Tabla completa';
+      widthReadout.textContent = `<main>: ${w}px · ${mode}`;
+      updateScrollShadows();
+    }
+
+    function updateScrollShadows() {
+      const el = dtScroll;
+      const maxScroll = el.scrollWidth - el.clientWidth;
+      scrollWrap.dataset.overflowLeft = el.scrollLeft > 2 ? 'true' : 'false';
+      scrollWrap.dataset.overflowRight = maxScroll - el.scrollLeft > 2 ? 'true' : 'false';
+    }
+
+    new ResizeObserver(updateReadout).observe(appMain);
+    window.addEventListener('resize', updateReadout);
+    dtScroll.addEventListener('scroll', updateScrollShadows);
+
+    function filteredDocs() {
+      let rows = DOCS.filter((d) => {
+        if (state.origin && d.origin !== state.origin) return false;
+        if (state.status === 'alerts' && d.alerts === 0) return false;
+        if (state.status !== 'all' && state.status !== 'alerts' && d.status !== state.status) return false;
+        if (state.q) {
+          const hay = `${d.code} ${d.supplier} ${d.cuit} ${d.number} ${d.file}`.toLowerCase();
+          if (!hay.includes(state.q)) return false;
+        }
+        return true;
+      });
+      if (state.sortKey && state.sortDir) {
+        const mul = state.sortDir === 'asc' ? 1 : -1;
+        rows = [...rows].sort((a, b) => {
+          const va = a[state.sortKey], vb = b[state.sortKey];
+          if (typeof va === 'number') return (va - vb) * mul;
+          return String(va).localeCompare(String(vb), 'es') * mul;
+        });
+      }
+      return rows;
+    }
+
+    function render() {
+      const rows = filteredDocs();
+      document.querySelectorAll('.dt-sort-btn').forEach((btn) => {
+        const active = btn.dataset.sort === state.sortKey;
+        btn.dataset.active = active ? 'true' : 'false';
+        btn.querySelector('.dt-sort-ic').textContent = !active ? '↕' : state.sortDir === 'asc' ? '↑' : '↓';
+      });
+
+      if (state.origin) {
+        originTag.hidden = false;
+        originTag.textContent = `Origen: ${ORIGIN_LABEL[state.origin]} ✕`;
+        document.getElementById('filtersBtnLabel').textContent = 'Filtros (1)';
+      } else {
+        originTag.hidden = true;
+        document.getElementById('filtersBtnLabel').textContent = 'Filtros';
+      }
+
+      if (state.sortKey) {
+        sortTag.hidden = false;
+        sortTag.textContent = `Orden: ${SORT_LABELS[state.sortKey]} (${state.sortDir === 'asc' ? 'asc' : 'desc'}) ✕`;
+      } else {
+        sortTag.hidden = true;
+      }
+
+      exportBtn.textContent = state.selected.size ? `Exportar (${state.selected.size})` : 'Exportar aprobados (1)';
+
+      document.getElementById('tableBody').innerHTML = rows.length ? rows.map((d) => `
+        <tr class="${state.selected.has(d.id) ? 'selected' : ''}">
+          <td>${d.exportable ? `<input type="checkbox" data-check="${d.id}" ${state.selected.has(d.id) ? 'checked' : ''} aria-label="Seleccionar ${d.code}" />` : ''}</td>
+          <td><span class="doc-code">${d.code}</span><span class="doc-file"><span>↑ ${d.file}</span></span></td>
+          <td title="${d.supplier}"><span class="sup-name">${d.supplier}</span><span class="sup-cuit">${d.cuit}</span></td>
+          <td><span class="mono">${d.number}</span><span class="sup-cuit" style="font-family:var(--font-body)">${d.type}</span></td>
+          <td class="tabular">${d.dateLabel}</td>
+          <td class="num tabular"><strong>${fmt(d.total)}</strong></td>
+          <td class="num"><span class="conf">${d.confidence}% <span class="conf-bar"><i class="conf-fill" style="width:${d.confidence}%"></i></span></span></td>
+          <td><span class="badge ${d.status}">${d.statusLabel}</span></td>
+          <td>${d.alerts ? `<span class="alert-pill">⚠ ${d.alerts}</span>` : ''}</td>
+        </tr>
+      `).join('') : `<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--color-text-muted)">No hay documentos para estos filtros.</td></tr>`;
+
+      document.getElementById('cardBody').innerHTML = rows.length ? rows.map((d) => `
+        <article class="dt-card ${state.selected.has(d.id) ? 'selected' : ''}" role="listitem">
+          <div class="dt-card-top">
+            <div class="dt-card-left">
+              ${d.exportable ? `<input type="checkbox" data-check="${d.id}" ${state.selected.has(d.id) ? 'checked' : ''} aria-label="Seleccionar ${d.code}" />` : ''}
+              <span class="doc-code">${d.code}</span>
+              ${d.alerts ? `<span class="alert-pill">⚠ ${d.alerts}</span>` : ''}
+            </div>
+            <span class="badge ${d.status}">${d.statusLabel}</span>
+          </div>
+          <div class="dt-card-sup">${d.supplier}</div>
+          <div class="dt-card-bottom">
+            <span class="dt-card-sub"><span class="mono">${d.number}</span> · ${d.dateLabel}</span>
+            <span class="dt-card-amount">${fmt(d.total)}</span>
+          </div>
+        </article>
+      `).join('') : `<div style="text-align:center;padding:32px;color:var(--color-text-muted)">No hay documentos para estos filtros.</div>`;
+
+      document.querySelectorAll('[data-check]').forEach((cb) => {
+        cb.addEventListener('change', (e) => {
+          const id = e.target.dataset.check;
+          if (e.target.checked) state.selected.add(id);
+          else state.selected.delete(id);
+          render();
+        });
+      });
+      updateScrollShadows();
+    }
+
+    filtersBtn.addEventListener('click', () => {
+      const open = filterPopover.hidden;
+      filterPopover.hidden = !open;
+      filtersBtn.setAttribute('aria-expanded', String(open));
+    });
+    document.getElementById('periodSelect').addEventListener('change', (e) => {
+      document.getElementById('periodTag').textContent = `Recibidos: ${e.target.selectedOptions[0].text}`;
+    });
+    document.querySelectorAll('.fp-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.origin = btn.dataset.origin;
+        document.querySelectorAll('.fp-opt').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        filterPopover.hidden = true;
+        filtersBtn.setAttribute('aria-expanded', 'false');
+        render();
+      });
+    });
+    originTag.addEventListener('click', () => {
+      state.origin = '';
+      document.querySelectorAll('.fp-opt').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.origin === '')));
+      render();
+    });
+    sortTag.addEventListener('click', () => {
+      state.sortKey = null; state.sortDir = null;
+      document.getElementById('mobileSort').value = '';
+      render();
+    });
+
+    document.querySelectorAll('.dt-sort-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.sort;
+        if (state.sortKey !== key) { state.sortKey = key; state.sortDir = 'asc'; }
+        else if (state.sortDir === 'asc') { state.sortDir = 'desc'; }
+        else { state.sortKey = null; state.sortDir = null; }
+        render();
+      });
+    });
+    document.getElementById('mobileSort').addEventListener('change', (e) => {
+      if (!e.target.value) { state.sortKey = null; state.sortDir = null; }
+      else { const [k, d] = e.target.value.split(':'); state.sortKey = k; state.sortDir = d; }
+      render();
+    });
+    document.querySelectorAll('.schip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.status = btn.dataset.status;
+        document.querySelectorAll('.schip').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        render();
+      });
+    });
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      state.q = e.target.value.trim().toLowerCase();
+      render();
+    });
+    document.querySelectorAll('[data-set-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        frame.dataset.vp = btn.dataset.setVp;
+        document.querySelectorAll('[data-set-vp]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        if (btn.dataset.setVp === '390') setVantios(false);
+        setTimeout(updateReadout, 220);
+      });
+    });
+    function setVantios(open) {
+      frame.dataset.vantios = open ? 'true' : 'false';
+      const t = document.getElementById('toggleVantios');
+      t.setAttribute('aria-pressed', String(open));
+      t.textContent = open ? 'VantiOS: Abierto' : 'VantiOS: Cerrado';
+      setTimeout(updateReadout, 220);
+    }
+    document.getElementById('toggleVantios').addEventListener('click', () => setVantios(frame.dataset.vantios !== 'true'));
+    document.getElementById('closeVantiosBtn').addEventListener('click', () => setVantios(false));
+    document.getElementById('mobileVantiosBtn').addEventListener('click', () => setVantios(true));
+
+    render();
+    updateReadout();
+  </script>
+</body>
+</html>

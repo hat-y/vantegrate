@@ -192,11 +192,9 @@ async fn field_access_naming_a_managed_set_is_409_and_creates_nothing() {
     ]});
     let res = field(&host, &t, id, body).await;
     res.assert_problem(409, "PERMISSION_SET_MANAGED");
+    let detail = res.body["detail"].as_str().unwrap();
     assert!(
-        res.body["detail"]
-            .as_str()
-            .unwrap()
-            .contains("se gestiona desde el repositorio (deploy/tenants/acme.toml)"),
+        detail.contains("solo lectura") && !detail.contains("deploy/tenants"),
         "{}",
         res.body
     );

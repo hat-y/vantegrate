@@ -1,0 +1,1148 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mockup v3 — Setup › Integraciones › Credenciales externas</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #f7f5f1;
+        --surface: #ffffff;
+        --surface-alt: #f1f5f9;
+        --paper: #f5f0e8;
+        --primary: #0b1058;
+        --accent-arc: #fca811;
+        --text: #0b1058;
+        --muted: #5c6470;
+        --border: #e2e8f0;
+        --border-strong: #cbd5e1;
+        --danger: #b91c1c;
+        --danger-soft: #fee2e2;
+        --radius: 12px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      body {
+        margin: 0;
+        font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* Mockup toolbar */
+      .demo-bar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 20px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        box-shadow: 0 1px 2px rgba(11, 16, 88, 0.04);
+      }
+
+      .demo-bar-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .demo-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--paper);
+        border: 1px solid var(--border);
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .demo-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .seg {
+        display: inline-flex;
+        flex-wrap: wrap;
+        background: var(--surface-alt);
+        padding: 3px;
+        border-radius: 9px;
+        border: 1px solid var(--border);
+        gap: 2px;
+      }
+
+      .seg button {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font: 600 12px/1 'Inter', sans-serif;
+        padding: 7px 11px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+
+      .seg button.active {
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 1px 2px rgba(11, 16, 88, 0.08);
+      }
+
+      /* Viewport preview frame */
+      .stage {
+        min-height: calc(100vh - 54px);
+      }
+
+      .stage.mobile-preview {
+        padding: 24px 16px 48px;
+        display: flex;
+        justify-content: center;
+        background: #eae6de;
+      }
+
+      .frame {
+        width: 100%;
+        min-height: calc(100vh - 54px);
+        background: var(--bg);
+      }
+
+      .stage.mobile-preview .frame {
+        width: 390px;
+        min-height: 760px;
+        border-radius: 24px;
+        border: 1px solid var(--border-strong);
+        box-shadow: 0 20px 50px rgba(11, 16, 88, 0.14);
+        overflow: hidden;
+        position: relative;
+      }
+
+      /* Setup Shell */
+      .shell {
+        display: grid;
+        grid-template-columns: 248px minmax(0, 1fr);
+        min-height: inherit;
+      }
+
+      .stage.mobile-preview .shell {
+        grid-template-columns: 1fr;
+      }
+
+      .sidebar {
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+        padding: 18px 12px;
+      }
+
+      .stage.mobile-preview .sidebar {
+        display: none;
+      }
+
+      .mobile-top-bar {
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .stage.mobile-preview .mobile-top-bar {
+        display: flex;
+      }
+
+      .search-box {
+        width: 100%;
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--surface-alt);
+        color: var(--muted);
+        font-size: 13px;
+        margin-bottom: 16px;
+        display: flex;
+        align-items: center;
+      }
+
+      .nav-group {
+        margin-bottom: 10px;
+      }
+
+      .nav-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .nav-item {
+        display: block;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 13.5px;
+        color: var(--muted);
+        text-decoration: none;
+        margin-top: 2px;
+      }
+
+      .nav-item.active {
+        background: var(--paper);
+        color: var(--text);
+        font-weight: 600;
+        border-left: 3px solid var(--accent-arc);
+        padding-left: 9px;
+      }
+
+      .content {
+        padding: 28px 36px 88px;
+        max-width: 1120px;
+      }
+
+      .stage.mobile-preview .content {
+        padding: 18px 16px 40px;
+      }
+
+      .crumbs {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+
+      .crumbs a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+
+      .crumbs a:hover {
+        color: var(--text);
+        text-decoration: underline;
+      }
+
+      .crumbs strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .page-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .stage.mobile-preview .page-head {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+      }
+
+      h1 {
+        margin: 0;
+        font-family: 'Outfit', sans-serif;
+        font-size: 26px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.15;
+      }
+
+      .stage.mobile-preview h1 {
+        font-size: 22px;
+      }
+
+      .lead {
+        margin: 6px 0 0;
+        max-width: 62ch;
+        font-size: 14px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+
+      /* Buttons */
+      .btn {
+        min-height: 36px;
+        padding: 0 14px;
+        border-radius: 8px;
+        font: 600 13.5px/1 'Inter', sans-serif;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+      }
+
+      .stage.mobile-preview .btn {
+        min-height: 42px;
+      }
+
+      .btn-sm {
+        min-height: 32px;
+        padding: 0 10px;
+        font-size: 12.5px;
+      }
+
+      .stage.mobile-preview .btn-sm {
+        min-height: 38px;
+        flex: 1;
+      }
+
+      .btn-secondary {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border-strong);
+      }
+
+      .btn-secondary:hover {
+        background: var(--surface-alt);
+      }
+
+      .btn-primary {
+        background: var(--primary);
+        color: #ffffff;
+        border: 1px solid var(--primary);
+      }
+
+      .btn-primary:hover {
+        opacity: 0.92;
+      }
+
+      .btn-danger-ghost {
+        background: var(--surface);
+        color: var(--danger);
+        border: 1px solid var(--border);
+      }
+
+      .btn-danger-ghost:hover {
+        background: var(--danger-soft);
+        border-color: rgba(185, 28, 28, 0.25);
+      }
+
+      /* Unified Table Card (Desktop) */
+      .card {
+        margin-top: 22px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+      }
+
+      .table-wrap {
+        overflow-x: auto;
+      }
+
+      .stage.mobile-preview .table-wrap {
+        display: none;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        min-width: 820px;
+      }
+
+      th {
+        text-align: left;
+        padding: 12px 18px;
+        font-size: 11.5px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        background: var(--bg);
+        border-bottom: 1px solid var(--border);
+        white-space: nowrap;
+      }
+
+      td {
+        padding: 15px 18px;
+        font-size: 13.5px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: middle;
+      }
+
+      tr:last-child td {
+        border-bottom: 0;
+      }
+
+      tbody tr:hover td {
+        background: rgba(247, 245, 241, 0.55);
+      }
+
+      .cred-title {
+        font-weight: 600;
+        color: var(--text);
+        white-space: nowrap;
+      }
+
+      .cred-sub {
+        margin-top: 4px;
+      }
+
+      .key-id {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 9px;
+        border-radius: 6px;
+        background: var(--paper);
+        border: 1px solid var(--border);
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text);
+        white-space: nowrap;
+      }
+
+      .key-mask {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12.5px;
+        color: var(--text);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .meta-sub {
+        margin-top: 3px;
+        font-size: 12px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .url-text {
+        font-size: 12.5px;
+        color: var(--muted);
+        max-width: 230px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        display: block;
+      }
+
+      .td-actions {
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      /* Mobile stacked cards (< 640px or mobile preview) */
+      .mobile-cards {
+        display: none;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 18px;
+      }
+
+      .stage.mobile-preview .mobile-cards {
+        display: flex;
+      }
+
+      .stage.mobile-preview .card.desktop-card {
+        display: none;
+      }
+
+      .m-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .m-card-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .m-card-title {
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .m-card-rows {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 6px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+        font-size: 12.5px;
+      }
+
+      .m-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .m-row-label {
+        color: var(--muted);
+        flex: none;
+      }
+
+      .m-row-val {
+        color: var(--text);
+        text-align: right;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .m-card-actions {
+        display: flex;
+        gap: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      /* Empty state */
+      .empty-state {
+        padding: 48px 24px;
+        text-align: center;
+      }
+
+      .empty-icon {
+        width: 44px;
+        height: 44px;
+        margin: 0 auto 12px;
+        border-radius: 12px;
+        background: var(--paper);
+        border: 1px solid var(--border);
+        display: grid;
+        place-items: center;
+        color: var(--text);
+      }
+
+      .empty-state h2 {
+        margin: 0;
+        font-family: 'Outfit', sans-serif;
+        font-size: 16.5px;
+        font-weight: 600;
+      }
+
+      .empty-state p {
+        margin: 6px auto 18px;
+        max-width: 46ch;
+        font-size: 13.5px;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+
+      /* Modal */
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        background: rgba(6, 10, 42, 0.42);
+        display: grid;
+        place-items: center;
+        padding: 16px;
+      }
+
+      .stage.mobile-preview .modal-backdrop {
+        position: absolute;
+        align-items: end;
+        padding: 0;
+      }
+
+      .modal {
+        width: 100%;
+        max-width: 480px;
+        background: var(--surface);
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        box-shadow: 0 20px 50px rgba(6, 10, 42, 0.22);
+        overflow: hidden;
+      }
+
+      .stage.mobile-preview .modal {
+        max-width: 100%;
+        border-radius: 18px 18px 0 0;
+        border-bottom: 0;
+      }
+
+      .modal-head {
+        padding: 18px 20px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .modal-head h3 {
+        margin: 0;
+        font-family: 'Outfit', sans-serif;
+        font-size: 18px;
+        font-weight: 600;
+      }
+
+      .modal-head p {
+        margin: 4px 0 0;
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .modal-body {
+        padding: 18px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-height: 68vh;
+        overflow-y: auto;
+      }
+
+      .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        align-items: start;
+      }
+
+      .grid-2.single-col {
+        grid-template-columns: 1fr;
+      }
+
+      .stage.mobile-preview .grid-2 {
+        grid-template-columns: 1fr;
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .field label {
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+
+      .field input,
+      .field select {
+        width: 100%;
+        height: 38px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        font-size: 13.5px;
+        color: var(--text);
+        font-family: inherit;
+      }
+
+      .stage.mobile-preview .field input,
+      .stage.mobile-preview .field select {
+        height: 44px;
+        font-size: 15px;
+      }
+
+      .field input[readonly] {
+        background: var(--surface-alt);
+        color: var(--muted);
+      }
+
+      .field input.mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+      }
+
+      .field-hint {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--muted);
+      }
+
+      .modal-foot {
+        padding: 14px 20px;
+        background: var(--bg);
+        border-top: 1px solid var(--border);
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
+      .stage.mobile-preview .modal-foot {
+        flex-direction: column-reverse;
+      }
+
+      @media (max-width: 860px) {
+        .shell {
+          grid-template-columns: 1fr;
+        }
+        .sidebar {
+          display: none;
+        }
+        .content {
+          padding: 20px 16px 64px;
+        }
+      }
+
+      @media (max-width: 639px) {
+        .page-head {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        .card.desktop-card {
+          display: none;
+        }
+        .mobile-cards {
+          display: flex;
+        }
+        .grid-2 {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="demo-bar">
+      <div class="demo-bar-title">
+        <span>Mockup v3 · Credenciales externas</span>
+        <span class="demo-pill">Lista única · Responsive</span>
+      </div>
+      <div class="demo-controls">
+        <div class="seg" role="tablist" aria-label="Vista de pantalla">
+          <button type="button" class="active" data-vp="desktop">Desktop</button>
+          <button type="button" data-vp="mobile">Celular (390px)</button>
+        </div>
+        <div class="seg" role="tablist" aria-label="Estado del mockup">
+          <button type="button" class="active" data-state="populated">Con credenciales</button>
+          <button type="button" data-state="empty">Vacía</button>
+          <button type="button" data-state="modal">Modal: Nueva</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="stage" class="stage">
+      <div class="frame">
+        <div class="mobile-top-bar">
+          <span>Configuración › Integraciones</span>
+          <span class="demo-pill">Menú</span>
+        </div>
+
+        <div class="shell">
+          <aside class="sidebar">
+            <div class="search-box">Buscar…</div>
+            <div class="nav-group"><div class="nav-head">Personas y acceso</div></div>
+            <div class="nav-group"><div class="nav-head">Empresa</div></div>
+            <div class="nav-group"><div class="nav-head">Apps y menú</div></div>
+            <div class="nav-group">
+              <div class="nav-head">Integraciones</div>
+              <a href="#" class="nav-item active">Credenciales externas</a>
+            </div>
+          </aside>
+
+          <main class="content">
+            <nav class="crumbs" aria-label="Migas">
+              <a href="#">Configuración</a>
+              <span>/</span>
+              <a href="#">Integraciones</a>
+              <span>/</span>
+              <strong>Credenciales externas</strong>
+            </nav>
+
+            <header class="page-head">
+              <div>
+                <h1>Credenciales externas</h1>
+                <p class="lead">
+                  Claves y tokens de servicios externos de esta organización. Se guardan cifradas y
+                  nunca vuelven a mostrarse.
+                </p>
+              </div>
+              <button id="btn-new" type="button" class="btn btn-primary">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                </svg>
+                Nueva credencial
+              </button>
+            </header>
+
+            <!-- Desktop table -->
+            <section id="desktop-card" class="card desktop-card">
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Credencial</th>
+                      <th>Autenticación</th>
+                      <th>URL base</th>
+                      <th>Secreto</th>
+                      <th class="td-actions">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><div class="cred-title">OpenRouter</div></td>
+                      <td><span class="chip">Bearer token</span></td>
+                      <td><span class="url-text">https://openrouter.ai/api/v1</span></td>
+                      <td>
+                        <div class="key-mask">••••9f4a</div>
+                        <div class="meta-sub">Validada 16/12/2026</div>
+                      </td>
+                      <td class="td-actions">
+                        <div class="actions">
+                          <button type="button" class="btn btn-secondary btn-sm" data-open-modal>
+                            Reemplazar
+                          </button>
+                          <button type="button" class="btn btn-danger-ghost btn-sm">Quitar</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td><div class="cred-title">ERP Bravik</div></td>
+                      <td><span class="chip">Bearer token</span></td>
+                      <td><span class="url-text">https://api.erp.bravik.com.ar</span></td>
+                      <td>
+                        <div class="key-mask">••••8c2d</div>
+                        <div class="meta-sub">Guardada 15/12/2026</div>
+                      </td>
+                      <td class="td-actions">
+                        <div class="actions">
+                          <button type="button" class="btn btn-secondary btn-sm" data-open-modal>
+                            Reemplazar
+                          </button>
+                          <button type="button" class="btn btn-danger-ghost btn-sm">Quitar</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td><div class="cred-title">Webhook Facturación n8n</div></td>
+                      <td><span class="chip">Header · X-API-Key</span></td>
+                      <td><span class="url-text">https://n8n.bravik.com.ar/webhook</span></td>
+                      <td>
+                        <div class="key-mask">••••41e0</div>
+                        <div class="meta-sub">Guardada 12/12/2026</div>
+                      </td>
+                      <td class="td-actions">
+                        <div class="actions">
+                          <button type="button" class="btn btn-secondary btn-sm" data-open-modal>
+                            Reemplazar
+                          </button>
+                          <button type="button" class="btn btn-danger-ghost btn-sm">Quitar</button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Mobile stacked cards -->
+            <div id="mobile-cards" class="mobile-cards">
+              <article class="m-card">
+                <div class="m-card-top">
+                  <div class="m-card-title">OpenRouter</div>
+                  <span class="chip">Bearer token</span>
+                </div>
+                <div class="m-card-rows">
+                  <div class="m-row">
+                    <span class="m-row-label">URL base</span>
+                    <span class="m-row-val">https://openrouter.ai/api/v1</span>
+                  </div>
+                  <div class="m-row">
+                    <span class="m-row-label">Secreto</span>
+                    <span class="m-row-val"><span class="key-mask">••••9f4a</span> · 16/12/2026</span>
+                  </div>
+                </div>
+                <div class="m-card-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-open-modal>Reemplazar</button>
+                  <button type="button" class="btn btn-danger-ghost btn-sm">Quitar</button>
+                </div>
+              </article>
+
+              <article class="m-card">
+                <div class="m-card-top">
+                  <div class="m-card-title">ERP Bravik</div>
+                  <span class="chip">Bearer token</span>
+                </div>
+                <div class="m-card-rows">
+                  <div class="m-row">
+                    <span class="m-row-label">URL base</span>
+                    <span class="m-row-val">https://api.erp.bravik.com.ar</span>
+                  </div>
+                  <div class="m-row">
+                    <span class="m-row-label">Secreto</span>
+                    <span class="m-row-val"><span class="key-mask">••••8c2d</span> · 15/12/2026</span>
+                  </div>
+                </div>
+                <div class="m-card-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-open-modal>Reemplazar</button>
+                  <button type="button" class="btn btn-danger-ghost btn-sm">Quitar</button>
+                </div>
+              </article>
+
+              <article class="m-card">
+                <div class="m-card-top">
+                  <div class="m-card-title">Webhook Facturación n8n</div>
+                  <span class="chip">Header · X-API-Key</span>
+                </div>
+                <div class="m-card-rows">
+                  <div class="m-row">
+                    <span class="m-row-label">URL base</span>
+                    <span class="m-row-val">https://n8n.bravik.com.ar/webhook</span>
+                  </div>
+                  <div class="m-row">
+                    <span class="m-row-label">Secreto</span>
+                    <span class="m-row-val"><span class="key-mask">••••41e0</span> · 12/12/2026</span>
+                  </div>
+                </div>
+                <div class="m-card-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" data-open-modal>Reemplazar</button>
+                  <button type="button" class="btn btn-danger-ghost btn-sm">Quitar</button>
+                </div>
+              </article>
+            </div>
+
+            <!-- Empty state -->
+            <section id="empty-card" class="card" hidden>
+              <div class="empty-state">
+                <div class="empty-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+                  </svg>
+                </div>
+                <h2>No hay credenciales cargadas</h2>
+                <p>
+                  Agregá credenciales externas (OpenRouter, ERPs, webhooks o APIs) para almacenarlas
+                  cifradas y referenciarlas por identificador.
+                </p>
+                <button type="button" class="btn btn-secondary" data-open-modal>
+                  Nueva credencial
+                </button>
+              </div>
+            </section>
+          </main>
+        </div>
+
+        <!-- Unified Modal -->
+        <div id="modal" class="modal-backdrop" hidden>
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <div class="modal-head">
+              <h3 id="modal-title">Nueva credencial externa</h3>
+              <p>El secreto se guarda cifrado y nunca vuelve a mostrarse en texto plano.</p>
+            </div>
+            <div class="modal-body">
+              <div class="field">
+                <label for="c-service">Servicio</label>
+                <select id="c-service">
+                  <option value="openrouter">OpenRouter (IA de la organización)</option>
+                  <option value="custom">Otro servicio / API externa</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <div class="grid-2">
+                  <div class="field">
+                    <label for="c-name">Nombre</label>
+                    <input id="c-name" type="text" value="OpenRouter" placeholder="Ej.: ERP Bravik" />
+                  </div>
+                  <div class="field">
+                    <label for="c-key">Identificador</label>
+                    <input id="c-key" class="mono" type="text" value="openrouter" readonly />
+                  </div>
+                </div>
+                <p id="c-key-hint" class="field-hint">
+                  Identificador interno usado automáticamente por VantiOS y Sellium.
+                </p>
+              </div>
+
+              <div id="custom-auth-row" class="grid-2 single-col" hidden>
+                <div class="field">
+                  <label for="c-auth">Autenticación</label>
+                  <select id="c-auth">
+                    <option value="bearer">Bearer token (Authorization)</option>
+                    <option value="header">Header personalizado (API Key)</option>
+                    <option value="basic">Basic (Usuario y contraseña)</option>
+                  </select>
+                </div>
+                <div id="header-field" class="field" hidden>
+                  <label for="c-header">Nombre del header</label>
+                  <input id="c-header" class="mono" type="text" value="X-API-Key" />
+                </div>
+                <div id="user-field" class="field" hidden>
+                  <label for="c-user">Usuario</label>
+                  <input id="c-user" type="text" placeholder="api_user" />
+                </div>
+              </div>
+
+              <div id="url-field" class="field" hidden>
+                <label for="c-url">URL base (opcional)</label>
+                <input id="c-url" type="url" placeholder="https://api.tuempresa.com" />
+              </div>
+
+              <div class="field">
+                <label for="c-secret" id="c-secret-label">API key de OpenRouter</label>
+                <input id="c-secret" type="password" placeholder="sk-or-v1-..." value="sk-or-v1-demo-9f4a" />
+              </div>
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn btn-secondary" data-close-modal>Cancelar</button>
+              <button id="btn-submit" type="button" class="btn btn-primary" data-close-modal>
+                Validar y guardar
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const stage = document.getElementById('stage');
+      const vpButtons = document.querySelectorAll('[data-vp]');
+      const stateButtons = document.querySelectorAll('[data-state]');
+      const desktopCard = document.getElementById('desktop-card');
+      const mobileCards = document.getElementById('mobile-cards');
+      const emptyCard = document.getElementById('empty-card');
+      const modal = document.getElementById('modal');
+
+      const serviceSelect = document.getElementById('c-service');
+      const nameInput = document.getElementById('c-name');
+      const keyInput = document.getElementById('c-key');
+      const keyHint = document.getElementById('c-key-hint');
+      const customAuthRow = document.getElementById('custom-auth-row');
+      const authSelect = document.getElementById('c-auth');
+      const headerField = document.getElementById('header-field');
+      const userField = document.getElementById('user-field');
+      const urlField = document.getElementById('url-field');
+      const secretLabel = document.getElementById('c-secret-label');
+      const secretInput = document.getElementById('c-secret');
+      const submitBtn = document.getElementById('btn-submit');
+
+      let keyEditedManually = false;
+
+      function slugify(value) {
+        return value
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 48);
+      }
+
+      nameInput.addEventListener('input', () => {
+        if (serviceSelect.value === 'custom' && !keyEditedManually) {
+          keyInput.value = slugify(nameInput.value);
+        }
+      });
+
+      keyInput.addEventListener('input', () => {
+        if (serviceSelect.value === 'custom') keyEditedManually = true;
+      });
+
+      function syncModalFields() {
+        const isOr = serviceSelect.value === 'openrouter';
+        customAuthRow.hidden = isOr;
+        urlField.hidden = isOr;
+        keyInput.readOnly = isOr;
+        if (isOr) {
+          keyEditedManually = false;
+          nameInput.value = 'OpenRouter';
+          keyInput.value = 'openrouter';
+          keyHint.textContent = 'Identificador interno usado automáticamente por VantiOS y Sellium.';
+          secretLabel.textContent = 'API key de OpenRouter';
+          secretInput.placeholder = 'sk-or-v1-...';
+          submitBtn.textContent = 'Validar y guardar';
+        } else {
+          if (nameInput.value === 'OpenRouter') nameInput.value = '';
+          if (keyInput.value === 'openrouter') keyInput.value = '';
+          keyHint.textContent = 'Se genera desde el nombre (minúsculas, números y _). Los flujos la referencian por este identificador.';
+          const a = authSelect.value;
+          headerField.hidden = a !== 'header';
+          userField.hidden = a !== 'basic';
+          customAuthRow.classList.toggle('single-col', a === 'bearer');
+          secretLabel.textContent =
+            a === 'basic' ? 'Contraseña' : a === 'header' ? 'Valor del header (API key)' : 'Bearer token';
+          secretInput.placeholder = 'Pegá el secreto aquí';
+          submitBtn.textContent = 'Guardar credencial';
+        }
+      }
+
+      serviceSelect.addEventListener('change', syncModalFields);
+      authSelect.addEventListener('change', syncModalFields);
+      syncModalFields();
+
+      function setViewport(vp) {
+        vpButtons.forEach((b) => b.classList.toggle('active', b.dataset.vp === vp));
+        stage.classList.toggle('mobile-preview', vp === 'mobile');
+      }
+
+      function setState(mode) {
+        stateButtons.forEach((b) => b.classList.toggle('active', b.dataset.state === mode));
+        modal.hidden = mode !== 'modal';
+        const isEmpty = mode === 'empty';
+        desktopCard.hidden = isEmpty;
+        mobileCards.hidden = isEmpty;
+        emptyCard.hidden = !isEmpty;
+      }
+
+      vpButtons.forEach((b) => b.addEventListener('click', () => setViewport(b.dataset.vp)));
+      stateButtons.forEach((b) => b.addEventListener('click', () => setState(b.dataset.state)));
+      document.getElementById('btn-new').addEventListener('click', () => setState('modal'));
+      document.querySelectorAll('[data-open-modal]').forEach((el) =>
+        el.addEventListener('click', () => setState('modal')),
+      );
+      document.querySelectorAll('[data-close-modal]').forEach((el) =>
+        el.addEventListener('click', () => setState('populated')),
+      );
+    </script>
+  </body>
+</html>

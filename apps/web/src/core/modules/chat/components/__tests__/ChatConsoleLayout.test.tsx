@@ -121,6 +121,16 @@ describe('view bar fold', () => {
     render(frame());
     expect(screen.getByRole('button', { name: 'Mostrar barra de vistas' })).toBeTruthy();
   });
+
+  it('folds to a visible rail when desktop frame narrows under VantiOS docking, and can be expanded', () => {
+    setViewport(1440);
+    setFrameWidth(1024);
+    render(frame());
+    const nav = screen.getByRole('navigation', { name: /vistas/i });
+    expect(nav.getAttribute('data-rail')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar barra de vistas' }));
+    expect(nav.getAttribute('data-rail')).toBe('false');
+  });
 });
 
 describe('phone single pane', () => {
