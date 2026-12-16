@@ -13,6 +13,7 @@ const ACTION_APPS: Record<string, string> = {
   console: 'Consola',
   records: 'Registros',
   orders: 'Pedidos de Sellium',
+  users: 'Usuarios',
 };
 
 /**
@@ -82,6 +83,12 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     label: 'VantiOS · Consultar registros',
     description:
       'Que VantiOS describa objetos y liste o lea registros. Las acciones sobre registros necesitan este permiso para encontrarlos. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
+  },
+  {
+    grantKey: 'tool.vantios-users-read:execute',
+    label: 'VantiOS · Consultar usuarios',
+    description:
+      'Que VantiOS liste y consulte usuarios de la organización. Solo funciona si la persona también tiene permiso de administración en Setup',
   },
   {
     grantKey: 'tool.vantios-visual-stats:execute',

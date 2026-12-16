@@ -1,6 +1,7 @@
 'use client';
 
 import React, { memo, useState } from 'react';
+import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
@@ -12,6 +13,30 @@ import { FeedbackControl } from './FeedbackControl';
 import { UserAvatar, VantiosMark } from './parts';
 import { VisualReportCard } from './VisualReportCard';
 import { formatClock } from './voice';
+
+function MarkdownLink({
+  href,
+  children,
+}: React.AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
+  if (!href) {
+    return <span>{children}</span>;
+  }
+  if (href.startsWith('/') && !href.startsWith('//')) {
+    return (
+      <Link href={href} className="vantios-link">
+        {children}
+      </Link>
+    );
+  }
+  if (href.startsWith('http://') || href.startsWith('https://')) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className="vantios-link">
+        {children}
+      </a>
+    );
+  }
+  return <span>{children}</span>;
+}
 
 export function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
@@ -290,7 +315,11 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {message.content ? (
           <div className="vantios-md" data-streaming={streaming ? 'true' : undefined}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeSanitize]}
+              components={{ a: MarkdownLink }}
+            >
               {message.content}
             </ReactMarkdown>
           </div>

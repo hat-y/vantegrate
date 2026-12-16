@@ -48,7 +48,9 @@ pub const TOOL_CONSOLE_READ: &str = "vantios-console-read";
 pub const TOOL_RECORDS_READ: &str = "vantios-records-read";
 /// Generate interactive visual statistics (`ui.render_stats`) and manage saved reports.
 pub const TOOL_VISUAL_STATS: &str = "vantios-visual-stats";
-pub const VANTIOS_TOOLS: [&str; 12] = [
+/// Users read tools (`users.list`, `users.get`), in addition to `setup:manage`.
+pub const TOOL_USERS_READ: &str = "vantios-users-read";
+pub const VANTIOS_TOOLS: [&str; 13] = [
     TOOL_VANTIOS,
     TOOL_ATTACHMENTS,
     TOOL_VOICE,
@@ -61,6 +63,7 @@ pub const VANTIOS_TOOLS: [&str; 12] = [
     TOOL_CONSOLE_READ,
     TOOL_RECORDS_READ,
     TOOL_VISUAL_STATS,
+    TOOL_USERS_READ,
 ];
 
 // One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
@@ -75,6 +78,8 @@ pub const TOOL_CONSOLE_CLOSE: &str = "vantios-console-close";
 pub const TOOL_CONSOLE_REOPEN: &str = "vantios-console-reopen";
 pub const TOOL_CONSOLE_TAKE_CONTROL: &str = "vantios-console-take-control";
 pub const TOOL_CONSOLE_RETURN_CONTROL: &str = "vantios-console-return-control";
+pub const TOOL_RECORDS_CREATE: &str = "vantios-records-create";
+pub const TOOL_RECORDS_UPDATE: &str = "vantios-records-update";
 pub const TOOL_RECORDS_DELETE: &str = "vantios-records-delete";
 pub const TOOL_RECORDS_RESTORE: &str = "vantios-records-restore";
 pub const TOOL_ORDERS_CONFIRM: &str = "vantios-orders-confirm";
@@ -82,8 +87,9 @@ pub const TOOL_ORDERS_CANCEL: &str = "vantios-orders-cancel";
 pub const TOOL_ORDERS_ROLLBACK: &str = "vantios-orders-rollback";
 pub const TOOL_ORDERS_SHIP: &str = "vantios-orders-ship";
 pub const TOOL_ORDERS_DELIVER: &str = "vantios-orders-deliver";
+pub const TOOL_USERS_CREATE: &str = "vantios-users-create";
 /// Every action grant, in the order of the actions catalogue.
-pub const VANTIOS_ACTION_TOOLS: [&str; 15] = [
+pub const VANTIOS_ACTION_TOOLS: [&str; 18] = [
     TOOL_ARCONTE_APPROVE,
     TOOL_ARCONTE_REPROCESS,
     TOOL_ARCONTE_EXPORT,
@@ -92,6 +98,8 @@ pub const VANTIOS_ACTION_TOOLS: [&str; 15] = [
     TOOL_CONSOLE_REOPEN,
     TOOL_CONSOLE_TAKE_CONTROL,
     TOOL_CONSOLE_RETURN_CONTROL,
+    TOOL_RECORDS_CREATE,
+    TOOL_RECORDS_UPDATE,
     TOOL_RECORDS_DELETE,
     TOOL_RECORDS_RESTORE,
     TOOL_ORDERS_CONFIRM,
@@ -99,6 +107,7 @@ pub const VANTIOS_ACTION_TOOLS: [&str; 15] = [
     TOOL_ORDERS_ROLLBACK,
     TOOL_ORDERS_SHIP,
     TOOL_ORDERS_DELIVER,
+    TOOL_USERS_CREATE,
 ];
 
 /// One conversation of the caller (`GET /api/v1/ai/threads/:id`, `POST .../threads`).
@@ -1619,7 +1628,7 @@ mod tests {
             let grant = parse_permission(&format!("tool.{key}:execute")).expect(key);
             assert_eq!(grant.resource_key, key);
         }
-        assert_eq!(seen.len(), 15);
+        assert_eq!(seen.len(), 18);
     }
 
     #[test]
@@ -1656,7 +1665,18 @@ mod tests {
                 "{key}: not a write action"
             );
         }
-        assert_eq!(VANTIOS_TOOLS.len(), 12);
+        assert_eq!(VANTIOS_TOOLS.len(), 13);
+    }
+
+    #[test]
+    fn the_users_read_grant_is_a_normal_tool_grant() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        assert_eq!(TOOL_USERS_READ, "vantios-users-read");
+        assert!(is_valid_resource_key(ResourceType::Tool, TOOL_USERS_READ));
+        let grant = parse_permission("tool.vantios-users-read:execute").unwrap();
+        assert_eq!(grant.resource_key, TOOL_USERS_READ);
+        assert!(VANTIOS_TOOLS.contains(&TOOL_USERS_READ));
+        assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_USERS_READ));
     }
 
     #[test]

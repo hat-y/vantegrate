@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VantiosActionDto } from '@vantegrate/api-types';
-import { VANTIOS_SETTING_GRANTS, withActionGrants } from '../VantiosActionGrantsPane';
+import { VANTIOS_SETTING_GRANTS, filterVantiosRows, withActionGrants } from '../VantiosActionGrantsPane';
 
 const action = (grantKey: string) => ({ grantKey }) as unknown as VantiosActionDto;
 
@@ -143,6 +143,41 @@ describe('withActionGrants and the visual stats grant', () => {
     ]);
     expect(withActionGrants([VISUAL_STATS, 'tool.vantios:execute'], [], new Set())).toEqual([
       'tool.vantios:execute',
+    ]);
+  });
+});
+
+describe('withActionGrants and users read/write grants', () => {
+  const USERS_READ = 'tool.vantios-users-read:execute';
+
+  it('lists users-read in Spanish with setup:manage requirement and toggles cleanly', () => {
+    const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === USERS_READ);
+    expect(listed?.label).toBe('VantiOS · Consultar usuarios');
+    expect(listed?.description).toContain('Setup');
+    expect(withActionGrants(['tool.vantios:execute'], [], new Set([USERS_READ]))).toEqual([
+      USERS_READ,
+      'tool.vantios:execute',
+    ]);
+    expect(withActionGrants([USERS_READ, 'tool.vantios:execute'], [], new Set())).toEqual([
+      'tool.vantios:execute',
+    ]);
+  });
+
+  it('groups users write actions under Usuarios in filterVantiosRows', () => {
+    const userAction = {
+      key: 'users.create',
+      grantKey: 'tool.vantios-users-create:execute',
+      app: 'users',
+      label: 'Crear usuario',
+      description: 'Crea un usuario nuevo',
+    } as unknown as VantiosActionDto;
+    const { groups } = filterVantiosRows([userAction], 'Usuarios');
+    expect(groups).toEqual([
+      {
+        app: 'users',
+        label: 'Usuarios',
+        items: [userAction],
+      },
     ]);
   });
 });

@@ -370,6 +370,148 @@ pub(crate) async fn create_user_deferring(
     })
 }
 
+pub(crate) struct CreatedUser {
+    pub email: String,
+    pub display_name: String,
+}
+
+/// Creates a user inside an already-open tenant transaction (used by VantiOS confirmed actions),
+/// enforcing canonical deliverable email, display name length, role and permission-set resolution,
+/// unusable password hash (`must_change_password = true`), and `setup_audit_trail`.
+pub(crate) async fn create_user_in_tx(
+    tx: &mut TenantTx,
+    actor: Uuid,
+    email: &str,
+    display_name: &str,
+    role_key: Option<&str>,
+    permission_set_keys: &[String],
+    origin: Option<&serde_json::Value>,
+) -> Result<CreatedUser, ApiError> {
+    let mut fields = Fields::new();
+    fields
+        .required_text(display_name, "/name", "name")
+        .max_chars(display_name, MAX_DISPLAY_NAME_CHARS, "/name", "name")
+        .email(email, "/email")
+        .check(
+            permission_set_keys.len() <= MAX_SET_KEYS,
+            "/permissionSetKeys",
+            "permissionSetKeys has too many entries",
+        );
+    for (i, key) in permission_set_keys.iter().enumerate() {
+        fields.required(
+            key,
+            &format!("/permissionSetKeys/{i}"),
+            "permission set key",
+        );
+    }
+    fields.finish()?;
+
+    let clean_email = canonical_email(email).ok_or_else(|| {
+        ApiError::validation(vec![FieldError {
+            pointer: "/email".into(),
+            detail: "email must be a valid email address".into(),
+        }])
+    })?;
+    if !vantegrate_core_mailer::is_deliverable_address(&clean_email) {
+        return Err(ApiError::validation(vec![FieldError {
+            pointer: "/email".into(),
+            detail: "email must be an address that can receive mail".into(),
+        }]));
+    }
+
+    let role = match role_key.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(rk) => {
+            let role_id = tx
+                .find_role_id_by_key(rk)
+                .await
+                .map_err(|e| internal(&e))?
+                .ok_or_else(|| {
+                    ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {rk}"))
+                })?;
+            Some((role_id, rk.to_string()))
+        }
+        None => None,
+    };
+
+    let mut keys = Vec::new();
+    for key in permission_set_keys {
+        if !keys.contains(key) {
+            keys.push(key.clone());
+        }
+    }
+    let mut set_ids = Vec::with_capacity(keys.len());
+    for key in &keys {
+        existing_key(key)?;
+        let id = tx
+            .find_permission_set_id(key)
+            .await
+            .map_err(|e| internal(&e))?
+            .ok_or_else(|| ApiError::permission_set_not_found(key))?;
+        set_ids.push(id);
+    }
+
+    let password_hash = tokio::task::spawn_blocking(unusable_password_hash)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .map_err(|e| ApiError::internal(&e))?;
+
+    let created = tx
+        .insert_user(&NewUser {
+            email: clean_email,
+            password_hash,
+            display_name: display_name.trim().to_string(),
+            must_change_password: true,
+        })
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(|| {
+            ApiError::conflict(code::CONFLICT, "a user with this email already exists")
+        })?;
+
+    if let Some((role_id, rk)) = role {
+        tx.set_user_role(created.id, Some(role_id))
+            .await
+            .map_err(|e| {
+                if e.is_foreign_key_violation() {
+                    ApiError::conflict(code::UNKNOWN_ROLE, format!("Unknown role: {rk}"))
+                } else {
+                    internal(&e)
+                }
+            })?;
+    }
+    for set_id in set_ids {
+        tx.assign_permission_set(created.id, set_id, None)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
+
+    let mut after = serde_json::json!({
+        "email": created.email,
+        "displayName": created.display_name,
+        "permissionSetKeys": keys,
+    });
+    if let (Some(serde_json::Value::Object(extra)), Some(members)) = (origin, after.as_object_mut())
+    {
+        members.extend(extra.clone());
+    }
+    tx.insert_setup_audit(&SetupAuditEntry {
+        actor,
+        action: "user_create",
+        section: "users",
+        target_type: "user",
+        target_key: &created.id.to_string(),
+        before: None,
+        after: Some(&after),
+    })
+    .await
+    .map_err(|e| internal(&e))?;
+
+    Ok(CreatedUser {
+        email: created.email,
+        display_name: created.display_name,
+    })
+}
+
 /// `POST /api/v1/admin/users` (201): creates the user and emails the invitation.
 async fn invite_user(
     State(state): State<AppState>,

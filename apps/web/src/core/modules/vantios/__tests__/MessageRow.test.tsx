@@ -94,3 +94,37 @@ describe('MessageRow thumbs (S28)', () => {
     expect(screen.getByRole('button', { name: 'Copiar respuesta' })).toBeTruthy();
   });
 });
+
+describe('MessageRow Markdown links', () => {
+  const renderWithContent = (content: string) =>
+    render(
+      <MessageRow
+        message={{ ...finished, content } as ChatMessage}
+        username="Lucía"
+        showSteps={false}
+        onResume={() => {}}
+        onDecide={() => {}}
+      />,
+    );
+
+  it('renders internal relative links as in-app anchors without target=_blank', () => {
+    renderWithContent('Abrí [Factura FAC-001](/arconte/documentos/123) para ver el detalle.');
+    const link = screen.getByRole('link', { name: 'Factura FAC-001' });
+    expect(link.getAttribute('href')).toBe('/arconte/documentos/123');
+    expect(link.getAttribute('target')).toBeNull();
+  });
+
+  it('renders http(s) links with target=_blank and noopener noreferrer', () => {
+    renderWithContent('Ver [Documentación](https://example.test/docs).');
+    const link = screen.getByRole('link', { name: 'Documentación' });
+    expect(link.getAttribute('href')).toBe('https://example.test/docs');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('does not turn protocol-relative URLs into anchors', () => {
+    renderWithContent('No abrir [Enlace raro](//evil.test/x).');
+    expect(screen.queryByRole('link', { name: 'Enlace raro' })).toBeNull();
+    expect(screen.getByText('Enlace raro')).toBeTruthy();
+  });
+});

@@ -767,11 +767,23 @@
 .vantios-md li {
   margin: 2px 0;
 }
-.vantios-md a {
+.vantios-md a,
+.vantios-link {
+  color: inherit;
   font-weight: 600;
   text-decoration: underline;
   text-decoration-color: var(--color-vantios-arc);
   text-underline-offset: 3px;
+}
+.vantios-md a:hover,
+.vantios-link:hover {
+  color: var(--color-vantios-arc);
+}
+.vantios-md a:focus-visible,
+.vantios-link:focus-visible {
+  outline: 2px solid var(--color-vantios-arc);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .vantios-md[data-streaming='true'] > :last-child::after,
 .vantios-caret {

@@ -18,10 +18,11 @@ use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_store::vantios_knowledge::QueryVector;
 use vantegrate_core_types::arconte_documents::STATUSES;
+use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::chat::TOOL_READ;
-use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::navigation::NavigationDto;
-use vantegrate_core_types::vantios::VantiosToolStatus;
+use vantegrate_core_types::vantios::{TOOL_USERS_READ, VantiosToolStatus};
 
 use super::turn::{ToolExecutor, ToolOutput};
 use crate::app::AppState;
@@ -60,6 +61,9 @@ pub const LIST_THREADS: &str = "console.list_threads";
 pub const KB_SEARCH: &str = "kb.search";
 /// Declarative interactive statistics visualization (`ui.render_stats`, Fase 3).
 pub const RENDER_STATS: &str = "ui.render_stats";
+/// Read tools over tenant users (gated by `tool.vantios-users-read:execute` and `setup:manage`).
+pub const USERS_LIST: &str = "users.list";
+pub const USERS_GET: &str = "users.get";
 /// Chunks `kb.search` hands to the model.
 const KB_RESULTS: i64 = 5;
 
@@ -81,6 +85,8 @@ pub fn tool_label(tool: &str) -> &'static str {
         "sellium.sales" => "Calculando ventas de Sellium...",
         KB_SEARCH => "Buscando en la base de conocimiento...",
         RENDER_STATS => "Generando visualización de datos...",
+        USERS_LIST => "Buscando usuarios...",
+        USERS_GET => "Consultando el usuario...",
         APPROVE_DOC => "Preparando la aprobación...",
         other => super::write_tools::label(other).unwrap_or("Usando una herramienta..."),
     }
@@ -218,6 +224,21 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Cantidad máxima de categorías (hasta 50)."},
             }, "required": ["source", "group_by"]}),
         ),
+        USERS_LIST => (
+            "Lista usuarios de la organización (hasta 20): devuelve id, nombre, email, estado activo, rol y url. Permite filtrar por texto en nombre/email/rol y solo activos.",
+            json!({"type": "object", "properties": {
+                "search": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Texto para filtrar por nombre, email o rol."},
+                "active_only": {"type": "boolean", "description": "Si es true, devuelve solo usuarios activos."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+            }}),
+        ),
+        USERS_GET => (
+            "Consulta un usuario de la organización por su UUID (id) o por su correo electrónico (email).",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "UUID del usuario."},
+                "email": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Correo electrónico del usuario."},
+            }}),
+        ),
         other => super::write_tools::definition(other)?,
     };
     Some(LlmToolDef {
@@ -283,6 +304,8 @@ impl ToolExecutor for DbTools {
             "console.read_panel" => self.read_panel().await,
             "console.summarize_thread" => self.conversation(args).await,
             LIST_THREADS => self.list_threads(args).await,
+            USERS_LIST => self.list_users(args).await,
+            USERS_GET => self.get_user(args).await,
             _ => Err(Failed::new("Esa herramienta no existe.")),
         };
         match result {
@@ -467,6 +490,70 @@ fn clip_tool_content(data: &str) -> String {
     clipped
 }
 
+fn with_url(mut value: Value, url: Option<String>) -> Value {
+    if let (Some(map), Some(u)) = (value.as_object_mut(), url) {
+        map.insert("url".to_string(), Value::String(u));
+    }
+    value
+}
+
+fn has_tab(nav: &NavigationDto, app_slug: &str, tab_slugs: &[&str]) -> bool {
+    nav.apps.iter().any(|app| {
+        app.slug == app_slug
+            && app
+                .tabs
+                .iter()
+                .any(|tab| tab_slugs.contains(&tab.slug.as_str()))
+    })
+}
+
+/// Relative URL for an Arconte document detail page when the caller can open Arconte's inbox tab.
+pub(super) fn arconte_doc_url_for(nav: &NavigationDto, id: Uuid) -> Option<String> {
+    has_tab(nav, "arconte", &["mesa-de-entrada", "documentos"])
+        .then(|| format!("/arconte/documentos/{id}"))
+}
+
+/// Relative URL for a record when its object has a visible tab in the caller's navigation.
+pub(super) fn record_url_for(nav: &NavigationDto, api_name: &str, id: Uuid) -> Option<String> {
+    for app in &nav.apps {
+        for tab in &app.tabs {
+            if tab
+                .object_api_name
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case(api_name))
+            {
+                if app.slug == "sellium"
+                    && matches!(
+                        tab.slug.as_str(),
+                        "orders" | "customers" | "products" | "categories"
+                    )
+                {
+                    return Some(format!("/sellium/{}/{id}", tab.slug));
+                }
+                return Some(format!("/{}/{}", app.slug, tab.slug));
+            }
+        }
+    }
+    None
+}
+
+/// Relative URL for a chat console thread in whichever console tab the caller can open.
+pub(super) fn console_thread_url_for(nav: &NavigationDto, id: Uuid) -> Option<String> {
+    if has_tab(nav, "sellium", &["chat-console"]) {
+        return Some(format!("/sellium/chat-console/{id}"));
+    }
+    if has_tab(nav, "arconte", &["consola"]) {
+        return Some(format!("/arconte/consola/{id}"));
+    }
+    None
+}
+
+/// Relative URL for Setup › Users when the caller holds `setup:manage`.
+pub(super) fn users_setup_url_for(caps: &CapabilitySet) -> Option<&'static str> {
+    caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage)
+        .then_some("/setup/administracion/users")
+}
+
 impl DbTools {
     fn found(&self, tool: &str, found: Found) -> ToolOutput {
         let content = wrap_untrusted(&self.delimiter, tool, &clip_tool_content(&found.data));
@@ -617,7 +704,20 @@ impl DbTools {
             RawQuery(Some(query)),
         )
         .await?;
-        let items = page.0.get("items").cloned().unwrap_or(Value::Array(vec![]));
+        let mut items = page.0.get("items").cloned().unwrap_or(Value::Array(vec![]));
+        if let Some(list) = items.as_array_mut() {
+            for item in list {
+                let id = item
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                if let (Some(map), Some(id)) = (item.as_object_mut(), id)
+                    && let Some(url) = record_url_for(&self.nav, &api_name, id)
+                {
+                    map.insert("url".to_string(), Value::String(url));
+                }
+            }
+        }
         let count = items.as_array().map_or(0, Vec::len);
         Ok(Found {
             summary: format!("{count} registros de {api_name}"),
@@ -643,10 +743,14 @@ impl DbTools {
             .map_err(|e| ApiError::internal(&e))?
             .ok_or_else(|| Failed::new("No encontré ese registro."))?;
         let dto = shape(&self.principal, &object, &row, None);
+        let payload = with_url(
+            json!({"objeto": object.api_name, "id": dto.id, "datos": dto.data}),
+            record_url_for(&self.nav, &object.api_name, row.id),
+        );
         Ok(Found {
             summary: format!("Registro de {}", object.label),
             source: format!("Registro de {}", object.label),
-            data: json!({"objeto": object.api_name, "id": dto.id, "datos": dto.data}).to_string(),
+            data: payload.to_string(),
         })
     }
 
@@ -671,17 +775,20 @@ impl DbTools {
         let docs: Vec<Value> = rows
             .iter()
             .map(|d| {
-                json!({
-                    "id": d.id,
-                    "codigo": d.code,
-                    "estado": d.status,
-                    "proveedor": d.supplier_name,
-                    "numero": d.document_number,
-                    "fecha": d.issue_date.map(|x| x.to_string()),
-                    "moneda": d.currency,
-                    "total": d.total_amount,
-                    "alertas": d.alert_count,
-                })
+                with_url(
+                    json!({
+                        "id": d.id,
+                        "codigo": d.code,
+                        "estado": d.status,
+                        "proveedor": d.supplier_name,
+                        "numero": d.document_number,
+                        "fecha": d.issue_date.map(|x| x.to_string()),
+                        "moneda": d.currency,
+                        "total": d.total_amount,
+                        "alertas": d.alert_count,
+                    }),
+                    arconte_doc_url_for(&self.nav, d.id),
+                )
             })
             .collect();
         Ok(Found {
@@ -724,10 +831,8 @@ impl DbTools {
                 })
             })
             .collect();
-        Ok(Found {
-            summary: format!("Documento {}", d.code),
-            source: "Documentos de Arconte".into(),
-            data: json!({
+        let payload = with_url(
+            json!({
                 "id": d.id,
                 "codigo": d.code,
                 "estado": d.status,
@@ -759,8 +864,13 @@ impl DbTools {
                 "error": d.error_message,
                 "total_lineas": raw_lines.len(),
                 "lineas": lines,
-            })
-            .to_string(),
+            }),
+            arconte_doc_url_for(&self.nav, d.id),
+        );
+        Ok(Found {
+            summary: format!("Documento {}", d.code),
+            source: "Documentos de Arconte".into(),
+            data: payload.to_string(),
         })
     }
 
@@ -1257,21 +1367,24 @@ impl DbTools {
         let threads: Vec<Value> = rows
             .iter()
             .map(|c| {
-                json!({
-                    "id": c.id,
-                    "contacto": c.display_name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Sin nombre"),
-                    "canal": c.channel,
-                    "estado": if c.is_closed {
-                        "cerrada"
-                    } else if c.is_human_in_the_loop {
-                        "atendida por una persona"
-                    } else if c.needs_human_intervention {
-                        "pide una persona"
-                    } else {
-                        "abierta (con el bot)"
-                    },
-                    "ultimo_mensaje": c.last_message_date.to_rfc3339(),
-                })
+                with_url(
+                    json!({
+                        "id": c.id,
+                        "contacto": c.display_name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Sin nombre"),
+                        "canal": c.channel,
+                        "estado": if c.is_closed {
+                            "cerrada"
+                        } else if c.is_human_in_the_loop {
+                            "atendida por una persona"
+                        } else if c.needs_human_intervention {
+                            "pide una persona"
+                        } else {
+                            "abierta (con el bot)"
+                        },
+                        "ultimo_mensaje": c.last_message_date.to_rfc3339(),
+                    }),
+                    console_thread_url_for(&self.nav, c.id),
+                )
             })
             .collect();
         Ok(Found {
@@ -1297,10 +1410,113 @@ impl DbTools {
             .list_chat_summary_messages(id, MAX_CONVERSATION_MESSAGES)
             .await
             .map_err(|e| ApiError::internal(&e))?;
+        let body = build_prompt(&messages);
+        let data = match console_thread_url_for(&self.nav, id) {
+            Some(url) => format!("URL: {url}\n\n{body}"),
+            None => body,
+        };
         Ok(Found {
             summary: format!("{} mensajes", messages.len()),
             source: "Conversación del chat".into(),
-            data: build_prompt(&messages),
+            data,
+        })
+    }
+
+    async fn list_users(&self, args: &Value) -> Result<Found, Failed> {
+        self.principal
+            .require(ResourceType::Tool, TOOL_USERS_READ, Action::Execute)?;
+        self.principal
+            .require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
+        let active_only = args
+            .get("active_only")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let search = text_arg(args, "search").map(|s| s.to_lowercase());
+        let limit = usize::try_from(limit_arg(args, 10)).unwrap_or(10);
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let rows = tx.list_users().await.map_err(|e| ApiError::internal(&e))?;
+        let setup_url = users_setup_url_for(&self.principal.capabilities).map(str::to_string);
+        let users: Vec<Value> = rows
+            .into_iter()
+            .filter(|u| !active_only || u.is_active)
+            .filter(|u| match search.as_deref() {
+                None => true,
+                Some(q) => {
+                    u.display_name.to_lowercase().contains(q)
+                        || u.email.to_lowercase().contains(q)
+                        || u.role_key
+                            .as_deref()
+                            .is_some_and(|r| r.to_lowercase().contains(q))
+                        || u.role_label
+                            .as_deref()
+                            .is_some_and(|r| r.to_lowercase().contains(q))
+                }
+            })
+            .take(limit)
+            .map(|u| {
+                with_url(
+                    json!({
+                        "id": u.id,
+                        "nombre": u.display_name,
+                        "email": u.email,
+                        "activo": u.is_active,
+                        "rol": u.role_key,
+                        "rol_etiqueta": u.role_label,
+                    }),
+                    setup_url.clone(),
+                )
+            })
+            .collect();
+        let data = with_url(json!({"usuarios": users}), setup_url);
+        Ok(Found {
+            summary: format!("{} usuarios", users.len()),
+            source: "Usuarios".into(),
+            data: data.to_string(),
+        })
+    }
+
+    async fn get_user(&self, args: &Value) -> Result<Found, Failed> {
+        self.principal
+            .require(ResourceType::Tool, TOOL_USERS_READ, Action::Execute)?;
+        self.principal
+            .require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
+        let by_id = text_arg(args, "id")
+            .map(|raw| Uuid::parse_str(&raw).map_err(|_| Failed::new("El id no es válido.")))
+            .transpose()?;
+        let by_email = text_arg(args, "email");
+        if by_id.is_none() && by_email.is_none() {
+            return Err(Failed::new("Indicá el id o el email del usuario."));
+        }
+        let target_email = by_email
+            .as_deref()
+            .map(|e| canonical_email(e).unwrap_or_else(|| e.trim().to_lowercase()));
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let rows = tx.list_users().await.map_err(|e| ApiError::internal(&e))?;
+        let found = rows
+            .into_iter()
+            .find(|u| {
+                by_id.is_some_and(|id| u.id == id)
+                    || target_email
+                        .as_deref()
+                        .is_some_and(|e| u.email.eq_ignore_ascii_case(e))
+            })
+            .ok_or_else(|| Failed::new("No encontré ese usuario."))?;
+        let data = with_url(
+            json!({
+                "id": found.id,
+                "nombre": found.display_name,
+                "email": found.email,
+                "activo": found.is_active,
+                "rol": found.role_key,
+                "rol_etiqueta": found.role_label,
+                "creado": found.created_at.to_rfc3339(),
+            }),
+            users_setup_url_for(&self.principal.capabilities).map(str::to_string),
+        );
+        Ok(Found {
+            summary: format!("Usuario {}", found.display_name),
+            source: "Usuarios".into(),
+            data: data.to_string(),
         })
     }
 }
@@ -1326,6 +1542,8 @@ mod tests {
             "arconte.analyze",
             "sellium.panel",
             "sellium.sales",
+            USERS_LIST,
+            USERS_GET,
         ];
         let defs = tool_defs(&catalog);
         assert_eq!(defs.len(), catalog.len());
@@ -1333,7 +1551,7 @@ mod tests {
             assert_eq!(def.parameters["type"], "object", "{}", def.name);
             assert_ne!(tool_label(&def.name), "Usando una herramienta...");
         }
-        assert!(tool_defs(&["records.create"]).is_empty());
+        assert!(tool_defs(&["nonexistent.tool"]).is_empty());
         assert_eq!(tool_defs(&[APPROVE_DOC]).len(), 1);
         assert_ne!(tool_label(APPROVE_DOC), "Usando una herramienta...");
         // Every write tool the catalogue can offer has a definition and a Spanish label.
@@ -1503,6 +1721,112 @@ mod tests {
         assert_eq!(
             list_rec.parameters["properties"]["search"]["type"],
             "string"
+        );
+    }
+
+    #[test]
+    fn permission_aware_urls_respect_navigation_and_capabilities() {
+        use vantegrate_core_types::grants::parse_permission;
+        use vantegrate_core_types::navigation::{NavAppDto, NavTabDto};
+
+        let tab = |slug: &str, obj: Option<&str>| NavTabDto {
+            slug: slug.into(),
+            label: slug.into(),
+            icon: None,
+            component_key: None,
+            object_api_name: obj.map(str::to_string),
+            config: Value::Null,
+            sort_order: 0,
+            default_on: true,
+        };
+        let id = Uuid::nil();
+
+        let empty_nav = NavigationDto { apps: vec![] };
+        assert_eq!(arconte_doc_url_for(&empty_nav, id), None);
+        assert_eq!(record_url_for(&empty_nav, "Customer", id), None);
+        assert_eq!(console_thread_url_for(&empty_nav, id), None);
+
+        let full_nav = NavigationDto {
+            apps: vec![
+                NavAppDto {
+                    slug: "sellium".into(),
+                    label: "Sellium".into(),
+                    icon: None,
+                    sort_order: 1,
+                    tabs: vec![
+                        tab("customers", Some("Customer")),
+                        tab("orders", Some("Order")),
+                        tab("products", Some("Product")),
+                        tab("categories", Some("Category")),
+                        tab("chat-console", None),
+                    ],
+                },
+                NavAppDto {
+                    slug: "arconte".into(),
+                    label: "Arconte".into(),
+                    icon: None,
+                    sort_order: 2,
+                    tabs: vec![tab("mesa-de-entrada", None), tab("consola", None)],
+                },
+                NavAppDto {
+                    slug: "operaciones".into(),
+                    label: "Operaciones".into(),
+                    icon: None,
+                    sort_order: 3,
+                    tabs: vec![tab("proyectos", Some("Project__c"))],
+                },
+            ],
+        };
+
+        assert_eq!(
+            arconte_doc_url_for(&full_nav, id).as_deref(),
+            Some("/arconte/documentos/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "customer", id).as_deref(),
+            Some("/sellium/customers/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "Order", id).as_deref(),
+            Some("/sellium/orders/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "Product", id).as_deref(),
+            Some("/sellium/products/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "Category", id).as_deref(),
+            Some("/sellium/categories/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "Project__c", id).as_deref(),
+            Some("/operaciones/proyectos")
+        );
+        assert_eq!(
+            console_thread_url_for(&full_nav, id).as_deref(),
+            Some("/sellium/chat-console/00000000-0000-0000-0000-000000000000")
+        );
+
+        let arconte_only_console = NavigationDto {
+            apps: vec![NavAppDto {
+                slug: "arconte".into(),
+                label: "Arconte".into(),
+                icon: None,
+                sort_order: 1,
+                tabs: vec![tab("consola", None)],
+            }],
+        };
+        assert_eq!(
+            console_thread_url_for(&arconte_only_console, id).as_deref(),
+            Some("/arconte/consola/00000000-0000-0000-0000-000000000000")
+        );
+
+        let no_setup = CapabilitySet::default();
+        assert_eq!(users_setup_url_for(&no_setup), None);
+        let with_setup = CapabilitySet::from_grants([parse_permission("setup:manage").unwrap()]);
+        assert_eq!(
+            users_setup_url_for(&with_setup),
+            Some("/setup/administracion/users")
         );
     }
 }

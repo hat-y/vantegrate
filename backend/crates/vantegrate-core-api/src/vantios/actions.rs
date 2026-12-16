@@ -24,9 +24,9 @@ use super::VantiosUser;
 use super::actions_catalog;
 use super::tools::{APPROVE_DOC, require_arconte};
 use super::write_tools::{
-    self, ASSIGN_THREAD, CANCEL_ORDER, CLOSE_THREAD, CONFIRM_ORDER, DELETE_RECORD, DELIVER_ORDER,
-    EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC, RESTORE_RECORD, RETURN_CONTROL, ROLLBACK_ORDER,
-    SHIP_ORDER, TAKE_CONTROL,
+    self, ASSIGN_THREAD, CANCEL_ORDER, CLOSE_THREAD, CONFIRM_ORDER, CREATE_RECORD, CREATE_USER,
+    DELETE_RECORD, DELIVER_ORDER, EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC, RESTORE_RECORD,
+    RETURN_CONTROL, ROLLBACK_ORDER, SHIP_ORDER, TAKE_CONTROL, UPDATE_RECORD,
 };
 use crate::app::AppState;
 use crate::arconte_documents::{Cap, approve_in_tx};
@@ -40,9 +40,11 @@ pub(super) const UNKNOWN_ACTION: &str = "AI_ACTION_UNSUPPORTED";
 /// The person lacks the action's own `tool.vantios-*` grant (S13).
 pub(super) const NOT_GRANTED: &str = "AI_ACTION_NOT_GRANTED";
 
-/// What a confirmed write reports: the line the panel shows as the result.
+/// What a confirmed write reports: the plain text line the panel shows, plus an optional in-app
+/// Markdown link appended to the assistant's follow-up chat message.
 pub(super) struct WriteDone {
     pub summary: String,
+    pub link: Option<(String, String)>,
 }
 
 /// The gate of a write tool, asked both when it is offered/proposed and when it is confirmed: the
@@ -88,7 +90,9 @@ pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), Api
             })?;
             require_catalogue_capability(principal, entry)
         }
-        DELETE_RECORD | RESTORE_RECORD => require_catalogue_capability(principal, entry),
+        CREATE_RECORD | UPDATE_RECORD | DELETE_RECORD | RESTORE_RECORD | CREATE_USER => {
+            require_catalogue_capability(principal, entry)
+        }
         // The order action route: `orders:edit`, and `orders:modify_all` too for a rollback (the
         // catalogue says so as data). No licence beyond `vantios`, like the REST route.
         CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER => {
@@ -204,9 +208,9 @@ pub(super) async fn confirm(
     // The grant and the capability are asked again NOW: whatever changed since the proposal
     // wins, and a refusal drops the transaction (the action stays pending).
     write_allowed(&principal, &action.tool_name)?;
-    let result_summary = execute(&mut tx, &principal, &action).await?;
+    let done = execute(&mut tx, &principal, &action).await?;
     let at = approved_at_label(Utc::now());
-    let message = if action.tool_name == APPROVE_DOC {
+    let mut message = if action.tool_name == APPROVE_DOC {
         format!("Aprobado por {} · {at}", principal.user.display_name)
     } else {
         format!(
@@ -214,13 +218,16 @@ pub(super) async fn confirm(
             action.title, principal.user.display_name
         )
     };
+    if let Some((label, url)) = &done.link {
+        message.push_str(&format!(" · [{label}]({url})"));
+    }
     tx.insert_ai_message(action.thread_id, "assistant", &message, &json!([]))
         .await
         .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(VantiosActionDecisionDto {
         status: VantiosPendingStatus::Confirmed,
-        result_summary,
+        result_summary: done.summary,
     }))
 }
 
@@ -293,12 +300,10 @@ async fn execute(
     tx: &mut TenantTx,
     principal: &Principal,
     action: &AiPendingAction,
-) -> Result<String, ApiError> {
+) -> Result<WriteDone, ApiError> {
     match action.tool_name.as_str() {
         APPROVE_DOC => approve_document(tx, principal, action).await,
-        tool if write_tools::is_write(tool) => {
-            Ok(write_tools::execute(tx, principal, action).await?.summary)
-        }
+        tool if write_tools::is_write(tool) => write_tools::execute(tx, principal, action).await,
         _ => Err(ApiError::conflict(
             UNKNOWN_ACTION,
             "Esta acción ya no se puede ejecutar.",
@@ -312,7 +317,7 @@ async fn approve_document(
     tx: &mut TenantTx,
     principal: &Principal,
     action: &AiPendingAction,
-) -> Result<String, ApiError> {
+) -> Result<WriteDone, ApiError> {
     let id = action
         .payload
         .get("id")
@@ -321,7 +326,10 @@ async fn approve_document(
         .ok_or_else(|| ApiError::conflict(UNKNOWN_ACTION, "La acción guardada no es válida."))?;
     let origin = write_tools::origin_of(action);
     let row = approve_in_tx(tx, principal.user.id, id, Some(origin)).await?;
-    Ok(format!("Documento {} aprobado.", row.code))
+    Ok(WriteDone {
+        summary: format!("Documento {} aprobado.", row.code),
+        link: None,
+    })
 }
 
 #[cfg(test)]

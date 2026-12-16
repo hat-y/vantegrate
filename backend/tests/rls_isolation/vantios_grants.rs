@@ -7,7 +7,7 @@
 use super::*;
 use vantegrate_core_types::vantios::{
     TOOL_ARCONTE_READ, TOOL_CONSOLE_READ, TOOL_CONVERSATIONS, TOOL_KNOWLEDGE, TOOL_MODELS,
-    TOOL_RECORDS_READ, TOOL_SELLIUM_READ, TOOL_VISUAL_STATS, VANTIOS_TOOLS,
+    TOOL_RECORDS_READ, TOOL_SELLIUM_READ, TOOL_USERS_READ, TOOL_VISUAL_STATS, VANTIOS_TOOLS,
 };
 
 /// The four read grants of migration 0060 (S6).
@@ -74,6 +74,7 @@ fn all_four() -> Vec<String> {
                 && **t != TOOL_CONVERSATIONS
                 && **t != TOOL_KNOWLEDGE
                 && **t != TOOL_VISUAL_STATS
+                && **t != TOOL_USERS_READ
                 && !READ_GRANTS.contains(t)
         })
         .map(|t| (*t).to_string())

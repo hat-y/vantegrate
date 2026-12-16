@@ -67,7 +67,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use vantegrate_core_types::vantios::{
     TOOL_ARCONTE_READ, TOOL_CONSOLE_READ, TOOL_KNOWLEDGE, TOOL_RECORDS_READ, TOOL_SELLIUM_READ,
-    TOOL_VANTIOS, TOOL_VISUAL_STATS,
+    TOOL_USERS_READ, TOOL_VANTIOS, TOOL_VISUAL_STATS,
 };
 
 const MAX_TEXT: usize = 8_000;
@@ -99,6 +99,7 @@ const WRITE_TOOLS: &[&str] = &[
     "orders.rollback",
     "orders.ship",
     "orders.deliver",
+    "users.create",
 ];
 
 /// Route guard of every `/api/v1/ai/*` endpoint: the tenant holds the `vantios` licence (403
@@ -251,6 +252,10 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     }
     if granted(TOOL_VISUAL_STATS) && (arconte_read || sellium_sales_read) {
         tools.push("ui.render_stats");
+    }
+    if granted(TOOL_USERS_READ) && caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage) {
+        tools.push("users.list");
+        tools.push("users.get");
     }
     tools.retain(|name| !is_write_tool(name));
     tools
@@ -1014,6 +1019,23 @@ mod tests {
         // Visual-stats grant alone without readable data source offers nothing.
         let only_visual = caps(&["tool.vantios-visual-stats:execute"]);
         assert!(!phase1_catalog(&arconte, &only_visual).contains(&"ui.render_stats"));
+    }
+
+    #[test]
+    fn users_read_tools_require_both_users_read_grant_and_setup_manage() {
+        let modules = vec!["vantios".to_string()];
+        let both = caps(&["tool.vantios-users-read:execute", "setup:manage"]);
+        let offered = phase1_catalog(&modules, &both);
+        assert!(offered.contains(&"users.list"));
+        assert!(offered.contains(&"users.get"));
+
+        let grant_only = phase1_catalog(&modules, &caps(&["tool.vantios-users-read:execute"]));
+        assert!(!grant_only.contains(&"users.list"));
+        assert!(!grant_only.contains(&"users.get"));
+
+        let setup_only = phase1_catalog(&modules, &caps(&["setup:manage"]));
+        assert!(!setup_only.contains(&"users.list"));
+        assert!(!setup_only.contains(&"users.get"));
     }
 
     #[test]
