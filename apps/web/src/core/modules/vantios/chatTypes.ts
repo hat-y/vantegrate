@@ -1,4 +1,4 @@
-import type { VantiosThreadDto } from '@vantegrate/api-types';
+import type { VantiosThreadDto, VantiosVisualReportDto } from '@vantegrate/api-types';
 
 export type StepStatus = 'running' | 'ok' | 'error' | 'stopped';
 
@@ -72,6 +72,8 @@ export interface ChatMessage {
   stopped: boolean;
   error: RunFailure | null;
   confirm: PendingConfirm | null;
+  /** Declarative visual statistics reports generated during this turn. */
+  visualReports?: VantiosVisualReportDto[];
 }
 
 export type ThreadSummary = Pick<VantiosThreadDto, 'id' | 'title' | 'appSlug' | 'updatedAt'>;

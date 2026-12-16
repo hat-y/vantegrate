@@ -46,7 +46,9 @@ pub const TOOL_SELLIUM_READ: &str = "vantios-sellium-read";
 pub const TOOL_CONSOLE_READ: &str = "vantios-console-read";
 /// Records: `records.list`, `records.get`, `meta.describe_object`.
 pub const TOOL_RECORDS_READ: &str = "vantios-records-read";
-pub const VANTIOS_TOOLS: [&str; 11] = [
+/// Generate interactive visual statistics (`ui.render_stats`) and manage saved reports.
+pub const TOOL_VISUAL_STATS: &str = "vantios-visual-stats";
+pub const VANTIOS_TOOLS: [&str; 12] = [
     TOOL_VANTIOS,
     TOOL_ATTACHMENTS,
     TOOL_VOICE,
@@ -58,6 +60,7 @@ pub const VANTIOS_TOOLS: [&str; 11] = [
     TOOL_SELLIUM_READ,
     TOOL_CONSOLE_READ,
     TOOL_RECORDS_READ,
+    TOOL_VISUAL_STATS,
 ];
 
 // One grant per write action (S13), `tool.vantios-<app>-<action>:execute`, assigned in Permission
@@ -155,6 +158,9 @@ pub struct VantiosMessageDto {
     /// the transcript); absent for typed messages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice_seconds: Option<u32>,
+    /// Declarative visual statistics reports generated during this turn; absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visual_reports: Option<Vec<VantiosVisualReportDto>>,
 }
 
 /// At most this many files travel with one message.
@@ -297,6 +303,9 @@ pub enum VantiosEvent {
         tool: String,
         title: String,
         summary: String,
+    },
+    VisualReport {
+        report: Box<VantiosVisualReportDto>,
     },
     RunFinished {
         message_id: String,
@@ -1175,6 +1184,192 @@ pub struct VantiosConversationTotalsDetailDto {
     pub feedback_down: u32,
 }
 
+/// Deterministic caveat returned by the backend when a visual report or analysis rests on a small
+/// document sample (`document_count < recommended_min_documents`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosSampleWarningDto {
+    pub low_sample: bool,
+    pub document_count: i32,
+    pub recommended_min_documents: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_period: Option<String>,
+    pub message: String,
+}
+
+/// Single metric tile displayed at the top of a visual report.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVisualKpiDto {
+    pub label: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Semantic tone: `"ok"` or `"warn"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<String>,
+}
+
+/// One numeric series rendered by ECharts (`values` are exact decimal strings).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVisualSeriesDto {
+    pub name: String,
+    /// `"bar"` or `"line"`.
+    pub kind: String,
+    pub labels: Vec<String>,
+    pub values: Vec<String>,
+}
+
+/// One grouped row in the visual report breakdown chart and table.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVisualBreakdownRowDto {
+    pub name: String,
+    pub count: i32,
+    pub share_percent: String,
+    pub average: String,
+    pub total: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<String>,
+}
+
+/// Parameterized declarative query executed by the backend (0 LLM math) to build or refresh a
+/// visual report.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVisualQuerySpecDto {
+    /// `"arconte"` or `"sellium"`.
+    pub source: String,
+    pub group_by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub months: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i32>,
+}
+
+/// Complete declarative visual statistics report rendered with Apache ECharts.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVisualReportDto {
+    pub id: String,
+    pub app_slug: String,
+    pub title: String,
+    pub period_label: String,
+    pub currency: String,
+    pub document_count: i32,
+    pub chart_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_warning: Option<VantiosSampleWarningDto>,
+    pub kpis: Vec<VantiosVisualKpiDto>,
+    pub primary_series: Vec<VantiosVisualSeriesDto>,
+    pub breakdown_label: String,
+    pub breakdown: Vec<VantiosVisualBreakdownRowDto>,
+    pub refresh_query: VantiosVisualQuerySpecDto,
+    pub generated_at: String,
+}
+
+/// Extensible saved artifact discriminator (`ai_saved_artifacts.kind`).
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VantiosSavedArtifactKind {
+    VisualReport,
+    Canvas,
+}
+
+/// One item in the user's saved library (`GET /api/v1/ai/saved`).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosSavedArtifactDto {
+    pub id: String,
+    pub kind: VantiosSavedArtifactKind,
+    pub app_slug: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visual_report: Option<VantiosVisualReportDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_excerpt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_message_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refreshed_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Body of `POST /api/v1/ai/saved`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosSaveArtifactRequest {
+    pub kind: VantiosSavedArtifactKind,
+    pub app_slug: String,
+    pub title: String,
+    #[serde(default)]
+    pub visual_report: Option<VantiosVisualReportDto>,
+    #[serde(default)]
+    pub canvas_excerpt: Option<String>,
+    #[serde(default)]
+    pub source_thread_id: Option<String>,
+    #[serde(default)]
+    pub source_message_id: Option<String>,
+}
+
+/// Optional overrides for `POST /api/v1/ai/saved/:id/refresh`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosRefreshArtifactRequest {
+    #[serde(default)]
+    pub days: Option<i32>,
+    #[serde(default)]
+    pub months: Option<i32>,
+    #[serde(default)]
+    pub group_by: Option<String>,
+}
+
+/// Body of `POST /api/v1/ai/visual-stats/query` for switching periods inside an open report.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosVisualStatsQueryRequest {
+    pub query: VantiosVisualQuerySpecDto,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// List response for `GET /api/v1/ai/saved`.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VantiosSavedArtifactListDto {
+    pub items: Vec<VantiosSavedArtifactDto>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1223,6 +1418,45 @@ mod tests {
             json!({"event":"ACTION_CONFIRM_REQUIRED","data":{"pending_action_id":"p1","tool":"records.update","title":"Cambiar","summary":"Cambia X"}})
         );
         assert_eq!(
+            wire(&VantiosEvent::VisualReport {
+                report: Box::new(VantiosVisualReportDto {
+                    id: "vr-1".into(),
+                    app_slug: "arconte".into(),
+                    title: "Compras por mes".into(),
+                    period_label: "Últimos 90 días".into(),
+                    currency: "ARS".into(),
+                    document_count: 4,
+                    chart_type: "bar_line".into(),
+                    sample_warning: Some(VantiosSampleWarningDto {
+                        low_sample: true,
+                        document_count: 4,
+                        recommended_min_documents: 15,
+                        suggested_period: Some("365d".into()),
+                        message: "Muestra chica".into(),
+                    }),
+                    kpis: vec![],
+                    primary_series: vec![],
+                    breakdown_label: "Proveedor".into(),
+                    breakdown: vec![],
+                    refresh_query: VantiosVisualQuerySpecDto {
+                        source: "arconte".into(),
+                        group_by: "supplier".into(),
+                        days: Some(90),
+                        months: None,
+                        from: None,
+                        to: None,
+                        status: None,
+                        supplier: None,
+                        currency: None,
+                        chart_type: Some("bar_line".into()),
+                        limit: Some(20),
+                    },
+                    generated_at: "2026-12-16T10:00:00+00:00".into(),
+                })
+            })["event"],
+            "VISUAL_REPORT"
+        );
+        assert_eq!(
             wire(&VantiosEvent::RunFinished {
                 message_id: "m1".into(),
                 model: "google/gemini-2.5-flash".into(),
@@ -1267,6 +1501,7 @@ mod tests {
             feedback: None,
             attachments: None,
             voice_seconds: None,
+            visual_reports: None,
         };
         assert_eq!(
             serde_json::to_value(&message).unwrap(),
@@ -1421,7 +1656,18 @@ mod tests {
                 "{key}: not a write action"
             );
         }
-        assert_eq!(VANTIOS_TOOLS.len(), 11);
+        assert_eq!(VANTIOS_TOOLS.len(), 12);
+    }
+
+    #[test]
+    fn the_visual_stats_grant_is_a_normal_tool_grant() {
+        use crate::grants::{ResourceType, is_valid_resource_key, parse_permission};
+        assert_eq!(TOOL_VISUAL_STATS, "vantios-visual-stats");
+        assert!(is_valid_resource_key(ResourceType::Tool, TOOL_VISUAL_STATS));
+        let grant = parse_permission("tool.vantios-visual-stats:execute").unwrap();
+        assert_eq!(grant.resource_key, TOOL_VISUAL_STATS);
+        assert!(VANTIOS_TOOLS.contains(&TOOL_VISUAL_STATS));
+        assert!(!VANTIOS_ACTION_TOOLS.contains(&TOOL_VISUAL_STATS));
     }
 
     #[test]

@@ -129,3 +129,20 @@ describe('withActionGrants and the read grants per app (S6)', () => {
     expect(withActionGrants(['orders:edit'], [], new Set([arconte]))).toEqual(['orders:edit', arconte]);
   });
 });
+
+describe('withActionGrants and the visual stats grant', () => {
+  const VISUAL_STATS = 'tool.vantios-visual-stats:execute';
+
+  it('is listed in Spanish and toggles cleanly keeping unrelated grants', () => {
+    const listed = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === VISUAL_STATS);
+    expect(listed?.label).toBe('VantiOS · Estadísticas visuales');
+    expect(listed?.description).toContain('Solo puede graficar datos');
+    expect(withActionGrants(['tool.vantios:execute'], [], new Set([VISUAL_STATS]))).toEqual([
+      'tool.vantios-visual-stats:execute',
+      'tool.vantios:execute',
+    ]);
+    expect(withActionGrants([VISUAL_STATS, 'tool.vantios:execute'], [], new Set())).toEqual([
+      'tool.vantios:execute',
+    ]);
+  });
+});

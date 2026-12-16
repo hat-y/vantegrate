@@ -101,6 +101,7 @@ impl<T: ToolExecutor> ToolExecutor for ReadOnly<T> {
                 summary,
                 sources: Vec::new(),
                 confirm: None,
+                visual_report: None,
             };
         }
         self.inner.execute(tool, args).await

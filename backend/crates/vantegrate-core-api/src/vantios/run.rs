@@ -242,12 +242,15 @@ impl DbRunStore {
             .map_err(|e| ApiError::internal(&e))?;
         if let Some(content) = &done.content {
             let trace = trace_json(&done.trace);
-            tx.insert_ai_message_with_id(
+            let reports = serde_json::to_value(&done.visual_reports)
+                .unwrap_or_else(|_| Value::Array(Vec::new()));
+            tx.insert_ai_message_with_reports(
                 done.message_id,
                 self.thread_id,
                 "assistant",
                 content,
                 &trace,
+                &reports,
             )
             .await
             .map_err(|e| ApiError::internal(&e))?;
@@ -513,6 +516,7 @@ mod tests {
             tool_trace: Value::Array(vec![]),
             created_at: Utc::now(),
             voice_seconds: None,
+            visual_reports: Value::Array(vec![]),
         }
     }
 

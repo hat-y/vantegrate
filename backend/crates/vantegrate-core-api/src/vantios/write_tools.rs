@@ -324,6 +324,7 @@ impl DbTools {
                 title: draft.title,
                 summary: draft.summary,
             })),
+            visual_report: None,
         })
     }
 

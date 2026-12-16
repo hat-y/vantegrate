@@ -2328,6 +2328,83 @@ export interface VantiosToolTraceDto {
 	sources?: string[];
 }
 
+/**
+ * Deterministic caveat returned by the backend when a visual report or analysis rests on a small
+ * document sample (`document_count < recommended_min_documents`).
+ */
+export interface VantiosSampleWarningDto {
+	lowSample: boolean;
+	documentCount: number;
+	recommendedMinDocuments: number;
+	suggestedPeriod?: string;
+	message: string;
+}
+
+/** Single metric tile displayed at the top of a visual report. */
+export interface VantiosVisualKpiDto {
+	label: string;
+	value: string;
+	detail?: string;
+	/** Semantic tone: `"ok"` or `"warn"`. */
+	tone?: string;
+}
+
+/** One numeric series rendered by ECharts (`values` are exact decimal strings). */
+export interface VantiosVisualSeriesDto {
+	name: string;
+	/** `"bar"` or `"line"`. */
+	kind: string;
+	labels: string[];
+	values: string[];
+}
+
+/** One grouped row in the visual report breakdown chart and table. */
+export interface VantiosVisualBreakdownRowDto {
+	name: string;
+	count: number;
+	sharePercent: string;
+	average: string;
+	total: string;
+	quantity?: string;
+}
+
+/**
+ * Parameterized declarative query executed by the backend (0 LLM math) to build or refresh a
+ * visual report.
+ */
+export interface VantiosVisualQuerySpecDto {
+	/** `"arconte"` or `"sellium"`. */
+	source: string;
+	groupBy: string;
+	days?: number;
+	months?: number;
+	from?: string;
+	to?: string;
+	status?: string;
+	supplier?: string;
+	currency?: string;
+	chartType?: string;
+	limit?: number;
+}
+
+/** Complete declarative visual statistics report rendered with Apache ECharts. */
+export interface VantiosVisualReportDto {
+	id: string;
+	appSlug: string;
+	title: string;
+	periodLabel: string;
+	currency: string;
+	documentCount: number;
+	chartType: string;
+	sampleWarning?: VantiosSampleWarningDto;
+	kpis: VantiosVisualKpiDto[];
+	primarySeries: VantiosVisualSeriesDto[];
+	breakdownLabel: string;
+	breakdown: VantiosVisualBreakdownRowDto[];
+	refreshQuery: VantiosVisualQuerySpecDto;
+	generatedAt: string;
+}
+
 /** One message of a thread. */
 export interface VantiosMessageDto {
 	id: string;
@@ -2345,6 +2422,8 @@ export interface VantiosMessageDto {
 	 * the transcript); absent for typed messages.
 	 */
 	voiceSeconds?: number;
+	/** Declarative visual statistics reports generated during this turn; absent when none. */
+	visualReports?: VantiosVisualReportDto[];
 }
 
 /** Where the model list came from. */
@@ -2515,6 +2594,13 @@ export interface VantiosPublishResultDto {
 	version: number;
 }
 
+/** Optional overrides for `POST /api/v1/ai/saved/:id/refresh`. */
+export interface VantiosRefreshArtifactRequest {
+	days?: number;
+	months?: number;
+	groupBy?: string;
+}
+
 export enum VantiosReviewKind {
 	/** A CUIT, email or phone number in the text. */
 	PersonalData = "personalData",
@@ -2574,6 +2660,43 @@ export interface VantiosRunRequest {
 	 * is stored marked as a voice note of this many seconds. Needs the voice grant and setting.
 	 */
 	voiceSeconds?: number;
+}
+
+/** Extensible saved artifact discriminator (`ai_saved_artifacts.kind`). */
+export enum VantiosSavedArtifactKind {
+	VisualReport = "visual_report",
+	Canvas = "canvas",
+}
+
+/** Body of `POST /api/v1/ai/saved`. */
+export interface VantiosSaveArtifactRequest {
+	kind: VantiosSavedArtifactKind;
+	appSlug: string;
+	title: string;
+	visualReport?: VantiosVisualReportDto;
+	canvasExcerpt?: string;
+	sourceThreadId?: string;
+	sourceMessageId?: string;
+}
+
+/** One item in the user's saved library (`GET /api/v1/ai/saved`). */
+export interface VantiosSavedArtifactDto {
+	id: string;
+	kind: VantiosSavedArtifactKind;
+	appSlug: string;
+	title: string;
+	visualReport?: VantiosVisualReportDto;
+	canvasExcerpt?: string;
+	sourceThreadId?: string;
+	sourceMessageId?: string;
+	refreshedAt?: string;
+	createdAt: string;
+	updatedAt: string;
+}
+
+/** List response for `GET /api/v1/ai/saved`. */
+export interface VantiosSavedArtifactListDto {
+	items: VantiosSavedArtifactDto[];
 }
 
 /** A suggested question shown in an empty chat of an app (up to 4 per app). */
@@ -2763,6 +2886,12 @@ export interface VantiosUserPrefsDto {
 	voiceLanguage: string;
 }
 
+/** Body of `POST /api/v1/ai/visual-stats/query` for switching periods inside an open report. */
+export interface VantiosVisualStatsQueryRequest {
+	query: VantiosVisualQuerySpecDto;
+	title?: string;
+}
+
 /**
  * What the Composer may offer for voice notes (`GET /api/v1/ai/voice/config`). The backend
  * decides: `enabled` is the tenant setting `voice_enabled` AND the caller's grant
@@ -2893,6 +3022,9 @@ export type VantiosEvent =
 	tool: string;
 	title: string;
 	summary: string;
+}}
+	| { event: "VISUAL_REPORT", data: {
+	report: VantiosVisualReportDto;
 }}
 	| { event: "RUN_FINISHED", data: {
 	message_id: string;

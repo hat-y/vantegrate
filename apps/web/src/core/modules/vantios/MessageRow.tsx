@@ -5,10 +5,12 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
 import { BookOpen, Check, ChevronRight, Copy, Mic, Paperclip, ShieldCheck, X } from 'lucide-react';
+import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import { formatSize } from './attachments';
 import type { ChatFeedback, ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
 import { FeedbackControl } from './FeedbackControl';
 import { UserAvatar, VantiosMark } from './parts';
+import { VisualReportCard } from './VisualReportCard';
 import { formatClock } from './voice';
 
 export function formatSeconds(ms: number): string {
@@ -218,6 +220,12 @@ export interface MessageRowProps {
   onDecide: (messageId: string, actionId: string, decision: 'confirm' | 'reject') => void;
   /** Saves (or withdraws, with `null`) the person's 👍/👎 on this answer (S28). */
   onFeedback?: (messageId: string, next: ChatFeedback | null) => Promise<boolean>;
+  savedReportKeys?: ReadonlySet<string>;
+  savingReportId?: string | null;
+  wideningReportId?: string | null;
+  onSaveReport?: (messageId: string, report: VantiosVisualReportDto) => void;
+  onExpandReport?: (messageId: string, report: VantiosVisualReportDto) => void;
+  onWidenReport?: (messageId: string, report: VantiosVisualReportDto, periodKey: string) => void;
 }
 
 /**
@@ -233,6 +241,12 @@ export const MessageRow = memo(function MessageRow({
   onResume,
   onDecide,
   onFeedback,
+  savedReportKeys,
+  savingReportId,
+  wideningReportId,
+  onSaveReport,
+  onExpandReport,
+  onWidenReport,
 }: MessageRowProps) {
   if (message.role === 'user') {
     return (
@@ -285,6 +299,27 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {message.stopped ? <p className="vantios-stopped">Respuesta detenida.</p> : null}
         {!streaming ? <Sources steps={steps} /> : null}
+        {message.visualReports && message.visualReports.length > 0 && onSaveReport && onExpandReport
+          ? message.visualReports.map((report) => {
+              const key = `${report.appSlug}:${report.refreshQuery.groupBy}:${report.periodLabel}:${report.title}`;
+              return (
+                <VisualReportCard
+                  key={report.id}
+                  report={report}
+                  saved={savedReportKeys?.has(key) ?? false}
+                  saving={savingReportId === report.id}
+                  widening={wideningReportId === report.id}
+                  onSave={(r) => onSaveReport(message.id, r)}
+                  onExpand={(r) => onExpandReport(message.id, r)}
+                  onWidenPeriod={
+                    onWidenReport
+                      ? (r, period) => onWidenReport(message.id, r, period)
+                      : undefined
+                  }
+                />
+              );
+            })
+          : null}
         {message.confirm ? (
           <ConfirmCard
             confirm={message.confirm}

@@ -83,6 +83,12 @@ export const VANTIOS_SETTING_GRANTS: ReadonlyArray<{ grantKey: string; label: st
     description:
       'Que VantiOS describa objetos y liste o lea registros. Las acciones sobre registros necesitan este permiso para encontrarlos. VantiOS solo puede leer lo que el permiso de la pantalla ya permite',
   },
+  {
+    grantKey: 'tool.vantios-visual-stats:execute',
+    label: 'VantiOS · Estadísticas visuales',
+    description:
+      'Generar gráficos interactivos y guardar reportes en VantiOS. Solo puede graficar datos que el permiso de cada pantalla ya permite leer',
+  },
 ];
 
 /** The query the editor uses to know whether this organization has the VantiOS actions at all. */

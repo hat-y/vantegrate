@@ -58,6 +58,8 @@ pub const APPROVE_DOC: &str = "arconte.approve_doc";
 pub const LIST_THREADS: &str = "console.list_threads";
 /// The read tool over the knowledge base (S1, S2): Vantegrate's own and the client's.
 pub const KB_SEARCH: &str = "kb.search";
+/// Declarative interactive statistics visualization (`ui.render_stats`, Fase 3).
+pub const RENDER_STATS: &str = "ui.render_stats";
 /// Chunks `kb.search` hands to the model.
 const KB_RESULTS: i64 = 5;
 
@@ -78,6 +80,7 @@ pub fn tool_label(tool: &str) -> &'static str {
         "sellium.panel" => "Mirando el panel de Sellium...",
         "sellium.sales" => "Calculando ventas de Sellium...",
         KB_SEARCH => "Buscando en la base de conocimiento...",
+        RENDER_STATS => "Generando visualización de datos...",
         APPROVE_DOC => "Preparando la aprobación...",
         other => super::write_tools::label(other).unwrap_or("Usando una herramienta..."),
     }
@@ -198,6 +201,23 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
                 "id": {"type": "string", "description": "UUID del documento."},
             }, "required": ["id"]}),
         ),
+        RENDER_STATS => (
+            "Genera un reporte visual interactivo (gráfico y KPIs) en pantalla usando datos exactos de PostgreSQL (nunca inventes ni pases números manualmente). Elegí source ('arconte' o 'sellium'), cómo agrupar, el período y un título claro.",
+            json!({"type": "object", "properties": {
+                "source": {"type": "string", "enum": ["arconte", "sellium"], "description": "Aplicación origen de los datos."},
+                "group_by": {"type": "string", "enum": ["supplier", "month", "status", "document_type", "currency", "item", "customer", "product"], "description": "Dimensión del desglose (Arconte: supplier, status, document_type, currency, item, month; Sellium: customer, product, status, month)."},
+                "title": {"type": "string", "maxLength": 160, "description": "Título breve del gráfico en español."},
+                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Solo Arconte: últimos 30, 60, 90 o 365 días."},
+                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Solo Sellium: meses hacia atrás (1 a 12)."},
+                "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Solo Arconte: fecha inicial AAAA-MM-DD."},
+                "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Solo Arconte: fecha final AAAA-MM-DD."},
+                "status": {"type": "string", "description": "Solo Arconte: estado del documento."},
+                "supplier": {"type": "string", "maxLength": 120, "description": "Solo Arconte: filtro por proveedor."},
+                "currency": {"type": "string", "maxLength": 10, "description": "Moneda (ej. ARS, USD)."},
+                "chart_type": {"type": "string", "enum": ["bar_line", "bar", "donut"], "description": "Tipo principal de visualización (por defecto bar_line)."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Cantidad máxima de categorías (hasta 50)."},
+            }, "required": ["source", "group_by"]}),
+        ),
         other => super::write_tools::definition(other)?,
     };
     Some(LlmToolDef {
@@ -239,6 +259,12 @@ impl ToolExecutor for DbTools {
                     output.sources = sources;
                     output
                 }
+                Err(failed) => failed.output(),
+            };
+        }
+        if tool == RENDER_STATS {
+            return match self.render_stats(args).await {
+                Ok(output) => output,
                 Err(failed) => failed.output(),
             };
         }
@@ -285,6 +311,10 @@ impl Failed {
         }
     }
 
+    pub(super) fn message(&self) -> &str {
+        &self.summary
+    }
+
     pub(super) fn output(self) -> ToolOutput {
         ToolOutput {
             status: VantiosToolStatus::Error,
@@ -292,6 +322,7 @@ impl Failed {
             summary: self.summary,
             sources: Vec::new(),
             confirm: None,
+            visual_report: None,
         }
     }
 }
@@ -445,6 +476,7 @@ impl DbTools {
             content,
             sources: vec![found.source],
             confirm: None,
+            visual_report: None,
         }
     }
 
@@ -974,17 +1006,26 @@ impl DbTools {
             })
             .collect();
 
+        let mut data = json!({
+            "agrupado_por": group_str,
+            "filtro_estado": status_label,
+            "total_documentos": report.total_documents,
+            "totales_por_moneda": totals,
+            "resultados": results,
+        });
+        if let Some(warn) = super::visual_stats::compute_sample_warning(
+            report.total_documents,
+            "arconte",
+            days.map(|d| d as i32),
+            None,
+        ) {
+            data["aviso_muestra"] = json!(warn);
+        }
+
         Ok(Found {
             summary: format!("{} filas en análisis de Arconte", results.len()),
             source: "Análisis de Arconte".into(),
-            data: json!({
-                "agrupado_por": group_str,
-                "filtro_estado": status_label,
-                "total_documentos": report.total_documents,
-                "totales_por_moneda": totals,
-                "resultados": results,
-            })
-            .to_string(),
+            data: data.to_string(),
         })
     }
 
@@ -1118,16 +1159,55 @@ impl DbTools {
             }
             _ => return Err(Failed::new("Agrupá por month, status, customer o product.")),
         };
+        let total_orders: i64 = results
+            .iter()
+            .filter_map(|r| r.get("pedidos").and_then(Value::as_i64))
+            .sum();
+        let mut data = json!({
+            "meses": months,
+            "agrupado_por": scope,
+            "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
+            "resultados": results,
+        });
+        if let Some(warn) = super::visual_stats::compute_sample_warning(
+            total_orders,
+            "sellium",
+            None,
+            Some(months as i32),
+        ) {
+            data["aviso_muestra"] = json!(warn);
+        }
         Ok(Found {
             summary: format!("{} filas de ventas", results.len()),
             source: "Ventas de Sellium".into(),
-            data: json!({
-                "meses": months,
-                "agrupado_por": scope,
-                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
-                "resultados": results,
-            })
-            .to_string(),
+            data: data.to_string(),
+        })
+    }
+
+    async fn render_stats(&self, args: &Value) -> Result<ToolOutput, Failed> {
+        let (spec, title) = super::visual_stats::parse_tool_spec(args)?;
+        let report = super::visual_stats::build_visual_report(
+            &self.state,
+            &self.principal,
+            &spec,
+            title.as_deref(),
+        )
+        .await?;
+        let summary_val = super::visual_stats::summary_for_model(&report);
+        let source = if report.app_slug == "sellium" {
+            "Ventas de Sellium".to_string()
+        } else {
+            "Análisis de Arconte".to_string()
+        };
+        let summary = format!("{} ({})", report.title, report.period_label);
+        let content = wrap_untrusted(&self.delimiter, RENDER_STATS, &summary_val.to_string());
+        Ok(ToolOutput {
+            status: VantiosToolStatus::Ok,
+            summary,
+            content,
+            sources: vec![source],
+            confirm: None,
+            visual_report: Some(Box::new(report)),
         })
     }
 
