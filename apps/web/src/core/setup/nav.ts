@@ -49,9 +49,13 @@ const NAV: NavGroupSpec[] = [
     LABEL: 'Empresa',
     entries: [
       {
+        ref: 'administracion/empresa',
+        label: 'Datos de la empresa',
+        keywords: 'empresa nombre logo marca cuit razon social contacto zona horaria',
+      },
+      {
         ref: 'administracion/moneda',
         label: 'Moneda',
-        hint: 'Hoy es lo único que se configura de la empresa.',
         keywords: 'pesos dólares ARS USD importes',
       },
     ],

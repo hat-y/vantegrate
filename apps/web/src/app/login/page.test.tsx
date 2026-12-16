@@ -85,11 +85,11 @@ describe('login page (email)', () => {
     expect(screen.getByLabelText('Correo electrónico').getAttribute('aria-invalid')).toBe('true');
   });
 
-  it('names the client of the host in the title and the brand panel', () => {
+  it('names the client of the host in the title and keeps the left panel Vantegrate-only', () => {
     vi.stubGlobal('location', { ...window.location, host: 'bravik.vantegrate.com', search: '' });
     render(<LoginPage />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Iniciá sesión en Bravik');
-    expect(screen.getByText('Acceso para el equipo de Bravik · bravik.vantegrate.com')).toBeTruthy();
+    expect(screen.queryByText(/bravik\.vantegrate\.com/)).toBeNull();
   });
 
   it('on a bare host the page names no client', () => {

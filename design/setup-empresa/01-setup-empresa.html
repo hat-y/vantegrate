@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fase 3 · Mockup 01 · Setup → Empresa → Datos de la empresa</title>
+  <style>
+    :root {
+      --color-primary: #0B1058;
+      --color-primary-strong: #060A2A;
+      --color-primary-soft: #E8EAF5;
+      --color-vantios-arc: #FCA811;
+      --color-background: #F7F5F1;
+      --color-surface: #FFFFFF;
+      --color-surface-alt: #F1F5F9;
+      --color-text-main: #0B1058;
+      --color-text-muted: #5C6470;
+      --color-border-subtle: #E2E8F0;
+      --color-border-strong: #CBD5E1;
+      --color-status-success: #047857;
+      --color-status-success-soft: #D1FAE5;
+      --color-status-danger: #B91C1C;
+      --color-status-danger-soft: #FEE2E2;
+      --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-display: 'Outfit', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, .05);
+      --shadow-modal: 0 10px 25px -5px rgba(15, 23, 42, .12);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font: 400 14px/20px var(--font-body);
+      color: var(--color-text-main);
+      background: var(--color-surface-alt);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+
+    /* Preview bar */
+    .preview-bar {
+      position: sticky; top: 0; z-index: 100;
+      background: var(--color-primary-strong); color: var(--color-surface);
+      padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    }
+    .preview-bar strong { font-family: var(--font-display); font-size: 13px; }
+    .preview-group { display: inline-flex; gap: 4px; background: rgba(255,255,255,.08); padding: 3px; border-radius: 8px; }
+    .pbtn { border: 0; background: transparent; color: rgba(255,255,255,.82); padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+    .pbtn[aria-pressed='true'] { background: var(--color-surface); color: var(--color-primary-strong); }
+    .pbtn.accent[aria-pressed='true'] { background: var(--color-vantios-arc); color: var(--color-primary-strong); }
+    .preview-nav { margin-left: auto; display: inline-flex; gap: 8px; }
+    .preview-nav a { color: #FFFFFF; text-decoration: none; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,.25); }
+    .preview-nav a:hover { background: rgba(255,255,255,.12); }
+
+    .stage-wrap { flex: 1; padding: 16px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
+    .viewport-frame {
+      flex: none;
+      width: 1280px;
+      min-height: 820px;
+      background: var(--color-background);
+      border-radius: 12px;
+      border: 1px solid var(--color-border-strong);
+      box-shadow: var(--shadow-modal);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .viewport-frame[data-vp='1280'] { width: 1280px; }
+    .viewport-frame[data-vp='390']  { width: 390px; }
+
+    /* Shell header */
+    .shell-header {
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-border-subtle);
+      height: 56px; padding: 0 24px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .viewport-frame[data-vp='390'] .shell-header { padding: 0 16px; }
+    .brand { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 700; font-size: 17px; }
+    .avatar { width: 32px; height: 32px; border-radius: 9999px; background: var(--color-primary-soft); color: var(--color-primary); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+
+    /* Setup Layout */
+    .setup-grid { flex: 1; display: flex; min-height: 0; }
+    .sidebar {
+      width: 260px; flex: none;
+      background: var(--color-surface);
+      border-right: 1px solid var(--color-border-subtle);
+      padding: 18px 12px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .viewport-frame[data-vp='390'] .sidebar { display: none; }
+    .sgroup-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-muted); padding: 0 10px 4px; }
+    .slink {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-radius: 8px; text-decoration: none;
+      font-size: 13.5px; font-weight: 500; color: var(--color-text-main);
+    }
+    .slink:hover { background: var(--color-surface-alt); }
+    .slink.active { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
+
+    .content { flex: 1; min-width: 0; padding: 24px 72px 88px 32px; position: relative; }
+    .viewport-frame[data-vp='390'] .content { padding: 18px 14px 88px; }
+    .content-inner { width: 100%; display: flex; flex-direction: column; gap: 20px; }
+
+    .crumbs { font-size: 12.5px; color: var(--color-text-muted); margin-bottom: 6px; }
+    .page-title { margin: 0; font: 700 26px/32px var(--font-display); letter-spacing: -.02em; }
+    .viewport-frame[data-vp='390'] .page-title { font-size: 22px; line-height: 28px; }
+    .page-desc { margin: 6px 0 0; color: var(--color-text-muted); font-size: 14px; max-width: 65ch; }
+
+    /* SetupSection */
+    .section {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-subtle);
+      border-radius: 12px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .viewport-frame[data-vp='390'] .section { padding: 16px; }
+    .section-head h2 { margin: 0; font: 700 16px/22px var(--font-display); }
+    .section-head p { margin: 4px 0 0; font-size: 13px; color: var(--color-text-muted); }
+
+    .fields-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .viewport-frame[data-vp='390'] .fields-2 { grid-template-columns: 1fr; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 13px; font-weight: 600; }
+    .field small { font-size: 12px; color: var(--color-text-muted); }
+    .input, .select {
+      height: 40px; width: 100%; border-radius: 8px;
+      border: 1px solid var(--color-border-strong);
+      background: var(--color-surface);
+      padding: 0 12px; font-size: 14px;
+    }
+    .input:focus, .select:focus { border-color: var(--color-primary); }
+
+    /* Logo uploader + dual background preview */
+    .logo-grid { display: grid; grid-template-columns: 1fr 270px; gap: 16px; align-items: start; }
+    .viewport-frame[data-vp='390'] .logo-grid { grid-template-columns: 1fr; }
+
+    .logo-drop {
+      border: 2px dashed var(--color-border-strong);
+      border-radius: 10px;
+      padding: 16px;
+      background: var(--color-background);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .logo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-height: 36px; padding: 0 14px; border-radius: 8px;
+      border: 1px solid var(--color-border-subtle); background: var(--color-surface);
+      font-size: 13px; font-weight: 600;
+    }
+    .btn:hover { background: var(--color-surface-alt); border-color: var(--color-border-strong); }
+    .btn.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-surface); }
+    .btn.danger { color: var(--color-status-danger); border-color: color-mix(in srgb, var(--color-status-danger) 35%, transparent); }
+    .btn.danger:hover { background: var(--color-status-danger-soft); }
+
+    .preview-stack { display: flex; flex-direction: column; gap: 8px; }
+    .preview-tile {
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border: 1px solid var(--color-border-subtle);
+    }
+    .preview-tile.light { background: var(--color-surface); color: var(--color-text-main); }
+    .preview-tile.dark  { background: linear-gradient(135deg, var(--color-primary), var(--color-primary-strong)); color: var(--color-surface); border-color: transparent; }
+    .preview-caption { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; opacity: .72; display: block; }
+    .logo-badge {
+      height: 38px; min-width: 38px; padding: 5px 8px; border-radius: 8px;
+      background: #FFFFFF; display: inline-flex; align-items: center; justify-content: center;
+      box-shadow: 0 1px 2px rgba(0,0,0,.08); flex: none;
+    }
+
+    /* Sticky SaveBar */
+    .savebar {
+      position: sticky;
+      bottom: 14px;
+      margin-top: 8px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-strong);
+      border-radius: 12px;
+      padding: 12px 16px;
+      box-shadow: var(--shadow-modal);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .savebar-note { font-size: 13px; font-weight: 600; color: var(--color-text-main); }
+    .savebar-actions { display: flex; gap: 8px; }
+
+    .badge-ok {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 8px; border-radius: 9999px; font-size: 11.5px; font-weight: 600;
+      background: var(--color-status-success-soft); color: var(--color-status-success);
+    }
+  </style>
+</head>
+<body>
+  <div class="preview-bar">
+    <strong>Fase 3 · Mockup 01 · Setup → Empresa</strong>
+    <div class="preview-group">
+      <button type="button" class="pbtn" data-set-vp="1280" aria-pressed="true">Desktop 1280px</button>
+      <button type="button" class="pbtn" data-set-vp="390" aria-pressed="false">Mobile 390px</button>
+    </div>
+    <div class="preview-group">
+      <button type="button" class="pbtn accent" id="toggleLogo" aria-pressed="true">Logo cargado: Sí</button>
+    </div>
+    <div class="preview-nav">
+      <a href="./02-login-marca-empresa.html">Ver cómo queda en Login →</a>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="viewport-frame" id="frame" data-vp="1280">
+      <header class="shell-header">
+        <div class="brand">
+          <svg width="26" height="26" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/>
+            <path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/>
+            <circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/>
+            <circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/>
+            <path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/>
+          </svg>
+          <span>Configuración</span>
+        </div>
+        <span class="avatar">B</span>
+      </header>
+
+      <div class="setup-grid">
+        <aside class="sidebar" aria-label="Menú de configuración">
+          <div>
+            <div class="sgroup-title">Personas y acceso</div>
+            <a href="#" class="slink" onclick="return false">Usuarios</a>
+            <a href="#" class="slink" onclick="return false">Conjuntos de permisos</a>
+            <a href="#" class="slink" onclick="return false">Grupos de conjuntos</a>
+          </div>
+          <div>
+            <div class="sgroup-title">Empresa</div>
+            <a href="#" class="slink active" onclick="return false">Datos de la empresa</a>
+            <a href="#" class="slink" onclick="return false">Moneda</a>
+          </div>
+          <div>
+            <div class="sgroup-title">Apps y menú</div>
+            <a href="#" class="slink" onclick="return false">Apps y pestañas del menú</a>
+          </div>
+        </aside>
+
+        <main class="content">
+          <div class="content-inner">
+            <div>
+              <div class="crumbs">Configuración › Empresa › Datos de la empresa</div>
+              <h1 class="page-title">Datos de la empresa</h1>
+              <p class="page-desc">
+                El nombre visible y el logo aparecen en el inicio de sesión, los enlaces de contraseña y los avisos para tu equipo. Requiere permiso de administración (<code>setup:manage</code>).
+              </p>
+            </div>
+
+            <!-- 1. Identidad y marca -->
+            <section class="section" aria-labelledby="sec-brand">
+              <div class="section-head">
+                <h2 id="sec-brand">Identidad y marca</h2>
+                <p>Personalizá cómo ve tu equipo el acceso a la plataforma.</p>
+              </div>
+
+              <div class="field">
+                <label for="displayName">Nombre visible de la empresa</label>
+                <input id="displayName" class="input" type="text" value="Bravik" maxlength="80" />
+                <small>Si se deja vacío, se usa el nombre derivado del dominio (<code>bravik.vantegrate.com</code>).</small>
+              </div>
+
+              <div class="field">
+                <label>Logo de la empresa</label>
+                <div class="logo-grid">
+                  <div class="logo-drop">
+                    <div style="font-size:13px;color:var(--color-text-muted)">
+                      <strong style="color:var(--color-text-main);display:block;margin-bottom:2px">PNG, WebP o JPEG · hasta 2 MB</strong>
+                      Recomendado: fondo transparente, al menos 256 px de ancho. Se valida por firma real del archivo.
+                    </div>
+                    <div class="logo-actions">
+                      <button type="button" class="btn primary" id="uploadMockBtn">Cambiar logo</button>
+                      <button type="button" class="btn danger" id="removeLogoBtn">Quitar logo</button>
+                    </div>
+                  </div>
+
+                  <div class="preview-stack" aria-label="Vista previa del logo">
+                    <div class="preview-tile light">
+                      <span class="logo-badge" id="prevLightIcon"></span>
+                      <div style="min-width:0">
+                        <span class="preview-caption">Encabezado del login</span>
+                        <strong class="live-name" style="font-size:14px">Iniciá sesión en Bravik</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 2. Datos fiscales y contacto -->
+            <section class="section" aria-labelledby="sec-fiscal">
+              <div class="section-head">
+                <h2 id="sec-fiscal">Datos fiscales y contacto</h2>
+                <p>Opcionales. Se usan como referencia de la empresa en documentos y soporte interno.</p>
+              </div>
+              <div class="fields-2">
+                <div class="field">
+                  <label for="legalName">Razón social</label>
+                  <input id="legalName" class="input" type="text" value="Bravik Tools S.A." placeholder="Ej. Mi Empresa S.R.L." />
+                </div>
+                <div class="field">
+                  <label for="taxId">CUIT / ID fiscal</label>
+                  <input id="taxId" class="input" style="font-family:var(--font-mono)" type="text" value="30-71548291-4" placeholder="30-00000000-0" />
+                </div>
+                <div class="field">
+                  <label for="supportEmail">Correo de contacto / soporte</label>
+                  <input id="supportEmail" class="input" type="email" value="soporte@bravik.com.ar" placeholder="soporte@empresa.com" />
+                </div>
+                <div class="field">
+                  <label for="website">Sitio web</label>
+                  <input id="website" class="input" type="url" value="https://bravik.com.ar" placeholder="https://empresa.com" />
+                </div>
+              </div>
+            </section>
+
+            <!-- 3. Preferencias regionales -->
+            <section class="section" aria-labelledby="sec-region">
+              <div class="section-head">
+                <h2 id="sec-region">Zona horaria</h2>
+                <p>Define los cortes de día y mes en reportes, estadísticas y límites mensuales.</p>
+              </div>
+              <div class="field" style="max-width:380px">
+                <label for="tz">Zona horaria principal</label>
+                <select id="tz" class="select">
+                  <option value="America/Argentina/Buenos_Aires" selected>America/Argentina/Buenos_Aires (GMT-3)</option>
+                  <option value="America/Montevideo">America/Montevideo (GMT-3)</option>
+                  <option value="America/Santiago">America/Santiago (GMT-4 / GMT-3)</option>
+                  <option value="America/Bogota">America/Bogota (GMT-5)</option>
+                  <option value="America/Mexico_City">America/Mexico_City (GMT-6)</option>
+                  <option value="Europe/Madrid">Europe/Madrid (GMT+1 / GMT+2)</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </div>
+            </section>
+
+            <div class="savebar" id="savebar">
+              <span class="savebar-note" id="saveNote">
+                <span class="badge-ok">✓ Todo guardado</span>
+              </span>
+              <div class="savebar-actions">
+                <button type="button" class="btn" id="discardBtn" disabled>Descartar</button>
+                <button type="button" class="btn primary" id="saveBtn" disabled>Guardar cambios</button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CLIENT_LOGO_SVG = `<svg width="26" height="26" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="8" fill="#12B886"/><path d="M10 10H20C23.3 10 25.5 11.7 25.5 14.3C25.5 16.1 24.4 17.3 22.8 17.8C24.8 18.3 26.2 19.7 26.2 21.8C26.2 24.7 23.8 26.5 20.2 26.5H10V10ZM14.2 16.4H19.1C20.5 16.4 21.3 15.7 21.3 14.6C21.3 13.5 20.5 12.9 19.1 12.9H14.2V16.4ZM14.2 23.6H19.6C21.1 23.6 22 22.8 22 21.6C22 20.4 21.1 19.6 19.6 19.6H14.2V23.6Z" fill="#FFFFFF"/></svg>`;
+    const VANTEGRATE_SVG = `<svg width="26" height="26" viewBox="0 0 64 64" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF" stroke="#E7E2D9" stroke-width="2"/><path d="M20.2 15.2A20.6 20.6 0 1 1 17.4 46.6" stroke="#FCA811" stroke-width="3.2" stroke-linecap="butt"/><circle cx="19.6" cy="14.7" r="2.6" fill="#FCA811"/><circle cx="16.8" cy="47.2" r="2.6" fill="#FCA811"/><path d="M18.8 18.5H23.7L32 39L40.3 18.5H45.2L34.6 46.5H29.4L18.8 18.5Z" fill="#0B105D"/></svg>`;
+
+    let hasLogo = true;
+    const frame = document.getElementById('frame');
+
+    function fitStage() {
+      const target = Number(frame.dataset.vp || 1280);
+      const avail = Math.max(320, document.documentElement.clientWidth - 32);
+      const scale = Math.min(1, avail / target);
+      frame.style.zoom = scale < 1 ? String(scale) : '';
+    }
+    window.addEventListener('resize', fitStage);
+
+    function syncPreview() {
+      const svg = hasLogo ? CLIENT_LOGO_SVG : VANTEGRATE_SVG;
+      document.getElementById('prevLightIcon').innerHTML = svg;
+      document.getElementById('removeLogoBtn').disabled = !hasLogo;
+      document.getElementById('uploadMockBtn').textContent = hasLogo ? 'Cambiar logo' : 'Subir logo';
+      const t = document.getElementById('toggleLogo');
+      t.setAttribute('aria-pressed', String(hasLogo));
+      t.textContent = hasLogo ? 'Logo cargado: Sí' : 'Logo cargado: No (fallback)';
+      const name = document.getElementById('displayName').value.trim() || 'Bravik';
+      document.querySelectorAll('.live-name').forEach((el) => { el.textContent = `Iniciá sesión en ${name}`; });
+    }
+
+    function markDirty() {
+      document.getElementById('saveNote').textContent = 'Tenés cambios sin guardar.';
+      document.getElementById('discardBtn').disabled = false;
+      document.getElementById('saveBtn').disabled = false;
+    }
+
+    ['displayName', 'legalName', 'taxId', 'supportEmail', 'website', 'tz'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', () => { syncPreview(); markDirty(); });
+      document.getElementById(id).addEventListener('change', () => { syncPreview(); markDirty(); });
+    });
+
+    document.getElementById('toggleLogo').addEventListener('click', () => { hasLogo = !hasLogo; syncPreview(); markDirty(); });
+    document.getElementById('uploadMockBtn').addEventListener('click', () => { hasLogo = true; syncPreview(); markDirty(); });
+    document.getElementById('removeLogoBtn').addEventListener('click', () => { hasLogo = false; syncPreview(); markDirty(); });
+    document.getElementById('saveBtn').addEventListener('click', () => {
+      document.getElementById('saveNote').innerHTML = '<span class="badge-ok">✓ Datos de la empresa guardados</span>';
+      document.getElementById('discardBtn').disabled = true;
+      document.getElementById('saveBtn').disabled = true;
+    });
+    document.getElementById('discardBtn').addEventListener('click', () => {
+      document.getElementById('displayName').value = 'Bravik';
+      hasLogo = true;
+      syncPreview();
+      document.getElementById('saveNote').innerHTML = '<span class="badge-ok">✓ Todo guardado</span>';
+      document.getElementById('discardBtn').disabled = true;
+      document.getElementById('saveBtn').disabled = true;
+    });
+
+    document.querySelectorAll('[data-set-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        frame.dataset.vp = btn.dataset.setVp;
+        document.querySelectorAll('[data-set-vp]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        fitStage();
+      });
+    });
+
+    syncPreview();
+    fitStage();
+  </script>
+</body>
+</html>
