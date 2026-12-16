@@ -732,6 +732,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "sharing_rules",
             "stock_movements",
             "stored_objects",
+            "tenant_brand_logos",
             "tenant_modules",
             "tenant_settings",
             "tenants",
