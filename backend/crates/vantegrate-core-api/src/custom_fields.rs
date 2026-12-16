@@ -388,7 +388,7 @@ async fn create(
 /// `SET_NOT_FOUND` for an unknown key. A set with an empty mask gets no row.
 async fn access_grants(
     tx: &mut TenantTx,
-    slug: &str,
+    _slug: &str,
     named: &[(String, bool, bool)],
 ) -> Result<Vec<(Uuid, String, ActionMask)>, ApiError> {
     let full = ActionMask::of(&[Action::Read, Action::Edit]);
@@ -411,7 +411,6 @@ async fn access_grants(
                 "No se encontró el conjunto de permisos",
             ));
         };
-        // A set managed from the repository keeps exactly the grants of its file.
         if tx
             .permission_set_is_managed(key)
             .await
@@ -420,9 +419,7 @@ async fn access_grants(
         {
             return Err(ApiError::conflict(
                 code::PERMISSION_SET_MANAGED,
-                format!(
-                    "Este conjunto se gestiona desde el repositorio (deploy/tenants/{slug}.toml)."
-                ),
+                "Este conjunto de permisos es de solo lectura y no se puede modificar.",
             ));
         }
         let mut actions = Vec::new();

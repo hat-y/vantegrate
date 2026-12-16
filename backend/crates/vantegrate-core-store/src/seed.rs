@@ -1366,9 +1366,8 @@ mod tests {
         assert!(seen >= 2, "expected the bravik and clisa files, saw {seen}");
     }
 
-    /// `provision` adds nothing to a managed set, so a managed administrator set must list what
-    /// the seeds give every `setup:manage` set (console and VantiOS tools, the core apps and tabs
-    /// of its licences); otherwise marking it managed would take those away in production.
+    /// Every administrator set in the tenant files lists the base grants the seeds give
+    /// `setup:manage` sets (console and VantiOS tools, core apps and tabs of its licences).
     #[test]
     fn managed_administrator_sets_list_everything_the_seeds_give_setup_managers() {
         use vantegrate_core_types::chat::CONSOLE_TOOLS;
@@ -1383,10 +1382,11 @@ mod tests {
             let text = std::fs::read_to_string(&file).unwrap();
             let f: TenantFixture = toml::from_str(&text).unwrap();
             let licensed = f.licensed_modules();
-            for set in f.permission_sets.iter().filter(|s| s.managed) {
-                if !set.grants.iter().any(|g| g == "setup:manage") {
-                    continue;
-                }
+            for set in f
+                .permission_sets
+                .iter()
+                .filter(|s| s.grants.iter().any(|g| g == "setup:manage"))
+            {
                 let mut want: Vec<String> = crate::navigation::core_navigation_grants(&licensed);
                 want.extend(CONSOLE_TOOLS.iter().map(|t| format!("tool.{t}:execute")));
                 if licensed.contains(&"vantios") {
@@ -1395,14 +1395,14 @@ mod tests {
                 let missing: Vec<_> = want.iter().filter(|g| !set.grants.contains(g)).collect();
                 assert!(
                     missing.is_empty(),
-                    "{} set {} is managed but lacks {missing:?}",
+                    "{} set {} lacks {missing:?}",
                     file.display(),
                     set.key
                 );
                 checked += 1;
             }
         }
-        assert!(checked >= 3, "checked {checked} managed administrator sets");
+        assert!(checked >= 3, "checked {checked} administrator sets");
     }
 
     #[test]

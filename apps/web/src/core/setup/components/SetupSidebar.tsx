@@ -39,7 +39,7 @@ function SidebarItem({ item, pathname }: { item: SetupItem; pathname: string }) 
           'block rounded-lg px-3 py-2 text-sm transition-colors',
           LINK_FOCUS,
           active
-            ? 'bg-primary/10 font-semibold text-primary'
+            ? 'border-l-2 border-vantios-arc bg-surface-workspace pl-2.5 font-semibold text-text-main'
             : 'text-text-main hover:bg-surface-alt',
         ].join(' ')}
       >

@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ExternalCredentialDto } from '@vantegrate/api-types';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 
@@ -9,33 +10,33 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePat
 
 import { ExternalCredentialsPage } from '../ExternalCredentialsPage';
 
-/** A stateful fake of the BFF `/api/setup/external-credentials[/openrouter]`. */
-type Entry = {
-  provider: string;
-  label: string;
-  configured: boolean;
-  last4: string | null;
-  validatedAt: string | null;
-  updatedAt: string | null;
-};
-const UNSET: Entry = {
+const OPENROUTER_ENTRY: ExternalCredentialDto = {
   provider: 'openrouter',
   label: 'OpenRouter',
-  configured: false,
-  last4: null,
-  validatedAt: null,
-  updatedAt: null,
-};
-const SET: Entry = {
-  provider: 'openrouter',
-  label: 'Clisa',
   configured: true,
+  authType: 'bearer',
+  headerName: undefined,
+  username: undefined,
+  baseUrl: 'https://openrouter.ai/api/v1',
   last4: 'wxyz',
   validatedAt: '2026-03-05T15:00:00Z',
   updatedAt: '2026-03-05T15:00:00Z',
 };
 
-let entry: Entry;
+const ERP_ENTRY: ExternalCredentialDto = {
+  provider: 'erp_bravik',
+  label: 'ERP Bravik',
+  configured: true,
+  authType: 'header',
+  headerName: 'X-API-Key',
+  username: undefined,
+  baseUrl: 'https://api.erp.bravik.com.ar',
+  last4: '8c2d',
+  validatedAt: undefined,
+  updatedAt: '2026-03-10T15:00:00Z',
+};
+
+let entries: ExternalCredentialDto[];
 let calls: { method: string; url: string; body?: string }[];
 let putReply: { status: number; body: unknown } | null;
 let listStatus: number;
@@ -45,7 +46,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 beforeEach(() => {
-  entry = UNSET;
+  entries = [];
   calls = [];
   putReply = null;
   listStatus = 200;
@@ -55,16 +56,44 @@ beforeEach(() => {
       const method = init?.method ?? 'GET';
       calls.push({ method, url, body: init?.body as string | undefined });
       if (method === 'GET') {
-        return listStatus === 200 ? json({ credentials: [entry] }) : json({ message: 'boom', code: 'X' }, listStatus);
+        return listStatus === 200
+          ? json({ credentials: entries })
+          : json({ message: 'boom', code: 'X' }, listStatus);
       }
       if (method === 'PUT') {
         if (putReply) return json(putReply.body, putReply.status);
-        const sent = JSON.parse(String(init?.body)) as { secret: string; label?: string };
-        entry = { ...SET, label: sent.label ?? 'OpenRouter', last4: sent.secret.slice(-4) };
-        return json(entry);
+        const provider = decodeURIComponent(url.split('/').pop() ?? '');
+        const sent = JSON.parse(String(init?.body)) as {
+          secret: string;
+          label?: string;
+          authType?: string;
+          headerName?: string;
+          username?: string;
+          baseUrl?: string;
+        };
+        const saved: ExternalCredentialDto = {
+          provider,
+          label: sent.label ?? (provider === 'openrouter' ? 'OpenRouter' : provider),
+          configured: true,
+          authType: provider === 'openrouter' ? 'bearer' : (sent.authType ?? 'bearer'),
+          headerName: sent.headerName,
+          username: sent.username,
+          baseUrl: provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : sent.baseUrl,
+          last4: sent.secret.slice(-4),
+          validatedAt: provider === 'openrouter' ? '2026-03-05T15:00:00Z' : undefined,
+          updatedAt: '2026-03-10T15:00:00Z',
+        };
+        entries = [...entries.filter((e) => e.provider !== provider), saved];
+        return json(saved);
       }
-      entry = UNSET;
-      return json(entry);
+      const provider = decodeURIComponent(url.split('/').pop() ?? '');
+      entries = entries.filter((e) => e.provider !== provider);
+      return json({
+        provider,
+        label: provider,
+        configured: false,
+        authType: 'bearer',
+      });
     }),
   );
 });
@@ -87,117 +116,125 @@ function renderPage() {
 const SECRET = 'sk-or-v1-abcdefghij1234';
 
 describe('ExternalCredentialsPage', () => {
-  it('explains OpenRouter and says the platform key is used when none is stored', async () => {
+  it('shows a clean empty state when no credentials are stored and lets the admin add OpenRouter', async () => {
     renderPage();
+    expect(await screen.findByText('No hay credenciales cargadas')).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nueva credencial' })[0]);
+    const dialog = screen.getByRole('dialog');
+    const secretInput = within(dialog).getByLabelText('API key de OpenRouter') as HTMLInputElement;
+    expect(secretInput.type).toBe('password');
+    expect(secretInput.value).toBe('');
+
+    fireEvent.change(secretInput, { target: { value: SECRET } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Validar y guardar' }));
+
     expect(await screen.findByText('OpenRouter')).toBeTruthy();
-    expect(
-      screen.getByText(
-        'La usa toda la IA de este cliente: VantiOS, resúmenes de chat y el asistente. Si no cargás una, se usa la de Vantegrate.',
-      ),
-    ).toBeTruthy();
-    expect(screen.getByText('Usa la de Vantegrate')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Cargar' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Quitar' })).toBeNull();
+    expect(screen.getByText('••••1234')).toBeTruthy();
+    expect(screen.queryByText(SECRET)).toBeNull();
+    const put = calls.find((c) => c.method === 'PUT');
+    expect(put?.url).toBe('/api/setup/external-credentials/openrouter');
   });
 
-  it('shows the last four and the validation date, never anything else about the secret', async () => {
-    entry = SET;
+  it('creates a custom external credential with auto-generated identifier and custom header auth', async () => {
+    entries = [OPENROUTER_ENTRY];
     renderPage();
-    expect(await screen.findByText(/Configurada · termina en …wxyz · validada el 5\/3\/2026/)).toBeTruthy();
-    expect(screen.getByText('Clisa')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Reemplazar' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Quitar' })).toBeTruthy();
+
+    expect(await screen.findByText('OpenRouter')).toBeTruthy();
+    // Redundant technical identifier is not shown in the main list.
+    expect(screen.queryByText('openrouter')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva credencial' }));
+    const dialog = screen.getByRole('dialog');
+
+    // Because OpenRouter is already configured, the modal defaults to custom service.
+    const nameInput = within(dialog).getByLabelText('Nombre') as HTMLInputElement;
+    const keyInput = within(dialog).getByLabelText('Identificador') as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: 'ERP Bravik' } });
+    expect(keyInput.value).toBe('erp_bravik');
+
+    fireEvent.change(within(dialog).getByLabelText('Autenticación'), {
+      target: { value: 'header' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Nombre del header'), {
+      target: { value: 'X-API-Key' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('URL base (opcional)'), {
+      target: { value: 'https://api.erp.bravik.com.ar' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Valor del header (API key)'), {
+      target: { value: 'tok_secret_8c2d' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar credencial' }));
+
+    expect(await screen.findByText('ERP Bravik')).toBeTruthy();
+    expect(screen.getByText('Header · X-API-Key')).toBeTruthy();
+    expect(screen.getByText('••••8c2d')).toBeTruthy();
+    const put = calls.find((c) => c.method === 'PUT');
+    expect(put?.url).toBe('/api/setup/external-credentials/erp_bravik');
+    expect(JSON.parse(put?.body ?? '{}')).toEqual({
+      secret: 'tok_secret_8c2d',
+      label: 'ERP Bravik',
+      authType: 'header',
+      headerName: 'X-API-Key',
+      baseUrl: 'https://api.erp.bravik.com.ar',
+    });
   });
 
-  it('loads a credential: password field, never prefilled, sends secret and label, then shows the new state', async () => {
+  it('replaces an existing credential and removes it after confirmation', async () => {
+    entries = [ERP_ENTRY];
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Cargar' }));
-    const dialog = await screen.findByRole('dialog');
-    const field = within(dialog).getByLabelText(/Clave/) as HTMLInputElement;
-    expect(field.type).toBe('password');
-    expect(field.value).toBe('');
-    fireEvent.change(field, { target: { value: SECRET } });
-    fireEvent.change(within(dialog).getByLabelText(/Nombre/), { target: { value: 'Clisa' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    const put = calls.find((c) => c.method === 'PUT')!;
-    expect(put.url).toBe('/api/setup/external-credentials/openrouter');
-    expect(JSON.parse(put.body!)).toEqual({ secret: SECRET, label: 'Clisa' });
-    expect(await screen.findByText(/termina en …1234/)).toBeTruthy();
-    expect(document.body.textContent).not.toContain(SECRET);
+    expect(await screen.findByText('ERP Bravik')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reemplazar' }));
+    const dialog = screen.getByRole('dialog');
+    // Identifier is visible (read-only) inside the replace modal.
+    expect((within(dialog).getByLabelText('Identificador') as HTMLInputElement).value).toBe(
+      'erp_bravik',
+    );
+    fireEvent.change(within(dialog).getByLabelText('Valor del header (API key)'), {
+      target: { value: 'tok_rotated_9999' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar credencial' }));
+    expect(await screen.findByText('••••9999')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }));
+    const confirm = await screen.findByRole('dialog');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Quitar' }));
+    expect(await screen.findByText('No hay credenciales cargadas')).toBeTruthy();
+    expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/erp_bravik'))).toBe(true);
   });
 
-  it('omits the label when left empty and opens empty again when replacing', async () => {
-    entry = SET;
+  it('maps backend error codes to Spanish without echoing the secret', async () => {
+    putReply = { status: 422, body: { code: 'CREDENTIAL_INVALID', detail: SECRET } };
     renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Reemplazar' }));
-    let dialog = await screen.findByRole('dialog');
-    expect((within(dialog).getByLabelText(/Clave/) as HTMLInputElement).value).toBe('');
-    fireEvent.change(within(dialog).getByLabelText(/Clave/), { target: { value: SECRET } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(JSON.parse(calls.find((c) => c.method === 'PUT')!.body!)).toEqual({ secret: SECRET });
-    fireEvent.click(await screen.findByRole('button', { name: 'Reemplazar' }));
-    dialog = await screen.findByRole('dialog');
-    expect((within(dialog).getByLabelText(/Clave/) as HTMLInputElement).value).toBe('');
+    await screen.findByText('No hay credenciales cargadas');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nueva credencial' })[0]);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('API key de OpenRouter'), {
+      target: { value: SECRET },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Validar y guardar' }));
+
+    await waitFor(() => {
+      const alert = within(dialog).getByRole('alert');
+      expect(alert.textContent).toContain('OpenRouter rechazó esa clave');
+      expect(alert.textContent).not.toContain(SECRET);
+    });
   });
 
-  it('does not call the backend with an empty secret', async () => {
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Cargar' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    expect(await within(dialog).findByRole('alert')).toBeTruthy();
-    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
-  });
-
-  it.each([
-    [422, 'CREDENTIAL_INVALID', 'OpenRouter rechazó esa clave. Revisala y probá de nuevo.'],
-    [503, 'CREDENTIALS_NOT_CONFIGURED', 'Este servidor todavía no puede guardar credenciales. Avisale a Vantegrate.'],
-    [400, 'VALIDATION_ERROR', 'La clave no tiene un formato válido.'],
-    [502, 'UPSTREAM_ERROR', 'No se pudo verificar la clave con OpenRouter. Intentá de nuevo.'],
-    [403, 'FORBIDDEN', 'No tenés permiso para administrar credenciales externas.'],
-  ])('maps %i %s to Spanish inside the modal and keeps it open without echoing the key', async (status, code, copy) => {
-    putReply = { status, body: { code, message: `english ${SECRET}` } };
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Cargar' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.change(within(dialog).getByLabelText(/Clave/), { target: { value: SECRET } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(copy);
-    expect(document.body.textContent).not.toContain(SECRET);
-    expect(screen.getByText('Usa la de Vantegrate')).toBeTruthy();
-  });
-
-  it('removes after confirming and goes back to the platform key', async () => {
-    entry = SET;
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Quitar' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('VantiOS y el resto de la IA vuelven a usar la clave de Vantegrate')).toBeTruthy();
-    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Quitar' }));
-    await waitFor(() => expect(screen.getByText('Usa la de Vantegrate')).toBeTruthy());
-    expect(calls.find((c) => c.method === 'DELETE')!.url).toBe('/api/setup/external-credentials/openrouter');
-  });
-
-  it('keeps the credential when the removal is cancelled', async () => {
-    entry = SET;
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Quitar' }));
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
-    expect(screen.getByText(/termina en …wxyz/)).toBeTruthy();
-  });
-
-  it('shows a permission notice on 403 and a retry on other load errors', async () => {
+  it('shows a permission notice on 403 and retry on load errors', async () => {
     listStatus = 403;
     renderPage();
-    expect((await screen.findByRole('alert')).textContent).toMatch(/No tenés permiso/);
+    expect((await screen.findByRole('alert')).textContent).toContain('No tenés permiso');
     cleanup();
+
     listStatus = 500;
     renderPage();
-    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'No se pudieron cargar las credenciales',
+    );
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });
 });

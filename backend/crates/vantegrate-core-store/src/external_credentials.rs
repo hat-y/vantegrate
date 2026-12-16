@@ -1,19 +1,17 @@
-//! External credentials of a tenant (S12 of vantios-knowledge, migration 0069, table
-//! `external_credentials`): the secrets a client brings for the services the platform calls for it,
-//! OpenRouter first. Sealed with the same cipher and master key as the channel credentials
-//! (`crate::secrets`, associated data `tenant_id|provider|api_key`), never stored or returned in
-//! plaintext. What the API shows is the last four characters and when the provider accepted it.
+//! External credentials of a tenant (S12 of vantios-knowledge + migration 0073, table
+//! `external_credentials`): encrypted, write-only secrets for external services (OpenRouter and
+//! custom integrations). Sealed with AES-256-GCM (`crate::secrets`, associated data
+//! `tenant_id|provider|api_key`), never stored or returned in plaintext.
 //! Every change appends one `setup_audit_trail` row (section `external_credentials`) in its own
-//! transaction that carries only the provider, the label and the last four characters.
-//!
-//! [`TenantTx::load_external_credential`] is the only place a secret is decrypted. Callers must not
-//! log what it returns.
+//! transaction carrying metadata and `last4` only — never the secret.
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
-use vantegrate_core_types::external_credentials::CREDENTIAL_TOOLS;
+use vantegrate_core_types::external_credentials::{
+    AUTH_TYPE_BEARER, CREDENTIAL_TOOLS, OPENROUTER_BASE_URL, PROVIDER_OPENROUTER,
+};
 use vantegrate_core_types::grants::{Action, ActionMask};
 
 use crate::channel_integrations::CredentialsError;
@@ -31,12 +29,30 @@ const AAD_KIND: &str = "api_key";
 pub struct ExternalCredentialStatus {
     pub provider: String,
     pub label: String,
+    pub auth_type: String,
+    pub header_name: Option<String>,
+    pub username: Option<String>,
+    pub base_url: Option<String>,
     pub last4: String,
-    pub validated_at: DateTime<Utc>,
+    pub validated_at: Option<DateTime<Utc>>,
     pub updated_at: DateTime<Utc>,
 }
 
-const STATUS_COLUMNS: &str = "provider, label, last4, validated_at, updated_at";
+/// Validated metadata for storing/updating an external credential.
+#[derive(Debug, Clone)]
+pub struct ExternalCredentialInput<'a> {
+    pub provider: &'a str,
+    pub label: &'a str,
+    pub auth_type: &'a str,
+    pub header_name: Option<&'a str>,
+    pub username: Option<&'a str>,
+    pub base_url: Option<&'a str>,
+    pub secret: &'a str,
+    pub validated: bool,
+}
+
+const STATUS_COLUMNS: &str =
+    "provider, label, auth_type, header_name, username, base_url, last4, validated_at, updated_at";
 
 impl TenantTx {
     /// Grants the credential tools to every permission set holding `setup:manage` that does not have
@@ -49,22 +65,21 @@ impl TenantTx {
         Ok(())
     }
 
-    /// The tenant's credentials, by provider (never a secret).
+    /// The tenant's stored credentials (OpenRouter first if present, then by label/provider).
     pub async fn external_credential_statuses(
         &mut self,
     ) -> Result<Vec<ExternalCredentialStatus>, StoreError> {
         Ok(sqlx::query_as(&format!(
             "SELECT {STATUS_COLUMNS} FROM external_credentials \
-             WHERE tenant_id = $1 ORDER BY provider"
+             WHERE tenant_id = $1 \
+             ORDER BY (provider <> 'openrouter'), lower(label), provider"
         ))
         .bind(self.tenant_id)
         .fetch_all(&mut **self)
         .await?)
     }
 
-    /// Seals and stores the credential of `provider` (replacing the previous one) and audits it with
-    /// the provider, label and last four characters only. `secret` was validated by the caller
-    /// against the provider just now: that instant is `validated_at`.
+    /// Convenience wrapper for built-in bearer credentials (keeps existing call sites & RLS tests).
     pub async fn put_external_credential(
         &mut self,
         keys: &SecretKeys,
@@ -73,43 +88,77 @@ impl TenantTx {
         secret: &str,
         actor: Uuid,
     ) -> Result<ExternalCredentialStatus, CredentialsError> {
-        let sealed = keys.seal(self.tenant_id, provider, AAD_KIND, secret)?;
-        let last4 = fingerprint(secret);
+        let base_url = (provider == PROVIDER_OPENROUTER).then_some(OPENROUTER_BASE_URL);
+        self.put_external_credential_full(
+            keys,
+            &ExternalCredentialInput {
+                provider,
+                label,
+                auth_type: AUTH_TYPE_BEARER,
+                header_name: None,
+                username: None,
+                base_url,
+                secret,
+                validated: provider == PROVIDER_OPENROUTER,
+            },
+            actor,
+        )
+        .await
+    }
+
+    /// Seals and stores an external credential (creating or replacing it) and writes an audit row
+    /// containing metadata and `last4` only.
+    pub async fn put_external_credential_full(
+        &mut self,
+        keys: &SecretKeys,
+        input: &ExternalCredentialInput<'_>,
+        actor: Uuid,
+    ) -> Result<ExternalCredentialStatus, CredentialsError> {
+        let sealed = keys.seal(self.tenant_id, input.provider, AAD_KIND, input.secret)?;
+        let last4 = fingerprint(input.secret);
         let before = self
             .external_credential_statuses()
             .await?
             .into_iter()
-            .find(|s| s.provider == provider);
+            .find(|s| s.provider == input.provider);
         let status: ExternalCredentialStatus = sqlx::query_as(&format!(
             "INSERT INTO external_credentials \
-               (tenant_id, provider, label, ciphertext, nonce, key_id, last4, validated_at, \
-                created_by, updated_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp(), $8, $8) \
+               (tenant_id, provider, label, auth_type, header_name, username, base_url, \
+                ciphertext, nonce, key_id, last4, validated_at, created_by, updated_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, \
+                     CASE WHEN $12 THEN clock_timestamp() ELSE NULL END, $13, $13) \
              ON CONFLICT (tenant_id, provider) DO UPDATE SET \
-               label = EXCLUDED.label, ciphertext = EXCLUDED.ciphertext, nonce = EXCLUDED.nonce, \
-               key_id = EXCLUDED.key_id, last4 = EXCLUDED.last4, \
+               label = EXCLUDED.label, auth_type = EXCLUDED.auth_type, \
+               header_name = EXCLUDED.header_name, username = EXCLUDED.username, \
+               base_url = EXCLUDED.base_url, ciphertext = EXCLUDED.ciphertext, \
+               nonce = EXCLUDED.nonce, key_id = EXCLUDED.key_id, last4 = EXCLUDED.last4, \
                validated_at = EXCLUDED.validated_at, updated_at = clock_timestamp(), \
                updated_by = EXCLUDED.updated_by \
              RETURNING {STATUS_COLUMNS}"
         ))
         .bind(self.tenant_id)
-        .bind(provider)
-        .bind(label)
+        .bind(input.provider)
+        .bind(input.label)
+        .bind(input.auth_type)
+        .bind(input.header_name)
+        .bind(input.username)
+        .bind(input.base_url)
         .bind(&sealed.ciphertext)
         .bind(&sealed.nonce)
         .bind(&sealed.key_id)
         .bind(&last4)
+        .bind(input.validated)
         .bind(actor)
         .fetch_one(&mut **self)
         .await?;
         let before = before.map(|b| json!({ "label": b.label, "last4": b.last4 }));
-        let after = json!({ "label": label, "last4": last4 });
+        let after = json!({ "label": input.label, "last4": last4 });
         self.insert_setup_audit(&SetupAuditEntry {
             actor,
             action: if before.is_some() { "update" } else { "create" },
             section: SECTION,
             target_type: TARGET_TYPE,
-            target_key: provider,
+            target_key: input.provider,
             before: before.as_ref(),
             after: Some(&after),
         })
@@ -117,8 +166,8 @@ impl TenantTx {
         Ok(status)
     }
 
-    /// Removes the credential of `provider` (the platform's is used again). Returns whether there
-    /// was one; removing nothing writes nothing.
+    /// Removes the credential of `provider`. Returns whether there was one; removing nothing
+    /// writes nothing.
     pub async fn delete_external_credential(
         &mut self,
         provider: &str,
@@ -149,9 +198,9 @@ impl TenantTx {
         Ok(true)
     }
 
-    /// Decrypts the tenant's credential of `provider`. `None` = it has none (use the platform's); a
-    /// row that does not authenticate (wrong master key, unknown key id, moved to another tenant or
-    /// provider) is an error, never a silent `None`. The result must not be logged.
+    /// Decrypts the tenant's credential of `provider`. `None` = it has none; a row that does not
+    /// authenticate (wrong master key, unknown key id, moved to another tenant or provider) is an
+    /// error, never a silent `None`. The result must not be logged.
     pub async fn load_external_credential(
         &mut self,
         keys: &SecretKeys,

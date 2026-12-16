@@ -22,7 +22,7 @@ import type { PermissionSetDto } from '../../permissions/types';
 import type { DetailPane } from '../../permissions/detailPane';
 
 const AT = '2026-01-01T00:00:00.000Z';
-const BADGE = 'Gestionado desde el repositorio';
+const BADGE = 'Estándar';
 const aSet: PermissionSet = {
   id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a11',
   key: 'ventas',
@@ -106,8 +106,9 @@ describe('a permission set managed from the repository', () => {
     await screen.findByRole('region', { name: 'Lo que VantiOS puede hacer por esta persona' });
     expect(screen.getAllByText(BADGE).length).toBeGreaterThan(0);
     const note = screen.getByRole('note');
-    expect(note.textContent).toContain(BADGE);
-    expect(note.textContent).toContain('deploy/tenants');
+    expect(note.textContent).toContain('solo lectura');
+    expect(note.textContent).not.toContain('deploy/tenants');
+    expect(note.textContent).not.toContain('repositorio');
   });
 
   it('disables every grant control: a click changes nothing and no save bar appears', async () => {
