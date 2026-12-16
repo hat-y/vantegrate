@@ -122,12 +122,13 @@ export default function ChatConsoleLayout({
 
   const savedFold = foldedPref ?? (breakpoint === 'laptop' || tablet);
   const wantedList = clampListWidth(listPref, 4000);
-  // Desktop only: opening the drawer folds the bar when the thread would be
-  // squeezed under its minimum, unless the user re-opened the bar meanwhile.
+  // Desktop only: fold the view bar to its visible rail when the thread would be
+  // squeezed under its minimum (e.g. details drawer or docked VantiOS), unless
+  // the user explicitly re-opened the bar meanwhile.
   const squeezed =
     frameWidth > 0 &&
     frameWidth - VIEW_BAR_OPEN - wantedList - DIVIDER_W - drawerPush < THREAD_MIN;
-  const autoFolded = drawerPush > 0 && !savedFold && !barPinned && squeezed;
+  const autoFolded = !savedFold && !barPinned && squeezed;
   const rail = !phone && (savedFold || autoFolded);
   const viewBarWidth = rail ? VIEW_BAR_RAIL : VIEW_BAR_OPEN;
 

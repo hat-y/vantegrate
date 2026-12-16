@@ -85,15 +85,19 @@ export function listOf(
     error: 0,
   };
   const bySource: Record<string, number> = { upload: 0, whatsapp: 0, email: 0 };
+  let alerts = 0;
   for (const d of documents) {
     byStatus[d.status] += 1;
     bySource[d.source] += 1;
+    if (d.alertCount > 0) alerts += 1;
   }
   return {
     days: 90,
     total: documents.length,
+    page: 1,
+    pageSize: 20,
     documents,
-    counts: { byStatus, bySource },
+    counts: { byStatus, bySource, alerts },
     summary: {
       toReview: byStatus.review + byStatus.validated,
       readyToExport: byStatus.approved,

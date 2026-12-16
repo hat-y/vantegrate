@@ -87,26 +87,33 @@ describe('filters and counts', () => {
     expect(screen.getByRole('button', { name: /Exportar seleccionados \(2\)/ })).toBeTruthy();
   });
 
-  it('asks the API for the default period of the settings, then for the one picked', async () => {
+  it('asks the API for the default period of the settings, then for the one picked via FilterPanel', async () => {
     const f = api(DOCS, { ...SETTINGS, defaultDays: 60 });
     renderWithProviders(<InboxPage />);
     await screen.findByTestId('arconte-row-ARC-000005');
     expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('days')).toBe('60');
     expect(screen.getByText('Recibidos: Últimos 60 días')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Filtros' }));
-    fireEvent.change(screen.getByLabelText('Recibidos'), { target: { value: '365' } });
+    fireEvent.click(screen.getByTestId('arconte-filter-panel-trigger'));
+    fireEvent.click(screen.getByRole('button', { name: /Agregar condición/i }));
+    fireEvent.change(screen.getByLabelText('Campo de la condición Recibidos'), { target: { value: 'days' } });
+    fireEvent.change(screen.getByLabelText('Valor de Recibidos'), { target: { value: '365' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
     await waitFor(() => expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('days')).toBe('365'));
     expect(screen.getByText('Recibidos: Último año')).toBeTruthy();
   });
 
-  it('filters by origin and by search on the server, and each can be removed', async () => {
+  it('filters by origin (inside FilterPanel) and by search on the server, and each can be removed', async () => {
     const f = api();
     renderWithProviders(<InboxPage />);
     await screen.findByTestId('arconte-row-ARC-000005');
-    expect(screen.getByRole('button', { name: /Correo/ }).textContent).toContain('2');
 
-    fireEvent.click(screen.getByRole('button', { name: /WhatsApp/ }));
+    fireEvent.click(screen.getByTestId('arconte-filter-panel-trigger'));
+    fireEvent.click(screen.getByRole('button', { name: /Agregar condición/i }));
+    fireEvent.change(screen.getByLabelText('Campo de la condición Recibidos'), { target: { value: 'source' } });
+    fireEvent.change(screen.getByLabelText('Valor de Origen'), { target: { value: 'whatsapp' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+
     await waitFor(() => expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('source')).toBe('whatsapp'));
     expect(screen.getByRole('button', { name: 'Quitar filtro de origen WhatsApp' })).toBeTruthy();
 
@@ -135,20 +142,25 @@ describe('filters and counts', () => {
     expect((screen.getByRole('searchbox', { name: 'Buscar en registros' }) as HTMLInputElement).value).toBe('pampa');
   });
 
-  it('paints only the rows in view, and Tab stays inside Columnas', async () => {
-    const many = Array.from({ length: 40 }, (_, i) =>
-      makeDoc({ id: `doc-${i}`, code: `ARC-${String(i).padStart(6, '0')}`, status: 'review' }),
+  it('sorts and paginates on the server, and Tab stays inside Columnas', async () => {
+    const f = installFetch(
+      (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
+      (c) =>
+        c.url.pathname === '/api/arconte/documents' && c.method === 'GET'
+          ? json(listOf(DOCS, { total: 45, page: Number(c.url.searchParams.get('page') ?? '1'), pageSize: Number(c.url.searchParams.get('pageSize') ?? '20') }))
+          : undefined,
     );
-    api(many);
     renderWithProviders(<InboxPage />);
-    await screen.findByTestId('arconte-row-ARC-000000');
-    expect(screen.queryByTestId('arconte-row-ARC-000039')).toBeNull();
+    await screen.findByTestId('arconte-row-ARC-000005');
 
-    const scroller = screen.getByTestId('arconte-table-scroll');
-    scroller.scrollTop = 24 * 72;
-    fireEvent.scroll(scroller);
-    expect(screen.getByTestId('arconte-row-ARC-000039')).toBeTruthy();
-    expect(screen.queryByTestId('arconte-row-ARC-000000')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Total' }));
+    await waitFor(() => expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('sort')).toBe('totalAmount:asc'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await waitFor(() => expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('page')).toBe('2'));
+
+    fireEvent.change(screen.getByTestId('data-table-page-size'), { target: { value: '50' } });
+    await waitFor(() => expect(f.last('GET', '/api/arconte/documents')?.url.searchParams.get('pageSize')).toBe('50'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Columnas' }));
     const last = screen.getByRole('checkbox', { name: 'Confianza' });

@@ -231,8 +231,8 @@ export default function AppShell({
       <main
         className={
           pathname?.startsWith('/setup')
-            ? 'relative w-full flex-1'
-            : 'relative mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8'
+            ? '@container/workspace relative w-full flex-1'
+            : '@container/workspace relative mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8'
         }
       >
         <section

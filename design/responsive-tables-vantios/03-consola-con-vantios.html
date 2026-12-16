@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mockup 03 · Consola de chat con VantiOS abierto (panel Vistas siempre visible)</title>
+  <style>
+    :root {
+      --palette-primary: #0B1058;
+      --palette-primary-strong: #060A2A;
+      --palette-primary-soft: #E8EAF5;
+      --color-sellium: #12B886;
+      --color-sellium-strong: #0E8A66;
+      --color-sellium-soft: #D1FAE5;
+      --color-primary: var(--palette-primary);
+      --color-primary-strong: var(--palette-primary-strong);
+      --color-primary-soft: var(--palette-primary-soft);
+      --color-deep-navy: #060A2A;
+      --color-vantios-arc: #FCA811;
+      --color-background: #F7F5F1;
+      --color-surface: #FFFFFF;
+      --color-surface-alt: #F1F5F9;
+      --color-surface-workspace: #F5F0E8;
+      --color-text-main: #0B1058;
+      --color-text-muted: #5C6470;
+      --color-border-subtle: #E2E8F0;
+      --color-border-strong: #CBD5E1;
+      --color-status-warning: #B45309;
+      --color-status-warning-soft: #FEF3C7;
+      --color-focus: var(--color-primary);
+      --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      --font-display: 'Outfit', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      --shadow-modal: 0 10px 25px -5px rgba(15, 23, 42, .12), 0 8px 10px -6px rgba(15, 23, 42, .08);
+      --duration-fast: 150ms;
+      --duration-base: 200ms;
+      --ease-standard: cubic-bezier(.4, 0, .2, 1);
+      --vantios-w: 416px;
+    }
+
+    [data-accent='sellium'] {
+      --palette-primary: var(--color-sellium);
+      --palette-primary-strong: var(--color-sellium-strong);
+      --palette-primary-soft: var(--color-sellium-soft);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font: 400 14px/20px var(--font-body);
+      color: var(--color-text-main);
+      background: var(--color-surface-alt);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+    .i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+    /* Preview bar */
+    .preview-bar {
+      position: sticky; top: 0; z-index: 100;
+      background: var(--color-deep-navy); color: var(--color-surface);
+      padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    }
+    .preview-bar strong { font-family: var(--font-display); font-size: 13px; }
+    .preview-group { display: inline-flex; gap: 4px; background: rgba(255, 255, 255, .08); padding: 3px; border-radius: 8px; }
+    .pbtn { border: 0; background: transparent; color: rgba(255, 255, 255, .82); padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+    .pbtn:hover { background: rgba(255, 255, 255, .12); color: var(--color-surface); }
+    .pbtn[aria-pressed='true'] { background: var(--color-surface); color: var(--color-deep-navy); }
+    .pbtn.accent[aria-pressed='true'] { background: var(--color-vantios-arc); color: var(--color-deep-navy); }
+    .preview-meta { margin-left: auto; font-size: 12px; color: rgba(255, 255, 255, .75); display: flex; align-items: center; gap: 10px; }
+    .preview-nav { display: inline-flex; gap: 6px; }
+    .preview-nav a { color: rgba(255, 255, 255, .85); text-decoration: none; font-size: 12px; padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .18); }
+
+    .stage-wrap { flex: 1; padding: 16px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
+    .viewport-frame {
+      flex: none;
+      width: 1440px; height: 760px; background: var(--color-background);
+      border-radius: 12px; border: 1px solid var(--color-border-strong); box-shadow: var(--shadow-modal);
+      overflow: hidden; display: flex; flex-direction: column; position: relative;
+      transition: width var(--duration-base) var(--ease-standard);
+    }
+    .viewport-frame[data-vp='1440'] { width: 1440px; }
+    .viewport-frame[data-vp='1280'] { width: 1280px; }
+    .viewport-frame[data-vp='820']  { width: 820px; }
+    .viewport-frame[data-vp='390']  { width: 390px; }
+
+    .shell-header { background: var(--color-surface); border-bottom: 1px solid var(--color-border-subtle); height: 52px; display: flex; align-items: center; padding: 0 20px; gap: 12px; flex: none; }
+    .tab-bar { background: var(--color-surface-workspace); border-bottom: 1px solid var(--color-border-subtle); height: 46px; display: flex; align-items: center; padding: 0 20px; gap: 22px; flex: none; }
+    .viewport-frame[data-vp='390'] .tab-bar { display: none; }
+    .tab-item { height: 100%; display: inline-flex; align-items: center; font-size: 13.5px; color: var(--color-text-muted); text-decoration: none; position: relative; }
+    .tab-item.active { color: var(--color-text-main); font-weight: 600; }
+    .tab-item.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--color-primary); }
+
+    /* ===== Shell Body: Console fills 100% of <main>, NEVER uses ml-[calc(50%-50vw)] w-screen! ===== */
+    .shell-body { flex: 1; display: flex; min-height: 0; position: relative; }
+
+    main.console-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      padding: 0; /* Full-bleed owned by <main> itself — zero negative vw hacks! */
+      position: relative;
+      overflow: hidden;
+    }
+
+    .console-frame {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      height: 100%;
+      background: var(--color-background);
+      position: relative;
+    }
+
+    /* ===== 1) Vistas Pane (NEVER pushed off-screen!) ===== */
+    .views-pane {
+      width: 212px;
+      flex: none;
+      background: var(--color-surface);
+      border-right: 1px solid var(--color-border-subtle);
+      display: flex;
+      flex-direction: column;
+      transition: width var(--duration-base) var(--ease-standard);
+      z-index: 20;
+    }
+    .views-pane[data-rail='true'] { width: 52px; }
+
+    /* When user expands Vistas on a narrow frame (e.g. Laptop + VantiOS),
+       it opens as an accessible overlay drawer on the left instead of crushing the thread! */
+    .views-pane[data-overlay='true'] {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 228px;
+      box-shadow: var(--shadow-modal);
+    }
+
+    .views-head {
+      height: 48px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--color-border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .views-pane[data-rail='true'] .views-head { justify-content: center; padding: 0; }
+    .views-title { font-family: var(--font-display); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-muted); }
+    .views-pane[data-rail='true'] .views-title,
+    .views-pane[data-rail='true'] .vlabel,
+    .views-pane[data-rail='true'] .vcount,
+    .views-pane[data-rail='true'] .vgroup-label { display: none; }
+
+    .rail-toggle {
+      width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--color-border-subtle);
+      background: var(--color-surface); display: grid; place-items: center; color: var(--color-text-main);
+    }
+    .rail-toggle:hover { background: var(--color-surface-alt); }
+
+    .views-list { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
+    .vgroup-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--color-text-muted); padding: 10px 8px 4px; }
+    .vitem {
+      display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px;
+      border: 0; border-radius: 8px; background: transparent; text-align: left; font-size: 13.5px; font-weight: 500;
+    }
+    .views-pane[data-rail='true'] .vitem { justify-content: center; padding: 0; }
+    .vitem:hover { background: var(--color-surface-alt); }
+    .vitem[aria-current='true'] { background: var(--color-primary-soft); color: var(--color-primary-strong); font-weight: 600; }
+    .vcount { margin-left: auto; font-size: 11.5px; font-weight: 700; padding: 1px 6px; border-radius: 9999px; background: var(--color-surface-alt); color: var(--color-text-muted); }
+    .vitem[aria-current='true'] .vcount { background: var(--color-surface); color: var(--color-primary-strong); }
+
+    /* ===== 2) Conversations List ===== */
+    .conv-list {
+      width: 280px;
+      flex: none;
+      background: var(--color-surface);
+      border-right: 1px solid var(--color-border-subtle);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .conv-head { height: 48px; padding: 0 12px; border-bottom: 1px solid var(--color-border-subtle); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .conv-items { flex: 1; overflow-y: auto; }
+    .citem {
+      padding: 12px; border-bottom: 1px solid var(--color-border-subtle);
+      display: flex; flex-direction: column; gap: 4px; cursor: pointer;
+    }
+    .citem:hover { background: var(--color-surface-alt); }
+    .citem.active { background: var(--color-primary-soft); box-shadow: inset 3px 0 0 0 var(--color-primary); }
+    .citem-top { display: flex; justify-content: space-between; gap: 6px; font-size: 13.5px; }
+    .citem-preview { font-size: 12.5px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ===== 3) Thread Pane ===== */
+    .thread-pane {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--color-background);
+    }
+    .thread-head {
+      height: 48px; padding: 0 16px; background: var(--color-surface); border-bottom: 1px solid var(--color-border-subtle);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .thread-msgs { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+    .msg { max-width: 78%; padding: 10px 12px; border-radius: 12px; font-size: 13.5px; line-height: 19px; }
+    .msg.in { align-self: flex-start; background: var(--color-surface); border: 1px solid var(--color-border-subtle); }
+    .msg.out { align-self: flex-end; background: var(--color-primary); color: var(--color-surface); }
+    .thread-composer { padding: 10px 14px; background: var(--color-surface); border-top: 1px solid var(--color-border-subtle); }
+    .composer-in { border: 1px solid var(--color-border-strong); border-radius: 10px; padding: 8px 12px; font-size: 13px; color: var(--color-text-muted); }
+
+    /* ===== 4) VantiOS Docked Panel ===== */
+    aside.vantios-panel {
+      width: var(--vantios-w); flex: none;
+      background: var(--color-surface); border-left: 1px solid var(--color-border-subtle);
+      display: none; flex-direction: column;
+    }
+    .viewport-frame[data-vantios='true'] aside.vantios-panel { display: flex; }
+    .viewport-frame[data-vp='820'][data-vantios='true'] aside.vantios-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 88%); z-index: 50; box-shadow: var(--shadow-modal); }
+    .viewport-frame[data-vp='390'][data-vantios='true'] aside.vantios-panel { position: absolute; inset: 52px 0 0 0; width: 100%; z-index: 50; border-left: 0; }
+
+    /* Mobile rules inside console */
+    .mobile-views-btn { display: none; border: 1px solid var(--color-border-subtle); background: var(--color-surface); border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: 600; }
+    .viewport-frame[data-vp='390'] .views-pane[data-overlay='false'] { display: none; }
+    .viewport-frame[data-vp='390'] .mobile-views-btn { display: inline-flex; align-items: center; gap: 4px; }
+    .viewport-frame[data-vp='390'] .conv-list { width: 100%; border-right: 0; }
+    .viewport-frame[data-vp='390'] .thread-pane { display: none; }
+    .viewport-frame[data-vp='390'][data-mobile-view='thread'] .conv-list { display: none; }
+    .viewport-frame[data-vp='390'][data-mobile-view='thread'] .thread-pane { display: flex; }
+
+    .scrim {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: rgba(6, 10, 42, .35);
+      z-index: 15;
+    }
+    .scrim[data-open='true'] { display: block; }
+
+    .status-banner {
+      background: var(--color-status-warning-soft);
+      color: var(--color-status-warning);
+      border-bottom: 1px solid color-mix(in srgb, var(--color-status-warning) 25%, transparent);
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="preview-bar">
+    <strong>Mockup 03 · Consola + VantiOS (Vistas nunca se esconde)</strong>
+    <div class="preview-group">
+      <button type="button" class="pbtn" data-set-vp="1440" aria-pressed="true">Desktop 1440px</button>
+      <button type="button" class="pbtn" data-set-vp="1280" aria-pressed="false">Laptop 1280px</button>
+      <button type="button" class="pbtn" data-set-vp="820" aria-pressed="false">Tablet 820px</button>
+      <button type="button" class="pbtn" data-set-vp="390" aria-pressed="false">Mobile 390px</button>
+    </div>
+    <div class="preview-group">
+      <button type="button" class="pbtn accent" id="toggleVantios" aria-pressed="true">VantiOS: Abierto</button>
+      <button type="button" class="pbtn" id="toggleAccent" aria-pressed="true">App: Sellium</button>
+    </div>
+    <div class="preview-meta">
+      <span id="frameReadout"></span>
+      <nav class="preview-nav">
+        <a href="./01-arconte-mesa-de-entrada.html">01 · Arconte</a>
+        <a href="./02-entity-list-generica.html">02 · EntityList</a>
+      </nav>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="viewport-frame" id="frame" data-vp="1440" data-vantios="true" data-accent="sellium" data-mobile-view="list">
+      <header class="shell-header">
+        <strong style="font-family:var(--font-display);font-size:17px;color:var(--color-text-main)">Vantegrate</strong>
+        <span style="font-size:12px;color:var(--color-text-muted)" id="appTitle">Sellium · Consola</span>
+      </header>
+      <nav class="tab-bar">
+        <strong style="font-size:14px;" id="tabAppName">Sellium</strong>
+        <a href="#1" class="tab-item" onclick="return false">Panel</a>
+        <a href="#2" class="tab-item active" onclick="return false">Consola</a>
+        <a href="#3" class="tab-item" onclick="return false">Pedidos</a>
+      </nav>
+
+      <div class="shell-body">
+        <main class="console-main" id="consoleMain">
+          <div class="console-frame">
+            <div class="scrim" id="scrim" data-open="false"></div>
+
+            <!-- 1. VISTAS: anchored at left: 0 of <main>, NEVER pushed to -208px! -->
+            <aside class="views-pane" id="viewsPane" data-rail="true" data-overlay="false" aria-label="Vistas">
+              <div class="views-head">
+                <span class="views-title">Vistas</span>
+                <button type="button" class="rail-toggle" id="toggleViews" title="Expandir / colapsar Vistas" aria-label="Expandir o colapsar Vistas">☰</button>
+              </div>
+              <div class="views-list">
+                <button type="button" class="vitem" aria-current="true" title="Todas">
+                  <svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/></svg>
+                  <span class="vlabel">Todas</span>
+                  <span class="vcount">24</span>
+                </button>
+                <button type="button" class="vitem" title="Sin asignar">
+                  <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+                  <span class="vlabel">Sin asignar</span>
+                  <span class="vcount">6</span>
+                </button>
+                <button type="button" class="vitem" title="Con facturas">
+                  <svg class="i" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                  <span class="vlabel">Con facturas</span>
+                  <span class="vcount">4</span>
+                </button>
+                <div class="vgroup-label">Carpetas</div>
+                <button type="button" class="vitem" title="Ventas Mayoristas">
+                  <svg class="i" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  <span class="vlabel">Mayoristas</span>
+                  <span class="vcount">11</span>
+                </button>
+                <button type="button" class="vitem" title="Proveedores">
+                  <svg class="i" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  <span class="vlabel">Proveedores</span>
+                  <span class="vcount">7</span>
+                </button>
+              </div>
+            </aside>
+
+            <!-- 2. CONVERSATIONS LIST -->
+            <section class="conv-list" id="convList" aria-label="Conversaciones">
+              <div class="conv-head">
+                <button type="button" class="mobile-views-btn" id="mobileViewsOpen">☰ Vistas</button>
+                <strong style="font-size:14px">Todas (24)</strong>
+                <span style="font-size:12px;color:var(--color-text-muted)">Filtros</span>
+              </div>
+              <div class="conv-items">
+                <div class="citem active" data-open-thread>
+                  <div class="citem-top"><strong>RIOSHIP S A</strong><small style="color:var(--color-text-muted)">11:42</small></div>
+                  <div class="citem-preview">Adjunto factura A 00002-00001025 para aprobación.</div>
+                </div>
+                <div class="citem" data-open-thread>
+                  <div class="citem-top"><strong>Ferretería San Martín</strong><small style="color:var(--color-text-muted)">10:15</small></div>
+                  <div class="citem-preview">¿Me confirmás stock de 30 cajas para mañana?</div>
+                </div>
+                <div class="citem" data-open-thread>
+                  <div class="citem-top"><strong>MAXLEY SAS</strong><small style="color:var(--color-text-muted)">Ayer</small></div>
+                  <div class="citem-preview">Enviamos nota de crédito corregida por correo.</div>
+                </div>
+                <div class="citem" data-open-thread>
+                  <div class="citem-top"><strong>Distribuidora del Sur</strong><small style="color:var(--color-text-muted)">Ayer</small></div>
+                  <div class="citem-preview">Perfecto, queda confirmado el pedido PED-00411.</div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 3. THREAD -->
+            <section class="thread-pane" aria-label="Conversación activa">
+              <div class="thread-head">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <button type="button" class="mobile-views-btn" id="mobileBackBtn">← Lista</button>
+                  <strong>RIOSHIP S A</strong>
+                  <span style="font-size:12px;color:var(--color-text-muted)">WhatsApp</span>
+                </div>
+                <span style="font-size:12px;font-weight:600;color:var(--color-primary)">Detalles</span>
+              </div>
+      <div class="status-banner" id="layoutNote">
+        <span>Sin rediseñar la Consola: solo se corrige el desplazamiento -208px al acoplar VantiOS para que Vistas quede en su lugar.</span>
+      </div>
+              <div class="thread-msgs">
+                <div class="msg in">Hola, te paso la factura A 00002-00001025 por $ 1.306.800 ARS para que la revisen.</div>
+                <div class="msg out">¡Recibida! Ya entró a Arconte como ARC-000005 y está aprobada para pago.</div>
+                <div class="msg in">Excelente, muchas gracias. ¿El pago sale el viernes?</div>
+              </div>
+              <div class="thread-composer">
+                <div class="composer-in">Escribí una respuesta…</div>
+              </div>
+            </section>
+          </div>
+        </main>
+
+        <!-- 4. VANTIOS -->
+        <aside class="vantios-panel" aria-label="VantiOS">
+          <div style="padding:12px 16px;border-bottom:1px solid var(--color-border-subtle);display:flex;justify-content:space-between;align-items:center">
+            <div><strong style="display:block;font-size:14px">VantiOS</strong><small style="color:var(--color-text-muted)">Consola · RIOSHIP S A</small></div>
+            <button type="button" id="closeV" style="border:1px solid var(--color-border-subtle);background:var(--color-surface);border-radius:6px;padding:4px 8px">✕</button>
+          </div>
+          <div style="flex:1;padding:16px;font-size:13.5px;line-height:20px;color:var(--color-text-muted)">
+            <p style="margin-top:0;color:var(--color-text-main)"><strong>Bug corregido:</strong> antes <code>ml-[calc(50%-50vw)]</code> corría la consola <code>-208px</code> hacia la izquierda cuando se abría VantiOS y desaparecía <strong>Vistas</strong>.</p>
+            <p>Ahora la consola ocupa el 100% real de <code>&lt;main&gt;</code> y el layout decide entre <strong>Vistas expandido</strong>, <strong>riel accesible (52px)</strong> u <strong>overlay</strong> según el <code>frameWidth</code> efectivo.</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const frame = document.getElementById('frame');
+    const consoleMain = document.getElementById('consoleMain');
+    const viewsPane = document.getElementById('viewsPane');
+    const convList = document.getElementById('convList');
+    const scrim = document.getElementById('scrim');
+    const frameReadout = document.getElementById('frameReadout');
+    const layoutNote = document.getElementById('layoutNote');
+
+    let userExpanded = false;
+
+    function fitStage() {
+      const target = Number(frame.dataset.vp || 1440);
+      const avail = Math.max(320, document.documentElement.clientWidth - 32);
+      const scale = Math.min(1, avail / target);
+      frame.style.zoom = scale < 1 ? String(scale) : '';
+    }
+
+    function syncConsoleLayout() {
+      fitStage();
+      const w = Math.round(consoleMain.clientWidth);
+      const isPhone = frame.dataset.vp === '390';
+
+      if (isPhone) {
+        viewsPane.dataset.rail = 'false';
+        viewsPane.dataset.overlay = userExpanded ? 'true' : 'false';
+        scrim.dataset.open = userExpanded ? 'true' : 'false';
+        frameReadout.textContent = `Consola: ${w}px · Mobile (Vistas en drawer)`;
+        return;
+      }
+
+      // Compute responsive mode from ACTUAL frame width (not window viewport!)
+      // >= 1180px: full 3-pane (Vistas 212px + List 280px + Thread >= 688px)
+      // 760–1179px: Vistas rail 52px (or overlay if user expands) + List 240–272px + Thread >= 460px
+      // < 760px (e.g. Tablet 820px + VantiOS 416px = 404px): Vistas rail 52px + compact list/thread
+      const canDockExpanded = w >= 1180;
+      const listW = w >= 1180 ? 280 : w >= 900 ? 260 : 220;
+      convList.style.width = `${listW}px`;
+
+      if (canDockExpanded) {
+        viewsPane.dataset.overlay = 'false';
+        viewsPane.dataset.rail = userExpanded ? 'true' : 'false'; // default expanded on wide frame
+        scrim.dataset.open = 'false';
+      } else {
+        // Tight frame (e.g., Desktop/Laptop + VantiOS open): default to visible 52px rail,
+        // and if user clicks toggle, open as overlay without pushing anything off-screen!
+        if (userExpanded) {
+          viewsPane.dataset.rail = 'false';
+          viewsPane.dataset.overlay = 'true';
+          scrim.dataset.open = 'true';
+        } else {
+          viewsPane.dataset.rail = 'true';
+          viewsPane.dataset.overlay = 'false';
+          scrim.dataset.open = 'false';
+        }
+      }
+
+      const modeTxt = canDockExpanded
+        ? (viewsPane.dataset.rail === 'true' ? 'Vistas en riel (manual)' : 'Vistas expandido (212px)')
+        : (userExpanded ? 'Vistas abierto en overlay (228px)' : 'Vistas visible en riel (52px) · clic en ☰ para expandir');
+      frameReadout.textContent = `Consola efectiva: ${w}px · ${modeTxt}`;
+      layoutNote.textContent = `Frame efectivo: ${w}px · ${modeTxt}`;
+    }
+
+    new ResizeObserver(syncConsoleLayout).observe(consoleMain);
+    window.addEventListener('resize', syncConsoleLayout);
+
+    document.getElementById('toggleViews').addEventListener('click', () => {
+      userExpanded = !userExpanded;
+      syncConsoleLayout();
+    });
+    document.getElementById('mobileViewsOpen').addEventListener('click', () => {
+      userExpanded = true;
+      syncConsoleLayout();
+    });
+    scrim.addEventListener('click', () => {
+      userExpanded = false;
+      syncConsoleLayout();
+    });
+
+    document.querySelectorAll('[data-open-thread]').forEach((el) => {
+      el.addEventListener('click', () => {
+        document.querySelectorAll('.citem').forEach((c) => c.classList.remove('active'));
+        el.classList.add('active');
+        if (frame.dataset.vp === '390') frame.dataset.mobileView = 'thread';
+      });
+    });
+    document.getElementById('mobileBackBtn').addEventListener('click', () => {
+      frame.dataset.mobileView = 'list';
+    });
+
+    document.querySelectorAll('[data-set-vp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        userExpanded = false;
+        frame.dataset.vp = btn.dataset.setVp;
+        document.querySelectorAll('[data-set-vp]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        if (btn.dataset.setVp === '390') setVantios(false);
+        setTimeout(syncConsoleLayout, 220);
+      });
+    });
+
+    function setVantios(open) {
+      userExpanded = false;
+      frame.dataset.vantios = open ? 'true' : 'false';
+      const t = document.getElementById('toggleVantios');
+      t.setAttribute('aria-pressed', String(open));
+      t.textContent = open ? 'VantiOS: Abierto' : 'VantiOS: Cerrado';
+      setTimeout(syncConsoleLayout, 220);
+    }
+    document.getElementById('toggleVantios').addEventListener('click', () => setVantios(frame.dataset.vantios !== 'true'));
+    document.getElementById('closeV').addEventListener('click', () => setVantios(false));
+
+    document.getElementById('toggleAccent').addEventListener('click', (e) => {
+      const isSellium = frame.dataset.accent === 'sellium';
+      frame.dataset.accent = isSellium ? 'arconte' : 'sellium';
+      e.target.textContent = isSellium ? 'App: Arconte' : 'App: Sellium';
+      document.getElementById('appTitle').textContent = isSellium ? 'Arconte · Consola' : 'Sellium · Consola';
+      document.getElementById('tabAppName').textContent = isSellium ? 'Arconte' : 'Sellium';
+    });
+
+    syncConsoleLayout();
+  </script>
+</body>
+</html>

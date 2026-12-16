@@ -14,12 +14,26 @@
   --vantios-ink-shadow: color-mix(in srgb, var(--color-vantios-ink) 28%, transparent);
 }
 
-@media (min-width: 640px) {
+/* Dock side-by-side on laptop/desktop (>= 1024px). On tablet (640-1023px) the fixed panel
+   overlays cleanly instead of crushing <main> below 400px. */
+@media (min-width: 1024px) {
   html[data-vantios-docked] main {
     margin-right: var(--vantios-panel-w);
     max-width: none;
     /* `w-full` would make the margin over-constrained and ignored: let the flex column size it. */
     width: auto;
+  }
+  /* Full-bleed surfaces (Chat Console) normally break out of centered <main> with
+     `ml-[calc(50%-50vw)] w-screen`. While VantiOS is docked, <main> is left-aligned with width
+     `100vw - var(--vantios-panel-w)`; keeping the breakout would shift the left view bar off-screen
+     by -208px. Instead, drop <main>'s horizontal padding and let the full-bleed frame span 100%. */
+  html[data-vantios-docked] main:has([data-layout='full-bleed']) {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  html[data-vantios-docked] [data-layout='full-bleed'] {
+    margin-left: 0;
+    width: 100%;
   }
 }
 
