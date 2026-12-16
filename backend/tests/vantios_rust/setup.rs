@@ -1382,7 +1382,7 @@ async fn the_playground_answers_with_the_draft_as_a_narrower_set_and_stores_no_t
     );
     let report = &events[0].data;
     assert_eq!(report["profileSource"], "draft");
-    assert_eq!(report["nucleoVersion"], "2.0");
+    assert_eq!(report["nucleoVersion"], "2.1");
     assert_eq!(report["asPermissionSet"], narrow);
     assert!(
         report["layers"]
