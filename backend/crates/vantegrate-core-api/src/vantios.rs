@@ -195,6 +195,7 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
         tools.push("arconte.get_doc");
         tools.push("arconte.insights");
         tools.push("arconte.purchase_prices");
+        tools.push("arconte.analyze");
     }
     // The panel's sections are null unless the caller could read that data elsewhere, so it is
     // offered only when at least one section would have figures.
@@ -811,8 +812,10 @@ mod tests {
         assert!(with.contains(&"arconte.get_doc"));
         assert!(with.contains(&"arconte.insights"));
         assert!(with.contains(&"arconte.purchase_prices"));
+        assert!(with.contains(&"arconte.analyze"));
         assert!(!without.contains(&"arconte.insights"));
         assert!(!without.contains(&"arconte.purchase_prices"));
+        assert!(!without.contains(&"arconte.analyze"));
         assert!(!with.contains(&"arconte.approve_doc"));
         assert!(!with.contains(&"arconte.export_doc"));
         assert!(is_write_tool("records.create"));
@@ -827,6 +830,7 @@ mod tests {
                 "arconte.get_doc",
                 "arconte.insights",
                 "arconte.purchase_prices",
+                "arconte.analyze",
             ],
         ),
         (
@@ -909,6 +913,7 @@ mod tests {
             "arconte.get_doc",
             "arconte.insights",
             "arconte.purchase_prices",
+            "arconte.analyze",
             "sellium.panel",
             "sellium.sales",
             "console.read_panel",

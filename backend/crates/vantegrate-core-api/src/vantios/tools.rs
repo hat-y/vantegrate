@@ -7,10 +7,13 @@
 //! to confirm it ([`super::actions`] executes it after the owner says yes).
 
 use axum::extract::{Path, RawQuery, State};
+use chrono::NaiveDate;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_outbound::LlmToolDef;
-use vantegrate_core_store::arconte_documents::ArconteDocumentFilter;
+use vantegrate_core_store::arconte_documents::{
+    ArconteAnalyzeFilter, ArconteAnalyzeGroup, ArconteAnalyzeStatus, ArconteDocumentFilter,
+};
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_store::vantios_knowledge::QueryVector;
@@ -43,6 +46,8 @@ const MAX_ARG_CHARS: usize = 200;
 const MAX_PRICE_LINES: usize = 50;
 /// Budget of JSON for the price lines, under the clip of every tool result.
 const MAX_PRICE_BYTES: usize = 11_000;
+const MAX_DOC_LINES: usize = 80;
+const MAX_ANALYZE_LIMIT: i64 = 50;
 const MAX_SALES_MONTHS: i64 = 12;
 const MAX_CONVERSATION_MESSAGES: i64 = 40;
 /// How long a proposed write waits for its owner.
@@ -69,6 +74,7 @@ pub fn tool_label(tool: &str) -> &'static str {
         LIST_THREADS => "Buscando conversaciones...",
         "arconte.insights" => "Calculando estadísticas de Arconte...",
         "arconte.purchase_prices" => "Revisando precios de compra...",
+        "arconte.analyze" => "Analizando documentos de Arconte...",
         "sellium.panel" => "Mirando el panel de Sellium...",
         "sellium.sales" => "Calculando ventas de Sellium...",
         KB_SEARCH => "Buscando en la base de conocimiento...",
@@ -94,10 +100,11 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {"object": object}, "required": ["object"]}),
         ),
         "records.list" => (
-            "Lista registros de un objeto: trae hasta 20, no sirve para contar ni para totales. Sirve para ver ejemplos o buscar uno.",
+            "Lista registros de un objeto: trae hasta 20, no sirve para contar ni para totales. Sirve para ver ejemplos o buscar uno con `search`.",
             json!({"type": "object", "properties": {
                 "object": object,
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "search": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Texto a buscar en los campos de texto del objeto (nombre, email, código, etc.)."},
             }, "required": ["object"]}),
         ),
         "records.get" => (
@@ -117,7 +124,7 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }}),
         ),
         "arconte.get_doc" => (
-            "Lee un documento de Arconte: estado, importes, proveedor y alertas.",
+            "Lee un documento completo de Arconte: estado, importes, datos fiscales (letra, punto de venta, CAE, IVA, percepciones, condición de pago), comprador y proveedor, alertas, validación, confianza y líneas de ítems.",
             json!({"type": "object", "properties": {
                 "id": {"type": "string", "description": "UUID del documento."},
             }, "required": ["id"]}),
@@ -154,15 +161,29 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
                 "supplier": {"type": "string", "description": "Texto del nombre o CUIT del proveedor para filtrar."},
             }}),
         ),
+        "arconte.analyze" => (
+            "Analiza y agrupa documentos y líneas de Arconte en SQL exacto: totales, cantidad de documentos, promedios y rankings por proveedor, mes, estado, tipo de comprobante, moneda o ítem comprado. Soporta filtrar por período (days o from/to), proveedor, estado y moneda. Los números ya vienen calculados: no los recalcules.",
+            json!({"type": "object", "properties": {
+                "group_by": {"type": "string", "enum": ["supplier", "month", "status", "document_type", "currency", "item"], "description": "Dimensión para agrupar los datos."},
+                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Últimos días (por defecto 90 si no se indica from/to). No se combina con from ni to."},
+                "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha inicial AAAA-MM-DD (inclusiva)."},
+                "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha final AAAA-MM-DD (inclusiva)."},
+                "status": {"type": "string", "enum": ["all", "approved_or_exported", "processing", "review", "validated", "approved", "exported", "error"], "description": "Por defecto all si group_by es status; approved_or_exported en el resto."},
+                "supplier": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Nombre o CUIT del proveedor para filtrar."},
+                "currency": {"type": "string", "maxLength": 10, "description": "Moneda (ej. ARS, USD)."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Cantidad máxima de filas (por defecto 20, hasta 50)."},
+            }, "required": ["group_by"]}),
+        ),
         "sellium.panel" => (
             "Cifras del panel de Sellium: conversaciones por vista, pedidos por confirmar, productos con stock bajo, clientes y productos activos. Una sección en null no está disponible para este usuario.",
             json!({"type": "object", "properties": {}}),
         ),
         "sellium.sales" => (
-            "Ventas de Sellium: cantidad de pedidos y suma de sus importes por mes calendario (hora de Buenos Aires, sin cancelados) o por estado, de los últimos meses. Solo cuenta los pedidos que el usuario puede ver. Los números ya vienen calculados: no los sumes.",
+            "Ventas de Sellium: cantidad de pedidos y suma de sus importes por mes calendario (hora de Buenos Aires, sin cancelados), por estado, por cliente o por producto, de los últimos meses. Solo cuenta los pedidos (y clientes o productos) que el usuario puede ver. Los números ya vienen calculados: no los sumes.",
             json!({"type": "object", "properties": {
                 "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Meses hacia atrás, el actual incluido. Por defecto 6."},
-                "group_by": {"type": "string", "enum": ["month", "status"], "description": "Agrupar por mes o por estado. Por defecto month."},
+                "group_by": {"type": "string", "enum": ["month", "status", "customer", "product"], "description": "Agrupar por mes, estado, cliente o producto. Por defecto month."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Máximo de filas al agrupar por customer o product. Por defecto 20."},
             }}),
         ),
         KB_SEARCH => (
@@ -230,6 +251,7 @@ impl ToolExecutor for DbTools {
             "arconte.get_doc" => self.get_doc(args).await,
             "arconte.insights" => self.insights(args).await,
             "arconte.purchase_prices" => self.purchase_prices(args).await,
+            "arconte.analyze" => self.arconte_analyze(args).await,
             "sellium.panel" => self.sellium_panel().await,
             "sellium.sales" => self.sellium_sales(args).await,
             "console.read_panel" => self.read_panel().await,
@@ -348,6 +370,46 @@ fn month_arg(args: &Value) -> Result<Option<(i32, i32)>, Failed> {
             }
             Ok(Some((year, month)))
         }
+    }
+}
+
+/// Optional strict `YYYY-MM-DD` date argument.
+fn date_arg(args: &Value, key: &str) -> Result<Option<NaiveDate>, Failed> {
+    let invalid = || Failed::new("La fecha debe tener formato AAAA-MM-DD, por ejemplo 2026-11-15.");
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let text = v.as_str().ok_or_else(invalid)?;
+            if text.len() != 10 {
+                return Err(invalid());
+            }
+            NaiveDate::parse_from_str(text, "%Y-%m-%d")
+                .map(Some)
+                .map_err(|_| invalid())
+        }
+    }
+}
+
+fn encode_query_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn bounded_limit_arg(args: &Value, default: i64, max: i64) -> Result<i64, Failed> {
+    match args.get("limit") {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => v
+            .as_i64()
+            .filter(|n| (1..=max).contains(n))
+            .ok_or_else(|| Failed::new(&format!("El límite debe ser entre 1 y {max}."))),
     }
 }
 
@@ -510,12 +572,17 @@ impl DbTools {
     async fn list_records(&self, args: &Value) -> Result<Found, Failed> {
         let api_name = self.object_name(args)?;
         let limit = limit_arg(args, 10);
+        let search = text_arg(args, "search");
+        let query = match search {
+            Some(ref q) => format!("limit={limit}&q={}", encode_query_component(q)),
+            None => format!("pageSize={limit}"),
+        };
         // The REST list: visibility, FLS and every cap of the route apply as they do for the UI.
         let page = crate::record_list::list(
             State(self.state.clone()),
             self.principal.clone(),
             Path(api_name.clone()),
-            RawQuery(Some(format!("pageSize={limit}"))),
+            RawQuery(Some(query)),
         )
         .await?;
         let items = page.0.get("items").cloned().unwrap_or(Value::Array(vec![]));
@@ -601,7 +668,30 @@ impl DbTools {
             .await
             .map_err(|e| ApiError::internal(&e))?
             .ok_or_else(|| Failed::new("No encontré ese documento."))?;
+        let raw_lines = tx
+            .arconte_document_lines(id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
         let alerts: Value = serde_json::from_str(&d.alerts).unwrap_or(Value::Null);
+        let validation: Value = serde_json::from_str(&d.validation).unwrap_or(Value::Null);
+        let field_confidence: Value =
+            serde_json::from_str(&d.field_confidence).unwrap_or(Value::Null);
+        let lines: Vec<Value> = raw_lines
+            .iter()
+            .take(MAX_DOC_LINES)
+            .map(|l| {
+                json!({
+                    "linea": l.line_number,
+                    "codigo": l.code,
+                    "descripcion": l.description,
+                    "cantidad": l.quantity,
+                    "unidad": l.unit,
+                    "precio_unitario": l.unit_price,
+                    "alicuota_iva": l.vat_rate,
+                    "importe": l.amount,
+                })
+            })
+            .collect();
         Ok(Found {
             summary: format!("Documento {}", d.code),
             source: "Documentos de Arconte".into(),
@@ -610,17 +700,33 @@ impl DbTools {
                 "codigo": d.code,
                 "estado": d.status,
                 "tipo": d.document_type,
+                "letra": d.letter,
+                "punto_de_venta": d.point_of_sale,
                 "proveedor": d.supplier_name,
                 "cuit_proveedor": d.supplier_tax_id,
+                "comprador": d.buyer_name,
+                "cuit_comprador": d.buyer_tax_id,
                 "numero": d.document_number,
                 "fecha": d.issue_date.map(|x| x.to_string()),
                 "vencimiento": d.due_date.map(|x| x.to_string()),
+                "condicion_pago": d.payment_terms,
                 "moneda": d.currency,
                 "neto": d.net_amount,
+                "no_gravado": d.non_taxed_amount,
                 "iva": d.vat_amount,
+                "percepciones": d.perceptions_amount,
                 "total": d.total_amount,
+                "cae": d.cae,
+                "vencimiento_cae": d.cae_due_date.map(|x| x.to_string()),
+                "confianza": d.confidence,
+                "confianza_por_campo": field_confidence,
+                "campos_corregidos": d.corrected_fields,
+                "validacion": validation,
                 "alertas": alerts,
+                "notas": d.notes,
                 "error": d.error_message,
+                "total_lineas": raw_lines.len(),
+                "lineas": lines,
             })
             .to_string(),
         })
@@ -742,6 +848,146 @@ impl DbTools {
         })
     }
 
+    async fn arconte_analyze(&self, args: &Value) -> Result<Found, Failed> {
+        require_arconte(&self.principal, Cap::Read)?;
+        let group_str = args
+            .get("group_by")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Failed::new("Indicá cómo agrupar con group_by."))?;
+        let (group_by, bucket_key) = match group_str {
+            "supplier" => (ArconteAnalyzeGroup::Supplier, "proveedor"),
+            "month" => (ArconteAnalyzeGroup::Month, "mes"),
+            "status" => (ArconteAnalyzeGroup::Status, "estado"),
+            "document_type" => (ArconteAnalyzeGroup::DocumentType, "tipo"),
+            "currency" => (ArconteAnalyzeGroup::Currency, "moneda"),
+            "item" => (ArconteAnalyzeGroup::Item, "item"),
+            _ => {
+                return Err(Failed::new(
+                    "Agrupá por supplier, month, status, document_type, currency o item.",
+                ));
+            }
+        };
+
+        let days = days_arg(args)?;
+        let from = date_arg(args, "from")?;
+        let to = date_arg(args, "to")?;
+        if days.is_some() && (from.is_some() || to.is_some()) {
+            return Err(Failed::new("Usá days o from/to, no los dos."));
+        }
+        if let (Some(a), Some(b)) = (from, to)
+            && a > b
+        {
+            return Err(Failed::new("La fecha from no puede ser posterior a to."));
+        }
+
+        let (status, status_label) = match args.get("status").and_then(Value::as_str) {
+            None => match group_by {
+                ArconteAnalyzeGroup::Status => (ArconteAnalyzeStatus::All, "all"),
+                _ => (
+                    ArconteAnalyzeStatus::ApprovedOrExported,
+                    "approved_or_exported",
+                ),
+            },
+            Some("all") => (ArconteAnalyzeStatus::All, "all"),
+            Some("approved_or_exported") => (
+                ArconteAnalyzeStatus::ApprovedOrExported,
+                "approved_or_exported",
+            ),
+            Some(s) if STATUSES.contains(&s) => (ArconteAnalyzeStatus::Exact(s.to_string()), s),
+            Some(_) => {
+                return Err(Failed::new(
+                    "El estado debe ser all, approved_or_exported, processing, review, validated, approved, exported o error.",
+                ));
+            }
+        };
+        if args
+            .get("status")
+            .is_some_and(|v| !v.is_null() && !v.is_string())
+        {
+            return Err(Failed::new("El estado debe ser un texto válido."));
+        }
+
+        let supplier = text_arg(args, "supplier");
+        let currency = match args.get("currency") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let raw = v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| {
+                        (2..=10).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+                    })
+                    .ok_or_else(|| {
+                        Failed::new("La moneda debe tener entre 2 y 10 letras o dígitos.")
+                    })?;
+                Some(raw.to_uppercase())
+            }
+        };
+        let limit = bounded_limit_arg(args, 20, MAX_ANALYZE_LIMIT)?;
+
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let since = if from.is_none() && to.is_none() {
+            let period_days = days.unwrap_or(90);
+            let (since, _, _) = tx
+                .arconte_insight_period(period_days)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            Some(since)
+        } else {
+            None
+        };
+
+        let report = tx
+            .arconte_analyze(&ArconteAnalyzeFilter {
+                group_by,
+                since,
+                from,
+                to,
+                status,
+                supplier,
+                currency,
+                limit,
+            })
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+
+        let totals: Vec<Value> = report
+            .totals_by_currency
+            .iter()
+            .map(|(curr, docs, total)| json!({"moneda": curr, "documentos": docs, "total": total}))
+            .collect();
+        let results: Vec<Value> = report
+            .rows
+            .iter()
+            .map(|r| {
+                let mut item = json!({
+                    bucket_key: r.bucket,
+                    "moneda": r.currency,
+                    "documentos": r.documents,
+                    "total": r.total,
+                    "promedio": r.average,
+                });
+                if let Some(qty) = &r.quantity {
+                    item["cantidad"] = json!(qty);
+                }
+                item
+            })
+            .collect();
+
+        Ok(Found {
+            summary: format!("{} filas en análisis de Arconte", results.len()),
+            source: "Análisis de Arconte".into(),
+            data: json!({
+                "agrupado_por": group_str,
+                "filtro_estado": status_label,
+                "total_documentos": report.total_documents,
+                "totales_por_moneda": totals,
+                "resultados": results,
+            })
+            .to_string(),
+        })
+    }
+
     async fn sellium_panel(&self) -> Result<Found, Failed> {
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let dto = crate::sellium_panel::panel_in(&mut tx, &self.principal).await?;
@@ -769,39 +1015,109 @@ impl DbTools {
                 .filter(|n| (1..=MAX_SALES_MONTHS).contains(n))
                 .ok_or_else(|| Failed::new("Los meses deben ser entre 1 y 12."))?,
         };
-        let group = match args.get("group_by").and_then(Value::as_str) {
-            None | Some("month") => SalesGroup::Month,
-            Some("status") => SalesGroup::Status,
-            Some(_) => return Err(Failed::new("Agrupá por month o por status.")),
+        let group_str = match args.get("group_by") {
+            None | Some(Value::Null) => "month",
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| Failed::new("Agrupá por month, status, customer o product."))?,
         };
+        let limit = bounded_limit_arg(args, 20, MAX_ANALYZE_LIMIT)?;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        let (object, visibility) =
+        let (order_object, order_visibility) =
             crate::sellium_panel::readable(&mut tx, &self.principal, "Order")
                 .await?
                 .ok_or_else(|| Failed::new("No tenés acceso a eso."))?;
-        let rows = tx
-            .sales_report(
-                object.id,
-                visibility,
-                chrono::Utc::now(),
-                months as i32,
-                group,
-            )
-            .await
-            .map_err(|e| ApiError::internal(&e))?;
-        let (key, scope) = match group {
-            SalesGroup::Month => (
-                "mes",
-                "mes calendario (hora de Buenos Aires), sin pedidos cancelados",
-            ),
-            SalesGroup::Status => ("estado", "estado del pedido, todos los estados"),
+
+        let (scope, results): (&str, Vec<Value>) = match group_str {
+            "month" | "status" => {
+                let group = if group_str == "month" {
+                    SalesGroup::Month
+                } else {
+                    SalesGroup::Status
+                };
+                let rows = tx
+                    .sales_report(
+                        order_object.id,
+                        order_visibility,
+                        chrono::Utc::now(),
+                        months as i32,
+                        group,
+                    )
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?;
+                let (key, scope) = match group {
+                    SalesGroup::Month => (
+                        "mes",
+                        "mes calendario (hora de Buenos Aires), sin pedidos cancelados",
+                    ),
+                    SalesGroup::Status => ("estado", "estado del pedido, todos los estados"),
+                };
+                let results = rows
+                    .iter()
+                    .map(|r| {
+                        json!({key: r.bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
+                    })
+                    .collect();
+                (scope, results)
+            }
+            "customer" => {
+                let (customer_object, customer_visibility) =
+                    crate::sellium_panel::readable(&mut tx, &self.principal, "Customer")
+                        .await?
+                        .ok_or_else(|| Failed::new("No tenés permiso para ver clientes."))?;
+                let rows = tx
+                    .sales_by_customer(
+                        order_object.id,
+                        order_visibility,
+                        customer_object.id,
+                        customer_visibility,
+                        chrono::Utc::now(),
+                        months as i32,
+                        limit,
+                    )
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?;
+                let results = rows
+                    .iter()
+                    .map(|r| {
+                        json!({"cliente": r.bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
+                    })
+                    .collect();
+                (
+                    "cliente del pedido (hora de Buenos Aires), sin pedidos cancelados",
+                    results,
+                )
+            }
+            "product" => {
+                let (product_object, product_visibility) =
+                    crate::sellium_panel::readable(&mut tx, &self.principal, "Product")
+                        .await?
+                        .ok_or_else(|| Failed::new("No tenés permiso para ver productos."))?;
+                let rows = tx
+                    .sales_by_product(
+                        order_object.id,
+                        order_visibility,
+                        product_object.id,
+                        product_visibility,
+                        chrono::Utc::now(),
+                        months as i32,
+                        limit,
+                    )
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?;
+                let results = rows
+                    .iter()
+                    .map(|r| {
+                        json!({"producto": r.bucket, "moneda": r.currency, "pedidos": r.orders, "unidades": r.quantity, "total": r.total})
+                    })
+                    .collect();
+                (
+                    "producto del pedido (hora de Buenos Aires), sin pedidos cancelados",
+                    results,
+                )
+            }
+            _ => return Err(Failed::new("Agrupá por month, status, customer o product.")),
         };
-        let results: Vec<Value> = rows
-            .iter()
-            .map(|r| {
-                json!({key: r.bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
-            })
-            .collect();
         Ok(Found {
             summary: format!("{} filas de ventas", results.len()),
             source: "Ventas de Sellium".into(),
@@ -927,6 +1243,7 @@ mod tests {
             LIST_THREADS,
             "arconte.insights",
             "arconte.purchase_prices",
+            "arconte.analyze",
             "sellium.panel",
             "sellium.sales",
         ];
@@ -1038,5 +1355,74 @@ mod tests {
         let clipped = clip_tool_content(&"a".repeat(MAX_TOOL_CONTENT_CHARS + 50));
         assert!(clipped.ends_with("[…recortado]"));
         assert!(clipped.chars().count() < MAX_TOOL_CONTENT_CHARS + 20);
+    }
+
+    #[test]
+    fn date_arg_accepts_iso_dates_and_rejects_malformed_or_impossible_ones() {
+        assert_eq!(date_arg(&json!({}), "from").unwrap(), None);
+        assert_eq!(date_arg(&json!({"from": null}), "from").unwrap(), None);
+        assert_eq!(
+            date_arg(&json!({"from": "2026-11-15"}), "from").unwrap(),
+            NaiveDate::from_ymd_opt(2026, 11, 15)
+        );
+        for bad in ["2026-02-30", "26-11-15", "2026-1-5", "hoy", "2026-11-15 "] {
+            assert!(date_arg(&json!({"from": bad}), "from").is_err(), "{bad}");
+        }
+        assert!(date_arg(&json!({"from": 20261115}), "from").is_err());
+    }
+
+    #[test]
+    fn encode_query_component_roundtrips_special_characters_through_query_pairs() {
+        for raw in [
+            "Acosta & Hnos",
+            "100% pure+direct = ok",
+            "Camión #42 / CABA",
+        ] {
+            let qs = format!("limit=10&q={}", encode_query_component(raw));
+            let pairs = vantegrate_core_metadata::list::query_pairs(&qs).unwrap();
+            assert_eq!(
+                pairs,
+                vec![("limit".into(), "10".into()), ("q".into(), raw.into())]
+            );
+        }
+    }
+
+    #[test]
+    fn phase2_tool_definitions_expose_rich_analysis_sales_groups_and_record_search() {
+        let analyze = &tool_defs(&["arconte.analyze"])[0];
+        assert_eq!(analyze.parameters["required"], json!(["group_by"]));
+        let props = &analyze.parameters["properties"];
+        assert_eq!(
+            props["group_by"]["enum"],
+            json!([
+                "supplier",
+                "month",
+                "status",
+                "document_type",
+                "currency",
+                "item"
+            ])
+        );
+        assert_eq!(props["limit"]["maximum"], json!(MAX_ANALYZE_LIMIT));
+
+        let get_doc = &tool_defs(&["arconte.get_doc"])[0];
+        assert!(get_doc.description.contains("CAE"));
+        assert!(get_doc.description.contains("líneas de ítems"));
+
+        let sales = &tool_defs(&["sellium.sales"])[0];
+        assert_eq!(
+            sales.parameters["properties"]["group_by"]["enum"],
+            json!(["month", "status", "customer", "product"])
+        );
+        assert_eq!(
+            sales.parameters["properties"]["limit"]["maximum"],
+            json!(MAX_ANALYZE_LIMIT)
+        );
+
+        let list_rec = &tool_defs(&["records.list"])[0];
+        assert_eq!(
+            list_rec.parameters["properties"]["search"]["type"],
+            "string"
+        );
     }
 }
