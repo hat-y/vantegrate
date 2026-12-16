@@ -728,7 +728,7 @@ async fn a_settings_change_is_stored_in_cents_audited_once_and_a_repeat_writes_n
 
 // ---- Actions are permissions (T18, S13) -----------------------------------------------------------
 
-const ALL_ACTIONS: [&str; 15] = [
+const ALL_ACTIONS: [&str; 18] = [
     "arconte.approve_doc",
     "arconte.reprocess_doc",
     "arconte.export_docs",
@@ -737,6 +737,8 @@ const ALL_ACTIONS: [&str; 15] = [
     "console.reopen_thread",
     "console.take_control",
     "console.return_control",
+    "records.create",
+    "records.update",
     "records.delete",
     "records.restore",
     "orders.confirm",
@@ -744,6 +746,7 @@ const ALL_ACTIONS: [&str; 15] = [
     "orders.rollback",
     "orders.ship",
     "orders.deliver",
+    "users.create",
 ];
 
 fn sets_of<'a>(actions: &'a Value, key: &str) -> Vec<&'a str> {
@@ -924,13 +927,13 @@ async fn the_profile_goes_draft_publish_versions_restore_and_diff_without_touchi
     let empty = admin_call(Method::GET, "/profile", &token, None).await;
     empty.assert_status(200);
     assert!(empty.body["published"].is_null() && empty.body["draft"].is_null());
-    assert_eq!(empty.body["nucleoVersion"], "2.0");
+    assert_eq!(empty.body["nucleoVersion"], "2.1");
     assert_eq!(empty.body["tenantName"], "Acme Corp");
     let core_layers = empty.body["coreLayers"].as_array().unwrap();
     assert!(!core_layers.is_empty());
     assert_eq!(core_layers[0]["key"], "nucleo");
     assert_eq!(core_layers[0]["locked"], true);
-    assert_eq!(core_layers[0]["version"], "2.0");
+    assert_eq!(core_layers[0]["version"], "2.1");
     assert!(
         core_layers[0]["content"]
             .as_str()
