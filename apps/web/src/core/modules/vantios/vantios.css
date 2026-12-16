@@ -18,10 +18,14 @@
    overlays cleanly instead of crushing <main> below 400px. */
 @media (min-width: 1024px) {
   html[data-vantios-docked] main {
+    margin-left: 0;
     margin-right: var(--vantios-panel-w);
     max-width: none;
-    /* `w-full` would make the margin over-constrained and ignored: let the flex column size it. */
-    width: auto;
+    /* <main> carries `@container/workspace` (`container-type: inline-size`) and `mx-auto` inside
+       a flex column. Leaving `margin-left: auto` with `width: auto` disables `align-items: stretch`
+       and collapses an inline-size container to 0px intrinsic width. */
+    width: calc(100% - var(--vantios-panel-w));
+    min-width: 0;
   }
   /* Full-bleed surfaces (Chat Console) normally break out of centered <main> with
      `ml-[calc(50%-50vw)] w-screen`. While VantiOS is docked, <main> is left-aligned with width
