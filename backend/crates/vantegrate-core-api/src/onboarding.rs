@@ -22,7 +22,7 @@ use axum::routing::{get, post};
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 use vantegrate_core_auth::{hash_password, hash_refresh_token, new_link_token};
-use vantegrate_core_mailer::{Mail, MailError, templates};
+use vantegrate_core_mailer::{Mail, MailError, TenantLogo, templates};
 use vantegrate_core_store::auth::NewUser;
 use vantegrate_core_store::password_tokens::{
     ConsumeOutcome, NewPasswordToken, PasswordTokenView, TokenPurpose,
@@ -164,11 +164,29 @@ async fn issue_link(
     Ok((token, expires_at))
 }
 
+/// Loads the configured company display name and optional brand logo for transactional emails.
+pub(crate) async fn load_email_brand(
+    tx: &mut TenantTx,
+) -> Result<(String, Option<TenantLogo>), ApiError> {
+    let profile = tx.company_profile().await.map_err(|e| internal(&e))?;
+    let logo = tx
+        .tenant_brand_logo()
+        .await
+        .map_err(|e| internal(&e))?
+        .filter(|row| !row.bytes.is_empty() && !row.content_type.trim().is_empty())
+        .map(|row| TenantLogo {
+            content_type: row.content_type,
+            bytes: row.bytes,
+        });
+    Ok((profile.display_name, logo))
+}
+
 /// Who gets an email and what it says.
 struct Delivery<'a> {
     state: &'a AppState,
     tenant: &'a TenantContext,
     tenant_name: &'a str,
+    tenant_logo: Option<&'a TenantLogo>,
     email: &'a str,
     display_name: &'a str,
     purpose: TokenPurpose,
@@ -180,12 +198,20 @@ impl Delivery<'_> {
         let link = link_for(self.state, self.tenant, self.token);
         let hours = ttl(self.purpose);
         let content = match self.purpose {
-            TokenPurpose::Invite => {
-                templates::invitation(self.tenant_name, self.display_name, &link, hours)
-            }
-            TokenPurpose::Reset => {
-                templates::recovery(self.tenant_name, self.display_name, &link, hours)
-            }
+            TokenPurpose::Invite => templates::invitation_with_logo(
+                self.tenant_name,
+                self.display_name,
+                &link,
+                hours,
+                self.tenant_logo,
+            ),
+            TokenPurpose::Reset => templates::recovery_with_logo(
+                self.tenant_name,
+                self.display_name,
+                &link,
+                hours,
+                self.tenant_logo,
+            ),
         };
         self.state
             .mailer
@@ -340,10 +366,14 @@ pub(crate) async fn create_user_deferring(
     })
     .await
     .map_err(|e| internal(&e))?;
-    let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
+    let brand = if issued.is_some() {
+        Some(load_email_brand(&mut tx).await?)
+    } else {
+        None
+    };
     tx.commit().await.map_err(|e| internal(&e))?;
 
-    let Some((token, expires_at)) = issued else {
+    let (Some((token, expires_at)), Some((tenant_name, tenant_logo))) = (issued, brand) else {
         return Ok(Invited {
             id: created.id,
             email: created.email,
@@ -355,6 +385,7 @@ pub(crate) async fn create_user_deferring(
         state,
         tenant,
         tenant_name: &tenant_name,
+        tenant_logo: tenant_logo.as_ref(),
         email: &created.email,
         display_name: &created.display_name,
         purpose: TokenPurpose::Invite,
@@ -499,12 +530,13 @@ async fn send_password_link(
     })
     .await
     .map_err(|e| internal(&e))?;
-    let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
+    let (tenant_name, tenant_logo) = load_email_brand(&mut tx).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Delivery {
         state: &state,
         tenant,
         tenant_name: &tenant_name,
+        tenant_logo: tenant_logo.as_ref(),
         email: &user.email,
         display_name: &user.display_name,
         purpose,
@@ -577,12 +609,13 @@ async fn send_recovery(
         return Ok(());
     };
     let (token, _) = issue_link(&mut tx, user.id, TokenPurpose::Reset, None).await?;
-    let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
+    let (tenant_name, tenant_logo) = load_email_brand(&mut tx).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Delivery {
         state,
         tenant,
         tenant_name: &tenant_name,
+        tenant_logo: tenant_logo.as_ref(),
         email: &user.email,
         display_name: &user.display_name,
         purpose: TokenPurpose::Reset,

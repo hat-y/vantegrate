@@ -86,7 +86,7 @@ describe('clientBrand + PasswordLinkCard', () => {
     // Left panel uses the white Vantegrate wordmark without mixing client host metadata.
     const wordmarks = screen.getAllByAltText('Vantegrate');
     expect(wordmarks.length).toBeGreaterThanOrEqual(1);
-    expect(wordmarks[0].getAttribute('src')).toBe('/logo-vantegrate-white.png');
+    expect(wordmarks[0].getAttribute('src')).toBe('/logo-vantegrate-white.svg');
     expect(screen.queryByText('bravik.vantegrate.com')).toBeNull();
   });
 

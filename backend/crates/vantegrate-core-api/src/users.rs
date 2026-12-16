@@ -36,7 +36,7 @@ use crate::auth::{ClientIp, parse_json};
 use crate::capability::{RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
 use crate::groups::group_id;
-use crate::onboarding::{gone, link_url_at, mail_not_sent, token_hash_of};
+use crate::onboarding::{gone, link_url_at, load_email_brand, mail_not_sent, token_hash_of};
 use crate::permission_sets::{begin_guarded, existing_key, internal, iso, keep_a_setup_manager};
 
 pub fn routes() -> Router<AppState> {
@@ -472,7 +472,7 @@ async fn change_email(
             display_name,
         } => (current_email, display_name),
     };
-    let tenant_name = tx.tenant_name().await.map_err(|e| internal(&e))?;
+    let (tenant_name, tenant_logo) = load_email_brand(&mut tx).await?;
 
     let link = link_url_at(
         &state.config.public_web_url_template,
@@ -483,18 +483,24 @@ async fn change_email(
     let to_new = Mail {
         to: new_email.clone(),
         to_name: display_name.clone(),
-        content: templates::email_change_confirmation(
+        content: templates::email_change_confirmation_with_logo(
             &tenant_name,
             &display_name,
             &new_email,
             &link,
             EMAIL_CHANGE_TTL_HOURS,
+            tenant_logo.as_ref(),
         ),
     };
     let to_current = Mail {
         to: current_email,
         to_name: display_name.clone(),
-        content: templates::email_change_notice(&tenant_name, &display_name, &new_email),
+        content: templates::email_change_notice_with_logo(
+            &tenant_name,
+            &display_name,
+            &new_email,
+            tenant_logo.as_ref(),
+        ),
     };
     // The transaction stays open while the mail goes out and is committed only when BOTH were
     // accepted: on any failure it is dropped (rolled back), so the token and the audit row never
