@@ -863,11 +863,11 @@ async fn sales_sum_only_the_orders_the_caller_can_see_by_buenos_aires_month_and_
         })
         .collect();
     let want = [
-        ("borrador", "ARS", 1, "0.00"),
-        ("cancelado", "ARS", 1, "999.99"),
-        ("confirmado", "ARS", 1, "32.50"),
-        ("confirmado", "USD", 1, "100.01"),
-        ("entregado", "ARS", 1, "100.00"),
+        ("Borrador", "ARS", 1, "0.00"),
+        ("Cancelado", "ARS", 1, "999.99"),
+        ("Confirmado", "ARS", 1, "32.50"),
+        ("Confirmado", "USD", 1, "100.01"),
+        ("Entregado", "ARS", 1, "100.00"),
     ];
     let want: Vec<_> = want
         .iter()
@@ -891,7 +891,7 @@ async fn sales_sum_only_the_orders_the_caller_can_see_by_buenos_aires_month_and_
         .as_array()
         .unwrap()
         .iter()
-        .find(|r| r["estado"] == "confirmado" && r["moneda"] == "ARS")
+        .find(|r| r["estado"] == "Confirmado" && r["moneda"] == "ARS")
         .map_or(0, |r| cents(r["total"].as_str().unwrap()));
     assert!(confirmed_ars >= 3_250 + 777_700, "{confirmed_ars}");
 
@@ -899,7 +899,7 @@ async fn sales_sum_only_the_orders_the_caller_can_see_by_buenos_aires_month_and_
     for bad in [
         json!({"months": 0}),
         json!({"months": 13}),
-        json!({"group_by": "day"}),
+        json!({"group_by": "hour"}),
     ] {
         let asked = ask(&seller, "sellium.sales", bad.clone()).await;
         assert_eq!(
@@ -1004,7 +1004,7 @@ async fn orders_without_a_currency_are_sold_in_the_tenants_default_currency() {
     )
     .await;
     assert_eq!(
-        rows(&by_status, "estado", "confirmado"),
+        rows(&by_status, "estado", "Confirmado"),
         [("USD".to_string(), 3, "45.00".to_string())],
         "{}",
         by_status.raw
