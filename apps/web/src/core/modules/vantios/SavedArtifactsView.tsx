@@ -1,34 +1,74 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import type { ECBasicOption } from 'echarts/types/dist/shared';
 import type { VantiosSavedArtifactDto, VantiosVisualReportDto } from '@vantegrate/api-types';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
-import { EChartCanvas } from './EChartCanvas';
+import { LazyEChartCanvas } from './LazyEChartCanvas';
 import { readChartPalette } from './echartsTheme';
+import { VantiosQueryBoundary } from './VantiosQueryBoundary';
 import {
   appDisplayName,
-  deleteSavedArtifact,
-  listSavedArtifacts,
-  refreshSavedArtifact,
+  useDeleteSavedArtifactMutation,
+  useRefreshSavedArtifactMutation,
+  useSavedArtifactsQuery,
 } from './savedArtifacts';
+
+export type SavedFilter = 'all' | 'arconte' | 'sellium' | 'canvas';
 
 export interface SavedArtifactsViewProps {
   active: boolean;
   onOpenReport: (report: VantiosVisualReportDto, savedId: string) => void;
-  onCountChange?: (count: number) => void;
+  filter?: SavedFilter;
+  onFilterChange?: (next: SavedFilter) => void;
 }
-
-type KindFilter = 'all' | 'visual_report' | 'canvas';
-type AppFilter = 'all' | 'arconte' | 'sellium';
 
 function buildSparkOption(report: VantiosVisualReportDto): ECBasicOption {
   const palette = readChartPalette();
+  const accent = report.appSlug === 'sellium' ? palette.success : palette.primary;
+
+  if (report.chartType === 'donut' && report.breakdown.length > 0) {
+    const slices = report.breakdown
+      .slice(0, 5)
+      .map((r) => ({ name: r.name, value: Number(r.total) || 0 }));
+    return {
+      animation: false,
+      color: [accent, palette.info, palette.secondary, palette.warning, palette.textMuted],
+      series: [
+        {
+          type: 'pie',
+          radius: ['45%', '86%'],
+          center: ['50%', '50%'],
+          silent: true,
+          label: { show: false },
+          itemStyle: { borderColor: palette.surface, borderWidth: 1.5 },
+          data: slices,
+        },
+      ],
+    };
+  }
+
+  if (report.chartType === 'bar' && report.breakdown.length > 0) {
+    const vals = report.breakdown.slice(0, 6).map((r) => Number(r.total) || 0);
+    return {
+      animation: false,
+      grid: { top: 4, bottom: 4, left: 2, right: 2 },
+      xAxis: { type: 'category', show: false, data: vals.map((_, i) => i) },
+      yAxis: { type: 'value', show: false },
+      series: [
+        {
+          type: 'bar',
+          barMaxWidth: 14,
+          data: vals,
+          itemStyle: { borderRadius: [3, 3, 0, 0], color: accent },
+        },
+      ],
+    };
+  }
+
   const series = report.primarySeries[0];
   const values = (series?.values ?? []).map((v) => Number(v) || 0);
-  const lineColor = report.appSlug === 'sellium' ? palette.success : palette.primary;
-
   return {
     animation: false,
     grid: { top: 4, bottom: 4, left: 4, right: 4 },
@@ -40,8 +80,8 @@ function buildSparkOption(report: VantiosVisualReportDto): ECBasicOption {
         smooth: 0.4,
         showSymbol: false,
         data: values,
-        lineStyle: { width: 2, color: lineColor },
-        areaStyle: { color: lineColor, opacity: 0.12 },
+        lineStyle: { width: 2, color: accent },
+        areaStyle: { color: accent, opacity: 0.12 },
       },
     ],
   };
@@ -53,143 +93,104 @@ function formatStamp(iso: string): string {
   return d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
 }
 
-export function SavedArtifactsView({
+function SavedArtifactsViewInner({
   active,
   onOpenReport,
-  onCountChange,
+  filter: controlledFilter,
+  onFilterChange,
 }: SavedArtifactsViewProps) {
-  const [items, setItems] = useState<VantiosSavedArtifactDto[] | null>(null);
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
-  const [appFilter, setAppFilter] = useState<AppFilter>('all');
-  const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [localFilter, setLocalFilter] = useState<SavedFilter>('all');
   const [toDelete, setToDelete] = useState<VantiosSavedArtifactDto | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const onCountRef = useCallback(
-    (n: number) => {
-      onCountChange?.(n);
-    },
-    [onCountChange],
-  );
-
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const list = await listSavedArtifacts();
-        if (cancelled) return;
-        setProblem(null);
-        setItems(list);
-        onCountRef(list.length);
-      } catch {
-        if (cancelled) return;
-        setProblem('No pudimos cargar tus elementos guardados.');
-        setItems((prev) => prev ?? []);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [active, onCountRef]);
-
-  const filtered = useMemo(() => {
-    if (!items) return [];
-    return items.filter(
-      (item) =>
-        (kindFilter === 'all' || (item.kind as string) === kindFilter) &&
-        (appFilter === 'all' || item.appSlug.toLowerCase() === appFilter),
-    );
-  }, [items, kindFilter, appFilter]);
-
-  const handleRefresh = async (item: VantiosSavedArtifactDto) => {
-    setRefreshingId(item.id);
-    setProblem(null);
-    try {
-      const updated = await refreshSavedArtifact(item.id);
-      setItems((prev) => (prev ?? []).map((x) => (x.id === item.id ? updated : x)));
-    } catch {
-      setProblem('No pudimos actualizar ese reporte.');
-    } finally {
-      setRefreshingId(null);
-    }
+  const filter = controlledFilter ?? localFilter;
+  const setFilter = (next: SavedFilter) => {
+    if (onFilterChange) onFilterChange(next);
+    else setLocalFilter(next);
   };
 
-  const confirmDelete = async () => {
+  const query = useSavedArtifactsQuery({ enabled: active });
+  const deleteMutation = useDeleteSavedArtifactMutation();
+  const refreshMutation = useRefreshSavedArtifactMutation();
+
+  const items = useMemo(() => query.data ?? [], [query.data]);
+  const hasCanvas = useMemo(
+    () => items.some((item) => (item.kind as string) === 'canvas'),
+    [items],
+  );
+  const effectiveFilter = filter === 'canvas' && !hasCanvas ? 'all' : filter;
+
+  const filtered = useMemo(() => {
+    if (effectiveFilter === 'all') return items;
+    if (effectiveFilter === 'canvas') {
+      return items.filter((item) => (item.kind as string) === 'canvas');
+    }
+    return items.filter((item) => item.appSlug.toLowerCase() === effectiveFilter);
+  }, [items, effectiveFilter]);
+
+  const problem =
+    actionError ?? (query.isError ? 'No pudimos cargar tus elementos guardados.' : null);
+
+  const handleRefresh = (id: string) => {
+    setActionError(null);
+    refreshMutation.mutate(id, {
+      onError: () => setActionError('No pudimos actualizar ese reporte.'),
+    });
+  };
+
+  const confirmDelete = () => {
     const target = toDelete;
     if (!target) return;
     setToDelete(null);
-    setProblem(null);
-    try {
-      await deleteSavedArtifact(target.id);
-      setItems((prev) => {
-        const next = (prev ?? []).filter((x) => x.id !== target.id);
-        onCountChange?.(next.length);
-        return next;
-      });
-    } catch {
-      setProblem('No se pudo quitar el elemento. Probá de nuevo.');
-    }
+    setActionError(null);
+    deleteMutation.mutate(target.id, {
+      onError: () => setActionError('No se pudo quitar el elemento. Probá de nuevo.'),
+    });
   };
+
+  const refreshingId = refreshMutation.isPending ? refreshMutation.variables : null;
 
   return (
     <div>
       <p className="vantios-saved-head">
-        Tus reportes y análisis guardados para volver a consultar o actualizar con datos del momento.
+        Tus análisis y estadísticas guardadas para consultar o actualizar con datos actuales.
       </p>
 
-      <div className="vantios-saved-filters" role="group" aria-label="Tipo de guardado">
+      <div className="vantios-saved-filters" role="group" aria-label="Filtrar guardados">
         <button
           type="button"
           className="vantios-fchip-btn"
-          aria-pressed={kindFilter === 'all'}
-          onClick={() => setKindFilter('all')}
+          aria-pressed={effectiveFilter === 'all'}
+          onClick={() => setFilter('all')}
         >
-          Todos ({items?.length ?? 0})
+          Todos ({items.length})
         </button>
         <button
           type="button"
           className="vantios-fchip-btn"
-          aria-pressed={kindFilter === 'visual_report'}
-          onClick={() => setKindFilter('visual_report')}
-        >
-          Estadísticas
-        </button>
-        <button
-          type="button"
-          className="vantios-fchip-btn"
-          aria-pressed={kindFilter === 'canvas'}
-          onClick={() => setKindFilter('canvas')}
-        >
-          Canvas
-        </button>
-      </div>
-
-      <div className="vantios-saved-filters" role="group" aria-label="Aplicación">
-        <button
-          type="button"
-          className="vantios-fchip-btn"
-          aria-pressed={appFilter === 'all'}
-          onClick={() => setAppFilter('all')}
-        >
-          Todas las apps
-        </button>
-        <button
-          type="button"
-          className="vantios-fchip-btn"
-          aria-pressed={appFilter === 'arconte'}
-          onClick={() => setAppFilter('arconte')}
+          aria-pressed={effectiveFilter === 'arconte'}
+          onClick={() => setFilter('arconte')}
         >
           Arconte
         </button>
         <button
           type="button"
           className="vantios-fchip-btn"
-          aria-pressed={appFilter === 'sellium'}
-          onClick={() => setAppFilter('sellium')}
+          aria-pressed={effectiveFilter === 'sellium'}
+          onClick={() => setFilter('sellium')}
         >
           Sellium
         </button>
+        {hasCanvas ? (
+          <button
+            type="button"
+            className="vantios-fchip-btn"
+            aria-pressed={effectiveFilter === 'canvas'}
+            onClick={() => setFilter('canvas')}
+          >
+            Canvas
+          </button>
+        ) : null}
       </div>
 
       {problem ? (
@@ -198,7 +199,7 @@ export function SavedArtifactsView({
         </p>
       ) : null}
 
-      {items === null ? (
+      {query.isPending && items.length === 0 ? (
         <p className="vantios-hnote">Cargando guardados…</p>
       ) : filtered.length === 0 ? (
         <p className="vantios-hnote">Todavía no guardaste reportes ni análisis con estos filtros.</p>
@@ -206,105 +207,98 @@ export function SavedArtifactsView({
         filtered.map((item) => {
           const isVisual = (item.kind as string) === 'visual_report';
           const report = item.visualReport;
-          const dateStr = formatStamp(item.refreshedAt ?? item.updatedAt);
+          const stamp = item.refreshedAt ? formatStamp(item.refreshedAt) : '';
 
           if (!isVisual || !report) {
             return (
-              <div key={item.id} className="vantios-saved-card">
-                <div className="vantios-saved-badges">
-                  <span className="vantios-pill-info">Canvas</span>
-                  <span className="vantios-pill-navy">{appDisplayName(item.appSlug)}</span>
-                  {dateStr ? <span className="vantios-pill-neutral">{dateStr}</span> : null}
+              <article key={item.id} className="vantios-saved-card">
+                <div className="vantios-saved-head-row">
+                  <div className="vantios-saved-badges">
+                    <span className="vantios-pill-navy">{appDisplayName(item.appSlug)}</span>
+                    <span className="vantios-pill-info">Canvas</span>
+                  </div>
+                  <div className="vantios-saved-acts">
+                    <button
+                      type="button"
+                      className="vantios-ib vantios-ib-sm"
+                      aria-label={`Quitar ${item.title}`}
+                      title="Quitar"
+                      onClick={() => setToDelete(item)}
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
                 <b className="vantios-saved-title">{item.title}</b>
                 {item.canvasExcerpt ? (
                   <p className="vantios-canvas-preview">{item.canvasExcerpt}</p>
                 ) : null}
-                <div className="vantios-saved-row">
-                  <span className="vantios-saved-note">Nota guardada</span>
-                  <button
-                    type="button"
-                    className="vantios-btn vantios-btn-sm"
-                    aria-label={`Quitar ${item.title}`}
-                    onClick={() => setToDelete(item)}
-                  >
-                    <Trash2 size={13} aria-hidden="true" />
-                    Quitar
-                  </button>
-                </div>
-              </div>
+              </article>
             );
           }
 
           const kpi0 = report.kpis[0];
-          const kpi1 = report.kpis[1];
           const hasSpark =
-            report.primarySeries.length > 0 && report.primarySeries[0].values.length > 0;
+            (report.chartType === 'donut' && report.breakdown.length > 0) ||
+            (report.chartType === 'bar' && report.breakdown.length > 0) ||
+            (report.primarySeries.length > 0 && report.primarySeries[0].values.length > 0);
 
           return (
-            <div key={item.id} className="vantios-saved-card">
-              <div className="vantios-saved-badges">
-                <span className="vantios-pill-navy">{appDisplayName(item.appSlug)}</span>
-                <span
-                  className={
-                    report.sampleWarning?.lowSample
-                      ? 'vantios-pill-warn'
-                      : 'vantios-pill-neutral'
-                  }
-                >
-                  {report.periodLabel}
-                  {dateStr ? ` · ${dateStr}` : ''}
-                </span>
-              </div>
-              <b className="vantios-saved-title">{item.title}</b>
-              <div className="vantios-saved-meta">
-                {kpi0 ? (
-                  <span>
-                    {kpi0.label}: <b>{kpi0.value}</b>
+            <article key={item.id} className="vantios-saved-card">
+              <div className="vantios-saved-head-row">
+                <div className="vantios-saved-badges">
+                  <span className="vantios-pill-navy">{appDisplayName(item.appSlug)}</span>
+                  <span className="vantios-pill-neutral">
+                    {report.periodLabel}
+                    {stamp ? ` · ${stamp}` : ''}
                   </span>
-                ) : null}
-                {kpi1 ? (
-                  <span>
-                    {kpi1.label}: <b>{kpi1.value}</b>
-                  </span>
-                ) : null}
-              </div>
-              {hasSpark ? (
-                <EChartCanvas
-                  option={buildSparkOption(report)}
-                  className="vantios-spark"
-                  ariaLabel={`Tendencia de ${item.title}`}
-                />
-              ) : null}
-              <div className="vantios-saved-row">
+                </div>
                 <div className="vantios-saved-acts">
                   <button
                     type="button"
-                    className="vantios-btn vantios-btn-sm"
+                    className="vantios-ib vantios-ib-sm"
+                    aria-label="Actualizar datos"
+                    title="Actualizar datos"
                     disabled={refreshingId === item.id}
-                    onClick={() => void handleRefresh(item)}
+                    onClick={() => handleRefresh(item.id)}
                   >
                     <RefreshCw size={13} aria-hidden="true" />
-                    {refreshingId === item.id ? 'Actualizando…' : 'Actualizar datos'}
                   </button>
                   <button
                     type="button"
-                    className="vantios-btn vantios-btn-sm"
+                    className="vantios-ib vantios-ib-sm"
                     aria-label={`Quitar ${item.title}`}
+                    title="Quitar"
                     onClick={() => setToDelete(item)}
                   >
                     <Trash2 size={13} aria-hidden="true" />
                   </button>
                 </div>
-                <button
-                  type="button"
-                  className="vantios-btn vantios-btn-primary vantios-btn-sm"
-                  onClick={() => onOpenReport(report, item.id)}
-                >
-                  Abrir
-                </button>
               </div>
-            </div>
+
+              <button
+                type="button"
+                className="vantios-saved-open"
+                onClick={() => onOpenReport(report, item.id)}
+              >
+                <b className="vantios-saved-title">{item.title}</b>
+                <div className="vantios-saved-kpi">
+                  {kpi0 ? <strong>{kpi0.value}</strong> : null}
+                  <span>
+                    {kpi0 ? `${kpi0.label} · ` : ''}
+                    {report.documentCount} registros
+                  </span>
+                </div>
+                {hasSpark ? (
+                  <LazyEChartCanvas
+                    deferUntilVisible
+                    option={buildSparkOption(report)}
+                    className="vantios-spark"
+                    ariaLabel={`Vista previa de ${item.title}`}
+                  />
+                ) : null}
+              </button>
+            </article>
           );
         })
       )}
@@ -322,9 +316,17 @@ export function SavedArtifactsView({
         confirmLabel="Quitar"
         cancelLabel="Cancelar"
         destructive
-        onConfirm={() => void confirmDelete()}
+        onConfirm={confirmDelete}
         onCancel={() => setToDelete(null)}
       />
     </div>
+  );
+}
+
+export function SavedArtifactsView(props: SavedArtifactsViewProps) {
+  return (
+    <VantiosQueryBoundary>
+      <SavedArtifactsViewInner {...props} />
+    </VantiosQueryBoundary>
   );
 }

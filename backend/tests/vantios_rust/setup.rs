@@ -927,13 +927,13 @@ async fn the_profile_goes_draft_publish_versions_restore_and_diff_without_touchi
     let empty = admin_call(Method::GET, "/profile", &token, None).await;
     empty.assert_status(200);
     assert!(empty.body["published"].is_null() && empty.body["draft"].is_null());
-    assert_eq!(empty.body["nucleoVersion"], "2.1");
+    assert_eq!(empty.body["nucleoVersion"], "2.2");
     assert_eq!(empty.body["tenantName"], "Acme Corp");
     let core_layers = empty.body["coreLayers"].as_array().unwrap();
     assert!(!core_layers.is_empty());
     assert_eq!(core_layers[0]["key"], "nucleo");
     assert_eq!(core_layers[0]["locked"], true);
-    assert_eq!(core_layers[0]["version"], "2.1");
+    assert_eq!(core_layers[0]["version"], "2.2");
     assert!(
         core_layers[0]["content"]
             .as_str()
@@ -1382,7 +1382,7 @@ async fn the_playground_answers_with_the_draft_as_a_narrower_set_and_stores_no_t
     );
     let report = &events[0].data;
     assert_eq!(report["profileSource"], "draft");
-    assert_eq!(report["nucleoVersion"], "2.1");
+    assert_eq!(report["nucleoVersion"], "2.2");
     assert_eq!(report["asPermissionSet"], narrow);
     assert!(
         report["layers"]

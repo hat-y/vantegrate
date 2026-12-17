@@ -171,9 +171,9 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }}),
         ),
         "arconte.analyze" => (
-            "Analiza y agrupa documentos y líneas de Arconte en SQL exacto: totales, cantidad de documentos, promedios y rankings por proveedor, mes, estado, tipo de comprobante, moneda o ítem comprado. Soporta filtrar por período (days o from/to), proveedor, estado y moneda. Los números ya vienen calculados: no los recalcules.",
+            "Analiza y agrupa documentos y líneas de Arconte en SQL exacto: totales, cantidad de documentos, promedios y rankings por proveedor, mes, día, estado, tipo de comprobante, moneda o ítem comprado. Soporta filtrar por período (days o from/to), proveedor, estado y moneda. Los números ya vienen calculados: no los recalcules.",
             json!({"type": "object", "properties": {
-                "group_by": {"type": "string", "enum": ["supplier", "month", "status", "document_type", "currency", "item"], "description": "Dimensión para agrupar los datos."},
+                "group_by": {"type": "string", "enum": ["supplier", "month", "day", "status", "document_type", "currency", "item"], "description": "Dimensión para agrupar los datos."},
                 "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Últimos días (por defecto 90 si no se indica from/to). No se combina con from ni to."},
                 "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha inicial AAAA-MM-DD (inclusiva)."},
                 "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha final AAAA-MM-DD (inclusiva)."},
@@ -188,10 +188,12 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {}}),
         ),
         "sellium.sales" => (
-            "Ventas de Sellium: cantidad de pedidos y suma de sus importes por mes calendario (hora de Buenos Aires, sin cancelados), por estado, por cliente o por producto, de los últimos meses. Solo cuenta los pedidos (y clientes o productos) que el usuario puede ver. Los números ya vienen calculados: no los sumes.",
+            "Ventas de Sellium: cantidad de pedidos y suma de sus importes por mes calendario o día (hora de Buenos Aires, sin cancelados), por estado, por cliente o por producto. Acepta months o rango exacto from/to (AAAA-MM-DD). Solo cuenta lo que el usuario puede ver. Los números ya vienen calculados: no los sumes.",
             json!({"type": "object", "properties": {
-                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Meses hacia atrás, el actual incluido. Por defecto 6."},
-                "group_by": {"type": "string", "enum": ["month", "status", "customer", "product"], "description": "Agrupar por mes, estado, cliente o producto. Por defecto month."},
+                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Meses hacia atrás, el actual incluido (por defecto 6). No se combina con from/to."},
+                "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha inicial AAAA-MM-DD (inclusiva)."},
+                "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha final AAAA-MM-DD (inclusiva)."},
+                "group_by": {"type": "string", "enum": ["month", "day", "status", "customer", "product"], "description": "Agrupar por mes, día, estado, cliente o producto. Por defecto month."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Máximo de filas al agrupar por customer o product. Por defecto 20."},
             }}),
         ),
@@ -208,19 +210,20 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["id"]}),
         ),
         RENDER_STATS => (
-            "Genera un reporte visual interactivo (gráfico y KPIs) en pantalla usando datos exactos de PostgreSQL (nunca inventes ni pases números manualmente). Elegí source ('arconte' o 'sellium'), cómo agrupar, el período y un título claro.",
+            "Genera un gráfico o reporte visual interactivo en pantalla usando datos exactos de PostgreSQL (nunca pases números ni HTML). Llamala SOLO si la persona pidió un gráfico o confirmó tu propuesta.",
             json!({"type": "object", "properties": {
                 "source": {"type": "string", "enum": ["arconte", "sellium"], "description": "Aplicación origen de los datos."},
-                "group_by": {"type": "string", "enum": ["supplier", "month", "status", "document_type", "currency", "item", "customer", "product"], "description": "Dimensión del desglose (Arconte: supplier, status, document_type, currency, item, month; Sellium: customer, product, status, month)."},
+                "group_by": {"type": "string", "enum": ["supplier", "month", "day", "status", "document_type", "currency", "item", "customer", "product"], "description": "Dimensión del desglose (Arconte: supplier, status, document_type, currency, item, month, day; Sellium: customer, product, status, month, day)."},
                 "title": {"type": "string", "maxLength": 160, "description": "Título breve del gráfico en español."},
-                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Solo Arconte: últimos 30, 60, 90 o 365 días."},
-                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Solo Sellium: meses hacia atrás (1 a 12)."},
-                "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Solo Arconte: fecha inicial AAAA-MM-DD."},
-                "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Solo Arconte: fecha final AAAA-MM-DD."},
+                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Solo Arconte sin from/to: últimos 30, 60, 90 o 365 días."},
+                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Solo Sellium sin from/to: meses hacia atrás (1 a 12)."},
+                "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Arconte y Sellium: fecha inicial AAAA-MM-DD (inclusiva)."},
+                "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Arconte y Sellium: fecha final AAAA-MM-DD (inclusiva). Si el rango es <= 31 días agrupa por día."},
                 "status": {"type": "string", "description": "Solo Arconte: estado del documento."},
                 "supplier": {"type": "string", "maxLength": 120, "description": "Solo Arconte: filtro por proveedor."},
                 "currency": {"type": "string", "maxLength": 10, "description": "Moneda (ej. ARS, USD)."},
-                "chart_type": {"type": "string", "enum": ["bar_line", "bar", "donut"], "description": "Tipo principal de visualización (por defecto bar_line)."},
+                "chart_type": {"type": "string", "enum": ["bar_line", "bar", "donut", "line"], "description": "donut para proporciones/estados, bar para rankings, line para evolución diaria/mensual, bar_line para combinado."},
+                "view_mode": {"type": "string", "enum": ["single_chart", "full_report"], "description": "single_chart muestra solo ese gráfico focalizado sin KPIs extra; full_report muestra tablero completo con KPIs y desglose."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Cantidad máxima de categorías (hasta 50)."},
             }, "required": ["source", "group_by"]}),
         ),
@@ -998,13 +1001,14 @@ impl DbTools {
         let (group_by, bucket_key) = match group_str {
             "supplier" => (ArconteAnalyzeGroup::Supplier, "proveedor"),
             "month" => (ArconteAnalyzeGroup::Month, "mes"),
+            "day" => (ArconteAnalyzeGroup::Day, "dia"),
             "status" => (ArconteAnalyzeGroup::Status, "estado"),
             "document_type" => (ArconteAnalyzeGroup::DocumentType, "tipo"),
             "currency" => (ArconteAnalyzeGroup::Currency, "moneda"),
             "item" => (ArconteAnalyzeGroup::Item, "item"),
             _ => {
                 return Err(Failed::new(
-                    "Agrupá por supplier, month, status, document_type, currency o item.",
+                    "Agrupá por supplier, month, day, status, document_type, currency o item.",
                 ));
             }
         };
@@ -1101,8 +1105,9 @@ impl DbTools {
             .rows
             .iter()
             .map(|r| {
+                let label = super::visual_stats::translate_bucket("arconte", group_str, &r.bucket);
                 let mut item = json!({
-                    bucket_key: r.bucket,
+                    bucket_key: label,
                     "moneda": r.currency,
                     "documentos": r.documents,
                     "total": r.total,
@@ -1158,18 +1163,31 @@ impl DbTools {
         {
             return Err(Failed::new("No tenés acceso a eso."));
         }
-        let months = match args.get("months") {
-            None | Some(Value::Null) => 6,
-            Some(v) => v
-                .as_i64()
-                .filter(|n| (1..=MAX_SALES_MONTHS).contains(n))
-                .ok_or_else(|| Failed::new("Los meses deben ser entre 1 y 12."))?,
+        let months_explicit = match args.get("months") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_i64()
+                    .filter(|n| (1..=MAX_SALES_MONTHS).contains(n))
+                    .ok_or_else(|| Failed::new("Los meses deben ser entre 1 y 12."))?,
+            ),
         };
+        let from = date_arg(args, "from")?;
+        let to = date_arg(args, "to")?;
+        if months_explicit.is_some() && (from.is_some() || to.is_some()) {
+            return Err(Failed::new("Usá months o from/to, no los dos."));
+        }
+        if let (Some(a), Some(b)) = (from, to)
+            && a > b
+        {
+            return Err(Failed::new("La fecha from no puede ser posterior a to."));
+        }
+        let use_range = from.is_some() || to.is_some();
+        let months = months_explicit.unwrap_or(6);
         let group_str = match args.get("group_by") {
             None | Some(Value::Null) => "month",
             Some(v) => v
                 .as_str()
-                .ok_or_else(|| Failed::new("Agrupá por month, status, customer o product."))?,
+                .ok_or_else(|| Failed::new("Agrupá por month, day, status, customer o product."))?,
         };
         let limit = bounded_limit_arg(args, 20, MAX_ANALYZE_LIMIT)?;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
@@ -1179,14 +1197,17 @@ impl DbTools {
                 .ok_or_else(|| Failed::new("No tenés acceso a eso."))?;
 
         let (scope, results): (&str, Vec<Value>) = match group_str {
-            "month" | "status" => {
-                let group = if group_str == "month" {
-                    SalesGroup::Month
-                } else {
-                    SalesGroup::Status
+            "month" | "day" | "status" => {
+                let group = match group_str {
+                    "day" => SalesGroup::Day,
+                    "status" => SalesGroup::Status,
+                    _ => SalesGroup::Month,
                 };
-                let rows = tx
-                    .sales_report(
+                let rows = if use_range {
+                    tx.sales_report_range(order_object.id, order_visibility, from, to, group)
+                        .await
+                } else {
+                    tx.sales_report(
                         order_object.id,
                         order_visibility,
                         chrono::Utc::now(),
@@ -1194,18 +1215,32 @@ impl DbTools {
                         group,
                     )
                     .await
-                    .map_err(|e| ApiError::internal(&e))?;
+                }
+                .map_err(|e| ApiError::internal(&e))?;
                 let (key, scope) = match group {
                     SalesGroup::Month => (
                         "mes",
                         "mes calendario (hora de Buenos Aires), sin pedidos cancelados",
+                    ),
+                    SalesGroup::Day => (
+                        "dia",
+                        "día calendario (hora de Buenos Aires), sin pedidos cancelados",
                     ),
                     SalesGroup::Status => ("estado", "estado del pedido, todos los estados"),
                 };
                 let results = rows
                     .iter()
                     .map(|r| {
-                        json!({key: r.bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
+                        let bucket = super::visual_stats::translate_bucket(
+                            "sellium",
+                            if group == SalesGroup::Status {
+                                "status"
+                            } else {
+                                group_str
+                            },
+                            &r.bucket,
+                        );
+                        json!({key: bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
                     })
                     .collect();
                 (scope, results)
@@ -1215,8 +1250,19 @@ impl DbTools {
                     crate::sellium_panel::readable(&mut tx, &self.principal, "Customer")
                         .await?
                         .ok_or_else(|| Failed::new("No tenés permiso para ver clientes."))?;
-                let rows = tx
-                    .sales_by_customer(
+                let rows = if use_range {
+                    tx.sales_by_customer_range(
+                        order_object.id,
+                        order_visibility,
+                        customer_object.id,
+                        customer_visibility,
+                        from,
+                        to,
+                        limit,
+                    )
+                    .await
+                } else {
+                    tx.sales_by_customer(
                         order_object.id,
                         order_visibility,
                         customer_object.id,
@@ -1226,7 +1272,8 @@ impl DbTools {
                         limit,
                     )
                     .await
-                    .map_err(|e| ApiError::internal(&e))?;
+                }
+                .map_err(|e| ApiError::internal(&e))?;
                 let results = rows
                     .iter()
                     .map(|r| {
@@ -1243,8 +1290,19 @@ impl DbTools {
                     crate::sellium_panel::readable(&mut tx, &self.principal, "Product")
                         .await?
                         .ok_or_else(|| Failed::new("No tenés permiso para ver productos."))?;
-                let rows = tx
-                    .sales_by_product(
+                let rows = if use_range {
+                    tx.sales_by_product_range(
+                        order_object.id,
+                        order_visibility,
+                        product_object.id,
+                        product_visibility,
+                        from,
+                        to,
+                        limit,
+                    )
+                    .await
+                } else {
+                    tx.sales_by_product(
                         order_object.id,
                         order_visibility,
                         product_object.id,
@@ -1254,7 +1312,8 @@ impl DbTools {
                         limit,
                     )
                     .await
-                    .map_err(|e| ApiError::internal(&e))?;
+                }
+                .map_err(|e| ApiError::internal(&e))?;
                 let results = rows
                     .iter()
                     .map(|r| {
@@ -1266,23 +1325,37 @@ impl DbTools {
                     results,
                 )
             }
-            _ => return Err(Failed::new("Agrupá por month, status, customer o product.")),
+            _ => {
+                return Err(Failed::new(
+                    "Agrupá por month, day, status, customer o product.",
+                ));
+            }
         };
         let total_orders: i64 = results
             .iter()
             .filter_map(|r| r.get("pedidos").and_then(Value::as_i64))
             .sum();
-        let mut data = json!({
-            "meses": months,
-            "agrupado_por": scope,
-            "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
-            "resultados": results,
-        });
+        let mut data = if use_range {
+            json!({
+                "desde": from.map(|d| d.to_string()),
+                "hasta": to.map(|d| d.to_string()),
+                "agrupado_por": scope,
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
+                "resultados": results,
+            })
+        } else {
+            json!({
+                "meses": months,
+                "agrupado_por": scope,
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
+                "resultados": results,
+            })
+        };
         if let Some(warn) = super::visual_stats::compute_sample_warning(
             total_orders,
             "sellium",
             None,
-            Some(months as i32),
+            if use_range { None } else { Some(months as i32) },
         ) {
             data["aviso_muestra"] = json!(warn);
         }
@@ -1694,6 +1767,7 @@ mod tests {
             json!([
                 "supplier",
                 "month",
+                "day",
                 "status",
                 "document_type",
                 "currency",
@@ -1709,7 +1783,19 @@ mod tests {
         let sales = &tool_defs(&["sellium.sales"])[0];
         assert_eq!(
             sales.parameters["properties"]["group_by"]["enum"],
-            json!(["month", "status", "customer", "product"])
+            json!(["month", "day", "status", "customer", "product"])
+        );
+        assert!(sales.parameters["properties"].get("from").is_some());
+        assert!(sales.parameters["properties"].get("to").is_some());
+
+        let render = &tool_defs(&["ui.render_stats"])[0];
+        assert_eq!(
+            render.parameters["properties"]["view_mode"]["enum"],
+            json!(["single_chart", "full_report"])
+        );
+        assert_eq!(
+            render.parameters["properties"]["chart_type"]["enum"],
+            json!(["bar_line", "bar", "donut", "line"])
         );
         assert_eq!(
             sales.parameters["properties"]["limit"]["maximum"],

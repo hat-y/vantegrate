@@ -1273,6 +1273,8 @@ pub struct VantiosVisualQuerySpecDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_type: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<i32>,
 }
 
@@ -1288,6 +1290,8 @@ pub struct VantiosVisualReportDto {
     pub currency: String,
     pub document_count: i32,
     pub chart_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_warning: Option<VantiosSampleWarningDto>,
     pub kpis: Vec<VantiosVisualKpiDto>,
@@ -1436,6 +1440,7 @@ mod tests {
                     currency: "ARS".into(),
                     document_count: 4,
                     chart_type: "bar_line".into(),
+                    view_mode: Some("full_report".into()),
                     sample_warning: Some(VantiosSampleWarningDto {
                         low_sample: true,
                         document_count: 4,
@@ -1458,6 +1463,7 @@ mod tests {
                         supplier: None,
                         currency: None,
                         chart_type: Some("bar_line".into()),
+                        view_mode: Some("full_report".into()),
                         limit: Some(20),
                     },
                     generated_at: "2026-12-16T10:00:00+00:00".into(),
