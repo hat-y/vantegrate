@@ -37,7 +37,7 @@ async fn foreign_conversation(name: &str) -> Uuid {
 }
 
 fn ids(found: &Value) -> Vec<String> {
-    let mut out: Vec<String> = found
+    let mut out: Vec<String> = found["conversaciones"]
         .as_array()
         .unwrap()
         .iter()
@@ -95,7 +95,7 @@ async fn the_thread_finder_lists_what_the_console_lists_without_message_bodies()
     assert!(!all.raw.contains("Dora"), "{}", all.raw);
     assert!(!all.raw.contains("SECRETO"), "{}", all.raw);
     let by_id = |id: Uuid| {
-        found
+        found["conversaciones"]
             .as_array()
             .unwrap()
             .iter()
@@ -114,7 +114,7 @@ async fn the_thread_finder_lists_what_the_console_lists_without_message_bodies()
             .unwrap()
             .contains('T')
     );
-    for thread in found.as_array().unwrap() {
+    for thread in found["conversaciones"].as_array().unwrap() {
         let mut keys: Vec<&String> = thread.as_object().unwrap().keys().collect();
         keys.sort();
         assert_eq!(
@@ -122,10 +122,12 @@ async fn the_thread_finder_lists_what_the_console_lists_without_message_bodies()
             ["canal", "contacto", "estado", "id", "ultimo_mensaje"]
         );
     }
+    assert_eq!(found["hay_mas"], json!(false));
     let none = ask(&reader, TOOL, json!({ "search": format!("Dora {tag}") })).await;
-    assert_eq!(none.data(), &json!([]), "{}", none.raw);
+    assert_eq!(none.data()["conversaciones"], json!([]), "{}", none.raw);
+    assert_eq!(none.data()["hay_mas"], json!(false), "{}", none.raw);
 
-    // The status filters and the limit.
+    // The status filters and cursor pagination across all 3 seeded threads.
     for (status, expected) in [
         ("open", vec![open, human]),
         ("closed", vec![closed]),
@@ -136,8 +138,23 @@ async fn the_thread_finder_lists_what_the_console_lists_without_message_bodies()
         want.sort();
         assert_eq!(ids(asked.data()), want, "{status}: {}", asked.raw);
     }
-    let two = ask(&reader, TOOL, json!({ "search": tag, "limit": 2 })).await;
-    assert_eq!(two.data().as_array().unwrap().len(), 2);
+    let page1 = ask(&reader, TOOL, json!({ "search": tag, "limit": 2 })).await;
+    assert_eq!(page1.data()["conversaciones"].as_array().unwrap().len(), 2);
+    assert_eq!(page1.data()["hay_mas"], json!(true), "{}", page1.raw);
+    let cursor = page1.data()["next_cursor"].as_str().unwrap().to_string();
+    let page2 = ask(
+        &reader,
+        TOOL,
+        json!({ "search": tag, "limit": 2, "cursor": cursor }),
+    )
+    .await;
+    assert_eq!(page2.data()["conversaciones"].as_array().unwrap().len(), 1);
+    assert_eq!(page2.data()["hay_mas"], json!(false), "{}", page2.raw);
+    assert!(page2.data().get("next_cursor").is_none());
+    let mut combined = ids(page1.data());
+    combined.extend(ids(page2.data()));
+    combined.sort();
+    assert_eq!(combined, want, "cursor pages must cover all 3 threads");
     let bad = ask(&reader, TOOL, json!({ "status": "archivada" })).await;
     assert_eq!(tool_event(&bad, "TOOL_CALL_RESULT").data["status"], "error");
 

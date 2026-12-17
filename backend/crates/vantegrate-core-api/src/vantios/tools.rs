@@ -42,6 +42,8 @@ use crate::vantios_prompt::wrap_untrusted;
 
 const MAX_TOOL_CONTENT_CHARS: usize = 12_000;
 const MAX_LIST_ITEMS: u32 = 20;
+const MAX_LIST_OFFSET: i64 = 1_000;
+const MAX_CURSOR_CHARS: usize = 512;
 const MAX_ARG_CHARS: usize = 200;
 /// Most price lines handed to the model; the result says how many there were.
 const MAX_PRICE_LINES: usize = 50;
@@ -109,11 +111,12 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {"object": object}, "required": ["object"]}),
         ),
         "records.list" => (
-            "Lista registros de un objeto: trae hasta 20, no sirve para contar ni para totales. Sirve para ver ejemplos o buscar uno con `search`.",
+            "Lista registros de un objeto (paginado de hasta 20 por página; no sirve para contar ni para totales). Sirve para buscar con `search` y avanzar páginas pasando `cursor` con el valor de `next_cursor`.",
             json!({"type": "object", "properties": {
                 "object": object,
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
                 "search": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Texto a buscar en los campos de texto del objeto (nombre, email, código, etc.)."},
+                "cursor": {"type": "string", "maxLength": MAX_CURSOR_CHARS, "description": "Cursor devuelto en next_cursor para traer la página siguiente."},
             }, "required": ["object"]}),
         ),
         "records.get" => (
@@ -124,9 +127,10 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["object", "id"]}),
         ),
         "arconte.list_docs" => (
-            "Lista documentos de Arconte, los más recientes primero: trae hasta 20 y no sirve para contar. Para saber cuántos hay, aprobadas o importes usá arconte.insights.",
+            "Lista documentos de Arconte, los más recientes primero (hasta 20 por página con `offset`; no sirve para contar: para totales usá arconte.insights o arconte.analyze). Si `hay_mas` es true, pedí `offset` = `siguiente_offset`.",
             json!({"type": "object", "properties": {
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "offset": {"type": "integer", "minimum": 0, "maximum": MAX_LIST_OFFSET, "description": "Desde qué posición traer documentos (por defecto 0). Usá siguiente_offset para ver la página siguiente."},
                 "status": {"type": "string", "enum": STATUSES, "description": "Estado del documento para filtrar: processing = procesando, review = en revisión, validated = validado, approved = aprobado, exported = exportado, error = con error."},
                 "search": {"type": "string", "description": "Texto a buscar (proveedor, código, número)."},
                 "alerts_only": {"type": "boolean"},
@@ -149,11 +153,12 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["conversation_id"]}),
         ),
         LIST_THREADS => (
-            "Busca conversaciones de la consola de chat (las más recientes primero, hasta 20): devuelve id, nombre del contacto, canal, estado y fecha del último mensaje, sin el texto de los mensajes. No sirve para contar (trae hasta 20; para cantidades usá console.read_panel). Sirve para obtener el id que piden las acciones de conversaciones.",
+            "Busca conversaciones de la consola de chat (las más recientes primero, hasta 20 por página): devuelve id, nombre del contacto, canal, estado y fecha del último mensaje, sin el texto de los mensajes. No sirve para contar (para cantidades usá console.read_panel). Si `hay_mas` es true, pasá `cursor` = `next_cursor`.",
             json!({"type": "object", "properties": {
                 "status": {"type": "string", "enum": ["open", "closed", "needs_human", "human"], "description": "open = abiertas, closed = cerradas, needs_human = piden una persona, human = atendidas por una persona."},
                 "search": {"type": "string", "description": "Texto a buscar en el nombre, el teléfono o el último mensaje."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "cursor": {"type": "string", "maxLength": MAX_CURSOR_CHARS, "description": "Cursor devuelto en next_cursor para traer la página siguiente."},
             }}),
         ),
         "arconte.insights" => (
@@ -228,11 +233,12 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["source", "group_by"]}),
         ),
         USERS_LIST => (
-            "Lista usuarios de la organización (hasta 20): devuelve id, nombre, email, estado activo, rol y url. Permite filtrar por texto en nombre/email/rol y solo activos.",
+            "Lista usuarios de la organización (hasta 20 por página): devuelve id, nombre, email, estado activo, rol y url. Permite filtrar por texto en nombre/email/rol, solo activos y paginar con `offset`.",
             json!({"type": "object", "properties": {
                 "search": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Texto para filtrar por nombre, email o rol."},
                 "active_only": {"type": "boolean", "description": "Si es true, devuelve solo usuarios activos."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "offset": {"type": "integer", "minimum": 0, "maximum": MAX_LIST_OFFSET, "description": "Desde qué posición traer usuarios (por defecto 0). Usá siguiente_offset para la página siguiente."},
             }}),
         ),
         USERS_GET => (
@@ -477,6 +483,39 @@ fn limit_arg(args: &Value, default: u32) -> u32 {
         .map_or(default, |n| n.clamp(1, MAX_LIST_ITEMS))
 }
 
+fn offset_arg(args: &Value) -> Result<i64, Failed> {
+    match args.get("offset") {
+        None | Some(Value::Null) => Ok(0),
+        Some(v) => v
+            .as_i64()
+            .filter(|n| (0..=MAX_LIST_OFFSET).contains(n))
+            .ok_or_else(|| {
+                Failed::new(&format!(
+                    "El desplazamiento (offset) debe ser un entero entre 0 y {MAX_LIST_OFFSET}."
+                ))
+            }),
+    }
+}
+
+fn cursor_arg(args: &Value) -> Result<Option<String>, Failed> {
+    match args.get("cursor") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let text = v
+                .as_str()
+                .map(str::trim)
+                .ok_or_else(|| Failed::new("El cursor de paginación no es válido."))?;
+            if text.is_empty() {
+                return Ok(None);
+            }
+            if text.chars().count() > MAX_CURSOR_CHARS {
+                return Err(Failed::new("El cursor de paginación no es válido."));
+            }
+            Ok(Some(text.to_string()))
+        }
+    }
+}
+
 pub(super) fn uuid_arg(args: &Value, key: &str, fallback: Option<Uuid>) -> Result<Uuid, Failed> {
     match text_arg(args, key) {
         Some(raw) => Uuid::parse_str(&raw).map_err(|_| Failed::new("El id no es válido.")),
@@ -695,10 +734,16 @@ impl DbTools {
         let api_name = self.object_name(args)?;
         let limit = limit_arg(args, 10);
         let search = text_arg(args, "search");
-        let query = match search {
-            Some(ref q) => format!("limit={limit}&q={}", encode_query_component(q)),
-            None => format!("pageSize={limit}"),
-        };
+        let cursor = cursor_arg(args)?;
+        let mut query = format!("limit={limit}");
+        if let Some(ref q) = search {
+            query.push_str("&q=");
+            query.push_str(&encode_query_component(q));
+        }
+        if let Some(ref cur) = cursor {
+            query.push_str("&cursor=");
+            query.push_str(&encode_query_component(cur));
+        }
         // The REST list: visibility, FLS and every cap of the route apply as they do for the UI.
         let page = crate::record_list::list(
             State(self.state.clone()),
@@ -707,6 +752,11 @@ impl DbTools {
             RawQuery(Some(query)),
         )
         .await?;
+        let next_cursor = page
+            .0
+            .get("nextCursor")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
         let mut items = page.0.get("items").cloned().unwrap_or(Value::Array(vec![]));
         if let Some(list) = items.as_array_mut() {
             for item in list {
@@ -722,10 +772,18 @@ impl DbTools {
             }
         }
         let count = items.as_array().map_or(0, Vec::len);
+        let mut data = json!({
+            "objeto": api_name,
+            "registros": items,
+            "hay_mas": next_cursor.is_some(),
+        });
+        if let Some(cur) = next_cursor {
+            data["next_cursor"] = json!(cur);
+        }
         Ok(Found {
             summary: format!("{count} registros de {api_name}"),
             source: format!("Registros de {api_name}"),
-            data: json!({"objeto": api_name, "registros": items}).to_string(),
+            data: data.to_string(),
         })
     }
 
@@ -760,6 +818,7 @@ impl DbTools {
     async fn list_docs(&self, args: &Value) -> Result<Found, Failed> {
         require_arconte(&self.principal, Cap::Read)?;
         let limit = i64::from(limit_arg(args, 10));
+        let offset = offset_arg(args)?;
         let filter = ArconteDocumentFilter {
             status: text_arg(args, "status"),
             search: text_arg(args, "search"),
@@ -771,7 +830,11 @@ impl DbTools {
         };
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let rows = tx
-            .list_arconte_documents(&filter, limit)
+            .list_arconte_documents_page(&filter, None, limit, offset)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let (total, _, _, _) = tx
+            .arconte_document_counts(&filter)
             .await
             .map_err(|e| ApiError::internal(&e))?;
         let docs: Vec<Value> = rows
@@ -793,10 +856,27 @@ impl DbTools {
                 )
             })
             .collect();
+        let shown = i64::try_from(docs.len()).unwrap_or(0);
+        let has_more = offset.saturating_add(shown) < total;
+        let mut data = json!({
+            "documentos": docs,
+            "total": total,
+            "offset": offset,
+            "mostrando": shown,
+            "hay_mas": has_more,
+        });
+        if has_more {
+            data["siguiente_offset"] = json!(offset.saturating_add(shown));
+        }
+        let summary = if total > shown {
+            format!("{shown} de {total} documentos")
+        } else {
+            format!("{shown} documentos")
+        };
         Ok(Found {
-            summary: format!("{} documentos", docs.len()),
+            summary,
             source: "Documentos de Arconte".into(),
-            data: Value::Array(docs).to_string(),
+            data: data.to_string(),
         })
     }
 
@@ -1433,9 +1513,18 @@ impl DbTools {
             ),
         };
         let search = text_arg(args, "search");
+        let cursor = cursor_arg(args)?;
         let limit = i64::from(limit_arg(args, 10));
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        let rows = list_for_assistant(&mut tx, &licence, status, search.as_deref(), limit).await?;
+        let (rows, next_cursor) = list_for_assistant(
+            &mut tx,
+            &licence,
+            status,
+            search.as_deref(),
+            cursor.as_deref(),
+            limit,
+        )
+        .await?;
         let threads: Vec<Value> = rows
             .iter()
             .map(|c| {
@@ -1459,10 +1548,17 @@ impl DbTools {
                 )
             })
             .collect();
+        let mut data = json!({
+            "conversaciones": threads,
+            "hay_mas": next_cursor.is_some(),
+        });
+        if let Some(cur) = next_cursor {
+            data["next_cursor"] = json!(cur);
+        }
         Ok(Found {
-            summary: format!("{} conversaciones", threads.len()),
+            summary: format!("{} conversaciones", rows.len()),
             source: "Consola de chat".into(),
-            data: Value::Array(threads).to_string(),
+            data: data.to_string(),
         })
     }
 
@@ -1505,10 +1601,11 @@ impl DbTools {
             .unwrap_or(false);
         let search = text_arg(args, "search").map(|s| s.to_lowercase());
         let limit = usize::try_from(limit_arg(args, 10)).unwrap_or(10);
+        let offset = usize::try_from(offset_arg(args)?).unwrap_or(0);
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let rows = tx.list_users().await.map_err(|e| ApiError::internal(&e))?;
         let setup_url = users_setup_url_for(&self.principal.capabilities).map(str::to_string);
-        let users: Vec<Value> = rows
+        let matched: Vec<_> = rows
             .into_iter()
             .filter(|u| !active_only || u.is_active)
             .filter(|u| match search.as_deref() {
@@ -1524,6 +1621,11 @@ impl DbTools {
                             .is_some_and(|r| r.to_lowercase().contains(q))
                 }
             })
+            .collect();
+        let total = matched.len();
+        let users: Vec<Value> = matched
+            .into_iter()
+            .skip(offset)
             .take(limit)
             .map(|u| {
                 with_url(
@@ -1539,7 +1641,17 @@ impl DbTools {
                 )
             })
             .collect();
-        let data = with_url(json!({"usuarios": users}), setup_url);
+        let has_more = offset.saturating_add(users.len()) < total;
+        let mut payload = json!({
+            "usuarios": users,
+            "total": total,
+            "offset": offset,
+            "hay_mas": has_more,
+        });
+        if has_more {
+            payload["siguiente_offset"] = json!(offset.saturating_add(users.len()));
+        }
+        let data = with_url(payload, setup_url);
         Ok(Found {
             summary: format!("{} usuarios", users.len()),
             source: "Usuarios".into(),
@@ -1807,6 +1919,47 @@ mod tests {
             list_rec.parameters["properties"]["search"]["type"],
             "string"
         );
+        assert_eq!(
+            list_rec.parameters["properties"]["cursor"]["type"],
+            "string"
+        );
+
+        let list_docs = &tool_defs(&["arconte.list_docs"])[0];
+        assert_eq!(
+            list_docs.parameters["properties"]["offset"]["maximum"],
+            json!(MAX_LIST_OFFSET)
+        );
+
+        let list_thr = &tool_defs(&[LIST_THREADS])[0];
+        assert_eq!(
+            list_thr.parameters["properties"]["cursor"]["type"],
+            "string"
+        );
+
+        let list_usr = &tool_defs(&[USERS_LIST])[0];
+        assert_eq!(
+            list_usr.parameters["properties"]["offset"]["maximum"],
+            json!(MAX_LIST_OFFSET)
+        );
+    }
+
+    #[test]
+    fn list_pagination_args_validate_bounds_and_cursors() {
+        assert_eq!(offset_arg(&json!({})).unwrap(), 0);
+        assert_eq!(offset_arg(&json!({"offset": null})).unwrap(), 0);
+        assert_eq!(offset_arg(&json!({"offset": 40})).unwrap(), 40);
+        assert!(offset_arg(&json!({"offset": -1})).is_err());
+        assert!(offset_arg(&json!({"offset": MAX_LIST_OFFSET + 1})).is_err());
+        assert!(offset_arg(&json!({"offset": "20"})).is_err());
+
+        assert_eq!(cursor_arg(&json!({})).unwrap(), None);
+        assert_eq!(cursor_arg(&json!({"cursor": "  "})).unwrap(), None);
+        assert_eq!(
+            cursor_arg(&json!({"cursor": "abc123"})).unwrap().as_deref(),
+            Some("abc123")
+        );
+        assert!(cursor_arg(&json!({"cursor": 123})).is_err());
+        assert!(cursor_arg(&json!({"cursor": "x".repeat(MAX_CURSOR_CHARS + 1)})).is_err());
     }
 
     #[test]
