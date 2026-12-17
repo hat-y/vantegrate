@@ -109,7 +109,7 @@ export function PermissionSetsPage({
 
   const goList = () => {
     setMode({ kind: 'list' });
-    router.push('/setup/administracion/permission-sets');
+    router.push('/setup/administracion/permission-sets', { scroll: false });
   };
 
   const openCreate = () => setCloneState({ source: null });
@@ -123,6 +123,7 @@ export function PermissionSetsPage({
     }
     router.replace(
       `/setup/administracion/permission-sets?${params.toString()}`,
+      { scroll: false },
     );
   };
 

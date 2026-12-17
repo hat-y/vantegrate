@@ -189,7 +189,7 @@ export function PermissionSetGroupsPage({
 
   const goList = () => {
     setMode({ kind: 'list' });
-    router.push(LIST_HREF);
+    router.push(LIST_HREF, { scroll: false });
   };
 
   const openCreate = () => {
@@ -201,7 +201,7 @@ export function PermissionSetGroupsPage({
     setDefaultApp(null);
     setDefaultAppError(null);
     setMode({ kind: 'create' });
-    router.push(`${LIST_HREF}?new=1`);
+    router.push(`${LIST_HREF}?new=1`, { scroll: false });
   };
 
   const openClone = (source: PermissionSetGroupDto) => {
@@ -213,7 +213,7 @@ export function PermissionSetGroupsPage({
     setDefaultApp(source.defaultAppSlug ?? null);
     setDefaultAppError(null);
     setMode({ kind: 'create', cloneFrom: source });
-    router.push(`${LIST_HREF}?new=1`);
+    router.push(`${LIST_HREF}?new=1`, { scroll: false });
   };
 
   const pushDetailUrl = (groupKey: string, pane: GroupDetailPane) => {
@@ -222,7 +222,7 @@ export function PermissionSetGroupsPage({
     for (const [k, v] of Object.entries(groupDetailPaneSearchParams(pane))) {
       params.set(k, v);
     }
-    router.replace(`${LIST_HREF}?${params.toString()}`);
+    router.replace(`${LIST_HREF}?${params.toString()}`, { scroll: false });
   };
 
   const openDetail = (group: PermissionSetGroupDto) => {

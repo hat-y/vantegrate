@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
@@ -12,6 +12,8 @@ import {
 import { orderForBar } from '@/core/tabs/orderForBar';
 import { SuiteBarIcons } from '@/core/components/ui/SuiteBarIcons';
 import { AppLauncher } from '@/core/navigation/AppLauncher';
+import { MobileBottomNav } from '@/core/navigation/MobileBottomNav';
+import { MobileAppsDrawer } from '@/core/navigation/MobileAppsDrawer';
 import { ActiveAppBadge } from '@/core/components/ui/ActiveAppBadge';
 import GlobalSearch from '@/core/components/ui/GlobalSearch';
 import { UserProfileDropdown } from '@/core/components/ui/UserProfileDropdown';
@@ -48,6 +50,38 @@ export default function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const tabs = useTabs();
+  const [vantiosOpen, setVantiosOpen] = useState(false);
+  const [appsDrawerOpen, setAppsDrawerOpen] = useState(false);
+
+  const handleVantiosOpenChange = useCallback((next: boolean) => {
+    setVantiosOpen(next);
+    if (next) setAppsDrawerOpen(false);
+  }, []);
+
+  const handleToggleVantios = useCallback(() => {
+    setVantiosOpen((prev) => {
+      const next = !prev;
+      if (next) setAppsDrawerOpen(false);
+      return next;
+    });
+  }, []);
+
+  const handleToggleApps = useCallback(() => {
+    setAppsDrawerOpen((prev) => {
+      const next = !prev;
+      if (next) setVantiosOpen(false);
+      return next;
+    });
+  }, []);
+
+  const handleCloseApps = useCallback(() => {
+    setAppsDrawerOpen(false);
+  }, []);
+
+  const handleMobileNavigate = useCallback(() => {
+    setAppsDrawerOpen(false);
+    setVantiosOpen(false);
+  }, []);
   // `useLogout` is intentionally not wired into AppShell directly; the
   // UserProfileDropdown owns the logout click handler. Keep the import
   // path available for the future "Lock session" action and reference
@@ -232,8 +266,8 @@ export default function AppShell({
       <main
         className={
           pathname?.startsWith('/setup')
-            ? '@container/workspace relative w-full flex-1'
-            : '@container/workspace relative mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8'
+            ? '@container/workspace relative w-full flex-1 pb-20 md:pb-0'
+            : '@container/workspace relative mx-auto w-full max-w-7xl flex-1 px-4 py-8 pb-24 sm:px-6 md:pb-8 lg:px-8'
         }
       >
         <section
@@ -245,8 +279,28 @@ export default function AppShell({
           {children}
         </section>
       </main>
+      <MobileBottomNav
+        vantios={vantios}
+        vantiosOpen={vantiosOpen}
+        onToggleVantios={handleToggleVantios}
+        appsOpen={appsDrawerOpen}
+        onToggleApps={handleToggleApps}
+        onNavigate={handleMobileNavigate}
+      />
+      <MobileAppsDrawer
+        open={appsDrawerOpen}
+        onClose={handleCloseApps}
+        canManageSetup={canManageSetup}
+      />
       {actingAsName ? <LoginAsBanner userName={actingAsName} /> : null}
-      {vantios ? <VantiosChat username={username} /> : null}
+      {vantios ? (
+        <VantiosChat
+          username={username}
+          open={vantiosOpen}
+          onOpenChange={handleVantiosOpenChange}
+          embeddedInBottomNav
+        />
+      ) : null}
     </div>
   );
 }

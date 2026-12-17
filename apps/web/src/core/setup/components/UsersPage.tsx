@@ -40,8 +40,8 @@ export function UsersPage() {
 
   const selectedId = searchParams?.get(USER_PARAM) ?? null;
   const open = (user: AssignableUser) =>
-    router.push(`${pathname}?${USER_PARAM}=${encodeURIComponent(user.id)}`);
-  const backToList = () => router.push(pathname);
+    router.push(`${pathname}?${USER_PARAM}=${encodeURIComponent(user.id)}`, { scroll: false });
+  const backToList = () => router.push(pathname, { scroll: false });
   const selected = selectedId ? users.data?.find((u) => u.id === selectedId) : undefined;
 
   const forbidden = !!users.error && (users.error as SetupApiError).status === 403;

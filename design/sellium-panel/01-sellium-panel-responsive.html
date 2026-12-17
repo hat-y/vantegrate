@@ -1,0 +1,1531 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vantegrate — Mockup Panel de Sellium Responsive</title>
+  <style>
+    :root {
+      --bg-stage: #EAE6DD;
+      --canvas: #F7F5F1;
+      --surface: #FFFFFF;
+      --surface-alt: #F1F5F9;
+      --surface-warm: #F5F0E8;
+      --navy: #0B1058;
+      --amber: #FCA811;
+      --amber-soft: #FEF3C7;
+      --amber-ink: #B45309;
+      --sellium: #12B886;
+      --sellium-strong: #0E8A66;
+      --sellium-soft: #D1FAE5;
+      --danger: #DC2626;
+      --danger-soft: #FEE2E2;
+      --muted: #5C6470;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --vantios-w: 416px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-stage);
+      color: var(--navy);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+
+    /* Mockup Control Toolbar */
+    .mockup-bar {
+      position: sticky;
+      top: 0;
+      z-index: 90;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 1px 4px rgba(11, 16, 88, 0.06);
+    }
+    .mockup-title h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+    .mockup-title p {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .mockup-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .seg-group {
+      display: inline-flex;
+      gap: 3px;
+      background: var(--surface-alt);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .seg-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .seg-btn:hover { color: var(--navy); }
+    .seg-btn.active {
+      background: var(--navy);
+      color: #FFFFFF;
+    }
+    .seg-btn.vantios-active {
+      background: var(--amber);
+      color: var(--navy);
+    }
+    .status-pill {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--navy);
+      background: #FFF8EB;
+      border: 1px solid #FDE68A;
+      padding: 6px 10px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+
+    /* Stage & Simulated Frame */
+    .stage {
+      padding: 18px 16px 32px;
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+    }
+    .device-frame {
+      position: relative;
+      width: 1280px;
+      height: 780px;
+      background: var(--canvas);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 18px 42px rgba(11, 16, 88, 0.14);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      transition: width 180ms ease, border-radius 180ms ease;
+    }
+    .device-frame.vp-desktop { width: 1440px; }
+    .device-frame.vp-laptop { width: 1280px; }
+    .device-frame.vp-mobile {
+      width: 390px;
+      height: 780px;
+      border: 8px solid #0F172A;
+      border-radius: 30px;
+    }
+
+    /* AppBar + Workspace Tab Rail */
+    .app-header {
+      height: 56px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 24px;
+      z-index: 30;
+    }
+    .vp-mobile .app-header { padding: 0 14px; }
+    .app-header-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .wordmark {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.025em;
+      color: var(--navy);
+    }
+    .wordmark-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 2.5px solid var(--amber);
+      display: inline-block;
+    }
+    .launcher-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--navy);
+      background: var(--surface);
+    }
+    .vp-mobile .launcher-pill { display: none; }
+    .global-search {
+      flex: 1;
+      max-width: 320px;
+      height: 36px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .vp-mobile .global-search { display: none; }
+    .app-header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .gear-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--navy);
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+    }
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .vp-mobile .user-chip-text { display: none; }
+    .avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      background: var(--navy);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 12px;
+      display: grid;
+      place-items: center;
+    }
+
+    .tab-rail {
+      height: 56px;
+      flex-shrink: 0;
+      background: var(--surface-warm);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 0 24px;
+    }
+    .vp-mobile .tab-rail { display: none; }
+    .app-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--navy);
+      padding-right: 14px;
+      border-right: 1px solid var(--border-strong);
+    }
+    .app-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--sellium-soft);
+      color: var(--sellium-strong);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 12px;
+    }
+    .rail-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 100%;
+    }
+    .rail-tab {
+      height: 100%;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--muted);
+      border-bottom: 2px solid transparent;
+    }
+    .rail-tab.active {
+      color: var(--navy);
+      font-weight: 700;
+      border-bottom-color: var(--navy);
+    }
+
+    /* Main Workspace + Container Queries */
+    .shell-body {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+    main.workspace {
+      container-type: inline-size;
+      container-name: workspace;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      overflow-y: auto;
+      background: var(--canvas);
+    }
+    .device-frame:not(.vp-mobile).vantios-open main.workspace {
+      width: calc(100% - var(--vantios-w));
+      flex: 0 0 calc(100% - var(--vantios-w));
+    }
+    .vp-mobile main.workspace { padding-bottom: 84px; }
+
+    .panel-wrap {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 28px 28px 88px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    /* Header row */
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .panel-header h2 {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--navy);
+    }
+    .panel-header p {
+      margin: 4px 0 0 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 7px 13px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--navy);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--surface-alt); }
+    .btn-primary {
+      border-color: var(--navy);
+      background: var(--navy);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { opacity: 0.94; background: var(--navy); }
+
+    .section-label {
+      margin: 0 0 10px 0;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    /* Priority Action KPI Grid: 1 -> 2 -> 4 columns */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    @container workspace (min-width: 520px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @container workspace (min-width: 960px) {
+      .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+
+    .kpi-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      text-decoration: none;
+      color: inherit;
+      box-shadow: 0 1px 3px rgba(11, 16, 88, 0.04);
+      overflow: hidden;
+      transition: border-color 140ms ease, transform 140ms ease;
+    }
+    .kpi-card:hover {
+      border-color: var(--navy);
+      transform: translateY(-1px);
+    }
+    .kpi-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .kpi-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+    .kpi-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .tone-danger .kpi-icon { background: var(--danger-soft); color: var(--danger); }
+    .tone-amber .kpi-icon { background: var(--amber-soft); color: var(--amber-ink); }
+    .tone-emerald .kpi-icon { background: var(--sellium-soft); color: var(--sellium-strong); }
+    .tone-navy .kpi-icon { background: #E0E7FF; color: var(--navy); }
+    .kpi-val {
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      font-variant-numeric: tabular-nums;
+      color: var(--navy);
+      line-height: 1.1;
+    }
+    .kpi-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      padding-top: 8px;
+      border-top: 1px solid #F1F5F9;
+    }
+    .kpi-cta {
+      font-weight: 600;
+      color: var(--navy);
+    }
+
+    /* Operational Split: 1 -> 2 columns */
+    .split-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @container workspace (min-width: 760px) {
+      .split-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .panel-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(11, 16, 88, 0.04);
+    }
+    .panel-card-head {
+      padding: 15px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .panel-card-head h3 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+    .panel-card-head span.sub {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .card-link {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--navy);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .card-link:hover { text-decoration: underline; }
+
+    /* Conversation Queue Rows */
+    .queue-list {
+      list-style: none;
+      margin: 0;
+      padding: 6px 10px 10px;
+    }
+    .queue-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 10px;
+      border-radius: 10px;
+      text-decoration: none;
+      color: var(--navy);
+      transition: background 120ms ease;
+    }
+    .queue-row:hover { background: var(--surface-alt); }
+    .queue-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .queue-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .queue-name {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .queue-desc {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .queue-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .count-pill {
+      min-width: 34px;
+      text-align: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      background: var(--surface-alt);
+      color: var(--navy);
+    }
+    .count-pill.alert {
+      background: var(--amber-soft);
+      color: var(--amber-ink);
+    }
+
+    /* Low Stock List */
+    .stock-list {
+      list-style: none;
+      margin: 0;
+      padding: 6px 18px 14px;
+    }
+    .stock-row {
+      padding: 11px 0;
+      border-top: 1px solid #F1F5F9;
+    }
+    .stock-row:first-child { border-top: 0; }
+    .stock-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 6px;
+    }
+    .stock-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--navy);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .stock-qty {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--danger);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .bar-track {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--amber);
+    }
+    .bar-fill.zero {
+      width: 6% !important;
+      background: var(--danger);
+    }
+
+    /* Catalog Summary Strip */
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    @container workspace (min-width: 520px) {
+      .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .summary-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      text-decoration: none;
+      color: inherit;
+      box-shadow: 0 1px 3px rgba(11, 16, 88, 0.04);
+    }
+    .summary-card:hover { border-color: var(--navy); }
+    .summary-meta strong {
+      display: block;
+      font-size: 14px;
+      color: var(--navy);
+    }
+    .summary-meta span {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .summary-num {
+      font-size: 26px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--navy);
+    }
+
+    @container workspace (max-width: 519px) {
+      .panel-wrap { padding: 18px 16px 92px; gap: 18px; }
+      .panel-header { align-items: flex-start; }
+      .panel-header h2 { font-size: 22px; }
+      .cta-desktop-only { display: none; }
+      .header-actions { width: auto; }
+      .header-actions .btn { padding: 6px 11px; min-height: 34px; font-size: 12.5px; }
+    }
+
+    /* VantiOS Panel, FAB & Unified Mobile Bottom Navigation */
+    .vantios-panel {
+      display: none;
+      width: var(--vantios-w);
+      flex: 0 0 var(--vantios-w);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      flex-direction: column;
+      box-shadow: -8px 0 24px rgba(11, 16, 88, 0.08);
+      z-index: 25;
+    }
+    .device-frame:not(.vp-mobile).vantios-open .vantios-panel { display: flex; }
+    .vantios-fab {
+      position: absolute;
+      right: 24px;
+      bottom: 24px;
+      z-index: 35;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1px solid #E7E2D9;
+      background: #FFFFFF;
+      box-shadow: 0 8px 22px rgba(11, 16, 88, 0.16);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .device-frame.vp-mobile .vantios-fab,
+    .device-frame.vantios-open .vantios-fab { display: none; }
+    .v-glyph {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2.5px solid var(--amber);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: var(--navy);
+    }
+    .mobile-bottom-nav {
+      display: none;
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 66px;
+      padding: 0 4px 6px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -4px 16px rgba(11, 16, 88, 0.08);
+      z-index: 50;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      align-items: end;
+      gap: 2px;
+    }
+    .device-frame.vp-mobile .mobile-bottom-nav { display: grid; }
+    .mob-nav-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      position: relative;
+      height: 56px;
+      padding: 6px 2px 2px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      min-width: 0;
+    }
+    .mob-nav-btn:hover { color: var(--navy); }
+    .mob-nav-btn.active {
+      color: var(--navy);
+      font-weight: 700;
+    }
+    .mob-nav-btn.active::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 24px;
+      height: 3px;
+      border-radius: 0 0 999px 999px;
+      background: var(--navy);
+    }
+    .mob-nav-label {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 1.1;
+    }
+    .vantios-tab-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 0 0 2px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--navy);
+      cursor: pointer;
+    }
+    .vantios-tab-disc {
+      width: 52px;
+      height: 52px;
+      margin-top: -20px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 1px solid #E7E2D9;
+      box-shadow: 0 6px 16px rgba(11, 16, 88, 0.16);
+      display: grid;
+      place-items: center;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .device-frame.vantios-open .vantios-tab-disc {
+      border-color: var(--amber);
+      box-shadow: 0 6px 18px rgba(252, 168, 17, 0.28);
+    }
+
+    /* Mobile Bottom Sheets (VantiOS + Apps Drawer) */
+    .vantios-mobile-sheet,
+    .apps-mobile-sheet {
+      display: none;
+      position: absolute;
+      inset: 56px 0 0 0;
+      z-index: 60;
+      background: rgba(11, 16, 88, 0.36);
+      align-items: flex-end;
+    }
+    .device-frame.vp-mobile.vantios-open .vantios-mobile-sheet { display: flex; }
+    .device-frame.vp-mobile.apps-open .apps-mobile-sheet { display: flex; }
+    .vantios-sheet-card {
+      width: 100%;
+      height: 92%;
+      background: var(--surface);
+      border-radius: 18px 18px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 -8px 28px rgba(11, 16, 88, 0.18);
+    }
+    .apps-sheet-card {
+      width: 100%;
+      max-height: 84%;
+      background: var(--surface);
+      border-radius: 18px 18px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 -8px 28px rgba(11, 16, 88, 0.18);
+    }
+    .sheet-grab {
+      padding: 8px 0 2px;
+      display: flex;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .sheet-grab i {
+      width: 36px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      display: block;
+    }
+    .apps-sheet-body {
+      padding: 14px 16px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .apps-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .app-switch-card {
+      appearance: none;
+      text-align: left;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+      background: var(--surface);
+      color: var(--navy);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .app-switch-card:hover { border-color: var(--border-strong); background: var(--surface-alt); }
+    .app-switch-card.active {
+      border-color: var(--navy);
+      background: #F8FAFC;
+      box-shadow: inset 0 0 0 1px var(--navy);
+    }
+    .app-switch-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .app-switch-badge {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .app-switch-badge.sellium { background: var(--sellium-soft); color: var(--sellium-strong); }
+    .app-switch-badge.arconte { background: var(--amber-soft); color: var(--amber-ink); }
+    .active-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--navy);
+      color: #FFFFFF;
+    }
+    .app-switch-card strong { font-size: 13.5px; display: block; }
+    .app-switch-card span.desc { font-size: 11.5px; color: var(--muted); display: block; line-height: 1.3; }
+    .sheet-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sheet-tab-row {
+      appearance: none;
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: var(--surface);
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sheet-tab-row:hover { background: var(--surface-alt); }
+    .sheet-tab-row.active {
+      border-color: var(--navy);
+      background: var(--surface-alt);
+    }
+    .sheet-tab-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .pin-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface-warm);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .sheet-setup-row {
+      appearance: none;
+      width: 100%;
+      border: 1px dashed var(--border-strong);
+      border-radius: 11px;
+      padding: 11px 12px;
+      background: var(--canvas);
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .sheet-setup-row:hover { background: var(--surface-alt); }
+    .v-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .v-head-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .icon-close {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      color: var(--navy);
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .v-body {
+      flex: 1;
+      padding: 20px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .v-sugg {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--navy);
+      background: var(--surface);
+    }
+    .v-composer {
+      margin: 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: var(--muted);
+      background: var(--surface);
+    }
+  </style>
+</head>
+<body>
+  <header class="mockup-bar">
+    <div class="mockup-title">
+      <h1>Sellium Panel + Barra Móvil Unificada</h1>
+      <p>Rediseño del Panel usando <code>SelliumPanelDto</code> + Bottom Nav de 5 slots con <strong>VantiOS</strong>, pestañas directas y drawer de <strong>Aplicaciones</strong>.</p>
+    </div>
+    <div class="mockup-controls">
+      <div class="seg-group" role="group" aria-label="Tamaño de pantalla">
+        <button class="seg-btn" data-vp="desktop" type="button">Desktop (1440px)</button>
+        <button class="seg-btn" data-vp="laptop" type="button">Laptop (1280px)</button>
+        <button class="seg-btn active" data-vp="mobile" type="button">Mobile (390px)</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Estado de VantiOS">
+        <button class="seg-btn active" data-v="closed" type="button">VantiOS cerrado</button>
+        <button class="seg-btn" data-v="open" type="button">VantiOS abierto</button>
+      </div>
+      <span class="status-pill" id="layout-status">Mobile 390px · Barra inferior unificada (5 slots)</span>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="device-frame vp-mobile" id="device-frame">
+      <!-- App Header -->
+      <div class="app-header">
+        <div class="app-header-left">
+          <div class="wordmark">Vantegrate<span class="wordmark-dot"></span></div>
+          <div class="launcher-pill">⊞ Aplicaciones ▾</div>
+        </div>
+        <div class="global-search">
+          <span>Buscar…</span>
+          <span>⌘K</span>
+        </div>
+        <div class="app-header-right">
+          <div class="gear-btn">⚙</div>
+          <div class="user-chip">
+            <div class="user-chip-text">
+              <strong style="display:block;color:var(--navy)">Bravik Admin</strong>
+              <span style="color:var(--muted)">Administrador del sistema</span>
+            </div>
+            <div class="avatar">B</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Workspace Tab Rail (Desktop / Laptop) -->
+      <div class="tab-rail">
+        <div class="app-badge" id="rail-app-badge"><span class="app-dot">S</span> Sellium</div>
+        <div class="rail-tabs" id="rail-tabs">
+          <span class="rail-tab active">Panel</span>
+          <span class="rail-tab">Consola</span>
+          <span class="rail-tab">Pedidos</span>
+          <span class="rail-tab">Clientes</span>
+          <span class="rail-tab">Productos</span>
+        </div>
+      </div>
+
+      <div class="shell-body">
+        <main class="workspace" id="sim-main">
+          <div class="panel-wrap">
+            <!-- Panel Header -->
+            <div class="panel-header">
+              <div>
+                <h2>Panel de Sellium</h2>
+                <p>Resumen operativo en tiempo real de conversaciones, pedidos y stock.</p>
+              </div>
+              <div class="header-actions">
+                <button class="btn" id="refresh-btn" type="button">↻ Actualizar</button>
+                <a class="btn btn-primary cta-desktop-only" href="#consola" onclick="return false;">Ir a Consola →</a>
+              </div>
+            </div>
+
+            <!-- Priority KPIs -->
+            <div>
+              <h3 class="section-label">Atención prioritaria</h3>
+              <div class="kpi-grid">
+                <a class="kpi-card tone-danger" href="#needs" onclick="return false;">
+                  <div class="kpi-top">
+                    <span class="kpi-title">Necesitan una persona</span>
+                    <span class="kpi-icon">!</span>
+                  </div>
+                  <div class="kpi-val">3</div>
+                  <div class="kpi-foot"><span>Conversaciones derivadas</span><span class="kpi-cta">Ver →</span></div>
+                </a>
+
+                <a class="kpi-card tone-navy" href="#unassigned" onclick="return false;">
+                  <div class="kpi-top">
+                    <span class="kpi-title">Sin asignar</span>
+                    <span class="kpi-icon">◎</span>
+                  </div>
+                  <div class="kpi-val">12</div>
+                  <div class="kpi-foot"><span>Esperando agente o dueño</span><span class="kpi-cta">Ver →</span></div>
+                </a>
+
+                <a class="kpi-card tone-amber" href="#orders" onclick="return false;">
+                  <div class="kpi-top">
+                    <span class="kpi-title">Pedidos por confirmar</span>
+                    <span class="kpi-icon">✓</span>
+                  </div>
+                  <div class="kpi-val">4</div>
+                  <div class="kpi-foot"><span>Pendientes de revisión</span><span class="kpi-cta">Ver pedidos →</span></div>
+                </a>
+
+                <a class="kpi-card tone-danger" href="#stock" onclick="return false;">
+                  <div class="kpi-top">
+                    <span class="kpi-title">Productos con stock bajo</span>
+                    <span class="kpi-icon">↘</span>
+                  </div>
+                  <div class="kpi-val">2</div>
+                  <div class="kpi-foot"><span>Debajo del mínimo</span><span class="kpi-cta">Ver catálogo →</span></div>
+                </a>
+              </div>
+            </div>
+
+            <!-- Operational Split -->
+            <div class="split-grid">
+              <!-- Conversations Breakdown -->
+              <section class="panel-card" aria-label="Conversaciones">
+                <div class="panel-card-head">
+                  <div>
+                    <h3>Conversaciones</h3>
+                    <span class="sub">Colas activas en Consola</span>
+                  </div>
+                  <a class="card-link" href="#consola" onclick="return false;">Abrir consola →</a>
+                </div>
+                <ul class="queue-list">
+                  <li>
+                    <a class="queue-row" href="#needs" onclick="return false;">
+                      <div class="queue-left">
+                        <span class="queue-dot" style="background:var(--danger)"></span>
+                        <div>
+                          <span class="queue-name">Necesitan una persona</span>
+                          <span class="queue-desc">Derivadas desde el asistente</span>
+                        </div>
+                      </div>
+                      <div class="queue-right">
+                        <span class="count-pill alert">3</span>
+                        <span style="color:var(--muted)">›</span>
+                      </div>
+                    </a>
+                  </li>
+                  <li>
+                    <a class="queue-row" href="#unread" onclick="return false;">
+                      <div class="queue-left">
+                        <span class="queue-dot" style="background:var(--amber)"></span>
+                        <div>
+                          <span class="queue-name">No leídas</span>
+                          <span class="queue-desc">Mensajes nuevos sin respuesta</span>
+                        </div>
+                      </div>
+                      <div class="queue-right">
+                        <span class="count-pill">5</span>
+                        <span style="color:var(--muted)">›</span>
+                      </div>
+                    </a>
+                  </li>
+                  <li>
+                    <a class="queue-row" href="#unassigned" onclick="return false;">
+                      <div class="queue-left">
+                        <span class="queue-dot" style="background:var(--navy)"></span>
+                        <div>
+                          <span class="queue-name">Sin asignar</span>
+                          <span class="queue-desc">Pendientes de tomar</span>
+                        </div>
+                      </div>
+                      <div class="queue-right">
+                        <span class="count-pill">12</span>
+                        <span style="color:var(--muted)">›</span>
+                      </div>
+                    </a>
+                  </li>
+                  <li>
+                    <a class="queue-row" href="#open" onclick="return false;">
+                      <div class="queue-left">
+                        <span class="queue-dot" style="background:var(--sellium)"></span>
+                        <div>
+                          <span class="queue-name">Abiertas</span>
+                          <span class="queue-desc">Total en curso</span>
+                        </div>
+                      </div>
+                      <div class="queue-right">
+                        <span class="count-pill">19</span>
+                        <span style="color:var(--muted)">›</span>
+                      </div>
+                    </a>
+                  </li>
+                  <li>
+                    <a class="queue-row" href="#mine" onclick="return false;">
+                      <div class="queue-left">
+                        <span class="queue-dot" style="background:var(--muted)"></span>
+                        <div>
+                          <span class="queue-name">Asignadas a mí</span>
+                          <span class="queue-desc">Conversaciones tuyas activas</span>
+                        </div>
+                      </div>
+                      <div class="queue-right">
+                        <span class="count-pill">2</span>
+                        <span style="color:var(--muted)">›</span>
+                      </div>
+                    </a>
+                  </li>
+                </ul>
+              </section>
+
+              <!-- Low Stock Products -->
+              <section class="panel-card" aria-label="Stock bajo">
+                <div class="panel-card-head">
+                  <div>
+                    <h3>Productos con stock bajo</h3>
+                    <span class="sub">Primeros 5 artículos debajo del mínimo</span>
+                  </div>
+                  <a class="card-link" href="#productos" onclick="return false;">Ver todos →</a>
+                </div>
+                <ul class="stock-list">
+                  <li class="stock-row">
+                    <div class="stock-top">
+                      <span class="stock-name">Yerba Mate Orgánica 1 kg</span>
+                      <span class="stock-qty">Disponible 2 · Mínimo 10</span>
+                    </div>
+                    <div class="bar-track"><div class="bar-fill" style="width:20%"></div></div>
+                  </li>
+                  <li class="stock-row">
+                    <div class="stock-top">
+                      <span class="stock-name">Azúcar Mascabo 500 g</span>
+                      <span class="stock-qty">Disponible 0 · Mínimo 5</span>
+                    </div>
+                    <div class="bar-track"><div class="bar-fill zero"></div></div>
+                  </li>
+                </ul>
+              </section>
+            </div>
+
+            <!-- Catalog Summary -->
+            <div>
+              <h3 class="section-label">Catálogo y cartera</h3>
+              <div class="summary-grid">
+                <a class="summary-card" href="#clientes" onclick="return false;">
+                  <div class="summary-meta">
+                    <strong>Clientes</strong>
+                    <span>Total registrados en Sellium →</span>
+                  </div>
+                  <span class="summary-num">321</span>
+                </a>
+                <a class="summary-card" href="#productos" onclick="return false;">
+                  <div class="summary-meta">
+                    <strong>Productos activos</strong>
+                    <span>Disponibles para pedidos y catálogo →</span>
+                  </div>
+                  <span class="summary-num">45</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <!-- Docked VantiOS Panel -->
+        <aside class="vantios-panel" aria-label="VantiOS">
+          <div class="v-head">
+            <div class="v-head-left">
+              <div class="v-glyph" style="width:28px;height:28px;font-size:13px">V</div>
+              <div>
+                <strong style="display:block;font-size:13px">VantiOS</strong>
+                <span style="font-size:11px;color:var(--muted)">Sellium · Panel</span>
+              </div>
+            </div>
+            <button class="icon-close" id="close-vantios-desktop" type="button" aria-label="Cerrar VantiOS">×</button>
+          </div>
+          <div class="v-body">
+            <strong style="font-size:16px">Hola, Bravik</strong>
+            <span style="font-size:13px;color:var(--muted)">El panel reorganiza las tarjetas a 2 columnas automáticamente para aprovechar los 864 px.</span>
+            <div class="v-sugg">¿Qué conversaciones están esperando respuesta?</div>
+            <div class="v-sugg">¿Qué pedidos siguen sin confirmar?</div>
+            <div class="v-sugg">¿Qué productos conviene reponer hoy?</div>
+          </div>
+          <div class="v-composer">Preguntá sobre Panel…</div>
+        </aside>
+      </div>
+
+      <!-- Desktop/Laptop Floating VantiOS Button -->
+      <button class="vantios-fab" id="open-vantios-fab" type="button" aria-label="Abrir VantiOS">
+        <div class="v-glyph">V</div>
+      </button>
+
+      <!-- Unified Mobile Bottom Navigation Bar (5 slots: 2 Tabs + VantiOS + 1 Tab + Apps) -->
+      <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Navegación móvil">
+        <button class="mob-nav-btn active" id="mob-slot-0" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span class="mob-nav-label">Panel</span>
+        </button>
+
+        <button class="mob-nav-btn" id="mob-slot-1" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="mob-nav-label">Consola</span>
+        </button>
+
+        <button class="vantios-tab-btn" id="open-vantios-mobile" type="button" aria-label="Abrir VantiOS">
+          <span class="vantios-tab-disc"><span class="v-glyph">V</span></span>
+          <span>VantiOS</span>
+        </button>
+
+        <button class="mob-nav-btn" id="mob-slot-3" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+          <span class="mob-nav-label">Pedidos</span>
+        </button>
+
+        <button class="mob-nav-btn" id="open-apps-mobile" type="button" aria-label="Abrir Aplicaciones">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="mob-nav-label">Apps</span>
+        </button>
+      </nav>
+
+      <!-- Mobile Aplicaciones & Pestañas Sheet -->
+      <div class="apps-mobile-sheet" id="apps-mobile-sheet" role="dialog" aria-label="Aplicaciones">
+        <div class="apps-sheet-card">
+          <div class="sheet-grab" aria-hidden="true"><i></i></div>
+          <div class="v-head">
+            <div>
+              <strong style="display:block;font-size:15px">Aplicaciones</strong>
+              <span style="font-size:12px;color:var(--muted)">Cambiá de app o abrí cualquier pestaña</span>
+            </div>
+            <button class="icon-close" id="close-apps-mobile" type="button" aria-label="Cerrar Aplicaciones">×</button>
+          </div>
+          <div class="apps-sheet-body">
+            <div>
+              <h4 class="section-label">Tus aplicaciones</h4>
+              <div class="apps-grid" id="sheet-apps-grid"></div>
+            </div>
+            <div>
+              <h4 class="section-label" id="sheet-tabs-heading">Pestañas de Sellium</h4>
+              <div class="sheet-list" id="sheet-tabs-list"></div>
+            </div>
+            <div>
+              <h4 class="section-label">Administración</h4>
+              <button class="sheet-setup-row" id="sheet-setup-btn" type="button">
+                <div>
+                  <strong style="display:block;font-size:13.5px">⚙ Configuración</strong>
+                  <span style="font-size:11.5px;color:var(--muted)">Empresa, permisos, integraciones y apps</span>
+                </div>
+                <span style="color:var(--muted);font-weight:700">›</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile VantiOS Sheet -->
+      <div class="vantios-mobile-sheet" id="vantios-mobile-sheet">
+        <div class="vantios-sheet-card">
+          <div class="v-head">
+            <div class="v-head-left">
+              <div class="v-glyph" style="width:28px;height:28px;font-size:13px">V</div>
+              <div>
+                <strong style="display:block;font-size:13px">VantiOS</strong>
+                <span style="font-size:11px;color:var(--muted)">Sellium · Mobile</span>
+              </div>
+            </div>
+            <button class="icon-close" id="close-vantios-mobile" type="button" aria-label="Cerrar VantiOS">×</button>
+          </div>
+          <div class="v-body">
+            <strong style="font-size:16px">Hola, Bravik</strong>
+            <span style="font-size:13px;color:var(--muted)">En mobile las tarjetas se apilan en 1 columna y la barra inferior reúne las pestañas clave, VantiOS y el selector de Aplicaciones.</span>
+            <div class="v-sugg">¿Qué conversaciones están esperando respuesta?</div>
+            <div class="v-sugg">¿Qué pedidos siguen sin confirmar?</div>
+          </div>
+          <div class="v-composer">Preguntá sobre Panel…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const APPS = {
+      sellium: {
+        name: 'Sellium',
+        desc: 'Ventas, consola y stock',
+        short: 'S',
+        badgeClass: 'sellium',
+        tabs: [
+          { id: 'panel', label: 'Panel', mobileLabel: 'Panel', pinned: true, icon: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>' },
+          { id: 'consola', label: 'Consola', mobileLabel: 'Consola', pinned: true, icon: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' },
+          { id: 'pedidos', label: 'Pedidos', mobileLabel: 'Pedidos', pinned: true, icon: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>' },
+          { id: 'clientes', label: 'Clientes', mobileLabel: 'Clientes', pinned: false, icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>' },
+          { id: 'productos', label: 'Productos', mobileLabel: 'Productos', pinned: false, icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>' },
+        ],
+      },
+      arconte: {
+        name: 'Arconte',
+        desc: 'Documentos y estadísticas',
+        short: 'A',
+        badgeClass: 'arconte',
+        tabs: [
+          { id: 'mesa', label: 'Mesa de entrada', mobileLabel: 'Mesa', pinned: true, icon: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>' },
+          { id: 'estadisticas', label: 'Estadísticas', mobileLabel: 'Stats', pinned: true, icon: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>' },
+          { id: 'consola', label: 'Consola', mobileLabel: 'Consola', pinned: true, icon: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>' },
+        ],
+      },
+    };
+
+    const state = { viewport: 'mobile', vantiosOpen: false, appsOpen: false, app: 'sellium', activeTab: 'panel' };
+    const frame = document.getElementById('device-frame');
+    const statusPill = document.getElementById('layout-status');
+    const railAppBadge = document.getElementById('rail-app-badge');
+    const railTabs = document.getElementById('rail-tabs');
+    const slotIds = ['mob-slot-0', 'mob-slot-1', 'mob-slot-3'];
+
+    function sync() {
+      const appCfg = APPS[state.app];
+      const pinnedTabs = appCfg.tabs.filter(t => t.pinned).slice(0, 3);
+
+      frame.classList.remove('vp-desktop', 'vp-laptop', 'vp-mobile', 'vantios-open', 'apps-open');
+      frame.classList.add(`vp-${state.viewport}`);
+      if (state.vantiosOpen) frame.classList.add('vantios-open');
+      if (state.viewport === 'mobile' && state.appsOpen) frame.classList.add('apps-open');
+
+      document.querySelectorAll('[data-vp]').forEach(b => b.classList.toggle('active', b.dataset.vp === state.viewport));
+      document.querySelectorAll('[data-v]').forEach(b => {
+        const isOpenBtn = b.dataset.v === 'open';
+        const active = isOpenBtn === state.vantiosOpen;
+        b.classList.toggle('active', active && !isOpenBtn);
+        b.classList.toggle('vantios-active', active && isOpenBtn);
+      });
+
+      // Desktop / Laptop Rail
+      railAppBadge.innerHTML = `<span class="app-dot" style="${state.app === 'arconte' ? 'background:var(--amber-soft);color:var(--amber-ink)' : ''}">${appCfg.short}</span> ${appCfg.name}`;
+      railTabs.innerHTML = appCfg.tabs
+        .map(t => `<span class="rail-tab${t.id === state.activeTab ? ' active' : ''}">${t.label}</span>`)
+        .join('');
+
+      // Mobile Bottom Nav slots (2 left + VantiOS + 1 right + Apps)
+      pinnedTabs.forEach((tab, idx) => {
+        const btn = document.getElementById(slotIds[idx]);
+        if (!btn) return;
+        btn.innerHTML = `${tab.icon}<span class="mob-nav-label">${tab.mobileLabel}</span>`;
+        btn.classList.toggle('active', !state.appsOpen && state.activeTab === tab.id);
+        btn.onclick = () => {
+          state.activeTab = tab.id;
+          state.appsOpen = false;
+          state.vantiosOpen = false;
+          sync();
+        };
+      });
+      document.getElementById('open-apps-mobile').classList.toggle('active', state.appsOpen);
+
+      // Apps Sheet contents
+      document.getElementById('sheet-apps-grid').innerHTML = Object.entries(APPS).map(([key, cfg]) => `
+        <button class="app-switch-card${state.app === key ? ' active' : ''}" data-switch-app="${key}" type="button">
+          <div class="app-switch-top">
+            <span class="app-switch-badge ${cfg.badgeClass}">${cfg.short}</span>
+            ${state.app === key ? '<span class="active-pill">Activa</span>' : ''}
+          </div>
+          <div>
+            <strong>${cfg.name}</strong>
+            <span class="desc">${cfg.desc}</span>
+          </div>
+        </button>
+      `).join('');
+
+      document.querySelectorAll('[data-switch-app]').forEach(btn => btn.addEventListener('click', () => {
+        state.app = btn.dataset.switchApp;
+        state.activeTab = APPS[state.app].tabs[0].id;
+        sync();
+      }));
+
+      document.getElementById('sheet-tabs-heading').textContent = `Pestañas de ${appCfg.name}`;
+      document.getElementById('sheet-tabs-list').innerHTML = appCfg.tabs.map(t => `
+        <button class="sheet-tab-row${state.activeTab === t.id ? ' active' : ''}" data-pick-tab="${t.id}" type="button">
+          <span class="sheet-tab-left">${t.icon}<span>${t.label}</span></span>
+          ${t.pinned ? '<span class="pin-tag">En barra</span>' : '<span style="color:var(--muted)">›</span>'}
+        </button>
+      `).join('');
+
+      document.querySelectorAll('[data-pick-tab]').forEach(btn => btn.addEventListener('click', () => {
+        state.activeTab = btn.dataset.pickTab;
+        state.appsOpen = false;
+        sync();
+      }));
+
+      // Status Pill
+      if (state.viewport === 'mobile') {
+        const suffix = state.appsOpen ? 'Drawer Apps abierto' : state.vantiosOpen ? 'VantiOS abierto' : 'Barra inferior (5 slots)';
+        statusPill.textContent = `Mobile 390px · ${appCfg.name} · ${suffix}`;
+      } else {
+        const w = (state.viewport === 'desktop' ? 1440 : 1280) - (state.vantiosOpen ? 416 : 0);
+        const kpiCols = w >= 960 ? 4 : 2;
+        statusPill.textContent = `${state.viewport === 'desktop' ? 'Desktop 1440px' : 'Laptop 1280px'} · ${state.vantiosOpen ? 'VantiOS abierto' : 'VantiOS cerrado'} → main = ${w}px (${kpiCols} KPI cols · 2 cols abajo)`;
+      }
+    }
+
+    document.querySelectorAll('[data-vp]').forEach(b => b.addEventListener('click', () => {
+      state.viewport = b.dataset.vp;
+      if (state.viewport !== 'mobile') state.appsOpen = false;
+      sync();
+    }));
+    document.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => {
+      state.vantiosOpen = b.dataset.v === 'open';
+      if (state.vantiosOpen) state.appsOpen = false;
+      sync();
+    }));
+    document.getElementById('open-vantios-fab').addEventListener('click', () => { state.vantiosOpen = true; state.appsOpen = false; sync(); });
+    document.getElementById('close-vantios-desktop').addEventListener('click', () => { state.vantiosOpen = false; sync(); });
+    document.getElementById('open-vantios-mobile').addEventListener('click', () => {
+      state.appsOpen = false;
+      state.vantiosOpen = !state.vantiosOpen;
+      sync();
+    });
+    document.getElementById('close-vantios-mobile').addEventListener('click', () => { state.vantiosOpen = false; sync(); });
+    document.getElementById('open-apps-mobile').addEventListener('click', () => {
+      state.vantiosOpen = false;
+      state.appsOpen = !state.appsOpen;
+      sync();
+    });
+    document.getElementById('close-apps-mobile').addEventListener('click', () => { state.appsOpen = false; sync(); });
+    document.getElementById('apps-mobile-sheet').addEventListener('click', (e) => {
+      if (e.target.id === 'apps-mobile-sheet') { state.appsOpen = false; sync(); }
+    });
+    document.getElementById('vantios-mobile-sheet').addEventListener('click', (e) => {
+      if (e.target.id === 'vantios-mobile-sheet') { state.vantiosOpen = false; sync(); }
+    });
+    document.getElementById('sheet-setup-btn').addEventListener('click', () => {
+      state.appsOpen = false;
+      sync();
+    });
+
+    sync();
+  </script>
+</body>
+</html>

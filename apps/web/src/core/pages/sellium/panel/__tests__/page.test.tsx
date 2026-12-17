@@ -33,8 +33,6 @@ const FULL = {
   productsActive: 45,
 };
 
-const card = (title: string) => screen.getByRole('link', { name: title }).parentElement as HTMLElement;
-
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
@@ -45,54 +43,93 @@ afterEach(() => {
 });
 
 describe('SelliumPanelPage', () => {
-  it('renders each real value with es-AR format and links to its destination', async () => {
+  it('renders priority KPIs, chat queues, low-stock items, and catalog totals with es-AR format and exact links', async () => {
     fetchMock.mockReturnValue(reply(FULL));
     renderPage();
-    await screen.findByText('Conversaciones sin asignar');
+    await screen.findByText('Atención prioritaria');
     expect(fetchMock).toHaveBeenCalledWith('/api/sellium/panel', expect.anything());
 
-    const expected: Array<[string, string, string]> = [
-      ['Conversaciones sin asignar', '1.234', '/sellium/chat-console?view=unassigned'],
-      ['Necesitan una persona', '3', '/sellium/chat-console?view=needs'],
-      ['No leídas', '5', '/sellium/chat-console?view=unread'],
-      ['Abiertas', '11', '/sellium/chat-console?view=open'],
-      ['Asignadas a mí', '2', '/sellium/chat-console?view=mine'],
-      ['Pedidos por confirmar', '4', '/sellium/orders'],
-      ['Productos con stock bajo', '2', '/sellium/products'],
-      ['Clientes', '321', '/sellium/customers'],
-      ['Productos activos', '45', '/sellium/products'],
+    const priority = screen.getByRole('region', { name: 'Atención prioritaria' });
+    const priorityCases: Array<[RegExp, string, string]> = [
+      [/Necesitan una persona/, '3', '/sellium/chat-console?view=needs'],
+      [/Sin asignar/, '1.234', '/sellium/chat-console?view=unassigned'],
+      [/Pedidos por confirmar/, '4', '/sellium/orders'],
+      [/Productos con stock bajo/, '2', '/sellium/products'],
     ];
-    for (const [title, value, href] of expected) {
-      expect(screen.getByRole('link', { name: title }).getAttribute('href')).toBe(href);
-      expect(within(card(title)).getByText(value)).toBeTruthy();
+    for (const [name, value, href] of priorityCases) {
+      const link = within(priority).getByRole('link', { name });
+      expect(link.getAttribute('href')).toBe(href);
+      expect(within(link).getByText(value)).toBeTruthy();
     }
-    const low = card('Productos con stock bajo');
+
+    const conversations = screen.getByRole('region', { name: 'Conversaciones' });
+    const queueCases: Array<[RegExp, string, string]> = [
+      [/Necesitan una persona/, '3', '/sellium/chat-console?view=needs'],
+      [/No leídas/, '5', '/sellium/chat-console?view=unread'],
+      [/Sin asignar/, '1.234', '/sellium/chat-console?view=unassigned'],
+      [/Abiertas/, '11', '/sellium/chat-console?view=open'],
+      [/Asignadas a mí/, '2', '/sellium/chat-console?view=mine'],
+    ];
+    for (const [name, value, href] of queueCases) {
+      const link = within(conversations).getByRole('link', { name });
+      expect(link.getAttribute('href')).toBe(href);
+      expect(within(link).getByText(value)).toBeTruthy();
+    }
+    expect(within(conversations).getByRole('link', { name: /Abrir consola/ }).getAttribute('href')).toBe(
+      '/sellium/chat-console',
+    );
+
+    const low = screen.getByRole('region', { name: 'Stock bajo' });
     expect(within(low).getByText('Yerba Mate 1kg')).toBeTruthy();
     expect(within(low).getByText('Disponible 2 · Mínimo 10')).toBeTruthy();
     expect(within(low).getByText('Azúcar')).toBeTruthy();
     expect(within(low).getByText('Disponible 0 · Mínimo 5')).toBeTruthy();
+
+    const catalog = screen.getByRole('region', { name: 'Catálogo y cartera' });
+    const customersLink = within(catalog).getByRole('link', { name: /Clientes/ });
+    expect(customersLink.getAttribute('href')).toBe('/sellium/customers');
+    expect(within(customersLink).getByText('321')).toBeTruthy();
+
+    const productsLink = within(catalog).getByRole('link', { name: /Productos activos/ });
+    expect(productsLink.getAttribute('href')).toBe('/sellium/products');
+    expect(within(productsLink).getByText('45')).toBeTruthy();
   });
 
-  it('shows at most 5 low-stock items', async () => {
-    const items = Array.from({ length: 7 }, (_, i) => ({ id: `p${i}`, name: `Prod ${i}`, available: 1, minimum: 3 }));
+  it('shows at most 5 low-stock items while preserving the total count', async () => {
+    const items = Array.from({ length: 7 }, (_, i) => ({
+      id: `p${i}`,
+      name: `Prod ${i}`,
+      available: 1,
+      minimum: 3,
+    }));
     fetchMock.mockReturnValue(reply({ ...FULL, lowStockProducts: { count: 7, items } }));
     renderPage();
     await screen.findByText('Prod 0');
     expect(screen.getAllByText(/^Prod \d$/)).toHaveLength(5);
-    expect(within(card('Productos con stock bajo')).getByText('7')).toBeTruthy();
+    const stockCard = within(screen.getByRole('region', { name: 'Atención prioritaria' })).getByRole(
+      'link',
+      { name: /Productos con stock bajo/ },
+    );
+    expect(within(stockCard).getByText('7')).toBeTruthy();
   });
 
   it('hides sections that come back null', async () => {
     fetchMock.mockReturnValue(
-      reply({ chat: null, ordersToConfirm: null, lowStockProducts: null, customersTotal: 8, productsActive: null }),
+      reply({
+        chat: null,
+        ordersToConfirm: null,
+        lowStockProducts: null,
+        customersTotal: 8,
+        productsActive: null,
+      }),
     );
     renderPage();
     await screen.findByText('Clientes');
-    expect(screen.queryByText('Conversaciones sin asignar')).toBeNull();
-    expect(screen.queryByText('Pedidos por confirmar')).toBeNull();
-    expect(screen.queryByText('Productos con stock bajo')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Atención prioritaria' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Conversaciones' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Stock bajo' })).toBeNull();
     expect(screen.queryByText('Productos activos')).toBeNull();
-    expect(within(card('Clientes')).getByText('8')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Catálogo y cartera' })).getByText('8')).toBeTruthy();
   });
 
   it('shows a calm "Todo al día" when every figure is zero', async () => {
@@ -107,12 +144,18 @@ describe('SelliumPanelPage', () => {
     );
     renderPage();
     expect(await screen.findByText('Todo al día')).toBeTruthy();
-    expect(screen.queryByText('Conversaciones sin asignar')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Conversaciones' })).toBeNull();
   });
 
   it('says there is nothing to show when every section is null', async () => {
     fetchMock.mockReturnValue(
-      reply({ chat: null, ordersToConfirm: null, lowStockProducts: null, customersTotal: null, productsActive: null }),
+      reply({
+        chat: null,
+        ordersToConfirm: null,
+        lowStockProducts: null,
+        customersTotal: null,
+        productsActive: null,
+      }),
     );
     renderPage();
     expect(await screen.findByText('No hay datos para mostrar')).toBeTruthy();
@@ -141,5 +184,21 @@ describe('SelliumPanelPage', () => {
       'Tu empresa no tiene habilitado ningún módulo de Sellium.',
     );
     expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
+  it('refetches live metrics when clicking Actualizar', async () => {
+    fetchMock.mockReturnValueOnce(reply(FULL));
+    renderPage();
+    await screen.findByText('Atención prioritaria');
+
+    fetchMock.mockReturnValueOnce(reply({ ...FULL, ordersToConfirm: 9 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    await waitFor(() => {
+      const card = within(screen.getByRole('region', { name: 'Atención prioritaria' })).getByRole(
+        'link',
+        { name: /Pedidos por confirmar/ },
+      );
+      expect(within(card).getByText('9')).toBeTruthy();
+    });
   });
 });

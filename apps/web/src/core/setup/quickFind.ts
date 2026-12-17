@@ -47,7 +47,7 @@ export function matchSetupQuickFind(
       for (const group of section.groups ?? []) {
         matchedGroupKeys.add(`${section.ID}:${group.ID}`);
         for (const item of group.items) {
-          matchedItemKeys.add(`${section.ID}/${item.ID}`);
+          matchedItemKeys.add(`${section.ID}/${group.ID}/${item.ID}`);
         }
       }
       for (const item of section.items) {
@@ -67,9 +67,9 @@ export function matchSetupQuickFind(
   const matchedItemKeys = new Set<string>();
   const hits: SetupQuickFindHit[] = [];
 
-  const pushHit = (sectionId: string, item: SetupItem): void => {
+  const pushHit = (sectionId: string, item: SetupItem, groupId?: string): void => {
     if (item.COMING_SOON) return;
-    const key = `${sectionId}/${item.ID}`;
+    const key = groupId ? `${sectionId}/${groupId}/${item.ID}` : `${sectionId}/${item.ID}`;
     if (matchedItemKeys.has(key)) return;
     matchedItemKeys.add(key);
     hits.push({
@@ -87,7 +87,7 @@ export function matchSetupQuickFind(
       matchedSectionIds.add(section.ID);
       for (const group of section.groups ?? []) {
         matchedGroupKeys.add(`${section.ID}:${group.ID}`);
-        for (const item of group.items) pushHit(section.ID, item);
+        for (const item of group.items) pushHit(section.ID, item, group.ID);
       }
       for (const item of section.items) pushHit(section.ID, item);
       continue;
@@ -99,14 +99,14 @@ export function matchSetupQuickFind(
       if (groupLabelMatch) {
         matchedSectionIds.add(section.ID);
         matchedGroupKeys.add(groupKey);
-        for (const item of group.items) pushHit(section.ID, item);
+        for (const item of group.items) pushHit(section.ID, item, group.ID);
         continue;
       }
       for (const item of group.items) {
         if (!itemTextMatch(item, query)) continue;
         matchedSectionIds.add(section.ID);
         matchedGroupKeys.add(groupKey);
-        pushHit(section.ID, item);
+        pushHit(section.ID, item, group.ID);
       }
     }
 

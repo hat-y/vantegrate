@@ -4,7 +4,6 @@ import React, { useMemo } from 'react';
 import Link from 'next/link';
 import type { SetupItem, SetupSection } from '../types';
 import { setupNavFor } from '../nav';
-import { SetupSearchInput } from './SetupSearchInput';
 import { useSetupQuickFind } from './SetupQuickFindContext';
 import { SetupPageHeader } from './ui/SetupPageHeader';
 
@@ -59,28 +58,76 @@ function ItemLink({ item }: { item: SetupItem }) {
   );
 }
 
+function ItemsGrid({ items }: { items: readonly SetupItem[] }) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {items.map((item) =>
+        item.COMING_SOON ? (
+          <div
+            key={item.ID}
+            aria-disabled="true"
+            className="rounded-xl border border-dashed border-border-subtle p-4 text-text-muted"
+          >
+            <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+              {item.LABEL}
+              <span className="rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs">
+                Próximamente
+              </span>
+            </span>
+            <span className="mt-1 block text-sm">{item.DESCRIPTION}</span>
+          </div>
+        ) : (
+          <ItemLink key={item.ID} item={item} />
+        ),
+      )}
+    </div>
+  );
+}
+
 /**
- * Setup home (task first): a big search that uses the same Quick Find as the sidebar, the frequent
- * tasks, and every visible item grouped by area with its description. No counts: nothing here
- * comes from data that is not already loaded.
+ * Setup home (task first): frequent tasks and every visible item grouped by area, with product apps
+ * organized under Aplicaciones. Search state comes from SetupQuickFindContext.
  */
 export function SetupHome({ sections }: SetupHomeProps) {
   const nav = useMemo(() => setupNavFor(sections), [sections]);
-  const { query, setQuery, searchActive, match, openFirstHit } = useSetupQuickFind();
+  const { query, setQuery, searchActive, match } = useSetupQuickFind();
 
   const available = useMemo(
-    () => new Set(nav.flatMap((g) => g.items.map((i) => i.HREF)).filter(Boolean)),
+    () =>
+      new Set(
+        nav
+          .flatMap((s) => [
+            ...s.items.map((i) => i.HREF),
+            ...(s.groups ?? []).flatMap((g) => g.items.map((i) => i.HREF)),
+          ])
+          .filter(Boolean),
+      ),
     [nav],
   );
   const shortcuts = SHORTCUTS.filter((s) => available.has(s.href));
 
   const results = useMemo(
     () =>
-      nav.flatMap((group) =>
-        group.items
-          .filter((item) => match.matchedItemKeys.has(`${group.ID}/${item.ID}`) && !item.COMING_SOON)
-          .map((item) => ({ group, item })),
-      ),
+      nav.flatMap((section) => [
+        ...section.items
+          .filter(
+            (item) => match.matchedItemKeys.has(`${section.ID}/${item.ID}`) && !item.COMING_SOON,
+          )
+          .map((item) => ({ key: `${section.ID}/${item.ID}`, label: section.LABEL, item })),
+        ...(section.groups ?? []).flatMap((group) =>
+          group.items
+            .filter(
+              (item) =>
+                match.matchedItemKeys.has(`${section.ID}/${group.ID}/${item.ID}`) &&
+                !item.COMING_SOON,
+            )
+            .map((item) => ({
+              key: `${section.ID}/${group.ID}/${item.ID}`,
+              label: `${section.LABEL} · ${group.LABEL}`,
+              item,
+            })),
+        ),
+      ]),
     [nav, match.matchedItemKeys],
   );
 
@@ -89,15 +136,18 @@ export function SetupHome({ sections }: SetupHomeProps) {
       <SetupPageHeader
         crumbs={[{ label: 'Configuración' }]}
         title="Configuración"
-        description="Elegí qué querés ajustar, o buscalo arriba a la izquierda (atajo «/»)."
+        description="Elegí qué querés ajustar, o buscalo en el menú lateral (atajo «/»)."
       />
 
       {searchActive ? (
         results.length === 0 ? (
-          <div role="status" className="rounded-xl border border-dashed border-border-subtle bg-surface px-4 py-10 text-center">
+          <div
+            role="status"
+            className="rounded-xl border border-dashed border-border-subtle bg-surface px-4 py-10 text-center"
+          >
             <p className="text-sm font-semibold text-text-main">No encontramos «{query.trim()}»</p>
             <p className="mt-1 text-sm text-text-muted">
-              Probá con otra palabra, o elegí un área del menú de la izquierda.
+              Probá con otra palabra, o elegí un área del menú.
             </p>
             <button
               type="button"
@@ -109,9 +159,11 @@ export function SetupHome({ sections }: SetupHomeProps) {
           </div>
         ) : (
           <section aria-label="Resultados" className="grid gap-3 md:grid-cols-2">
-            {results.map(({ group, item }) => (
-              <div key={`${group.ID}/${item.ID}`}>
-                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">{group.LABEL}</p>
+            {results.map(({ key, label, item }) => (
+              <div key={key}>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
+                  {label}
+                </p>
                 <ItemLink item={item} />
               </div>
             ))}
@@ -135,35 +187,35 @@ export function SetupHome({ sections }: SetupHomeProps) {
             </section>
           ) : null}
 
-          {nav.map((group) => (
-            <section key={group.ID} aria-labelledby={`setup-home-${group.ID}`} className="space-y-3">
+          {nav.map((section) => (
+            <section
+              key={section.ID}
+              aria-labelledby={`setup-home-${section.ID}`}
+              className="space-y-4"
+            >
               <h2
-                id={`setup-home-${group.ID}`}
+                id={`setup-home-${section.ID}`}
                 className="scroll-mt-20 font-display text-xl font-semibold text-text-main"
               >
-                {group.LABEL}
+                {section.LABEL}
               </h2>
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {group.items.map((item) =>
-                  item.COMING_SOON ? (
-                    <div
-                      key={item.ID}
-                      aria-disabled="true"
-                      className="rounded-xl border border-dashed border-border-subtle p-4 text-text-muted"
-                    >
-                      <span className="flex items-center justify-between gap-2 text-sm font-semibold">
-                        {item.LABEL}
-                        <span className="rounded-full border border-border-subtle bg-surface-alt px-2 py-0.5 text-xs">
-                          Próximamente
-                        </span>
-                      </span>
-                      <span className="mt-1 block text-sm">{item.DESCRIPTION}</span>
+              {section.groups && section.groups.length > 0 ? (
+                <div className="space-y-5">
+                  {section.groups.map((group) => (
+                    <div key={group.ID} className="space-y-3">
+                      <h3
+                        id={`setup-home-${group.ID}`}
+                        className="scroll-mt-20 text-sm font-semibold uppercase tracking-wide text-text-muted"
+                      >
+                        {group.LABEL}
+                      </h3>
+                      <ItemsGrid items={group.items} />
                     </div>
-                  ) : (
-                    <ItemLink key={item.ID} item={item} />
-                  ),
-                )}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <ItemsGrid items={section.items} />
+              )}
             </section>
           ))}
         </>

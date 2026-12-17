@@ -15,12 +15,18 @@ import { setupSectionsFor } from '../../sections';
 
 const GRANT = 'tool.vantios-models:execute';
 
-function mount(modules: string[] = [], permissions: string[] = [], page: React.ReactNode = <p>Página</p>) {
+function mount(
+  modules: string[] = [],
+  permissions: string[] = [],
+  page: React.ReactNode = <p>Página</p>,
+) {
   return render(<SetupShell sections={setupSectionsFor(modules, permissions)}>{page}</SetupShell>);
 }
-const sidebarSearch = () => screen.getByRole('textbox', { name: 'Buscar en Configuración' }) as HTMLInputElement;
+const sidebarSearch = () =>
+  screen.getByRole('textbox', { name: 'Buscar en Configuración' }) as HTMLInputElement;
 
 beforeEach(() => {
+  localStorage.clear();
   nav.push.mockClear();
   nav.pathname = '/setup';
 });
@@ -34,16 +40,24 @@ describe('Setup sidebar', () => {
     expect(within(aside).queryByText('Búsqueda rápida')).toBeNull();
   });
 
-  it('groups the items by task, without the old section names', () => {
+  it('groups core sections cleanly and nests licensed apps under Aplicaciones', () => {
     mount(['arconte', 'vantios'], [GRANT]);
-    const names = screen
-      .getAllByRole('navigation')
-      .map((n) => n.getAttribute('aria-label'));
-    expect(names).toEqual(['Personas y acceso', 'Empresa', 'Apps y menú', 'Sellium', 'Arconte', 'VantiOS']);
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicaciones' }));
+    const names = screen.getAllByRole('navigation').map((n) => n.getAttribute('aria-label'));
+    expect(names).toEqual([
+      'Personas y acceso',
+      'Empresa',
+      'Apps y menú',
+      'Sellium',
+      'Arconte',
+      'VantiOS',
+    ]);
     expect(screen.queryByText('Administración')).toBeNull();
     expect(screen.queryByText('Agentes')).toBeNull();
     const personas = within(screen.getByRole('navigation', { name: 'Personas y acceso' }));
-    expect(personas.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+    expect(
+      personas.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]),
+    ).toEqual([
       ['Usuarios', '/setup/administracion/users'],
       ['Conjuntos de permisos', '/setup/administracion/permission-sets'],
       ['Grupos de conjuntos', '/setup/administracion/permission-set-groups'],
@@ -52,10 +66,13 @@ describe('Setup sidebar', () => {
 
   it('hides Arconte and VantiOS without licence and never lists VantiOS Modelos', () => {
     mount([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicaciones' }));
     expect(screen.queryByRole('navigation', { name: 'Arconte' })).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'VantiOS' })).toBeNull();
     cleanup();
+    localStorage.clear();
     mount(['vantios'], []);
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicaciones' }));
     fireEvent.click(screen.getByRole('button', { name: 'VantiOS' }));
     const v = within(screen.getByRole('navigation', { name: 'VantiOS' }));
     expect(v.queryByRole('link', { name: 'Modelos' })).toBeNull();
@@ -67,12 +84,16 @@ describe('Setup sidebar', () => {
     mount(['vantios'], [GRANT]);
     const v = within(screen.getByRole('navigation', { name: 'VantiOS' }));
     expect(v.queryByRole('link', { name: 'Modelos' })).toBeNull();
-    expect(v.getByRole('link', { name: 'Consumo y topes' }).getAttribute('aria-current')).toBe('page');
+    expect(v.getByRole('link', { name: 'Consumo y topes' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
     expect(v.getByRole('link', { name: 'General' }).getAttribute('aria-current')).toBeNull();
   });
 
   it('lists the three stubs as Próximamente rows that are not links', () => {
     mount([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Aplicaciones' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sellium' }));
     const sellium = within(screen.getByRole('navigation', { name: 'Sellium' }));
     for (const label of ['Modelos de lenguaje', 'Plantillas de prompt', 'Herramientas']) {
       expect(sellium.queryByRole('link', { name: label })).toBeNull();
@@ -81,11 +102,26 @@ describe('Setup sidebar', () => {
     expect(sellium.getAllByText('Próximamente')).toHaveLength(3);
   });
 
+  it('opens and closes the responsive Setup Drawer for compact screens and laptop with VantiOS', () => {
+    nav.pathname = '/setup/arconte/alertas';
+    mount(['arconte']);
+    const trigger = screen.getByRole('button', { name: 'Configuración' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const dialog = screen.getByRole('dialog', { name: 'Navegación de Configuración' });
+    expect(within(dialog).getByRole('link', { name: 'Alertas' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Navegación de Configuración' })).toBeNull();
+  });
+
   it('shows the search on the page and finds items by label and description', () => {
     nav.pathname = '/setup/administracion/moneda';
     mount([], [], <h1>Moneda</h1>);
     fireEvent.change(sidebarSearch(), { target: { value: 'conversaciones' } });
-    const links = screen.getAllByRole('link').filter((a) => a.getAttribute('href')?.startsWith('/setup/'));
+    const links = screen
+      .getAllByRole('link')
+      .filter((a) => a.getAttribute('href')?.startsWith('/setup/'));
     expect(links.map((a) => a.textContent)).toEqual(['Carpetas y reglas']);
     fireEvent.change(sidebarSearch(), { target: { value: 'invitar' } });
     expect(screen.getByRole('link', { name: 'Usuarios' })).toBeTruthy();
@@ -116,9 +152,13 @@ describe('Setup sidebar', () => {
 
 describe('Setup home', () => {
   function home(modules: string[] = [], permissions: string[] = []) {
-    return mount(modules, permissions, <SetupHome sections={setupSectionsFor(modules, permissions)} />);
+    return mount(
+      modules,
+      permissions,
+      <SetupHome sections={setupSectionsFor(modules, permissions)} />,
+    );
   }
-  it('shows the frequent tasks and the grouped blocks, without a second search box', () => {
+  it('shows the frequent tasks and the grouped blocks, with apps inside Aplicaciones', () => {
     home();
     expect(screen.getByRole('heading', { level: 1, name: 'Configuración' })).toBeTruthy();
     expect(screen.getAllByRole('textbox', { name: 'Buscar en Configuración' })).toHaveLength(1);
@@ -126,7 +166,10 @@ describe('Setup home', () => {
       '/setup/administracion/users',
     );
     expect(screen.getByRole('region', { name: 'Personas y acceso' })).toBeTruthy();
-    expect(screen.getByText(/Las conversaciones nuevas se acomodan solas según estas reglas/)).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Aplicaciones' })).toBeTruthy();
+    expect(
+      screen.getByText(/Las conversaciones nuevas se acomodan solas según estas reglas/),
+    ).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Arconte' })).toBeNull();
   });
 
@@ -153,4 +196,3 @@ describe('Setup home', () => {
     expect(screen.queryByRole('region', { name: 'Resultados' })).toBeNull();
   });
 });
-

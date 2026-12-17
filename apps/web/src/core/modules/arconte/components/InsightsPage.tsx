@@ -4,7 +4,6 @@
  * Estadísticas (Arconte): what Arconte did with the documents of a period. Mirrors
  * design/arconte-os/03-insights.html with the real figures of `GET /api/v1/arconte/insights`:
  * range selector, Actualizar, KPI cards and the charts (volume, status, top suppliers, channels).
- * "Precios de compra" lists the priced lines of approved and exported documents in the same period.
  * An empty period says so. A failed request offers a retry. Neither one is filled with sample data.
  */
 
@@ -25,8 +24,7 @@ import { arconteDocuments } from '../lib/client';
 import type { ArconteInsights } from '../lib/contract';
 import { formatMoney, formatNumber } from '../lib/format';
 import { BarList, StatusDonut, VolumeChart, sourceLabel, type Bar } from './InsightsCharts';
-import PurchasePricesPanel from './PurchasePricesPanel';
-import { dateParam, readInsightDays, useUrlPatch } from '../lib/urlState';
+import { readInsightDays, useUrlPatch } from '../lib/urlState';
 import { Btn, Card, FOCUS } from './ui';
 
 const RANGES = [
@@ -167,11 +165,7 @@ function clock(ms: number): string {
 export default function InsightsPage() {
   const { sp, replace } = useUrlPatch();
   const days = readInsightDays(sp.get('days'));
-  const from = dateParam(sp.get('from'));
-  const to = dateParam(sp.get('to'));
-  const customRange = from !== '' || to !== '';
   const insightDays = days > 0 ? days : 365;
-  const view = sp.get('view') === 'prices' ? 'prices' : 'activity';
 
   function setDays(next: number) {
     replace((p) => {
@@ -179,24 +173,7 @@ export default function InsightsPage() {
       else p.set('days', String(next));
       p.delete('from');
       p.delete('to');
-    });
-  }
-  function setFrom(next: string) {
-    replace((p) => {
-      if (next) p.set('from', next);
-      else p.delete('from');
-    });
-  }
-  function setTo(next: string) {
-    replace((p) => {
-      if (next) p.set('to', next);
-      else p.delete('to');
-    });
-  }
-  function setView(next: 'activity' | 'prices') {
-    replace((p) => {
-      if (next === 'prices') p.set('view', 'prices');
-      else p.delete('view');
+      p.delete('view');
     });
   }
 
@@ -229,11 +206,7 @@ export default function InsightsPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-text-main">Estadísticas</h1>
-          <p className="mt-1 text-sm text-text-muted">
-            {view === 'prices'
-              ? 'Precios de compra de todos los artículos y proveedores, a partir de las facturas procesadas.'
-              : 'Qué hizo Arconte con los documentos recibidos.'}
-          </p>
+          <p className="mt-1 text-sm text-text-muted">Qué hizo Arconte con los documentos recibidos.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {data ? (
@@ -254,81 +227,22 @@ export default function InsightsPage() {
               <button
                 key={r.days}
                 type="button"
-                aria-pressed={!customRange && days === r.days}
-                onClick={() => {
-                  setDays(r.days);
-                  setFrom('');
-                  setTo('');
-                }}
+                aria-pressed={days === r.days}
+                onClick={() => setDays(r.days)}
                 className={[
                   'rounded-md px-3 py-1 text-xs font-semibold',
                   FOCUS,
-                  !customRange && days === r.days ? 'bg-surface text-primary shadow-sm' : 'text-text-muted hover:text-text-main',
+                  days === r.days ? 'bg-surface text-primary shadow-sm' : 'text-text-muted hover:text-text-main',
                 ].join(' ')}
               >
                 {r.label}
               </button>
             ))}
-            {view === 'prices' ? (
-              <>
-                <label className="flex items-center gap-1 px-1 text-xs font-semibold text-text-muted">
-                  Desde
-                  <input
-                    type="date"
-                    value={from}
-                    max={to || undefined}
-                    aria-label="Desde"
-                    onChange={(ev) => setFrom(ev.target.value)}
-                    className={`h-7 rounded-md border border-border-subtle bg-surface px-2 text-xs text-text-main ${FOCUS}`}
-                  />
-                </label>
-                <label className="flex items-center gap-1 px-1 text-xs font-semibold text-text-muted">
-                  Hasta
-                  <input
-                    type="date"
-                    value={to}
-                    min={from || undefined}
-                    aria-label="Hasta"
-                    onChange={(ev) => setTo(ev.target.value)}
-                    className={`h-7 rounded-md border border-border-subtle bg-surface px-2 text-xs text-text-main ${FOCUS}`}
-                  />
-                </label>
-              </>
-            ) : null}
           </div>
         </div>
       </div>
 
-      <div
-        role="group"
-        aria-label="Vista de estadísticas"
-        className="flex w-fit items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-alt p-1"
-      >
-        {(
-          [
-            ['activity', 'Actividad'],
-            ['prices', 'Precios de compra'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={view === key}
-            onClick={() => setView(key)}
-            className={[
-              'min-h-9 rounded-md px-4 text-sm font-semibold',
-              FOCUS,
-              view === key ? 'bg-surface text-primary shadow-sm' : 'text-text-muted hover:text-text-main',
-            ].join(' ')}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {view === 'prices' ? (
-        <PurchasePricesPanel days={insightDays} from={from} to={to} />
-      ) : query.isError ? (
+      {query.isError ? (
         <div
           role="alert"
           className="rounded-xl border border-status-danger/40 bg-status-danger-soft p-5 text-sm text-status-danger"
@@ -341,7 +255,7 @@ export default function InsightsPage() {
       ) : !data ? (
         <div role="status" aria-label="Cargando estadísticas" className="space-y-6">
           <p className="sr-only">Cargando estadísticas…</p>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 @[520px]/workspace:grid-cols-2 @[980px]/workspace:grid-cols-4">
             {['recibidos', 'sin-tocar', 'espera', 'monto'].map((id) => (
               <div key={id} className="min-h-32 rounded-xl border border-border-subtle bg-surface shadow-card" />
             ))}
@@ -354,14 +268,17 @@ export default function InsightsPage() {
         </p>
       ) : (
         <>
-          <section aria-label="Indicadores del período" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <section
+            aria-label="Indicadores del período"
+            className="grid grid-cols-1 gap-4 @[520px]/workspace:grid-cols-2 @[980px]/workspace:grid-cols-4"
+          >
             {kpisOf(data).map((k) => (
               <KpiCard key={k.id} kpi={k} />
             ))}
           </section>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <Card aria-labelledby="arconte-h-vol" className="lg:col-span-2">
+          <div className="grid grid-cols-1 gap-6 @[820px]/workspace:grid-cols-3">
+            <Card aria-labelledby="arconte-h-vol" className="@[820px]/workspace:col-span-2">
               <header className="border-b border-border-subtle p-5">
                 <h2 id="arconte-h-vol" className="font-display text-lg font-semibold tracking-tight">
                   Documentos recibidos
@@ -385,7 +302,7 @@ export default function InsightsPage() {
             </Card>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 @[720px]/workspace:grid-cols-2">
             <Card aria-labelledby="arconte-h-sup">
               <header className="border-b border-border-subtle p-5">
                 <h2 id="arconte-h-sup" className="font-display text-lg font-semibold tracking-tight">
