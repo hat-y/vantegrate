@@ -24,6 +24,7 @@ pub mod retention;
 mod review;
 mod run;
 mod tools;
+mod toolsets;
 mod turn;
 mod user;
 mod visual_stats;
@@ -673,14 +674,15 @@ async fn run(
     messages.push(user_message);
 
     let catalog = catalog(&principal);
+    let plan = toolsets::ToolPlan::build(&catalog, chip.as_ref().map(|c| c.app.as_str()));
     let price = models::price_for(&state, &choice.model).await;
     let input = turn::RunInput {
         message_id: new_id(),
         model: choice.model,
         price,
         messages,
-        tools: tools::tool_defs(&catalog),
-        catalog: catalog.iter().map(|n| (*n).to_string()).collect(),
+        tools: plan.initial_defs,
+        catalog: plan.authorized_catalog,
         started,
         deadline: started + RUN_DEADLINE,
     };
@@ -691,6 +693,7 @@ async fn run(
         chip,
         delimiter,
         thread_id: thread.id,
+        deferred_toolsets: plan.deferred,
     };
     let (client_tx, client_rx) = mpsc::channel::<Result<Bytes, Infallible>>(CLIENT_BUFFER);
     // The run owns its task: it ends when the turn does (answer, error, deadline or the client

@@ -372,6 +372,7 @@ impl DbTools {
                 summary: draft.summary,
             })),
             visual_report: None,
+            activate_tools: Vec::new(),
         })
     }
 

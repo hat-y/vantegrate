@@ -770,3 +770,110 @@ async fn without_an_openrouter_configuration_the_model_list_is_the_builtin_table
         "not the stub catalogue: {ids:?}"
     );
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn toolsets_defer_other_apps_and_activate_on_demand_without_leaking_unauthorized_apps() {
+    stub::ensure();
+    reset_settings().await;
+    let base_url = env("TENANCY_BASE_URL");
+    let ctx = Some(json!({ "app": "arconte", "tab": "mesa-de-entrada" }));
+
+    // Part A: Admin in Arconte context only receives Core + Arconte + Console initially, plus
+    // `apps.enable_tools` with deferred toolsets (`sellium`, `records`, `users`), and can enable
+    // `sellium` mid-turn to call `sellium.panel` in Round 1.
+    let admin_token = admin().await;
+    let thread = new_thread(&base_url, ACME, &admin_token, Some("arconte")).await;
+    let calls_before = stub::count();
+    let mut res = post_run_with_context(
+        &base_url,
+        ACME,
+        &admin_token,
+        &thread,
+        "[[S:enable_then|sellium|sellium.panel|{}]] Cómo va Sellium?",
+        ctx.clone(),
+        None,
+    )
+    .await;
+    assert_eq!(res.status(), 200);
+    let events = read_events(&mut res, |_| false).await;
+    assert_eq!(events.last().unwrap().event, "RUN_FINISHED");
+
+    let calls = stub::since(calls_before);
+    assert_eq!(calls.len(), 3, "enable_tools -> sellium.panel -> answer");
+
+    let r0_tools = calls[0].tools();
+    assert!(r0_tools.contains(&"arconte.list_docs".to_string()));
+    assert!(r0_tools.contains(&"console.read_panel".to_string()));
+    assert!(r0_tools.contains(&"apps.enable_tools".to_string()));
+    assert!(!r0_tools.contains(&"sellium.panel".to_string()));
+    assert!(!r0_tools.contains(&"sellium.sales".to_string()));
+    assert!(!r0_tools.contains(&"users.list".to_string()));
+
+    let enable_schema = calls[0].body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["function"]["name"] == "apps.enable_tools")
+        .unwrap();
+    let enum_vals: Vec<&str> =
+        enable_schema["function"]["parameters"]["properties"]["toolset"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+    assert!(enum_vals.contains(&"sellium"), "{enum_vals:?}");
+    assert!(enum_vals.contains(&"records"), "{enum_vals:?}");
+    assert!(enum_vals.contains(&"users"), "{enum_vals:?}");
+
+    let r1_tools = calls[1].tools();
+    assert!(
+        r1_tools.starts_with(&r0_tools),
+        "prompt cache tool prefix preserved"
+    );
+    assert!(r1_tools.contains(&"sellium.panel".to_string()));
+    assert!(r1_tools.contains(&"sellium.sales".to_string()));
+
+    let detail = thread_detail(&thread, &admin_token).await;
+    let trace = detail["messages"][1]["toolTrace"].as_array().unwrap();
+    assert_eq!(trace.len(), 2);
+    assert_eq!(trace[0]["tool"], "apps.enable_tools");
+    assert_eq!(trace[0]["status"], "ok");
+    assert_eq!(trace[1]["tool"], "sellium.panel");
+    assert_eq!(trace[1]["status"], "ok");
+
+    // Part B: Restricted user with ONLY Arconte permissions in Arconte context never receives
+    // `apps.enable_tools` (no leakage of Sellium/Records/Users).
+    let restricted = user_with_exact(&[
+        USE.to_string(),
+        "tool.vantios-arconte-read:execute".to_string(),
+        "app.arconte:visible".to_string(),
+        "tab.arconte.mesa-de-entrada:visible".to_string(),
+        "arconte_documents:read".to_string(),
+    ])
+    .await;
+    let restricted_thread = new_thread(&base_url, ACME, &restricted, Some("arconte")).await;
+    let restricted_before = stub::count();
+    let mut restricted_res = post_run_with_context(
+        &base_url,
+        ACME,
+        &restricted,
+        &restricted_thread,
+        "[[S:plain]] hola",
+        ctx,
+        None,
+    )
+    .await;
+    assert_eq!(restricted_res.status(), 200);
+    let restricted_events = read_events(&mut restricted_res, |_| false).await;
+    assert_eq!(restricted_events.last().unwrap().event, "RUN_FINISHED");
+
+    let restricted_calls = stub::since(restricted_before);
+    let restricted_tools = restricted_calls[0].tools();
+    assert!(restricted_tools.contains(&"arconte.list_docs".to_string()));
+    assert!(
+        !restricted_tools.contains(&"apps.enable_tools".to_string()),
+        "restricted user must not see apps.enable_tools: {restricted_tools:?}"
+    );
+}
