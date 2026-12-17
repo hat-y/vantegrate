@@ -23,6 +23,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useEffect, useRef, useState, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import type { RefObject } from 'react';
 import { Check } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
@@ -124,7 +125,7 @@ export default function ColumnPicker({
   const count = selectedColumns.length;
   const atMax = count >= maxColumns;
 
-  return (
+  const picker = (
     <div
       ref={ref}
       role="dialog"
@@ -182,4 +183,6 @@ export default function ColumnPicker({
       </ul>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(picker, document.body) : picker;
 }

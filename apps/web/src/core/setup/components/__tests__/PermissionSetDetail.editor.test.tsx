@@ -39,7 +39,7 @@ const base: PermissionSetDto = {
     'customers.email:read',
     'customers.name:read',
     'tab.sellium.chat-console:available',
-    'chat:read',
+    'tool.chat-console-read:execute',
     'setup:manage',
     CONFIRM,
   ],
@@ -106,16 +106,18 @@ const json = (body: unknown, status = 200) =>
 type Put = { url: string; body: { grants?: string[]; label?: string; description?: string | null } };
 let puts: Put[];
 let putReply: (n: number) => Response | undefined;
+let currentTabs = TABS;
 
 beforeEach(() => {
   puts = [];
   putReply = () => undefined;
+  currentTabs = [...TABS];
   nav.router.push.mockReset();
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/setup/object-catalog') return json(CATALOG);
-      if (url === '/api/setup/tab-catalog') return json({ tabs: TABS });
+      if (url === '/api/setup/tab-catalog') return json({ tabs: currentTabs });
       if (url === '/api/setup/vantios/actions') return json(ACTIONS);
       if (url === '/api/setup/permission-sets/ventas' && init?.method === 'PUT') {
         const body = JSON.parse(String(init.body)) as Put['body'];
@@ -234,7 +236,7 @@ describe('one save bar for the whole set', () => {
         'setup:manage',
         'tab.sellium.chat-console:available',
         'tab.sellium.chat-console:visible',
-        'chat:read',
+        'tool.chat-console-read:execute',
         CONFIRM,
       ].sort(),
     });
@@ -471,7 +473,7 @@ describe('Apps y acciones', () => {
     const sellium = tabRow('Sellium', 'Consola de chat');
     expect(sellium.getByRole('switch', { name: 'Puede abrirla' }).getAttribute('aria-checked')).toBe('true');
     expect(sellium.getByRole('switch', { name: 'La ve en su menú' }).getAttribute('aria-checked')).toBe('false');
-    expect(app('Sellium').getByText('1 de 6 permitidas')).toBeTruthy();
+    expect(app('Sellium').getByText('1 de 7 permitidas')).toBeTruthy();
     expect(sellium.getByText('Abre la consola y lee las conversaciones de los clientes.')).toBeTruthy();
     expect(document.body.textContent).not.toContain('Permisos de feature');
   });
@@ -515,19 +517,20 @@ describe('Apps y acciones', () => {
     openTab('Apps y acciones');
     const sellium = app('Sellium');
     fireEvent.click(sellium.getByRole('button', { name: 'Permitir todo' }));
-    expect(sellium.getByText('6 de 6 permitidas')).toBeTruthy();
+    expect(sellium.getByText('7 de 7 permitidas')).toBeTruthy();
     // Arconte only has its own actions: «Permitir todo» there does not touch Sellium's keys.
     expect(app('Arconte').getByText('0 de 5 permitidas')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body.grants).toEqual(
       expect.arrayContaining([
-        'chat:read',
-        'chat:send',
-        'chat:take_control',
-        'chat:return_control',
-        'chat:manage_folders',
-        'chat:configure_agent',
+        'tool.chat-console-read:execute',
+        'tool.chat-console-send:execute',
+        'tool.chat-console-take-control:execute',
+        'tool.chat-console-return-control:execute',
+        'tool.chat-console-transfer:execute',
+        'tool.chat-console-close:execute',
+        'tool.chat-console-dismiss:execute',
       ]),
     );
     expect(puts[0].body.grants).toContain('setup:manage');
@@ -537,17 +540,40 @@ describe('Apps y acciones', () => {
     renderEditor();
     await screen.findByRole('tab', { name: 'Datos' });
     openTab('Apps y acciones');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: 'carpetas' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: 'deriva' } });
     expect(screen.getByRole('status').textContent).toContain(
       'Con la búsqueda activa, «Permitir todo» y «Quitar todo» afectan solo a las acciones que ves.',
     );
-    expect(screen.getByText('Crea carpetas y reglas para repartir las conversaciones.')).toBeTruthy();
+    expect(screen.getByText('Asigna o deriva una conversación a otra persona.')).toBeTruthy();
     expect(screen.queryByText('Responde a los clientes por WhatsApp e Instagram.')).toBeNull();
     fireEvent.click(app('Sellium').getByRole('button', { name: 'Permitir todo' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: '' } });
-    expect(app('Sellium').getByText('2 de 6 permitidas')).toBeTruthy();
+    expect(app('Sellium').getByText('2 de 7 permitidas')).toBeTruthy();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar una acción' }), { target: { value: 'zzzz' } });
     expect(screen.getByText('No encontramos esa acción')).toBeTruthy();
+  });
+
+  it('allows toggling Tomar control directly under Arconte Consola without enabling Sellium tabs', async () => {
+    currentTabs = [...TABS, entry('arconte', 'Arconte', 'consola', 'Consola')];
+    renderEditor({
+      initial: {
+        ...base,
+        grants: ['tab.arconte.consola:available', 'tool.chat-console-read:execute'],
+      },
+    });
+    await screen.findByRole('tab', { name: 'Datos' });
+    openTab('Apps y acciones');
+    const arconteConsole = tabRow('Arconte', 'Consola');
+    fireEvent.click(arconteConsole.getByRole('switch', { name: 'Tomar control' }));
+    // Sellium's Consola row is closed, yet shows no false "no se van a poder usar" warning because Arconte Consola is open.
+    expect(
+      tabRow('Sellium', 'Consola de chat').queryByText(/no se van a poder usar/),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].body.grants).toEqual(
+      ['tab.arconte.consola:available', 'tool.chat-console-read:execute', 'tool.chat-console-take-control:execute'].sort(),
+    );
   });
 
   it('lists what VantiOS can do with its grant only as a tooltip, flags irreversible ones, and saves them', async () => {
@@ -613,7 +639,7 @@ describe('Resumen', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Puede' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'No puede' })).toBeTruthy();
-    expect(document.body.textContent).toContain('Sellium · Consola de chat · puede abrirla, ver.');
+    expect(document.body.textContent).toContain('Sellium · Consola de chat · puede abrirla, ver conversaciones.');
     // The sensitive sentence and its link are gone: nothing to read below the lists.
     expect(screen.queryByRole('note')).toBeNull();
     expect(document.body.textContent).not.toContain('Puede borrar registros');
@@ -671,6 +697,6 @@ describe('Resumen', () => {
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0].body.label).toBe('Ventas');
     expect(puts[0].body.description).toBe('Nueva');
-    expect(puts[0].body.grants).toEqual(['setup:manage', 'tab.sellium.chat-console:available', 'chat:read', CONFIRM].sort());
+    expect(puts[0].body.grants).toEqual(['setup:manage', 'tab.sellium.chat-console:available', 'tool.chat-console-read:execute', CONFIRM].sort());
   });
 });

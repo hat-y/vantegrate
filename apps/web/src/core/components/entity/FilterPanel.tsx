@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { RefObject, SelectHTMLAttributes } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import type { FieldDefinition } from '@/core/types/customObjects';
@@ -450,7 +451,7 @@ export default function FilterPanel({
         ? 'Se cumple alguna de las condiciones'
         : 'Lógica personalizada';
 
-  return (
+  const panel = (
     <div
       ref={panelRef}
       role="dialog"
@@ -462,7 +463,7 @@ export default function FilterPanel({
         left: position.left,
         width: position.width,
         maxHeight: position.maxHeight,
-        zIndex: 40,
+        zIndex: 9999,
         visibility: position.placed ? 'visible' : 'hidden',
       }}
       className="overflow-y-auto rounded-lg border border-border-subtle bg-surface shadow-card"
@@ -687,4 +688,6 @@ export default function FilterPanel({
       </footer>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(panel, document.body) : panel;
 }

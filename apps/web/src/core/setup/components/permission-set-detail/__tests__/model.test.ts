@@ -247,10 +247,10 @@ describe('tab «Puede abrirla» / «La ve en su menú» ↔ the available / visi
   });
 });
 
-describe('feature actions keep the keys of the old matrix', () => {
-  it('toggles `<resource>:<action>` and nothing else', () => {
+describe('feature actions write real backend tool grant keys', () => {
+  it('toggles `tool.chat-console-send:execute` and nothing else', () => {
     const out = setFeatureAction(['orders:read'], 'chat', 'send', true);
-    expect(out).toEqual(['chat:send', 'orders:read']);
+    expect(out).toEqual(['orders:read', 'tool.chat-console-send:execute']);
     const rows = grantsToFeatureMatrix(['orders:read']);
     rows.find((r) => r.resource === 'chat')!.enabled.send = true;
     expect(out).toEqual(featureMatrixToGrants(rows, ['orders:read']));
@@ -275,12 +275,12 @@ describe('the whole object block equals the old save', () => {
 });
 
 describe('which tab holds the unsaved changes', () => {
-  const base = ['customers:read', 'tab.sellium.chat-console:available', 'chat:read', 'setup:manage'];
+  const base = ['customers:read', 'tab.sellium.chat-console:available', 'tool.chat-console-read:execute', 'setup:manage'];
   it('names Datos for object and field grants, Apps y acciones for tab, feature and tool grants', () => {
     expect(dirtyTabsOf(base, base, CATALOG)).toEqual([]);
     expect(dirtyTabsOf(base, [...base, 'customers.name:read'], CATALOG)).toEqual(['datos']);
     expect(dirtyTabsOf(base, [...base, 'orders:read'], CATALOG)).toEqual(['datos']);
-    expect(dirtyTabsOf(base, [...base, 'chat:send'], CATALOG)).toEqual(['apps']);
+    expect(dirtyTabsOf(base, [...base, 'tool.chat-console-send:execute'], CATALOG)).toEqual(['apps']);
     expect(dirtyTabsOf(base, [...base, 'tool.vantios-orders-confirm:execute'], CATALOG)).toEqual(['apps']);
     expect(dirtyTabsOf(base, [...base, 'tab.sellium.chat-console:visible', 'orders:read'], CATALOG)).toEqual([
       'datos',
@@ -305,7 +305,7 @@ describe('the generated summary', () => {
       'orders:view_all',
       'orders:modify_all',
       'tab.sellium.chat-console:available',
-      'chat:read',
+      'tool.chat-console-read:execute',
     ]);
     const text = s.can.map((l) => l.text).join('\n');
     expect(text).toContain('Cliente');

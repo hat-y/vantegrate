@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { SseParser, isTerminal, isVantiosShortcut, toVantiosEvent } from '../sse';
+import {
+  SseParser,
+  isTerminal,
+  isVantiosShortcut,
+  searchShortcutLabel,
+  toVantiosEvent,
+  vantiosShortcutLabel,
+} from '../sse';
 
 describe('VantiOS shortcut', () => {
   const base = { altKey: false, shiftKey: false, metaKey: false, ctrlKey: false };
@@ -9,6 +16,14 @@ describe('VantiOS shortcut', () => {
     expect(isVantiosShortcut({ ...base, key: 'J', ctrlKey: true })).toBe(true);
     expect(isVantiosShortcut({ ...base, key: 'k', metaKey: true })).toBe(false);
     expect(isVantiosShortcut({ ...base, key: 'j' })).toBe(false);
+  });
+
+  it('formats shortcut labels for Apple vs Windows/Linux platforms', () => {
+    expect(vantiosShortcutLabel('MacIntel')).toBe('⌘J');
+    expect(vantiosShortcutLabel('Win32')).toBe('Ctrl+J');
+    expect(vantiosShortcutLabel('Linux x86_64')).toBe('Ctrl+J');
+    expect(searchShortcutLabel('MacIntel')).toBe('⌘K');
+    expect(searchShortcutLabel('Win32')).toBe('Ctrl+K');
   });
 });
 

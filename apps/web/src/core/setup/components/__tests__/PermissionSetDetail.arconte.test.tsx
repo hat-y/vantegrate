@@ -27,7 +27,7 @@ const DELETE = 'arconte_documents:delete';
 const APPROVE = 'tool.arconte_approve:execute';
 const EXPORT = 'tool.arconte_export:execute';
 const VANTIOS_APPROVE = 'tool.vantios-arconte-approve:execute';
-const BASE_GRANTS = ['customers:read', 'chat:read', 'tab.sellium.chat-console:available', VANTIOS_APPROVE];
+const BASE_GRANTS = ['customers:read', 'tool.chat-console-read:execute', 'tab.sellium.chat-console:available', VANTIOS_APPROVE];
 
 const base: PermissionSetDto = {
   id: '0190d8a0-7c1e-7a55-9f5b-3d6f4f1c2a11',

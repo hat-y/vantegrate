@@ -358,8 +358,9 @@ export const FEATURE_ACTION_HINT: Record<string, Record<string, string>> = {
     send: 'Responde a los clientes por WhatsApp e Instagram.',
     take_control: 'Frena al asistente del chat y sigue la conversación a mano.',
     return_control: 'Le devuelve la conversación al asistente del chat.',
-    manage_folders: 'Crea carpetas y reglas para repartir las conversaciones.',
-    configure_agent: 'Cambia cómo responde el asistente del chat.',
+    transfer: 'Asigna o deriva una conversación a otra persona.',
+    close: 'Cierra conversaciones resueltas y vuelve a abrirlas.',
+    dismiss: 'Descarta avisos de conversaciones que pedían una persona.',
   },
   process: {
     read: 'Consulta las facturas que lee Arconte.',
@@ -461,14 +462,34 @@ export function buildSummary(input: {
     }
   }
 
-  for (const row of grantsToTabMatrix(grants, tabs)) {
+  const tabRows = grantsToTabMatrix(grants, tabs);
+  const availableFeatureIds = new Set<string>();
+  for (const row of tabRows) {
+    if (!row.available) continue;
+    const f = findFeatureForTabSlug(row.tabSlug);
+    if (f) availableFeatureIds.add(f.id);
+  }
+  const reportedFeatureIds = new Set<string>();
+
+  for (const row of tabRows) {
     const feature = findFeatureForTabSlug(row.tabSlug);
-    const doing = feature ? feature.actions.filter((a) => held.has(featureGrantKey(feature.resource, a.action))) : [];
-    if (!row.available && doing.length === 0) continue;
+    const featureDoing = feature
+      ? feature.actions.filter((a) => held.has(featureGrantKey(feature.resource, a.action)))
+      : [];
+    const showDoingHere = Boolean(
+      feature &&
+        featureDoing.length > 0 &&
+        (row.available ||
+          (!availableFeatureIds.has(feature.id) && !reportedFeatureIds.has(feature.id))),
+    );
+    if (showDoingHere && feature) reportedFeatureIds.add(feature.id);
+    if (!row.available && !showDoingHere) continue;
     const parts: SummaryPart[] = [];
     if (row.available) parts.push({ text: 'puede abrirla', sensitive: false });
     if (row.visible) parts.push({ text: 'la ve en su menú', sensitive: false });
-    for (const a of doing) parts.push({ text: a.label.toLowerCase(), sensitive: false });
+    if (showDoingHere) {
+      for (const a of featureDoing) parts.push({ text: a.label.toLowerCase(), sensitive: false });
+    }
     can.push(line(`${row.appLabel} · ${row.tabLabel}`, parts));
   }
 

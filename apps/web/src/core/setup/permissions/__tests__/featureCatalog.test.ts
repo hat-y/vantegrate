@@ -20,9 +20,10 @@ describe('featureCatalog', () => {
     ).toBe(true);
   });
 
-  it('maps tab slugs to feature defs', () => {
+  it('maps tab slugs to feature defs (Sellium chat-console and Arconte consola)', () => {
     expect(findFeatureForTabSlug('comparator')).toBeUndefined();
     expect(findFeatureForTabSlug('chat-console')?.resource).toBe('chat');
+    expect(findFeatureForTabSlug('consola')?.resource).toBe('chat');
     // «Arconte · Procesar» was retired with migration 0041: no tab opens a `process` feature.
     expect(findFeatureForTabSlug('process')).toBeUndefined();
   });
@@ -30,7 +31,7 @@ describe('featureCatalog', () => {
   it('round-trips feature grants without wiping unrelated keys', () => {
     const existing = [
       'customers:read',
-      'chat:read',
+      'tool.chat-console-read:execute',
       'tab.sellium.chat-console:available',
     ];
     const matrix = grantsToFeatureMatrix(existing).map((row) =>
@@ -40,16 +41,17 @@ describe('featureCatalog', () => {
     );
     const withFeatures = featureMatrixToGrants(matrix, existing);
     expect(withFeatures).toContain('customers:read');
-    expect(withFeatures).toContain('chat:read');
-    expect(withFeatures).toContain('chat:send');
+    expect(withFeatures).toContain('tool.chat-console-read:execute');
+    expect(withFeatures).toContain('tool.chat-console-send:execute');
     expect(withFeatures).toContain('tab.sellium.chat-console:available');
+    expect(isConsoleFeatureGrantKey('tool.chat-console-send:execute')).toBe(true);
     expect(isConsoleFeatureGrantKey('chat:send')).toBe(true);
     expect(isConsoleFeatureGrantKey('customers:read')).toBe(false);
   });
 
   it('save path preserves tabs + objects when applying features', () => {
     const featureRows = grantsToFeatureMatrix([
-      'chat:send',
+      'tool.chat-console-send:execute',
       'customers:read',
     ]).map((row) =>
       row.resource === 'chat'
@@ -61,15 +63,16 @@ describe('featureCatalog', () => {
               send: true,
               take_control: true,
               return_control: true,
-              manage_folders: true,
-              configure_agent: true,
+              transfer: true,
+              close: true,
+              dismiss: true,
             },
           }
         : row,
     );
     const withFeatures = featureMatrixToGrants(featureRows, [
       'customers:read',
-      'chat:send',
+      'tool.chat-console-send:execute',
       'tab.sellium.chat-console:visible',
     ]);
     const grants = tabMatrixToGrants(
@@ -93,8 +96,9 @@ describe('featureCatalog', () => {
     expect(grants).toContain(featureGrantKey('chat', 'send'));
     expect(grants).toContain(featureGrantKey('chat', 'take_control'));
     expect(grants).toContain(featureGrantKey('chat', 'return_control'));
-    expect(grants).toContain(featureGrantKey('chat', 'manage_folders'));
-    expect(grants).toContain(featureGrantKey('chat', 'configure_agent'));
+    expect(grants).toContain(featureGrantKey('chat', 'transfer'));
+    expect(grants).toContain(featureGrantKey('chat', 'close'));
+    expect(grants).toContain(featureGrantKey('chat', 'dismiss'));
     expect(grants).toContain('tab.sellium.chat-console:available');
     expect(grants).toContain('tab.sellium.chat-console:visible');
     expect(CONSOLE_FEATURE_CATALOG.some((f) => f.resource === 'process')).toBe(
@@ -109,25 +113,27 @@ describe('featureCatalog', () => {
       'send',
       'take_control',
       'return_control',
-      'manage_folders',
-      'configure_agent',
+      'transfer',
+      'close',
+      'dismiss',
     ]);
   });
 
-  it('keeps the keys of the remaining features exactly as they were', () => {
+  it('maps console actions to real tool.chat-console-* grant keys on Sellium and Arconte tabs', () => {
     expect(
       CONSOLE_FEATURE_CATALOG.map((f) => [f.resource, f.tabSlugs, f.actions.map((a) => featureGrantKey(f.resource, a.action))]),
     ).toEqual([
       [
         'chat',
-        ['chat-console'],
+        ['chat-console', 'consola'],
         [
-          'chat:read',
-          'chat:send',
-          'chat:take_control',
-          'chat:return_control',
-          'chat:manage_folders',
-          'chat:configure_agent',
+          'tool.chat-console-read:execute',
+          'tool.chat-console-send:execute',
+          'tool.chat-console-take-control:execute',
+          'tool.chat-console-return-control:execute',
+          'tool.chat-console-transfer:execute',
+          'tool.chat-console-close:execute',
+          'tool.chat-console-dismiss:execute',
         ],
       ],
       ['assistant_runtime', [], ['assistant_runtime:read']],

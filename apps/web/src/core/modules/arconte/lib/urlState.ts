@@ -26,7 +26,7 @@ export function useUrlPatch() {
       const current = sp.toString();
       const currentHref = current ? `${pathname}?${current}` : pathname;
       if (href === currentHref) return;
-      router.replace(href);
+      router.replace(href, { scroll: false });
     },
     [pathname, router, sp],
   );

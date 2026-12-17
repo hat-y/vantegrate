@@ -86,10 +86,15 @@ describe('HitlControlButton gate', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Tomar' })).toBeNull());
   });
 
-  it('stays disabled while /me is loading (never enabled by default)', () => {
-    me = meWith(['tool.chat-console-take-control:execute']);
+  it('stays hidden while /me is loading (never flashes Tomar before permissions resolve)', async () => {
+    let resolveMe!: (res: ReturnType<typeof reply>) => void;
+    fetchMock.mockImplementationOnce(
+      () => new Promise<ReturnType<typeof reply>>((resolve) => { resolveMe = resolve; }),
+    );
     hitl(false);
-    expect((screen.getByRole('button', { name: 'Tomar' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Tomar' })).toBeNull();
+    resolveMe(reply(meWith(['tool.chat-console-take-control:execute'])));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Tomar' }) as HTMLButtonElement).disabled).toBe(false));
   });
 });
 

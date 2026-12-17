@@ -1,12 +1,17 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { Globe, Pencil, Search, Trash2 } from 'lucide-react';
 import type { ThreadSummary } from './chatTypes';
 import type { VantiosThreadListDto } from '@vantegrate/api-types';
 import type { VantiosPrefs } from './prefs';
+import { searchShortcutLabel, vantiosShortcutLabel } from './sse';
 import { AppIcon } from '@/core/components/AppIcon';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
+
+const subscribeNever = () => () => {};
+const readVantiosShortcut = () => vantiosShortcutLabel();
+const readSearchShortcut = () => searchShortcutLabel();
 
 interface HistoryProps {
   currentThreadId: string | null;
@@ -311,6 +316,8 @@ export function PrefsView({
   const [canDelete, setCanDelete] = useState<boolean | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const shortcutLabel = useSyncExternalStore(subscribeNever, readVantiosShortcut, () => '⌘J');
+  const searchLabel = useSyncExternalStore(subscribeNever, readSearchShortcut, () => '⌘K');
 
   useEffect(() => {
     if (!active) return;
@@ -369,9 +376,9 @@ export function PrefsView({
       <div className="vantios-pref">
         <div>
           <b>Atajo para abrir</b>
-          <span>No choca con el buscador (⌘K).</span>
+          <span>No choca con el buscador ({searchLabel}).</span>
         </div>
-        <kbd className="vantios-kbd">⌘J</kbd>
+        <kbd className="vantios-kbd">{shortcutLabel}</kbd>
       </div>
       <div className="vantios-pref">
         <div>

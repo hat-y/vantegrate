@@ -28,7 +28,7 @@ import { Composer } from './Composer';
 import { MessageRow } from './MessageRow';
 import { VantiosMark, ViewIcon, viewLabel } from './parts';
 import { useVantiosPrefs } from './prefs';
-import { isVantiosShortcut } from './sse';
+import { isVantiosShortcut, vantiosShortcutLabel } from './sse';
 import { useSuggestions } from './suggestions';
 import { useSheetDrag, useSheetEffects } from './mobileSheet';
 import { useVantiosChat } from './useVantiosChat';
@@ -132,6 +132,9 @@ function subscribeMobile(onChange: () => void): () => void {
   list.addEventListener('change', onChange);
   return () => list.removeEventListener('change', onChange);
 }
+const subscribeNever = () => () => {};
+const readShortcutLabel = () => vantiosShortcutLabel();
+
 const readMobile = () =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     ? window.matchMedia(MOBILE_QUERY).matches
@@ -190,6 +193,7 @@ function VantiosChatInner({
     }
   }, [controlledOpen, initialUrl.openFromUrl, isControlled, onOpenChange]);
   const mobile = useSyncExternalStore(subscribeMobile, readMobile, () => false);
+  const shortcutLabel = useSyncExternalStore(subscribeNever, readShortcutLabel, () => '⌘J');
   const [chipOverride, setChipOverride] = useState<{ key: string; on: boolean } | null>(null);
 
   const selectPanelView = useCallback(
@@ -448,7 +452,7 @@ function VantiosChatInner({
           <VantiosMark size={52} />
         </button>
         <span className="vantios-fab-tip" aria-hidden="true">
-          Preguntale a VantiOS<kbd className="vantios-kbd">⌘J</kbd>
+          Preguntale a VantiOS<kbd className="vantios-kbd">{shortcutLabel}</kbd>
         </span>
       </div>
       )}

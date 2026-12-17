@@ -53,7 +53,7 @@ export default function HitlControlButton({
   }
 
   const canToggle = canUseChatTool(perms, hitl ? CHAT_TOOL.returnControl : CHAT_TOOL.takeControl);
-  if (!permsLoading && !canToggle) return null;
+  if (permsLoading || !canToggle) return null;
 
   const isLive = isLiveForIntervention(lastMessageDate);
   const takeBlockedByWindow = !hitl && !isLive;

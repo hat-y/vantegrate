@@ -71,6 +71,13 @@ export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions
   }
 
   const held = new Set(grants);
+  const openFeatureIds = new Set<string>();
+  for (const tab of tabs) {
+    const feat = findFeatureForTabSlug(tab.tabSlug);
+    if (feat && tabAccessOf(grants, tab).available) {
+      openFeatureIds.add(feat.id);
+    }
+  }
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
   const hay = (parts: string[]) => parts.join(' ').toLowerCase().includes(q);
@@ -222,7 +229,7 @@ export function AppsTab({ grants, tabs, loading, failed, onRetry, vantiosActions
                         {note}
                       </p>
                     ) : null}
-                    {feature && !access.available && allowed > 0 ? (
+                    {feature && !access.available && !openFeatureIds.has(feature.id) && allowed > 0 ? (
                       <p className="flex items-start gap-2 px-3 pt-2 text-sm text-text-main">
                         <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-warning" aria-hidden="true" />
                         <span>

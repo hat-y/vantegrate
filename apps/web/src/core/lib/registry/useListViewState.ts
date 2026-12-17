@@ -332,7 +332,7 @@ export function useListViewState(
       // Skip no-ops: callback-identity churn must not replace+refresh the
       // same URL in a loop (floods ?_rsc= GETs).
       if (href === currentHref) return;
-      router.replace(href);
+      router.replace(href, { scroll: false });
       // EntityList is an RSC: replace updates the URL for client hooks, but
       // the table payload can lag until refresh. Sort/filter/search all
       // share this path.
