@@ -191,17 +191,14 @@ export function SetupSidebar({
           const parentPanelId = `setup-nav-${section.ID}`;
 
           return (
-            <div
-              key={section.ID}
-              className="mt-2 border-t border-border-subtle pt-2"
-            >
+            <div key={section.ID}>
               <button
                 type="button"
                 aria-expanded={parentOpen}
                 aria-controls={parentPanelId}
                 onClick={() => toggle(section.ID)}
                 className={[
-                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-text-muted transition-colors hover:bg-surface-alt hover:text-text-main',
+                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[15px] font-semibold text-text-main transition-colors hover:bg-surface-alt',
                   LINK_FOCUS,
                 ].join(' ')}
               >
@@ -227,7 +224,7 @@ export function SetupSidebar({
                         aria-controls={subListId}
                         onClick={() => toggle(group.ID)}
                         className={[
-                          'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-text-main transition-colors hover:bg-surface-alt',
+                          'flex min-h-10 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-text-main transition-colors hover:bg-surface-alt',
                           LINK_FOCUS,
                         ].join(' ')}
                       >
