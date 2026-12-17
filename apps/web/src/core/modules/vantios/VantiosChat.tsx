@@ -1,13 +1,22 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bookmark, Clock, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type {
   VantiosAttachmentConfigDto,
   VantiosRunContext,
-  VantiosVisualQuerySpecDto,
   VantiosVisualReportDto,
   VantiosVoiceConfigDto,
 } from '@vantegrate/api-types';
@@ -23,33 +32,56 @@ import { isVantiosShortcut } from './sse';
 import { useSuggestions } from './suggestions';
 import { useSheetDrag, useSheetEffects } from './mobileSheet';
 import { useVantiosChat } from './useVantiosChat';
-import { listSavedArtifacts, queryVisualReport, saveVisualReportArtifact } from './savedArtifacts';
-import { SavedArtifactsView } from './SavedArtifactsView';
-import { VisualReportModal } from './VisualReportModal';
+import {
+  prefetchSavedArtifacts,
+  reportSavedKey,
+  useSaveVisualReportMutation,
+  useSavedArtifactsQuery,
+} from './savedArtifacts';
+import { SavedArtifactsView, type SavedFilter } from './SavedArtifactsView';
+import { VantiosQueryBoundary } from './VantiosQueryBoundary';
 import { HistoryView, PrefsView } from './Views';
 import './vantios.css';
+
+const VisualReportModal = lazy(() =>
+  import('./VisualReportModal').then((mod) => ({ default: mod.VisualReportModal })),
+);
 
 /** `data-vantios-docked` on <html> while the panel is open; vantios.css makes <main> leave room. */
 export const DOCKED_ATTRIBUTE = 'data-vantios-docked';
 
 type PanelView = 'chat' | 'saved' | 'history' | 'prefs';
 
-function reportKey(r: VantiosVisualReportDto): string {
-  return `${r.appSlug}:${r.refreshQuery.groupBy}:${r.periodLabel}:${r.title}`;
+function readInitialUrlState(): { view: PanelView; filter: SavedFilter; openFromUrl: boolean } {
+  if (typeof window === 'undefined') {
+    return { view: 'chat', filter: 'all', openFromUrl: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawView = params.get('vantiosView');
+  const rawApp = params.get('vantiosApp');
+  const view: PanelView = rawView === 'saved' ? 'saved' : 'chat';
+  const filter: SavedFilter =
+    rawApp === 'arconte' || rawApp === 'sellium' || rawApp === 'canvas' ? rawApp : 'all';
+  return { view, filter, openFromUrl: view === 'saved' };
 }
 
-function queryForPeriod(base: VantiosVisualQuerySpecDto, periodKey: string): VantiosVisualQuerySpecDto {
-  if (base.source === 'sellium') {
-    const months = Number.parseInt(periodKey.replace(/m$/i, ''), 10);
-    return { ...base, months: Number.isFinite(months) ? months : base.months };
+function syncUrlPanelState(view: PanelView, filter: SavedFilter) {
+  if (typeof window === 'undefined' || typeof window.history?.replaceState !== 'function') return;
+  const params = new URLSearchParams(window.location.search);
+  if (view === 'saved') {
+    params.set('vantiosView', 'saved');
+    if (filter !== 'all') params.set('vantiosApp', filter);
+    else params.delete('vantiosApp');
+  } else {
+    params.delete('vantiosView');
+    params.delete('vantiosApp');
   }
-  const days = Number.parseInt(periodKey.replace(/d$/i, ''), 10);
-  return {
-    ...base,
-    days: Number.isFinite(days) ? days : base.days,
-    from: undefined,
-    to: undefined,
-  };
+  const qs = params.toString();
+  const next = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next !== current) {
+    window.history.replaceState(window.history.state, '', next);
+  }
 }
 
 const SUGGESTIONS: Record<string, string[]> = {
@@ -111,14 +143,44 @@ export interface VantiosChatProps {
   avatarUrl?: string;
 }
 
-export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
+export function VantiosChat(props: VantiosChatProps) {
+  return (
+    <VantiosQueryBoundary>
+      <VantiosChatInner {...props} />
+    </VantiosQueryBoundary>
+  );
+}
+
+function VantiosChatInner({ username, avatarUrl }: VantiosChatProps) {
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const { apps } = useLauncherNavigation();
   const [prefs, updatePrefs] = useVantiosPrefs();
-  const [open, setOpen] = useState(false);
-  const [panelView, setPanelView] = useState<PanelView>('chat');
+  const [initialUrl] = useState(readInitialUrlState);
+  const [open, setOpen] = useState(initialUrl.openFromUrl);
+  const [panelView, setPanelView] = useState<PanelView>(initialUrl.view);
+  const [savedFilter, setSavedFilter] = useState<SavedFilter>(initialUrl.filter);
   const mobile = useSyncExternalStore(subscribeMobile, readMobile, () => false);
   const [chipOverride, setChipOverride] = useState<{ key: string; on: boolean } | null>(null);
+
+  const selectPanelView = useCallback(
+    (next: PanelView | ((prev: PanelView) => PanelView)) => {
+      setPanelView((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        syncUrlPanelState(resolved, savedFilter);
+        return resolved;
+      });
+    },
+    [savedFilter],
+  );
+
+  const selectSavedFilter = useCallback(
+    (next: SavedFilter) => {
+      setSavedFilter(next);
+      syncUrlPanelState(panelView, next);
+    },
+    [panelView],
+  );
 
   const route = routeOf(pathname);
   const routeKey = route ? `${route.app}/${route.tab}` : '';
@@ -174,86 +236,33 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
     };
   }, [open]);
 
-  const [savedCount, setSavedCount] = useState<number>(0);
-  const [savedKeys, setSavedKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const [savingReportId, setSavingReportId] = useState<string | null>(null);
-  const [wideningReportId, setWideningReportId] = useState<string | null>(null);
+  const savedQuery = useSavedArtifactsQuery({ enabled: open });
+  const saveMutation = useSaveVisualReportMutation();
+  const savedItems = useMemo(() => savedQuery.data ?? [], [savedQuery.data]);
+  const savedCount = savedItems.length;
+  const savedKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const item of savedItems) {
+      if (item.visualReport) keys.add(reportSavedKey(item.visualReport));
+    }
+    return keys;
+  }, [savedItems]);
+  const savingReportId = saveMutation.isPending ? (saveMutation.variables?.report.id ?? null) : null;
   const [modalState, setModalState] = useState<{
     messageId: string | null;
     report: VantiosVisualReportDto;
   } | null>(null);
-  const [modalLoadingPeriod, setModalLoadingPeriod] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    void listSavedArtifacts()
-      .then((list) => {
-        if (cancelled) return;
-        setSavedCount(list.length);
-        const keys = new Set<string>();
-        for (const item of list) {
-          if (item.visualReport) keys.add(reportKey(item.visualReport));
-        }
-        setSavedKeys(keys);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [open]);
 
   const handleSaveReport = useCallback(
-    async (messageId: string | null, report: VantiosVisualReportDto) => {
-      setSavingReportId(report.id);
-      try {
-        const msg = messageId ? chat.messages.find((m) => m.id === messageId) : undefined;
-        await saveVisualReportArtifact(report, {
-          threadId: chat.threadId,
-          messageId: msg?.serverId,
-        });
-        setSavedKeys((prev) => new Set([...prev, reportKey(report)]));
-        setSavedCount((c) => c + 1);
-      } finally {
-        setSavingReportId(null);
-      }
+    (messageId: string | null, report: VantiosVisualReportDto) => {
+      const msg = messageId ? chat.messages.find((m) => m.id === messageId) : undefined;
+      saveMutation.mutate({
+        report,
+        threadId: chat.threadId,
+        messageId: msg?.serverId,
+      });
     },
-    [chat.messages, chat.threadId],
-  );
-
-  const handleWidenReport = useCallback(
-    async (messageId: string, report: VantiosVisualReportDto, periodKey: string) => {
-      setWideningReportId(report.id);
-      try {
-        const nextReport = await queryVisualReport(
-          queryForPeriod(report.refreshQuery, periodKey),
-          report.title,
-        );
-        chat.replaceVisualReport(messageId, report.id, nextReport);
-      } finally {
-        setWideningReportId(null);
-      }
-    },
-    [chat],
-  );
-
-  const handleModalPeriodChange = useCallback(
-    async (report: VantiosVisualReportDto, periodKey: string) => {
-      setModalLoadingPeriod(true);
-      try {
-        const nextReport = await queryVisualReport(
-          queryForPeriod(report.refreshQuery, periodKey),
-          report.title,
-        );
-        setModalState((prev) => (prev ? { ...prev, report: nextReport } : prev));
-        if (modalState?.messageId) {
-          chat.replaceVisualReport(modalState.messageId, report.id, nextReport);
-        }
-      } finally {
-        setModalLoadingPeriod(false);
-      }
-    },
-    [chat, modalState?.messageId],
+    [chat.messages, chat.threadId, saveMutation],
   );
 
   const fabRef = useRef<HTMLButtonElement>(null);
@@ -279,13 +288,13 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
         return;
       }
       if (event.key === 'Escape' && open && !event.defaultPrevented && !event.isComposing) {
-        if (panelView !== 'chat') setPanelView('chat');
+        if (panelView !== 'chat') selectPanelView('chat');
         else setOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, panelView]);
+  }, [open, panelView, selectPanelView]);
 
   // Focus: composer on open, back to whoever had it on close.
   useEffect(() => {
@@ -394,6 +403,8 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
           aria-keyshortcuts="Meta+J Control+J"
           aria-controls="vantios-panel"
           aria-expanded={open}
+          onMouseEnter={() => void prefetchSavedArtifacts(queryClient)}
+          onFocus={() => void prefetchSavedArtifacts(queryClient)}
           onClick={() => setOpen(true)}
         >
           <VantiosMark size={52} />
@@ -439,7 +450,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
               type="button"
               className="vantios-ib"
               aria-label="Volver a la conversación"
-              onClick={() => setPanelView('chat')}
+              onClick={() => selectPanelView('chat')}
             >
               <ArrowLeft size={18} aria-hidden="true" />
             </button>
@@ -461,7 +472,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             disabled={chat.busy}
             onClick={() => {
               chat.newConversation();
-              setPanelView('chat');
+              selectPanelView('chat');
               textareaRef.current?.focus();
             }}
           >
@@ -473,7 +484,9 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             aria-label="Guardados"
             title="Guardados"
             aria-pressed={panelView === 'saved'}
-            onClick={() => setPanelView((v) => (v === 'saved' ? 'chat' : 'saved'))}
+            onMouseEnter={() => void prefetchSavedArtifacts(queryClient)}
+            onFocus={() => void prefetchSavedArtifacts(queryClient)}
+            onClick={() => selectPanelView((v) => (v === 'saved' ? 'chat' : 'saved'))}
           >
             <Bookmark size={16} aria-hidden="true" />
             {savedCount > 0 ? <span className="vantios-ib-badge">{savedCount}</span> : null}
@@ -484,7 +497,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             aria-label="Historial"
             title="Historial"
             aria-pressed={panelView === 'history'}
-            onClick={() => setPanelView((v) => (v === 'history' ? 'chat' : 'history'))}
+            onClick={() => selectPanelView((v) => (v === 'history' ? 'chat' : 'history'))}
           >
             <Clock size={16} aria-hidden="true" />
           </button>
@@ -494,7 +507,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
             aria-label="Preferencias de VantiOS"
             title="Preferencias"
             aria-pressed={panelView === 'prefs'}
-            onClick={() => setPanelView((v) => (v === 'prefs' ? 'chat' : 'prefs'))}
+            onClick={() => selectPanelView((v) => (v === 'prefs' ? 'chat' : 'prefs'))}
           >
             <SlidersHorizontal size={16} aria-hidden="true" />
           </button>
@@ -554,10 +567,8 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
                   onFeedback={chat.rate}
                   savedReportKeys={savedKeys}
                   savingReportId={savingReportId}
-                  wideningReportId={wideningReportId}
-                  onSaveReport={(mid, rep) => void handleSaveReport(mid, rep)}
+                  onSaveReport={(mid, rep) => handleSaveReport(mid, rep)}
                   onExpandReport={(mid, rep) => setModalState({ messageId: mid, report: rep })}
-                  onWidenReport={(mid, rep, p) => void handleWidenReport(mid, rep, p)}
                 />
               ))}
             </div>
@@ -565,7 +576,8 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
           <section className="vantios-view" aria-label="Guardados" hidden={panelView !== 'saved'}>
             <SavedArtifactsView
               active={panelView === 'saved'}
-              onCountChange={setSavedCount}
+              filter={savedFilter}
+              onFilterChange={selectSavedFilter}
               onOpenReport={(report) => setModalState({ messageId: null, report })}
             />
           </section>
@@ -580,7 +592,7 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
                 }}
                 onOpen={(id) => {
                   void chat.loadThread(id).then((ok) => {
-                    if (ok) setPanelView('chat');
+                    if (ok) selectPanelView('chat');
                   });
                 }}
               />
@@ -614,16 +626,18 @@ export function VantiosChat({ username, avatarUrl }: VantiosChatProps) {
         </div>
       </aside>,
       )}
-      <VisualReportModal
-        open={Boolean(modalState)}
-        report={modalState?.report ?? null}
-        saved={modalState ? savedKeys.has(reportKey(modalState.report)) : false}
-        saving={Boolean(modalState && savingReportId === modalState.report.id)}
-        loadingPeriod={modalLoadingPeriod}
-        onClose={() => setModalState(null)}
-        onSave={(rep) => void handleSaveReport(modalState?.messageId ?? null, rep)}
-        onChangePeriod={(rep, p) => void handleModalPeriodChange(rep, p)}
-      />
+      {modalState ? (
+        <Suspense fallback={null}>
+          <VisualReportModal
+            open
+            report={modalState.report}
+            saved={savedKeys.has(reportSavedKey(modalState.report))}
+            saving={savingReportId === modalState.report.id}
+            onClose={() => setModalState(null)}
+            onSave={(rep) => handleSaveReport(modalState.messageId, rep)}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }

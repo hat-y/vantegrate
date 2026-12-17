@@ -230,6 +230,7 @@ fn series_bucket(weekly: bool) -> &'static str {
 pub enum ArconteAnalyzeGroup {
     Supplier,
     Month,
+    Day,
     Status,
     DocumentType,
     Currency,
@@ -1359,6 +1360,9 @@ impl TenantTx {
                 ArconteAnalyzeGroup::Month => format!(
                     "to_char(date_trunc('month', COALESCE(d.issue_date::timestamp, d.created_at AT TIME ZONE '{ARCONTE_BUSINESS_TIMEZONE}')), 'YYYY-MM')"
                 ),
+                ArconteAnalyzeGroup::Day => format!(
+                    "to_char(COALESCE(d.issue_date, (d.created_at AT TIME ZONE '{ARCONTE_BUSINESS_TIMEZONE}')::date), 'YYYY-MM-DD')"
+                ),
                 ArconteAnalyzeGroup::Status => "d.status".to_string(),
                 ArconteAnalyzeGroup::DocumentType => {
                     "COALESCE(NULLIF(btrim(d.document_type), ''), 'Sin tipo')".to_string()
@@ -1369,7 +1373,7 @@ impl TenantTx {
                 ArconteAnalyzeGroup::Item => unreachable!(),
             };
             let order_by = match f.group_by {
-                ArconteAnalyzeGroup::Month => "1 ASC, 2 ASC",
+                ArconteAnalyzeGroup::Month | ArconteAnalyzeGroup::Day => "1 ASC, 2 ASC",
                 ArconteAnalyzeGroup::Status => "count(*) DESC, 1, 2",
                 _ => "COALESCE(sum(d.total_amount), 0) DESC, 1, 2",
             };

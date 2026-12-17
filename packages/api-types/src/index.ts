@@ -2432,6 +2432,7 @@ export interface VantiosVisualQuerySpecDto {
 	supplier?: string;
 	currency?: string;
 	chartType?: string;
+	viewMode?: string;
 	limit?: number;
 }
 
@@ -2444,6 +2445,7 @@ export interface VantiosVisualReportDto {
 	currency: string;
 	documentCount: number;
 	chartType: string;
+	viewMode?: string;
 	sampleWarning?: VantiosSampleWarningDto;
 	kpis: VantiosVisualKpiDto[];
 	primarySeries: VantiosVisualSeriesDto[];

@@ -1,3 +1,4 @@
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   VantiosRefreshArtifactRequest,
   VantiosSaveArtifactRequest,
@@ -9,17 +10,34 @@ import type {
   VantiosVisualStatsQueryRequest,
 } from '@vantegrate/api-types';
 
-/** Client-side helpers for VantiOS saved artifacts and on-demand visual report queries (0 LLM tokens). */
+/** Client-side helpers and React Query hooks for VantiOS saved artifacts (0 LLM tokens). */
+
+export const SAVED_ARTIFACTS_KEY = ['vantios', 'saved-artifacts'] as const;
+
+/** Escapes HTML metacharacters before interpolating untrusted strings into ECharts tooltips. */
+export function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function reportSavedKey(report: VantiosVisualReportDto): string {
+  return `${report.appSlug}:${report.refreshQuery.groupBy}:${report.periodLabel}:${report.title}`;
+}
 
 export async function listSavedArtifacts(opts?: {
   kind?: string;
   app?: string;
+  signal?: AbortSignal;
 }): Promise<VantiosSavedArtifactDto[]> {
   const params = new URLSearchParams();
   if (opts?.kind && opts.kind !== 'all') params.set('kind', opts.kind);
   if (opts?.app && opts.app !== 'all') params.set('app', opts.app);
   const qs = params.toString();
-  const res = await fetch(`/api/ai/saved${qs ? `?${qs}` : ''}`);
+  const res = await fetch(`/api/ai/saved${qs ? `?${qs}` : ''}`, { signal: opts?.signal });
   if (!res.ok) throw new Error('No pudimos cargar tus elementos guardados.');
   const data = (await res.json()) as VantiosSavedArtifactListDto;
   return data.items ?? [];
@@ -67,15 +85,134 @@ export async function refreshSavedArtifact(
 export async function queryVisualReport(
   query: VantiosVisualQuerySpecDto,
   title?: string,
+  signal?: AbortSignal,
 ): Promise<VantiosVisualReportDto> {
   const body: VantiosVisualStatsQueryRequest = { query, ...(title ? { title } : {}) };
   const res = await fetch('/api/ai/visual-stats/query', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
   if (!res.ok) throw new Error('No pudimos actualizar el período.');
   return (await res.json()) as VantiosVisualReportDto;
+}
+
+export function prefetchSavedArtifacts(queryClient: QueryClient): Promise<void> {
+  return queryClient.prefetchQuery({
+    queryKey: SAVED_ARTIFACTS_KEY,
+    queryFn: ({ signal }) => listSavedArtifacts({ signal }),
+    staleTime: 30_000,
+  });
+}
+
+export function useSavedArtifactsQuery({ enabled }: { enabled: boolean }) {
+  return useQuery({
+    queryKey: SAVED_ARTIFACTS_KEY,
+    queryFn: ({ signal }) => listSavedArtifacts({ signal }),
+    enabled,
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+export interface SaveVisualReportVariables {
+  report: VantiosVisualReportDto;
+  threadId?: string | null;
+  messageId?: string;
+}
+
+export function useSaveVisualReportMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ report, threadId, messageId }: SaveVisualReportVariables) =>
+      saveVisualReportArtifact(report, { threadId, messageId }),
+    onMutate: async ({ report, threadId, messageId }) => {
+      await queryClient.cancelQueries({ queryKey: SAVED_ARTIFACTS_KEY });
+      const previous = queryClient.getQueryData<VantiosSavedArtifactDto[]>(SAVED_ARTIFACTS_KEY);
+      const targetKey = reportSavedKey(report);
+      const nowIso = new Date().toISOString();
+      const optimisticId = `optimistic-${report.id}`;
+      const optimistic: VantiosSavedArtifactDto = {
+        id: optimisticId,
+        kind: 'visual_report' as VantiosSavedArtifactKind,
+        appSlug: report.appSlug,
+        title: report.title,
+        visualReport: report,
+        ...(threadId ? { sourceThreadId: threadId } : {}),
+        ...(messageId ? { sourceMessageId: messageId } : {}),
+        refreshedAt: nowIso,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      queryClient.setQueryData<VantiosSavedArtifactDto[]>(SAVED_ARTIFACTS_KEY, (old) => {
+        const list = old ?? [];
+        if (list.some((it) => it.visualReport && reportSavedKey(it.visualReport) === targetKey)) {
+          return list;
+        }
+        return [optimistic, ...list];
+      });
+      return { previous, optimisticId };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous !== undefined) {
+        queryClient.setQueryData(SAVED_ARTIFACTS_KEY, ctx.previous);
+      } else {
+        queryClient.removeQueries({ queryKey: SAVED_ARTIFACTS_KEY });
+      }
+    },
+    onSuccess: (saved, _vars, ctx) => {
+      queryClient.setQueryData<VantiosSavedArtifactDto[]>(SAVED_ARTIFACTS_KEY, (old) => {
+        const list = old ?? [];
+        const withoutOptimistic = list.filter(
+          (it) => it.id !== ctx?.optimisticId && it.id !== saved.id,
+        );
+        return [saved, ...withoutOptimistic];
+      });
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: SAVED_ARTIFACTS_KEY });
+    },
+  });
+}
+
+export function useDeleteSavedArtifactMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteSavedArtifact(id),
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: SAVED_ARTIFACTS_KEY });
+      const previous = queryClient.getQueryData<VantiosSavedArtifactDto[]>(SAVED_ARTIFACTS_KEY);
+      queryClient.setQueryData<VantiosSavedArtifactDto[]>(SAVED_ARTIFACTS_KEY, (old) =>
+        (old ?? []).filter((item) => item.id !== id),
+      );
+      return { previous };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.previous !== undefined) {
+        queryClient.setQueryData(SAVED_ARTIFACTS_KEY, ctx.previous);
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: SAVED_ARTIFACTS_KEY });
+    },
+  });
+}
+
+export function useRefreshSavedArtifactMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => refreshSavedArtifact(id),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<VantiosSavedArtifactDto[]>(SAVED_ARTIFACTS_KEY, (old) =>
+        (old ?? []).map((item) => (item.id === updated.id ? updated : item)),
+      );
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: SAVED_ARTIFACTS_KEY });
+    },
+  });
 }
 
 export function appDisplayName(slug: string): string {

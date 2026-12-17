@@ -6,7 +6,7 @@
 //! Product record's `stock` (same truncate/clamp as `ensure_product_stock`). Minimum = the
 //! record's `minStock` (same clamp); 0 or absent = no minimum.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
 use crate::records::Visibility;
@@ -38,6 +38,9 @@ pub enum SalesGroup {
     /// Calendar month of the creation instant in [`SALES_TIMEZONE`] (`YYYY-MM`); cancelled orders
     /// are not sales and are left out.
     Month,
+    /// Calendar day of the creation instant in [`SALES_TIMEZONE`] (`YYYY-MM-DD`); cancelled orders
+    /// are not sales and are left out.
+    Day,
     /// The order status (a missing status is `borrador`); every status is listed.
     Status,
 }
@@ -75,6 +78,10 @@ pub fn sales_report_sql(group: SalesGroup) -> String {
     let (bucket, filter) = match group {
         SalesGroup::Month => (
             "to_char(date_trunc('month', o.created_at AT TIME ZONE $7), 'YYYY-MM')",
+            "AND COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado'",
+        ),
+        SalesGroup::Day => (
+            "to_char(date_trunc('day', o.created_at AT TIME ZONE $7), 'YYYY-MM-DD')",
             "AND COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado'",
         ),
         SalesGroup::Status => ("o.status", ""),
@@ -367,6 +374,211 @@ impl TenantTx {
             .bind(oo)
             .bind(now)
             .bind(months)
+            .bind(SALES_TIMEZONE)
+            .bind(self.tenant_id)
+            .bind(default_currency)
+            .bind(product_object)
+            .bind(pu)
+            .bind(pw)
+            .bind(po)
+            .bind(limit)
+            .fetch_all(&mut **self)
+            .await?)
+    }
+
+    /// Non-cancelled (or status-grouped) visible orders within optional `from..=to` calendar days
+    /// in [`SALES_TIMEZONE`]. Preserves sargable bounds on `r.created_at`.
+    pub async fn sales_report_range(
+        &mut self,
+        order_object: Uuid,
+        visibility: Visibility,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+        group: SalesGroup,
+    ) -> Result<Vec<SalesRow>, StoreError> {
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut **self)
+            .await?;
+        let visible = Visibility::sql(2, 3, 4);
+        let (user, write, owd) = visibility.args();
+        let default_currency = self.default_currency().await?;
+        let (bucket, filter) = match group {
+            SalesGroup::Month => (
+                "to_char(date_trunc('month', o.created_at AT TIME ZONE $7), 'YYYY-MM')",
+                "AND COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado'",
+            ),
+            SalesGroup::Day => (
+                "to_char(date_trunc('day', o.created_at AT TIME ZONE $7), 'YYYY-MM-DD')",
+                "AND COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado'",
+            ),
+            SalesGroup::Status => ("o.status", ""),
+        };
+        let sql = format!(
+            "WITH o AS ( \
+                SELECT r.id, r.tenant_id, r.created_at, \
+                       COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') AS status, \
+                       COALESCE(NULLIF(upper(btrim(r.data ->> 'currency')), ''), $9) AS currency \
+                FROM custom_object_records r \
+                WHERE r.tenant_id = $8 AND r.object_id = $1 AND r.deleted_at IS NULL \
+                  AND ($5::date IS NULL OR r.created_at >= ($5::timestamp AT TIME ZONE $7)) \
+                  AND ($6::date IS NULL OR r.created_at < (($6::date + 1)::timestamp AT TIME ZONE $7)) \
+                  {filter} AND {visible} \
+             ) \
+             SELECT {bucket} AS bucket, o.currency, count(*) AS orders, \
+                    round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total \
+             FROM o \
+             LEFT JOIN LATERAL ( \
+                SELECT sum(i.qty::bigint * i.unit_price_cents) AS cents FROM order_items i \
+                WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id \
+             ) l ON true \
+             GROUP BY 1, 2 ORDER BY 1, 2"
+        );
+        Ok(sqlx::query_as(&sql)
+            .bind(order_object)
+            .bind(user)
+            .bind(write)
+            .bind(owd)
+            .bind(from)
+            .bind(to)
+            .bind(SALES_TIMEZONE)
+            .bind(self.tenant_id)
+            .bind(default_currency)
+            .fetch_all(&mut **self)
+            .await?)
+    }
+
+    /// Non-cancelled visible orders within optional `from..=to` calendar days grouped by visible Customer.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn sales_by_customer_range(
+        &mut self,
+        order_object: Uuid,
+        order_visibility: Visibility,
+        customer_object: Uuid,
+        customer_visibility: Visibility,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+        limit: i64,
+    ) -> Result<Vec<SalesRow>, StoreError> {
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut **self)
+            .await?;
+        let order_visible = Visibility::sql(2, 3, 4);
+        let customer_visible = Visibility::sql(11, 12, 13);
+        let (ou, ow, oo) = order_visibility.args();
+        let (cu, cw, co) = customer_visibility.args();
+        let default_currency = self.default_currency().await?;
+        let sql = format!(
+            "WITH o AS ( \
+                SELECT r.id, r.tenant_id, \
+                       NULLIF(btrim(r.data ->> 'customerId'), '') AS customer_id, \
+                       COALESCE(NULLIF(upper(btrim(r.data ->> 'currency')), ''), $9) AS currency \
+                FROM custom_object_records r \
+                WHERE r.tenant_id = $8 AND r.object_id = $1 AND r.deleted_at IS NULL \
+                  AND ($5::date IS NULL OR r.created_at >= ($5::timestamp AT TIME ZONE $7)) \
+                  AND ($6::date IS NULL OR r.created_at < (($6::date + 1)::timestamp AT TIME ZONE $7)) \
+                  AND COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado' \
+                  AND {order_visible} \
+             ), c AS ( \
+                SELECT r.id, r.data \
+                FROM custom_object_records r \
+                WHERE r.tenant_id = $8 AND r.object_id = $10 AND r.deleted_at IS NULL \
+                  AND {customer_visible} \
+             ) \
+             SELECT CASE \
+                        WHEN o.customer_id IS NULL THEN 'Sin cliente' \
+                        WHEN c.id IS NULL THEN 'Cliente sin acceso' \
+                        ELSE COALESCE(NULLIF(btrim(c.data ->> 'Name'), ''), 'Sin nombre') \
+                    END AS bucket, \
+                    o.currency, \
+                    count(*) AS orders, \
+                    round(COALESCE(sum(l.cents), 0)::numeric / 100, 2)::text AS total \
+             FROM o \
+             LEFT JOIN c ON c.id::text = o.customer_id \
+             LEFT JOIN LATERAL ( \
+                SELECT sum(i.qty::bigint * i.unit_price_cents) AS cents FROM order_items i \
+                WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id \
+             ) l ON true \
+             GROUP BY 1, 2 \
+             ORDER BY COALESCE(sum(l.cents), 0) DESC, 1, 2 \
+             LIMIT $14"
+        );
+        Ok(sqlx::query_as(&sql)
+            .bind(order_object)
+            .bind(ou)
+            .bind(ow)
+            .bind(oo)
+            .bind(from)
+            .bind(to)
+            .bind(SALES_TIMEZONE)
+            .bind(self.tenant_id)
+            .bind(default_currency)
+            .bind(customer_object)
+            .bind(cu)
+            .bind(cw)
+            .bind(co)
+            .bind(limit)
+            .fetch_all(&mut **self)
+            .await?)
+    }
+
+    /// Non-cancelled visible order items within optional `from..=to` calendar days grouped by visible Product.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn sales_by_product_range(
+        &mut self,
+        order_object: Uuid,
+        order_visibility: Visibility,
+        product_object: Uuid,
+        product_visibility: Visibility,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+        limit: i64,
+    ) -> Result<Vec<SalesProductRow>, StoreError> {
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut **self)
+            .await?;
+        let order_visible = Visibility::sql(2, 3, 4);
+        let product_visible = Visibility::sql(11, 12, 13);
+        let (ou, ow, oo) = order_visibility.args();
+        let (pu, pw, po) = product_visibility.args();
+        let default_currency = self.default_currency().await?;
+        let sql = format!(
+            "WITH o AS ( \
+                SELECT r.id, r.tenant_id, \
+                       COALESCE(NULLIF(upper(btrim(r.data ->> 'currency')), ''), $9) AS currency \
+                FROM custom_object_records r \
+                WHERE r.tenant_id = $8 AND r.object_id = $1 AND r.deleted_at IS NULL \
+                  AND ($5::date IS NULL OR r.created_at >= ($5::timestamp AT TIME ZONE $7)) \
+                  AND ($6::date IS NULL OR r.created_at < (($6::date + 1)::timestamp AT TIME ZONE $7)) \
+                  AND COALESCE(NULLIF(r.data ->> 'status', ''), 'borrador') <> 'cancelado' \
+                  AND {order_visible} \
+             ), p AS ( \
+                SELECT r.id, r.data \
+                FROM custom_object_records r \
+                WHERE r.tenant_id = $8 AND r.object_id = $10 AND r.deleted_at IS NULL \
+                  AND {product_visible} \
+             ) \
+             SELECT CASE \
+                        WHEN p.id IS NULL THEN 'Producto sin acceso' \
+                        ELSE COALESCE(NULLIF(btrim(p.data ->> 'Name'), ''), 'Sin nombre') \
+                    END AS bucket, \
+                    o.currency, \
+                    count(DISTINCT o.id) AS orders, \
+                    COALESCE(sum(i.qty::bigint), 0)::bigint AS quantity, \
+                    round(COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0)::numeric / 100, 2)::text AS total \
+             FROM o \
+             JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.id \
+             LEFT JOIN p ON p.id = i.product_id \
+             GROUP BY 1, 2 \
+             ORDER BY COALESCE(sum(i.qty::bigint * i.unit_price_cents), 0) DESC, 1, 2 \
+             LIMIT $14"
+        );
+        Ok(sqlx::query_as(&sql)
+            .bind(order_object)
+            .bind(ou)
+            .bind(ow)
+            .bind(oo)
+            .bind(from)
+            .bind(to)
             .bind(SALES_TIMEZONE)
             .bind(self.tenant_id)
             .bind(default_currency)

@@ -14,7 +14,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use chrono::{NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate, Utc, Weekday};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -203,29 +203,137 @@ pub(super) fn share_percent_str(part_cents: i128, total_cents: i128) -> String {
     format!("{}.{}", tenths / 10, tenths % 10)
 }
 
+fn short_month_name_es(month: u32) -> &'static str {
+    match month {
+        1 => "Ene",
+        2 => "Feb",
+        3 => "Mar",
+        4 => "Abr",
+        5 => "May",
+        6 => "Jun",
+        7 => "Jul",
+        8 => "Ago",
+        9 => "Sep",
+        10 => "Oct",
+        11 => "Nov",
+        12 => "Dic",
+        _ => "",
+    }
+}
+
 fn short_month_label(ym: &str, include_year: bool) -> String {
     let Some((y, m)) = ym.split_once('-') else {
         return ym.to_string();
     };
-    let mon = match m {
-        "01" => "Ene",
-        "02" => "Feb",
-        "03" => "Mar",
-        "04" => "Abr",
-        "05" => "May",
-        "06" => "Jun",
-        "07" => "Jul",
-        "08" => "Ago",
-        "09" => "Sep",
-        "10" => "Oct",
-        "11" => "Nov",
-        "12" => "Dic",
-        other => other,
-    };
+    let mon = m
+        .parse::<u32>()
+        .ok()
+        .map(short_month_name_es)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(m);
     if include_year && y.len() == 4 {
         format!("{mon} {}", &y[2..])
     } else {
         mon.to_string()
+    }
+}
+
+pub(super) fn use_daily_granularity(from: Option<NaiveDate>, to: Option<NaiveDate>) -> bool {
+    matches!((from, to), (Some(a), Some(b)) if (b - a).num_days() <= 31)
+}
+
+pub(super) fn format_day_label_es(iso: &str) -> String {
+    let Ok(date) = NaiveDate::parse_from_str(iso.trim(), "%Y-%m-%d") else {
+        return iso.to_string();
+    };
+    let wd = match date.weekday() {
+        Weekday::Mon => "Lun",
+        Weekday::Tue => "Mar",
+        Weekday::Wed => "Mié",
+        Weekday::Thu => "Jue",
+        Weekday::Fri => "Vie",
+        Weekday::Sat => "Sáb",
+        Weekday::Sun => "Dom",
+    };
+    format!("{wd} {}", date.day())
+}
+
+pub(super) fn format_date_range_es(from: Option<NaiveDate>, to: Option<NaiveDate>) -> String {
+    let fmt_d = |d: NaiveDate, with_year: bool| -> String {
+        let mon = short_month_name_es(d.month()).to_lowercase();
+        if with_year {
+            format!("{} {mon} {}", d.day(), d.year())
+        } else {
+            format!("{} {mon}", d.day())
+        }
+    };
+    match (from, to) {
+        (Some(a), Some(b)) => {
+            let diff_year = a.year() != b.year();
+            format!("{} a {}", fmt_d(a, diff_year), fmt_d(b, diff_year))
+        }
+        (Some(a), None) => format!("Desde {}", fmt_d(a, true)),
+        (None, Some(b)) => format!("Hasta {}", fmt_d(b, true)),
+        (None, None) => "Período personalizado".to_string(),
+    }
+}
+
+/// Maps raw internal database enum keys to natural Spanish labels for charts and tables.
+pub(super) fn translate_bucket(source: &str, group_by: &str, raw: &str) -> String {
+    let trimmed = raw.trim();
+    if source == "arconte" && group_by == "status" {
+        return match trimmed {
+            "approved" => "Aprobado",
+            "review" => "En revisión",
+            "validated" => "Validado",
+            "exported" => "Exportado",
+            "processing" => "Procesando",
+            "error" => "Con error",
+            other => other,
+        }
+        .to_string();
+    }
+    if source == "arconte" && group_by == "document_type" {
+        return match trimmed.to_ascii_lowercase().as_str() {
+            "invoice" | "factura" => "Factura",
+            "credit_note" | "nota_credito" | "nota de credito" | "nota de crédito" => {
+                "Nota de crédito"
+            }
+            "debit_note" | "nota_debito" | "nota de debito" | "nota de débito" => "Nota de débito",
+            "receipt" | "recibo" => "Recibo",
+            "remito" => "Remito",
+            _ => trimmed,
+        }
+        .to_string();
+    }
+    if source == "sellium" && group_by == "status" {
+        return match trimmed.to_ascii_lowercase().as_str() {
+            "borrador" | "draft" => "Borrador",
+            "confirmado" | "confirmed" => "Confirmado",
+            "en_preparacion" | "en preparacion" | "en preparación" | "preparing" => {
+                "En preparación"
+            }
+            "enviado" | "shipped" => "Enviado",
+            "entregado" | "delivered" => "Entregado",
+            "cancelado" | "cancelled" | "canceled" => "Cancelado",
+            "pendiente" | "pending" => "Pendiente",
+            "pagado" | "paid" => "Pagado",
+            _ => trimmed,
+        }
+        .to_string();
+    }
+    trimmed.to_string()
+}
+
+fn default_chart_type(view_mode: &str, group_by: &str) -> String {
+    if view_mode == "single_chart" {
+        match group_by {
+            "status" | "document_type" | "currency" => "donut".to_string(),
+            "month" | "day" => "line".to_string(),
+            _ => "bar".to_string(),
+        }
+    } else {
+        "bar_line".to_string()
     }
 }
 
@@ -289,7 +397,12 @@ pub(super) fn parse_tool_spec(
         .get("chart_type")
         .and_then(Value::as_str)
         .map(|s| s.trim().to_string())
-        .filter(|s| matches!(s.as_str(), "bar_line" | "bar" | "donut"));
+        .filter(|s| matches!(s.as_str(), "bar_line" | "bar" | "donut" | "line"));
+    let view_mode = args
+        .get("view_mode")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| matches!(s.as_str(), "single_chart" | "full_report"));
     let limit = args
         .get("limit")
         .and_then(Value::as_i64)
@@ -312,6 +425,7 @@ pub(super) fn parse_tool_spec(
             supplier,
             currency,
             chart_type,
+            view_mode,
             limit,
         },
         title,
@@ -396,9 +510,34 @@ async fn build_arconte_report(
             "Proveedor",
             "Evolución mensual de compras",
         ),
+        "day" => (
+            ArconteAnalyzeGroup::Supplier,
+            "Proveedor",
+            "Evolución diaria de compras",
+        ),
         _ => {
             return Err(Failed::new(
-                "Agrupá por supplier, month, status, document_type, currency o item.",
+                "Agrupá por supplier, month, day, status, document_type, currency o item.",
+            ));
+        }
+    };
+
+    let view_mode = match spec.view_mode.as_deref() {
+        None => "full_report".to_string(),
+        Some("single_chart") => "single_chart".to_string(),
+        Some("full_report") => "full_report".to_string(),
+        Some(_) => {
+            return Err(Failed::new(
+                "El modo de vista debe ser single_chart o full_report.",
+            ));
+        }
+    };
+    let chart_type = match spec.chart_type.as_deref() {
+        None => default_chart_type(&view_mode, spec.group_by.as_str()),
+        Some(ct @ ("bar_line" | "bar" | "donut" | "line")) => ct.to_string(),
+        Some(_) => {
+            return Err(Failed::new(
+                "El tipo de gráfico debe ser bar_line, bar, donut o line.",
             ));
         }
     };
@@ -460,13 +599,15 @@ async fn build_arconte_report(
             format!("Últimos {period_days} días"),
         )
     } else {
-        let label = match (from, to) {
-            (Some(a), Some(b)) => format!("{a} a {b}"),
-            (Some(a), None) => format!("Desde {a}"),
-            (None, Some(b)) => format!("Hasta {b}"),
-            (None, None) => "Período personalizado".to_string(),
-        };
+        let label = format_date_range_es(from, to);
         (None, None, label)
+    };
+
+    let daily = use_daily_granularity(from, to) || spec.group_by == "day";
+    let series_group = if daily {
+        ArconteAnalyzeGroup::Day
+    } else {
+        ArconteAnalyzeGroup::Month
     };
 
     let filter_base = ArconteAnalyzeFilter {
@@ -486,14 +627,14 @@ async fn build_arconte_report(
 
     let month_report = tx
         .arconte_analyze(&ArconteAnalyzeFilter {
-            group_by: ArconteAnalyzeGroup::Month,
+            group_by: series_group,
             since,
             from,
             to,
             status,
             supplier: spec.supplier.clone(),
             currency: currency_filter.clone(),
-            limit: 24,
+            limit: if daily { 35 } else { 24 },
         })
         .await
         .map_err(|e| Failed::from(ApiError::internal(&e)))?;
@@ -541,7 +682,7 @@ async fn build_arconte_report(
     let top_share = share_percent_str(top3_cents, breakdown_total_cents.max(total_cents));
     let top_name = breakdown_rows
         .first()
-        .map(|r| r.bucket.clone())
+        .map(|r| translate_bucket("arconte", &spec.group_by, &r.bucket))
         .unwrap_or_else(|| "Sin datos".to_string());
 
     let total_docs_i64 = breakdown_report.total_documents;
@@ -602,10 +743,17 @@ async fn build_arconte_report(
         .collect::<std::collections::BTreeSet<_>>()
         .len()
         > 1;
-    let labels: Vec<String> = month_rows
-        .iter()
-        .map(|r| short_month_label(&r.bucket, include_year))
-        .collect();
+    let labels: Vec<String> = if daily {
+        month_rows
+            .iter()
+            .map(|r| format_day_label_es(&r.bucket))
+            .collect()
+    } else {
+        month_rows
+            .iter()
+            .map(|r| short_month_label(&r.bucket, include_year))
+            .collect()
+    };
     let totals_vals: Vec<String> = month_rows
         .iter()
         .map(|r| cents_to_decimal(parse_cents(&r.total)))
@@ -615,27 +763,36 @@ async fn build_arconte_report(
         .map(|r| cents_to_decimal(parse_cents(&r.average)))
         .collect();
 
-    let primary_series = vec![
-        VantiosVisualSeriesDto {
+    let primary_series = if chart_type == "line" && view_mode == "single_chart" {
+        vec![VantiosVisualSeriesDto {
             name: format!("Total {primary_currency}"),
-            kind: "bar".into(),
-            labels: labels.clone(),
-            values: totals_vals,
-        },
-        VantiosVisualSeriesDto {
-            name: "Ticket prom.".into(),
             kind: "line".into(),
             labels,
-            values: avg_vals,
-        },
-    ];
+            values: totals_vals,
+        }]
+    } else {
+        vec![
+            VantiosVisualSeriesDto {
+                name: format!("Total {primary_currency}"),
+                kind: if chart_type == "line" { "line" } else { "bar" }.into(),
+                labels: labels.clone(),
+                values: totals_vals,
+            },
+            VantiosVisualSeriesDto {
+                name: "Ticket prom.".into(),
+                kind: "line".into(),
+                labels,
+                values: avg_vals,
+            },
+        ]
+    };
 
     let breakdown: Vec<VantiosVisualBreakdownRowDto> = breakdown_rows
         .into_iter()
         .map(|r| {
             let row_cents = parse_cents(&r.total);
             VantiosVisualBreakdownRowDto {
-                name: r.bucket.clone(),
+                name: translate_bucket("arconte", &spec.group_by, &r.bucket),
                 count: i32::try_from(r.documents).unwrap_or(i32::MAX),
                 share_percent: share_percent_str(row_cents, breakdown_total_cents),
                 average: cents_to_decimal(parse_cents(&r.average)),
@@ -645,13 +802,10 @@ async fn build_arconte_report(
         })
         .collect();
 
-    let chart_type = spec
-        .chart_type
-        .clone()
-        .unwrap_or_else(|| "bar_line".to_string());
     let mut refresh_query = spec.clone();
     refresh_query.days = effective_days;
     refresh_query.chart_type = Some(chart_type.clone());
+    refresh_query.view_mode = Some(view_mode.clone());
     refresh_query.limit = Some(limit as i32);
 
     Ok(VantiosVisualReportDto {
@@ -668,6 +822,7 @@ async fn build_arconte_report(
         currency: primary_currency,
         document_count: doc_count_i32,
         chart_type,
+        view_mode: Some(view_mode),
         sample_warning,
         kpis,
         primary_series,
@@ -699,7 +854,70 @@ async fn build_sellium_report(
         .require(ResourceType::Tool, TOOL_SELLIUM_READ, Action::Execute)
         .map_err(Failed::from)?;
 
-    let months = spec.months.unwrap_or(6).clamp(1, 12);
+    let from = spec
+        .from
+        .as_deref()
+        .map(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d"))
+        .transpose()
+        .map_err(|_| Failed::new("La fecha from debe ser AAAA-MM-DD."))?;
+    let to = spec
+        .to
+        .as_deref()
+        .map(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d"))
+        .transpose()
+        .map_err(|_| Failed::new("La fecha to debe ser AAAA-MM-DD."))?;
+    if spec.months.is_some() && (from.is_some() || to.is_some()) {
+        return Err(Failed::new("Usá months o from/to, no los dos."));
+    }
+    if let (Some(a), Some(b)) = (from, to)
+        && a > b
+    {
+        return Err(Failed::new("La fecha from no puede ser posterior a to."));
+    }
+
+    let requested_group = spec.group_by.as_str();
+    let effective_group = match requested_group {
+        "customer" | "product" | "status" | "month" | "day" => requested_group,
+        _ => {
+            return Err(Failed::new(
+                "Agrupá por customer, product, status, month o day.",
+            ));
+        }
+    };
+    let view_mode = match spec.view_mode.as_deref() {
+        None => "full_report".to_string(),
+        Some("single_chart") => "single_chart".to_string(),
+        Some("full_report") => "full_report".to_string(),
+        Some(_) => {
+            return Err(Failed::new(
+                "El modo de vista debe ser single_chart o full_report.",
+            ));
+        }
+    };
+    let chart_type = match spec.chart_type.as_deref() {
+        None => default_chart_type(&view_mode, effective_group),
+        Some(ct @ ("bar_line" | "bar" | "donut" | "line")) => ct.to_string(),
+        Some(_) => {
+            return Err(Failed::new(
+                "El tipo de gráfico debe ser bar_line, bar, donut o line.",
+            ));
+        }
+    };
+
+    let use_range = from.is_some() || to.is_some();
+    let months_opt = if use_range {
+        None
+    } else {
+        Some(spec.months.unwrap_or(6).clamp(1, 12))
+    };
+    let months_val = months_opt.unwrap_or(6);
+    let daily = use_daily_granularity(from, to) || effective_group == "day";
+    let time_group = if daily {
+        SalesGroup::Day
+    } else {
+        SalesGroup::Month
+    };
+
     let limit = i64::from(spec.limit.unwrap_or(20).clamp(1, 50));
     let mut tx = begin(state, &principal.tenant)
         .await
@@ -711,129 +929,65 @@ async fn build_sellium_report(
             .ok_or_else(|| Failed::new("No tenés acceso a pedidos."))?;
 
     let now = Utc::now();
-    let month_rows = tx
-        .sales_report(
+    let month_rows = if use_range {
+        tx.sales_report_range(order_object.id, order_visibility, from, to, time_group)
+            .await
+    } else {
+        tx.sales_report(
             order_object.id,
             order_visibility,
             now,
-            months,
-            SalesGroup::Month,
+            months_val,
+            time_group,
         )
         .await
-        .map_err(|e| Failed::from(ApiError::internal(&e)))?;
+    }
+    .map_err(|e| Failed::from(ApiError::internal(&e)))?;
 
     // Resolve breakdown dimension respecting visibility permissions.
-    let requested_group = spec.group_by.as_str();
-    let effective_group = match requested_group {
-        "customer" | "product" | "status" | "month" => requested_group,
-        _ => return Err(Failed::new("Agrupá por customer, product, status o month.")),
-    };
-
-    let (breakdown_label, default_title, raw_breakdown): (&str, &str, Vec<SelliumRawRow>) =
-        match effective_group {
-            "customer" | "month" => {
-                if let Some((customer_object, customer_visibility)) =
-                    crate::sellium_panel::readable(&mut tx, principal, "Customer")
-                        .await
-                        .map_err(Failed::from)?
-                {
-                    let rows = tx
-                        .sales_by_customer(
-                            order_object.id,
-                            order_visibility,
-                            customer_object.id,
-                            customer_visibility,
-                            now,
-                            months,
-                            limit,
-                        )
-                        .await
-                        .map_err(|e| Failed::from(ApiError::internal(&e)))?;
-                    (
-                        "Cliente",
-                        "Ventas mensuales y top clientes",
-                        rows.into_iter()
-                            .map(|r| SelliumRawRow {
-                                bucket: r.bucket,
-                                currency: r.currency,
-                                orders: r.orders,
-                                total: r.total,
-                                quantity: None,
-                            })
-                            .collect(),
-                    )
-                } else {
-                    let rows = tx
-                        .sales_report(
-                            order_object.id,
-                            order_visibility,
-                            now,
-                            months,
-                            SalesGroup::Status,
-                        )
-                        .await
-                        .map_err(|e| Failed::from(ApiError::internal(&e)))?;
-                    (
-                        "Estado",
-                        "Ventas mensuales y por estado",
-                        rows.into_iter()
-                            .map(|r| SelliumRawRow {
-                                bucket: r.bucket,
-                                currency: r.currency,
-                                orders: r.orders,
-                                total: r.total,
-                                quantity: None,
-                            })
-                            .collect(),
-                    )
-                }
-            }
-            "product" => {
-                let (product_object, product_visibility) =
-                    crate::sellium_panel::readable(&mut tx, principal, "Product")
-                        .await
-                        .map_err(Failed::from)?
-                        .ok_or_else(|| Failed::new("No tenés permiso para ver productos."))?;
-                let rows = tx
-                    .sales_by_product(
+    let (breakdown_label, default_title, raw_breakdown, breakdown_group): (
+        &str,
+        &str,
+        Vec<SelliumRawRow>,
+        &str,
+    ) = match effective_group {
+        "customer" | "month" | "day" => {
+            if let Some((customer_object, customer_visibility)) =
+                crate::sellium_panel::readable(&mut tx, principal, "Customer")
+                    .await
+                    .map_err(Failed::from)?
+            {
+                let rows = if use_range {
+                    tx.sales_by_customer_range(
                         order_object.id,
                         order_visibility,
-                        product_object.id,
-                        product_visibility,
-                        now,
-                        months,
+                        customer_object.id,
+                        customer_visibility,
+                        from,
+                        to,
                         limit,
                     )
                     .await
-                    .map_err(|e| Failed::from(ApiError::internal(&e)))?;
-                (
-                    "Producto",
-                    "Ventas mensuales y top productos",
-                    rows.into_iter()
-                        .map(|r| SelliumRawRow {
-                            bucket: r.bucket,
-                            currency: r.currency,
-                            orders: r.orders,
-                            total: r.total,
-                            quantity: Some(r.quantity.to_string()),
-                        })
-                        .collect(),
-                )
-            }
-            "status" => {
-                let rows = tx
-                    .sales_report(
+                } else {
+                    tx.sales_by_customer(
                         order_object.id,
                         order_visibility,
+                        customer_object.id,
+                        customer_visibility,
                         now,
-                        months,
-                        SalesGroup::Status,
+                        months_val,
+                        limit,
                     )
                     .await
-                    .map_err(|e| Failed::from(ApiError::internal(&e)))?;
+                }
+                .map_err(|e| Failed::from(ApiError::internal(&e)))?;
                 (
-                    "Estado",
-                    "Ventas mensuales y por estado",
+                    "Cliente",
+                    if daily {
+                        "Evolución diaria de ventas"
+                    } else {
+                        "Ventas mensuales y top clientes"
+                    },
                     rows.into_iter()
                         .map(|r| SelliumRawRow {
                             bucket: r.bucket,
@@ -843,12 +997,134 @@ async fn build_sellium_report(
                             quantity: None,
                         })
                         .collect(),
+                    "customer",
+                )
+            } else {
+                let rows = if use_range {
+                    tx.sales_report_range(
+                        order_object.id,
+                        order_visibility,
+                        from,
+                        to,
+                        SalesGroup::Status,
+                    )
+                    .await
+                } else {
+                    tx.sales_report(
+                        order_object.id,
+                        order_visibility,
+                        now,
+                        months_val,
+                        SalesGroup::Status,
+                    )
+                    .await
+                }
+                .map_err(|e| Failed::from(ApiError::internal(&e)))?;
+                (
+                    "Estado",
+                    if daily {
+                        "Evolución diaria de ventas"
+                    } else {
+                        "Ventas mensuales y por estado"
+                    },
+                    rows.into_iter()
+                        .map(|r| SelliumRawRow {
+                            bucket: r.bucket,
+                            currency: r.currency,
+                            orders: r.orders,
+                            total: r.total,
+                            quantity: None,
+                        })
+                        .collect(),
+                    "status",
                 )
             }
-            _ => unreachable!(),
-        };
+        }
+        "product" => {
+            let (product_object, product_visibility) =
+                crate::sellium_panel::readable(&mut tx, principal, "Product")
+                    .await
+                    .map_err(Failed::from)?
+                    .ok_or_else(|| Failed::new("No tenés permiso para ver productos."))?;
+            let rows = if use_range {
+                tx.sales_by_product_range(
+                    order_object.id,
+                    order_visibility,
+                    product_object.id,
+                    product_visibility,
+                    from,
+                    to,
+                    limit,
+                )
+                .await
+            } else {
+                tx.sales_by_product(
+                    order_object.id,
+                    order_visibility,
+                    product_object.id,
+                    product_visibility,
+                    now,
+                    months_val,
+                    limit,
+                )
+                .await
+            }
+            .map_err(|e| Failed::from(ApiError::internal(&e)))?;
+            (
+                "Producto",
+                "Ventas y top productos",
+                rows.into_iter()
+                    .map(|r| SelliumRawRow {
+                        bucket: r.bucket,
+                        currency: r.currency,
+                        orders: r.orders,
+                        total: r.total,
+                        quantity: Some(r.quantity.to_string()),
+                    })
+                    .collect(),
+                "product",
+            )
+        }
+        "status" => {
+            let rows = if use_range {
+                tx.sales_report_range(
+                    order_object.id,
+                    order_visibility,
+                    from,
+                    to,
+                    SalesGroup::Status,
+                )
+                .await
+            } else {
+                tx.sales_report(
+                    order_object.id,
+                    order_visibility,
+                    now,
+                    months_val,
+                    SalesGroup::Status,
+                )
+                .await
+            }
+            .map_err(|e| Failed::from(ApiError::internal(&e)))?;
+            (
+                "Estado",
+                "Ventas por estado",
+                rows.into_iter()
+                    .map(|r| SelliumRawRow {
+                        bucket: r.bucket,
+                        currency: r.currency,
+                        orders: r.orders,
+                        total: r.total,
+                        quantity: None,
+                    })
+                    .collect(),
+                "status",
+            )
+        }
+        _ => unreachable!(),
+    };
 
-    // Determine primary currency across monthly sales rows.
+    // Determine primary currency across sales rows.
     let mut currency_counts: BTreeMap<String, i64> = BTreeMap::new();
     for r in &month_rows {
         let curr = r.currency.clone().unwrap_or_else(|| "ARS".to_string());
@@ -902,10 +1178,10 @@ async fn build_sellium_report(
     let top_share = share_percent_str(top3_cents, denom);
     let top_name = filtered_breakdown
         .first()
-        .map(|r| r.bucket.clone())
+        .map(|r| translate_bucket("sellium", breakdown_group, &r.bucket))
         .unwrap_or_else(|| "Sin datos".to_string());
 
-    let sample_warning = compute_sample_warning(total_orders, "sellium", None, Some(months));
+    let sample_warning = compute_sample_warning(total_orders, "sellium", None, months_opt);
     let kpis = vec![
         VantiosVisualKpiDto {
             label: "Ventas netas".into(),
@@ -955,10 +1231,17 @@ async fn build_sellium_report(
         .collect::<std::collections::BTreeSet<_>>()
         .len()
         > 1;
-    let labels: Vec<String> = primary_months
-        .iter()
-        .map(|r| short_month_label(&r.bucket, include_year))
-        .collect();
+    let labels: Vec<String> = if daily {
+        primary_months
+            .iter()
+            .map(|r| format_day_label_es(&r.bucket))
+            .collect()
+    } else {
+        primary_months
+            .iter()
+            .map(|r| short_month_label(&r.bucket, include_year))
+            .collect()
+    };
     let totals_vals: Vec<String> = primary_months
         .iter()
         .map(|r| cents_to_decimal(parse_cents(&r.total)))
@@ -976,20 +1259,29 @@ async fn build_sellium_report(
         })
         .collect();
 
-    let primary_series = vec![
-        VantiosVisualSeriesDto {
+    let primary_series = if chart_type == "line" && view_mode == "single_chart" {
+        vec![VantiosVisualSeriesDto {
             name: format!("Ventas {primary_currency}"),
-            kind: "bar".into(),
-            labels: labels.clone(),
-            values: totals_vals,
-        },
-        VantiosVisualSeriesDto {
-            name: "Ticket prom.".into(),
             kind: "line".into(),
             labels,
-            values: avg_vals,
-        },
-    ];
+            values: totals_vals,
+        }]
+    } else {
+        vec![
+            VantiosVisualSeriesDto {
+                name: format!("Ventas {primary_currency}"),
+                kind: if chart_type == "line" { "line" } else { "bar" }.into(),
+                labels: labels.clone(),
+                values: totals_vals,
+            },
+            VantiosVisualSeriesDto {
+                name: "Ticket prom.".into(),
+                kind: "line".into(),
+                labels,
+                values: avg_vals,
+            },
+        ]
+    };
 
     let breakdown: Vec<VantiosVisualBreakdownRowDto> = filtered_breakdown
         .into_iter()
@@ -1001,7 +1293,7 @@ async fn build_sellium_report(
                 0
             };
             VantiosVisualBreakdownRowDto {
-                name: r.bucket,
+                name: translate_bucket("sellium", breakdown_group, &r.bucket),
                 count: i32::try_from(r.orders).unwrap_or(i32::MAX),
                 share_percent: share_percent_str(row_cents, denom),
                 average: cents_to_decimal(row_avg),
@@ -1011,18 +1303,17 @@ async fn build_sellium_report(
         })
         .collect();
 
-    let period_label = if months == 1 {
+    let period_label = if use_range {
+        format_date_range_es(from, to)
+    } else if months_val == 1 {
         "Último mes".to_string()
     } else {
-        format!("Últimos {months} meses")
+        format!("Últimos {months_val} meses")
     };
-    let chart_type = spec
-        .chart_type
-        .clone()
-        .unwrap_or_else(|| "bar_line".to_string());
     let mut refresh_query = spec.clone();
-    refresh_query.months = Some(months);
+    refresh_query.months = months_opt;
     refresh_query.chart_type = Some(chart_type.clone());
+    refresh_query.view_mode = Some(view_mode.clone());
     refresh_query.limit = Some(limit as i32);
 
     Ok(VantiosVisualReportDto {
@@ -1039,6 +1330,7 @@ async fn build_sellium_report(
         currency: primary_currency,
         document_count: i32::try_from(total_orders).unwrap_or(i32::MAX),
         chart_type,
+        view_mode: Some(view_mode),
         sample_warning,
         kpis,
         primary_series,
@@ -1397,12 +1689,93 @@ mod tests {
         let (spec, title) = parse_tool_spec(&json!({
             "source": "arconte",
             "days": 90,
+            "chart_type": "line",
+            "view_mode": "single_chart",
             "title": "  Compras por proveedor  "
         }))
         .unwrap();
         assert_eq!(spec.source, "arconte");
         assert_eq!(spec.group_by, "supplier");
         assert_eq!(spec.days, Some(90));
+        assert_eq!(spec.chart_type.as_deref(), Some("line"));
+        assert_eq!(spec.view_mode.as_deref(), Some("single_chart"));
         assert_eq!(title.as_deref(), Some("Compras por proveedor"));
+    }
+
+    #[test]
+    fn translate_bucket_converts_statuses_and_document_types_to_spanish() {
+        assert_eq!(
+            translate_bucket("arconte", "status", "approved"),
+            "Aprobado"
+        );
+        assert_eq!(
+            translate_bucket("arconte", "status", "review"),
+            "En revisión"
+        );
+        assert_eq!(
+            translate_bucket("arconte", "status", "validated"),
+            "Validado"
+        );
+        assert_eq!(
+            translate_bucket("arconte", "status", "exported"),
+            "Exportado"
+        );
+        assert_eq!(
+            translate_bucket("arconte", "status", "processing"),
+            "Procesando"
+        );
+        assert_eq!(translate_bucket("arconte", "status", "error"), "Con error");
+
+        assert_eq!(
+            translate_bucket("arconte", "document_type", "invoice"),
+            "Factura"
+        );
+        assert_eq!(
+            translate_bucket("arconte", "document_type", "credit_note"),
+            "Nota de crédito"
+        );
+        assert_eq!(
+            translate_bucket("arconte", "document_type", "debit_note"),
+            "Nota de débito"
+        );
+        assert_eq!(
+            translate_bucket("arconte", "document_type", "receipt"),
+            "Recibo"
+        );
+
+        assert_eq!(
+            translate_bucket("sellium", "status", "borrador"),
+            "Borrador"
+        );
+        assert_eq!(
+            translate_bucket("sellium", "status", "cancelled"),
+            "Cancelado"
+        );
+        assert_eq!(translate_bucket("sellium", "status", "paid"), "Pagado");
+        assert_eq!(
+            translate_bucket("arconte", "supplier", "Transportes Andinos"),
+            "Transportes Andinos"
+        );
+    }
+
+    #[test]
+    fn daily_granularity_and_spanish_date_labels_cover_range_boundaries() {
+        let mon = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let fri = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let jan_next = NaiveDate::from_ymd_opt(2027, 1, 15).unwrap();
+        assert!(use_daily_granularity(Some(mon), Some(fri)));
+        assert!(use_daily_granularity(
+            Some(mon),
+            Some(NaiveDate::from_ymd_opt(2027, 1, 7).unwrap())
+        ));
+        assert!(!use_daily_granularity(Some(mon), Some(jan_next)));
+        assert!(!use_daily_granularity(Some(mon), None));
+
+        assert_eq!(format_day_label_es("2026-12-09"), "Mié 9");
+        assert_eq!(format_date_range_es(Some(mon), Some(fri)), "7 dic a 11 dic");
+        assert_eq!(
+            format_date_range_es(Some(mon), Some(jan_next)),
+            "7 dic 2026 a 15 ene 2027"
+        );
     }
 }

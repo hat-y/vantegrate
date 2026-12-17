@@ -107,24 +107,43 @@ describe('MessageRow Markdown links', () => {
       />,
     );
 
-  it('renders internal relative links as in-app anchors without target=_blank', () => {
-    renderWithContent('Abrí [Factura FAC-001](/arconte/documentos/123) para ver el detalle.');
-    const link = screen.getByRole('link', { name: 'Factura FAC-001' });
-    expect(link.getAttribute('href')).toBe('/arconte/documentos/123');
-    expect(link.getAttribute('target')).toBeNull();
+  it('renders allowlisted internal entity routes as rich entity chips without target=_blank', () => {
+    renderWithContent(
+      'Abrí [Factura FAC-001](/arconte/documentos/123) o la [Charla #12](/sellium/chat-console/abc) para ver el detalle.',
+    );
+    const docLink = screen.getByRole('link', { name: 'Factura FAC-001' });
+    expect(docLink.getAttribute('href')).toBe('/arconte/documentos/123');
+    expect(docLink.getAttribute('target')).toBeNull();
+    expect(docLink.className).toContain('vantios-entity-chip');
+    expect(docLink.getAttribute('data-kind')).toBe('document');
+
+    const chatLink = screen.getByRole('link', { name: 'Charla #12' });
+    expect(chatLink.className).toContain('vantios-entity-chip');
+    expect(chatLink.getAttribute('data-kind')).toBe('conversation');
   });
 
-  it('renders http(s) links with target=_blank and noopener noreferrer', () => {
-    renderWithContent('Ver [Documentación](https://example.test/docs).');
-    const link = screen.getByRole('link', { name: 'Documentación' });
-    expect(link.getAttribute('href')).toBe('https://example.test/docs');
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  it('never renders external URLs as internal entity chips even if the path matches', () => {
+    renderWithContent(
+      'No confiar en [Falsa factura](https://evil.example/arconte/documentos/123) ni en [Documentación](https://example.test/docs).',
+    );
+    const spoofed = screen.getByRole('link', { name: 'Falsa factura' });
+    expect(spoofed.getAttribute('target')).toBe('_blank');
+    expect(spoofed.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(spoofed.className).not.toContain('vantios-entity-chip');
+
+    const docs = screen.getByRole('link', { name: 'Documentación' });
+    expect(docs.getAttribute('href')).toBe('https://example.test/docs');
+    expect(docs.getAttribute('target')).toBe('_blank');
+    expect(docs.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
-  it('does not turn protocol-relative URLs into anchors', () => {
-    renderWithContent('No abrir [Enlace raro](//evil.test/x).');
+  it('does not turn protocol-relative or javascript URLs into anchors', () => {
+    renderWithContent(
+      'No abrir [Enlace raro](//evil.test/x) ni [XSS](javascript:alert(1)).',
+    );
     expect(screen.queryByRole('link', { name: 'Enlace raro' })).toBeNull();
     expect(screen.getByText('Enlace raro')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'XSS' })).toBeNull();
+    expect(screen.getByText('XSS')).toBeTruthy();
   });
 });
