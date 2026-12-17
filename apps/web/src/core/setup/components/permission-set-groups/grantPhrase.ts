@@ -6,7 +6,11 @@ import type { VantiosActionDto } from '@vantegrate/api-types';
 import { OBJECT_MATRIX_ACTIONS, type ObjectMatrixAction } from '../../permissions/grantsMatrix';
 import { fieldGrantKey } from '../../permissions/fieldCatalog';
 import type { SetupObjectCatalog } from '../../permissions/objectCatalog';
-import { APP_LEVEL_ACTIONS, CONSOLE_FEATURE_CATALOG } from '../../permissions/featureCatalog';
+import {
+  APP_LEVEL_ACTIONS,
+  CONSOLE_FEATURE_CATALOG,
+  featureGrantKey,
+} from '../../permissions/featureCatalog';
 import { tabGrantKey, type TabCatalogEntry } from '../../permissions/tabCatalog';
 import { VANTIOS_SETTING_GRANTS } from '@/core/modules/vantios/setup/VantiosActionGrantsPane';
 import { PERM_PHRASE } from '../permission-set-detail/model';
@@ -65,9 +69,12 @@ export function grantPhrase(key: string, ctx: CatalogContext): string {
   }
   const object = ctx.catalog.objects.find((o) => o.resource === left);
   if (object && OBJECT_ACTION_SET.has(action)) return objectPhrase(action as ObjectMatrixAction, object.label);
-  const feature = CONSOLE_FEATURE_CATALOG.find((f) => f.resource === left);
-  const featureAction = feature?.actions.find((a) => a.action === action);
-  if (feature && featureAction) return `${featureAction.label} en ${feature.label}`;
+  for (const feature of CONSOLE_FEATURE_CATALOG) {
+    const featureAction = feature.actions.find(
+      (a) => featureGrantKey(feature.resource, a.action) === key,
+    );
+    if (featureAction) return `${featureAction.label} en ${feature.label}`;
+  }
   const vantios = ctx.actions.find((a) => a.grantKey === key);
   if (vantios) return vantios.label;
   const setting = VANTIOS_SETTING_GRANTS.find((g) => g.grantKey === key);

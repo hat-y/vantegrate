@@ -1,14 +1,16 @@
 /**
  * Console feature permissions (non-object tools): chat, assistant runtime, …
  *
- * Keys are backend-owned `resource:action` (no dots in resource).
- * Configuración de pestañas (`tab.*`) stay separate; this matrix is the “qué puede hacer”
- * layer next to Available / Visible.
+ * `tabSlugs` links the same console feature to both Sellium (`chat-console`) and
+ * Arconte (`consola`). When an action carries `key`, that exact backend grant key
+ * (`tool.chat-console-*:execute`) is read and written directly.
  */
 
 export type FeatureActionDef = {
   action: string;
   label: string;
+  /** Exact backend grant key when distinct from `${resource}:${action}`. */
+  key?: string;
 };
 
 export type ConsoleFeatureDef = {
@@ -29,22 +31,22 @@ export type FeatureCapabilityRow = {
 };
 
 /**
- * Front catalog until GET /api/setup/feature-catalog exists.
- * Keep in sync with bravik-back seed (scripts/seed-rbac-only.ts).
+ * Front catalog synced with `backend/crates/vantegrate-core-types/src/chat.rs` (`CONSOLE_TOOLS`).
  */
 export const CONSOLE_FEATURE_CATALOG: ReadonlyArray<ConsoleFeatureDef> = [
   {
     id: 'chat',
     resource: 'chat',
-    label: 'Sellium · Consola',
-    tabSlugs: ['chat-console'],
+    label: 'Consola de chat',
+    tabSlugs: ['chat-console', 'consola'],
     actions: [
-      { action: 'read', label: 'Ver' },
-      { action: 'send', label: 'Enviar' },
-      { action: 'take_control', label: 'Tomar control' },
-      { action: 'return_control', label: 'Devolver control' },
-      { action: 'manage_folders', label: 'Gestionar carpetas' },
-      { action: 'configure_agent', label: 'Configurar agente' },
+      { action: 'read', key: 'tool.chat-console-read:execute', label: 'Ver conversaciones' },
+      { action: 'send', key: 'tool.chat-console-send:execute', label: 'Enviar mensajes' },
+      { action: 'take_control', key: 'tool.chat-console-take-control:execute', label: 'Tomar control' },
+      { action: 'return_control', key: 'tool.chat-console-return-control:execute', label: 'Devolver control' },
+      { action: 'transfer', key: 'tool.chat-console-transfer:execute', label: 'Asignar y transferir' },
+      { action: 'close', key: 'tool.chat-console-close:execute', label: 'Cerrar y reabrir' },
+      { action: 'dismiss', key: 'tool.chat-console-dismiss:execute', label: 'Descartar pedidos' },
     ],
   },
   {
@@ -136,8 +138,14 @@ export function isAppActionGrantKey(
   return catalog.some((a) => a.key === key);
 }
 
-export function featureGrantKey(resource: string, action: string): string {
-  return `${resource}:${action}`;
+export function featureGrantKey(
+  resource: string,
+  action: string,
+  catalog: ReadonlyArray<ConsoleFeatureDef> = CONSOLE_FEATURE_CATALOG,
+): string {
+  const def = catalog.find((f) => f.resource === resource);
+  const explicit = def?.actions.find((a) => a.action === action)?.key;
+  return explicit ?? `${resource}:${action}`;
 }
 
 export function isConsoleFeatureGrantKey(
@@ -145,7 +153,10 @@ export function isConsoleFeatureGrantKey(
   catalog: ReadonlyArray<ConsoleFeatureDef> = CONSOLE_FEATURE_CATALOG,
 ): boolean {
   const left = key.split(':')[0] ?? '';
-  return catalog.some((f) => f.resource === left);
+  if (catalog.some((f) => f.resource === left)) return true;
+  return catalog.some((f) =>
+    f.actions.some((a) => (a.key ?? `${f.resource}:${a.action}`) === key),
+  );
 }
 
 export function findFeatureForTabSlug(
@@ -166,7 +177,7 @@ export function grantsToFeatureMatrix(
   return catalog.map((def) => {
     const enabled: Record<string, boolean> = {};
     for (const a of def.actions) {
-      enabled[a.action] = set.has(featureGrantKey(def.resource, a.action));
+      enabled[a.action] = set.has(featureGrantKey(def.resource, a.action, catalog));
     }
     return {
       resource: def.resource,
@@ -195,7 +206,7 @@ export function featureMatrixToGrants(
     if (!row) continue;
     for (const a of def.actions) {
       if (row.enabled[a.action]) {
-        next.push(featureGrantKey(def.resource, a.action));
+        next.push(featureGrantKey(def.resource, a.action, catalog));
       }
     }
   }

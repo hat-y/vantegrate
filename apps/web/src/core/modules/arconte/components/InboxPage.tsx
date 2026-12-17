@@ -574,7 +574,7 @@ export default function InboxPage() {
       />
 
       <Card aria-label="Documentos recibidos" className="!overflow-visible">
-        <div className="relative z-10 flex flex-wrap items-center gap-2.5 rounded-t-xl border-b border-border-subtle bg-surface-workspace px-4 py-3 @max-[639px]/workspace:px-3">
+        <div className="relative z-30 flex flex-wrap items-center gap-2.5 rounded-t-xl border-b border-border-subtle bg-surface-workspace px-4 py-3 @max-[639px]/workspace:px-3">
           <div className="relative min-w-0 flex-1 basis-[220px] @max-[639px]/workspace:basis-full">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted"
@@ -633,7 +633,7 @@ export default function InboxPage() {
                 <div
                   ref={columnsTrap}
                   id="arconte-popover-columns"
-                  className="absolute right-0 top-11 z-40 min-w-[240px] rounded-xl border border-border-subtle bg-surface p-3 shadow-modal"
+                  className="absolute right-0 top-11 z-50 min-w-[240px] rounded-xl border border-border-subtle bg-surface p-3 shadow-modal"
                 >
                   <h3 className="mb-2 font-display text-sm font-bold">Columnas</h3>
                   {(Object.keys(COLUMN_LABEL) as ColumnKey[]).map((c) => (
