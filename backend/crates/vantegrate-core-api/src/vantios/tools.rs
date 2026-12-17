@@ -6,6 +6,8 @@
 //! instructions. A write tool never runs here: it stores an `ai_pending_action` and asks the person
 //! to confirm it ([`super::actions`] executes it after the owner says yes).
 
+use std::collections::BTreeMap;
+
 use axum::extract::{Path, RawQuery, State};
 use chrono::NaiveDate;
 use serde_json::{Value, json};
@@ -24,6 +26,7 @@ use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_K
 use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::{TOOL_USERS_READ, VantiosToolStatus};
 
+use super::toolsets::{ENABLE_TOOLS, ToolsetId};
 use super::turn::{ToolExecutor, ToolOutput};
 use crate::app::AppState;
 use crate::arconte_documents::{
@@ -89,6 +92,7 @@ pub fn tool_label(tool: &str) -> &'static str {
         RENDER_STATS => "Generando visualización de datos...",
         USERS_LIST => "Buscando usuarios...",
         USERS_GET => "Consultando el usuario...",
+        ENABLE_TOOLS => "Activando herramientas de la app...",
         APPROVE_DOC => "Preparando la aprobación...",
         other => super::write_tools::label(other).unwrap_or("Usando una herramienta..."),
     }
@@ -267,10 +271,18 @@ pub struct DbTools {
     pub delimiter: String,
     /// The thread the run belongs to (pending actions hang from it).
     pub thread_id: Uuid,
+    /// Deferred toolsets the caller may activate mid-turn via `apps.enable_tools`.
+    pub deferred_toolsets: BTreeMap<ToolsetId, Vec<&'static str>>,
 }
 
 impl ToolExecutor for DbTools {
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
+        if tool == ENABLE_TOOLS {
+            return match self.enable_toolset(args) {
+                Ok(output) => output,
+                Err(failed) => failed.output(),
+            };
+        }
         // Defense in depth: the catalog already filtered what the model was offered, and the
         // executor asks the same question again with the caller's current capabilities.
         if !crate::vantios::catalog(&self.principal).contains(&tool) {
@@ -355,6 +367,7 @@ impl Failed {
             sources: Vec::new(),
             confirm: None,
             visual_report: None,
+            activate_tools: Vec::new(),
         }
     }
 }
@@ -606,7 +619,50 @@ impl DbTools {
             sources: vec![found.source],
             confirm: None,
             visual_report: None,
+            activate_tools: Vec::new(),
         }
+    }
+
+    fn enable_toolset(&self, args: &Value) -> Result<ToolOutput, Failed> {
+        if self.deferred_toolsets.is_empty() {
+            return Err(Failed::new("No tenés acceso a esa herramienta."));
+        }
+        let key = text_arg(args, "toolset")
+            .ok_or_else(|| Failed::new("Falta el grupo de herramientas a habilitar."))?;
+        let id = ToolsetId::from_key(&key)
+            .ok_or_else(|| Failed::new("Ese grupo de herramientas no existe."))?;
+        let names = self.deferred_toolsets.get(&id).ok_or_else(|| {
+            Failed::new("Ese grupo de herramientas no está disponible para tu usuario.")
+        })?;
+        // Re-check current catalog permissions (defense in depth).
+        let current_catalog = crate::vantios::catalog(&self.principal);
+        let allowed: Vec<&'static str> = names
+            .iter()
+            .copied()
+            .filter(|name| current_catalog.contains(name))
+            .collect();
+        let defs = tool_defs(&allowed);
+        if defs.is_empty() {
+            return Err(Failed::new("No hay herramientas habilitadas en ese grupo."));
+        }
+        let payload = json!({
+            "toolset": id.key(),
+            "activadas": allowed,
+            "nota": "Ya podés usar estas herramientas en la siguiente ronda."
+        });
+        Ok(ToolOutput {
+            status: VantiosToolStatus::Ok,
+            summary: format!(
+                "Herramientas de {} habilitadas ({})",
+                id.label(),
+                defs.len()
+            ),
+            content: wrap_untrusted(&self.delimiter, ENABLE_TOOLS, &payload.to_string()),
+            sources: Vec::new(),
+            confirm: None,
+            visual_report: None,
+            activate_tools: defs,
+        })
     }
 
     pub(super) fn object_name(&self, args: &Value) -> Result<String, Failed> {
@@ -1470,6 +1526,7 @@ impl DbTools {
             sources: vec![source],
             confirm: None,
             visual_report: Some(Box::new(report)),
+            activate_tools: Vec::new(),
         })
     }
 

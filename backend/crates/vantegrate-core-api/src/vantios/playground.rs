@@ -102,6 +102,7 @@ impl<T: ToolExecutor> ToolExecutor for ReadOnly<T> {
                 sources: Vec::new(),
                 confirm: None,
                 visual_report: None,
+                activate_tools: Vec::new(),
             };
         }
         self.inner.execute(tool, args).await
@@ -352,6 +353,7 @@ pub(super) async fn run(
             chip: None,
             delimiter: new_data_delimiter(),
             thread_id: Uuid::nil(),
+            deferred_toolsets: std::collections::BTreeMap::new(),
         },
         allowed: catalog.iter().map(|n| (*n).to_string()).collect(),
     };

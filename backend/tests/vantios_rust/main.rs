@@ -516,6 +516,34 @@ pub(crate) async fn read_events(res: &mut Response, stop: impl Fn(&Ev) -> bool) 
     events
 }
 
+pub(crate) async fn post_run_with_context(
+    base_url: &str,
+    host: &str,
+    token: &str,
+    thread: &str,
+    text: &str,
+    context: Option<Value>,
+    xff: Option<&str>,
+) -> Response {
+    let client = reqwest::Client::new();
+    let mut payload = json!({ "text": text });
+    if let Some(ctx) = context {
+        payload["context"] = ctx;
+    }
+    let mut b = client
+        .post(format!(
+            "{}/api/v1/ai/threads/{thread}/runs",
+            base_url.trim_end_matches('/')
+        ))
+        .header("host", host)
+        .bearer_auth(token)
+        .json(&payload);
+    if let Some(x) = xff {
+        b = b.header("x-forwarded-for", x);
+    }
+    b.send().await.expect("run request")
+}
+
 pub(crate) async fn post_run(
     base_url: &str,
     host: &str,
@@ -524,19 +552,7 @@ pub(crate) async fn post_run(
     text: &str,
     xff: Option<&str>,
 ) -> Response {
-    let client = reqwest::Client::new();
-    let mut b = client
-        .post(format!(
-            "{}/api/v1/ai/threads/{thread}/runs",
-            base_url.trim_end_matches('/')
-        ))
-        .header("host", host)
-        .bearer_auth(token)
-        .json(&json!({ "text": text }));
-    if let Some(x) = xff {
-        b = b.header("x-forwarded-for", x);
-    }
-    b.send().await.expect("run request")
+    post_run_with_context(base_url, host, token, thread, text, None, xff).await
 }
 
 pub(crate) async fn replay(

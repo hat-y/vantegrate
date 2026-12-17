@@ -457,8 +457,8 @@ fn finish(mut steps: Vec<Step>) -> Vec<Step> {
     steps
 }
 
-/// The marker of the last user message and whether a tool result came after it.
-fn scenario(body: &Value) -> (String, Vec<String>, bool) {
+/// The marker of the last user message and how many tool results came after it.
+fn scenario(body: &Value) -> (String, Vec<String>, usize) {
     let messages = body["messages"].as_array().cloned().unwrap_or_default();
     let last_user = messages.iter().rposition(|m| m["role"] == "user");
     let (text, after) = match last_user {
@@ -487,35 +487,43 @@ fn scenario(body: &Value) -> (String, Vec<String>, bool) {
     (
         name,
         parts.collect(),
-        after.iter().any(|m| m["role"] == "tool"),
+        after.iter().filter(|m| m["role"] == "tool").count(),
     )
 }
 
 fn script(body: &Value) -> Option<Vec<Step>> {
-    let (name, args, after_tool) = scenario(body);
-    Some(match (name.as_str(), after_tool) {
+    let (name, args, tool_results) = scenario(body);
+    Some(match (name.as_str(), tool_results) {
         ("rl", _) => return None,
         ("plain", _) => finish(vec![text("Hola"), text("!")]),
-        ("nav", false) => tool_call("nav.get_menu", &json!({})),
-        ("nav", true) => finish(vec![text("Tenés "), text("Arconte.")]),
+        ("nav", 0) => tool_call("nav.get_menu", &json!({})),
+        ("nav", _) => finish(vec![text("Tenés "), text("Arconte.")]),
         ("slow", _) => finish(vec![text("A"), Step::Sleep(700), text("B")]),
-        ("invent", false) => tool_call("records.delete", &json!({"id": "x"})),
-        ("invent", true) => finish(vec![text("No puedo.")]),
-        ("rget", false) => tool_call(
+        ("invent", 0) => tool_call("records.delete", &json!({"id": "x"})),
+        ("invent", _) => finish(vec![text("No puedo.")]),
+        ("rget", 0) => tool_call(
             "records.get",
             &json!({"object": args.first(), "id": args.get(1)}),
         ),
-        ("rget", true) => finish(vec![text("Listo.")]),
-        ("approve", false) => tool_call("arconte.approve_doc", &json!({"id": args.first()})),
-        ("approve", true) => finish(vec![text("Esperando tu confirmación.")]),
-        ("rlist", false) => tool_call("records.list", &json!({"object": args.first()})),
-        ("rlist", true) => finish(vec![text("Listo.")]),
+        ("rget", _) => finish(vec![text("Listo.")]),
+        ("approve", 0) => tool_call("arconte.approve_doc", &json!({"id": args.first()})),
+        ("approve", _) => finish(vec![text("Esperando tu confirmación.")]),
+        ("rlist", 0) => tool_call("records.list", &json!({"object": args.first()})),
+        ("rlist", _) => finish(vec![text("Listo.")]),
         // `[[S:tool|<name>|<json arguments>]]`: the model calls that tool once, then answers.
-        ("tool", false) => tool_call(
+        ("tool", 0) => tool_call(
             args.first().map_or("", String::as_str),
             &serde_json::from_str(&args[1..].join("|")).unwrap_or_else(|_| json!({})),
         ),
-        ("tool", true) => finish(vec![text("Listo.")]),
+        ("tool", _) => finish(vec![text("Listo.")]),
+        // `[[S:enable_then|<toolset>|<next tool>|<json arguments>]]`: enables a deferred toolset,
+        // calls the newly enabled tool in Round 1, then answers in Round 2.
+        ("enable_then", 0) => tool_call("apps.enable_tools", &json!({"toolset": args.first()})),
+        ("enable_then", 1) => tool_call(
+            args.get(1).map_or("", String::as_str),
+            &serde_json::from_str(&args[2..].join("|")).unwrap_or_else(|_| json!({})),
+        ),
+        ("enable_then", _) => finish(vec![text("Listo.")]),
         ("hang", _) => vec![text("Parcial"), Step::Sleep(30_000)],
         _ => finish(vec![text("?")]),
     })
