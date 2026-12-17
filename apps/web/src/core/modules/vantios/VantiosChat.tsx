@@ -141,6 +141,11 @@ export interface VantiosChatProps {
   username: string;
   /** Photo of the user, same as the top bar. Falls back to the initial. */
   avatarUrl?: string;
+  /** Controlled open state when AppShell coordinates mobile sheets cleanly. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** When true on mobile, AppShell renders the center trigger inside MobileBottomNav. */
+  embeddedInBottomNav?: boolean;
 }
 
 export function VantiosChat(props: VantiosChatProps) {
@@ -151,15 +156,39 @@ export function VantiosChat(props: VantiosChatProps) {
   );
 }
 
-function VantiosChatInner({ username, avatarUrl }: VantiosChatProps) {
+function VantiosChatInner({
+  username,
+  avatarUrl,
+  open: controlledOpen,
+  onOpenChange,
+  embeddedInBottomNav = false,
+}: VantiosChatProps) {
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const { apps } = useLauncherNavigation();
   const [prefs, updatePrefs] = useVantiosPrefs();
   const [initialUrl] = useState(readInitialUrlState);
-  const [open, setOpen] = useState(initialUrl.openFromUrl);
+  const [internalOpen, setInternalOpen] = useState(initialUrl.openFromUrl);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      const resolved = typeof next === 'function' ? next(open) : next;
+      if (!isControlled) setInternalOpen(resolved);
+      onOpenChange?.(resolved);
+    },
+    [isControlled, onOpenChange, open],
+  );
   const [panelView, setPanelView] = useState<PanelView>(initialUrl.view);
   const [savedFilter, setSavedFilter] = useState<SavedFilter>(initialUrl.filter);
+  const syncedUrlOpenRef = useRef(false);
+  useEffect(() => {
+    if (syncedUrlOpenRef.current) return;
+    syncedUrlOpenRef.current = true;
+    if (isControlled && initialUrl.openFromUrl && !controlledOpen) {
+      onOpenChange?.(true);
+    }
+  }, [controlledOpen, initialUrl.openFromUrl, isControlled, onOpenChange]);
   const mobile = useSyncExternalStore(subscribeMobile, readMobile, () => false);
   const [chipOverride, setChipOverride] = useState<{ key: string; on: boolean } | null>(null);
 
@@ -274,10 +303,17 @@ function VantiosChatInner({ username, avatarUrl }: VantiosChatProps) {
   const sheetRef = useRef<HTMLElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   const [portalEl, setPortalEl] = useState<HTMLElement | null>(null);
-  const closeSheet = useCallback(() => setOpen(false), []);
+  const closeSheet = useCallback(() => setOpen(false), [setOpen]);
   const drag = useSheetDrag(sheetRef, scrimRef, closeSheet);
   // Mobile: the sheet lives in its own node under <body> so the rest of the app can go inert.
-  useSheetEffects({ mobile, open, sheetRef, portalEl, setPortalEl });
+  useSheetEffects({
+    mobile,
+    open,
+    sheetRef,
+    portalEl,
+    setPortalEl,
+    reserveTabSpace: !embeddedInBottomNav,
+  });
 
   // ⌘J / Ctrl+J toggles, Esc closes (or leaves history / preferences first).
   useEffect(() => {
@@ -294,7 +330,7 @@ function VantiosChatInner({ username, avatarUrl }: VantiosChatProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, panelView, selectPanelView]);
+  }, [open, panelView, selectPanelView, setOpen]);
 
   // Focus: composer on open, back to whoever had it on close.
   useEffect(() => {
@@ -376,23 +412,25 @@ function VantiosChatInner({ username, avatarUrl }: VantiosChatProps) {
   return (
     <>
       {mobile ? (
-        <nav className="vantios-tabbar" aria-label="VantiOS" inert={open}>
-          <button
-            ref={fabRef}
-            type="button"
-            className="vantios-tab"
-            aria-label="Abrir VantiOS"
-            aria-haspopup="dialog"
-            aria-controls="vantios-panel"
-            aria-expanded={open}
-            onClick={() => setOpen(true)}
-          >
-            <span className="vantios-disc">
-              <VantiosMark size={52} />
-            </span>
-            VantiOS
-          </button>
-        </nav>
+        embeddedInBottomNav ? null : (
+          <nav className="vantios-tabbar" aria-label="VantiOS" inert={open}>
+            <button
+              ref={fabRef}
+              type="button"
+              className="vantios-tab"
+              aria-label="Abrir VantiOS"
+              aria-haspopup="dialog"
+              aria-controls="vantios-panel"
+              aria-expanded={open}
+              onClick={() => setOpen(true)}
+            >
+              <span className="vantios-disc">
+                <VantiosMark size={52} />
+              </span>
+              VantiOS
+            </button>
+          </nav>
+        )
       ) : (
       <div className="vantios-fab-wrap" inert={open}>
         <button

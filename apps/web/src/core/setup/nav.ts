@@ -1,4 +1,4 @@
-import type { SetupItem, SetupSection } from './types';
+import type { SetupGroup, SetupItem, SetupSection } from './types';
 import { VANTIOS_SETUP_GROUP } from './vantiosSection';
 
 /** An existing registry item (`<section>/<item>`) shown in the sidebar, with the task-first copy. */
@@ -81,6 +81,9 @@ const NAV: NavGroupSpec[] = [
       },
     ],
   },
+];
+
+const APP_NAV: NavGroupSpec[] = [
   {
     ID: 'sellium',
     LABEL: 'Sellium',
@@ -132,6 +135,34 @@ const NAV: NavGroupSpec[] = [
   },
 ];
 
+function resolveGroupItems(
+  entries: readonly (NavEntry | SoonEntry)[],
+  leaves: ReadonlyMap<string, SetupItem>,
+): SetupItem[] {
+  const items: SetupItem[] = [];
+  for (const entry of entries) {
+    if ('soon' in entry) {
+      items.push({
+        ID: entry.soon,
+        LABEL: entry.label,
+        DESCRIPTION: entry.description,
+        COMING_SOON: true,
+      });
+      continue;
+    }
+    const leaf = leaves.get(entry.ref);
+    if (!leaf) continue;
+    items.push({
+      ...leaf,
+      LABEL: entry.label ?? leaf.LABEL,
+      DESCRIPTION: entry.description ?? leaf.DESCRIPTION,
+      HINT: entry.hint,
+      KEYWORDS: entry.keywords,
+    });
+  }
+  return items;
+}
+
 function leafIndex(sections: readonly SetupSection[]): Map<string, SetupItem> {
   const index = new Map<string, SetupItem>();
   for (const section of sections) {
@@ -148,36 +179,28 @@ function leafIndex(sections: readonly SetupSection[]): Map<string, SetupItem> {
 
 /**
  * The sidebar, home and Quick Find view of Setup: the visible registry sections (already filtered by
- * licence and grant, see `setupSectionsFor`) regrouped by task. Items keep their real URL in `HREF`,
- * so no page moves; a group with nothing visible disappears; the placeholders that have no page yet
- * come as `COMING_SOON` rows.
+ * licence and grant, see `setupSectionsFor`) regrouped by task, with product applications nested
+ * under the collapsible `Aplicaciones` parent section. Items keep their real URL in `HREF`.
  */
 export function setupNavFor(sections: readonly SetupSection[]): SetupSection[] {
   const leaves = leafIndex(sections);
   const out: SetupSection[] = [];
   for (const group of NAV) {
-    const items: SetupItem[] = [];
-    for (const entry of group.entries) {
-      if ('soon' in entry) {
-        items.push({
-          ID: entry.soon,
-          LABEL: entry.label,
-          DESCRIPTION: entry.description,
-          COMING_SOON: true,
-        });
-        continue;
-      }
-      const leaf = leaves.get(entry.ref);
-      if (!leaf) continue;
-      items.push({
-        ...leaf,
-        LABEL: entry.label ?? leaf.LABEL,
-        DESCRIPTION: entry.description ?? leaf.DESCRIPTION,
-        HINT: entry.hint,
-        KEYWORDS: entry.keywords,
-      });
-    }
+    const items = resolveGroupItems(group.entries, leaves);
     if (items.length > 0) out.push({ ID: group.ID, LABEL: group.LABEL, items });
+  }
+  const appGroups: SetupGroup[] = [];
+  for (const app of APP_NAV) {
+    const items = resolveGroupItems(app.entries, leaves);
+    if (items.length > 0) appGroups.push({ ID: app.ID, LABEL: app.LABEL, items });
+  }
+  if (appGroups.length > 0) {
+    out.push({
+      ID: 'aplicaciones',
+      LABEL: 'Aplicaciones',
+      items: [],
+      groups: appGroups,
+    });
   }
   return out;
 }

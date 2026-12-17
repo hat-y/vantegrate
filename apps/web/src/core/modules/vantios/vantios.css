@@ -234,6 +234,13 @@
     visibility 0s;
 }
 
+/* Hide floating desktop FAB below md (<768px) where AppShell mounts MobileBottomNav. */
+@media (max-width: 767px) {
+  .vantios-fab-wrap {
+    display: none;
+  }
+}
+
 /* ---- mobile (< 640px): bottom tab + full-height bottom sheet. Artboards 02 and 05. ---- */
 .vantios-scrim,
 .vantios-tabbar {

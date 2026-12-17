@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// T10 / S12: the sidebar groups are large collapsible headers; the group of the open page starts
-// open, the state is remembered, and searching shows the matches whatever is collapsed.
+// T10 / S12: the sidebar groups are large collapsible headers; product apps nest under Aplicaciones;
+// active parents & groups start open, state is remembered, and searching reveals matches.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -22,7 +22,8 @@ const mount = (modules: string[] = []) =>
   );
 const header = (name: string) => screen.getByRole('button', { name });
 const expanded = (name: string) => header(name).getAttribute('aria-expanded');
-const search = () => screen.getByRole('textbox', { name: 'Buscar en Configuración' }) as HTMLInputElement;
+const search = () =>
+  screen.getByRole('textbox', { name: 'Buscar en Configuración' }) as HTMLInputElement;
 
 beforeEach(() => {
   localStorage.clear();
@@ -31,14 +32,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Setup sidebar groups', () => {
-  it('renders every group as a full-width header button with aria-expanded and a generous hit area', () => {
+  it('renders top-level groups and nested app groups under Aplicaciones with aria-expanded', () => {
     mount(['arconte', 'vantios']);
-    for (const g of ['Personas y acceso', 'Empresa', 'Apps y menú', 'Sellium', 'Arconte', 'VantiOS']) {
+    for (const g of ['Personas y acceso', 'Empresa', 'Apps y menú', 'Aplicaciones']) {
       const b = header(g);
       expect(b.hasAttribute('aria-expanded')).toBe(true);
       expect(b.className).toContain('w-full');
       expect(b.className).toContain('min-h-10');
       expect(b.className).toContain('font-semibold');
+    }
+    expect(expanded('Aplicaciones')).toBe('false');
+    fireEvent.click(header('Aplicaciones'));
+    expect(expanded('Aplicaciones')).toBe('true');
+    for (const app of ['Sellium', 'Arconte', 'VantiOS']) {
+      const b = header(app);
+      expect(b.hasAttribute('aria-expanded')).toBe(true);
+      expect(b.className).toContain('w-full');
     }
   });
 
@@ -47,9 +56,18 @@ describe('Setup sidebar groups', () => {
     mount();
     expect(expanded('Empresa')).toBe('true');
     expect(expanded('Personas y acceso')).toBe('false');
-    expect(expanded('Sellium')).toBe('false');
+    expect(expanded('Aplicaciones')).toBe('false');
     expect(screen.getByRole('link', { name: 'Moneda' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Usuarios' })).toBeNull();
+  });
+
+  it('opens both Aplicaciones and the active app sub-group when viewing an app page', () => {
+    nav.pathname = '/setup/arconte/alertas';
+    mount(['arconte']);
+    expect(expanded('Aplicaciones')).toBe('true');
+    expect(expanded('Arconte')).toBe('true');
+    expect(expanded('Sellium')).toBe('false');
+    expect(screen.getByRole('link', { name: 'Alertas' })).toBeTruthy();
   });
 
   it('opens the first group when no page of a group is open (the Setup home)', () => {
@@ -58,20 +76,27 @@ describe('Setup sidebar groups', () => {
     expect(expanded('Empresa')).toBe('false');
   });
 
-  it('opens and closes a group from its header', () => {
+  it('opens and closes nested app groups under Aplicaciones', () => {
     nav.pathname = '/setup/administracion/moneda';
     mount();
+    fireEvent.click(header('Aplicaciones'));
     fireEvent.click(header('Sellium'));
     expect(expanded('Sellium')).toBe('true');
-    expect(within(screen.getByRole('navigation', { name: 'Sellium' })).getByRole('link', { name: 'Carpetas y reglas' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Sellium' })).getByRole('link', {
+        name: 'Carpetas y reglas',
+      }),
+    ).toBeTruthy();
     fireEvent.click(header('Sellium'));
     expect(expanded('Sellium')).toBe('false');
     expect(screen.queryByRole('link', { name: 'Carpetas y reglas' })).toBeNull();
   });
 
-  it('keeps Próximamente rows and licence gating inside the groups', () => {
+  it('keeps Próximamente rows and licence gating inside Aplicaciones', () => {
     nav.pathname = '/setup/administracion/carpetas';
     mount();
+    expect(expanded('Aplicaciones')).toBe('true');
+    expect(expanded('Sellium')).toBe('true');
     expect(screen.getAllByText('Próximamente')).toHaveLength(3);
     expect(screen.queryByRole('button', { name: 'Arconte' })).toBeNull();
   });
@@ -79,12 +104,14 @@ describe('Setup sidebar groups', () => {
   it('remembers what was opened and closed across visits', () => {
     nav.pathname = '/setup/administracion/moneda';
     mount();
+    fireEvent.click(header('Aplicaciones'));
     fireEvent.click(header('Sellium'));
     fireEvent.click(header('Apps y menú'));
     fireEvent.click(header('Apps y menú'));
     fireEvent.click(header('Personas y acceso'));
     cleanup();
     mount();
+    expect(expanded('Aplicaciones')).toBe('true');
     expect(expanded('Sellium')).toBe('true');
     expect(expanded('Personas y acceso')).toBe('true');
     expect(expanded('Apps y menú')).toBe('false');
@@ -103,15 +130,15 @@ describe('Setup sidebar groups', () => {
     expect(expanded('Empresa')).toBe('true');
   });
 
-  it('while searching shows the matching items even inside collapsed groups, without toggling them', () => {
+  it('while searching shows matching items inside collapsed groups without toggling them', () => {
     nav.pathname = '/setup/administracion/moneda';
     mount();
-    expect(expanded('Sellium')).toBe('false');
+    expect(expanded('Aplicaciones')).toBe('false');
     fireEvent.change(search(), { target: { value: 'carpetas' } });
     expect(screen.getByRole('link', { name: 'Carpetas y reglas' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Moneda' })).toBeNull();
     fireEvent.change(search(), { target: { value: '' } });
-    expect(expanded('Sellium')).toBe('false');
+    expect(expanded('Aplicaciones')).toBe('false');
     expect(screen.queryByRole('link', { name: 'Carpetas y reglas' })).toBeNull();
   });
 });

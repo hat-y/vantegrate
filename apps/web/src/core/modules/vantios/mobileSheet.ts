@@ -81,6 +81,8 @@ interface SheetEffectsArgs {
   sheetRef: React.RefObject<HTMLElement | null>;
   portalEl: HTMLElement | null;
   setPortalEl: (el: HTMLElement | null) => void;
+  /** False when AppShell embeds VantiOS inside its shared bottom bar and manages bottom padding. */
+  reserveTabSpace?: boolean;
 }
 
 /**
@@ -88,20 +90,29 @@ interface SheetEffectsArgs {
  * background + scroll lock while open, and the composer following the virtual keyboard through
  * `visualViewport` (`--vantios-kb` on the sheet).
  */
-export function useSheetEffects({ mobile, open, sheetRef, portalEl, setPortalEl }: SheetEffectsArgs) {
+export function useSheetEffects({
+  mobile,
+  open,
+  sheetRef,
+  portalEl,
+  setPortalEl,
+  reserveTabSpace = true,
+}: SheetEffectsArgs) {
   useEffect(() => {
     if (!mobile) return;
     const node = document.createElement('div');
     node.setAttribute('data-vantios-portal', '');
     document.body.appendChild(node);
     setPortalEl(node);
-    document.documentElement.setAttribute('data-vantios-tab', 'true');
+    if (reserveTabSpace) {
+      document.documentElement.setAttribute('data-vantios-tab', 'true');
+    }
     return () => {
       document.documentElement.removeAttribute('data-vantios-tab');
       setPortalEl(null);
       node.remove();
     };
-  }, [mobile, setPortalEl]);
+  }, [mobile, reserveTabSpace, setPortalEl]);
 
   useEffect(() => {
     if (!mobile || !open || !portalEl) return;

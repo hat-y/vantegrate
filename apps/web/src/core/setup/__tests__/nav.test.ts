@@ -1,21 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { setupSectionsFor } from '../sections';
 import { setupNavFor } from '../nav';
+import { matchSetupQuickFind } from '../quickFind';
 import { EXTERNAL_CREDENTIALS_PERMISSION } from '../administracionSection';
 import { VANTIOS_CONVERSATIONS_PERMISSION, VANTIOS_MODELS_PERMISSION } from '../vantiosSection';
+import type { SetupSection } from '../types';
 
 const nav = (modules: string[], permissions: string[] = []) =>
   setupNavFor(setupSectionsFor(modules, permissions));
-const labels = (modules: string[], permissions: string[] = []) =>
-  nav(modules, permissions).map((g) => [g.LABEL, g.items.map((i) => i.LABEL)]);
+
+function appsSection(sections: readonly SetupSection[]): SetupSection | undefined {
+  return sections.find((s) => s.ID === 'aplicaciones');
+}
 
 describe('setupNavFor: grouping of the Setup sidebar', () => {
-  it('groups a tenant with every licence by task, in the approved order', () => {
-    expect(labels(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION, EXTERNAL_CREDENTIALS_PERMISSION])).toEqual([
+  it('groups core sections cleanly and nests product apps inside Aplicaciones', () => {
+    const sections = nav(
+      ['arconte', 'vantios'],
+      [VANTIOS_MODELS_PERMISSION, EXTERNAL_CREDENTIALS_PERMISSION],
+    );
+    expect(sections.map((s) => s.LABEL)).toEqual([
+      'Personas y acceso',
+      'Empresa',
+      'Apps y menú',
+      'Integraciones',
+      'Aplicaciones',
+    ]);
+    expect(
+      sections
+        .filter((s) => s.ID !== 'aplicaciones')
+        .map((g) => [g.LABEL, g.items.map((i) => i.LABEL)]),
+    ).toEqual([
       ['Personas y acceso', ['Usuarios', 'Conjuntos de permisos', 'Grupos de conjuntos']],
       ['Empresa', ['Datos de la empresa', 'Moneda']],
       ['Apps y menú', ['Apps y pestañas del menú']],
       ['Integraciones', ['Credenciales externas']],
+    ]);
+
+    const apps = appsSection(sections);
+    expect(apps?.items).toEqual([]);
+    expect(apps?.groups?.map((g) => [g.LABEL, g.items.map((i) => i.LABEL)])).toEqual([
       [
         'Sellium',
         [
@@ -41,9 +65,11 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     ]);
   });
 
-  it('lists every VantiOS page the tenant may see, including Conversaciones with its grant', () => {
+  it('lists every VantiOS page the tenant may see inside Aplicaciones -> VantiOS', () => {
     const vantios = (perms: string[]) =>
-      nav(['vantios'], perms).find((g) => g.ID === 'vantios')!.items.map((i) => i.LABEL);
+      appsSection(nav(['vantios'], perms))
+        ?.groups?.find((g) => g.ID === 'vantios')!
+        .items.map((i) => i.LABEL);
     expect(vantios([VANTIOS_MODELS_PERMISSION, VANTIOS_CONVERSATIONS_PERMISSION])).toEqual([
       'General',
       'Consumo y topes',
@@ -53,27 +79,33 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
     expect(vantios([])).not.toContain('Conversaciones');
   });
 
-  it('hides Arconte and VantiOS without their licence', () => {
-    expect(nav([]).map((g) => g.LABEL)).toEqual([
+  it('hides Arconte and VantiOS without their licence while keeping Sellium under Aplicaciones', () => {
+    const sections = nav([]);
+    expect(sections.map((g) => g.LABEL)).toEqual([
       'Personas y acceso',
       'Empresa',
       'Apps y menú',
-      'Sellium',
+      'Aplicaciones',
     ]);
+    expect(appsSection(sections)?.groups?.map((g) => g.LABEL)).toEqual(['Sellium']);
   });
 
   it('has no VantiOS Modelos entry, with or without its grant: it lives inside Consumo y topes', () => {
     const items = (perms: string[]) =>
-      nav(['vantios'], perms)
-        .find((g) => g.ID === 'vantios')
+      appsSection(nav(['vantios'], perms))
+        ?.groups?.find((g) => g.ID === 'vantios')
         ?.items.map((i) => i.LABEL);
     expect(items([])).toEqual(['General', 'Consumo y topes', 'Instrucciones por cliente']);
-    expect(items([VANTIOS_MODELS_PERMISSION])).toEqual(['General', 'Consumo y topes', 'Instrucciones por cliente']);
+    expect(items([VANTIOS_MODELS_PERMISSION])).toEqual([
+      'General',
+      'Consumo y topes',
+      'Instrucciones por cliente',
+    ]);
   });
 
   it('keeps every existing URL as the link of its item', () => {
     const hrefs = nav(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION])
-      .flatMap((g) => g.items)
+      .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
       .filter((i) => !i.COMING_SOON)
       .map((i) => i.HREF);
     expect(hrefs).toEqual([
@@ -98,7 +130,9 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
   });
 
   it('shows the three Agentes stubs as Próximamente rows with no link', () => {
-    const soon = nav([]).flatMap((g) => g.items).filter((i) => i.COMING_SOON);
+    const soon = nav([])
+      .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
+      .filter((i) => i.COMING_SOON);
     expect(soon.map((i) => i.LABEL)).toEqual([
       'Modelos de lenguaje',
       'Plantillas de prompt',
@@ -109,11 +143,17 @@ describe('setupNavFor: grouping of the Setup sidebar', () => {
 
   it('lists Personas y acceso without the permission catalogue', () => {
     const personas = nav([]).find((g) => g.ID === 'personas');
-    expect(personas?.items.map((i) => i.ID)).toEqual(['users', 'permission-sets', 'permission-set-groups']);
+    expect(personas?.items.map((i) => i.ID)).toEqual([
+      'users',
+      'permission-sets',
+      'permission-set-groups',
+    ]);
   });
 
   it('no longer says the menu tabs define the tabs of the permission sets', () => {
-    const hints = nav([]).flatMap((g) => g.items).map((i) => `${i.HINT ?? ''} ${i.DESCRIPTION ?? ''}`);
+    const hints = nav([])
+      .flatMap((g) => [...g.items, ...(g.groups ?? []).flatMap((sub) => sub.items)])
+      .map((i) => `${i.HINT ?? ''} ${i.DESCRIPTION ?? ''}`);
     expect(hints.join(' ')).not.toContain('pestañas existen');
   });
 });
@@ -130,14 +170,16 @@ describe('setupNavFor: Credenciales externas', () => {
   });
 
   it('needs no module licence', () => {
-    expect(nav([], [EXTERNAL_CREDENTIALS_PERMISSION]).some((g) => g.ID === 'integraciones')).toBe(true);
+    expect(nav([], [EXTERNAL_CREDENTIALS_PERMISSION]).some((g) => g.ID === 'integraciones')).toBe(
+      true,
+    );
   });
 });
 
 describe('setupNavFor: Modelo de IA of Arconte and of Sellium (S13)', () => {
   const entry = (modules: string[], perms: string[], group: string) =>
-    nav(modules, perms)
-      .find((g) => g.ID === group)
+    appsSection(nav(modules, perms))
+      ?.groups?.find((g) => g.ID === group)
       ?.items.find((i) => i.ID === 'modelo-ia');
 
   it('shows in the Setup of each licensed app, with the VantiOS licence and the models grant, linking to its page', () => {
@@ -145,6 +187,18 @@ describe('setupNavFor: Modelo de IA of Arconte and of Sellium (S13)', () => {
     expect(entry(all, [VANTIOS_MODELS_PERMISSION], 'arconte')?.HREF).toBe('/setup/arconte/modelo-ia');
     expect(entry(all, [VANTIOS_MODELS_PERMISSION], 'sellium')?.HREF).toBe('/setup/sellium/modelo-ia');
     expect(entry(['sellium-orders', 'vantios'], [VANTIOS_MODELS_PERMISSION], 'sellium')).toBeTruthy();
+  });
+
+  it('matches both Sellium and Arconte Modelo de IA without Quick Find key collision', () => {
+    const all = ['arconte', 'sellium-chat', 'vantios'];
+    const match = matchSetupQuickFind(nav(all, [VANTIOS_MODELS_PERMISSION]), 'modelo');
+    expect(match.hits.map((h) => h.href)).toEqual([
+      '/setup/sellium/modelo-ia',
+      '/setup/arconte/modelo-ia',
+      '/setup/administracion/vantios-consumo',
+    ]);
+    expect(match.matchedItemKeys.has('aplicaciones/sellium/modelo-ia')).toBe(true);
+    expect(match.matchedItemKeys.has('aplicaciones/arconte/modelo-ia')).toBe(true);
   });
 
   it('is not there without the models grant (only administrators), without the VantiOS licence, or without the app', () => {
@@ -155,7 +209,6 @@ describe('setupNavFor: Modelo de IA of Arconte and of Sellium (S13)', () => {
     }
     expect(entry(['sellium-chat', 'vantios'], [VANTIOS_MODELS_PERMISSION], 'arconte')).toBeUndefined();
     expect(entry(['arconte', 'vantios'], [VANTIOS_MODELS_PERMISSION], 'sellium')).toBeUndefined();
-    // The page of an item that is not listed is a 404: the section does not contain it.
     const sections = setupSectionsFor(['arconte', 'sellium-chat', 'vantios'], []);
     expect(sections.find((s) => s.ID === 'sellium')).toBeUndefined();
     expect(JSON.stringify(sections.find((s) => s.ID === 'arconte'))).not.toContain('modelo-ia');

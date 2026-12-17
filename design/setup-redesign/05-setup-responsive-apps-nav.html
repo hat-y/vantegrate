@@ -1,0 +1,1297 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vantegrate — Mockup Setup Responsive + Aplicaciones + VantiOS</title>
+  <style>
+    :root {
+      --bg-stage: #EAE6DD;
+      --canvas: #F7F5F1;
+      --surface: #FFFFFF;
+      --surface-alt: #F1F5F9;
+      --surface-warm: #F5F0E8;
+      --navy: #0B1058;
+      --amber: #FCA811;
+      --muted: #5C6470;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --vantios-w: 416px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-stage);
+      color: var(--navy);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+
+    /* Mockup Control Toolbar */
+    .mockup-bar {
+      position: sticky;
+      top: 0;
+      z-index: 90;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 1px 4px rgba(11, 16, 88, 0.06);
+    }
+    .mockup-title h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+    .mockup-title p {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .mockup-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .seg-group {
+      display: inline-flex;
+      gap: 3px;
+      background: var(--surface-alt);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .seg-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .seg-btn:hover { color: var(--navy); }
+    .seg-btn.active {
+      background: var(--navy);
+      color: #FFFFFF;
+    }
+    .seg-btn.vantios-active {
+      background: var(--amber);
+      color: var(--navy);
+    }
+    .status-pill {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--navy);
+      background: #FFF8EB;
+      border: 1px solid #FDE68A;
+      padding: 6px 10px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
+
+    /* Preview Stage */
+    .stage {
+      padding: 18px 16px 32px;
+      display: flex;
+      justify-content: center;
+      overflow-x: auto;
+    }
+    .device-frame {
+      position: relative;
+      width: 1280px;
+      height: 760px;
+      background: var(--canvas);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 18px 42px rgba(11, 16, 88, 0.14);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      transition: width 180ms ease, border-radius 180ms ease;
+    }
+    .device-frame.vp-desktop { width: 1440px; }
+    .device-frame.vp-laptop { width: 1280px; }
+    .device-frame.vp-mobile {
+      width: 390px;
+      height: 780px;
+      border: 8px solid #0F172A;
+      border-radius: 30px;
+    }
+
+    /* Simulated App Header */
+    .app-header {
+      height: 56px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 24px;
+      z-index: 30;
+    }
+    .vp-mobile .app-header {
+      padding: 0 14px;
+    }
+    .app-header-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .wordmark {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.025em;
+      color: var(--navy);
+    }
+    .wordmark-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 2.5px solid var(--amber);
+      display: inline-block;
+    }
+    .launcher-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--navy);
+      background: var(--surface);
+    }
+    .vp-mobile .launcher-pill { display: none; }
+    .global-search {
+      flex: 1;
+      max-width: 320px;
+      height: 36px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .vp-mobile .global-search { display: none; }
+    .app-header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .gear-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: 1px solid #DBEAFE;
+      background: #EFF6FF;
+      color: var(--navy);
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+    }
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .vp-mobile .user-chip-text { display: none; }
+    .avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      background: var(--navy);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 12px;
+      display: grid;
+      place-items: center;
+    }
+
+    /* Shell Body + Container Query */
+    .shell-body {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+    main.workspace {
+      container-type: inline-size;
+      container-name: workspace;
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      overflow-y: auto;
+      background: var(--canvas);
+      position: relative;
+    }
+    .device-frame:not(.vp-mobile).vantios-open main.workspace {
+      width: calc(100% - var(--vantios-w));
+      flex: 0 0 calc(100% - var(--vantios-w));
+    }
+    .vp-mobile main.workspace {
+      padding-bottom: 84px;
+    }
+
+    /* Container-query Setup Shell */
+    .setup-grid {
+      display: grid;
+      grid-template-columns: 256px minmax(0, 1fr);
+      min-height: 100%;
+      align-items: start;
+    }
+    .setup-sidebar {
+      position: sticky;
+      top: 0;
+      height: 704px;
+      overflow-y: auto;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 14px 12px 24px;
+    }
+    .setup-mobile-bar {
+      display: none;
+    }
+    .setup-content {
+      min-width: 0;
+      padding: 24px 32px 96px;
+    }
+
+    @container workspace (max-width: 919px) {
+      .setup-grid {
+        grid-template-columns: 1fr;
+      }
+      .setup-sidebar {
+        display: none;
+      }
+      .setup-mobile-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        min-height: 50px;
+        padding: 6px 14px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+      }
+      .setup-content {
+        padding: 18px 16px 92px;
+      }
+    }
+
+    .drawer-trigger {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--navy);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .drawer-trigger:hover { background: var(--surface-alt); }
+    .bar-crumb {
+      font-size: 12px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bar-crumb strong { color: var(--navy); }
+
+    /* Navigation Tree */
+    .quick-find {
+      width: 100%;
+      height: 38px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      padding: 0 11px;
+      font-size: 13px;
+      color: var(--navy);
+      margin-bottom: 12px;
+    }
+    .quick-find:focus {
+      outline: 2px solid var(--navy);
+      outline-offset: -1px;
+    }
+    .nav-group { margin-bottom: 2px; }
+    .nav-group-btn {
+      width: 100%;
+      appearance: none;
+      border: 0;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--navy);
+      cursor: pointer;
+      text-align: left;
+    }
+    .nav-group-btn:hover { background: var(--surface-alt); }
+    .chevron {
+      font-size: 11px;
+      color: var(--muted);
+      transition: transform 140ms ease;
+    }
+    .chevron.open { transform: rotate(180deg); }
+    .nav-items {
+      list-style: none;
+      margin: 0;
+      padding: 2px 0 6px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .nav-item-btn {
+      width: 100%;
+      appearance: none;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      color: var(--navy);
+      cursor: pointer;
+      border-left: 2px solid transparent;
+    }
+    .nav-item-btn:hover { background: var(--surface-alt); }
+    .nav-item-btn.active {
+      background: var(--surface-warm);
+      border-left-color: var(--amber);
+      font-weight: 600;
+    }
+
+    /* Parent "Aplicaciones" Header + Nested Sub-groups */
+    .apps-divider {
+      margin: 8px 4px 6px;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+    .apps-parent-btn {
+      width: 100%;
+      appearance: none;
+      border: 0;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .apps-parent-btn:hover {
+      background: var(--surface-alt);
+      color: var(--navy);
+    }
+    .apps-children {
+      padding-left: 8px;
+      margin-left: 8px;
+      border-left: 1px solid var(--border);
+      margin-top: 2px;
+    }
+    .apps-children .nav-group-btn {
+      font-size: 13.5px;
+      padding: 7px 10px;
+    }
+    .apps-children .nav-item-btn {
+      font-size: 13px;
+      padding: 6px 10px;
+    }
+
+    /* Slide-over Drawer inside Simulated Frame */
+    .drawer-backdrop {
+      position: absolute;
+      inset: 56px 0 0 0;
+      z-index: 45;
+      background: rgba(11, 16, 88, 0.36);
+      display: none;
+    }
+    .drawer-backdrop.open { display: block; }
+    .drawer-panel {
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: min(304px, 86%);
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      box-shadow: 8px 0 28px rgba(11, 16, 88, 0.16);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .vp-mobile .drawer-panel {
+      padding-bottom: 64px;
+    }
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .drawer-head span {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+    .icon-close {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      color: var(--navy);
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .drawer-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+    }
+
+    /* Setup Content UI */
+    .crumbs {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .crumbs strong { color: var(--navy); }
+    .page-h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--navy);
+    }
+    .page-desc {
+      margin: 6px 0 0 0;
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .tabs-bar {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin: 20px 0 18px;
+      overflow-x: auto;
+    }
+    .tab-link {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      padding: 10px 14px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--muted);
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tab-link.active {
+      color: var(--navy);
+      border-bottom-color: var(--navy);
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 2px rgba(11, 16, 88, 0.03);
+    }
+    .card h2 {
+      margin: 0 0 6px 0;
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--navy);
+    }
+    .card p.sub {
+      margin: 0 0 14px 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 0;
+      border-top: 1px solid var(--border);
+    }
+    .toggle-row:first-of-type { border-top: 0; padding-top: 4px; }
+    .toggle-row strong {
+      display: block;
+      font-size: 14px;
+      color: var(--navy);
+    }
+    .toggle-row span {
+      display: block;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .switch-pill {
+      width: 42px;
+      height: 24px;
+      border-radius: 999px;
+      background: var(--navy);
+      position: relative;
+      flex-shrink: 0;
+    }
+    .switch-pill::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #FFFFFF;
+    }
+    .scroll-note {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #ECFDF5;
+      border: 1px solid #A7F3D0;
+      color: #065F46;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* VantiOS Desktop/Laptop Docked Panel & FAB */
+    .vantios-panel {
+      display: none;
+      width: var(--vantios-w);
+      flex: 0 0 var(--vantios-w);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      flex-direction: column;
+      box-shadow: -8px 0 24px rgba(11, 16, 88, 0.08);
+      z-index: 25;
+    }
+    .device-frame:not(.vp-mobile).vantios-open .vantios-panel {
+      display: flex;
+    }
+    .vantios-fab {
+      position: absolute;
+      right: 24px;
+      bottom: 24px;
+      z-index: 35;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1px solid #E7E2D9;
+      background: #FFFFFF;
+      box-shadow: 0 8px 22px rgba(11, 16, 88, 0.16);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .device-frame.vp-mobile .vantios-fab,
+    .device-frame.vantios-open .vantios-fab {
+      display: none;
+    }
+    .v-glyph {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2.5px solid var(--amber);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: var(--navy);
+    }
+
+    /* VantiOS Mobile Bottom Tabbar & Sheet */
+    .vantios-tabbar {
+      display: none;
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 64px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -4px 16px rgba(11, 16, 88, 0.08);
+      z-index: 50;
+      justify-content: center;
+      align-items: flex-end;
+    }
+    .device-frame.vp-mobile .vantios-tabbar { display: flex; }
+    .vantios-tab-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 0 0 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--navy);
+      cursor: pointer;
+    }
+    .vantios-tab-disc {
+      width: 52px;
+      height: 52px;
+      margin-top: -20px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      border: 1px solid #E7E2D9;
+      box-shadow: 0 6px 16px rgba(11, 16, 88, 0.16);
+      display: grid;
+      place-items: center;
+    }
+    .vantios-mobile-sheet {
+      display: none;
+      position: absolute;
+      inset: 56px 0 0 0;
+      z-index: 60;
+      background: rgba(11, 16, 88, 0.36);
+      align-items: flex-end;
+    }
+    .device-frame.vp-mobile.vantios-open .vantios-mobile-sheet { display: flex; }
+    .vantios-sheet-card {
+      width: 100%;
+      height: 92%;
+      background: var(--surface);
+      border-radius: 18px 18px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 -8px 28px rgba(11, 16, 88, 0.18);
+    }
+
+    /* VantiOS Panel Internals */
+    .v-head {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .v-head-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .v-body {
+      flex: 1;
+      padding: 20px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .v-sugg {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--navy);
+      background: var(--surface);
+    }
+    .v-composer {
+      margin: 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: var(--muted);
+      background: var(--surface);
+    }
+  </style>
+</head>
+<body>
+  <header class="mockup-bar">
+    <div class="mockup-title">
+      <h1>Configuración — Responsive (Desktop, Laptop, Mobile) + Aplicaciones + VantiOS</h1>
+      <p>Probá abrir VantiOS en Laptop (1280px) y vas a ver cómo la barra lateral pasa sola a Drawer para no aplastar el formulario.</p>
+    </div>
+    <div class="mockup-controls">
+      <div class="seg-group" role="group" aria-label="Tamaño de pantalla">
+        <button class="seg-btn" data-vp="desktop" type="button">Desktop (1440px)</button>
+        <button class="seg-btn active" data-vp="laptop" type="button">Laptop (1280px)</button>
+        <button class="seg-btn" data-vp="mobile" type="button">Mobile (390px)</button>
+      </div>
+      <div class="seg-group" role="group" aria-label="Estado de VantiOS">
+        <button class="seg-btn active" data-v="closed" type="button">VantiOS cerrado</button>
+        <button class="seg-btn" data-v="open" type="button">VantiOS abierto</button>
+      </div>
+      <span class="status-pill" id="layout-status">Laptop 1280px · VantiOS cerrado → main = 1280px (sidebar fija)</span>
+    </div>
+  </header>
+
+  <div class="stage">
+    <div class="device-frame vp-laptop" id="device-frame">
+      <!-- Simulated Top AppBar -->
+      <div class="app-header">
+        <div class="app-header-left">
+          <div class="wordmark">Vantegrate<span class="wordmark-dot"></span></div>
+          <div class="launcher-pill">⊞ Aplicaciones ▾</div>
+        </div>
+        <div class="global-search">
+          <span>Buscar…</span>
+          <span>⌘K</span>
+        </div>
+        <div class="app-header-right">
+          <div class="gear-btn" title="Configuración">⚙</div>
+          <div class="user-chip">
+            <div class="user-chip-text">
+              <strong style="display:block;color:var(--navy)">Bravik Admin</strong>
+              <span style="color:var(--muted)">Administrador del sistema</span>
+            </div>
+            <div class="avatar">B</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulated Shell Body -->
+      <div class="shell-body">
+        <main class="workspace" id="sim-main">
+          <!-- Container-Aware Sub-bar (< 920px: Mobile OR Laptop with VantiOS open) -->
+          <div class="setup-mobile-bar">
+            <button class="drawer-trigger" id="open-drawer-btn" type="button">
+              <span>☰</span> Configuración
+            </button>
+            <div class="bar-crumb" id="mobile-crumb">Personas y acceso / <strong>Conjuntos de permisos</strong></div>
+          </div>
+
+          <div class="setup-grid">
+            <!-- Persistent Desktop/Laptop Sidebar (>= 920px) -->
+            <aside class="setup-sidebar" aria-label="Menú de Configuración">
+              <div id="sidebar-tree-host"></div>
+            </aside>
+
+            <!-- Setup Content Area -->
+            <section class="setup-content" id="setup-content-area"></section>
+          </div>
+        </main>
+
+        <!-- Desktop/Laptop Docked VantiOS Panel -->
+        <aside class="vantios-panel" aria-label="VantiOS">
+          <div class="v-head">
+            <div class="v-head-left">
+              <div class="v-glyph" style="width:28px;height:28px;font-size:13px">V</div>
+              <div>
+                <strong style="display:block;font-size:13px">VantiOS</strong>
+                <span style="font-size:11px;color:var(--muted)">Configuración · Asistente</span>
+              </div>
+            </div>
+            <button class="icon-close" id="close-vantios-desktop" type="button" aria-label="Cerrar VantiOS">×</button>
+          </div>
+          <div class="v-body">
+            <strong style="font-size:16px">Hola, Bravik</strong>
+            <span style="font-size:13px;color:var(--muted)">Te ayudo con cualquier ajuste o consulta sin tapar la pantalla de Configuración.</span>
+            <div class="v-sugg">¿Qué permisos incluye Operador de Arconte?</div>
+            <div class="v-sugg">¿Cómo configuro los umbrales de alertas?</div>
+            <div class="v-sugg">Resumí las credenciales externas activas</div>
+          </div>
+          <div class="v-composer">Preguntá sobre Configuración…</div>
+        </aside>
+      </div>
+
+      <!-- Drawer Overlay (< 920px) -->
+      <div class="drawer-backdrop" id="drawer-backdrop">
+        <div class="drawer-panel" role="dialog" aria-label="Navegación de Configuración">
+          <div class="drawer-head">
+            <span>Configuración</span>
+            <button class="icon-close" id="close-drawer-btn" type="button" aria-label="Cerrar menú">×</button>
+          </div>
+          <div class="drawer-scroll" id="drawer-tree-host"></div>
+        </div>
+      </div>
+
+      <!-- Desktop/Laptop Floating VantiOS Button -->
+      <button class="vantios-fab" id="open-vantios-fab" type="button" aria-label="Abrir VantiOS">
+        <div class="v-glyph">V</div>
+      </button>
+
+      <!-- Mobile VantiOS Bottom Tabbar -->
+      <div class="vantios-tabbar">
+        <button class="vantios-tab-btn" id="open-vantios-mobile" type="button">
+          <span class="vantios-tab-disc"><span class="v-glyph">V</span></span>
+          <span>VantiOS</span>
+        </button>
+      </div>
+
+      <!-- Mobile VantiOS Full-Height Bottom Sheet -->
+      <div class="vantios-mobile-sheet" id="vantios-mobile-sheet">
+        <div class="vantios-sheet-card">
+          <div class="v-head">
+            <div class="v-head-left">
+              <div class="v-glyph" style="width:28px;height:28px;font-size:13px">V</div>
+              <div>
+                <strong style="display:block;font-size:13px">VantiOS</strong>
+                <span style="font-size:11px;color:var(--muted)">Configuración · Mobile</span>
+              </div>
+            </div>
+            <button class="icon-close" id="close-vantios-mobile" type="button" aria-label="Cerrar VantiOS">×</button>
+          </div>
+          <div class="v-body">
+            <strong style="font-size:16px">Hola, Bravik</strong>
+            <span style="font-size:13px;color:var(--muted)">En celular se abre en hoja completa y la barra inferior nunca pisa el Drawer ni los formularios.</span>
+            <div class="v-sugg">¿Qué permisos incluye Operador de Arconte?</div>
+            <div class="v-sugg">¿Cómo agrego una clave en Integraciones?</div>
+          </div>
+          <div class="v-composer">Preguntá sobre Configuración…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CORE_GROUPS = [
+      {
+        id: 'personas',
+        label: 'Personas y acceso',
+        items: [
+          { id: 'users', label: 'Usuarios' },
+          { id: 'permission-sets', label: 'Conjuntos de permisos' },
+          { id: 'permission-set-groups', label: 'Grupos de conjuntos' }
+        ]
+      },
+      {
+        id: 'empresa',
+        label: 'Empresa',
+        items: [
+          { id: 'datos-empresa', label: 'Datos de la empresa' },
+          { id: 'moneda', label: 'Moneda' }
+        ]
+      },
+      {
+        id: 'apps',
+        label: 'Apps y menú',
+        items: [
+          { id: 'navegacion', label: 'Apps y pestañas del menú' }
+        ]
+      },
+      {
+        id: 'integraciones',
+        label: 'Integraciones',
+        items: [
+          { id: 'credenciales', label: 'Credenciales externas' }
+        ]
+      }
+    ];
+
+    const APP_GROUPS = [
+      {
+        id: 'sellium',
+        label: 'Sellium',
+        items: [
+          { id: 'sellium-carpetas', label: 'Carpetas y reglas' },
+          { id: 'sellium-asistente', label: 'Asistente del chat' },
+          { id: 'sellium-modelo', label: 'Modelo de IA' }
+        ]
+      },
+      {
+        id: 'arconte',
+        label: 'Arconte',
+        items: [
+          { id: 'arconte-canales', label: 'Canales' },
+          { id: 'arconte-fiscal', label: 'Fiscal' },
+          { id: 'arconte-lectura', label: 'Lectura' },
+          { id: 'arconte-alertas', label: 'Alertas' },
+          { id: 'arconte-pantallas', label: 'Pantallas' },
+          { id: 'arconte-modelo', label: 'Modelo de IA' }
+        ]
+      },
+      {
+        id: 'vantios',
+        label: 'VantiOS',
+        items: [
+          { id: 'vantios-general', label: 'General' },
+          { id: 'vantios-consumo', label: 'Consumo y topes' },
+          { id: 'vantios-instrucciones', label: 'Instrucciones por cliente' },
+          { id: 'vantios-conversaciones', label: 'Conversaciones' }
+        ]
+      }
+    ];
+
+    const state = {
+      viewport: 'laptop',
+      vantiosOpen: false,
+      drawerOpen: false,
+      query: '',
+      activeItem: 'permission-sets',
+      activeTab: 'apps',
+      appsParentOpen: true,
+      openGroups: {
+        personas: true,
+        empresa: false,
+        apps: false,
+        integraciones: false,
+        sellium: true,
+        arconte: true,
+        vantios: false
+      }
+    };
+
+    const frame = document.getElementById('device-frame');
+    const simMain = document.getElementById('sim-main');
+    const sidebarHost = document.getElementById('sidebar-tree-host');
+    const drawerHost = document.getElementById('drawer-tree-host');
+    const drawerBackdrop = document.getElementById('drawer-backdrop');
+    const contentArea = document.getElementById('setup-content-area');
+    const statusPill = document.getElementById('layout-status');
+    const mobileCrumb = document.getElementById('mobile-crumb');
+
+    function findActiveMeta() {
+      for (const g of CORE_GROUPS) {
+        const hit = g.items.find(i => i.id === state.activeItem);
+        if (hit) return { trail: g.label, item: hit };
+      }
+      for (const g of APP_GROUPS) {
+        const hit = g.items.find(i => i.id === state.activeItem);
+        if (hit) return { trail: `Aplicaciones / ${g.label}`, item: hit };
+      }
+      return { trail: 'Personas y acceso', item: { id: 'permission-sets', label: 'Conjuntos de permisos' } };
+    }
+
+    function matchesQuery(groupLabel, itemLabel) {
+      const q = state.query.trim().toLowerCase();
+      if (!q) return true;
+      return groupLabel.toLowerCase().includes(q) || itemLabel.toLowerCase().includes(q);
+    }
+
+    function renderGroup(group, isSearch) {
+      const visibleItems = group.items.filter(i => matchesQuery(group.label, i.label));
+      if (visibleItems.length === 0) return '';
+      const isOpen = isSearch || !!state.openGroups[group.id];
+      return `
+        <div class="nav-group">
+          <button class="nav-group-btn" data-toggle-group="${group.id}" type="button">
+            <span>${group.label}</span>
+            <span class="chevron ${isOpen ? 'open' : ''}">▾</span>
+          </button>
+          ${isOpen ? `
+            <ul class="nav-items">
+              ${visibleItems.map(item => `
+                <li>
+                  <button class="nav-item-btn ${state.activeItem === item.id ? 'active' : ''}" data-select-item="${item.id}" type="button">
+                    ${item.label}
+                  </button>
+                </li>
+              `).join('')}
+            </ul>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function buildTreeHtml() {
+      const isSearch = state.query.trim() !== '';
+      const coreHtml = CORE_GROUPS.map(g => renderGroup(g, isSearch)).join('');
+      const appsHtml = APP_GROUPS.map(g => renderGroup(g, isSearch)).join('');
+      const showAppsParent = isSearch ? appsHtml.trim() !== '' : true;
+      const appsOpen = isSearch || state.appsParentOpen;
+
+      return `
+        <input class="quick-find" type="search" placeholder="Buscar en Configuración…" value="${state.query.replace(/"/g, '&quot;')}" data-quick-find />
+        ${coreHtml}
+        ${showAppsParent ? `
+          <div class="apps-divider">
+            <button class="apps-parent-btn" data-toggle-apps="1" type="button">
+              <span>Aplicaciones</span>
+              <span class="chevron ${appsOpen ? 'open' : ''}">▾</span>
+            </button>
+            ${appsOpen ? `<div class="apps-children">${appsHtml}</div>` : ''}
+          </div>
+        ` : ''}
+        ${isSearch && !coreHtml.trim() && !appsHtml.trim() ? '<p style="font-size:13px;color:var(--muted);padding:8px">Sin resultados.</p>' : ''}
+      `;
+    }
+
+    function wireTreeEvents(root) {
+      const input = root.querySelector('[data-quick-find]');
+      if (input) {
+        input.addEventListener('input', (e) => {
+          const pos = e.target.selectionStart;
+          state.query = e.target.value;
+          renderNavHosts();
+          const refreshed = root.querySelector('[data-quick-find]');
+          if (refreshed) {
+            refreshed.focus();
+            refreshed.setSelectionRange(pos, pos);
+          }
+        });
+      }
+      root.querySelectorAll('[data-toggle-group]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.toggleGroup;
+          state.openGroups[id] = !state.openGroups[id];
+          renderNavHosts();
+        });
+      });
+      root.querySelectorAll('[data-toggle-apps]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.appsParentOpen = !state.appsParentOpen;
+          renderNavHosts();
+        });
+      });
+      root.querySelectorAll('[data-select-item]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeItem = btn.dataset.selectItem;
+          state.drawerOpen = false;
+          syncAll();
+        });
+      });
+    }
+
+    function renderNavHosts() {
+      const html = buildTreeHtml();
+      sidebarHost.innerHTML = html;
+      drawerHost.innerHTML = html;
+      wireTreeEvents(sidebarHost);
+      wireTreeEvents(drawerHost);
+    }
+
+    function renderContent() {
+      const meta = findActiveMeta();
+      mobileCrumb.innerHTML = `${meta.trail} / <strong>${meta.item.label}</strong>`;
+
+      if (state.activeItem === 'permission-sets') {
+        const tabs = [
+          { id: 'overview', label: 'Resumen' },
+          { id: 'apps', label: 'Apps' },
+          { id: 'data', label: 'Datos' },
+          { id: 'people', label: 'Personas' }
+        ];
+        const tabBodies = {
+          overview: `
+            <div class="card">
+              <h2>Operador de Arconte</h2>
+              <p class="sub">Descripción y resumen general de capacidades asignadas.</p>
+              <div class="toggle-row">
+                <div><strong>Acceso a VantiOS asistente</strong><span>Habilita el panel lateral de IA con contexto de pantalla.</span></div>
+                <div class="switch-pill"></div>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Consultar consola de chat</strong><span>Permite ver conversaciones entrantes vinculadas a documentos.</span></div>
+                <div class="switch-pill"></div>
+              </div>
+            </div>`,
+          apps: `
+            <div class="card">
+              <h2>Aplicaciones habilitadas</h2>
+              <p class="sub">Elegí qué apps y pestañas ve quien tenga este conjunto asignado.</p>
+              <div class="toggle-row">
+                <div><strong>Arconte · Mesa de entrada</strong><span>Carga, revisión y validación de comprobantes.</span></div>
+                <div class="switch-pill"></div>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Arconte · Estadísticas</strong><span>Métricas y exportación de documentos.</span></div>
+                <div class="switch-pill"></div>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Arconte · Consola</strong><span>Acceso integrado a la consola de entrada.</span></div>
+                <div class="switch-pill"></div>
+              </div>
+            </div>`,
+          data: `
+            <div class="card">
+              <h2>Objetos y datos</h2>
+              <p class="sub">Permisos de lectura, edición y aprobación sobre cada entidad.</p>
+              <div class="toggle-row">
+                <div><strong>Documentos de compra</strong><span>Ver, editar campos y aprobar comprobantes validados.</span></div>
+                <div class="switch-pill"></div>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Proveedores</strong><span>Consultar padrón y crear proveedores nuevos.</span></div>
+                <div class="switch-pill"></div>
+              </div>
+            </div>`,
+          people: `
+            <div class="card">
+              <h2>Personas asignadas (4)</h2>
+              <p class="sub">Administrá quiénes reciben este conjunto de permisos.</p>
+              <div class="toggle-row">
+                <div><strong>Facundo Gayoso</strong><span>facundo@bravik.com.ar</span></div>
+                <span style="font-size:12px;color:var(--muted)">Activo</span>
+              </div>
+              <div class="toggle-row">
+                <div><strong>Martina López</strong><span>martina@bravik.com.ar</span></div>
+                <span style="font-size:12px;color:var(--muted)">Activo</span>
+              </div>
+            </div>`
+        };
+        contentArea.innerHTML = `
+          <div class="crumbs">Configuración / ${meta.trail} / <strong>${meta.item.label}</strong></div>
+          <h1 class="page-h1">Operador de Arconte</h1>
+          <p class="page-desc">Editá las aplicaciones, datos y personas asignadas sin que la página salte al inicio ni pierda tu scroll.</p>
+          <span class="scroll-note">✓ Cambio de pestaña in-place ({ scroll: false })</span>
+          <div class="tabs-bar" role="tablist">
+            ${tabs.map(t => `<button class="tab-link ${state.activeTab === t.id ? 'active' : ''}" data-tab="${t.id}" type="button">${t.label}</button>`).join('')}
+          </div>
+          ${tabBodies[state.activeTab]}
+          <div class="card">
+            <h2>Historial y auditoría</h2>
+            <p class="sub">Bloque inferior para que puedas probar scrollear y cambiar pestañas sin volver arriba.</p>
+            <p style="margin:0;font-size:13px;color:var(--muted)">Última modificación hoy por Bravik Admin.</p>
+          </div>
+        `;
+        contentArea.querySelectorAll('[data-tab]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.activeTab = btn.dataset.tab;
+            renderContent();
+          });
+        });
+      } else {
+        contentArea.innerHTML = `
+          <div class="crumbs">Configuración / ${meta.trail} / <strong>${meta.item.label}</strong></div>
+          <h1 class="page-h1">${meta.item.label}</h1>
+          <p class="page-desc">Sección ubicada dentro de <strong>${meta.trail}</strong>, adaptada automáticamente al ancho disponible con o sin VantiOS abierto.</p>
+          <div class="card" style="margin-top:20px">
+            <h2>Configuración principal de ${meta.item.label}</h2>
+            <p class="sub">El área principal conserva siempre su ancho cómodo porque en pantallas compactas o al abrir VantiOS en laptop, el menú pasa al botón <strong>☰ Configuración</strong>.</p>
+            <div class="toggle-row">
+              <div><strong>Estado de la sección</strong><span>Habilitada y gobernada por Conjuntos de permisos.</span></div>
+              <div class="switch-pill"></div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    function updateStatusPill() {
+      const vpLabel = state.viewport === 'desktop' ? 'Desktop 1440px' : state.viewport === 'laptop' ? 'Laptop 1280px' : 'Mobile 390px';
+      const vLabel = state.vantiosOpen ? 'VantiOS abierto' : 'VantiOS cerrado';
+      let detail = '';
+      if (state.viewport === 'mobile') {
+        detail = 'main = 390px (< 920px → Drawer + barra inferior VantiOS)';
+      } else {
+        const w = (state.viewport === 'desktop' ? 1440 : 1280) - (state.vantiosOpen ? 416 : 0);
+        detail = w >= 920 ? `main = ${w}px (≥ 920px → sidebar fija)` : `main = ${w}px (< 920px → sidebar pasa a Drawer)`;
+      }
+      statusPill.textContent = `${vpLabel} · ${vLabel} → ${detail}`;
+    }
+
+    function syncAll() {
+      frame.classList.remove('vp-desktop', 'vp-laptop', 'vp-mobile', 'vantios-open');
+      frame.classList.add(`vp-${state.viewport}`);
+      if (state.vantiosOpen) frame.classList.add('vantios-open');
+      drawerBackdrop.classList.toggle('open', state.drawerOpen);
+
+      document.querySelectorAll('[data-vp]').forEach(b => b.classList.toggle('active', b.dataset.vp === state.viewport));
+      document.querySelectorAll('[data-v]').forEach(b => {
+        const isOpenBtn = b.dataset.v === 'open';
+        const active = isOpenBtn === state.vantiosOpen;
+        b.classList.toggle('active', active && !isOpenBtn);
+        b.classList.toggle('vantios-active', active && isOpenBtn);
+      });
+
+      renderNavHosts();
+      renderContent();
+      updateStatusPill();
+    }
+
+    document.querySelectorAll('[data-vp]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.viewport = btn.dataset.vp;
+        state.drawerOpen = false;
+        syncAll();
+      });
+    });
+
+    document.querySelectorAll('[data-v]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.vantiosOpen = btn.dataset.v === 'open';
+        syncAll();
+      });
+    });
+
+    document.getElementById('open-drawer-btn').addEventListener('click', () => {
+      state.drawerOpen = true;
+      syncAll();
+    });
+    document.getElementById('close-drawer-btn').addEventListener('click', () => {
+      state.drawerOpen = false;
+      syncAll();
+    });
+    drawerBackdrop.addEventListener('click', (e) => {
+      if (e.target === drawerBackdrop) {
+        state.drawerOpen = false;
+        syncAll();
+      }
+    });
+
+    document.getElementById('open-vantios-fab').addEventListener('click', () => {
+      state.vantiosOpen = true;
+      syncAll();
+    });
+    document.getElementById('close-vantios-desktop').addEventListener('click', () => {
+      state.vantiosOpen = false;
+      syncAll();
+    });
+    document.getElementById('open-vantios-mobile').addEventListener('click', () => {
+      state.vantiosOpen = true;
+      syncAll();
+    });
+    document.getElementById('close-vantios-mobile').addEventListener('click', () => {
+      state.vantiosOpen = false;
+      syncAll();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.drawerOpen) {
+        state.drawerOpen = false;
+        syncAll();
+      }
+    });
+
+    syncAll();
+  </script>
+</body>
+</html>

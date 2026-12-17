@@ -16,6 +16,7 @@ const GROUP_HREF: Record<string, string> = {
   Empresa: '/setup#setup-home-empresa',
   'Apps y menú': '/setup#setup-home-apps',
   Integraciones: '/setup#setup-home-integraciones',
+  Aplicaciones: '/setup#setup-home-aplicaciones',
   Sellium: '/setup#setup-home-sellium',
   Consola: '/setup#setup-home-sellium',
   Agentes: '/setup#setup-home-sellium',

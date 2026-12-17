@@ -60,7 +60,6 @@ function insights(over: Partial<ArconteInsights> = {}): ArconteInsights {
 
 function api(byDays: Record<number, ArconteInsights | Response>) {
   return installFetch((c) => {
-    if (c.url.pathname === '/api/arconte/purchase-prices') return json({ days: 30, lines: [] });
     if (c.url.pathname !== '/api/arconte/insights') return undefined;
     const out = byDays[Number(c.url.searchParams.get('days'))];
     return out instanceof Response ? out : out ? json(out) : undefined;
@@ -222,16 +221,11 @@ describe('Estadísticas', () => {
     await waitFor(() => expect(kpi('received')).toBe('214'));
   });
 
-  it('opens purchase prices from their own request', async () => {
-    const fetch = api({ 30: insights() });
+  it('does not render Precios de compra in core Estadísticas', async () => {
+    api({ 30: insights() });
     renderWithProviders(<InsightsPage />);
     await screen.findByTestId('kpi-received');
-    fireEvent.click(screen.getByRole('button', { name: 'Precios de compra' }));
-    expect(await screen.findByText('Todavía no hay precios de compra en este período.')).toBeTruthy();
-    expect(screen.queryByTestId('kpi-received')).toBeNull();
-    expect(fetch.count('GET', '/api/arconte/insights')).toBe(1);
-    expect(fetch.count('GET', '/api/arconte/purchase-prices')).toBe(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Actividad' }));
-    expect(await screen.findByTestId('kpi-received')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Precios de compra' })).toBeNull();
+    expect(screen.queryByText(/Precios de compra/)).toBeNull();
   });
 });
