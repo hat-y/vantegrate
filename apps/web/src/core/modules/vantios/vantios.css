@@ -792,11 +792,63 @@
 .vantios-md li {
   margin: 2px 0;
 }
-.vantios-md a {
+.vantios-md a,
+.vantios-link {
+  color: inherit;
   font-weight: 600;
   text-decoration: underline;
   text-decoration-color: var(--color-vantios-arc);
   text-underline-offset: 3px;
+}
+.vantios-md a:hover,
+.vantios-link:hover {
+  color: var(--color-vantios-arc);
+}
+.vantios-md a:focus-visible,
+.vantios-link:focus-visible {
+  outline: 2px solid var(--color-vantios-arc);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.vantios-md a.vantios-entity-chip,
+.vantios-entity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 7px;
+  margin: 1px 2px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-main);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  text-decoration: none;
+  vertical-align: baseline;
+  max-width: 100%;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.vantios-md a.vantios-entity-chip:hover,
+.vantios-entity-chip:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.vantios-md a.vantios-entity-chip:focus-visible,
+.vantios-entity-chip:focus-visible {
+  outline: 2px solid var(--color-vantios-arc);
+  outline-offset: 2px;
+}
+.vantios-entity-chip svg {
+  flex: none;
+  color: var(--color-primary);
+}
+.vantios-entity-chip .vantios-entity-arrow {
+  color: var(--color-text-muted);
 }
 .vantios-md[data-streaming='true'] > :last-child::after,
 .vantios-caret {
@@ -1580,5 +1632,550 @@
   .vantios-file-bar::after {
     animation: none;
     width: 100%;
+  }
+}
+
+/* ---- Fase 3: Visual statistics (ECharts) & Guardados library (tokens only) ---- */
+.vantios-ib {
+  position: relative;
+}
+.vantios-ib-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-vantios-arc);
+  color: var(--color-primary-strong);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 15px;
+  text-align: center;
+}
+.vantios-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.vantios-vchart {
+  margin: 8px 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.vantios-vchart-hd {
+  padding: 10px 12px;
+  background: var(--color-surface-workspace);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.vantios-vchart-hd-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.vantios-vchart-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+.vantios-vchart-hd b {
+  display: block;
+  font-size: 13px;
+  line-height: 17px;
+  color: var(--color-text-main);
+}
+.vantios-vchart-sub {
+  display: block;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  margin-top: 1px;
+}
+.vantios-vchart-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.vantios-ib-sm {
+  width: 30px;
+  height: 30px;
+}
+.vantios-bookmark-btn[aria-pressed='true'] {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.vantios-sample-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--color-status-warning-soft);
+  color: var(--color-status-warning);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-status-warning) 22%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+}
+.vantios-sample-banner svg {
+  flex: none;
+  margin-top: 1px;
+}
+.vantios-sample-banner-box {
+  border-radius: var(--radius-xl);
+  border: 1px solid color-mix(in srgb, var(--color-status-warning) 28%, transparent);
+}
+.vantios-sample-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin-left: 4px;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  color: var(--color-status-warning);
+  cursor: pointer;
+}
+
+.vantios-kpi3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--color-border-subtle);
+  background: var(--color-background);
+}
+.vantios-kpi3 > div {
+  padding: 8px 10px;
+  border-right: 1px solid var(--color-border-subtle);
+  min-width: 0;
+}
+.vantios-kpi3 > div:last-child {
+  border-right: 0;
+}
+.vantios-kpi3 span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vantios-kpi3 b {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vantios-kpi3 small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-status-success);
+}
+.vantios-kpi3 small[data-tone='warn'] {
+  color: var(--color-status-warning);
+}
+
+.vantios-inline-echart {
+  width: 100%;
+  height: 195px;
+  padding: 6px 6px 2px;
+}
+.vantios-vchart-empty {
+  margin: 0;
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.vantios-vchart-foot {
+  padding: 7px 12px;
+  border-top: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-alt);
+  font-size: 11px;
+  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Guardados library */
+.vantios-saved-head {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-muted);
+}
+.vantios-saved-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.vantios-fchip-btn {
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.vantios-fchip-btn[aria-pressed='true'] {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-surface);
+}
+.vantios-saved-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  padding: 12px;
+  margin-bottom: 10px;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 184px;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+.vantios-saved-card:hover {
+  border-color: var(--color-border-strong);
+}
+.vantios-saved-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vantios-saved-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.vantios-saved-open {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  border-radius: var(--radius-lg-token);
+}
+.vantios-saved-open:focus-visible {
+  outline: 2px solid var(--color-vantios-arc);
+  outline-offset: 4px;
+}
+.vantios-saved-kpi {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.vantios-saved-kpi strong {
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-main);
+}
+.vantios-saved-kpi span {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+.vantios-pill-navy,
+.vantios-pill-warn,
+.vantios-pill-info,
+.vantios-pill-neutral {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.vantios-pill-navy {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.vantios-pill-warn {
+  background: var(--color-status-warning-soft);
+  color: var(--color-status-warning);
+}
+.vantios-pill-info {
+  background: var(--color-status-info-soft);
+  color: var(--color-status-info);
+}
+.vantios-pill-neutral {
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+}
+.vantios-saved-title {
+  display: block;
+  font-size: 13px;
+  line-height: 17px;
+  margin-top: 7px;
+}
+.vantios-saved-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  margin: 4px 0 6px;
+}
+.vantios-saved-meta b {
+  color: var(--color-text-main);
+  font-variant-numeric: tabular-nums;
+}
+.vantios-spark {
+  width: 100%;
+  height: 54px;
+}
+.vantios-canvas-preview {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-lg-token);
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-background);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-muted);
+}
+.vantios-saved-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-subtle);
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.vantios-saved-acts {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.vantios-saved-note {
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+}
+
+/* Visual report modal */
+.vantios-vmodal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px;
+  background: var(--color-background);
+}
+.vantios-vmodal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vantios-vmodal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vantios-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-lg-token);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+}
+.vantios-seg button {
+  border: 0;
+  background: transparent;
+  padding: 4px 9px;
+  border-radius: var(--radius-default);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.vantios-seg button[aria-pressed='true'] {
+  background: var(--color-primary);
+  color: var(--color-surface);
+}
+.vantios-kpi4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.vantios-kcard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  padding: 12px 14px;
+  min-width: 0;
+}
+.vantios-kcard span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+.vantios-kcard b {
+  display: block;
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin: 2px 0;
+}
+.vantios-kcard small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-status-success);
+}
+.vantios-kcard small[data-tone='warn'] {
+  color: var(--color-status-warning);
+}
+.vantios-mgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  gap: 14px;
+}
+.vantios-mcard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  padding: 14px;
+  min-width: 0;
+}
+.vantios-mcard-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.vantios-mcard-hd h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.vantios-mchart {
+  width: 100%;
+  height: 245px;
+}
+.vantios-mchart-single {
+  height: 320px;
+}
+.vantios-vtable-wrap {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-xl);
+  overflow-x: auto;
+}
+.vantios-vtable {
+  width: 100%;
+  border-collapse: collapse;
+}
+.vantios-vtable th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  white-space: nowrap;
+}
+.vantios-vtable td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.vantios-vtable tr:last-child td {
+  border-bottom: 0;
+}
+.vantios-num {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+.vantios-share-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.vantios-barbg {
+  display: inline-block;
+  width: 84px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-surface-alt);
+  overflow: hidden;
+  flex: none;
+}
+.vantios-barfill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+.vantios-share-pct {
+  min-width: 46px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+@media (max-width: 1024px) {
+  .vantios-kpi4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vantios-mgrid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 639px) {
+  .vantios-kpi3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vantios-kpi3 > div:nth-child(2) {
+    border-right: 0;
+  }
+  .vantios-kpi3 > div:nth-child(3) {
+    grid-column: 1 / -1;
+    border-right: 0;
+    border-top: 1px solid var(--color-border-subtle);
+  }
+  .vantios-vmodal {
+    padding: 12px 14px;
+  }
+  .vantios-mchart {
+    height: 220px;
   }
 }

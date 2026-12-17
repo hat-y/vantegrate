@@ -6,20 +6,27 @@
 //! instructions. A write tool never runs here: it stores an `ai_pending_action` and asks the person
 //! to confirm it ([`super::actions`] executes it after the owner says yes).
 
+use std::collections::BTreeMap;
+
 use axum::extract::{Path, RawQuery, State};
+use chrono::NaiveDate;
 use serde_json::{Value, json};
 use uuid::Uuid;
 use vantegrate_core_outbound::LlmToolDef;
-use vantegrate_core_store::arconte_documents::ArconteDocumentFilter;
+use vantegrate_core_store::arconte_documents::{
+    ArconteAnalyzeFilter, ArconteAnalyzeGroup, ArconteAnalyzeStatus, ArconteDocumentFilter,
+};
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::sellium_panel::SalesGroup;
 use vantegrate_core_store::vantios_knowledge::QueryVector;
 use vantegrate_core_types::arconte_documents::STATUSES;
+use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::chat::TOOL_READ;
-use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType, SETUP_KEY};
 use vantegrate_core_types::navigation::NavigationDto;
-use vantegrate_core_types::vantios::VantiosToolStatus;
+use vantegrate_core_types::vantios::{TOOL_USERS_READ, VantiosToolStatus};
 
+use super::toolsets::{ENABLE_TOOLS, ToolsetId};
 use super::turn::{ToolExecutor, ToolOutput};
 use crate::app::AppState;
 use crate::arconte_documents::{
@@ -38,11 +45,15 @@ use crate::vantios_prompt::wrap_untrusted;
 
 const MAX_TOOL_CONTENT_CHARS: usize = 12_000;
 const MAX_LIST_ITEMS: u32 = 20;
+const MAX_LIST_OFFSET: i64 = 1_000;
+const MAX_CURSOR_CHARS: usize = 512;
 const MAX_ARG_CHARS: usize = 200;
 /// Most price lines handed to the model; the result says how many there were.
 const MAX_PRICE_LINES: usize = 50;
 /// Budget of JSON for the price lines, under the clip of every tool result.
 const MAX_PRICE_BYTES: usize = 11_000;
+const MAX_DOC_LINES: usize = 80;
+const MAX_ANALYZE_LIMIT: i64 = 50;
 const MAX_SALES_MONTHS: i64 = 12;
 const MAX_CONVERSATION_MESSAGES: i64 = 40;
 /// How long a proposed write waits for its owner.
@@ -53,6 +64,11 @@ pub const APPROVE_DOC: &str = "arconte.approve_doc";
 pub const LIST_THREADS: &str = "console.list_threads";
 /// The read tool over the knowledge base (S1, S2): Vantegrate's own and the client's.
 pub const KB_SEARCH: &str = "kb.search";
+/// Declarative interactive statistics visualization (`ui.render_stats`, Fase 3).
+pub const RENDER_STATS: &str = "ui.render_stats";
+/// Read tools over tenant users (gated by `tool.vantios-users-read:execute` and `setup:manage`).
+pub const USERS_LIST: &str = "users.list";
+pub const USERS_GET: &str = "users.get";
 /// Chunks `kb.search` hands to the model.
 const KB_RESULTS: i64 = 5;
 
@@ -69,9 +85,14 @@ pub fn tool_label(tool: &str) -> &'static str {
         LIST_THREADS => "Buscando conversaciones...",
         "arconte.insights" => "Calculando estadísticas de Arconte...",
         "arconte.purchase_prices" => "Revisando precios de compra...",
+        "arconte.analyze" => "Analizando documentos de Arconte...",
         "sellium.panel" => "Mirando el panel de Sellium...",
         "sellium.sales" => "Calculando ventas de Sellium...",
         KB_SEARCH => "Buscando en la base de conocimiento...",
+        RENDER_STATS => "Generando visualización de datos...",
+        USERS_LIST => "Buscando usuarios...",
+        USERS_GET => "Consultando el usuario...",
+        ENABLE_TOOLS => "Activando herramientas de la app...",
         APPROVE_DOC => "Preparando la aprobación...",
         other => super::write_tools::label(other).unwrap_or("Usando una herramienta..."),
     }
@@ -94,10 +115,12 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {"object": object}, "required": ["object"]}),
         ),
         "records.list" => (
-            "Lista registros de un objeto: trae hasta 20, no sirve para contar ni para totales. Sirve para ver ejemplos o buscar uno.",
+            "Lista registros de un objeto (paginado de hasta 20 por página; no sirve para contar ni para totales). Sirve para buscar con `search` y avanzar páginas pasando `cursor` con el valor de `next_cursor`.",
             json!({"type": "object", "properties": {
                 "object": object,
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "search": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Texto a buscar en los campos de texto del objeto (nombre, email, código, etc.)."},
+                "cursor": {"type": "string", "maxLength": MAX_CURSOR_CHARS, "description": "Cursor devuelto en next_cursor para traer la página siguiente."},
             }, "required": ["object"]}),
         ),
         "records.get" => (
@@ -108,16 +131,17 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["object", "id"]}),
         ),
         "arconte.list_docs" => (
-            "Lista documentos de Arconte, los más recientes primero: trae hasta 20 y no sirve para contar. Para saber cuántos hay, aprobadas o importes usá arconte.insights.",
+            "Lista documentos de Arconte, los más recientes primero (hasta 20 por página con `offset`; no sirve para contar: para totales usá arconte.insights o arconte.analyze). Si `hay_mas` es true, pedí `offset` = `siguiente_offset`.",
             json!({"type": "object", "properties": {
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "offset": {"type": "integer", "minimum": 0, "maximum": MAX_LIST_OFFSET, "description": "Desde qué posición traer documentos (por defecto 0). Usá siguiente_offset para ver la página siguiente."},
                 "status": {"type": "string", "enum": STATUSES, "description": "Estado del documento para filtrar: processing = procesando, review = en revisión, validated = validado, approved = aprobado, exported = exportado, error = con error."},
                 "search": {"type": "string", "description": "Texto a buscar (proveedor, código, número)."},
                 "alerts_only": {"type": "boolean"},
             }}),
         ),
         "arconte.get_doc" => (
-            "Lee un documento de Arconte: estado, importes, proveedor y alertas.",
+            "Lee un documento completo de Arconte: estado, importes, datos fiscales (letra, punto de venta, CAE, IVA, percepciones, condición de pago), comprador y proveedor, alertas, validación, confianza y líneas de ítems.",
             json!({"type": "object", "properties": {
                 "id": {"type": "string", "description": "UUID del documento."},
             }, "required": ["id"]}),
@@ -133,11 +157,12 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             }, "required": ["conversation_id"]}),
         ),
         LIST_THREADS => (
-            "Busca conversaciones de la consola de chat (las más recientes primero, hasta 20): devuelve id, nombre del contacto, canal, estado y fecha del último mensaje, sin el texto de los mensajes. No sirve para contar (trae hasta 20; para cantidades usá console.read_panel). Sirve para obtener el id que piden las acciones de conversaciones.",
+            "Busca conversaciones de la consola de chat (las más recientes primero, hasta 20 por página): devuelve id, nombre del contacto, canal, estado y fecha del último mensaje, sin el texto de los mensajes. No sirve para contar (para cantidades usá console.read_panel). Si `hay_mas` es true, pasá `cursor` = `next_cursor`.",
             json!({"type": "object", "properties": {
                 "status": {"type": "string", "enum": ["open", "closed", "needs_human", "human"], "description": "open = abiertas, closed = cerradas, needs_human = piden una persona, human = atendidas por una persona."},
                 "search": {"type": "string", "description": "Texto a buscar en el nombre, el teléfono o el último mensaje."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "cursor": {"type": "string", "maxLength": MAX_CURSOR_CHARS, "description": "Cursor devuelto en next_cursor para traer la página siguiente."},
             }}),
         ),
         "arconte.insights" => (
@@ -154,15 +179,31 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
                 "supplier": {"type": "string", "description": "Texto del nombre o CUIT del proveedor para filtrar."},
             }}),
         ),
+        "arconte.analyze" => (
+            "Analiza y agrupa documentos y líneas de Arconte en SQL exacto: totales, cantidad de documentos, promedios y rankings por proveedor, mes, día, estado, tipo de comprobante, moneda o ítem comprado. Soporta filtrar por período (days o from/to), proveedor, estado y moneda. Los números ya vienen calculados: no los recalcules.",
+            json!({"type": "object", "properties": {
+                "group_by": {"type": "string", "enum": ["supplier", "month", "day", "status", "document_type", "currency", "item"], "description": "Dimensión para agrupar los datos."},
+                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Últimos días (por defecto 90 si no se indica from/to). No se combina con from ni to."},
+                "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha inicial AAAA-MM-DD (inclusiva)."},
+                "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha final AAAA-MM-DD (inclusiva)."},
+                "status": {"type": "string", "enum": ["all", "approved_or_exported", "processing", "review", "validated", "approved", "exported", "error"], "description": "Por defecto all si group_by es status; approved_or_exported en el resto."},
+                "supplier": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Nombre o CUIT del proveedor para filtrar."},
+                "currency": {"type": "string", "maxLength": 10, "description": "Moneda (ej. ARS, USD)."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Cantidad máxima de filas (por defecto 20, hasta 50)."},
+            }, "required": ["group_by"]}),
+        ),
         "sellium.panel" => (
             "Cifras del panel de Sellium: conversaciones por vista, pedidos por confirmar, productos con stock bajo, clientes y productos activos. Una sección en null no está disponible para este usuario.",
             json!({"type": "object", "properties": {}}),
         ),
         "sellium.sales" => (
-            "Ventas de Sellium: cantidad de pedidos y suma de sus importes por mes calendario (hora de Buenos Aires, sin cancelados) o por estado, de los últimos meses. Solo cuenta los pedidos que el usuario puede ver. Los números ya vienen calculados: no los sumes.",
+            "Ventas de Sellium: cantidad de pedidos y suma de sus importes por mes calendario o día (hora de Buenos Aires, sin cancelados), por estado, por cliente o por producto. Acepta months o rango exacto from/to (AAAA-MM-DD). Solo cuenta lo que el usuario puede ver. Los números ya vienen calculados: no los sumes.",
             json!({"type": "object", "properties": {
-                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Meses hacia atrás, el actual incluido. Por defecto 6."},
-                "group_by": {"type": "string", "enum": ["month", "status"], "description": "Agrupar por mes o por estado. Por defecto month."},
+                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Meses hacia atrás, el actual incluido (por defecto 6). No se combina con from/to."},
+                "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha inicial AAAA-MM-DD (inclusiva)."},
+                "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Fecha final AAAA-MM-DD (inclusiva)."},
+                "group_by": {"type": "string", "enum": ["month", "day", "status", "customer", "product"], "description": "Agrupar por mes, día, estado, cliente o producto. Por defecto month."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Máximo de filas al agrupar por customer o product. Por defecto 20."},
             }}),
         ),
         KB_SEARCH => (
@@ -176,6 +217,40 @@ fn tool_def(name: &str) -> Option<LlmToolDef> {
             json!({"type": "object", "properties": {
                 "id": {"type": "string", "description": "UUID del documento."},
             }, "required": ["id"]}),
+        ),
+        RENDER_STATS => (
+            "Genera un gráfico o reporte visual interactivo en pantalla usando datos exactos de PostgreSQL (nunca pases números ni HTML). Llamala SOLO si la persona pidió un gráfico o confirmó tu propuesta.",
+            json!({"type": "object", "properties": {
+                "source": {"type": "string", "enum": ["arconte", "sellium"], "description": "Aplicación origen de los datos."},
+                "group_by": {"type": "string", "enum": ["supplier", "month", "day", "status", "document_type", "currency", "item", "customer", "product"], "description": "Dimensión del desglose (Arconte: supplier, status, document_type, currency, item, month, day; Sellium: customer, product, status, month, day)."},
+                "title": {"type": "string", "maxLength": 160, "description": "Título breve del gráfico en español."},
+                "days": {"type": "integer", "enum": INSIGHT_PERIODS, "description": "Solo Arconte sin from/to: últimos 30, 60, 90 o 365 días."},
+                "months": {"type": "integer", "minimum": 1, "maximum": MAX_SALES_MONTHS, "description": "Solo Sellium sin from/to: meses hacia atrás (1 a 12)."},
+                "from": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Arconte y Sellium: fecha inicial AAAA-MM-DD (inclusiva)."},
+                "to": {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$", "description": "Arconte y Sellium: fecha final AAAA-MM-DD (inclusiva). Si el rango es <= 31 días agrupa por día."},
+                "status": {"type": "string", "description": "Solo Arconte: estado del documento."},
+                "supplier": {"type": "string", "maxLength": 120, "description": "Solo Arconte: filtro por proveedor."},
+                "currency": {"type": "string", "maxLength": 10, "description": "Moneda (ej. ARS, USD)."},
+                "chart_type": {"type": "string", "enum": ["bar_line", "bar", "donut", "line"], "description": "donut para proporciones/estados, bar para rankings, line para evolución diaria/mensual, bar_line para combinado."},
+                "view_mode": {"type": "string", "enum": ["single_chart", "full_report"], "description": "single_chart muestra solo ese gráfico focalizado sin KPIs extra; full_report muestra tablero completo con KPIs y desglose."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_ANALYZE_LIMIT, "description": "Cantidad máxima de categorías (hasta 50)."},
+            }, "required": ["source", "group_by"]}),
+        ),
+        USERS_LIST => (
+            "Lista usuarios de la organización (hasta 20 por página): devuelve id, nombre, email, estado activo, rol y url. Permite filtrar por texto en nombre/email/rol, solo activos y paginar con `offset`.",
+            json!({"type": "object", "properties": {
+                "search": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Texto para filtrar por nombre, email o rol."},
+                "active_only": {"type": "boolean", "description": "Si es true, devuelve solo usuarios activos."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIST_ITEMS},
+                "offset": {"type": "integer", "minimum": 0, "maximum": MAX_LIST_OFFSET, "description": "Desde qué posición traer usuarios (por defecto 0). Usá siguiente_offset para la página siguiente."},
+            }}),
+        ),
+        USERS_GET => (
+            "Consulta un usuario de la organización por su UUID (id) o por su correo electrónico (email).",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "UUID del usuario."},
+                "email": {"type": "string", "maxLength": MAX_ARG_CHARS, "description": "Correo electrónico del usuario."},
+            }}),
         ),
         other => super::write_tools::definition(other)?,
     };
@@ -196,10 +271,18 @@ pub struct DbTools {
     pub delimiter: String,
     /// The thread the run belongs to (pending actions hang from it).
     pub thread_id: Uuid,
+    /// Deferred toolsets the caller may activate mid-turn via `apps.enable_tools`.
+    pub deferred_toolsets: BTreeMap<ToolsetId, Vec<&'static str>>,
 }
 
 impl ToolExecutor for DbTools {
     async fn execute(&mut self, tool: &str, args: &Value) -> ToolOutput {
+        if tool == ENABLE_TOOLS {
+            return match self.enable_toolset(args) {
+                Ok(output) => output,
+                Err(failed) => failed.output(),
+            };
+        }
         // Defense in depth: the catalog already filtered what the model was offered, and the
         // executor asks the same question again with the caller's current capabilities.
         if !crate::vantios::catalog(&self.principal).contains(&tool) {
@@ -221,6 +304,12 @@ impl ToolExecutor for DbTools {
                 Err(failed) => failed.output(),
             };
         }
+        if tool == RENDER_STATS {
+            return match self.render_stats(args).await {
+                Ok(output) => output,
+                Err(failed) => failed.output(),
+            };
+        }
         let result = match tool {
             "nav.get_menu" => Ok(self.menu()),
             "meta.describe_object" => self.describe_object(args).await,
@@ -230,11 +319,14 @@ impl ToolExecutor for DbTools {
             "arconte.get_doc" => self.get_doc(args).await,
             "arconte.insights" => self.insights(args).await,
             "arconte.purchase_prices" => self.purchase_prices(args).await,
+            "arconte.analyze" => self.arconte_analyze(args).await,
             "sellium.panel" => self.sellium_panel().await,
             "sellium.sales" => self.sellium_sales(args).await,
             "console.read_panel" => self.read_panel().await,
             "console.summarize_thread" => self.conversation(args).await,
             LIST_THREADS => self.list_threads(args).await,
+            USERS_LIST => self.list_users(args).await,
+            USERS_GET => self.get_user(args).await,
             _ => Err(Failed::new("Esa herramienta no existe.")),
         };
         match result {
@@ -263,6 +355,10 @@ impl Failed {
         }
     }
 
+    pub(super) fn message(&self) -> &str {
+        &self.summary
+    }
+
     pub(super) fn output(self) -> ToolOutput {
         ToolOutput {
             status: VantiosToolStatus::Error,
@@ -270,6 +366,8 @@ impl Failed {
             summary: self.summary,
             sources: Vec::new(),
             confirm: None,
+            visual_report: None,
+            activate_tools: Vec::new(),
         }
     }
 }
@@ -351,11 +449,84 @@ fn month_arg(args: &Value) -> Result<Option<(i32, i32)>, Failed> {
     }
 }
 
+/// Optional strict `YYYY-MM-DD` date argument.
+fn date_arg(args: &Value, key: &str) -> Result<Option<NaiveDate>, Failed> {
+    let invalid = || Failed::new("La fecha debe tener formato AAAA-MM-DD, por ejemplo 2026-11-15.");
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let text = v.as_str().ok_or_else(invalid)?;
+            if text.len() != 10 {
+                return Err(invalid());
+            }
+            NaiveDate::parse_from_str(text, "%Y-%m-%d")
+                .map(Some)
+                .map_err(|_| invalid())
+        }
+    }
+}
+
+fn encode_query_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn bounded_limit_arg(args: &Value, default: i64, max: i64) -> Result<i64, Failed> {
+    match args.get("limit") {
+        None | Some(Value::Null) => Ok(default),
+        Some(v) => v
+            .as_i64()
+            .filter(|n| (1..=max).contains(n))
+            .ok_or_else(|| Failed::new(&format!("El límite debe ser entre 1 y {max}."))),
+    }
+}
+
 fn limit_arg(args: &Value, default: u32) -> u32 {
     args.get("limit")
         .and_then(Value::as_u64)
         .and_then(|n| u32::try_from(n).ok())
         .map_or(default, |n| n.clamp(1, MAX_LIST_ITEMS))
+}
+
+fn offset_arg(args: &Value) -> Result<i64, Failed> {
+    match args.get("offset") {
+        None | Some(Value::Null) => Ok(0),
+        Some(v) => v
+            .as_i64()
+            .filter(|n| (0..=MAX_LIST_OFFSET).contains(n))
+            .ok_or_else(|| {
+                Failed::new(&format!(
+                    "El desplazamiento (offset) debe ser un entero entre 0 y {MAX_LIST_OFFSET}."
+                ))
+            }),
+    }
+}
+
+fn cursor_arg(args: &Value) -> Result<Option<String>, Failed> {
+    match args.get("cursor") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let text = v
+                .as_str()
+                .map(str::trim)
+                .ok_or_else(|| Failed::new("El cursor de paginación no es válido."))?;
+            if text.is_empty() {
+                return Ok(None);
+            }
+            if text.chars().count() > MAX_CURSOR_CHARS {
+                return Err(Failed::new("El cursor de paginación no es válido."));
+            }
+            Ok(Some(text.to_string()))
+        }
+    }
 }
 
 pub(super) fn uuid_arg(args: &Value, key: &str, fallback: Option<Uuid>) -> Result<Uuid, Failed> {
@@ -374,6 +545,70 @@ fn clip_tool_content(data: &str) -> String {
     clipped
 }
 
+fn with_url(mut value: Value, url: Option<String>) -> Value {
+    if let (Some(map), Some(u)) = (value.as_object_mut(), url) {
+        map.insert("url".to_string(), Value::String(u));
+    }
+    value
+}
+
+fn has_tab(nav: &NavigationDto, app_slug: &str, tab_slugs: &[&str]) -> bool {
+    nav.apps.iter().any(|app| {
+        app.slug == app_slug
+            && app
+                .tabs
+                .iter()
+                .any(|tab| tab_slugs.contains(&tab.slug.as_str()))
+    })
+}
+
+/// Relative URL for an Arconte document detail page when the caller can open Arconte's inbox tab.
+pub(super) fn arconte_doc_url_for(nav: &NavigationDto, id: Uuid) -> Option<String> {
+    has_tab(nav, "arconte", &["mesa-de-entrada", "documentos"])
+        .then(|| format!("/arconte/documentos/{id}"))
+}
+
+/// Relative URL for a record when its object has a visible tab in the caller's navigation.
+pub(super) fn record_url_for(nav: &NavigationDto, api_name: &str, id: Uuid) -> Option<String> {
+    for app in &nav.apps {
+        for tab in &app.tabs {
+            if tab
+                .object_api_name
+                .as_deref()
+                .is_some_and(|n| n.eq_ignore_ascii_case(api_name))
+            {
+                if app.slug == "sellium"
+                    && matches!(
+                        tab.slug.as_str(),
+                        "orders" | "customers" | "products" | "categories"
+                    )
+                {
+                    return Some(format!("/sellium/{}/{id}", tab.slug));
+                }
+                return Some(format!("/{}/{}", app.slug, tab.slug));
+            }
+        }
+    }
+    None
+}
+
+/// Relative URL for a chat console thread in whichever console tab the caller can open.
+pub(super) fn console_thread_url_for(nav: &NavigationDto, id: Uuid) -> Option<String> {
+    if has_tab(nav, "sellium", &["chat-console"]) {
+        return Some(format!("/sellium/chat-console/{id}"));
+    }
+    if has_tab(nav, "arconte", &["consola"]) {
+        return Some(format!("/arconte/consola/{id}"));
+    }
+    None
+}
+
+/// Relative URL for Setup › Users when the caller holds `setup:manage`.
+pub(super) fn users_setup_url_for(caps: &CapabilitySet) -> Option<&'static str> {
+    caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage)
+        .then_some("/setup/administracion/users")
+}
+
 impl DbTools {
     fn found(&self, tool: &str, found: Found) -> ToolOutput {
         let content = wrap_untrusted(&self.delimiter, tool, &clip_tool_content(&found.data));
@@ -383,7 +618,51 @@ impl DbTools {
             content,
             sources: vec![found.source],
             confirm: None,
+            visual_report: None,
+            activate_tools: Vec::new(),
         }
+    }
+
+    fn enable_toolset(&self, args: &Value) -> Result<ToolOutput, Failed> {
+        if self.deferred_toolsets.is_empty() {
+            return Err(Failed::new("No tenés acceso a esa herramienta."));
+        }
+        let key = text_arg(args, "toolset")
+            .ok_or_else(|| Failed::new("Falta el grupo de herramientas a habilitar."))?;
+        let id = ToolsetId::from_key(&key)
+            .ok_or_else(|| Failed::new("Ese grupo de herramientas no existe."))?;
+        let names = self.deferred_toolsets.get(&id).ok_or_else(|| {
+            Failed::new("Ese grupo de herramientas no está disponible para tu usuario.")
+        })?;
+        // Re-check current catalog permissions (defense in depth).
+        let current_catalog = crate::vantios::catalog(&self.principal);
+        let allowed: Vec<&'static str> = names
+            .iter()
+            .copied()
+            .filter(|name| current_catalog.contains(name))
+            .collect();
+        let defs = tool_defs(&allowed);
+        if defs.is_empty() {
+            return Err(Failed::new("No hay herramientas habilitadas en ese grupo."));
+        }
+        let payload = json!({
+            "toolset": id.key(),
+            "activadas": allowed,
+            "nota": "Ya podés usar estas herramientas en la siguiente ronda."
+        });
+        Ok(ToolOutput {
+            status: VantiosToolStatus::Ok,
+            summary: format!(
+                "Herramientas de {} habilitadas ({})",
+                id.label(),
+                defs.len()
+            ),
+            content: wrap_untrusted(&self.delimiter, ENABLE_TOOLS, &payload.to_string()),
+            sources: Vec::new(),
+            confirm: None,
+            visual_report: None,
+            activate_tools: defs,
+        })
     }
 
     pub(super) fn object_name(&self, args: &Value) -> Result<String, Failed> {
@@ -510,20 +789,57 @@ impl DbTools {
     async fn list_records(&self, args: &Value) -> Result<Found, Failed> {
         let api_name = self.object_name(args)?;
         let limit = limit_arg(args, 10);
+        let search = text_arg(args, "search");
+        let cursor = cursor_arg(args)?;
+        let mut query = format!("limit={limit}");
+        if let Some(ref q) = search {
+            query.push_str("&q=");
+            query.push_str(&encode_query_component(q));
+        }
+        if let Some(ref cur) = cursor {
+            query.push_str("&cursor=");
+            query.push_str(&encode_query_component(cur));
+        }
         // The REST list: visibility, FLS and every cap of the route apply as they do for the UI.
         let page = crate::record_list::list(
             State(self.state.clone()),
             self.principal.clone(),
             Path(api_name.clone()),
-            RawQuery(Some(format!("pageSize={limit}"))),
+            RawQuery(Some(query)),
         )
         .await?;
-        let items = page.0.get("items").cloned().unwrap_or(Value::Array(vec![]));
+        let next_cursor = page
+            .0
+            .get("nextCursor")
+            .and_then(Value::as_str)
+            .map(ToString::to_string);
+        let mut items = page.0.get("items").cloned().unwrap_or(Value::Array(vec![]));
+        if let Some(list) = items.as_array_mut() {
+            for item in list {
+                let id = item
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|s| Uuid::parse_str(s).ok());
+                if let (Some(map), Some(id)) = (item.as_object_mut(), id)
+                    && let Some(url) = record_url_for(&self.nav, &api_name, id)
+                {
+                    map.insert("url".to_string(), Value::String(url));
+                }
+            }
+        }
         let count = items.as_array().map_or(0, Vec::len);
+        let mut data = json!({
+            "objeto": api_name,
+            "registros": items,
+            "hay_mas": next_cursor.is_some(),
+        });
+        if let Some(cur) = next_cursor {
+            data["next_cursor"] = json!(cur);
+        }
         Ok(Found {
             summary: format!("{count} registros de {api_name}"),
             source: format!("Registros de {api_name}"),
-            data: json!({"objeto": api_name, "registros": items}).to_string(),
+            data: data.to_string(),
         })
     }
 
@@ -544,16 +860,21 @@ impl DbTools {
             .map_err(|e| ApiError::internal(&e))?
             .ok_or_else(|| Failed::new("No encontré ese registro."))?;
         let dto = shape(&self.principal, &object, &row, None);
+        let payload = with_url(
+            json!({"objeto": object.api_name, "id": dto.id, "datos": dto.data}),
+            record_url_for(&self.nav, &object.api_name, row.id),
+        );
         Ok(Found {
             summary: format!("Registro de {}", object.label),
             source: format!("Registro de {}", object.label),
-            data: json!({"objeto": object.api_name, "id": dto.id, "datos": dto.data}).to_string(),
+            data: payload.to_string(),
         })
     }
 
     async fn list_docs(&self, args: &Value) -> Result<Found, Failed> {
         require_arconte(&self.principal, Cap::Read)?;
         let limit = i64::from(limit_arg(args, 10));
+        let offset = offset_arg(args)?;
         let filter = ArconteDocumentFilter {
             status: text_arg(args, "status"),
             search: text_arg(args, "search"),
@@ -565,29 +886,53 @@ impl DbTools {
         };
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let rows = tx
-            .list_arconte_documents(&filter, limit)
+            .list_arconte_documents_page(&filter, None, limit, offset)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        let (total, _, _, _) = tx
+            .arconte_document_counts(&filter)
             .await
             .map_err(|e| ApiError::internal(&e))?;
         let docs: Vec<Value> = rows
             .iter()
             .map(|d| {
-                json!({
-                    "id": d.id,
-                    "codigo": d.code,
-                    "estado": d.status,
-                    "proveedor": d.supplier_name,
-                    "numero": d.document_number,
-                    "fecha": d.issue_date.map(|x| x.to_string()),
-                    "moneda": d.currency,
-                    "total": d.total_amount,
-                    "alertas": d.alert_count,
-                })
+                with_url(
+                    json!({
+                        "id": d.id,
+                        "codigo": d.code,
+                        "estado": d.status,
+                        "proveedor": d.supplier_name,
+                        "numero": d.document_number,
+                        "fecha": d.issue_date.map(|x| x.to_string()),
+                        "moneda": d.currency,
+                        "total": d.total_amount,
+                        "alertas": d.alert_count,
+                    }),
+                    arconte_doc_url_for(&self.nav, d.id),
+                )
             })
             .collect();
+        let shown = i64::try_from(docs.len()).unwrap_or(0);
+        let has_more = offset.saturating_add(shown) < total;
+        let mut data = json!({
+            "documentos": docs,
+            "total": total,
+            "offset": offset,
+            "mostrando": shown,
+            "hay_mas": has_more,
+        });
+        if has_more {
+            data["siguiente_offset"] = json!(offset.saturating_add(shown));
+        }
+        let summary = if total > shown {
+            format!("{shown} de {total} documentos")
+        } else {
+            format!("{shown} documentos")
+        };
         Ok(Found {
-            summary: format!("{} documentos", docs.len()),
+            summary,
             source: "Documentos de Arconte".into(),
-            data: Value::Array(docs).to_string(),
+            data: data.to_string(),
         })
     }
 
@@ -600,28 +945,70 @@ impl DbTools {
             .await
             .map_err(|e| ApiError::internal(&e))?
             .ok_or_else(|| Failed::new("No encontré ese documento."))?;
+        let raw_lines = tx
+            .arconte_document_lines(id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
         let alerts: Value = serde_json::from_str(&d.alerts).unwrap_or(Value::Null);
-        Ok(Found {
-            summary: format!("Documento {}", d.code),
-            source: "Documentos de Arconte".into(),
-            data: json!({
+        let validation: Value = serde_json::from_str(&d.validation).unwrap_or(Value::Null);
+        let field_confidence: Value =
+            serde_json::from_str(&d.field_confidence).unwrap_or(Value::Null);
+        let lines: Vec<Value> = raw_lines
+            .iter()
+            .take(MAX_DOC_LINES)
+            .map(|l| {
+                json!({
+                    "linea": l.line_number,
+                    "codigo": l.code,
+                    "descripcion": l.description,
+                    "cantidad": l.quantity,
+                    "unidad": l.unit,
+                    "precio_unitario": l.unit_price,
+                    "alicuota_iva": l.vat_rate,
+                    "importe": l.amount,
+                })
+            })
+            .collect();
+        let payload = with_url(
+            json!({
                 "id": d.id,
                 "codigo": d.code,
                 "estado": d.status,
                 "tipo": d.document_type,
+                "letra": d.letter,
+                "punto_de_venta": d.point_of_sale,
                 "proveedor": d.supplier_name,
                 "cuit_proveedor": d.supplier_tax_id,
+                "comprador": d.buyer_name,
+                "cuit_comprador": d.buyer_tax_id,
                 "numero": d.document_number,
                 "fecha": d.issue_date.map(|x| x.to_string()),
                 "vencimiento": d.due_date.map(|x| x.to_string()),
+                "condicion_pago": d.payment_terms,
                 "moneda": d.currency,
                 "neto": d.net_amount,
+                "no_gravado": d.non_taxed_amount,
                 "iva": d.vat_amount,
+                "percepciones": d.perceptions_amount,
                 "total": d.total_amount,
+                "cae": d.cae,
+                "vencimiento_cae": d.cae_due_date.map(|x| x.to_string()),
+                "confianza": d.confidence,
+                "confianza_por_campo": field_confidence,
+                "campos_corregidos": d.corrected_fields,
+                "validacion": validation,
                 "alertas": alerts,
+                "notas": d.notes,
                 "error": d.error_message,
-            })
-            .to_string(),
+                "total_lineas": raw_lines.len(),
+                "lineas": lines,
+            }),
+            arconte_doc_url_for(&self.nav, d.id),
+        );
+        Ok(Found {
+            summary: format!("Documento {}", d.code),
+            source: "Documentos de Arconte".into(),
+            data: payload.to_string(),
         })
     }
 
@@ -741,6 +1128,157 @@ impl DbTools {
         })
     }
 
+    async fn arconte_analyze(&self, args: &Value) -> Result<Found, Failed> {
+        require_arconte(&self.principal, Cap::Read)?;
+        let group_str = args
+            .get("group_by")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Failed::new("Indicá cómo agrupar con group_by."))?;
+        let (group_by, bucket_key) = match group_str {
+            "supplier" => (ArconteAnalyzeGroup::Supplier, "proveedor"),
+            "month" => (ArconteAnalyzeGroup::Month, "mes"),
+            "day" => (ArconteAnalyzeGroup::Day, "dia"),
+            "status" => (ArconteAnalyzeGroup::Status, "estado"),
+            "document_type" => (ArconteAnalyzeGroup::DocumentType, "tipo"),
+            "currency" => (ArconteAnalyzeGroup::Currency, "moneda"),
+            "item" => (ArconteAnalyzeGroup::Item, "item"),
+            _ => {
+                return Err(Failed::new(
+                    "Agrupá por supplier, month, day, status, document_type, currency o item.",
+                ));
+            }
+        };
+
+        let days = days_arg(args)?;
+        let from = date_arg(args, "from")?;
+        let to = date_arg(args, "to")?;
+        if days.is_some() && (from.is_some() || to.is_some()) {
+            return Err(Failed::new("Usá days o from/to, no los dos."));
+        }
+        if let (Some(a), Some(b)) = (from, to)
+            && a > b
+        {
+            return Err(Failed::new("La fecha from no puede ser posterior a to."));
+        }
+
+        let (status, status_label) = match args.get("status").and_then(Value::as_str) {
+            None => match group_by {
+                ArconteAnalyzeGroup::Status => (ArconteAnalyzeStatus::All, "all"),
+                _ => (
+                    ArconteAnalyzeStatus::ApprovedOrExported,
+                    "approved_or_exported",
+                ),
+            },
+            Some("all") => (ArconteAnalyzeStatus::All, "all"),
+            Some("approved_or_exported") => (
+                ArconteAnalyzeStatus::ApprovedOrExported,
+                "approved_or_exported",
+            ),
+            Some(s) if STATUSES.contains(&s) => (ArconteAnalyzeStatus::Exact(s.to_string()), s),
+            Some(_) => {
+                return Err(Failed::new(
+                    "El estado debe ser all, approved_or_exported, processing, review, validated, approved, exported o error.",
+                ));
+            }
+        };
+        if args
+            .get("status")
+            .is_some_and(|v| !v.is_null() && !v.is_string())
+        {
+            return Err(Failed::new("El estado debe ser un texto válido."));
+        }
+
+        let supplier = text_arg(args, "supplier");
+        let currency = match args.get("currency") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let raw = v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| {
+                        (2..=10).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+                    })
+                    .ok_or_else(|| {
+                        Failed::new("La moneda debe tener entre 2 y 10 letras o dígitos.")
+                    })?;
+                Some(raw.to_uppercase())
+            }
+        };
+        let limit = bounded_limit_arg(args, 20, MAX_ANALYZE_LIMIT)?;
+
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let since = if from.is_none() && to.is_none() {
+            let period_days = days.unwrap_or(90);
+            let (since, _, _) = tx
+                .arconte_insight_period(period_days)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            Some(since)
+        } else {
+            None
+        };
+
+        let report = tx
+            .arconte_analyze(&ArconteAnalyzeFilter {
+                group_by,
+                since,
+                from,
+                to,
+                status,
+                supplier,
+                currency,
+                limit,
+            })
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+
+        let totals: Vec<Value> = report
+            .totals_by_currency
+            .iter()
+            .map(|(curr, docs, total)| json!({"moneda": curr, "documentos": docs, "total": total}))
+            .collect();
+        let results: Vec<Value> = report
+            .rows
+            .iter()
+            .map(|r| {
+                let label = super::visual_stats::translate_bucket("arconte", group_str, &r.bucket);
+                let mut item = json!({
+                    bucket_key: label,
+                    "moneda": r.currency,
+                    "documentos": r.documents,
+                    "total": r.total,
+                    "promedio": r.average,
+                });
+                if let Some(qty) = &r.quantity {
+                    item["cantidad"] = json!(qty);
+                }
+                item
+            })
+            .collect();
+
+        let mut data = json!({
+            "agrupado_por": group_str,
+            "filtro_estado": status_label,
+            "total_documentos": report.total_documents,
+            "totales_por_moneda": totals,
+            "resultados": results,
+        });
+        if let Some(warn) = super::visual_stats::compute_sample_warning(
+            report.total_documents,
+            "arconte",
+            days.map(|d| d as i32),
+            None,
+        ) {
+            data["aviso_muestra"] = json!(warn);
+        }
+
+        Ok(Found {
+            summary: format!("{} filas en análisis de Arconte", results.len()),
+            source: "Análisis de Arconte".into(),
+            data: data.to_string(),
+        })
+    }
+
     async fn sellium_panel(&self) -> Result<Found, Failed> {
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let dto = crate::sellium_panel::panel_in(&mut tx, &self.principal).await?;
@@ -761,56 +1299,234 @@ impl DbTools {
         {
             return Err(Failed::new("No tenés acceso a eso."));
         }
-        let months = match args.get("months") {
-            None | Some(Value::Null) => 6,
+        let months_explicit = match args.get("months") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_i64()
+                    .filter(|n| (1..=MAX_SALES_MONTHS).contains(n))
+                    .ok_or_else(|| Failed::new("Los meses deben ser entre 1 y 12."))?,
+            ),
+        };
+        let from = date_arg(args, "from")?;
+        let to = date_arg(args, "to")?;
+        if months_explicit.is_some() && (from.is_some() || to.is_some()) {
+            return Err(Failed::new("Usá months o from/to, no los dos."));
+        }
+        if let (Some(a), Some(b)) = (from, to)
+            && a > b
+        {
+            return Err(Failed::new("La fecha from no puede ser posterior a to."));
+        }
+        let use_range = from.is_some() || to.is_some();
+        let months = months_explicit.unwrap_or(6);
+        let group_str = match args.get("group_by") {
+            None | Some(Value::Null) => "month",
             Some(v) => v
-                .as_i64()
-                .filter(|n| (1..=MAX_SALES_MONTHS).contains(n))
-                .ok_or_else(|| Failed::new("Los meses deben ser entre 1 y 12."))?,
+                .as_str()
+                .ok_or_else(|| Failed::new("Agrupá por month, day, status, customer o product."))?,
         };
-        let group = match args.get("group_by").and_then(Value::as_str) {
-            None | Some("month") => SalesGroup::Month,
-            Some("status") => SalesGroup::Status,
-            Some(_) => return Err(Failed::new("Agrupá por month o por status.")),
-        };
+        let limit = bounded_limit_arg(args, 20, MAX_ANALYZE_LIMIT)?;
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        let (object, visibility) =
+        let (order_object, order_visibility) =
             crate::sellium_panel::readable(&mut tx, &self.principal, "Order")
                 .await?
                 .ok_or_else(|| Failed::new("No tenés acceso a eso."))?;
-        let rows = tx
-            .sales_report(
-                object.id,
-                visibility,
-                chrono::Utc::now(),
-                months as i32,
-                group,
-            )
-            .await
-            .map_err(|e| ApiError::internal(&e))?;
-        let (key, scope) = match group {
-            SalesGroup::Month => (
-                "mes",
-                "mes calendario (hora de Buenos Aires), sin pedidos cancelados",
-            ),
-            SalesGroup::Status => ("estado", "estado del pedido, todos los estados"),
+
+        let (scope, results): (&str, Vec<Value>) = match group_str {
+            "month" | "day" | "status" => {
+                let group = match group_str {
+                    "day" => SalesGroup::Day,
+                    "status" => SalesGroup::Status,
+                    _ => SalesGroup::Month,
+                };
+                let rows = if use_range {
+                    tx.sales_report_range(order_object.id, order_visibility, from, to, group)
+                        .await
+                } else {
+                    tx.sales_report(
+                        order_object.id,
+                        order_visibility,
+                        chrono::Utc::now(),
+                        months as i32,
+                        group,
+                    )
+                    .await
+                }
+                .map_err(|e| ApiError::internal(&e))?;
+                let (key, scope) = match group {
+                    SalesGroup::Month => (
+                        "mes",
+                        "mes calendario (hora de Buenos Aires), sin pedidos cancelados",
+                    ),
+                    SalesGroup::Day => (
+                        "dia",
+                        "día calendario (hora de Buenos Aires), sin pedidos cancelados",
+                    ),
+                    SalesGroup::Status => ("estado", "estado del pedido, todos los estados"),
+                };
+                let results = rows
+                    .iter()
+                    .map(|r| {
+                        let bucket = super::visual_stats::translate_bucket(
+                            "sellium",
+                            if group == SalesGroup::Status {
+                                "status"
+                            } else {
+                                group_str
+                            },
+                            &r.bucket,
+                        );
+                        json!({key: bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
+                    })
+                    .collect();
+                (scope, results)
+            }
+            "customer" => {
+                let (customer_object, customer_visibility) =
+                    crate::sellium_panel::readable(&mut tx, &self.principal, "Customer")
+                        .await?
+                        .ok_or_else(|| Failed::new("No tenés permiso para ver clientes."))?;
+                let rows = if use_range {
+                    tx.sales_by_customer_range(
+                        order_object.id,
+                        order_visibility,
+                        customer_object.id,
+                        customer_visibility,
+                        from,
+                        to,
+                        limit,
+                    )
+                    .await
+                } else {
+                    tx.sales_by_customer(
+                        order_object.id,
+                        order_visibility,
+                        customer_object.id,
+                        customer_visibility,
+                        chrono::Utc::now(),
+                        months as i32,
+                        limit,
+                    )
+                    .await
+                }
+                .map_err(|e| ApiError::internal(&e))?;
+                let results = rows
+                    .iter()
+                    .map(|r| {
+                        json!({"cliente": r.bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
+                    })
+                    .collect();
+                (
+                    "cliente del pedido (hora de Buenos Aires), sin pedidos cancelados",
+                    results,
+                )
+            }
+            "product" => {
+                let (product_object, product_visibility) =
+                    crate::sellium_panel::readable(&mut tx, &self.principal, "Product")
+                        .await?
+                        .ok_or_else(|| Failed::new("No tenés permiso para ver productos."))?;
+                let rows = if use_range {
+                    tx.sales_by_product_range(
+                        order_object.id,
+                        order_visibility,
+                        product_object.id,
+                        product_visibility,
+                        from,
+                        to,
+                        limit,
+                    )
+                    .await
+                } else {
+                    tx.sales_by_product(
+                        order_object.id,
+                        order_visibility,
+                        product_object.id,
+                        product_visibility,
+                        chrono::Utc::now(),
+                        months as i32,
+                        limit,
+                    )
+                    .await
+                }
+                .map_err(|e| ApiError::internal(&e))?;
+                let results = rows
+                    .iter()
+                    .map(|r| {
+                        json!({"producto": r.bucket, "moneda": r.currency, "pedidos": r.orders, "unidades": r.quantity, "total": r.total})
+                    })
+                    .collect();
+                (
+                    "producto del pedido (hora de Buenos Aires), sin pedidos cancelados",
+                    results,
+                )
+            }
+            _ => {
+                return Err(Failed::new(
+                    "Agrupá por month, day, status, customer o product.",
+                ));
+            }
         };
-        let results: Vec<Value> = rows
+        let total_orders: i64 = results
             .iter()
-            .map(|r| {
-                json!({key: r.bucket, "moneda": r.currency, "pedidos": r.orders, "total": r.total})
+            .filter_map(|r| r.get("pedidos").and_then(Value::as_i64))
+            .sum();
+        let mut data = if use_range {
+            json!({
+                "desde": from.map(|d| d.to_string()),
+                "hasta": to.map(|d| d.to_string()),
+                "agrupado_por": scope,
+                "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
+                "resultados": results,
             })
-            .collect();
-        Ok(Found {
-            summary: format!("{} filas de ventas", results.len()),
-            source: "Ventas de Sellium".into(),
-            data: json!({
+        } else {
+            json!({
                 "meses": months,
                 "agrupado_por": scope,
                 "nota": "Solo pedidos que este usuario puede ver. Totales en importe decimal; un pedido sin moneda se cuenta en la moneda por defecto del cliente (Setup › Moneda).",
                 "resultados": results,
             })
-            .to_string(),
+        };
+        if let Some(warn) = super::visual_stats::compute_sample_warning(
+            total_orders,
+            "sellium",
+            None,
+            if use_range { None } else { Some(months as i32) },
+        ) {
+            data["aviso_muestra"] = json!(warn);
+        }
+        Ok(Found {
+            summary: format!("{} filas de ventas", results.len()),
+            source: "Ventas de Sellium".into(),
+            data: data.to_string(),
+        })
+    }
+
+    async fn render_stats(&self, args: &Value) -> Result<ToolOutput, Failed> {
+        let (spec, title) = super::visual_stats::parse_tool_spec(args)?;
+        let report = super::visual_stats::build_visual_report(
+            &self.state,
+            &self.principal,
+            &spec,
+            title.as_deref(),
+        )
+        .await?;
+        let summary_val = super::visual_stats::summary_for_model(&report);
+        let source = if report.app_slug == "sellium" {
+            "Ventas de Sellium".to_string()
+        } else {
+            "Análisis de Arconte".to_string()
+        };
+        let summary = format!("{} ({})", report.title, report.period_label);
+        let content = wrap_untrusted(&self.delimiter, RENDER_STATS, &summary_val.to_string());
+        Ok(ToolOutput {
+            status: VantiosToolStatus::Ok,
+            summary,
+            content,
+            sources: vec![source],
+            confirm: None,
+            visual_report: Some(Box::new(report)),
+            activate_tools: Vec::new(),
         })
     }
 
@@ -854,33 +1570,52 @@ impl DbTools {
             ),
         };
         let search = text_arg(args, "search");
+        let cursor = cursor_arg(args)?;
         let limit = i64::from(limit_arg(args, 10));
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        let rows = list_for_assistant(&mut tx, &licence, status, search.as_deref(), limit).await?;
+        let (rows, next_cursor) = list_for_assistant(
+            &mut tx,
+            &licence,
+            status,
+            search.as_deref(),
+            cursor.as_deref(),
+            limit,
+        )
+        .await?;
         let threads: Vec<Value> = rows
             .iter()
             .map(|c| {
-                json!({
-                    "id": c.id,
-                    "contacto": c.display_name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Sin nombre"),
-                    "canal": c.channel,
-                    "estado": if c.is_closed {
-                        "cerrada"
-                    } else if c.is_human_in_the_loop {
-                        "atendida por una persona"
-                    } else if c.needs_human_intervention {
-                        "pide una persona"
-                    } else {
-                        "abierta (con el bot)"
-                    },
-                    "ultimo_mensaje": c.last_message_date.to_rfc3339(),
-                })
+                with_url(
+                    json!({
+                        "id": c.id,
+                        "contacto": c.display_name.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Sin nombre"),
+                        "canal": c.channel,
+                        "estado": if c.is_closed {
+                            "cerrada"
+                        } else if c.is_human_in_the_loop {
+                            "atendida por una persona"
+                        } else if c.needs_human_intervention {
+                            "pide una persona"
+                        } else {
+                            "abierta (con el bot)"
+                        },
+                        "ultimo_mensaje": c.last_message_date.to_rfc3339(),
+                    }),
+                    console_thread_url_for(&self.nav, c.id),
+                )
             })
             .collect();
+        let mut data = json!({
+            "conversaciones": threads,
+            "hay_mas": next_cursor.is_some(),
+        });
+        if let Some(cur) = next_cursor {
+            data["next_cursor"] = json!(cur);
+        }
         Ok(Found {
-            summary: format!("{} conversaciones", threads.len()),
+            summary: format!("{} conversaciones", rows.len()),
             source: "Consola de chat".into(),
-            data: Value::Array(threads).to_string(),
+            data: data.to_string(),
         })
     }
 
@@ -900,10 +1635,129 @@ impl DbTools {
             .list_chat_summary_messages(id, MAX_CONVERSATION_MESSAGES)
             .await
             .map_err(|e| ApiError::internal(&e))?;
+        let body = build_prompt(&messages);
+        let data = match console_thread_url_for(&self.nav, id) {
+            Some(url) => format!("URL: {url}\n\n{body}"),
+            None => body,
+        };
         Ok(Found {
             summary: format!("{} mensajes", messages.len()),
             source: "Conversación del chat".into(),
-            data: build_prompt(&messages),
+            data,
+        })
+    }
+
+    async fn list_users(&self, args: &Value) -> Result<Found, Failed> {
+        self.principal
+            .require(ResourceType::Tool, TOOL_USERS_READ, Action::Execute)?;
+        self.principal
+            .require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
+        let active_only = args
+            .get("active_only")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let search = text_arg(args, "search").map(|s| s.to_lowercase());
+        let limit = usize::try_from(limit_arg(args, 10)).unwrap_or(10);
+        let offset = usize::try_from(offset_arg(args)?).unwrap_or(0);
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let rows = tx.list_users().await.map_err(|e| ApiError::internal(&e))?;
+        let setup_url = users_setup_url_for(&self.principal.capabilities).map(str::to_string);
+        let matched: Vec<_> = rows
+            .into_iter()
+            .filter(|u| !active_only || u.is_active)
+            .filter(|u| match search.as_deref() {
+                None => true,
+                Some(q) => {
+                    u.display_name.to_lowercase().contains(q)
+                        || u.email.to_lowercase().contains(q)
+                        || u.role_key
+                            .as_deref()
+                            .is_some_and(|r| r.to_lowercase().contains(q))
+                        || u.role_label
+                            .as_deref()
+                            .is_some_and(|r| r.to_lowercase().contains(q))
+                }
+            })
+            .collect();
+        let total = matched.len();
+        let users: Vec<Value> = matched
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .map(|u| {
+                with_url(
+                    json!({
+                        "id": u.id,
+                        "nombre": u.display_name,
+                        "email": u.email,
+                        "activo": u.is_active,
+                        "rol": u.role_key,
+                        "rol_etiqueta": u.role_label,
+                    }),
+                    setup_url.clone(),
+                )
+            })
+            .collect();
+        let has_more = offset.saturating_add(users.len()) < total;
+        let mut payload = json!({
+            "usuarios": users,
+            "total": total,
+            "offset": offset,
+            "hay_mas": has_more,
+        });
+        if has_more {
+            payload["siguiente_offset"] = json!(offset.saturating_add(users.len()));
+        }
+        let data = with_url(payload, setup_url);
+        Ok(Found {
+            summary: format!("{} usuarios", users.len()),
+            source: "Usuarios".into(),
+            data: data.to_string(),
+        })
+    }
+
+    async fn get_user(&self, args: &Value) -> Result<Found, Failed> {
+        self.principal
+            .require(ResourceType::Tool, TOOL_USERS_READ, Action::Execute)?;
+        self.principal
+            .require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
+        let by_id = text_arg(args, "id")
+            .map(|raw| Uuid::parse_str(&raw).map_err(|_| Failed::new("El id no es válido.")))
+            .transpose()?;
+        let by_email = text_arg(args, "email");
+        if by_id.is_none() && by_email.is_none() {
+            return Err(Failed::new("Indicá el id o el email del usuario."));
+        }
+        let target_email = by_email
+            .as_deref()
+            .map(|e| canonical_email(e).unwrap_or_else(|| e.trim().to_lowercase()));
+        let mut tx = begin(&self.state, &self.principal.tenant).await?;
+        let rows = tx.list_users().await.map_err(|e| ApiError::internal(&e))?;
+        let found = rows
+            .into_iter()
+            .find(|u| {
+                by_id.is_some_and(|id| u.id == id)
+                    || target_email
+                        .as_deref()
+                        .is_some_and(|e| u.email.eq_ignore_ascii_case(e))
+            })
+            .ok_or_else(|| Failed::new("No encontré ese usuario."))?;
+        let data = with_url(
+            json!({
+                "id": found.id,
+                "nombre": found.display_name,
+                "email": found.email,
+                "activo": found.is_active,
+                "rol": found.role_key,
+                "rol_etiqueta": found.role_label,
+                "creado": found.created_at.to_rfc3339(),
+            }),
+            users_setup_url_for(&self.principal.capabilities).map(str::to_string),
+        );
+        Ok(Found {
+            summary: format!("Usuario {}", found.display_name),
+            source: "Usuarios".into(),
+            data: data.to_string(),
         })
     }
 }
@@ -926,8 +1780,11 @@ mod tests {
             LIST_THREADS,
             "arconte.insights",
             "arconte.purchase_prices",
+            "arconte.analyze",
             "sellium.panel",
             "sellium.sales",
+            USERS_LIST,
+            USERS_GET,
         ];
         let defs = tool_defs(&catalog);
         assert_eq!(defs.len(), catalog.len());
@@ -935,7 +1792,7 @@ mod tests {
             assert_eq!(def.parameters["type"], "object", "{}", def.name);
             assert_ne!(tool_label(&def.name), "Usando una herramienta...");
         }
-        assert!(tool_defs(&["records.create"]).is_empty());
+        assert!(tool_defs(&["nonexistent.tool"]).is_empty());
         assert_eq!(tool_defs(&[APPROVE_DOC]).len(), 1);
         assert_ne!(tool_label(APPROVE_DOC), "Usando una herramienta...");
         // Every write tool the catalogue can offer has a definition and a Spanish label.
@@ -1037,5 +1894,234 @@ mod tests {
         let clipped = clip_tool_content(&"a".repeat(MAX_TOOL_CONTENT_CHARS + 50));
         assert!(clipped.ends_with("[…recortado]"));
         assert!(clipped.chars().count() < MAX_TOOL_CONTENT_CHARS + 20);
+    }
+
+    #[test]
+    fn date_arg_accepts_iso_dates_and_rejects_malformed_or_impossible_ones() {
+        assert_eq!(date_arg(&json!({}), "from").unwrap(), None);
+        assert_eq!(date_arg(&json!({"from": null}), "from").unwrap(), None);
+        assert_eq!(
+            date_arg(&json!({"from": "2026-11-15"}), "from").unwrap(),
+            NaiveDate::from_ymd_opt(2026, 11, 15)
+        );
+        for bad in ["2026-02-30", "26-11-15", "2026-1-5", "hoy", "2026-11-15 "] {
+            assert!(date_arg(&json!({"from": bad}), "from").is_err(), "{bad}");
+        }
+        assert!(date_arg(&json!({"from": 20261115}), "from").is_err());
+    }
+
+    #[test]
+    fn encode_query_component_roundtrips_special_characters_through_query_pairs() {
+        for raw in [
+            "Acosta & Hnos",
+            "100% pure+direct = ok",
+            "Camión #42 / CABA",
+        ] {
+            let qs = format!("limit=10&q={}", encode_query_component(raw));
+            let pairs = vantegrate_core_metadata::list::query_pairs(&qs).unwrap();
+            assert_eq!(
+                pairs,
+                vec![("limit".into(), "10".into()), ("q".into(), raw.into())]
+            );
+        }
+    }
+
+    #[test]
+    fn phase2_tool_definitions_expose_rich_analysis_sales_groups_and_record_search() {
+        let analyze = &tool_defs(&["arconte.analyze"])[0];
+        assert_eq!(analyze.parameters["required"], json!(["group_by"]));
+        let props = &analyze.parameters["properties"];
+        assert_eq!(
+            props["group_by"]["enum"],
+            json!([
+                "supplier",
+                "month",
+                "day",
+                "status",
+                "document_type",
+                "currency",
+                "item"
+            ])
+        );
+        assert_eq!(props["limit"]["maximum"], json!(MAX_ANALYZE_LIMIT));
+
+        let get_doc = &tool_defs(&["arconte.get_doc"])[0];
+        assert!(get_doc.description.contains("CAE"));
+        assert!(get_doc.description.contains("líneas de ítems"));
+
+        let sales = &tool_defs(&["sellium.sales"])[0];
+        assert_eq!(
+            sales.parameters["properties"]["group_by"]["enum"],
+            json!(["month", "day", "status", "customer", "product"])
+        );
+        assert!(sales.parameters["properties"].get("from").is_some());
+        assert!(sales.parameters["properties"].get("to").is_some());
+
+        let render = &tool_defs(&["ui.render_stats"])[0];
+        assert_eq!(
+            render.parameters["properties"]["view_mode"]["enum"],
+            json!(["single_chart", "full_report"])
+        );
+        assert_eq!(
+            render.parameters["properties"]["chart_type"]["enum"],
+            json!(["bar_line", "bar", "donut", "line"])
+        );
+        assert_eq!(
+            sales.parameters["properties"]["limit"]["maximum"],
+            json!(MAX_ANALYZE_LIMIT)
+        );
+
+        let list_rec = &tool_defs(&["records.list"])[0];
+        assert_eq!(
+            list_rec.parameters["properties"]["search"]["type"],
+            "string"
+        );
+        assert_eq!(
+            list_rec.parameters["properties"]["cursor"]["type"],
+            "string"
+        );
+
+        let list_docs = &tool_defs(&["arconte.list_docs"])[0];
+        assert_eq!(
+            list_docs.parameters["properties"]["offset"]["maximum"],
+            json!(MAX_LIST_OFFSET)
+        );
+
+        let list_thr = &tool_defs(&[LIST_THREADS])[0];
+        assert_eq!(
+            list_thr.parameters["properties"]["cursor"]["type"],
+            "string"
+        );
+
+        let list_usr = &tool_defs(&[USERS_LIST])[0];
+        assert_eq!(
+            list_usr.parameters["properties"]["offset"]["maximum"],
+            json!(MAX_LIST_OFFSET)
+        );
+    }
+
+    #[test]
+    fn list_pagination_args_validate_bounds_and_cursors() {
+        assert_eq!(offset_arg(&json!({})).unwrap(), 0);
+        assert_eq!(offset_arg(&json!({"offset": null})).unwrap(), 0);
+        assert_eq!(offset_arg(&json!({"offset": 40})).unwrap(), 40);
+        assert!(offset_arg(&json!({"offset": -1})).is_err());
+        assert!(offset_arg(&json!({"offset": MAX_LIST_OFFSET + 1})).is_err());
+        assert!(offset_arg(&json!({"offset": "20"})).is_err());
+
+        assert_eq!(cursor_arg(&json!({})).unwrap(), None);
+        assert_eq!(cursor_arg(&json!({"cursor": "  "})).unwrap(), None);
+        assert_eq!(
+            cursor_arg(&json!({"cursor": "abc123"})).unwrap().as_deref(),
+            Some("abc123")
+        );
+        assert!(cursor_arg(&json!({"cursor": 123})).is_err());
+        assert!(cursor_arg(&json!({"cursor": "x".repeat(MAX_CURSOR_CHARS + 1)})).is_err());
+    }
+
+    #[test]
+    fn permission_aware_urls_respect_navigation_and_capabilities() {
+        use vantegrate_core_types::grants::parse_permission;
+        use vantegrate_core_types::navigation::{NavAppDto, NavTabDto};
+
+        let tab = |slug: &str, obj: Option<&str>| NavTabDto {
+            slug: slug.into(),
+            label: slug.into(),
+            icon: None,
+            component_key: None,
+            object_api_name: obj.map(str::to_string),
+            config: Value::Null,
+            sort_order: 0,
+            default_on: true,
+        };
+        let id = Uuid::nil();
+
+        let empty_nav = NavigationDto { apps: vec![] };
+        assert_eq!(arconte_doc_url_for(&empty_nav, id), None);
+        assert_eq!(record_url_for(&empty_nav, "Customer", id), None);
+        assert_eq!(console_thread_url_for(&empty_nav, id), None);
+
+        let full_nav = NavigationDto {
+            apps: vec![
+                NavAppDto {
+                    slug: "sellium".into(),
+                    label: "Sellium".into(),
+                    icon: None,
+                    sort_order: 1,
+                    tabs: vec![
+                        tab("customers", Some("Customer")),
+                        tab("orders", Some("Order")),
+                        tab("products", Some("Product")),
+                        tab("categories", Some("Category")),
+                        tab("chat-console", None),
+                    ],
+                },
+                NavAppDto {
+                    slug: "arconte".into(),
+                    label: "Arconte".into(),
+                    icon: None,
+                    sort_order: 2,
+                    tabs: vec![tab("mesa-de-entrada", None), tab("consola", None)],
+                },
+                NavAppDto {
+                    slug: "operaciones".into(),
+                    label: "Operaciones".into(),
+                    icon: None,
+                    sort_order: 3,
+                    tabs: vec![tab("proyectos", Some("Project__c"))],
+                },
+            ],
+        };
+
+        assert_eq!(
+            arconte_doc_url_for(&full_nav, id).as_deref(),
+            Some("/arconte/documentos/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "customer", id).as_deref(),
+            Some("/sellium/customers/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "Order", id).as_deref(),
+            Some("/sellium/orders/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "Product", id).as_deref(),
+            Some("/sellium/products/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "Category", id).as_deref(),
+            Some("/sellium/categories/00000000-0000-0000-0000-000000000000")
+        );
+        assert_eq!(
+            record_url_for(&full_nav, "Project__c", id).as_deref(),
+            Some("/operaciones/proyectos")
+        );
+        assert_eq!(
+            console_thread_url_for(&full_nav, id).as_deref(),
+            Some("/sellium/chat-console/00000000-0000-0000-0000-000000000000")
+        );
+
+        let arconte_only_console = NavigationDto {
+            apps: vec![NavAppDto {
+                slug: "arconte".into(),
+                label: "Arconte".into(),
+                icon: None,
+                sort_order: 1,
+                tabs: vec![tab("consola", None)],
+            }],
+        };
+        assert_eq!(
+            console_thread_url_for(&arconte_only_console, id).as_deref(),
+            Some("/arconte/consola/00000000-0000-0000-0000-000000000000")
+        );
+
+        let no_setup = CapabilitySet::default();
+        assert_eq!(users_setup_url_for(&no_setup), None);
+        let with_setup = CapabilitySet::from_grants([parse_permission("setup:manage").unwrap()]);
+        assert_eq!(
+            users_setup_url_for(&with_setup),
+            Some("/setup/administracion/users")
+        );
     }
 }

@@ -55,8 +55,9 @@ grants = [
     "tool.chat-console-transfer:execute",
     # Close/reopen and discard (conversation header).
     "tool.chat-console-close:execute", "tool.chat-console-dismiss:execute",
-    # VantiOS: use the chat, attach files, voice, see consumption, choose models.
+    # VantiOS: use the chat, attach files, voice, visual stats, see consumption, choose models.
     "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
+    "tool.vantios-visual-stats:execute", "tool.vantios-users-read:execute",
     # VantiOS reads (0059/0060): knowledge and what each screen already allows.
     "tool.vantios-knowledge:execute", "tool.vantios-records-read:execute",
     "tool.vantios-arconte-read:execute", "tool.vantios-sellium-read:execute",
@@ -91,8 +92,9 @@ grants = [
     "arconte_documents:delete",
     "tool.arconte_approve:execute",
     "tool.arconte_export:execute",
-    # VantiOS: use the chat, attach files and voice (consumption and models stay with the admin).
+    # VantiOS: use the chat, attach files, voice and visual stats (consumption and models stay with the admin).
     "tool.vantios:execute", "tool.vantios-attachments:execute", "tool.vantios-voice:execute",
+    "tool.vantios-visual-stats:execute",
     # VantiOS reads (0059/0060): knowledge and what each screen already allows.
     "tool.vantios-knowledge:execute", "tool.vantios-records-read:execute",
     # No sellium-read: the operator sees the console (documents arrive by WhatsApp and email) but not Sellium.

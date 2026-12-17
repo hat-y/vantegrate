@@ -79,6 +79,7 @@ const NAMES: ReadonlySet<string> = new Set<VantiosEvent['event']>([
   'TOOL_CALL_RESULT',
   'TEXT_MESSAGE_DELTA',
   'ACTION_CONFIRM_REQUIRED',
+  'VISUAL_REPORT',
   'RUN_FINISHED',
   'RUN_ERROR',
 ]);

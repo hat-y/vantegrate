@@ -329,10 +329,20 @@ pub struct AiMessage {
     /// Seconds of the voice note this user message was transcribed from (`content` is the
     /// transcript); `None` for typed messages.
     pub voice_seconds: Option<i32>,
+    /// Declarative visual report snapshots stored with assistant messages (Fase 3).
+    pub visual_reports: Value,
 }
 
-/// `id, role, content, tool_trace, created_at, voice_seconds` of an `ai_messages` row.
-type AiMessageRow = (Uuid, String, String, String, DateTime<Utc>, Option<i32>);
+/// `id, role, content, tool_trace, created_at, voice_seconds, visual_reports` of an `ai_messages` row.
+type AiMessageRow = (
+    Uuid,
+    String,
+    String,
+    String,
+    DateTime<Utc>,
+    Option<i32>,
+    String,
+);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AiRunEvent {
@@ -561,9 +571,30 @@ impl TenantTx {
         content: &str,
         tool_trace: &Value,
     ) -> Result<(), StoreError> {
+        self.insert_ai_message_with_reports(
+            id,
+            thread_id,
+            role,
+            content,
+            tool_trace,
+            &Value::Array(Vec::new()),
+        )
+        .await
+    }
+
+    /// Inserts a message along with its declarative visual report snapshots.
+    pub async fn insert_ai_message_with_reports(
+        &mut self,
+        id: Uuid,
+        thread_id: Uuid,
+        role: &str,
+        content: &str,
+        tool_trace: &Value,
+        visual_reports: &Value,
+    ) -> Result<(), StoreError> {
         sqlx::query(
-            "INSERT INTO ai_messages (id, tenant_id, thread_id, role, content, tool_trace) \
-             VALUES ($1, $2, $3, $4, $5, $6::text::jsonb)",
+            "INSERT INTO ai_messages (id, tenant_id, thread_id, role, content, tool_trace, visual_reports) \
+             VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7::text::jsonb)",
         )
         .bind(id)
         .bind(self.tenant_id)
@@ -571,6 +602,7 @@ impl TenantTx {
         .bind(role)
         .bind(content)
         .bind(tool_trace.to_string())
+        .bind(visual_reports.to_string())
         .execute(&mut **self)
         .await?;
         Ok(())
@@ -592,7 +624,8 @@ impl TenantTx {
         thread_id: Uuid,
     ) -> Result<Vec<AiMessage>, StoreError> {
         let rows: Vec<AiMessageRow> = sqlx::query_as(
-            "SELECT m.id, m.role, m.content, m.tool_trace::text, m.created_at, m.voice_seconds \
+            "SELECT m.id, m.role, m.content, m.tool_trace::text, m.created_at, m.voice_seconds, \
+                    m.visual_reports::text \
              FROM ai_messages m \
              JOIN ai_threads t ON t.id = m.thread_id AND t.tenant_id = m.tenant_id \
              WHERE m.thread_id = $1 AND t.deleted_at IS NULL \
@@ -604,14 +637,18 @@ impl TenantTx {
         Ok(rows
             .into_iter()
             .map(
-                |(id, role, content, tool_trace, created_at, voice_seconds)| AiMessage {
-                    id,
-                    role,
-                    content,
-                    tool_trace: serde_json::from_str(&tool_trace)
-                        .unwrap_or_else(|_| Value::Array(Vec::new())),
-                    created_at,
-                    voice_seconds,
+                |(id, role, content, tool_trace, created_at, voice_seconds, visual_reports)| {
+                    AiMessage {
+                        id,
+                        role,
+                        content,
+                        tool_trace: serde_json::from_str(&tool_trace)
+                            .unwrap_or_else(|_| Value::Array(Vec::new())),
+                        created_at,
+                        voice_seconds,
+                        visual_reports: serde_json::from_str(&visual_reports)
+                            .unwrap_or_else(|_| Value::Array(Vec::new())),
+                    }
                 },
             )
             .collect())

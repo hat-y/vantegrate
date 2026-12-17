@@ -8,6 +8,7 @@ import {
   VantiosReviewSeverity,
   VantiosTone,
   type PermissionSet,
+  type VantiosCoreLayerDto,
   type VantiosProfileContentDto,
   type VantiosProfileDto,
   type VantiosProfileVersionDto,
@@ -88,6 +89,44 @@ function versionsList(): VantiosProfileVersionSummaryDto[] {
   return rows.sort((a, b) => b.version - a.version).map((v) => summary(v, v.content.note));
 }
 
+function coreLayersFor(modules: string[]): VantiosCoreLayerDto[] {
+  const nucleoText = '# Núcleo de VantiOS\n\nSos VantiOS, el asistente de VantegrateOS.\n\n(Núcleo v2.0)';
+  const layers: VantiosCoreLayerDto[] = [
+    {
+      key: 'nucleo',
+      title: 'Núcleo VantiOS · versión 2.0',
+      version: '2.0',
+      description: 'Trato amable argentino, uso natural de herramientas, flujo opt-in de gráficos y reglas de seguridad.',
+      content: nucleoText,
+      tokensEstimate: Math.ceil(nucleoText.length / 4),
+      locked: true,
+    },
+  ];
+  if (modules.includes('arconte')) {
+    const text = '# Base de la app: Arconte\n\nArconte procesa facturas y documentos de compra.';
+    layers.push({
+      key: 'arconte',
+      title: 'Base de Arconte',
+      description: 'Cómo trabaja VantiOS dentro de Arconte. Solo entra cuando la persona pregunta desde esa app.',
+      content: text,
+      tokensEstimate: Math.ceil(text.length / 4),
+      locked: false,
+    });
+  }
+  if (modules.includes('sellium-chat') || modules.includes('sellium-orders')) {
+    const text = '# Base de la app: Sellium\n\nSellium reúne la consola de chat con clientes y pedidos.';
+    layers.push({
+      key: 'sellium',
+      title: 'Base de Sellium',
+      description: 'Cómo trabaja VantiOS dentro de Sellium. Solo entra cuando la persona pregunta desde esa app.',
+      content: text,
+      tokensEstimate: Math.ceil(text.length / 4),
+      locked: false,
+    });
+  }
+  return layers;
+}
+
 function install() {
   vi.stubGlobal(
     'fetch',
@@ -103,8 +142,9 @@ function install() {
         const profile: VantiosProfileDto = {
           published: fake.published,
           draft: fake.draft,
-          nucleoVersion: '1.5',
+          nucleoVersion: '2.0',
           tenantName: 'Comercial Sur Austral',
+          coreLayers: coreLayersFor(fake.modules),
         };
         return json(profile);
       }
@@ -174,39 +214,6 @@ const lastPut = () => {
 };
 const strip = () => screen.getByRole('status', { name: 'Estado del borrador' });
 const publishButton = () => screen.getByRole('button', { name: 'Publicar' }) as HTMLButtonElement;
-
-/** Routes `/playground` to a stream the test controls; the rest goes to the fake API. */
-function controlPlayground() {
-  const enc = new TextEncoder();
-  let controller!: ReadableStreamDefaultController<Uint8Array>;
-  const stream = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) });
-  const frame = (id: number, event: string, data: unknown) =>
-    enc.encode(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  const base = global.fetch as unknown as ReturnType<typeof vi.fn>;
-  const inner = base.getMockImplementation() as (i: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-  base.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input) === '/api/setup/vantios/playground') {
-      fake.calls.push({ method: 'POST', url: String(input), body: JSON.parse(String(init?.body)) });
-      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
-    }
-    return inner(input, init);
-  });
-  return { send: (id: number, event: string, data: unknown) => controller.enqueue(frame(id, event, data)), close: () => controller.close() };
-}
-
-const REPORT = {
-  profileSource: 'draft',
-  nucleoVersion: '1.5',
-  layers: [
-    { layer: 'nucleo', label: 'Núcleo VantiOS', tokensEstimate: 1100, cacheable: true },
-    { layer: 'perfil', label: 'Perfil del cliente', tokensEstimate: 860, cacheable: true },
-    { layer: 'base_app', label: 'App Arconte', tokensEstimate: 540, cacheable: false },
-  ],
-  totalTokens: 2500,
-  stableTokens: 1960,
-  asPermissionSet: 'ventas',
-  tools: ['arconte.get_doc'],
-};
 
 describe('Instrucciones por cliente', () => {
   it('puts the draft status strip below the header, not on the title line, with who edits, when, and what is live', async () => {
@@ -290,12 +297,16 @@ describe('Instrucciones por cliente', () => {
     expect(hit('POST', '/api/setup/vantios/publish')).toHaveLength(0);
   });
 
-  it('shows in the tone tab the current tone and sends a change of tone', async () => {
+  it('shows in the tone tab the current tone, live instruction preview, and sends a change of tone', async () => {
     await renderPage();
     openTab('Tono');
     expect((screen.getByRole('radio', { name: /Cercano/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText('Instrucción real que recibe el modelo')).toBeTruthy();
+    expect(screen.getAllByText(/español rioplatense cálido y natural/).length).toBeGreaterThan(0);
+
     fireEvent.click(screen.getByRole('radio', { name: /Directo/ }));
     await waitFor(() => expect(lastPut().tone).toBe('directo'));
+    expect(screen.getAllByText(/priorizá el dato concreto y el próximo paso/).length).toBeGreaterThan(0);
   });
 
   it('offers the rules scope only for the apps the tenant is licensed for', async () => {
@@ -323,21 +334,34 @@ describe('Instrucciones por cliente', () => {
     ]);
   });
 
-  it('shows what VantiOS already brings as read-only: the locked core and the base of each licensed app', async () => {
+  it('shows what VantiOS already brings as read-only with immediate tokens and expandable prompt text', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
     await renderPage();
     const block = screen.getByRole('heading', { name: 'Lo que ya trae VantiOS' }).closest('section') as HTMLElement;
     const list = within(block).getByRole('list', { name: 'Capas comunes de VantiOS' });
     const items = within(list).getAllByRole('listitem');
-    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3));
-    expect(items[0].textContent).toContain('Núcleo VantiOS · versión 1.5');
+    expect(items).toHaveLength(3);
+    expect(items[0].textContent).toContain('Núcleo VantiOS · versión 2.0');
     expect(within(items[0]).getByText('Bloqueado')).toBeTruthy();
     expect(within(list).getByText('Base de Arconte')).toBeTruthy();
     expect(within(list).getByText('Base de Sellium')).toBeTruthy();
     expect(within(list).getAllByText('Solo lectura')).toHaveLength(2);
-    // nothing in the block can be edited, and it says why there is no text
+    expect(within(items[0]).getByText(/~\d+ tokens/)).toBeTruthy();
+    // nothing in the block can be edited, and full prompt text is accessible read-only on demand
     expect(within(block).queryAllByRole('textbox')).toHaveLength(0);
-    expect(block.textContent).toMatch(/El texto completo vive en el código de Vantegrate/);
-    expect(block.textContent).toContain('Se mide al hacer una prueba');
+    expect(block.textContent).not.toMatch(/todavía no se muestra en Setup/);
+    expect(block.textContent).not.toContain('Se mide al hacer una prueba');
+
+    const toggleCore = within(items[0]).getByRole('button', { name: 'Ver texto completo' });
+    expect(toggleCore.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggleCore);
+    expect(toggleCore.getAttribute('aria-expanded')).toBe('true');
+    expect(within(items[0]).getByText(/# Núcleo de VantiOS/)).toBeTruthy();
+
+    fireEvent.click(within(items[0]).getByRole('button', { name: /Copiar texto de Núcleo VantiOS/ }));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('# Núcleo de VantiOS'));
   });
 
   it('lists the base of an app only when the tenant has its licence', async () => {
@@ -530,112 +554,51 @@ describe('Instrucciones por cliente', () => {
     expect(document.activeElement).toBe(button);
   });
 
-  it('tests the draft in «Probar»: streams the answer in the chat rows, and «Cómo se arma» shows the layers with tokens', async () => {
+  it('renders «Cómo se arma el prompt» without the «Probar» tab and updates live as the profile changes', async () => {
     await renderPage();
-    const play = controlPlayground();
 
-    await screen.findByRole('option', { name: 'Ventas' });
-    await screen.findByRole('option', { name: 'Arconte' });
-    expect(screen.queryByRole('option', { name: 'Sellium' })).not.toBeNull();
-    fireEvent.change(screen.getByLabelText('Pregunta de prueba'), {
-      target: { value: '¿Por qué está frenada la factura?' },
-    });
-    fireEvent.change(screen.getByLabelText('Responder como'), { target: { value: 'ventas' } });
-    fireEvent.change(screen.getByLabelText('App'), { target: { value: 'arconte' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Probar borrador' }));
+    expect(screen.queryByRole('tab', { name: 'Probar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Probar borrador' })).toBeNull();
 
-    await waitFor(() => expect(hit('POST', '/api/setup/vantios/playground')).toHaveLength(1));
-    expect(hit('POST', '/api/setup/vantios/playground')[0].body).toEqual({
-      text: '¿Por qué está frenada la factura?',
-      asPermissionSet: 'ventas',
-      app: 'arconte',
-    });
-    expect(screen.getByText(/Probando la versión publicada/)).toBeTruthy();
+    const assembly = screen.getByRole('region', { name: 'Cómo se arma el prompt' });
+    expect(within(assembly).getByText(/núcleo v2\.0/)).toBeTruthy();
+    expect(within(assembly).getByText(/vista de/i)).toBeTruthy();
+    expect(within(assembly).getByText('Benchmark')).toBeTruthy();
+    expect(within(assembly).getByText(/Núcleo \+ perfil \+ base quedan en caché/)).toBeTruthy();
 
-    play.send(0, 'PROMPT_REPORT', REPORT);
-    // before the answer finishes, the layers are in «Cómo se arma» and the common block has its tokens
-    openTab('Cómo se arma');
-    const layers = await screen.findByRole('list', { name: 'Capas del prompt' });
-    expect(within(layers).getByText('Núcleo VantiOS')).toBeTruthy();
-    expect(within(layers).getByText('Bloqueado')).toBeTruthy();
-    expect(within(layers).getByText('1.100')).toBeTruthy();
-    expect(within(layers).getByText('540')).toBeTruthy();
-    expect(within(layers).getByText('2.500')).toBeTruthy();
-    expect(within(layers).getAllByText('Caché')).toHaveLength(2);
-    expect(screen.getByText(/1\.960 de 2\.500 tokens/)).toBeTruthy();
-    expect(screen.getByText('arconte.get_doc')).toBeTruthy();
-    const common = screen.getByRole('list', { name: 'Capas comunes de VantiOS' });
-    expect(within(common).getByText('1.100 tokens')).toBeTruthy();
-    expect(within(common).getByText('540 tokens con tus reglas')).toBeTruthy();
-    // Sellium was not the app of the test: its base has no measure
-    expect(within(common).getAllByText('Se mide al hacer una prueba')).toHaveLength(1);
-
-    // back in «Probar» the stream kept going while the other tab was open
-    openTab('Probar');
-    play.send(1, 'TOOL_CALL_START', { call_id: 'c1', tool: 'arconte.get_doc', label: 'Leyendo el documento' });
-    play.send(2, 'TOOL_CALL_RESULT', { call_id: 'c1', status: 'ok', duration_ms: 120, summary: '1 documento' });
-    play.send(3, 'TEXT_MESSAGE_DELTA', { message_id: 'm', delta: 'Está frenada porque ' });
-    play.send(4, 'TEXT_MESSAGE_DELTA', { message_id: 'm', delta: 'falta el remito.' });
-    await screen.findByText('Está frenada porque falta el remito.');
-    expect(screen.getByTestId('vantios-message-user').textContent).toContain('¿Por qué está frenada la factura?');
-    play.send(5, 'RUN_FINISHED', { message_id: 'm', model: 'x', latency_ms: 10 });
-    play.close();
-    await screen.findByText('Usó 1 herramienta · 0,1 s');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Probar borrador' })).toBeTruthy());
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('«Cómo se arma» explains the layers, with the locked core and its version, before any test', async () => {
-    await renderPage();
-    openTab('Cómo se arma');
-    const layers = screen.getByRole('list', { name: 'Capas del prompt' });
+    const layers = within(assembly).getByRole('list', { name: 'Capas del prompt' });
     expect(within(layers).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(layers).getByText('Núcleo VantiOS')).toBeTruthy();
+    expect(within(layers).getByText('Perfil del cliente')).toBeTruthy();
+    expect(within(layers).getByText('Base de Arconte + reglas')).toBeTruthy();
+    expect(within(layers).getByText('Contexto')).toBeTruthy();
     expect(within(layers).getByText('Bloqueado')).toBeTruthy();
-    expect(screen.getByText(/Núcleo v1\.5\. Hacé una prueba/)).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Probar' })).toBeTruthy();
-  });
+    expect(within(layers).getAllByText('Caché')).toHaveLength(3);
 
-  it('saves a pending edit before testing, so the test runs on what is on screen', async () => {
-    await renderPage(60_000); // the pause never elapses: only pressing the button can save the edit
-    fireEvent.change(about(), { target: { value: 'Texto recién escrito' } });
-    await screen.findByRole('option', { name: 'Ventas' });
-    fireEvent.change(screen.getByLabelText('Pregunta de prueba'), { target: { value: 'hola' } });
-    const order: string[] = [];
-    const base = global.fetch as unknown as ReturnType<typeof vi.fn>;
-    const inner = base.getMockImplementation() as (i: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-    base.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url.endsWith('/draft') && init?.method === 'PUT') order.push('draft');
-      if (url.endsWith('/playground')) {
-        order.push('playground');
-        return new Response('event: RUN_FINISHED\ndata: {"message_id":"m","model":"x","latency_ms":1}\n\n', {
-          status: 200,
-          headers: { 'content-type': 'text/event-stream' },
-        });
-      }
-      return inner(input, init);
+    // Editing fields updates the live preview text sent to the model immediately
+    fireEvent.change(about(), { target: { value: 'Mayorista patagónico de insumos médicos.' } });
+    expect(within(layers).getByText(/Mayorista patagónico de insumos médicos\./)).toBeTruthy();
+
+    openTab('Tono');
+    fireEvent.click(screen.getByRole('radio', { name: /Formal/ }));
+    expect(within(layers).getByText(/trato de usted, registro profesional y preciso/)).toBeTruthy();
+
+    openTab('Reglas');
+    fireEvent.click(await screen.findByRole('button', { name: 'Solo Arconte' }));
+    fireEvent.change(screen.getByLabelText('Reglas solo para Arconte'), {
+      target: { value: 'Validar siempre CAE antes de aprobar.' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Probar borrador' }));
-    await waitFor(() => expect(order).toContain('playground'));
-    expect(order.indexOf('draft')).toBeGreaterThanOrEqual(0);
-    expect(order.indexOf('draft')).toBeLessThan(order.indexOf('playground'));
-    expect(lastPut().about).toBe('Texto recién escrito');
-  });
 
-  it('shows the error of a refused test without losing the page', async () => {
-    await renderPage();
-    await screen.findByRole('option', { name: 'Ventas' });
-    fireEvent.change(screen.getByLabelText('Pregunta de prueba'), { target: { value: 'hola' } });
-    const base = global.fetch as unknown as ReturnType<typeof vi.fn>;
-    const inner = base.getMockImplementation() as (i: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-    base.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
-      String(input).endsWith('/playground')
-        ? json({ message: 'El conjunto de permisos no existe.', code: 'NOT_FOUND' }, 404)
-        : inner(input, init),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Probar borrador' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('El conjunto de permisos no existe.');
-    expect(about().value).toBe('Distribuidora mayorista.');
+    // Open base_app preview to verify addendum is injected, then switch to Sellium
+    const baseItem = within(layers).getByText('Base de Arconte + reglas').closest('li') as HTMLElement;
+    fireEvent.click(within(baseItem).getByRole('button', { name: /Ver texto enviado/ }));
+    expect(within(layers).getByText(/Validar siempre CAE antes de aprobar\./)).toBeTruthy();
+
+    const appSwitch = within(assembly).getByRole('group', { name: 'App para simular armado' });
+    fireEvent.click(within(appSwitch).getByRole('button', { name: 'Sellium' }));
+    expect(within(layers).getByText('Base de Sellium + reglas')).toBeTruthy();
+    expect(within(layers).getByText(/Sellium reúne la consola de chat/)).toBeTruthy();
+    expect(within(layers).queryByText(/Validar siempre CAE antes de aprobar\./)).toBeNull();
   });
 
   it('refuses the page to an account without permission', async () => {

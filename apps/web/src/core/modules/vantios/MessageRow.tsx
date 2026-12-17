@@ -1,15 +1,110 @@
 'use client';
 
 import React, { memo, useState } from 'react';
+import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
-import { BookOpen, Check, ChevronRight, Copy, Mic, Paperclip, ShieldCheck, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  ChevronRight,
+  Copy,
+  FileText,
+  MessageSquare,
+  Mic,
+  Package,
+  Paperclip,
+  ShieldCheck,
+  ShoppingBag,
+  Tag,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
+import type { VantiosVisualReportDto } from '@vantegrate/api-types';
 import { formatSize } from './attachments';
 import type { ChatFeedback, ChatMessage, PendingConfirm, ToolStep } from './chatTypes';
 import { FeedbackControl } from './FeedbackControl';
 import { UserAvatar, VantiosMark } from './parts';
+import { reportSavedKey } from './savedArtifacts';
+import { VisualReportCard } from './VisualReportCard';
 import { formatClock } from './voice';
+
+type EntityChipKind =
+  | 'document'
+  | 'conversation'
+  | 'order'
+  | 'customer'
+  | 'product'
+  | 'category'
+  | 'user';
+
+function classifyInternalChip(href: string): EntityChipKind | null {
+  if (!href.startsWith('/') || href.startsWith('//')) return null;
+  if (/^\/arconte\/documentos\/[^/?#]+/.test(href)) return 'document';
+  if (/^\/(sellium\/chat-console|arconte\/consola)\/[^/?#]+/.test(href)) return 'conversation';
+  if (/^\/sellium\/orders\/[^/?#]+/.test(href)) return 'order';
+  if (/^\/sellium\/customers\/[^/?#]+/.test(href)) return 'customer';
+  if (/^\/sellium\/products\/[^/?#]+/.test(href)) return 'product';
+  if (/^\/sellium\/categories\/[^/?#]+/.test(href)) return 'category';
+  if (/^\/setup\/administracion\/users(\?|$|\/)/.test(href)) return 'user';
+  return null;
+}
+
+function EntityChipIcon({ kind }: { kind: EntityChipKind }) {
+  switch (kind) {
+    case 'document':
+      return <FileText size={13} aria-hidden="true" />;
+    case 'conversation':
+      return <MessageSquare size={13} aria-hidden="true" />;
+    case 'order':
+      return <ShoppingBag size={13} aria-hidden="true" />;
+    case 'customer':
+      return <User size={13} aria-hidden="true" />;
+    case 'product':
+      return <Package size={13} aria-hidden="true" />;
+    case 'category':
+      return <Tag size={13} aria-hidden="true" />;
+    case 'user':
+      return <Users size={13} aria-hidden="true" />;
+  }
+}
+
+function MarkdownLink({
+  href,
+  children,
+}: React.AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
+  if (!href) {
+    return <span>{children}</span>;
+  }
+  if (href.startsWith('/') && !href.startsWith('//')) {
+    const chipKind = classifyInternalChip(href);
+    if (chipKind) {
+      return (
+        <Link href={href} className="vantios-entity-chip" data-kind={chipKind}>
+          <EntityChipIcon kind={chipKind} />
+          <span>{children}</span>
+          <ArrowUpRight size={12} className="vantios-entity-arrow" aria-hidden="true" />
+        </Link>
+      );
+    }
+    return (
+      <Link href={href} className="vantios-link">
+        {children}
+      </Link>
+    );
+  }
+  if (href.startsWith('http://') || href.startsWith('https://')) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" className="vantios-link">
+        {children}
+      </a>
+    );
+  }
+  return <span>{children}</span>;
+}
 
 export function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
@@ -218,6 +313,10 @@ export interface MessageRowProps {
   onDecide: (messageId: string, actionId: string, decision: 'confirm' | 'reject') => void;
   /** Saves (or withdraws, with `null`) the person's 👍/👎 on this answer (S28). */
   onFeedback?: (messageId: string, next: ChatFeedback | null) => Promise<boolean>;
+  savedReportKeys?: ReadonlySet<string>;
+  savingReportId?: string | null;
+  onSaveReport?: (messageId: string, report: VantiosVisualReportDto) => void;
+  onExpandReport?: (messageId: string, report: VantiosVisualReportDto) => void;
 }
 
 /**
@@ -233,6 +332,10 @@ export const MessageRow = memo(function MessageRow({
   onResume,
   onDecide,
   onFeedback,
+  savedReportKeys,
+  savingReportId,
+  onSaveReport,
+  onExpandReport,
 }: MessageRowProps) {
   if (message.role === 'user') {
     return (
@@ -276,7 +379,11 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {message.content ? (
           <div className="vantios-md" data-streaming={streaming ? 'true' : undefined}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeSanitize]}
+              components={{ a: MarkdownLink }}
+            >
               {message.content}
             </ReactMarkdown>
           </div>
@@ -285,6 +392,21 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {message.stopped ? <p className="vantios-stopped">Respuesta detenida.</p> : null}
         {!streaming ? <Sources steps={steps} /> : null}
+        {message.visualReports && message.visualReports.length > 0 && onSaveReport && onExpandReport
+          ? message.visualReports.map((report) => {
+              const key = reportSavedKey(report);
+              return (
+                <VisualReportCard
+                  key={report.id}
+                  report={report}
+                  saved={savedReportKeys?.has(key) ?? false}
+                  saving={savingReportId === report.id}
+                  onSave={(r) => onSaveReport(message.id, r)}
+                  onExpand={(r) => onExpandReport(message.id, r)}
+                />
+              );
+            })
+          : null}
         {message.confirm ? (
           <ConfirmCard
             confirm={message.confirm}

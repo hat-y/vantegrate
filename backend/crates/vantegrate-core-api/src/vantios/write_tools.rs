@@ -15,13 +15,18 @@ use vantegrate_core_store::chat::ChatConversation;
 use vantegrate_core_store::records::{AccessMode, record_visibility_predicate};
 use vantegrate_core_store::vantios::AiPendingAction;
 use vantegrate_core_types::arconte_documents::EXPORT_FORMATS;
+use vantegrate_core_types::canonical_email;
 use vantegrate_core_types::chat::MAX_GROUP_CHARS;
 use vantegrate_core_types::grants::{Action, ResourceType};
+use vantegrate_core_types::navigation::NavigationDto;
 use vantegrate_core_types::vantios::VantiosToolStatus;
 
 use super::actions::{WriteDone, format_money, write_allowed};
 use super::actions_catalog;
-use super::tools::{APPROVE_DOC, DbTools, Failed, PENDING_TTL_MINUTES, uuid_arg};
+use super::tools::{
+    APPROVE_DOC, DbTools, Failed, PENDING_TTL_MINUTES, record_url_for, users_setup_url_for,
+    uuid_arg,
+};
 use super::turn::{ConfirmRequest, ToolOutput};
 use crate::arconte_documents::{export_in_tx, reprocess_in_tx, reprocessable};
 use crate::capability::Principal;
@@ -31,12 +36,17 @@ use crate::chat_console::{
 use crate::custom_objects::{load_by_api_name, object_not_found};
 use crate::error::ApiError;
 use crate::modules::console_licence;
+use crate::onboarding::create_user_in_tx;
 use crate::orders::{
     ORDER_NUMBER, OrderAction, next_status, preview_action, readable_customer_name,
     transition_in_tx,
 };
-use crate::permission_sets::begin;
-use crate::records::soft_delete_or_restore_in_tx;
+use crate::permission_sets::{begin, existing_key, internal};
+use crate::records::{
+    create_in_tx, preview_create_in_tx, preview_update_in_tx, soft_delete_or_restore_in_tx,
+    update_in_tx,
+};
+use crate::validation::MAX_DISPLAY_NAME_CHARS;
 
 pub const REPROCESS_DOC: &str = "arconte.reprocess_doc";
 pub const EXPORT_DOCS: &str = "arconte.export_docs";
@@ -45,6 +55,8 @@ pub const CLOSE_THREAD: &str = "console.close_thread";
 pub const REOPEN_THREAD: &str = "console.reopen_thread";
 pub const TAKE_CONTROL: &str = "console.take_control";
 pub const RETURN_CONTROL: &str = "console.return_control";
+pub const CREATE_RECORD: &str = "records.create";
+pub const UPDATE_RECORD: &str = "records.update";
 pub const DELETE_RECORD: &str = "records.delete";
 pub const RESTORE_RECORD: &str = "records.restore";
 pub const CONFIRM_ORDER: &str = "orders.confirm";
@@ -52,9 +64,10 @@ pub const CANCEL_ORDER: &str = "orders.cancel";
 pub const ROLLBACK_ORDER: &str = "orders.rollback";
 pub const SHIP_ORDER: &str = "orders.ship";
 pub const DELIVER_ORDER: &str = "orders.deliver";
+pub const CREATE_USER: &str = "users.create";
 
 /// Every write tool VantiOS can propose today, in the order the catalogue offers them.
-pub(super) const WRITE_KEYS: [&str; 15] = [
+pub(super) const WRITE_KEYS: [&str; 18] = [
     APPROVE_DOC,
     REPROCESS_DOC,
     EXPORT_DOCS,
@@ -63,6 +76,8 @@ pub(super) const WRITE_KEYS: [&str; 15] = [
     REOPEN_THREAD,
     TAKE_CONTROL,
     RETURN_CONTROL,
+    CREATE_RECORD,
+    UPDATE_RECORD,
     DELETE_RECORD,
     RESTORE_RECORD,
     CONFIRM_ORDER,
@@ -70,11 +85,13 @@ pub(super) const WRITE_KEYS: [&str; 15] = [
     ROLLBACK_ORDER,
     SHIP_ORDER,
     DELIVER_ORDER,
+    CREATE_USER,
 ];
 
 /// Most documents one export proposal may name.
 const MAX_EXPORT_IDS: usize = 100;
 const MAX_NAME_CHARS: usize = 60;
+const MAX_USER_SETS: usize = 100;
 
 pub(super) fn is_write(tool: &str) -> bool {
     WRITE_KEYS.contains(&tool)
@@ -89,6 +106,8 @@ pub fn label(tool: &str) -> Option<&'static str> {
         REOPEN_THREAD => "Preparando la reapertura de la conversación...",
         TAKE_CONTROL => "Preparando la toma de control de la conversación...",
         RETURN_CONTROL => "Preparando la devolución de la conversación al bot...",
+        CREATE_RECORD => "Preparando la creación del registro...",
+        UPDATE_RECORD => "Preparando la edición del registro...",
         DELETE_RECORD => "Preparando el borrado del registro...",
         RESTORE_RECORD => "Preparando la restauración del registro...",
         CONFIRM_ORDER => "Preparando la confirmación del pedido...",
@@ -96,6 +115,7 @@ pub fn label(tool: &str) -> Option<&'static str> {
         ROLLBACK_ORDER => "Preparando la vuelta a borrador del pedido...",
         SHIP_ORDER => "Preparando el envío del pedido...",
         DELIVER_ORDER => "Preparando la entrega del pedido...",
+        CREATE_USER => "Preparando la creación del usuario...",
         _ => return None,
     })
 }
@@ -168,6 +188,21 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
                 "unassign": {"type": "boolean", "description": "Dejarla también sin persona asignada."},
             }, "required": ["conversation_id"]}),
         ),
+        CREATE_RECORD => (
+            "Propone crear un registro en un objeto (excepto pedidos). Validá los campos con meta.describe_object antes de llamarla. No lo crea: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "object": object,
+                "data": {"type": "object", "description": "Campos a cargar por su apiName (incluí Name si el objeto lo pide)."},
+            }, "required": ["object", "data"]}),
+        ),
+        UPDATE_RECORD => (
+            "Propone editar campos editables de un registro existente (excepto pedidos). No lo guarda: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "object": object,
+                "id": {"type": "string", "description": "UUID del registro."},
+                "data": {"type": "object", "description": "Campos a modificar por su apiName."},
+            }, "required": ["object", "id", "data"]}),
+        ),
         DELETE_RECORD => (
             "Propone borrar un registro (borrado lógico, se puede restaurar). No lo borra: la persona tiene que confirmarlo en pantalla.",
             json!({"type": "object", "properties": {
@@ -181,6 +216,15 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
                 "object": object,
                 "id": {"type": "string", "description": "UUID del registro."},
             }, "required": ["object", "id"]}),
+        ),
+        CREATE_USER => (
+            "Propone crear un usuario de la organización (con contraseña pendiente de definir). No lo crea: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "email": {"type": "string", "description": "Correo electrónico del usuario."},
+                "name": {"type": "string", "description": "Nombre visible del usuario."},
+                "role_key": {"type": "string", "description": "Clave opcional del rol a asignar."},
+                "permission_set_keys": {"type": "array", "items": {"type": "string"}, "description": "Claves opcionales de conjuntos de permisos."},
+            }, "required": ["email", "name"]}),
         ),
         _ => return None,
     })
@@ -281,6 +325,8 @@ impl DbTools {
             ASSIGN_THREAD => self.draft_assign(&mut tx, args).await?,
             CLOSE_THREAD | REOPEN_THREAD => self.draft_close(&mut tx, args, tool).await?,
             TAKE_CONTROL | RETURN_CONTROL => self.draft_control(&mut tx, args, tool).await?,
+            CREATE_RECORD => self.draft_create_record(&mut tx, args).await?,
+            UPDATE_RECORD => self.draft_update_record(&mut tx, args).await?,
             DELETE_RECORD | RESTORE_RECORD => {
                 self.draft_record(&mut tx, args, tool == DELETE_RECORD)
                     .await?
@@ -288,6 +334,7 @@ impl DbTools {
             CONFIRM_ORDER | CANCEL_ORDER | ROLLBACK_ORDER | SHIP_ORDER | DELIVER_ORDER => {
                 self.draft_order(&mut tx, args, tool).await?
             }
+            CREATE_USER => self.draft_create_user(&mut tx, args).await?,
             _ => return Err(Failed::new("Esa herramienta no existe.")),
         };
         let expires_at = chrono::Utc::now() + chrono::Duration::minutes(PENDING_TTL_MINUTES);
@@ -324,6 +371,8 @@ impl DbTools {
                 title: draft.title,
                 summary: draft.summary,
             })),
+            visual_report: None,
+            activate_tools: Vec::new(),
         })
     }
 
@@ -612,6 +661,175 @@ impl DbTools {
             },
         })
     }
+
+    async fn draft_create_record(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
+        let api_name = self.object_name(args)?;
+        let input = data_object(args)?;
+        let (object, normalized) =
+            preview_create_in_tx(tx, &self.principal, &api_name, input).await?;
+        let name = normalized
+            .get(crate::records::ALWAYS_READABLE)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let title = name.map_or_else(
+            || format!("Crear registro en {}", object.label),
+            |n| format!("Crear {} «{}»", object.label, clip_name(n)),
+        );
+        let keys: Vec<&str> = normalized.keys().take(5).map(String::as_str).collect();
+        let summary = if keys.is_empty() {
+            object.label.clone()
+        } else {
+            format!("{} · Campos: {}", object.label, keys.join(", "))
+        };
+        Ok(Draft {
+            payload: json!({"object": object.api_name, "data": normalized}),
+            title,
+            summary,
+        })
+    }
+
+    async fn draft_update_record(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
+        let api_name = self.object_name(args)?;
+        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
+        let input = data_object(args)?;
+        let (object, row, _after, changed) =
+            preview_update_in_tx(tx, &self.principal, &api_name, id, input).await?;
+        if changed.is_empty() {
+            return Err(Failed::new("No hay cambios para aplicar en ese registro."));
+        }
+        let name = row
+            .data()
+            .get(crate::records::ALWAYS_READABLE)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(clip_name);
+        let title = name.map_or_else(
+            || format!("Editar registro de {}", object.label),
+            |n| format!("Editar «{n}»"),
+        );
+        Ok(Draft {
+            payload: json!({"object": object.api_name, "id": row.id.to_string(), "data": input}),
+            title,
+            summary: format!("{} · Campos: {}", object.label, changed.join(", ")),
+        })
+    }
+
+    async fn draft_create_user(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
+        let raw_email = args
+            .get("email")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| Failed::new("Indicá el correo electrónico del usuario."))?;
+        let clean_email = canonical_email(raw_email)
+            .ok_or_else(|| Failed::new("El correo electrónico no es válido."))?;
+        if !vantegrate_core_mailer::is_deliverable_address(&clean_email) {
+            return Err(Failed::new(
+                "El correo electrónico no puede recibir correos.",
+            ));
+        }
+        let clean_name = args
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| Failed::new("Indicá el nombre del usuario."))?;
+        if clean_name.chars().count() > MAX_DISPLAY_NAME_CHARS {
+            return Err(Failed::new("El nombre es demasiado largo."));
+        }
+        if tx
+            .find_user_by_email(&clean_email)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .is_some()
+        {
+            return Err(Failed::new("Ya existe un usuario con ese correo."));
+        }
+        let role_key = match args.get("role_key") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let rk = v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| Failed::new("La clave del rol no es válida."))?;
+                if tx
+                    .find_role_id_by_key(rk)
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?
+                    .is_none()
+                {
+                    return Err(Failed::new("No encontré ese rol en la organización."));
+                }
+                Some(rk.to_string())
+            }
+        };
+        let mut keys = Vec::new();
+        match args.get("permission_set_keys") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(list)) if list.len() <= MAX_USER_SETS => {
+                for raw in list {
+                    let key = raw
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            Failed::new("Una clave de conjunto de permisos no es válida.")
+                        })?;
+                    existing_key(key)?;
+                    if tx
+                        .find_permission_set_id(key)
+                        .await
+                        .map_err(|e| ApiError::internal(&e))?
+                        .is_none()
+                    {
+                        return Err(Failed::new("No encontré uno de los conjuntos de permisos."));
+                    }
+                    if !keys.iter().any(|k: &String| k == key) {
+                        keys.push(key.to_string());
+                    }
+                }
+            }
+            Some(Value::Array(_)) => {
+                return Err(Failed::new("Indicaste demasiados conjuntos de permisos."));
+            }
+            Some(_) => {
+                return Err(Failed::new(
+                    "permission_set_keys debe ser una lista de claves.",
+                ));
+            }
+        }
+        let mut details = vec![clean_email.clone()];
+        if let Some(ref rk) = role_key {
+            details.push(format!("rol {rk}"));
+        }
+        if !keys.is_empty() {
+            details.push(plural(keys.len(), "conjunto", "conjuntos"));
+        }
+        Ok(Draft {
+            payload: json!({
+                "email": clean_email,
+                "name": clean_name,
+                "role_key": role_key,
+                "permission_set_keys": keys,
+            }),
+            title: format!("Crear usuario «{}»", clip_name(clean_name)),
+            summary: details.join(" · "),
+        })
+    }
+}
+
+fn data_object(args: &Value) -> Result<&Map<String, Value>, Failed> {
+    let obj = args
+        .get("data")
+        .and_then(Value::as_object)
+        .ok_or_else(|| Failed::new("Indicá los campos en `data`."))?;
+    if obj.is_empty() {
+        return Err(Failed::new("Indicá al menos un campo en `data`."));
+    }
+    Ok(obj)
 }
 
 /// The order action a tool key stands for.
@@ -738,6 +956,14 @@ fn preview(conv: &ChatConversation) -> String {
         )
 }
 
+async fn navigation_for(
+    tx: &mut TenantTx,
+    principal: &Principal,
+) -> Result<NavigationDto, ApiError> {
+    let rows = tx.navigation_rows().await.map_err(|e| internal(&e))?;
+    Ok(crate::navigation::assemble_navigation(&rows, principal))
+}
+
 /// Runs a confirmed write of this module as the caller, inside the confirming transaction. The
 /// stored payload is read again and every check of the REST route runs again.
 pub(super) async fn execute(
@@ -753,6 +979,7 @@ pub(super) async fn execute(
             ApiError::module_not_licensed(vantegrate_core_types::modules::SELLIUM_CHAT)
         })
     };
+    let mut link: Option<(String, String)> = None;
     let summary = match action.tool_name.as_str() {
         REPROCESS_DOC => {
             let row =
@@ -845,6 +1072,58 @@ pub(super) async fn execute(
                 _ => format!("Pedido {number} marcado como entregado."),
             }
         }
+        CREATE_RECORD => {
+            let object = payload
+                .get("object")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid_payload)?;
+            let data = payload
+                .get("data")
+                .and_then(Value::as_object)
+                .ok_or_else(invalid_payload)?;
+            let (obj, row) = create_in_tx(tx, principal, object, data, Some(&origin)).await?;
+            let nav = navigation_for(tx, principal).await?;
+            link = record_url_for(&nav, &obj.api_name, row.id)
+                .map(|url| (format!("Abrir {}", obj.label), url));
+            let name = row
+                .data()
+                .get(crate::records::ALWAYS_READABLE)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(clip_name);
+            name.map_or_else(
+                || format!("Registro de {} creado.", obj.label),
+                |n| format!("Registro «{n}» creado."),
+            )
+        }
+        UPDATE_RECORD => {
+            let id = payload_uuid(payload, "id")?;
+            let object = payload
+                .get("object")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid_payload)?;
+            let data = payload
+                .get("data")
+                .and_then(Value::as_object)
+                .ok_or_else(invalid_payload)?;
+            let (obj, row, _changed) =
+                update_in_tx(tx, principal, object, id, data, Some(&origin)).await?;
+            let nav = navigation_for(tx, principal).await?;
+            link = record_url_for(&nav, &obj.api_name, row.id)
+                .map(|url| (format!("Abrir {}", obj.label), url));
+            let name = row
+                .data()
+                .get(crate::records::ALWAYS_READABLE)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(clip_name);
+            name.map_or_else(
+                || format!("Registro de {} actualizado.", obj.label),
+                |n| format!("Registro «{n}» actualizado."),
+            )
+        }
         DELETE_RECORD | RESTORE_RECORD => {
             let id = payload_uuid(payload, "id")?;
             let object = payload
@@ -864,6 +1143,42 @@ pub(super) async fn execute(
                 if deleting { "borrado" } else { "restaurado" }
             )
         }
+        CREATE_USER => {
+            let email = payload
+                .get("email")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid_payload)?;
+            let name = payload
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid_payload)?;
+            let role_key = payload.get("role_key").and_then(Value::as_str);
+            let permission_set_keys = match payload.get("permission_set_keys") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(arr)) => arr
+                    .iter()
+                    .map(|v| v.as_str().map(str::to_string).ok_or_else(invalid_payload))
+                    .collect::<Result<Vec<_>, _>>()?,
+                Some(_) => return Err(invalid_payload()),
+            };
+            let created = create_user_in_tx(
+                tx,
+                actor,
+                email,
+                name,
+                role_key,
+                &permission_set_keys,
+                Some(&origin),
+            )
+            .await?;
+            link = users_setup_url_for(&principal.capabilities)
+                .map(|url| ("Abrir Usuarios".to_string(), url.to_string()));
+            format!(
+                "Usuario «{}» ({}) creado.",
+                clip_name(&created.display_name),
+                created.email
+            )
+        }
         _ => {
             return Err(ApiError::conflict(
                 super::actions::UNKNOWN_ACTION,
@@ -871,5 +1186,5 @@ pub(super) async fn execute(
             ));
         }
     };
-    Ok(WriteDone { summary })
+    Ok(WriteDone { summary, link })
 }

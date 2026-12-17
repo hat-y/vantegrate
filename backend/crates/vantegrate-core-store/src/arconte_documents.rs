@@ -225,6 +225,101 @@ fn series_bucket(weekly: bool) -> &'static str {
     if weekly { "week" } else { "day" }
 }
 
+/// Dimension by which `arconte_analyze` groups documents or lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArconteAnalyzeGroup {
+    Supplier,
+    Month,
+    Day,
+    Status,
+    DocumentType,
+    Currency,
+    Item,
+}
+
+/// Document status filter for `arconte_analyze`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArconteAnalyzeStatus {
+    All,
+    ApprovedOrExported,
+    Exact(String),
+}
+
+/// Filter and grouping inputs for `TenantTx::arconte_analyze` (all values bound as parameters).
+#[derive(Debug, Clone)]
+pub struct ArconteAnalyzeFilter {
+    pub group_by: ArconteAnalyzeGroup,
+    pub since: Option<DateTime<Utc>>,
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+    pub status: ArconteAnalyzeStatus,
+    pub supplier: Option<String>,
+    pub currency: Option<String>,
+    pub limit: i64,
+}
+
+/// One aggregated row returned by `TenantTx::arconte_analyze`.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct ArconteAnalyzeRow {
+    pub bucket: String,
+    pub currency: String,
+    pub documents: i64,
+    /// Exact NUMERIC text with 2 decimals.
+    pub total: String,
+    /// Exact NUMERIC text with 2 decimals (avg document total, or avg unit price for `Item`).
+    pub average: String,
+    /// Sum of line quantities for `Item`, `None` for document-level groups.
+    pub quantity: Option<String>,
+}
+
+/// Complete analytics result plus global summary over the exact same filtered set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArconteAnalyzeReport {
+    pub rows: Vec<ArconteAnalyzeRow>,
+    pub total_documents: i64,
+    pub totals_by_currency: Vec<(String, i64, String)>,
+}
+
+fn push_analyze_filters(q: &mut QueryBuilder<'_, Postgres>, f: &ArconteAnalyzeFilter) {
+    q.push(" WHERE d.deleted_at IS NULL");
+    if let Some(since) = f.since {
+        q.push(" AND d.created_at >= ").push_bind(since);
+    }
+    if let Some(from) = f.from {
+        q.push(" AND COALESCE(d.issue_date, (d.created_at AT TIME ZONE '")
+            .push(ARCONTE_BUSINESS_TIMEZONE)
+            .push("')::date) >= ")
+            .push_bind(from);
+    }
+    if let Some(to) = f.to {
+        q.push(" AND COALESCE(d.issue_date, (d.created_at AT TIME ZONE '")
+            .push(ARCONTE_BUSINESS_TIMEZONE)
+            .push("')::date) <= ")
+            .push_bind(to);
+    }
+    match &f.status {
+        ArconteAnalyzeStatus::All => {}
+        ArconteAnalyzeStatus::ApprovedOrExported => {
+            q.push(" AND d.status IN ('approved', 'exported')");
+        }
+        ArconteAnalyzeStatus::Exact(status) => {
+            q.push(" AND d.status = ").push_bind(status.clone());
+        }
+    }
+    if let Some(supplier) = &f.supplier {
+        let pattern = like_pattern(supplier);
+        q.push(" AND (d.supplier_name ILIKE ")
+            .push_bind(pattern.clone())
+            .push(" OR d.supplier_tax_id ILIKE ")
+            .push_bind(pattern)
+            .push(")");
+    }
+    if let Some(currency) = &f.currency {
+        q.push(" AND upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS')) = ")
+            .push_bind(currency.to_uppercase());
+    }
+}
+
 /// Figures of one calendar month (business timezone) of the VantiOS statistics tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArconteMonthRow {
@@ -1218,6 +1313,90 @@ impl TenantTx {
             sums.push((currency, in_currency.len() as i64, total));
         }
         Ok((found, sums, total))
+    }
+
+    /// Runs flexible SQL aggregations over `arconte_documents` (and `arconte_document_lines` for
+    /// [`ArconteAnalyzeGroup::Item`]) inside the caller's [`TenantTx`] with PostgreSQL RLS.
+    pub async fn arconte_analyze(
+        &mut self,
+        f: &ArconteAnalyzeFilter,
+    ) -> Result<ArconteAnalyzeReport, StoreError> {
+        let mut count_q = QueryBuilder::new("SELECT count(*) FROM arconte_documents d");
+        push_analyze_filters(&mut count_q, f);
+        let total_documents: i64 = count_q.build_query_scalar().fetch_one(&mut **self).await?;
+
+        let mut totals_q = QueryBuilder::new(
+            "SELECT upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS')) AS currency, \
+                    count(*) AS documents, \
+                    round(COALESCE(sum(d.total_amount), 0), 2)::text AS total \
+             FROM arconte_documents d",
+        );
+        push_analyze_filters(&mut totals_q, f);
+        totals_q.push(" GROUP BY 1 ORDER BY count(*) DESC, 1");
+        let totals_by_currency: Vec<(String, i64, String)> =
+            totals_q.build_query_as().fetch_all(&mut **self).await?;
+
+        let rows: Vec<ArconteAnalyzeRow> = if f.group_by == ArconteAnalyzeGroup::Item {
+            let mut q = QueryBuilder::new(
+                "SELECT btrim(l.description) AS bucket, \
+                        upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS')) AS currency, \
+                        count(DISTINCT d.id) AS documents, \
+                        round(COALESCE(sum(l.amount), 0), 2)::text AS total, \
+                        round(COALESCE(avg(l.unit_price), 0), 2)::text AS average, \
+                        round(COALESCE(sum(l.quantity), 0), 2)::text AS quantity \
+                 FROM arconte_document_lines l \
+                 JOIN arconte_documents d ON d.id = l.document_id AND d.tenant_id = l.tenant_id",
+            );
+            push_analyze_filters(&mut q, f);
+            q.push(" AND NULLIF(btrim(l.description), '') IS NOT NULL")
+                .push(" GROUP BY 1, 2 ORDER BY COALESCE(sum(l.amount), 0) DESC, 1, 2 LIMIT ")
+                .push_bind(f.limit);
+            q.build_query_as().fetch_all(&mut **self).await?
+        } else {
+            let bucket_expr = match f.group_by {
+                ArconteAnalyzeGroup::Supplier => {
+                    "COALESCE(NULLIF(btrim(d.supplier_name), ''), 'Sin proveedor')".to_string()
+                }
+                ArconteAnalyzeGroup::Month => format!(
+                    "to_char(date_trunc('month', COALESCE(d.issue_date::timestamp, d.created_at AT TIME ZONE '{ARCONTE_BUSINESS_TIMEZONE}')), 'YYYY-MM')"
+                ),
+                ArconteAnalyzeGroup::Day => format!(
+                    "to_char(COALESCE(d.issue_date, (d.created_at AT TIME ZONE '{ARCONTE_BUSINESS_TIMEZONE}')::date), 'YYYY-MM-DD')"
+                ),
+                ArconteAnalyzeGroup::Status => "d.status".to_string(),
+                ArconteAnalyzeGroup::DocumentType => {
+                    "COALESCE(NULLIF(btrim(d.document_type), ''), 'Sin tipo')".to_string()
+                }
+                ArconteAnalyzeGroup::Currency => {
+                    "upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS'))".to_string()
+                }
+                ArconteAnalyzeGroup::Item => unreachable!(),
+            };
+            let order_by = match f.group_by {
+                ArconteAnalyzeGroup::Month | ArconteAnalyzeGroup::Day => "1 ASC, 2 ASC",
+                ArconteAnalyzeGroup::Status => "count(*) DESC, 1, 2",
+                _ => "COALESCE(sum(d.total_amount), 0) DESC, 1, 2",
+            };
+            let mut q = QueryBuilder::new(format!(
+                "SELECT {bucket_expr} AS bucket, \
+                        upper(COALESCE(NULLIF(btrim(d.currency), ''), 'ARS')) AS currency, \
+                        count(*) AS documents, \
+                        round(COALESCE(sum(d.total_amount), 0), 2)::text AS total, \
+                        round(COALESCE(avg(d.total_amount), 0), 2)::text AS average, \
+                        NULL::text AS quantity \
+                 FROM arconte_documents d"
+            ));
+            push_analyze_filters(&mut q, f);
+            q.push(format!(" GROUP BY 1, 2 ORDER BY {order_by} LIMIT "))
+                .push_bind(f.limit);
+            q.build_query_as().fetch_all(&mut **self).await?
+        };
+
+        Ok(ArconteAnalyzeReport {
+            rows,
+            total_documents,
+            totals_by_currency,
+        })
     }
 }
 

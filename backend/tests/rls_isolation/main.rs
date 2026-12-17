@@ -679,6 +679,7 @@ async fn migrator_is_not_privileged_but_owns_the_schema() {
             "ai_pending_actions",
             "ai_run_contexts",
             "ai_run_events",
+            "ai_saved_artifacts",
             "ai_tenant_profiles",
             "ai_tenant_settings",
             "ai_threads",

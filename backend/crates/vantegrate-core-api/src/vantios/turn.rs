@@ -23,7 +23,9 @@ use uuid::Uuid;
 use vantegrate_core_outbound::{
     LlmChunk, LlmError, LlmMessage, LlmProvider, LlmRequest, LlmToolCall, LlmToolDef,
 };
-use vantegrate_core_types::vantios::{VantiosEvent, VantiosToolStatus, VantiosToolTraceDto};
+use vantegrate_core_types::vantios::{
+    VantiosEvent, VantiosToolStatus, VantiosToolTraceDto, VantiosVisualReportDto,
+};
 
 use super::pricing::{Price, cost_with_price};
 use super::tools::tool_label;
@@ -57,7 +59,7 @@ const MAX_PENDING_EVENTS: usize = 2_000;
 pub type ClientTx = mpsc::Sender<Result<Bytes, Infallible>>;
 
 /// What a tool hands back.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ToolOutput {
     pub status: VantiosToolStatus,
     /// Short Spanish line for the person ("8 documentos").
@@ -67,6 +69,10 @@ pub struct ToolOutput {
     pub sources: Vec<String>,
     /// A write the person has to confirm before it runs (the tool only stored it).
     pub confirm: Option<Box<ConfirmRequest>>,
+    /// Declarative visual report generated during this tool call (emitted via `VISUAL_REPORT` SSE).
+    pub visual_report: Option<Box<VantiosVisualReportDto>>,
+    /// Additional authorized tool definitions to activate for subsequent rounds of this turn.
+    pub activate_tools: Vec<LlmToolDef>,
 }
 
 /// What `ACTION_CONFIRM_REQUIRED` carries.
@@ -112,6 +118,7 @@ pub struct Finalized {
     pub trace: Vec<VantiosToolTraceDto>,
     pub ledger: Vec<LedgerCall>,
     pub tool_calls: Vec<ToolCallDetail>,
+    pub visual_reports: Vec<VantiosVisualReportDto>,
 }
 
 #[derive(Debug)]
@@ -333,6 +340,9 @@ struct RunState {
     tool_seq: u32,
     /// A write is waiting for the person: the model gets one more round to say so, with no tools.
     awaiting_confirmation: bool,
+    visual_reports: Vec<VantiosVisualReportDto>,
+    /// Tool definitions currently active in this turn; expands when `apps.enable_tools` runs.
+    active_tools: Vec<LlmToolDef>,
 }
 
 fn message_chars(m: &LlmMessage) -> usize {
@@ -398,7 +408,10 @@ where
         client_gone: false,
         replay_incomplete: false,
     };
-    let mut state = RunState::default();
+    let mut state = RunState {
+        active_tools: input.tools.clone(),
+        ..RunState::default()
+    };
     let end = run_loop(provider, tools, &mut emitter, &mut state, &input).await;
     finish(&mut emitter, state, end, &input).await;
 }
@@ -440,6 +453,7 @@ async fn finish<S: RunStore>(
             trace: state.trace,
             ledger: state.ledger,
             tool_calls: state.details,
+            visual_reports: state.visual_reports,
         })
         .await;
     let terminal = match (end, finalized) {
@@ -508,7 +522,7 @@ where
     for round in 0..=MAX_TOOL_ROUNDS {
         // The last round offers no tools: the model has to answer with what it has.
         let offered = if round < MAX_TOOL_ROUNDS && !state.awaiting_confirmation {
-            input.tools.clone()
+            state.active_tools.clone()
         } else {
             Vec::new()
         };
@@ -696,6 +710,8 @@ where
             content: "La herramienta pedida no existe o el usuario no tiene permiso para usarla. No se ejecutó.".to_string(),
             sources: Vec::new(),
             confirm: None,
+            visual_report: None,
+            activate_tools: Vec::new(),
         }
     } else {
         match parse_arguments(&call.arguments) {
@@ -740,7 +756,16 @@ where
             Some(output.sources.clone())
         },
     });
-    let result_sent = emitter
+    if output.status == VantiosToolStatus::Ok && !output.activate_tools.is_empty() {
+        for def in output.activate_tools {
+            if input.catalog.contains(&def.name)
+                && !state.active_tools.iter().any(|t| t.name == def.name)
+            {
+                state.active_tools.push(def);
+            }
+        }
+    }
+    let mut result_sent = emitter
         .emit(VantiosEvent::ToolCallResult {
             call_id,
             status: output.status,
@@ -748,6 +773,10 @@ where
             summary: output.summary,
         })
         .await;
+    if let Some(report) = output.visual_report {
+        state.visual_reports.push((*report).clone());
+        result_sent = emitter.emit(VantiosEvent::VisualReport { report }).await && result_sent;
+    }
     if let Some(confirm) = output.confirm {
         state.awaiting_confirmation = true;
         // The pending action is already stored: its event is persisted for replay even when the
@@ -792,6 +821,8 @@ fn parse_arguments(raw: &str) -> Result<Value, ToolOutput> {
             content: "Los argumentos no son un objeto JSON válido. Volvé a intentar con argumentos válidos.".to_string(),
             sources: Vec::new(),
             confirm: None,
+            visual_report: None,
+            activate_tools: Vec::new(),
         }),
     }
 }
@@ -839,6 +870,8 @@ mod tests {
                 content: "<<<DATO>>> ...".into(),
                 sources: vec!["Documentos de Arconte".into()],
                 confirm: None,
+                visual_report: None,
+                activate_tools: Vec::new(),
             }
         }
     }
@@ -1197,6 +1230,8 @@ mod tests {
                     title: "Aprobar DOC-1".into(),
                     summary: "Norte · $ 1,00".into(),
                 })),
+                visual_report: None,
+                activate_tools: Vec::new(),
             }
         }
     }
@@ -1367,5 +1402,161 @@ mod tests {
             "{:?}",
             names(&shared)
         );
+    }
+
+    #[tokio::test]
+    async fn visual_report_tool_emits_sse_and_persists_in_finalized() {
+        struct Reporting;
+        impl ToolExecutor for Reporting {
+            async fn execute(&mut self, _tool: &str, _args: &Value) -> ToolOutput {
+                ToolOutput {
+                    status: VantiosToolStatus::Ok,
+                    summary: "Compras por mes".into(),
+                    content: "<<<DATO>>> ok".into(),
+                    sources: vec!["Análisis de Arconte".into()],
+                    confirm: None,
+                    visual_report: Some(Box::new(VantiosVisualReportDto {
+                        id: "rep-1".into(),
+                        app_slug: "arconte".into(),
+                        title: "Compras por mes".into(),
+                        period_label: "Últimos 90 días".into(),
+                        currency: "ARS".into(),
+                        document_count: 12,
+                        chart_type: "bar_line".into(),
+                        view_mode: Some("full_report".into()),
+                        sample_warning: None,
+                        kpis: vec![],
+                        primary_series: vec![],
+                        breakdown_label: "Proveedor".into(),
+                        breakdown: vec![],
+                        refresh_query: vantegrate_core_types::vantios::VantiosVisualQuerySpecDto {
+                            source: "arconte".into(),
+                            group_by: "supplier".into(),
+                            days: Some(90),
+                            months: None,
+                            from: None,
+                            to: None,
+                            status: None,
+                            supplier: None,
+                            currency: None,
+                            chart_type: Some("bar_line".into()),
+                            view_mode: Some("full_report".into()),
+                            limit: Some(20),
+                        },
+                        generated_at: "2026-12-16T12:00:00+00:00".into(),
+                    })),
+                    activate_tools: Vec::new(),
+                }
+            }
+        }
+        let provider = FakeProvider::new(vec![
+            Ok(vec![
+                Ok(call(
+                    "c1",
+                    "ui.render_stats",
+                    "{\"source\":\"arconte\",\"group_by\":\"supplier\"}",
+                )),
+                Ok(usage(1, 0, 1)),
+                Ok(done()),
+            ]),
+            Ok(vec![
+                Ok(text("Acá tenés el gráfico.")),
+                Ok(usage(1, 0, 1)),
+                Ok(done()),
+            ]),
+        ]);
+        let store = MemStore::default();
+        let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(64);
+        drive(
+            &provider,
+            &mut Reporting,
+            store.clone(),
+            tx,
+            input(&["ui.render_stats"]),
+        )
+        .await;
+        while rx.try_recv().is_ok() {}
+        let shared = std::mem::take(&mut *store.0.lock().unwrap());
+        assert_eq!(
+            names(&shared),
+            [
+                "TOOL_CALL_START",
+                "TOOL_CALL_RESULT",
+                "VISUAL_REPORT",
+                "TEXT_MESSAGE_DELTA",
+                "RUN_FINISHED"
+            ]
+        );
+        let done = shared.finalized.expect("finalized");
+        assert_eq!(done.visual_reports.len(), 1);
+        assert_eq!(done.visual_reports[0].id, "rep-1");
+    }
+
+    #[tokio::test]
+    async fn enabling_a_toolset_adds_authorized_definitions_to_next_round_and_blocks_unauthorized()
+    {
+        struct Enabling;
+        impl ToolExecutor for Enabling {
+            async fn execute(&mut self, tool: &str, _args: &Value) -> ToolOutput {
+                if tool == "apps.enable_tools" {
+                    return ToolOutput {
+                        status: VantiosToolStatus::Ok,
+                        summary: "Sellium habilitado".into(),
+                        content: "<<<DATO>>> ok".into(),
+                        sources: Vec::new(),
+                        confirm: None,
+                        visual_report: None,
+                        activate_tools: vec![
+                            LlmToolDef {
+                                name: "sellium.panel".into(),
+                                description: String::new(),
+                                parameters: serde_json::json!({"type": "object"}),
+                            },
+                            LlmToolDef {
+                                name: "users.list".into(),
+                                description: String::new(),
+                                parameters: serde_json::json!({"type": "object"}),
+                            },
+                        ],
+                    };
+                }
+                ToolOutput {
+                    status: VantiosToolStatus::Ok,
+                    summary: "Panel leído".into(),
+                    content: "<<<DATO>>> panel".into(),
+                    sources: Vec::new(),
+                    confirm: None,
+                    visual_report: None,
+                    activate_tools: Vec::new(),
+                }
+            }
+        }
+        let provider = FakeProvider::new(vec![
+            Ok(vec![
+                Ok(call("c1", "apps.enable_tools", r#"{"toolset":"sellium"}"#)),
+                Ok(done()),
+            ]),
+            Ok(vec![Ok(call("c2", "sellium.panel", "{}")), Ok(done())]),
+            Ok(vec![Ok(text("Listo.")), Ok(done())]),
+        ]);
+        let store = MemStore::default();
+        let (tx, mut rx) = mpsc::channel::<Result<Bytes, Infallible>>(64);
+        let mut run_input = input(&["nav.get_menu", "apps.enable_tools"]);
+        // Only `sellium.panel` is authorized in the catalog; `users.list` must be filtered out.
+        run_input.catalog.push("sellium.panel".into());
+        drive(&provider, &mut Enabling, store.clone(), tx, run_input).await;
+        while rx.try_recv().is_ok() {}
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 3);
+        let r0_tools: Vec<&str> = requests[0].tools.iter().map(|t| t.name.as_str()).collect();
+        let r1_tools: Vec<&str> = requests[1].tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(r0_tools, ["nav.get_menu", "apps.enable_tools"]);
+        assert_eq!(
+            r1_tools,
+            ["nav.get_menu", "apps.enable_tools", "sellium.panel"],
+            "appends authorized tool after initial tools to preserve prompt cache prefix"
+        );
+        let shared = std::mem::take(&mut *store.0.lock().unwrap());
+        assert_eq!(shared.finalized.unwrap().content.as_deref(), Some("Listo."));
     }
 }

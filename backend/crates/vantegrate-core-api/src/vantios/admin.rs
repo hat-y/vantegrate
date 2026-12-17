@@ -60,7 +60,7 @@ use crate::capability::Principal;
 use crate::error::ApiError;
 use crate::modules::{RequireModule, Vantios};
 use crate::permission_sets::{begin, internal};
-use crate::vantios_prompt::{NUCLEO_VERSION, VantiosApp};
+use crate::vantios_prompt::{NUCLEO_VERSION, VantiosApp, core_layers_for_modules};
 
 const SECTION: &str = "vantios";
 const MICRO_PER_CENT: i128 = 10_000;
@@ -866,6 +866,7 @@ async fn read_profile(
         draft: draft.as_ref().map(|p| version_dto(p, &names)),
         nucleo_version: NUCLEO_VERSION.to_string(),
         tenant_name,
+        core_layers: core_layers_for_modules(&guard.principal.modules),
     }))
 }
 

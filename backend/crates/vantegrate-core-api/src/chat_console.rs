@@ -809,9 +809,13 @@ pub(crate) async fn list_for_assistant(
     licence: &ConsoleLicence,
     status: Option<&str>,
     search: Option<&str>,
+    cursor: Option<&str>,
     limit: i64,
-) -> Result<Vec<ChatConversation>, ApiError> {
+) -> Result<(Vec<ChatConversation>, Option<String>), ApiError> {
     let mut filter = ConversationFilter::default();
+    if let Some(raw) = cursor {
+        filter.after = Some(decode_conversation_cursor(raw)?);
+    }
     match status {
         None => {}
         Some("open") => filter.is_closed = Some(false),
@@ -841,7 +845,11 @@ pub(crate) async fn list_for_assistant(
         .list_chat_conversations(&filter, limit)
         .await
         .map_err(|e| internal(&e))?;
-    Ok(page.items)
+    let next_cursor = page
+        .has_more
+        .then(|| page.items.last().map(encode_conversation_cursor))
+        .flatten();
+    Ok((page.items, next_cursor))
 }
 
 /// Whether a list/counts/folders request runs in Arconte scope: always for a tenant without

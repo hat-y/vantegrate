@@ -216,6 +216,7 @@ const READ_GROUPS: [(&str, &[&str]); 4] = [
             "arconte.get_doc",
             "arconte.insights",
             "arconte.purchase_prices",
+            "arconte.analyze",
         ],
     ),
     (

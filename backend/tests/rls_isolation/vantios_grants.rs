@@ -7,7 +7,7 @@
 use super::*;
 use vantegrate_core_types::vantios::{
     TOOL_ARCONTE_READ, TOOL_CONSOLE_READ, TOOL_CONVERSATIONS, TOOL_KNOWLEDGE, TOOL_MODELS,
-    TOOL_RECORDS_READ, TOOL_SELLIUM_READ, VANTIOS_TOOLS,
+    TOOL_RECORDS_READ, TOOL_SELLIUM_READ, TOOL_USERS_READ, TOOL_VISUAL_STATS, VANTIOS_TOOLS,
 };
 
 /// The four read grants of migration 0060 (S6).
@@ -73,6 +73,8 @@ fn all_four() -> Vec<String> {
             **t != TOOL_MODELS
                 && **t != TOOL_CONVERSATIONS
                 && **t != TOOL_KNOWLEDGE
+                && **t != TOOL_VISUAL_STATS
+                && **t != TOOL_USERS_READ
                 && !READ_GRANTS.contains(t)
         })
         .map(|t| (*t).to_string())
@@ -125,7 +127,10 @@ async fn the_seed_gives_the_vantios_tools_models_and_conversations_grants_to_set
         )
         .bind(set)
     };
-    assert_eq!(count(id).fetch_one(&mut *tx).await.unwrap(), 11);
+    assert_eq!(
+        count(id).fetch_one(&mut *tx).await.unwrap(),
+        i64::try_from(VANTIOS_TOOLS.len()).unwrap()
+    );
     let reads: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM permission_set_grants WHERE permission_set_id = $1 \
          AND resource_type = 'tool' AND resource_key = ANY($2) AND actions_mask = 1024",

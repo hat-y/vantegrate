@@ -15,8 +15,8 @@ use vantegrate_core_types::vantios::{
     TOOL_ARCONTE_APPROVE, TOOL_ARCONTE_EXPORT, TOOL_ARCONTE_REPROCESS, TOOL_CONSOLE_ASSIGN,
     TOOL_CONSOLE_CLOSE, TOOL_CONSOLE_REOPEN, TOOL_CONSOLE_RETURN_CONTROL,
     TOOL_CONSOLE_TAKE_CONTROL, TOOL_ORDERS_CANCEL, TOOL_ORDERS_CONFIRM, TOOL_ORDERS_DELIVER,
-    TOOL_ORDERS_ROLLBACK, TOOL_ORDERS_SHIP, TOOL_RECORDS_DELETE, TOOL_RECORDS_RESTORE,
-    VantiosActionGroup,
+    TOOL_ORDERS_ROLLBACK, TOOL_ORDERS_SHIP, TOOL_RECORDS_CREATE, TOOL_RECORDS_DELETE,
+    TOOL_RECORDS_RESTORE, TOOL_RECORDS_UPDATE, TOOL_USERS_CREATE, VantiosActionGroup,
 };
 
 /// What the REST route of the screen asks of the person.
@@ -145,6 +145,22 @@ const ORDERS_ROLLBACK: RequiredCapability = RequiredCapability {
     setup_manage_bypasses: false,
 };
 
+const ANY_OBJECT_CREATE: RequiredCapability = RequiredCapability {
+    resource_type: ResourceType::Object,
+    resource_key: None,
+    action: Action::Create,
+    also: None,
+    setup_manage_bypasses: false,
+};
+
+const ANY_OBJECT_EDIT: RequiredCapability = RequiredCapability {
+    resource_type: ResourceType::Object,
+    resource_key: None,
+    action: Action::Edit,
+    also: None,
+    setup_manage_bypasses: false,
+};
+
 const ANY_OBJECT_DELETE: RequiredCapability = RequiredCapability {
     resource_type: ResourceType::Object,
     resource_key: None,
@@ -158,7 +174,7 @@ const B: VantiosActionGroup = VantiosActionGroup::B;
 const C: VantiosActionGroup = VantiosActionGroup::C;
 
 /// Every action, in the order Setup lists them (by app).
-pub(crate) const CATALOG: [ActionSpec; 15] = [
+pub(crate) const CATALOG: [ActionSpec; 18] = [
     ActionSpec {
         key: "arconte.approve_doc",
         grant: TOOL_ARCONTE_APPROVE,
@@ -249,6 +265,28 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
         risk_note: "El bot vuelve a responder solo; se puede volver a tomar el control.",
     },
     ActionSpec {
+        key: "records.create",
+        grant: TOOL_RECORDS_CREATE,
+        app: "records",
+        label: "Crear registro",
+        description: "Crea un registro en cualquier objeto sobre el que la persona pueda crear (excepto pedidos).",
+        group: A,
+        capability: ANY_OBJECT_CREATE,
+        reversible: false,
+        risk_note: "Crea un registro nuevo en la organización; luego se puede editar o borrar.",
+    },
+    ActionSpec {
+        key: "records.update",
+        grant: TOOL_RECORDS_UPDATE,
+        app: "records",
+        label: "Editar registro",
+        description: "Modifica campos editables de un registro en cualquier objeto sobre el que la persona pueda editar.",
+        group: A,
+        capability: ANY_OBJECT_EDIT,
+        reversible: true,
+        risk_note: "Actualiza los valores del registro y deja registro en la auditoría.",
+    },
+    ActionSpec {
         key: "records.delete",
         grant: TOOL_RECORDS_DELETE,
         app: "records",
@@ -325,6 +363,17 @@ pub(crate) const CATALOG: [ActionSpec; 15] = [
         reversible: false,
         risk_note: "Un pedido entregado es un estado final y no se puede cambiar.",
     },
+    ActionSpec {
+        key: "users.create",
+        grant: TOOL_USERS_CREATE,
+        app: "users",
+        label: "Crear usuario",
+        description: "Crea un usuario nuevo en la organización con su rol y conjuntos de permisos.",
+        group: C,
+        capability: cap(ResourceType::Setup, SETUP_KEY, Action::Manage),
+        reversible: false,
+        risk_note: "Habilita una cuenta nueva en la organización; queda pendiente de definir contraseña.",
+    },
 ];
 
 impl ActionSpec {
@@ -368,9 +417,9 @@ mod tests {
     }
 
     #[test]
-    fn the_catalogue_has_the_fifteen_actions_with_unique_keys_and_apps() {
+    fn the_catalogue_has_all_actions_with_unique_keys_and_apps() {
         let keys: BTreeSet<&str> = CATALOG.iter().map(|a| a.key).collect();
-        assert_eq!(keys.len(), 15);
+        assert_eq!(keys.len(), 18);
         for a in &CATALOG {
             assert!(a.key.starts_with(&format!("{}.", a.app)), "{}", a.key);
             assert!(!a.label.is_empty() && !a.description.is_empty() && !a.risk_note.is_empty());
@@ -395,7 +444,7 @@ mod tests {
         let grants: Vec<&str> = CATALOG.iter().map(|a| a.grant).collect();
         assert_eq!(grants, VANTIOS_ACTION_TOOLS, "same keys, same order");
         let unique: BTreeSet<&str> = grants.iter().copied().collect();
-        assert_eq!(unique.len(), 15);
+        assert_eq!(unique.len(), 18);
         for a in &CATALOG {
             assert!(
                 a.grant.starts_with(&format!("vantios-{}-", a.app)),
