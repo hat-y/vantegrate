@@ -7,9 +7,6 @@
  */
 
 import { Suspense, type ReactNode } from 'react';
-import dynamic from 'next/dynamic';
-
-const AgentPersonalityControl = dynamic(() => import('./AgentPersonalityControl'));
 import { ChatConsoleModeProvider } from './ChatConsoleMode';
 import ChatConsoleInbox from './ChatConsoleInbox';
 import ChatConsoleLayout from './ChatConsoleLayout';
@@ -36,7 +33,6 @@ export default function ChatConsoleShellView({
             <ChatConsoleInbox
               mode={mode}
               basePath={basePath}
-              headerActions={mode === 'sellium' ? <AgentPersonalityControl /> : undefined}
             />
           </Suspense>
         }
