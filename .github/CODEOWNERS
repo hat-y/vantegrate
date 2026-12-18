@@ -1,13 +1,46 @@
-# Propiedad estricta de Vantegrate Core (Monorepo equipo de 8)
-/AGENTS.md                          @vantegrate/core-leads
-/DESIGN.md                          @vantegrate/core-leads
-/docs/architecture/                 @vantegrate/core-leads
-/packages/design-tokens/            @vantegrate/core-leads
-/apps/web/src/core/                 @vantegrate/core-leads
-/backend/crates/vantegrate-core-*   @vantegrate/core-leads
-/backend/tests/rls_isolation/       @vantegrate/core-leads
+# Archivos que requieren revisión humana en todo PR, incluidos los de agentes.
+# El repo es personal (hat-y/vantegrate): los teams @vantegrate/* no resuelven acá,
+# así que el dueño es @hat-y hasta que el repo pase a la organización.
+# GitHub aplica la última regla que coincide; no hay regla por defecto a propósito.
 
-# Carpetas por cliente (solo configuración: TOML/metadata, grants, licencias, branding)
-/tenants/sapsa/                     @vantegrate/sapsa-team
-/tenants/porala/                    @vantegrate/porala-team
-/tenants/bravik/               @vantegrate/core-leads
+# Lo que decide qué pasa: checks, CI, revisión e instrucciones de agentes
+/.github/                           @hat-y
+/scripts/check.sh                   @hat-y
+/scripts/contracts/                 @hat-y
+/scripts/e2e/                       @hat-y
+/AGENTS.md                          @hat-y
+/REVIEW.md                          @hat-y
+/apps/web/AGENTS.md                 @hat-y
+/apps/web/CLAUDE.md                 @hat-y
+
+# Deploy e infraestructura: un merge a main despliega o escribe en producción
+/deploy/                            @hat-y
+/ops/                               @hat-y
+/docker-compose.yml                 @hat-y
+/mise.toml                          @hat-y
+/backend/Dockerfile                 @hat-y
+
+# Datos y aislamiento multi-tenant: migraciones aplicadas no se deshacen
+/backend/migrations/                @hat-y
+/backend/db/                        @hat-y
+/backend/tests/rls_isolation/       @hat-y
+
+# Core inmutable y contratos compartidos
+/DESIGN.md                          @hat-y
+/docs/architecture/                 @hat-y
+/packages/design-tokens/            @hat-y
+/apps/web/src/core/                 @hat-y
+/backend/crates/vantegrate-core-*   @hat-y
+/typeshare.toml                     @hat-y
+
+# Separación por cliente: una regla por cliente, en su carpeta y en su archivo de despliegue.
+# Hoy todas van a @hat-y; cuando exista el team de cada cliente, se cambia solo su línea.
+# Un cliente nuevo agrega aquí sus dos líneas en el mismo PR que lo da de alta.
+/tenants/                           @hat-y
+/tenants/acme/                      @hat-y
+/tenants/bravik/                    @hat-y
+/tenants/globex/                    @hat-y
+/tenants/sapsa/                     @hat-y
+/tenants/porala/                    @hat-y
+/deploy/tenants/bravik.toml         @hat-y
+/deploy/tenants/clisa.toml          @hat-y
