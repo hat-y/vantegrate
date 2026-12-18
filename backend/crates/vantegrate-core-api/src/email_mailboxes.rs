@@ -10,7 +10,9 @@
 //! Nothing secret is stored: the mail reaches a mailbox by forwarding to its alias. An unknown or
 //! another tenant's mailbox is 404 `EMAIL_MAILBOX_NOT_FOUND`; a repeated key is 409
 //! `EMAIL_MAILBOX_KEY_TAKEN`; an own address already used by any mailbox of any tenant is 409
-//! `EMAIL_ADDRESS_TAKEN` (the detail never says whose).
+//! `EMAIL_ADDRESS_TAKEN` (the detail never says whose). Every accepted create, update and delete
+//! writes a `setup_audit_trail` row (section `email_mailboxes`) in its own transaction; a key whose
+//! alias would pass the 64 octets of an address's local part is 400 `VALIDATION_ERROR` (`/key`).
 
 use axum::Json;
 use axum::Router;
@@ -20,14 +22,16 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use serde_json::{Map, Value};
 use uuid::Uuid;
+use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::email_mailboxes::{
     MailboxChanges, MailboxRow, MailboxWriteError, MessageRow, NewMailbox,
 };
+use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::email_mailbox::{
     EmailDiscardedDto, EmailMailboxDto, EmailMailboxesDto, EmailMessageDto, EmailMessagesDto,
-    PLATFORM_MAX_ATTACHMENT_BYTES, PLATFORM_MAX_ATTACHMENTS, PURPOSES, TOOL_EMAIL_MAILBOX,
-    is_valid_key, normalize_address,
+    MAX_LOCAL_PART, PLATFORM_MAX_ATTACHMENT_BYTES, PLATFORM_MAX_ATTACHMENTS, PURPOSES,
+    TOOL_EMAIL_MAILBOX, is_valid_key, normalize_address,
 };
 use vantegrate_core_types::grants::{Action, ResourceType};
 
@@ -69,6 +73,31 @@ pub(crate) fn alias_address(config: &Config, tenant_slug: &str, key: &str) -> Op
     let (local, domain) = config.email_inbound_address.as_deref()?.split_once('@')?;
     Some(format!("{local}+{tenant_slug}.{key}@{domain}"))
 }
+
+/// Whether `<local>+<slug>.<key>` fits the 64 octets an address's local part may have (RFC 5321);
+/// always true without a global inbox (there is no alias then).
+fn alias_fits(global: Option<&str>, tenant_slug: &str, key: &str) -> bool {
+    let Some((local, _)) = global.and_then(|g| g.split_once('@')) else {
+        return true;
+    };
+    local.len() + 1 + tenant_slug.len() + 1 + key.len() <= MAX_LOCAL_PART
+}
+
+/// The fields of a mailbox an audit row keeps: names, purpose, limits and its own address, never
+/// any mail content.
+fn audit_summary(row: &MailboxRow) -> Value {
+    serde_json::json!({
+        "key": row.key,
+        "name": row.name,
+        "purpose": row.purpose,
+        "ownAddress": row.own_address,
+        "maxAttachments": row.max_attachments,
+        "maxAttachmentBytes": row.max_attachment_bytes,
+    })
+}
+
+const AUDIT_SECTION: &str = "email_mailboxes";
+const AUDIT_TARGET: &str = "email_mailbox";
 
 fn dto(config: &Config, tenant_slug: &str, row: MailboxRow) -> EmailMailboxDto {
     EmailMailboxDto {
@@ -168,11 +197,26 @@ fn limit(
     }
 }
 
-fn parse_fields(config: &Config, body: &Bytes, creating: bool) -> Result<Fields, ApiError> {
+fn parse_fields(
+    config: &Config,
+    tenant_slug: &str,
+    body: &Bytes,
+    creating: bool,
+) -> Result<Fields, ApiError> {
     let map = object(body)?;
     let mut errors = Vec::new();
     let key = if creating {
         match text(&map, "key") {
+            Some(k)
+                if is_valid_key(k)
+                    && !alias_fits(config.email_inbound_address.as_deref(), tenant_slug, k) =>
+            {
+                errors.push(field(
+                    "/key",
+                    "La dirección de esta casilla superaría los 64 caracteres que admite el correo antes de la @: usá una clave más corta.",
+                ));
+                None
+            }
             Some(k) if is_valid_key(k) => Some(k.to_string()),
             _ => {
                 errors.push(field(
@@ -283,6 +327,29 @@ fn write_error(e: MailboxWriteError) -> ApiError {
     }
 }
 
+/// One `setup_audit_trail` row, in the change's own transaction.
+async fn audit(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    action: &str,
+    key: &str,
+    before: Option<&MailboxRow>,
+    after: Option<&MailboxRow>,
+) -> Result<(), ApiError> {
+    let (before, after) = (before.map(audit_summary), after.map(audit_summary));
+    tx.insert_setup_audit(&SetupAuditEntry {
+        actor: principal.user.id,
+        action,
+        section: AUDIT_SECTION,
+        target_type: AUDIT_TARGET,
+        target_key: key,
+        before: before.as_ref(),
+        after: after.as_ref(),
+    })
+    .await
+    .map_err(|e| internal(&e))
+}
+
 // ---- Handlers -------------------------------------------------------------------------------
 
 async fn list(
@@ -309,7 +376,7 @@ async fn create(
     body: Bytes,
 ) -> Result<(StatusCode, Json<EmailMailboxDto>), ApiError> {
     require(&principal)?;
-    let fields = parse_fields(&state.config, &body, true)?;
+    let fields = parse_fields(&state.config, principal.tenant.slug(), &body, true)?;
     let key = fields.key.as_deref().unwrap_or_default();
     let mut tx = begin(&state, &principal.tenant).await?;
     let row = tx
@@ -323,6 +390,7 @@ async fn create(
         })
         .await
         .map_err(write_error)?;
+    audit(&mut tx, &principal, "create", &row.key, None, Some(&row)).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     let slug = principal.tenant.slug();
     Ok((StatusCode::CREATED, Json(dto(&state.config, slug, row))))
@@ -352,8 +420,13 @@ async fn replace(
 ) -> Result<Json<EmailMailboxDto>, ApiError> {
     require(&principal)?;
     let id = parse_id(&id)?;
-    let fields = parse_fields(&state.config, &body, false)?;
+    let fields = parse_fields(&state.config, principal.tenant.slug(), &body, false)?;
     let mut tx = begin(&state, &principal.tenant).await?;
+    let before = tx
+        .find_email_mailbox(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
     let row = tx
         .update_email_mailbox(
             id,
@@ -368,6 +441,15 @@ async fn replace(
         .await
         .map_err(write_error)?
         .ok_or_else(not_found)?;
+    audit(
+        &mut tx,
+        &principal,
+        "update",
+        &row.key,
+        Some(&before),
+        Some(&row),
+    )
+    .await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(dto(&state.config, principal.tenant.slug(), row)))
 }
@@ -380,6 +462,11 @@ async fn remove(
     require(&principal)?;
     let id = parse_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
+    let before = tx
+        .find_email_mailbox(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
     if !tx
         .delete_email_mailbox(id)
         .await
@@ -387,6 +474,15 @@ async fn remove(
     {
         return Err(not_found());
     }
+    audit(
+        &mut tx,
+        &principal,
+        "delete",
+        &before.key,
+        Some(&before),
+        None,
+    )
+    .await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -410,4 +506,25 @@ async fn messages(
     Ok(Json(EmailMessagesDto {
         messages: rows.into_iter().map(message_dto).collect(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_alias_must_fit_the_64_octets_of_a_local_part() {
+        let global = Some("intake@mail.example.test");
+        let slug = "s".repeat(40);
+        // "intake" (6) + "+" + 40 + "." + key = 48 + key.
+        assert!(alias_fits(global, &slug, &"k".repeat(16)), "exactly 64");
+        assert!(!alias_fits(global, &slug, &"k".repeat(17)), "65");
+        assert!(alias_fits(global, "acme", &"k".repeat(31)));
+        assert!(
+            !alias_fits(global, &"s".repeat(63), "k"),
+            "72 with a 6-letter inbox"
+        );
+        // No global inbox, no alias, no limit.
+        assert!(alias_fits(None, &slug, &"k".repeat(31)));
+    }
 }

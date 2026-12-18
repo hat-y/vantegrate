@@ -58,6 +58,20 @@ pub fn is_valid_key(value: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 
+/// `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`: a tenant slug, as `tenants.slug` allows it (up to 63
+/// characters); the part of an alias before the mailbox key.
+pub fn is_valid_tenant_slug(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let edge = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    (1..=63).contains(&bytes.len())
+        && bytes.first().is_some_and(edge)
+        && bytes.last().is_some_and(edge)
+        && bytes.iter().all(|b| edge(b) || *b == b'-')
+}
+
+/// Longest local part (before the `@`) of an address: RFC 5321, 64 octets.
+pub const MAX_LOCAL_PART: usize = 64;
+
 /// The lowercase form of an email address, or `None` when it is not a plain `local@domain`
 /// (one `@`, no spaces, brackets, quotes or separators, a dotted domain; at most 254 characters).
 pub fn normalize_address(raw: &str) -> Option<String> {

@@ -42,7 +42,7 @@ use vantegrate_core_types::email_mailbox::{
     InboundEmailDocumentDto, InboundEmailRequest, InboundEmailResponse,
     REASON_EMAIL_INTAKE_DISABLED, REASON_FORWARDING_CONFIRMATION, REASON_MODULE_NOT_LICENSED,
     REASON_NO_VALID_ATTACHMENTS, REASON_UNKNOWN_RECIPIENT, RESULT_CREATED, RESULT_IGNORED,
-    is_valid_key, normalize_address,
+    is_valid_key, is_valid_tenant_slug, normalize_address,
 };
 use vantegrate_core_types::modules;
 
@@ -456,7 +456,7 @@ fn alias_parts(global: &str, address: &str) -> Option<(String, String)> {
     }
     let tag = local.strip_prefix(g_local)?.strip_prefix('+')?;
     let (slug, key) = tag.split_once('.')?;
-    (is_valid_key(key) && is_valid_key(slug)).then(|| (slug.to_string(), key.to_string()))
+    (is_valid_key(key) && is_valid_tenant_slug(slug)).then(|| (slug.to_string(), key.to_string()))
 }
 
 /// The global inbox itself or one of its `+tag` forms: never somebody's own address.
@@ -739,6 +739,24 @@ mod tests {
             parts("intake+acme-2.compras-b@mail.example.test"),
             Some(("acme-2".into(), "compras-b".into()))
         );
+        // A tenant slug may be up to 63 characters (the mailbox key stays at 31).
+        let long = format!("a{}z", "b-".repeat(30));
+        assert_eq!(long.len(), 62);
+        assert_eq!(
+            parts(&format!("intake+{long}.facturas@mail.example.test")),
+            Some((long.clone(), "facturas".into()))
+        );
+        let longest = "s".repeat(63);
+        assert_eq!(
+            parts(&format!("intake+{longest}.k@mail.example.test")),
+            Some((longest, "k".into()))
+        );
+        assert_eq!(
+            parts(&format!("intake+{}.k@mail.example.test", "s".repeat(64))),
+            None
+        );
+        assert_eq!(parts("intake+-acme.k@mail.example.test"), None);
+        assert_eq!(parts("intake+acme-.k@mail.example.test"), None);
         for no in [
             "intake@mail.example.test",
             "intake+acme@mail.example.test",

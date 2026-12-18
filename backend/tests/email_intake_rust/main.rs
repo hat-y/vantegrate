@@ -20,6 +20,7 @@ mod stub;
 
 mod acceptance;
 mod config;
+mod followups;
 mod mailboxes;
 
 use base64::Engine;
