@@ -1223,6 +1223,84 @@ export interface EmailChangeTokenInfo {
 	expiresAt: string;
 }
 
+/**
+ * An attachment that was not taken, and why (`ARCONTE_FILE_TYPE_NOT_SUPPORTED`,
+ * `ARCONTE_FILE_TOO_LARGE`, `ARCONTE_FILE_EMPTY`, `EMAIL_TOO_MANY_ATTACHMENTS`).
+ */
+export interface EmailDiscardedDto {
+	code: string;
+	attachmentIndex: number;
+}
+
+/** `POST /api/v1/admin/email-mailboxes`: the limits default to the platform ceilings. */
+export interface EmailMailboxCreateRequest {
+	key: string;
+	name: string;
+	purpose: string;
+	ownAddress?: string;
+	maxAttachments?: number;
+	maxAttachmentBytes?: number;
+}
+
+/**
+ * One mailbox of the tenant. `alias_address` is its address in the platform's global inbox
+ * (`<local>+<tenant slug>.<key>@<domain>`), read-only.
+ */
+export interface EmailMailboxDto {
+	id: string;
+	key: string;
+	name: string;
+	purpose: string;
+	ownAddress?: string;
+	aliasAddress: string;
+	maxAttachments: number;
+	maxAttachmentBytes: number;
+	platformMaxAttachments: number;
+	platformMaxAttachmentBytes: number;
+}
+
+/**
+ * `PUT /api/v1/admin/email-mailboxes/{id}`: a full replacement of everything but the key; an
+ * absent `ownAddress` clears it.
+ */
+export interface EmailMailboxUpdateRequest {
+	name: string;
+	purpose: string;
+	ownAddress?: string;
+	maxAttachments: number;
+	maxAttachmentBytes: number;
+}
+
+/** `GET /api/v1/admin/email-mailboxes`. */
+export interface EmailMailboxesDto {
+	mailboxes: EmailMailboxDto[];
+	platformMaxAttachments: number;
+	platformMaxAttachmentBytes: number;
+}
+
+/** One received mail of a mailbox, with its result. Never the body or the files. */
+export interface EmailMessageDto {
+	id: string;
+	/** RFC 3339 UTC instant. */
+	receivedAt: string;
+	messageId: string;
+	from: string;
+	subject: string;
+	/** `created` or `ignored`. */
+	result: string;
+	/** Why nothing was created (`ignored`), else absent. */
+	reason?: string;
+	documentsCreated: number;
+	discarded: EmailDiscardedDto[];
+	/** The code of a Gmail/Outlook forwarding confirmation. */
+	confirmationCode?: string;
+}
+
+/** `GET /api/v1/admin/email-mailboxes/{id}/messages`: newest first. */
+export interface EmailMessagesDto {
+	messages: EmailMessageDto[];
+}
+
 /** `PATCH /api/v1/users/:id/permission-sets/:key` body: the member must be present, `null` clears. */
 export interface ExpirationRequest {
 	expirationDate?: string;
@@ -1345,6 +1423,32 @@ export interface Group {
 /** `GET /api/v1/permission-set-groups` response. */
 export interface GroupsResponse {
 	groups: Group[];
+}
+
+/** An Arconte document created (or already existing) from an attachment. */
+export interface InboundEmailDocumentDto {
+	documentId: string;
+	fileName: string;
+	attachmentIndex: number;
+}
+
+/** `POST /api/v1/webhooks/inbound-email`: what n8n transports. */
+export interface InboundEmailRequest {
+	/** The envelope recipients (the addresses the mail was delivered to). */
+	recipients: string[];
+	/** The raw RFC 822 message, base64. */
+	rawMessage: string;
+}
+
+/** 202 answer of the inbound webhook. */
+export interface InboundEmailResponse {
+	documents: InboundEmailDocumentDto[];
+	discarded: EmailDiscardedDto[];
+	/**
+	 * Why nothing was created (`UNKNOWN_RECIPIENT`, `FORWARDING_CONFIRMATION`,
+	 * `MODULE_NOT_LICENSED`, `EMAIL_INTAKE_DISABLED`, `NO_VALID_ATTACHMENTS`), else absent.
+	 */
+	ignoredReason?: string;
 }
 
 /**
