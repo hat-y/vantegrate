@@ -20,6 +20,7 @@ mod stub;
 
 mod acceptance;
 mod config;
+mod mailboxes;
 
 use base64::Engine;
 use hmac::{Hmac, Mac};
@@ -35,7 +36,9 @@ pub(crate) const GLOBEX: &str = "globex.localhost";
 /// The platform's own host: the webhook is not a tenant's, n8n posts it once for everybody.
 pub(crate) const PLATFORM: &str = "localhost";
 pub(crate) const ARCONTE: &str = "/api/v1/arconte";
-pub(crate) const MAILBOX: &str = "/api/v1/admin/email-mailbox";
+pub(crate) const MAILBOXES: &str = "/api/v1/admin/email-mailboxes";
+/// The key of the mailbox most tests register (alias `<local>+<slug>.facturas@<domain>`).
+pub(crate) const KEY: &str = "facturas";
 pub(crate) const INBOUND: &str = "/api/v1/webhooks/inbound-email";
 pub(crate) const GRANT: &str = "tool.email-mailbox:execute";
 /// Platform ceilings (L5/A12): 10 attachments per mail and Arconte's 4 MiB upload limit.
@@ -54,11 +57,12 @@ pub(crate) fn unique(prefix: &str) -> String {
     format!("{prefix}{}", &Uuid::now_v7().simple().to_string()[12..])
 }
 
-/// `<local>+<slug>@<domain>` of the global inbox (`EMAIL_INBOUND_ADDRESS`).
-pub(crate) fn alias_of(host: &str) -> String {
+/// `<local>+<tenant slug>.<key>@<domain>`: the alias of one mailbox in the global inbox
+/// (`EMAIL_INBOUND_ADDRESS`).
+pub(crate) fn alias_of(host: &str, key: &str) -> String {
     let global = env("EMAIL_INBOUND_ADDRESS");
     let (local, domain) = global.split_once('@').expect("EMAIL_INBOUND_ADDRESS");
-    format!("{local}+{}@{domain}", slug(host))
+    format!("{local}+{}.{key}@{domain}", slug(host))
 }
 
 pub(crate) struct Raw {
@@ -269,36 +273,117 @@ pub(crate) async fn reset_settings() {
     .unwrap();
 }
 
-/// The tenant's own mailbox back to "no own address, platform ceilings".
+/// Every mailbox of the tenant deleted through the API: back to "no mailboxes".
 pub(crate) async fn reset_mailbox(host: &str) {
     let t = admin(host).await;
-    put_mailbox(host, &t, None, CEILING_ATTACHMENTS, CEILING_BYTES)
-        .await
-        .ok(200);
+    let list = get(host, MAILBOXES, &t).await.ok(200);
+    for m in list["mailboxes"].as_array().expect("mailboxes") {
+        let path = format!("{MAILBOXES}/{}", m["id"].as_str().unwrap());
+        let res = api(Method::DELETE, host, &path, Some(&t), None).await;
+        assert_eq!(
+            res.status.as_u16(),
+            204,
+            "{}",
+            String::from_utf8_lossy(&res.bytes)
+        );
+    }
 }
 
-pub(crate) async fn put_mailbox(
+/// The body of `POST /admin/email-mailboxes` (`purpose` is `arconte`, today's only destination).
+pub(crate) fn mailbox_body(
+    key: &str,
+    own: Option<&str>,
+    max_attachments: i64,
+    max_bytes: i64,
+) -> Value {
+    let mut body = json!({
+        "key": key, "name": format!("Casilla {key}"), "purpose": "arconte",
+        "maxAttachments": max_attachments, "maxAttachmentBytes": max_bytes,
+    });
+    if let Some(own) = own {
+        body["ownAddress"] = json!(own);
+    }
+    body
+}
+
+/// `POST /admin/email-mailboxes`.
+pub(crate) async fn create_mailbox(
     host: &str,
     token: &str,
+    key: &str,
     own: Option<&str>,
     max_attachments: i64,
     max_bytes: i64,
 ) -> Raw {
-    let mut body = json!({ "maxAttachments": max_attachments, "maxAttachmentBytes": max_bytes });
-    if let Some(own) = own {
-        body["ownAddress"] = json!(own);
-    }
-    api(Method::PUT, host, MAILBOX, Some(token), Some(body)).await
+    let body = mailbox_body(key, own, max_attachments, max_bytes);
+    api(Method::POST, host, MAILBOXES, Some(token), Some(body)).await
 }
 
-/// A new own address for the tenant, stored through the API (ceilings untouched).
-pub(crate) async fn register_own_address(host: &str) -> String {
+/// `PUT /admin/email-mailboxes/{id}`: a full replacement of name, purpose, own address (absent
+/// clears it) and limits. The `key` is the mailbox's identity (it is in the alias): the body has
+/// none and it never changes.
+pub(crate) async fn put_mailbox(
+    host: &str,
+    token: &str,
+    id: &str,
+    own: Option<&str>,
+    max_attachments: i64,
+    max_bytes: i64,
+) -> Raw {
+    let mut body = mailbox_body("ignored", own, max_attachments, max_bytes);
+    body.as_object_mut().unwrap().remove("key");
+    body["name"] = json!("Casilla de prueba");
+    api(
+        Method::PUT,
+        host,
+        &format!("{MAILBOXES}/{id}"),
+        Some(token),
+        Some(body),
+    )
+    .await
+}
+
+pub(crate) struct Mb {
+    pub id: String,
+    pub own: String,
+    pub alias: String,
+}
+
+/// A mailbox with `key` and a new own address, created through the API with the ceilings.
+pub(crate) async fn register_mailbox(host: &str, key: &str) -> Mb {
     let t = admin(host).await;
     let own = format!("{}@clientes.example.test", unique("facturas-"));
-    put_mailbox(host, &t, Some(&own), CEILING_ATTACHMENTS, CEILING_BYTES)
+    let made = create_mailbox(
+        host,
+        &t,
+        key,
+        Some(&own),
+        CEILING_ATTACHMENTS,
+        CEILING_BYTES,
+    )
+    .await
+    .ok(201);
+    Mb {
+        id: made["id"].as_str().unwrap().to_string(),
+        own,
+        alias: made["aliasAddress"].as_str().unwrap().to_string(),
+    }
+}
+
+/// The tenant's only mailbox (`KEY`): every other one is deleted first.
+pub(crate) async fn register_own_address(host: &str) -> Mb {
+    reset_mailbox(host).await;
+    register_mailbox(host, KEY).await
+}
+
+/// `GET /admin/email-mailboxes/{id}/messages`: the mailbox's recent mail, newest first.
+pub(crate) async fn messages(host: &str, token: &str, id: &str) -> Vec<Value> {
+    get(host, &format!("{MAILBOXES}/{id}/messages"), token)
         .await
-        .ok(200);
-    own
+        .ok(200)["messages"]
+        .as_array()
+        .expect("messages")
+        .clone()
 }
 
 // ---- documents ----------------------------------------------------------------------------------

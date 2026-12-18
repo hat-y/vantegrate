@@ -2,13 +2,13 @@
 
 use super::*;
 
-async fn setup_acme(model: &str) -> (String, String) {
+async fn setup_acme(model: &str) -> (String, Mb) {
     stub::ensure();
     reset_settings().await;
     configure(ACME, model, true).await;
     reset_mailbox(ACME).await;
-    let own = register_own_address(ACME).await;
-    (admin(ACME).await, own)
+    let mb = register_own_address(ACME).await;
+    (admin(ACME).await, mb)
 }
 
 fn reasons(body: &Value) -> Vec<(String, i64)> {
@@ -32,7 +32,8 @@ fn reasons(body: &Value) -> Vec<(String, i64)> {
 async fn a4_a_signed_mail_to_the_own_address_creates_a_processing_email_document_with_its_reading_queued()
  {
     // `slow/*` keeps the reading running for 12 s: the document is still `processing` below.
-    let (t, own) = setup_acme("slow/hold").await;
+    let (t, mb) = setup_acme("slow/hold").await;
+    let own = mb.own.clone();
     let before = footprint(ACME).await;
     let (id, file) = (message_id(), pdf(&unique("own-")));
     let raw = mail(
@@ -61,8 +62,8 @@ async fn a4_a_signed_mail_to_the_own_address_creates_a_processing_email_document
     assert_eq!(doc["fileSize"], file.len() as i64);
     let reference = doc["sourceReference"].as_str().unwrap();
     assert!(
-        reference.contains(&id) && reference.ends_with(":0"),
-        "message-id and attachment index: {reference}"
+        reference.contains(&id) && reference.contains(&mb.id) && reference.ends_with(":0"),
+        "mailbox, message-id and attachment index: {reference}"
     );
     let stored = get(ACME, &format!("{ARCONTE}/documents/{}/file", docs[0]), &t).await;
     assert_eq!(stored.status, 200);
@@ -89,14 +90,14 @@ async fn a4_a_signed_mail_to_the_own_address_creates_a_processing_email_document
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a5_the_alias_of_the_global_inbox_picks_the_tenant_and_the_sender_never_does() {
-    let (_t, _own) = setup_acme("read/good").await;
-    reset_mailbox(GLOBEX).await;
-    let globex_own = register_own_address(GLOBEX).await;
+    let (_t, acme_mb) = setup_acme("read/good").await;
+    let globex_own = register_own_address(GLOBEX).await.own;
     configure(GLOBEX, "read/good", true).await;
     let (acme_before, globex_before) = (footprint(ACME).await, footprint(GLOBEX).await);
 
     // A sender that is globex's own address writes to acme's alias: it is acme's document.
-    let alias = alias_of(ACME);
+    let alias = acme_mb.alias.clone();
+    assert_eq!(alias, alias_of(ACME, KEY));
     let raw = mail(
         &globex_own,
         &alias,
@@ -117,7 +118,10 @@ async fn a5_the_alias_of_the_global_inbox_picks_the_tenant_and_the_sender_never_
     // Recipients that match nobody: 202, a reason, and no document in either tenant.
     for nobody in [
         "nadie@clientes.example.test".to_string(),
-        alias_of("inexistente.localhost"),
+        alias_of("inexistente.localhost", KEY),
+        alias_of(ACME, "no-existe"),
+        // The old alias without a mailbox key picks nobody: the key is part of the address.
+        env("EMAIL_INBOUND_ADDRESS").replacen('@', "+acme@", 1),
         env("EMAIL_INBOUND_ADDRESS"),
     ] {
         let raw = mail(
@@ -144,7 +148,8 @@ async fn a5_the_alias_of_the_global_inbox_picks_the_tenant_and_the_sender_never_
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a6_an_invalid_signature_is_401_and_creates_nothing() {
-    let (_t, own) = setup_acme("read/good").await;
+    let (_t, mb) = setup_acme("read/good").await;
+    let own = mb.own;
     let before = footprint(ACME).await;
     let raw = mail(
         "proveedor@ferreteria.example.test",
@@ -210,7 +215,8 @@ async fn a6_an_invalid_signature_is_401_and_creates_nothing() {
 async fn a7_with_email_intake_or_the_arconte_module_off_the_mail_is_ignored_and_nothing_is_created()
 {
     let _licence = licence_guard::LicenceGuard::new("globex", "arconte");
-    let (t, own) = setup_acme("read/good").await;
+    let (t, mb) = setup_acme("read/good").await;
+    let own = mb.own;
     let raw = mail(
         "proveedor@ferreteria.example.test",
         &own,
@@ -236,7 +242,7 @@ async fn a7_with_email_intake_or_the_arconte_module_off_the_mail_is_ignored_and_
     assert_eq!(footprint(ACME).await, before);
 
     // Module off: globex has a mailbox and the feature on, but no `arconte` licence.
-    let globex_own = register_own_address(GLOBEX).await;
+    let globex_own = register_own_address(GLOBEX).await.own;
     sqlx::query("INSERT INTO tenant_modules (tenant_id, module_key) SELECT id, 'arconte' FROM tenants WHERE slug = 'globex' ON CONFLICT DO NOTHING")
         .execute(&sql().await)
         .await
@@ -274,7 +280,8 @@ async fn a7_with_email_intake_or_the_arconte_module_off_the_mail_is_ignored_and_
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a8_the_same_mail_twice_creates_one_document_per_attachment() {
-    let (t, own) = setup_acme("read/good").await;
+    let (t, mb) = setup_acme("read/good").await;
+    let own = mb.own;
     let (first, second) = (pdf(&unique("two-a-")), pdf(&unique("two-b-")));
     let id = message_id();
     let raw = mail(
@@ -329,8 +336,9 @@ async fn a8_the_same_mail_twice_creates_one_document_per_attachment() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a9_unsupported_and_oversized_attachments_are_discarded_and_a_mail_without_valid_ones_creates_nothing()
  {
-    let (t, own) = setup_acme("read/good").await;
-    put_mailbox(ACME, &t, Some(&own), CEILING_ATTACHMENTS, 4096)
+    let (t, mb) = setup_acme("read/good").await;
+    let own = mb.own;
+    put_mailbox(ACME, &t, &mb.id, Some(&own), CEILING_ATTACHMENTS, 4096)
         .await
         .ok(200);
     let zip = Attachment {
@@ -404,13 +412,14 @@ async fn a9_unsupported_and_oversized_attachments_are_discarded_and_a_mail_witho
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a10_a_mail_lands_only_in_the_tenant_of_its_recipient_and_each_tenant_sees_only_its_own() {
     let _licence = licence_guard::LicenceGuard::new("globex", "arconte");
-    let (acme_t, acme_own) = setup_acme("read/good").await;
+    let (acme_t, acme_mb) = setup_acme("read/good").await;
+    let acme_own = acme_mb.own.clone();
     sqlx::query("INSERT INTO tenant_modules (tenant_id, module_key) SELECT id, 'arconte' FROM tenants WHERE slug = 'globex' ON CONFLICT DO NOTHING")
         .execute(&sql().await)
         .await
         .unwrap();
-    reset_mailbox(GLOBEX).await;
-    let globex_own = register_own_address(GLOBEX).await;
+    let globex_mb = register_own_address(GLOBEX).await;
+    let globex_own = globex_mb.own.clone();
     configure(GLOBEX, "read/good", true).await;
     let globex_t = admin(GLOBEX).await;
     let (acme_before, globex_before) = (footprint(ACME).await, footprint(GLOBEX).await);
@@ -438,16 +447,40 @@ async fn a10_a_mail_lands_only_in_the_tenant_of_its_recipient_and_each_tenant_se
     .await
     .ok(200);
 
-    // Mailboxes: each tenant reads its own address and its own alias, never the other's.
+    // Mailboxes: each tenant lists its own address and its own alias, never the other's, and the
+    // other tenant's mailbox, by id, is a 404 for everything (read, change, delete, its mail).
     let (a, g) = (
-        get(ACME, MAILBOX, &acme_t).await.ok(200),
-        get(GLOBEX, MAILBOX, &globex_t).await.ok(200),
+        get(ACME, MAILBOXES, &acme_t).await.ok(200),
+        get(GLOBEX, MAILBOXES, &globex_t).await.ok(200),
     );
-    assert_eq!(a["ownAddress"], acme_own.as_str());
-    assert_eq!(a["aliasAddress"], alias_of(ACME).as_str());
-    assert_eq!(g["ownAddress"], globex_own.as_str());
-    assert_eq!(g["aliasAddress"], alias_of(GLOBEX).as_str());
+    assert_eq!(a["mailboxes"].as_array().unwrap().len(), 1, "{a}");
+    assert_eq!(g["mailboxes"].as_array().unwrap().len(), 1, "{g}");
+    assert_eq!(a["mailboxes"][0]["ownAddress"], acme_own.as_str());
+    assert_eq!(
+        a["mailboxes"][0]["aliasAddress"],
+        alias_of(ACME, KEY).as_str()
+    );
+    assert_eq!(g["mailboxes"][0]["ownAddress"], globex_own.as_str());
+    assert_eq!(
+        g["mailboxes"][0]["aliasAddress"],
+        alias_of(GLOBEX, KEY).as_str()
+    );
     assert!(!a.to_string().contains(&globex_own) && !g.to_string().contains(&acme_own));
+    let foreign = format!("{MAILBOXES}/{}", globex_mb.id);
+    get(ACME, &foreign, &acme_t)
+        .await
+        .problem(404, "EMAIL_MAILBOX_NOT_FOUND");
+    get(ACME, &format!("{foreign}/messages"), &acme_t)
+        .await
+        .problem(404, "EMAIL_MAILBOX_NOT_FOUND");
+    put_mailbox(ACME, &acme_t, &globex_mb.id, None, 1, 1000)
+        .await
+        .problem(404, "EMAIL_MAILBOX_NOT_FOUND");
+    api(Method::DELETE, ACME, &foreign, Some(&acme_t), None)
+        .await
+        .problem(404, "EMAIL_MAILBOX_NOT_FOUND");
+    let g_after = get(GLOBEX, MAILBOXES, &globex_t).await.ok(200);
+    assert_eq!(g_after, g, "globex's mailbox is untouched");
 
     // Acme's address brings a document to acme, not to globex.
     let raw = mail(
@@ -469,7 +502,8 @@ async fn a10_a_mail_lands_only_in_the_tenant_of_its_recipient_and_each_tenant_se
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a11_the_emailed_attachment_is_read_by_the_existing_reading_and_shows_in_the_inbox() {
-    let (t, own) = setup_acme("read/good").await;
+    let (t, mb) = setup_acme("read/good").await;
+    let own = mb.own;
     let number = format!("{:08}", Uuid::now_v7().as_u128() % 100_000_000);
     let file = pdf(&format!(
         "{} cuit=30712345671 number={number}",
@@ -519,8 +553,12 @@ async fn a11_the_emailed_attachment_is_read_by_the_existing_reading_and_shows_in
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
 async fn a12_the_limits_are_set_per_tenant_below_the_platform_ceilings_and_apply_to_the_next_mail()
 {
-    let (t, own) = setup_acme("read/good").await;
-    let saved = put_mailbox(ACME, &t, Some(&own), 2, 100_000).await.ok(200);
+    let (t, mb) = setup_acme("read/good").await;
+    let own = mb.own.clone();
+    let one = format!("{MAILBOXES}/{}", mb.id);
+    let saved = put_mailbox(ACME, &t, &mb.id, Some(&own), 2, 100_000)
+        .await
+        .ok(200);
     assert_eq!(saved["maxAttachments"], 2);
     assert_eq!(saved["maxAttachmentBytes"], 100_000);
     assert_eq!(saved["platformMaxAttachments"], CEILING_ATTACHMENTS);
@@ -533,7 +571,7 @@ async fn a12_the_limits_are_set_per_tenant_below_the_platform_ceilings_and_apply
         (2, CEILING_BYTES + 1, "/maxAttachmentBytes"),
         (2, 0, "/maxAttachmentBytes"),
     ] {
-        let res = put_mailbox(ACME, &t, Some(&own), attachments, bytes).await;
+        let res = put_mailbox(ACME, &t, &mb.id, Some(&own), attachments, bytes).await;
         let problem = res.problem(400, "VALIDATION_ERROR");
         let pointers: Vec<&str> = problem["errors"]
             .as_array()
@@ -542,8 +580,21 @@ async fn a12_the_limits_are_set_per_tenant_below_the_platform_ceilings_and_apply
             .map(|e| e["pointer"].as_str().unwrap())
             .collect();
         assert!(pointers.contains(&pointer), "{pointer} in {problem}");
-        assert_eq!(get(ACME, MAILBOX, &t).await.ok(200), saved, "{pointer}");
+        assert_eq!(get(ACME, &one, &t).await.ok(200), saved, "{pointer}");
     }
+    // The same ceilings bound a new mailbox.
+    let res = create_mailbox(ACME, &t, "otra", None, CEILING_ATTACHMENTS + 1, 100_000).await;
+    res.problem(400, "VALIDATION_ERROR");
+    let res = create_mailbox(ACME, &t, "otra", None, 2, CEILING_BYTES + 1).await;
+    res.problem(400, "VALIDATION_ERROR");
+    assert_eq!(
+        get(ACME, MAILBOXES, &t).await.ok(200)["mailboxes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "nothing was stored"
+    );
 
     // Three valid attachments, limit two: the first two are kept, the third is discarded.
     let atts: Vec<Attachment> = (0..3)
@@ -569,7 +620,9 @@ async fn a12_the_limits_are_set_per_tenant_below_the_platform_ceilings_and_apply
     assert_eq!(footprint(ACME).await.0, before.0 + 2);
 
     // Raising the limit in Setup applies to the next mail.
-    put_mailbox(ACME, &t, Some(&own), 3, 100_000).await.ok(200);
+    put_mailbox(ACME, &t, &mb.id, Some(&own), 3, 100_000)
+        .await
+        .ok(200);
     let atts: Vec<Attachment> = (0..3)
         .map(|i| Attachment::pdf(&format!("g{i}.pdf"), pdf(&unique("lim2-"))))
         .collect();
