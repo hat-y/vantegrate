@@ -93,7 +93,8 @@ pub struct EmailMailboxDto {
     pub name: String,
     pub purpose: String,
     pub own_address: Option<String>,
-    pub alias_address: String,
+    /// `None` when the platform has no global inbox configured.
+    pub alias_address: Option<String>,
     pub max_attachments: i32,
     pub max_attachment_bytes: i32,
     pub platform_max_attachments: i32,

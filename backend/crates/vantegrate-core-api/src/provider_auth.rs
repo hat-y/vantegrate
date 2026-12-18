@@ -75,18 +75,14 @@ fn unix_now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-impl<S> FromRequest<S> for ProviderAuth
-where
-    S: Send + Sync,
-    ProviderGateState: FromRef<S>,
-{
-    type Rejection = ApiError;
-
-    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let ProviderGateState {
-            gate,
-            max_body_bytes,
-        } = ProviderGateState::from_ref(state);
+impl ProviderAuth {
+    /// Runs the gate on `req` reading at most `max_body_bytes` (a route that legitimately carries a
+    /// big body, like the inbound email webhook, passes its own limit; the checks are the same).
+    pub async fn verify(
+        req: Request,
+        gate: &ProviderGateConfig,
+        max_body_bytes: usize,
+    ) -> Result<Self, ApiError> {
         let (parts, body) = req.into_parts();
         let text = |name: &str| parts.headers.get(name).and_then(|v| v.to_str().ok());
 
@@ -122,6 +118,22 @@ where
             }
         };
         Ok(Self { agent_user, body })
+    }
+}
+
+impl<S> FromRequest<S> for ProviderAuth
+where
+    S: Send + Sync,
+    ProviderGateState: FromRef<S>,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let ProviderGateState {
+            gate,
+            max_body_bytes,
+        } = ProviderGateState::from_ref(state);
+        Self::verify(req, &gate, max_body_bytes).await
     }
 }
 

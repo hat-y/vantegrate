@@ -1252,7 +1252,8 @@ export interface EmailMailboxDto {
 	name: string;
 	purpose: string;
 	ownAddress?: string;
-	aliasAddress: string;
+	/** `None` when the platform has no global inbox configured. */
+	aliasAddress?: string;
 	maxAttachments: number;
 	maxAttachmentBytes: number;
 	platformMaxAttachments: number;

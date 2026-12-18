@@ -155,6 +155,12 @@ pub mod code {
     pub const ARCONTE_VALIDATION_ERRORS: &str = "ARCONTE_VALIDATION_ERRORS";
     /// Export with no approved document to take.
     pub const ARCONTE_NOTHING_TO_EXPORT: &str = "ARCONTE_NOTHING_TO_EXPORT";
+    /// `/api/v1/admin/email-mailboxes/{id}`: unknown or another tenant's mailbox.
+    pub const EMAIL_MAILBOX_NOT_FOUND: &str = "EMAIL_MAILBOX_NOT_FOUND";
+    /// A mailbox key is already taken in the tenant (409).
+    pub const EMAIL_MAILBOX_KEY_TAKEN: &str = "EMAIL_MAILBOX_KEY_TAKEN";
+    /// An own address already belongs to a mailbox (409); never says whose.
+    pub const EMAIL_ADDRESS_TAKEN: &str = "EMAIL_ADDRESS_TAKEN";
     /// The n8n provider gate refused the call (ADR-0001 D42): bad, missing or stale credentials.
     pub const PROVIDER_UNAUTHORIZED: &str = "PROVIDER_UNAUTHORIZED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
