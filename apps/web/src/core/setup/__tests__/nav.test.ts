@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { setupSectionsFor } from '../sections';
 import { setupNavFor } from '../nav';
 import { matchSetupQuickFind } from '../quickFind';
-import { EXTERNAL_CREDENTIALS_PERMISSION } from '../administracionSection';
+import { EMAIL_MAILBOX_PERMISSION, EXTERNAL_CREDENTIALS_PERMISSION } from '../administracionSection';
 import { VANTIOS_CONVERSATIONS_PERMISSION, VANTIOS_MODELS_PERMISSION } from '../vantiosSection';
 import type { SetupSection } from '../types';
 
@@ -173,6 +173,36 @@ describe('setupNavFor: Credenciales externas', () => {
     expect(nav([], [EXTERNAL_CREDENTIALS_PERMISSION]).some((g) => g.ID === 'integraciones')).toBe(
       true,
     );
+  });
+});
+
+describe('setupNavFor: Correo', () => {
+  const integraciones = (perms: string[]) =>
+    nav([], perms).find((g) => g.ID === 'integraciones');
+
+  it('is hidden without the grant, and the grant of another integration does not show it', () => {
+    expect(integraciones([])).toBeUndefined();
+    expect(integraciones([EXTERNAL_CREDENTIALS_PERMISSION])?.items.map((i) => i.LABEL)).toEqual([
+      'Credenciales externas',
+    ]);
+  });
+
+  it('shows in Integraciones with the grant, with no module licence, linking to its page', () => {
+    expect(integraciones([EMAIL_MAILBOX_PERMISSION])?.items.map((i) => [i.LABEL, i.HREF])).toEqual([
+      ['Correo', '/setup/administracion/correo'],
+    ]);
+    expect(
+      integraciones([EXTERNAL_CREDENTIALS_PERMISSION, EMAIL_MAILBOX_PERMISSION])?.items.map(
+        (i) => i.LABEL,
+      ),
+    ).toEqual(['Credenciales externas', 'Correo']);
+  });
+
+  it('is found by Quick Find only with the grant', () => {
+    const find = (perms: string[]) =>
+      matchSetupQuickFind(nav([], perms), 'correo').hits.map((h) => h.href);
+    expect(find([])).not.toContain('/setup/administracion/correo');
+    expect(find([EMAIL_MAILBOX_PERMISSION])).toContain('/setup/administracion/correo');
   });
 });
 

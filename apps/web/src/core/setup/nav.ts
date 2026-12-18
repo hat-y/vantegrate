@@ -79,6 +79,10 @@ const NAV: NavGroupSpec[] = [
         ref: 'administracion/credenciales-externas',
         keywords: 'clave api key openrouter secreto token ia',
       },
+      {
+        ref: 'administracion/correo',
+        keywords: 'email casilla mail reenvío alias adjuntos facturas arconte bandeja',
+      },
     ],
   },
 ];

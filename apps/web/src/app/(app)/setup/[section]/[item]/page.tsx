@@ -28,6 +28,7 @@ import { VantiosUsagePage } from '@/core/modules/vantios/setup/VantiosUsagePage'
 import { VantiosConversationsPage } from '@/core/modules/vantios/setup/VantiosConversationsPage';
 import { VantiosInstructionsPage } from '@/core/modules/vantios/setup/VantiosInstructionsPage';
 import { ExternalCredentialsPage } from '@/core/setup/components/ExternalCredentialsPage';
+import { EmailMailboxesPage } from '@/core/setup/components/EmailMailboxesPage';
 import { NavigationAdminPage } from '@/core/setup/components/NavigationAdminPage';
 import { backServerFetch } from '@/core/lib/backServerFetch';
 import { chatClient } from '@/core/modules/chat/lib/chatClient';
@@ -176,6 +177,10 @@ export default async function SetupItemPage({
     knownItem.ID === 'credenciales-externas'
   ) {
     return <ExternalCredentialsPage />;
+  }
+
+  if (knownSection.ID === 'administracion' && knownItem.ID === 'correo') {
+    return <EmailMailboxesPage />;
   }
 
   if (knownSection.ID === 'administracion' && knownItem.ID === 'navegacion') {

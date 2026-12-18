@@ -3,6 +3,9 @@ import type { SetupSection } from '@/core/setup/types';
 /** Grant (S12) that shows Setup › Credenciales externas. A normal grant, assigned in Conjuntos de permisos. */
 export const EXTERNAL_CREDENTIALS_PERMISSION = 'tool.external-credentials:execute';
 
+/** Grant that shows Setup › Correo. A normal grant, assigned in Conjuntos de permisos. */
+export const EMAIL_MAILBOX_PERMISSION = 'tool.email-mailbox:execute';
+
 /**
  * Platform Administración (Conjuntos de permisos / Groups).
  * Composed into SETUP_REGISTRY in `./registry.ts`.
@@ -64,6 +67,13 @@ export const ADMINISTRACION_SETUP_SECTION: SetupSection = {
           DESCRIPTION:
             'Cargá las claves propias de tu organización para servicios externos, como OpenRouter. Se guardan cifradas y nunca se vuelven a mostrar.',
           REQUIRES_PERMISSION: EXTERNAL_CREDENTIALS_PERMISSION,
+        },
+        {
+          ID: 'correo',
+          LABEL: 'Correo',
+          DESCRIPTION:
+            'Casillas de correo de tu organización: el reenvío que lleva los adjuntos a Arconte, los últimos correos recibidos y los límites de cada casilla.',
+          REQUIRES_PERMISSION: EMAIL_MAILBOX_PERMISSION,
         },
       ],
     },
