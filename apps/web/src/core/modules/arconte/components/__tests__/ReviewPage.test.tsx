@@ -304,6 +304,19 @@ describe('the rest of the page', () => {
     expect(screen.queryByText(/abc@mail\.example/)).toBeNull();
   });
 
+  it('shows the sender and subject of a mail document, and neither for another source', async () => {
+    await open({
+      doc: fixedDoc({ source: 'email', emailFrom: 'ventas@proveedor.example', emailSubject: 'Factura de junio' }),
+    });
+    expect(screen.getByText('ventas@proveedor.example')).toBeTruthy();
+    expect(screen.getByText('Factura de junio')).toBeTruthy();
+    expect(screen.getByText(/Asunto:/)).toBeTruthy();
+    cleanup();
+    await open({ doc: fixedDoc({ source: 'upload' }) });
+    expect(screen.queryByText(/Asunto:/)).toBeNull();
+    expect(screen.queryByText(/De:/)).toBeNull();
+  });
+
   it('previews a PDF in a frame and an image inline, with zoom', async () => {
     const pdf = await open({ doc: fixedDoc() });
     expect(pdf.calls.length).toBeGreaterThan(0);
