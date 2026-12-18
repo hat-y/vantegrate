@@ -1,0 +1,35 @@
+name: check
+# The one status every pull request gets (no path filters): scripts/check.sh runs every fast gate
+# (web install/typecheck/lint/full test suite, cargo fmt/clippy/test, typeshare drift, tenant preview
+# tests) the same way it runs on a fresh clone. The slow contract shards stay in backend.yml (job
+# `backend`, also on every PR). Branch protection on main requires `check` and `backend`.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      # Rust and typeshare-cli at the versions pinned in mise.toml (same as backend.yml `lint`).
+      - uses: jdx/mise-action@v2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+          shared-key: backend-check
+      - run: scripts/check.sh

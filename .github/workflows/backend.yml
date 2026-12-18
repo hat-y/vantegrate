@@ -2,8 +2,10 @@ name: backend
 # deploy/tenants/** (production tenant files) is validated by tenants.yml; the dev fixtures in
 # tenants/** stay here because the contract suites seed them.
 on:
+  # No path filter on pull_request: the contracts run on EVERY PR, so the required `backend` status
+  # always reports (a filtered workflow leaves a required check pending forever on PRs that skip it).
+  # Pushes to main stay filtered: they only re-run when the code they cover changed.
   pull_request:
-    paths: ["backend/**", "tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
   push:
     branches: [main]
     paths: ["backend/**", "tenants/**", "scripts/contracts/**", "scripts/typeshare/**", "packages/api-types/**", "typeshare.toml", "mise.toml", ".github/workflows/backend.yml"]
@@ -11,9 +13,9 @@ on:
 permissions:
   contents: read
 
-# Parallel jobs (T10, S10): the old single `check` job ran everything in series (23-33 min). The same
-# gates now run side by side and the final `check` job (the status name branch protection and the
-# web workflow already use) fails unless every one of them succeeded. Nothing was dropped:
+# Parallel jobs (T10, S10): the old single job ran everything in series (23-33 min). The same
+# gates now run side by side and the final `backend` job (the status name branch protection requires,
+# next to `check` from check.yml) fails unless every one of them succeeded. Nothing was dropped:
 #   lint       = fmt + clippy + typeshare drift
 #   unit       = cargo test --workspace
 #   contracts  = scripts/contracts/run-rust.sh split in shards (one runner, one Postgres, one set of
@@ -130,10 +132,10 @@ jobs:
           VANTEGRATE_APP_PASSWORD: vantegrate_app_ci
         run: scripts/contracts/run-rust.sh
 
-  # Single required status (the name the web workflow and branch protection use). `always()` so a
+  # Single required status (`backend`, required by branch protection together with `check`). `always()` so a
   # failed or cancelled dependency fails this job instead of leaving it "skipped" (which GitHub
   # treats as passing for a required check).
-  check:
+  backend:
     if: always()
     needs: [shards, lint, unit, contracts]
     runs-on: ubuntu-latest
