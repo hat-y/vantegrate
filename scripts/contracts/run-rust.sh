@@ -42,7 +42,7 @@ SHARD_chat=(chat_console_rust chat_folders_rust chat_ingest_rust chat_summary_ru
 SHARD_vantios_a=(vantios_base vantios_writes_confirm vantios_setup_conversations)
 SHARD_vantios_c=(vantios_writes vantios_orders_stats)
 SHARD_vantios_b=(vantios_permissions vantios_knowledge vantios_attachments vantios_voice arconte_rust
-  arconte_documents_rust arconte_intake_rust arconte_console_rust)
+  arconte_documents_rust arconte_intake_rust arconte_console_rust email_intake_rust)
 
 if [[ "${CONTRACT_SHARD_LIST:-}" == 1 ]]; then printf '%s\n' "${SHARD_NAMES[@]}"; exit 0; fi
 
@@ -126,6 +126,9 @@ N8N_PROVIDER_HMAC_KEY="0f1e2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbcc
 CHANNEL_SECRETS_KEY_FAKE="AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 # OpenRouter key of the main server (T65, D42): fake, >= 20 chars; the summary test expects it as the bearer.
 OPENROUTER_KEY_FAKE="openrouter-key-for-rust-tests-0123"
+# Platform global inbox of the email intake (the alias of each tenant is `intake+<slug>@...`): fake.
+# The inbound webhook is signed with the N8N_PROVIDER_* gate above.
+EMAIL_INBOUND_ADDRESS_FAKE="intake@mail.vantegrate.test"
 CONTRACT_USERNAME="admin@example.test"
 CONTRACT_PASSWORD="Contract-Pass-1!"
 
@@ -223,7 +226,7 @@ start_server() {
     -u META_GRAPH_BASE_URL -u META_TIMEOUT_MS -u CHAT_DISPATCH_ENABLED -u CHAT_DISPATCH_POLL_MS \
     -u CHAT_DISPATCH_BACKOFF_BASE_MS -u WEB_CHAT_RATE_WINDOW_SECS -u WEB_CHAT_SEND_IP_MAX \
     -u WEB_CHAT_SEND_SESSION_MAX -u WEB_CHAT_READ_IP_MAX -u WEB_CHAT_READ_SESSION_MAX \
-    -u CORS_ALLOWED_ORIGINS \
+    -u CORS_ALLOWED_ORIGINS -u EMAIL_INBOUND_ADDRESS \
     -u SMTP_HOST -u SMTP_PORT -u SMTP_SECURITY -u SMTP_USERNAME -u SMTP_PASSWORD -u SMTP_FROM \
     -u SMTP_TIMEOUT_MS -u PUBLIC_WEB_URL_TEMPLATE -u PASSWORD_FORGOT_IP_MAX_REQUESTS \
     -u PASSWORD_FORGOT_IP_WINDOW_SECS -u PASSWORD_FORGOT_EMAIL_MAX_REQUESTS \
@@ -261,7 +264,7 @@ start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MA
   REFRESH_RATE_IP_MAX_ATTEMPTS=1000000 \
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
-  CORS_ALLOWED_ORIGINS="$CORS_TEST_ORIGIN" \
+  CORS_ALLOWED_ORIGINS="$CORS_TEST_ORIGIN" EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" "${SMTP_SERVER_ENV[@]}" \
   CHAT_OPENROUTER_URL="http://$HOST:$OPENROUTER_STUB_PORT" CHAT_OPENROUTER_KEY="$OPENROUTER_KEY_FAKE" \
   CHAT_OPENROUTER_MODEL="stub/summary-model" CHAT_OPENROUTER_TIMEOUT_MS=2000 \
@@ -616,6 +619,16 @@ TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
 ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" META_STUB_ADDR="$HOST:$META_STUB_PORT" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test arconte_console_rust -- --ignored --test-threads=1
+fi
+
+if step email_intake_rust; then
+echo "[rust] email_intake_rust (email intake: Setup mailbox + grant, signed n8n webhook, own address and alias of the global inbox, EmailIntake off by default, idempotent per message-id, discarded attachments, per-tenant limits under platform ceilings, tenant isolation, reading with the stand-in n8n)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" \
+N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
+EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test email_intake_rust -- --ignored --test-threads=1
 fi
 
 if step orders_rust; then
