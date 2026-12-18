@@ -23,7 +23,7 @@ async fn settings_come_with_defaults_and_keep_what_was_saved() {
             "features": {
                 "AutoApprove": true, "Reread": true, "Agreement": true, "ConfirmReading": true,
                 "Duplicates": true, "Alerts": true, "FiscalCode": true, "Ask": true,
-                "EmailIntake": true, "WhatsAppIntake": false, "WhatsAppReply": false
+                "EmailIntake": false, "WhatsAppIntake": false, "WhatsAppReply": false
             },
             "fiscalFormats": ["AR"],
             "confidenceThreshold": 85, "amountPercent": 30, "pricePercent": 10, "oldDays": 180,

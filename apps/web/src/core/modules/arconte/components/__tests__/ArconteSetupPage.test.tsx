@@ -13,7 +13,7 @@ import type { ArconteSettings } from '../../lib/contract';
 
 const STORED: ArconteSettings = {
   ...SETTINGS,
-  features: { AutoApprove: true, Reread: true, Alerts: true, FiscalCode: true, Ask: true, WhatsAppIntake: false, WhatsAppReply: false, EmailIntake: true },
+  features: { AutoApprove: true, Reread: true, Alerts: true, FiscalCode: true, Ask: true, WhatsAppIntake: false, WhatsAppReply: false, EmailIntake: false },
   readingModels: ['google/gemini-3.1-flash-lite', 'openai/gpt-4.1-mini'],
   controlModel: 'openai/gpt-4.1-mini',
   confidenceThreshold: 85,

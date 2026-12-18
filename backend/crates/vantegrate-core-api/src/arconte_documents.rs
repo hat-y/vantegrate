@@ -309,7 +309,8 @@ pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) 
 // ── Settings ───────────────────────────────────────────────────────────────────────────────────
 
 /// Feature keys (Salesforce `ArconteFeatures`) and whether each starts on. The two WhatsApp ones
-/// change a channel shared with other uses, so they start off.
+/// change a channel shared with other uses, and `EmailIntake` needs a mailbox configured first, so
+/// they start off.
 const FEATURES: [(&str, bool); 11] = [
     ("AutoApprove", true),
     ("Reread", true),
@@ -319,7 +320,7 @@ const FEATURES: [(&str, bool); 11] = [
     ("Alerts", true),
     ("FiscalCode", true),
     ("Ask", true),
-    ("EmailIntake", true),
+    ("EmailIntake", false),
     ("WhatsAppIntake", false),
     ("WhatsAppReply", false),
 ];
