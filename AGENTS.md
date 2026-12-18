@@ -23,10 +23,15 @@ Antes de modificar código, abre **únicamente** el documento de la capa que vas
 - **SLOs de latencia, caché, seguridad CI, observabilidad o dónde poner tests:** leer `docs/architecture/05-latency-testing-ops.md`.
 - **Alta de un cliente nuevo, `deploy/tenants/`, `ops/platform/` (Caddy de la VM) o el workflow `provision`:** leer `docs/runbooks/provisioning.md`.
 
-## Verificación Antes de Cerrar Cualquier PR
-Ejecuta siempre las compuertas deterministas correspondientes a las carpetas tocadas:
-- Frontend: `pnpm typecheck`, `pnpm lint` (incluye reglas de `DESIGN.md`), y tests afectados.
-- Backend: `cargo fmt --all --check`, `cargo clippy -- -D warnings`, `cargo test` (incluye suite RLS contra Postgres real) y `typeshare --check`.
+## Qué Significa Terminado
+Un cambio está terminado cuando `scripts/check.sh` sale con 0 y el PR tiene en verde los checks `check` y `backend` (los dos que exige `main`). `check.sh` corre todas las compuertas rápidas desde un clone limpio; los contratos (`scripts/contracts/run-rust.sh`, seis shards) corren en CI porque tardan más de lo que admite un chequeo local. Si un check falla y no podés arreglarlo, decí qué te bloquea: nunca debilites, saltees ni reescribas un test para que pase, porque el check es la única garantía que tiene quien revisa.
+- Todo junto: `bash scripts/check.sh`.
+- Frontend (`apps/web`, usa npm): `npm run typecheck`, `npm run lint` (incluye reglas de `DESIGN.md`) y `TZ=UTC npm test` completo (lección 9).
+- Backend (`backend/`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` y `scripts/typeshare/generate.sh --check`.
+- Contratos contra Postgres real: `scripts/contracts/run-rust.sh` completo hasta `exit=0` (lección 3), con un `CONTRACT_PORT` propio (lección 5); una sola shard con `CONTRACT_SHARD=<shard>`.
+- Para correr el proyecto de verdad: `scripts/dev/vantios-demo.sh` (base descartable con migraciones y seed de acme/globex/bravik, API con el rol de app y `next dev`, sigue corriendo hasta Ctrl+C); sin `CHAT_OPENROUTER_KEY` usa el LLM simulado. Necesita Docker para Postgres y MinIO (`docker-compose.yml`, Postgres en 127.0.0.1:5433).
+- Las migraciones, permisos y el webhook público son de riesgo alto: además de los checks, piden un verificador independiente y revisión humana (ver `REVIEW.md`).
+- Nunca se pushea ni se mergea sin la autorización explícita del dueño del repo; deploys a producción son `workflow_dispatch` con aprobación del environment `production`.
 
 ## Lecciones Aprendidas (errores que ya rompieron CI/CD; no repetirlos)
 Cada error nuevo que rompa CI/CD o una entrega se agrega acá como regla, con la fecha y el síntoma.

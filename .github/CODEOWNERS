@@ -8,6 +8,9 @@
 /scripts/check.sh                   @hat-y
 /scripts/contracts/                 @hat-y
 /scripts/e2e/                       @hat-y
+/scripts/typeshare/                 @hat-y
+# Tests de aceptación aprobados por el dueño antes de implementar
+/backend/tests/email_intake_rust/   @hat-y
 /AGENTS.md                          @hat-y
 /REVIEW.md                          @hat-y
 /apps/web/AGENTS.md                 @hat-y
