@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "02-estado-y-pestanas.html",
+  "handoffs": {
+    "02-estado-y-pestanas.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-18T20:21:14.548Z",
+      "startedAt": "2026-12-18T20:21:21.470Z",
+      "implementedAt": "2026-12-18T21:45:34.090Z",
+      "feature": "odd/tasks/email-intake.md",
+      "note": "Implementado en df4c693 y 08245df (/setup/administracion/correo), con lista de varias casillas. Sin preview: no hay backend corriendo."
+    }
+  }
+}

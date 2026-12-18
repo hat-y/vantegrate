@@ -296,6 +296,27 @@ describe('the rest of the page', () => {
     expect(screen.getByRole('link', { name: 'Documentos' }).getAttribute('href')).toBe('/arconte/mesa-de-entrada');
   });
 
+  it('shows «Correo» as the origin of a mail document without its internal reference', async () => {
+    await open({
+      doc: fixedDoc({ source: 'email', sourceReference: '0190a1b2:<abc@mail.example>:0' }),
+    });
+    expect(screen.getByText('Correo')).toBeTruthy();
+    expect(screen.queryByText(/abc@mail\.example/)).toBeNull();
+  });
+
+  it('shows the sender and subject of a mail document, and neither for another source', async () => {
+    await open({
+      doc: fixedDoc({ source: 'email', emailFrom: 'ventas@proveedor.example', emailSubject: 'Factura de junio' }),
+    });
+    expect(screen.getByText('ventas@proveedor.example')).toBeTruthy();
+    expect(screen.getByText('Factura de junio')).toBeTruthy();
+    expect(screen.getByText(/Asunto:/)).toBeTruthy();
+    cleanup();
+    await open({ doc: fixedDoc({ source: 'upload' }) });
+    expect(screen.queryByText(/Asunto:/)).toBeNull();
+    expect(screen.queryByText(/De:/)).toBeNull();
+  });
+
   it('previews a PDF in a frame and an image inline, with zoom', async () => {
     const pdf = await open({ doc: fixedDoc() });
     expect(pdf.calls.length).toBeGreaterThan(0);

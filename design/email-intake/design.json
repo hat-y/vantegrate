@@ -1,0 +1,28 @@
+{
+  "title": "Setup → Integraciones → Correo",
+  "brief": "Página de Setup para que un administrador configure el correo entrante a Arconte: dirección de entrada con alias en la casilla global, instrucciones de reenvío, dirección propia opcional, límites por correo con techo de la plataforma, estado del ingreso en Arconte y últimos correos; más cómo se ve un documento de origen «Correo» en la Mesa de entrada.",
+  "feature": "odd/tasks/email-intake.md",
+  "artboards": [
+    {
+      "file": "01-pasos-guiados.html",
+      "title": "Pasos guiados",
+      "tradeoff": "Ideal para la primera configuración: un orden claro y progreso visible; la actividad queda al final y se scrollea más cuando ya está en uso.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-estado-y-pestanas.html",
+      "title": "Estado y pestañas",
+      "tradeoff": "Responde primero «¿está funcionando?» con tres datos y deja el detalle en pestañas; la configuración y los errores de límites quedan un clic más lejos.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-configuracion-y-actividad.html",
+      "title": "Configuración y actividad",
+      "tradeoff": "Todo a la vista en dos columnas, con un único «Guardar cambios» y la actividad fija a la derecha; más denso y la columna derecha se achica en pantallas angostas.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

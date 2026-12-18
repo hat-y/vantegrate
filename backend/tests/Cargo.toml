@@ -157,6 +157,14 @@ path = "arconte_intake_rust/main.rs"
 name = "arconte_console_rust"
 path = "arconte_console_rust/main.rs"
 
+# Email intake (odd/tasks/email-intake.md, T3, A1-A12): `/api/v1/admin/email-mailbox` and the signed
+# `POST /api/v1/webhooks/inbound-email` into Arconte, against the stand-in n8n at ARCONTE_STUB_ADDR
+# (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + N8N_PROVIDER_* + EMAIL_INBOUND_ADDRESS). Serial:
+# tests set acme's and globex's Arconte settings and mailbox.
+[[test]]
+name = "email_intake_rust"
+path = "email_intake_rust/main.rs"
+
 # Orders (T57, ADR-0001 D47): the builtin Order object through the records API plus the order
 # actions (lines, numbering, state machine, stock with its ledger, OWD/capabilities, concurrent
 # confirms, tenant isolation) over HTTP (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Tests use

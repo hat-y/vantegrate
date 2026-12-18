@@ -12,6 +12,7 @@ base64.workspace = true
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 chrono.workspace = true
 hmac.workspace = true
+mail-parser.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 serde.workspace = true

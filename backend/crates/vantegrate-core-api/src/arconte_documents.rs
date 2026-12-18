@@ -302,6 +302,8 @@ pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) 
         created_by: r.created_by.map(|u| u.to_string()),
         created_at: iso(r.created_at),
         updated_at: iso(r.updated_at),
+        email_from: None,
+        email_subject: None,
         lines: lines.map(|l| l.into_iter().map(line_dto).collect()),
     }
 }
@@ -309,7 +311,8 @@ pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) 
 // ── Settings ───────────────────────────────────────────────────────────────────────────────────
 
 /// Feature keys (Salesforce `ArconteFeatures`) and whether each starts on. The two WhatsApp ones
-/// change a channel shared with other uses, so they start off.
+/// change a channel shared with other uses, and `EmailIntake` needs a mailbox configured first, so
+/// they start off.
 const FEATURES: [(&str, bool); 11] = [
     ("AutoApprove", true),
     ("Reread", true),
@@ -319,7 +322,7 @@ const FEATURES: [(&str, bool); 11] = [
     ("Alerts", true),
     ("FiscalCode", true),
     ("Ask", true),
-    ("EmailIntake", true),
+    ("EmailIntake", false),
     ("WhatsAppIntake", false),
     ("WhatsAppReply", false),
 ];
@@ -795,6 +798,44 @@ fn parse_list(q: &HashMap<String, String>) -> Result<ListArgs, ApiError> {
     })
 }
 
+/// Fills `email_from` / `email_subject` of the documents of source `email` from the received-mail
+/// record their source reference names (`<mailbox id>:<message-id>:<index>`). Other sources, and
+/// an email document whose record is gone, are left without them.
+pub(crate) async fn attach_email_senders(
+    tx: &mut TenantTx,
+    documents: &mut [ArconteDocument],
+) -> Result<(), ApiError> {
+    let wanted: Vec<(Uuid, String)> = documents
+        .iter()
+        .filter(|d| d.source == crate::email_intake::SOURCE)
+        .filter_map(|d| crate::email_intake::parse_reference(d.source_reference.as_deref()?))
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let found = tx.email_senders(&wanted).await.map_err(|e| internal(&e))?;
+    for d in documents
+        .iter_mut()
+        .filter(|d| d.source == crate::email_intake::SOURCE)
+    {
+        let Some((mailbox, message)) = d
+            .source_reference
+            .as_deref()
+            .and_then(crate::email_intake::parse_reference)
+        else {
+            continue;
+        };
+        if let Some(m) = found
+            .iter()
+            .find(|m| m.mailbox_id == mailbox && m.message_id == message)
+        {
+            d.email_from = Some(m.from_address.clone()).filter(|v| !v.is_empty());
+            d.email_subject = Some(m.subject.clone()).filter(|v| !v.is_empty());
+        }
+    }
+    Ok(())
+}
+
 async fn list_documents(
     State(state): State<AppState>,
     ArconteAccess(principal): ArconteAccess,
@@ -827,12 +868,14 @@ async fn list_documents(
         map.extend(found);
         map
     };
+    let mut documents: Vec<ArconteDocument> = rows.into_iter().map(|r| to_dto(r, None)).collect();
+    attach_email_senders(&mut tx, &mut documents).await?;
     Ok(Json(ArconteDocumentList {
         days: days as i32,
         total,
         page: args.page as i32,
         page_size: args.page_size as i32,
-        documents: rows.into_iter().map(|r| to_dto(r, None)).collect(),
+        documents,
         counts: ArconteDocumentCounts {
             by_status: zero(&STATUSES, by_status),
             by_source: zero(&SOURCES, by_source),
@@ -1073,7 +1116,10 @@ async fn detail(
         .arconte_document_lines(id)
         .await
         .map_err(|e| internal(&e))?;
-    Ok(to_dto(row, Some(lines)))
+    let mut documents = [to_dto(row, Some(lines))];
+    attach_email_senders(tx, &mut documents).await?;
+    let [document] = documents;
+    Ok(document)
 }
 
 async fn get_document(

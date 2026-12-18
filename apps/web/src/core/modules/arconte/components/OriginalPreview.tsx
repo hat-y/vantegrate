@@ -17,6 +17,7 @@ const MIN = 0.5;
 const MAX = 3;
 const STEP = 0.25;
 
+// A mail's reference is internal (mailbox, message id and attachment): people see only «Correo».
 const SOURCE_ICON = { upload: Upload, whatsapp: MessageCircle, email: Mail } as const;
 
 export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
@@ -93,9 +94,19 @@ export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
           Origen:{' '}
           <b className="font-semibold text-text-main">
             {SOURCE_LABEL[source] ?? doc.source}
-            {doc.sourceReference ? ` · ${doc.sourceReference}` : ''}
+            {doc.sourceReference && source !== 'email' ? ` · ${doc.sourceReference}` : ''}
           </b>
         </span>
+        {source === 'email' && doc.emailFrom ? (
+          <span className="min-w-0 max-w-full truncate" title={doc.emailFrom}>
+            De: <b className="font-semibold text-text-main">{doc.emailFrom}</b>
+          </span>
+        ) : null}
+        {source === 'email' && doc.emailSubject ? (
+          <span className="min-w-0 max-w-full truncate" title={doc.emailSubject}>
+            Asunto: <b className="font-semibold text-text-main">{doc.emailSubject}</b>
+          </span>
+        ) : null}
         <span>
           Recibido: <b className="font-semibold text-text-main">{formatDateTime(doc.createdAt)}</b>
         </span>

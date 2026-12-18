@@ -85,10 +85,19 @@ fn is_company_logo_upload(req: &Request) -> bool {
     req.method() == Method::POST && req.uri().path() == COMPANY_LOGO_UPLOAD_PATH
 }
 
+/// `POST /api/v1/webhooks/inbound-email`: n8n posts a whole raw mail (attachments included) in base64.
+fn is_inbound_email(req: &Request) -> bool {
+    req.method() == Method::POST && req.uri().path() == crate::email_intake::INBOUND_PATH
+}
+
 /// Body limit of this request: the global one, or the route-scoped one of a large-body route.
 fn body_limit_for(req: &Request, limits: &Limits) -> usize {
     if is_arconte_upload(req) {
         limits.max_body_bytes.max(UPLOAD_BODY_LIMIT)
+    } else if is_inbound_email(req) {
+        limits
+            .max_body_bytes
+            .max(vantegrate_core_types::email_mailbox::INBOUND_EMAIL_BODY_LIMIT)
     } else if is_arconte_process(req) {
         limits.max_body_bytes.max(PROCESS_BODY_LIMIT)
     } else if is_media_upload(req) {

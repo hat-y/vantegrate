@@ -74,6 +74,7 @@ pub fn router(state: AppState) -> Router {
             "/admin/external-credentials",
             crate::external_credentials::routes(),
         )
+        .nest("/admin/email-mailboxes", crate::email_mailboxes::routes())
         .nest("/admin/navigation", crate::navigation_admin::routes())
         .nest("/sellium", crate::sellium_panel::routes())
         .nest("/admin/settings", crate::settings::routes())
@@ -113,6 +114,8 @@ pub fn router(state: AppState) -> Router {
         .nest("/api/v1", v1)
         // Meta's callback names the tenant in the path (S40): no Host-based resolution.
         .merge(crate::meta_webhook::routes())
+        // n8n's inbound mail names its tenant by recipient, not by Host: no Host-based resolution.
+        .merge(crate::email_intake::routes())
         .merge(legacy)
         .fallback(|| async { ApiError::not_found() });
     hardening::harden(routes, &state.config.limits).with_state(state)

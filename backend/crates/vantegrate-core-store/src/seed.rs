@@ -788,6 +788,8 @@ async fn apply_tenant(
         tx.seed_vantios_grants().await?;
         // S12: the external credentials grant, same population.
         tx.seed_credential_grants().await?;
+        // Email intake: the mailbox grant, same population.
+        tx.seed_email_mailbox_grants().await?;
         // "Ver como" (login-as S3): the same for its grant.
         tx.seed_login_as_grant().await?;
         // T35: the module licences (the operator's provisioning) and the module each core

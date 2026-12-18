@@ -1,6 +1,6 @@
 # Design system — Vantegrate Core (Sellium chat accent)
 
-Synced read-only from `apps/web/src/app/globals.css`, `apps/web/src/core/design-system/sellium.css`, `DESIGN.md` and the primitives under `apps/web/src/core/components/ui/` and `apps/web/src/custom/components/chat/`. Only values found in those sources are recorded. Light only (dark mode removed in source). Chat Console remaps the palette with `[data-accent='sellium']` (primary becomes emerald); the OS shell stays navy.
+Synced read-only from `apps/web/src/app/globals.css`, `apps/web/src/core/design-system/sellium.css`, `apps/web/src/core/modules/vantios/vantios.css`, `DESIGN.md` and the primitives under `apps/web/src/core/components/ui/` and `apps/web/src/custom/components/chat/`. Only values found in those sources are recorded. Light only (dark mode removed in source). Chat Console remaps the palette with `[data-accent='sellium']` (primary becomes emerald); the OS shell stays navy.
 
 ## Colors
 
@@ -31,7 +31,7 @@ Synced read-only from `apps/web/src/app/globals.css`, `apps/web/src/core/design-
 | `--color-status-danger-soft` | `#FEE2E2` | Danger fill | `apps/web/src/core/design-system/sellium.css` |
 | `--color-status-info` | `#1D4ED8` | Info text (AA on info-soft) | `apps/web/src/core/design-system/sellium.css` |
 | `--color-status-info-soft` | `#DBEAFE` | Info fill | `apps/web/src/core/design-system/sellium.css` |
-| `--color-focus` | `var(--color-primary)` | Focus ring colour | `apps/web/src/core/design-system/sellium.css` |
+| `--color-focus` | `var(--color-primary)` | Focus ring colour; inside [data-accent="sellium"] it is remapped to var(--color-sellium) | `apps/web/src/core/design-system/sellium.css` |
 | `--palette-primary` | `#0B1058` | Runtime palette default (OS navy); remapped to var(--color-sellium) by [data-accent="sellium"] | `apps/web/src/core/design-system/sellium.css` |
 | `--palette-primary-strong` | `#060A2A` | Runtime palette default, strong | `apps/web/src/core/design-system/sellium.css` |
 | `--palette-primary-soft` | `#E8EAF5` | Runtime palette default, soft | `apps/web/src/core/design-system/sellium.css` |
@@ -41,6 +41,7 @@ Synced read-only from `apps/web/src/app/globals.css`, `apps/web/src/core/design-
 | `--color-vantios-arc` | `#FCA811` | VantiOS rotating arc and gold accent | `apps/web/src/core/design-system/sellium.css` |
 | `--color-vantios-fab` | `#FFFFFF` | VantiOS floating button fill | `apps/web/src/core/design-system/sellium.css` |
 | `--color-vantios-fab-border` | `#E7E2D9` | VantiOS floating button warm border | `apps/web/src/core/design-system/sellium.css` |
+| `--color-foreground` | `var(--foreground)` | Tailwind @theme legacy alias of main text | `apps/web/src/app/globals.css` |
 
 ## Typography
 
@@ -97,6 +98,11 @@ Scale documented in DESIGN.md (not CSS custom properties):
 | `shadow-modal` | `0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.04)` | Modal, drawer, command palette | `apps/web/src/core/design-system/sellium.css` |
 | `shadow-inset-primary` | `inset 3px 0 0 0 var(--color-primary)` | Left accent rail on the active row | `apps/web/src/core/design-system/sellium.css` |
 | `--ring-focus` | `0 0 0 2px var(--color-focus)` | Focus ring | `apps/web/src/core/design-system/sellium.css` |
+| `--vantios-ink-shadow` | `color-mix(in srgb, var(--color-vantios-ink) 28%, transparent)` | VantiOS shadow tint | `apps/web/src/core/modules/vantios/vantios.css` |
+| `vantios-fab-shadow` | `0 6px 18px -6px var(--vantios-ink-shadow)` | VantiOS floating button | `apps/web/src/core/modules/vantios/vantios.css` |
+| `vantios-panel-shadow` | `-12px 0 24px -16px var(--vantios-ink-shadow)` | VantiOS docked chat panel | `apps/web/src/core/modules/vantios/vantios.css` |
+| `vantios-tabbar-shadow` | `0 -4px 16px -10px var(--vantios-ink-shadow)` | VantiOS mobile bottom tab (below 640px) | `apps/web/src/core/modules/vantios/vantios.css` |
+| `vantios-sheet-shadow` | `0 -12px 32px -12px var(--vantios-ink-shadow)` | VantiOS mobile full-height sheet (below 640px) | `apps/web/src/core/modules/vantios/vantios.css` |
 
 ## Motion
 
@@ -108,6 +114,9 @@ Global `@media (prefers-reduced-motion: reduce)` in globals.css collapses animat
 | `--duration-base` | `200ms` | Base transitions, modal enter | `apps/web/src/core/design-system/sellium.css` |
 | `--duration-slow` | `300ms` | Slow transitions | `apps/web/src/core/design-system/sellium.css` |
 | `--ease-standard` | `cubic-bezier(.4,0,.2,1)` | Standard easing | `apps/web/src/core/design-system/sellium.css` |
+| `--ease-out` | `cubic-bezier(.2,.8,.2,1)` | Decelerating easing | `apps/web/src/core/design-system/sellium.css` |
+| `--vantios-ease-out` | `cubic-bezier(.2, .8, .2, 1)` | VantiOS panel, FAB and sheet easing (same curve as --ease-out); also used with literal 220-360ms durations | `apps/web/src/core/modules/vantios/vantios.css` |
+| `--vantios-mark-spin` | `1.6s` | VantiOS mark arc: one linear turn; animation is off under prefers-reduced-motion | `apps/web/src/core/modules/vantios/vantios.css` |
 | `--animate-modal-enter` | `modal-enter var(--duration-base) var(--ease-standard) both` | Elevated surface arrival: opacity 0 to 1, scale .96 to 1, translateY 4px to 0 | `apps/web/src/core/design-system/sellium.css` |
 
 ## Z-index
@@ -132,6 +141,8 @@ Global `@media (prefers-reduced-motion: reduce)` in globals.css collapses animat
 | `control-height-mobile` | `44x44px minimum` | Mobile targets | `DESIGN.md` |
 | `container-dense` | `1440px` | Max container for dense tables | `DESIGN.md` |
 | `breakpoints` | `640 / 1024 / 1440px` | Mobile < 640, Tablet 640-1023, Desktop 1024-1439, Ultrawide >= 1440 | `DESIGN.md` |
+| `--vantios-panel-w` | `26rem` | VantiOS chat panel width (416px); <main> leaves this room at >= 1024px | `apps/web/src/core/modules/vantios/vantios.css` |
+| `--vantios-tab-h` | `64px` | VantiOS mobile bottom tab height, below 640px | `apps/web/src/core/modules/vantios/vantios.css` |
 | `scrollbar-thumb` | `rgba(148, 163, 184, 0.45)` | 8px slim rounded scrollbar; hover rgba(100, 116, 139, 0.7) | `apps/web/src/app/globals.css` |
 
 ## Component rules

@@ -102,6 +102,10 @@ pub struct Config {
     /// n8n provider gate secrets (`N8N_PROVIDER_TOKEN`, `N8N_PROVIDER_HMAC_KEY`); with no token
     /// configured the gate refuses every call.
     pub provider_gate: Arc<ProviderGateConfig>,
+    /// The platform's global inbox (`EMAIL_INBOUND_ADDRESS`, `local@domain`): each mailbox has the
+    /// alias `<local>+<tenant slug>.<key>@<domain>` in it. `None` = no alias is offered or
+    /// resolved (own addresses still work).
+    pub email_inbound_address: Option<String>,
     /// Master key of the per-tenant channel credentials (T69, ADR-0001 D53); `None` = channel
     /// integrations are not configured (their credential routes answer 503, nothing panics).
     pub channel_keys: Option<Arc<SecretKeys>>,
@@ -233,6 +237,17 @@ impl Config {
             },
             reason: e.to_string(),
         })?;
+        let email_inbound_address = match get("EMAIL_INBOUND_ADDRESS").filter(|v| !v.is_empty()) {
+            None => None,
+            Some(raw) => Some(
+                vantegrate_core_types::email_mailbox::normalize_address(&raw).ok_or_else(|| {
+                    ConfigError::Invalid {
+                        name: "EMAIL_INBOUND_ADDRESS",
+                        reason: "must be a plain address like intake@mail.example.com".into(),
+                    }
+                })?,
+            ),
+        };
         let outbound = OutboundConfig::from_lookup(&get).map_err(|e| ConfigError::Invalid {
             name: e.name,
             reason: e.reason,
@@ -325,6 +340,7 @@ impl Config {
             chat_dispatch,
             web_chat_limits,
             provider_gate: Arc::new(provider_gate),
+            email_inbound_address,
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
             bind_addr,

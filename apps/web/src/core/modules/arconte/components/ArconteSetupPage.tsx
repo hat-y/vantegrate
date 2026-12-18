@@ -82,7 +82,7 @@ const CHANNEL_SWITCHES = [
   sw(
     'EmailIntake',
     'Correo: tomar los adjuntos que llegan',
-    'Cada PDF o imagen enviado a la casilla de Arconte entra como documento.',
+    'Cada PDF o imagen enviado a la casilla de Arconte entra como documento. Arranca apagado.',
   ),
 ];
 

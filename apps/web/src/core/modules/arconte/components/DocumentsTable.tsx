@@ -181,6 +181,23 @@ export default function DocumentsTable({
                   {doc.fileName}
                 </span>
               </span>
+              {source === 'email' && (doc.emailFrom || doc.emailSubject) ? (
+                <span
+                  className="block overflow-hidden text-xs leading-4"
+                  title={[doc.emailFrom, doc.emailSubject].filter(Boolean).join(' — ')}
+                >
+                  {doc.emailFrom ? (
+                    <span data-testid="arconte-email-from" className="block truncate font-medium text-text-main">
+                      {doc.emailFrom}
+                    </span>
+                  ) : null}
+                  {doc.emailSubject ? (
+                    <span data-testid="arconte-email-subject" className="block truncate text-text-muted">
+                      {doc.emailSubject}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
             </>
           );
         },

@@ -5,7 +5,8 @@ name: configure-env
 # `production` environment approval, with the same VM secrets as backend-cd.yml.
 #
 # Only these keys are managed, each only when its secret is set (an unset secret leaves the
-# existing line untouched): CHAT_OPENROUTER_KEY, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM.
+# existing line untouched): CHAT_OPENROUTER_KEY, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM,
+# EMAIL_INBOUND_ADDRESS (the global inbox of the email intake, e.g. vantegratedemo@gmail.com).
 # Values are never printed: GitHub masks secrets and the script only reports which keys changed.
 # Add or rotate them with `gh secret set <NAME> --env production` (it prompts for the value).
 
@@ -50,6 +51,7 @@ jobs:
           SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          EMAIL_INBOUND_ADDRESS: ${{ secrets.EMAIL_INBOUND_ADDRESS }}
           RESTART_API: ${{ inputs.restart_api }}
         with:
           host: ${{ secrets.VM_HOST }}
@@ -57,7 +59,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           request_pty: false
           command_timeout: 10m
-          envs: CHAT_OPENROUTER_KEY,SMTP_USERNAME,SMTP_PASSWORD,SMTP_FROM,RESTART_API
+          envs: CHAT_OPENROUTER_KEY,SMTP_USERNAME,SMTP_PASSWORD,SMTP_FROM,EMAIL_INBOUND_ADDRESS,RESTART_API
           script: |
             set -euo pipefail
             DIR=/opt/vantegrate-core
@@ -67,7 +69,7 @@ jobs:
             trap 'shred -u "${TMP}" 2>/dev/null || rm -f "${TMP}"' EXIT
             sudo cat "${FILE}" > "${TMP}"
             CHANGED=""
-            for KEY in CHAT_OPENROUTER_KEY SMTP_USERNAME SMTP_PASSWORD SMTP_FROM; do
+            for KEY in CHAT_OPENROUTER_KEY SMTP_USERNAME SMTP_PASSWORD SMTP_FROM EMAIL_INBOUND_ADDRESS; do
               VALUE="${!KEY:-}"
               [ -n "${VALUE}" ] || continue
               case "${VALUE}" in *"'"*|*$'\n'*) echo "::error::${KEY} contains a quote or newline"; exit 1;; esac

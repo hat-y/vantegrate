@@ -49,6 +49,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('origin of mailed documents', () => {
+  it('shows sender and subject on mail rows only', async () => {
+    api([
+      makeDoc({ id: 'm', code: 'ARC-000010', source: 'email', emailFrom: 'ventas@proveedor.example', emailSubject: 'Factura de junio' }),
+      makeDoc({ id: 'u', code: 'ARC-000009', source: 'upload' }),
+    ]);
+    renderWithProviders(<InboxPage />);
+    await screen.findByTestId('arconte-row-ARC-000010');
+    expect(within(row('ARC-000010')).getByText('ventas@proveedor.example')).toBeTruthy();
+    expect(within(row('ARC-000010')).getByText('Factura de junio')).toBeTruthy();
+    expect(within(row('ARC-000009')).queryByTestId('arconte-email-from')).toBeNull();
+    expect(within(row('ARC-000009')).queryByTestId('arconte-email-subject')).toBeNull();
+  });
+});
+
 describe('filters and counts', () => {
   it('shows every status with its count and narrows the table to the chosen one', async () => {
     api();
