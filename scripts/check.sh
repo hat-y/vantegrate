@@ -174,7 +174,7 @@ if [ "$FAILED" -ne 0 ]; then
     if [ "$rc" != "0" ]; then
       {
         echo
-        echo "---- last $TAIL_LINES lines of the $lane lane ($lane: ${rc/#killed/killed at the deadline}; full log $WORK/$lane.log) ----"
+        echo "---- last $TAIL_LINES lines of the $lane lane (exit ${rc/#killed/killed at the deadline}; full log $WORK/$lane.log) ----"
         tail -n "$TAIL_LINES" "$WORK/$lane.log"
       } >&2
     fi
