@@ -10,8 +10,8 @@ name: tenants
 # No production credential is used: this is `pull_request` (never `pull_request_target`), the token
 # can only read the repository and write the PR comment, and the preview reads files only. The real
 # plan against the data is `provision --dry-run` (workflow provision). The backend workflow no longer
-# runs for these paths; this job is called `check` like the backend and web ones, so a required
-# `check` status is satisfied by a PR that touches only tenant files.
+# runs for these paths; this job is called `tenants`. The status every PR gets
+# is the `check` job of check.yml (scripts/check.sh, no path filters), which also runs the preview tests.
 on:
   pull_request:
     paths:
@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  tenants:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

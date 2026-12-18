@@ -72,7 +72,7 @@ Hasta que esos valores existan, el workflow `provision` falla en «Validate requ
 
 1. Escribir `deploy/tenants/<slug>.toml` (ver «Archivo de tenant»): licencias, perfiles, permission
    sets y el admin inicial con su email real. Copiar uno existente (`clisa.toml`) es lo más rápido.
-2. Abrir un PR. El check `tenants` (job `check`) carga todos los archivos de `deploy/tenants/` y falla si
+2. Abrir un PR. El check `tenants` (job `tenants`) carga todos los archivos de `deploy/tenants/` y falla si
    alguno no es válido (slug distinto del nombre del archivo, módulo desconocido, `CHANGE-ME`, etc.).
 3. Mergear. El workflow `provision` corre solo para cada archivo agregado o modificado, en el
    environment `provision` (sin aprobación manual), copia el archivo a la VM,
