@@ -3,12 +3,13 @@
   "chosen": "02-estado-y-pestanas.html",
   "handoffs": {
     "02-estado-y-pestanas.html": {
-      "status": "sent",
-      "queued": true,
-      "sentAt": "2026-12-18T20:18:52.954Z",
-      "startedAt": null,
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-18T20:21:14.548Z",
+      "startedAt": "2026-12-18T20:21:21.470Z",
       "implementedAt": null,
-      "feature": "odd/tasks/email-intake.md"
+      "feature": "odd/tasks/email-intake.md",
+      "note": "En cola como T4: arranca cuando el backend (T3) publique la API y los tipos generados."
     }
   }
 }
