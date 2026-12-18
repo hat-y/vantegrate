@@ -35,7 +35,12 @@ die() { echo "check.sh: $*" >&2; exit 2; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing tool '$1': $2"; }
 need node "install Node 24 (as in .github/workflows/web.yml)"
 need npm "install Node 24 (it ships npm)"
-need python3 "install Python 3"
+# preview.py reads TOML with tomllib, so it needs Python 3.11+ (macOS ships 3.9 as python3).
+PY=""
+for c in python3 python3.13 python3.12 python3.11; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then PY="$c"; break; fi
+done
+[ -n "$PY" ] || die "missing Python 3.11 or newer (scripts/tenants/preview.py needs tomllib)"
 node_major="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$node_major" -ge 24 ] || die "Node $node_major found, Node 24 or newer is required (web.yml uses 24)"
 
@@ -113,6 +118,6 @@ step "backend: clippy"      backend ${MX[@]+"${MX[@]}"} cargo clippy --workspace
 step "backend: test"        backend ${MX[@]+"${MX[@]}"} cargo test --workspace
 
 step "typeshare: drift"     . scripts/typeshare/generate.sh --check
-step "tenants: preview tests" . python3 scripts/tenants/test_preview.py
+step "tenants: preview tests" . "$PY" scripts/tenants/test_preview.py
 
 [ "$FAILED" -eq 0 ]
