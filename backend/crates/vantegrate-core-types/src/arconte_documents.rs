@@ -154,6 +154,13 @@ pub struct ArconteDocument {
     pub created_by: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Sender of the mail the document arrived in; only for source `email` (the list and the
+    /// detail), absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_from: Option<String>,
+    /// Subject of that mail; only for source `email`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lines: Option<Vec<ArconteDocumentLine>>,
 }

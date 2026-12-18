@@ -248,6 +248,13 @@ export interface ArconteDocument {
 	createdBy?: string;
 	createdAt: string;
 	updatedAt: string;
+	/**
+	 * Sender of the mail the document arrived in; only for source `email` (the list and the
+	 * detail), absent otherwise.
+	 */
+	emailFrom?: string;
+	/** Subject of that mail; only for source `email`. */
+	emailSubject?: string;
 	lines?: ArconteDocumentLine[];
 }
 

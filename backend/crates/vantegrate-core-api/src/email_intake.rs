@@ -438,6 +438,15 @@ async fn resolve_targets(
     Ok(targets)
 }
 
+/// `(mailbox id, message-id)` of the source reference `<mailbox id>:<message-id>:<index>` of an
+/// emailed document (the message-id may itself hold colons); `None` for any other shape.
+pub(crate) fn parse_reference(reference: &str) -> Option<(Uuid, String)> {
+    let (mailbox, rest) = reference.split_once(':')?;
+    let (message, index) = rest.rsplit_once(':')?;
+    index.parse::<u32>().ok()?;
+    Some((Uuid::parse_str(mailbox).ok()?, message.to_string()))
+}
+
 /// `Name <a@b.c>` or `a@b.c` -> `a@b.c` lowercase; `None` when it is no plain address.
 fn envelope_address(raw: &str) -> Option<String> {
     let inner = match (raw.rfind('<'), raw.rfind('>')) {
@@ -773,6 +782,28 @@ mod tests {
         assert!(is_inbox_form(GLOBAL, "intake@mail.example.test"));
         assert!(!is_inbox_form(GLOBAL, "intake@other.example.test"));
         assert!(!is_inbox_form(GLOBAL, "x@mail.example.test"));
+    }
+
+    #[test]
+    fn a_reference_names_its_mailbox_and_message_and_nothing_else_does() {
+        let mailbox = Uuid::now_v7();
+        assert_eq!(
+            parse_reference(&format!("{mailbox}:abc@mail.test:2")),
+            Some((mailbox, "abc@mail.test".into()))
+        );
+        assert_eq!(
+            parse_reference(&format!("{mailbox}:a:b:c:0")),
+            Some((mailbox, "a:b:c".into()))
+        );
+        for no in [
+            "",
+            "x",
+            "nope:abc:0",
+            &format!("{mailbox}:abc"),
+            &format!("{mailbox}:abc:x"),
+        ] {
+            assert_eq!(parse_reference(no), None, "{no}");
+        }
     }
 
     #[test]

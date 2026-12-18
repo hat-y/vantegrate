@@ -1,6 +1,7 @@
 //! Corrections after the independent verification of T3 (odd/tasks/email-intake.md L12, L13):
 //! * the Setup audit trail records every accepted mailbox change and nothing rejected (S1, S13);
 //! * a tenant with a long slug (the schema allows 63 characters) receives mail on its alias (S2);
+//! * an emailed document carries its sender and subject for the inbox (S4); other sources never do.
 
 use super::*;
 
@@ -200,4 +201,82 @@ async fn a_tenant_with_a_long_slug_receives_mail_on_its_alias() {
         listed, 1,
         "the mail is on the long-slug mailbox's list: {body}"
     );
+}
+
+/// S4 (L13): an emailed document lists and reads with its sender and subject; a document of
+/// another source has neither field.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+async fn an_emailed_document_lists_with_its_sender_and_subject_and_other_sources_do_not() {
+    stub::ensure();
+    reset_settings().await;
+    configure(ACME, "slow/hold", true).await;
+    let mb = register_own_address(ACME).await;
+    let t = admin(ACME).await;
+    let subject = format!("Factura {}", unique("asunto-"));
+    let id = message_id();
+    let raw = String::from_utf8(mail(
+        "Proveedor@Ferreteria.Example.test",
+        &mb.own,
+        &id,
+        &[Attachment::pdf("FA-9.pdf", pdf(&unique("sender-")))],
+    ))
+    .unwrap()
+    .replace("Subject: Factura", &format!("Subject: {subject}"))
+    .into_bytes();
+    let docs = created(&deliver(&[&mb.own], &raw).await.ok(202));
+    assert_eq!(docs.len(), 1);
+
+    let listed = documents(ACME, "source=email&pageSize=100").await;
+    let row = listed["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == docs[0].as_str())
+        .unwrap_or_else(|| panic!("not listed: {listed}"));
+    assert_eq!(
+        row["emailFrom"], "proveedor@ferreteria.example.test",
+        "{row}"
+    );
+    assert_eq!(row["emailSubject"], subject.as_str(), "{row}");
+    let detail = get(ACME, &format!("{ARCONTE}/documents/{}", docs[0]), &t)
+        .await
+        .ok(200);
+    assert_eq!(detail["emailFrom"], "proveedor@ferreteria.example.test");
+    assert_eq!(detail["emailSubject"], subject.as_str());
+
+    // Every other source: the fields are absent, even with a reference that names that mail.
+    let reference = detail["sourceReference"].as_str().unwrap().to_string();
+    let other = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO arconte_documents (id, tenant_id, status, source, source_reference) \
+         SELECT $1, id, 'review', 'whatsapp', $2 FROM tenants WHERE slug = 'acme'",
+    )
+    .bind(other)
+    .bind(&reference)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let all = documents(ACME, "pageSize=100").await;
+    let row = all["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == other.to_string().as_str())
+        .unwrap_or_else(|| panic!("not listed: {all}"));
+    assert_eq!(row["source"], "whatsapp");
+    assert!(
+        row.get("emailFrom").is_none() && row.get("emailSubject").is_none(),
+        "{row}"
+    );
+    let detail = get(ACME, &format!("{ARCONTE}/documents/{other}"), &t)
+        .await
+        .ok(200);
+    assert!(detail.get("emailFrom").is_none() && detail.get("emailSubject").is_none());
+    let _ = sqlx::query("DELETE FROM arconte_documents WHERE id = $1")
+        .bind(other)
+        .execute(&sql().await)
+        .await;
+    reset_settings().await;
+    reset_mailbox(ACME).await;
 }

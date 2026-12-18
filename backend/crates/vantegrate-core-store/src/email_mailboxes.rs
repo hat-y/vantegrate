@@ -104,6 +104,15 @@ pub struct NewMessage<'a> {
     pub confirmation_code: Option<&'a str>,
 }
 
+/// Who sent a received mail and its subject (what the Arconte inbox shows of an emailed document).
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct SenderRow {
+    pub mailbox_id: Uuid,
+    pub message_id: String,
+    pub from_address: String,
+    pub subject: String,
+}
+
 /// The tenant and mailbox a recipient address names.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct ResolvedMailbox {
@@ -240,6 +249,25 @@ impl TenantTx {
         .bind(self.tenant_id)
         .bind(mailbox_id)
         .bind(limit)
+        .fetch_all(&mut **self)
+        .await?)
+    }
+
+    /// Sender and subject of the received mails named by `(mailbox id, message-id)` pairs.
+    pub async fn email_senders(
+        &mut self,
+        wanted: &[(Uuid, String)],
+    ) -> Result<Vec<SenderRow>, StoreError> {
+        let mailboxes: Vec<Uuid> = wanted.iter().map(|(m, _)| *m).collect();
+        let messages: Vec<String> = wanted.iter().map(|(_, m)| m.clone()).collect();
+        Ok(sqlx::query_as(
+            "SELECT mailbox_id, message_id, from_address, subject FROM email_messages \
+             WHERE tenant_id = $1 AND (mailbox_id, message_id) IN \
+               (SELECT * FROM unnest($2::uuid[], $3::text[]))",
+        )
+        .bind(self.tenant_id)
+        .bind(&mailboxes)
+        .bind(&messages)
         .fetch_all(&mut **self)
         .await?)
     }
