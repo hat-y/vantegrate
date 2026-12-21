@@ -29,7 +29,7 @@ export default function ChatInboxEmptyPane({
         description={
           hasChats
             ? 'Abrí un chat del listado para leer y responder.'
-            : 'Esperando entrada de WhatsApp, Instagram, TikTok o Web. Las conversaciones nuevas aparecen solas en el listado.'
+            : 'Esperando entrada de WhatsApp, Instagram, TikTok, Web o correo. Las conversaciones nuevas aparecen solas en el listado.'
         }
         icon={
           <div className="w-14 h-14 rounded-full bg-surface-alt flex items-center justify-center border border-border-subtle">

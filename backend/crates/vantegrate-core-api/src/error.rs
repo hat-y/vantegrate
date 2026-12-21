@@ -80,6 +80,8 @@ pub mod code {
     pub const CONVERSATION_NOT_FOUND: &str = "CONVERSATION_NOT_FOUND";
     /// The conversation is closed: it cannot be taken or answered.
     pub const CONVERSATION_CLOSED: &str = "CONVERSATION_CLOSED";
+    /// The conversation's channel is receive-only (email): it cannot be answered.
+    pub const CHANNEL_READ_ONLY: &str = "CHANNEL_READ_ONLY";
     /// The contact is blocked: inbound messages are dropped and replies are refused.
     pub const CONTACT_BLOCKED: &str = "CONTACT_BLOCKED";
     /// No Customer record matches this conversation's phone.

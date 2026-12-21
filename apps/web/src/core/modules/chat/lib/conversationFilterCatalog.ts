@@ -57,6 +57,7 @@ export function buildConversationFilterFields(
           { value: 'Whatsapp', label: 'WhatsApp' },
           { value: 'Instagram', label: 'Instagram' },
           { value: 'TikTok', label: 'TikTok' },
+          { value: 'Email', label: 'Correo' },
           { value: 'Web', label: 'Web' },
         ],
       },

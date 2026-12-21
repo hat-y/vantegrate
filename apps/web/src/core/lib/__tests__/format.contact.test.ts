@@ -44,3 +44,16 @@ describe('getInitials', () => {
     expect(getInitials({ displayName: 'Lucía Paz', phoneNumber: '5493415550142', channel: 'Web' })).toBe('LP');
   });
 });
+
+describe('getContactDisplay of an email conversation', () => {
+  it('shows the sender address as the name and «Correo» as the channel, never the hashed session key', () => {
+    const key = '0190f3c27a117c3e9d415b7a2f0e6a01:3f4a9c1d2e5b6a7c8d9e0f1a2b3c4d5e';
+    expect(
+      getContactDisplay(base({ channel: 'Email', phoneNumber: key, displayName: 'ana@proveedor.test' })),
+    ).toEqual({ title: 'ana@proveedor.test', subtitle: 'Correo' });
+    expect(getContactDisplay(base({ channel: 'Email', phoneNumber: key }))).toEqual({
+      title: 'Correo',
+      subtitle: '',
+    });
+  });
+});

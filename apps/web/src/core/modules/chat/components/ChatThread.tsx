@@ -24,6 +24,8 @@ import {
 import ConversationDocumentCard from '@/core/modules/arconte/components/ConversationDocumentCard';
 import { threadCards } from '@/core/modules/arconte/lib/console';
 import { useConversationDocuments } from '@/core/modules/arconte/lib/useConversationDocuments';
+import ConversationDocumentChips from '@/core/modules/arconte/components/ConversationDocumentChips';
+import { isEmailChannel } from '@/core/modules/chat/lib/emailMessage';
 import { useChatConsoleMode } from './ChatConsoleMode';
 import ChatMessageItem from './ChatMessageItem';
 
@@ -32,6 +34,8 @@ interface ChatThreadProps {
   initialMessages: Message[];
   /** Position of the oldest loaded message while older ones exist (D65). */
   initialNextCursor?: string | null;
+  /** Channel of the conversation: an Email one renders its messages as plain mail text. */
+  channel?: string | null;
   onLatestActivity?: (sentDate: string) => void;
 }
 
@@ -41,16 +45,19 @@ export default function ChatThread({
   conversationId,
   initialMessages,
   initialNextCursor = null,
+  channel,
   onLatestActivity,
 }: ChatThreadProps) {
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   // Arconte mode: the card of each document goes right after the message that carried it.
   const { mode } = useChatConsoleMode();
-  const documents = useConversationDocuments(conversationId, mode === 'arconte');
+  // An email's documents are its attachments: chips in either console mode, never cards.
+  const email = isEmailChannel(channel);
+  const documents = useConversationDocuments(conversationId, mode === 'arconte' || email);
   const documentList = documents.data?.documents;
   const cards = useMemo(
-    () => threadCards(messages.map((m) => m.id), documentList ?? []),
-    [messages, documentList],
+    () => threadCards(messages.map((m) => m.id), email ? [] : (documentList ?? [])),
+    [messages, documentList, email],
   );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [olderCursor, setOlderCursor] = useState<string | null>(initialNextCursor);
@@ -171,7 +178,7 @@ export default function ChatThread({
                   </span>
                 </div>
               )}
-              <ChatMessageItem message={m} />
+              <ChatMessageItem message={m} channel={channel} />
               {cards.byMessage.get(m.id)?.map((doc) => (
                 <ConversationDocumentCard key={`doc-${doc.id}`} doc={doc} />
               ))}
@@ -182,7 +189,8 @@ export default function ChatThread({
       {cards.loose.map((doc) => (
         <ConversationDocumentCard key={`doc-${doc.id}`} doc={doc} />
       ))}
-      {documents.isError ? (
+      {email && documentList ? <ConversationDocumentChips documents={documentList} /> : null}
+      {documents.isError && !email ? (
         <p role="alert" className="text-xs text-status-danger">
           No se pudieron cargar los documentos de Arconte de esta conversación.
         </p>
