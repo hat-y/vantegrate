@@ -77,7 +77,7 @@ cp .env.example .env
 ### Variables en `.env`:
 - `JWT_SECRET`: Llave secreta compartida con el backend para verificar tokens JWT de sesión.
 - `NODE_ENV`: Ambiente de ejecución (`development` | `production`).
-- `BRAVIK_BACK_URL` (o `BACK_URL` / `CHAT_BACKEND_URL`): URL base del backend Fastify/Postgres.
+- `BACK_URL` (o `CHAT_BACKEND_URL`): URL base del backend.
 - `INTERNAL_SERVICE_TOKEN` (opcional): Token para comunicación interna entre servicios.
 
 La persistencia de usuarios y la autenticación son responsabilidad exclusiva

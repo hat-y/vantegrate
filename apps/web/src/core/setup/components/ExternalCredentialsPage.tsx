@@ -581,7 +581,7 @@ function CredentialModal({
                   value={label}
                   disabled={pending}
                   onChange={(e) => handleNameChange(e.target.value)}
-                  placeholder={isOpenRouter ? 'OpenRouter' : 'Ej.: ERP Bravik'}
+                  placeholder={isOpenRouter ? 'OpenRouter' : 'Ej.: ERP de la empresa'}
                   className={setupInput}
                 />
               )}
@@ -603,7 +603,7 @@ function CredentialModal({
                     setIdentifierEdited(true);
                     setError(null);
                   }}
-                  placeholder="erp_bravik"
+                  placeholder="erp_empresa"
                   className={`${setupInput} font-mono text-xs read-only:bg-surface-alt read-only:text-text-muted`}
                 />
               )}

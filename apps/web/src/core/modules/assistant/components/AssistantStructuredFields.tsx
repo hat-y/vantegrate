@@ -179,7 +179,7 @@ export default function AssistantStructuredFields({
                 identity: { ...next.identity, name: event.target.value },
               }))
             }
-            placeholder="Bravik"
+            placeholder="Nombre del asistente"
             className={INPUT_CLASS}
           />
         </FieldRow>

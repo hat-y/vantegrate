@@ -4,8 +4,8 @@
  * Field-level access of the person on Arconte documents (S5). Follows the backend rule
  * (`arconte_documents::field_allowed`): closed by default — no field grant, no access, whatever
  * the object grant — and `setup:manage` passes nothing: an administrator holds the grants in its
- * permission set like anyone. Deliberately NOT `fieldCapabilitiesFromGrants`,
- * which fails open while a resource has no field grants; other resources keep that behaviour.
+ * permission set like anyone. Same closed rule as `fieldCapabilitiesFromGrants` for records, minus
+ * its always-readable `Name`: documents have no such field.
  *
  * Keys are `arconte_documents.<apiName>:read|edit` (`:edit` implies read), the object needs
  * `arconte_documents:edit` for a field to be editable (PATCH asks for both).

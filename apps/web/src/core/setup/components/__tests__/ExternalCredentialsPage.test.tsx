@@ -136,6 +136,20 @@ describe('ExternalCredentialsPage', () => {
     expect(put?.url).toBe('/api/setup/external-credentials/openrouter');
   });
 
+  it('suggests tenant-neutral examples in the custom credential placeholders', async () => {
+    entries = [OPENROUTER_ENTRY];
+    renderPage();
+
+    expect(await screen.findByText('OpenRouter')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva credencial' }));
+    const dialog = screen.getByRole('dialog');
+
+    const nameInput = within(dialog).getByLabelText('Nombre') as HTMLInputElement;
+    const keyInput = within(dialog).getByLabelText('Identificador') as HTMLInputElement;
+    expect(nameInput.placeholder).toBe('Ej.: ERP de la empresa');
+    expect(keyInput.placeholder).toBe('erp_empresa');
+  });
+
   it('creates a custom external credential with auto-generated identifier and custom header auth', async () => {
     entries = [OPENROUTER_ENTRY];
     renderPage();

@@ -39,6 +39,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import EntityList from '../EntityList';
+import { readGrants } from './permissionTestUtils';
 import { listFields, listRecords } from '@/core/lib/customObjectsClient';
 import type { FieldDefinition, RecordEnvelope } from '@/core/types/customObjects';
 import { CustomObjectError } from '@/core/types/customObjects';
@@ -111,7 +112,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Customer', slug: 'customers' });
+    const jsx = await EntityList({ grants: readGrants('Customer', ['Name', 'status']), objectKey: 'Customer', slug: 'customers' });
     renderList(jsx as React.ReactElement);
 
     // Table is present.
@@ -138,7 +139,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Customer', slug: 'customers' });
+    const jsx = await EntityList({ grants: readGrants('Customer', ['Name', 'status']), objectKey: 'Customer', slug: 'customers' });
     renderList(jsx as React.ReactElement);
 
     const link = screen.getByRole('link', { name: 'ACME Corp' });
@@ -158,7 +159,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Product', slug: 'products' });
+    const jsx = await EntityList({ grants: readGrants('Product', ['Name', 'status']), objectKey: 'Product', slug: 'products' });
     renderList(jsx as React.ReactElement);
 
     const badge = screen.getByText('Active');
@@ -181,7 +182,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Customer', slug: 'customers' });
+    const jsx = await EntityList({ grants: readGrants('Customer', ['Name', 'status']), objectKey: 'Customer', slug: 'customers' });
     renderList(jsx as React.ReactElement);
 
     expect(screen.getByTestId('entity-list-empty')).toBeDefined();
@@ -207,7 +208,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Customer', slug: 'customers' });
+    const jsx = await EntityList({ grants: readGrants('Customer', ['Name', 'status']), objectKey: 'Customer', slug: 'customers' });
     renderList(jsx as React.ReactElement);
 
     // The button renders as a real <button>, not an <a>.
@@ -234,7 +235,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Customer', slug: 'customers' });
+    const jsx = await EntityList({ grants: readGrants('Customer', ['Name', 'status']), objectKey: 'Customer', slug: 'customers' });
     renderList(jsx as React.ReactElement);
 
     const empty = screen.getByTestId('entity-list-empty');
@@ -263,7 +264,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsxA = await EntityList({ objectKey: 'Customer', slug: 'customers' });
+    const jsxA = await EntityList({ grants: readGrants('Customer', ['Name', 'status']), objectKey: 'Customer', slug: 'customers' });
     const { unmount: unmountA } = renderList(jsxA as React.ReactElement);
     expect(screen.getByTestId('entity-list-table')).toBeDefined();
     expect(screen.getByText('Campo A')).toBeDefined();
@@ -280,7 +281,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsxB = await EntityList({ objectKey: 'Product', slug: 'products' });
+    const jsxB = await EntityList({ grants: readGrants('Product', ['Name', 'status']), objectKey: 'Product', slug: 'products' });
     renderList(jsxB as React.ReactElement);
     expect(screen.getByTestId('entity-list-table')).toBeDefined();
     expect(screen.getByText('Campo B')).toBeDefined();
@@ -298,6 +299,7 @@ describe('EntityList', () => {
     });
 
     const jsx = await EntityList({
+      grants: readGrants('Customer', ['Name', 'status']),
       objectKey: 'Customer',
       slug: 'customers',
       canRead: false,
@@ -338,7 +340,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Product', slug: 'products' });
+    const jsx = await EntityList({ grants: readGrants('Product', ['Name', 'status']), objectKey: 'Product', slug: 'products' });
     renderList(jsx as React.ReactElement);
 
     // The list rendered using the fallback result, not the error.
@@ -376,6 +378,7 @@ describe('EntityList', () => {
     } as never);
 
     const jsx = await EntityList({
+      grants: readGrants('Product', ['Name', 'status']),
       objectKey: 'Product',
       slug: 'products',
       searchParams: Promise.resolve({ sort: 'shortDescription', q: 'wid' }),
@@ -434,7 +437,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Order', slug: 'orders' });
+    const jsx = await EntityList({ grants: readGrants('Order', ['Name', 'status']), objectKey: 'Order', slug: 'orders' });
     renderList(jsx as React.ReactElement);
 
     const link = screen.getByRole('link', { name: 'ORD-2026-042' });
@@ -465,7 +468,7 @@ describe('EntityList', () => {
       pageSize: 20,
     });
 
-    const jsx = await EntityList({ objectKey: 'Customer', slug: 'customers' });
+    const jsx = await EntityList({ grants: readGrants('Customer', ['Name', 'status']), objectKey: 'Customer', slug: 'customers' });
     renderList(jsx as React.ReactElement);
 
     const link = screen.getByRole('link', { name: 'ACME Corp' });

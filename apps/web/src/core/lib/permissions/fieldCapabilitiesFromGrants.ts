@@ -6,7 +6,7 @@ export type FieldAccess = {
   canRead: boolean;
   /** Object Edit ∧ FLS Edit — inline / patch / edit form. */
   canEdit: boolean;
-  /** Object Create ∧ FLS Read — populate on create (Name read-only still typable). */
+  /** Object Create ∧ FLS Edit — the server asks edit on every field a create writes. */
   canCreate: boolean;
 };
 
@@ -27,17 +27,6 @@ export function fieldApiNameVariants(fieldApiName: string): string[] {
   return [trimmed, `${trimmed}__c`];
 }
 
-export function resourceHasFlsGrants(
-  resource: string,
-  grants: readonly string[],
-): boolean {
-  const prefix = `${resource}.`;
-  return grants.some((key) => {
-    const left = key.split(':')[0] ?? '';
-    return left.startsWith(prefix);
-  });
-}
-
 function hasFieldGrant(
   resource: string,
   fieldApiName: string,
@@ -49,12 +38,21 @@ function hasFieldGrant(
   );
 }
 
+const ALWAYS_READABLE = 'Name';
+const ORDER_NUMBER = 'orderNumber';
+const ORDER_API_NAME = 'Order';
+
+function payloadKey(fieldApiName: string): string {
+  const trimmed = fieldApiName.trim();
+  return trimmed.endsWith('__c') ? trimmed.slice(0, -3) : trimmed;
+}
+
 /**
- * Salesforce FLS: object CRUD ∧ field read/edit.
- *
- * No `resource.field:*` keys for this object → fail-open to object CRUD
- * (roles that only have `customers:write` keep seeing every field).
- * Once any FLS key exists, unspecified fields are denied.
+ * Mirror of the server rule (`records.rs` `field_allowed`), fail-closed like Salesforce: a field
+ * is readable only with `<resource>.<field>:read` or `:edit`, writable (edit and create alike)
+ * only with `:edit`, and no field grant means no access whatever the object grants say. The
+ * exceptions are `Name` and, on Order, `orderNumber`: readable by whoever reaches the record,
+ * never writable without the grant. The object capability still gates the screen itself.
  */
 export function fieldCapabilitiesFromGrants(
   apiName: string,
@@ -63,25 +61,18 @@ export function fieldCapabilitiesFromGrants(
 ): FieldAccess {
   const resource = permissionResourceFromApiName(apiName);
   const objectCaps = capabilitiesFromGrants(apiName, grants);
-  const objectRead = objectCaps.has('read');
-  const objectEdit = objectCaps.has('edit');
-  const objectCreate = objectCaps.has('create');
-
-  if (!resourceHasFlsGrants(resource, grants)) {
-    return {
-      canRead: objectRead,
-      canEdit: objectEdit,
-      canCreate: objectCreate,
-    };
-  }
-
   const keys = new Set(grants);
+  const key = payloadKey(fieldApiName);
   const flsEdit = hasFieldGrant(resource, fieldApiName, 'edit', keys);
-  const flsRead = flsEdit || hasFieldGrant(resource, fieldApiName, 'read', keys);
+  const flsRead =
+    flsEdit ||
+    hasFieldGrant(resource, fieldApiName, 'read', keys) ||
+    key === ALWAYS_READABLE ||
+    (key === ORDER_NUMBER && apiName === ORDER_API_NAME);
 
   return {
-    canRead: objectRead && flsRead,
-    canEdit: objectEdit && flsEdit,
-    canCreate: objectCreate && flsRead,
+    canRead: objectCaps.has('read') && flsRead,
+    canEdit: objectCaps.has('edit') && flsEdit,
+    canCreate: objectCaps.has('create') && flsEdit,
   };
 }

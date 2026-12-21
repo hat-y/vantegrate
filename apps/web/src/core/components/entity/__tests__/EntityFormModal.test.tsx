@@ -33,13 +33,22 @@ vi.mock('@/core/lib/customObjectsClient', () => ({
   listRecords: vi.fn(),
 }));
 
+const FORM_GRANTS = vi.hoisted(() => {
+  const keys = ['Name', 'qty', 'status', 'Active', 'Deleted', 'deliveryDate', 'customerId', 'extra'];
+  return ['customers', 'orders', 'testobj'].flatMap((resource) => [
+    `${resource}:create`,
+    `${resource}:edit`,
+    ...keys.map((key) => `${resource}.${key}:edit`),
+  ]);
+});
+
 // The action calls `requireCapability` to authorize the create/edit before
 // hitting the data plane. The tests below mock the data plane but do not
 // stand up a session, so we short-circuit the permission check here.
 vi.mock('@/core/lib/permissions/requireCapability', () => ({
   requireCapability: vi.fn().mockResolvedValue({
     profile: 'admin',
-    grants: [],
+    grants: FORM_GRANTS,
   }),
 }));
 

@@ -25,7 +25,7 @@ export interface PermissionContextValue {
   canEdit: boolean;
   canDelete: boolean;
   profile: NavProfile;
-  /** Effective `/me` keys. Missing/empty → FLS fail-open to object CRUD. */
+  /** Effective `/me` keys. Missing/empty → every field closed (FLS is fail-closed). */
   grants?: readonly string[];
 }
 
@@ -59,13 +59,6 @@ export function fieldAccessFromContext(
 ): FieldAccess {
   if (!perms) return OPEN_FIELD_ACCESS;
   const grants = perms.grants ?? [];
-  if (grants.length === 0) {
-    return {
-      canRead: perms.canRead,
-      canEdit: perms.canEdit,
-      canCreate: perms.canCreate,
-    };
-  }
   return fieldCapabilitiesFromGrants(perms.apiName, fieldApiName, grants);
 }
 

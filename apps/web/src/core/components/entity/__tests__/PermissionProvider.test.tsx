@@ -4,6 +4,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import {
   PermissionProvider,
+  fieldAccessFromContext,
   usePermissions,
   type PermissionContextValue,
 } from '../PermissionProvider';
@@ -69,5 +70,20 @@ describe('PermissionProvider', () => {
     );
 
     expect(screen.getByTestId('probe').getAttribute('data-edit')).toBe('false');
+  });
+
+  it('field access fails closed when the context carries no field grants', () => {
+    const closed = { canRead: false, canEdit: false, canCreate: false };
+    expect(fieldAccessFromContext(baseValue, 'email')).toEqual(closed);
+    expect(fieldAccessFromContext({ ...baseValue, grants: [] }, 'email')).toEqual(closed);
+  });
+
+  it('field access follows the field grants of the context', () => {
+    const grants = ['customers:read', 'customers:edit', 'customers.email:edit'];
+    expect(fieldAccessFromContext({ ...baseValue, grants }, 'email')).toEqual({
+      canRead: true,
+      canEdit: true,
+      canCreate: false,
+    });
   });
 });

@@ -302,7 +302,7 @@ export function CompanySettingsPage() {
                       disabled={save.isPending}
                       onChange={(e) => updateField('displayName', e.target.value)}
                       className={setupInput}
-                      placeholder="Ej.: Bravik"
+                      placeholder="Ej.: Mi Empresa"
                     />
                   )}
                 </SetupField>
@@ -460,7 +460,7 @@ export function CompanySettingsPage() {
                     disabled={save.isPending}
                     onChange={(e) => updateField('legalName', e.target.value)}
                     className={setupInput}
-                    placeholder="Ej.: Bravik S.A."
+                    placeholder="Ej.: Mi Empresa S.A."
                   />
                 )}
               </SetupField>
