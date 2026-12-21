@@ -172,17 +172,42 @@ pub(crate) async fn admin(host: &str) -> String {
     res.body["accessToken"].as_str().unwrap().to_string()
 }
 
-/// A new user of the tenant (registered by the admin); returns its id.
-pub(crate) async fn new_user(host: &str, admin_token: &str) -> String {
+/// What the n8n agent user needs to draft an order: create on Order and edit on the fields the
+/// route writes (`orders:create` + field permissions, like any user of the screen).
+pub(crate) const AGENT_GRANTS: &[&str] = &[
+    "orders:create",
+    "orders.Name:edit",
+    "orders.customerId:edit",
+    "orders.notes:edit",
+];
+
+/// A new user of the tenant (registered by the admin) that holds exactly `grants` through its
+/// own permission set; returns its id.
+pub(crate) async fn user_with(host: &str, admin_token: &str, grants: &[&str]) -> String {
     let email = format!("{}@example.test", base("n8n-user-"));
     let body = json!({ "email": email, "displayName": "n8n" });
     let res = api(host, "/api/v1/auth/register", admin_token, body).await;
     res.assert_status(201);
-    res.body["id"]
+    let id = res.body["id"]
         .as_str()
         .or_else(|| res.body["user"]["id"].as_str())
         .unwrap_or_else(|| panic!("register answer without an id: {}", res.body))
-        .to_string()
+        .to_string();
+    let key = base("n8n-set-").to_lowercase();
+    let set = json!({ "key": key, "label": "n8n agent", "grants": grants });
+    api(host, "/api/v1/permission-sets", admin_token, set)
+        .await
+        .assert_status(201);
+    let path = format!("/api/v1/users/{id}/permission-sets/{key}");
+    api(host, &path, admin_token, json!({}))
+        .await
+        .assert_status(201);
+    id
+}
+
+/// A new n8n agent user with the grants an order draft needs.
+pub(crate) async fn new_user(host: &str, admin_token: &str) -> String {
+    user_with(host, admin_token, AGENT_GRANTS).await
 }
 
 pub(crate) async fn record(host: &str, t: &str, object: &str, data: Value) -> Res {

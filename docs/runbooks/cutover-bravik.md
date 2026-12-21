@@ -372,6 +372,12 @@ TS sigue vivo (no apagarlo hasta pasada la ventana de monitoreo).
   `https://bravik.my.vantegrateos.com/api/v1/n8n/orders/from-agent`), con el bearer (+HMAC) y
   `X-Agent-Session-User` = **UUID de un usuario activo** del tenant (el admin de bravik sirve; un
   UUID desconocido o malformado da 400). Cuerpo: `{customerId, notes?, items[{productId, qty}]}`.
+  El backend actúa como ese usuario: necesita `orders:create` y editar `customerId` (y `notes` si
+  se manda); sin eso responde 403 y no escribe nada.
+- [ ] **8.3b Clientes.** El nodo `customers/from-agent` también tiene que mandar
+  `X-Agent-Session-User` (el mismo UUID de 8.3); sin el encabezado responde 400. Ese usuario necesita
+  `customers:create` y editar `Name` y `phone` (el `system_administrator` de bravik ya los tiene).
+  Actualizar el workflow **en el mismo deploy** que lleva este cambio.
 - [ ] **8.4 Preview de pedido** (`workflow-preview-vantos.json`): `POST
   https://bravik.my.vantegrateos.com/api/v1/n8n/orders/preview` con el mismo bearer (+HMAC); no lleva
   `X-Agent-Session-User`.

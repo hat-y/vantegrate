@@ -9,9 +9,10 @@
 //! so the handlers call the same [`require_module`] it uses, over the tenant's licence list read
 //! in the route's own transaction, BEFORE the body is looked at or anything is written.
 //!
-//! No `RequireCapability`: the gate is the credential. The draft is created through
-//! [`create_order`] (numbering, price snapshot, customer required, audit row), owned by the
-//! `X-Agent-Session-User` user.
+//! The credential is not enough (S8): the call acts as the `X-Agent-Session-User` user, whose
+//! permission sets must grant `orders:create` and edit on the fields written (403 `FORBIDDEN` /
+//! `FIELD_PERMISSION`, the record API's answers, nothing written). The draft is created through
+//! [`create_order`] (numbering, price snapshot, customer required, audit row), owned by that user.
 
 use axum::extract::{Extension, State};
 use axum::http::StatusCode;
@@ -26,12 +27,14 @@ use vantegrate_core_types::FieldError;
 use vantegrate_core_types::orders::{OrderPreviewDto, OrderPreviewItemDto};
 
 use crate::app::AppState;
+use crate::capability::agent_principal;
 use crate::custom_objects::parse_id;
 use crate::error::ApiError;
 use crate::modules::{ModuleRequirement, SelliumOrders, require_module};
 use crate::orders::{NewLine, ORDER, assemble, create_order, price_cents};
 use crate::permission_sets::{begin, internal};
 use crate::provider_auth::ProviderAuth;
+use crate::records::require_create;
 use crate::validation::Fields;
 
 /// Lines per call, like the Order create route.
@@ -242,7 +245,8 @@ fn pointed(status: StatusCode, code: &'static str, pointer: &str, detail: String
 
 /// 201 with the T57 order DTO. Order of answers: gate 401, `X-Agent-Session-User` 400, licence
 /// 403, body 400, agent user not an active user of the tenant 400 (TS inserted `ownerId` blindly
-/// and failed on the foreign key with a 500), customer 404 `CUSTOMER_NOT_FOUND`, product 404
+/// and failed on the foreign key with a 500), the user's `orders:create` 403 / field edit 403
+/// `FIELD_PERMISSION`, customer 404 `CUSTOMER_NOT_FOUND`, product 404
 /// `PRODUCT_NOT_FOUND` (from [`create_order`]).
 async fn from_agent(
     State(state): State<AppState>,
@@ -253,26 +257,28 @@ async fn from_agent(
     let mut tx = begin(&state, &tenant).await?;
     require_orders_module(&mut tx).await?;
     let input = parse_agent_order(&json_object(&auth)?)?;
-    let user = tx
-        .find_user_by_id(agent)
-        .await
-        .map_err(|e| internal(&e))?
-        .filter(|u| u.is_active);
-    if user.is_none() {
+    let Some(principal) = agent_principal(&mut tx, &tenant, agent).await? else {
         return Err(pointed(
             StatusCode::BAD_REQUEST,
             "VALIDATION_ERROR",
             "/headers/x-agent-session-user",
             "X-Agent-Session-User is not an active user of this tenant".into(),
         ));
-    }
-    let customer_name = customer_name(&mut tx, input.customer_id).await?;
+    };
     let object = tx
         .find_object_by_api_name(ORDER)
         .await
         .map_err(|e| internal(&e))?
         .filter(|o| o.is_active)
         .ok_or_else(crate::custom_objects::object_not_found)?;
+    // S8: the agent acts as its user: `orders:create` and edit on the fields it writes, asked
+    // before anything of the body's customer or products is looked up.
+    let mut written = vec!["customerId"];
+    if input.notes.is_some() {
+        written.push("notes");
+    }
+    require_create(&mut tx, &principal, &object, &written).await?;
+    let customer_name = customer_name(&mut tx, input.customer_id).await?;
     // `Name` is required on every record; an agent draft is named after its customer.
     let mut data = Map::new();
     let name: String = format!("Pedido {customer_name}")

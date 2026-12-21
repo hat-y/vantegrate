@@ -125,7 +125,7 @@ async fn creates_then_reuses_the_customer_of_a_phone_owned_by_the_agent_user() {
     let again = from_agent(
         &host,
         &json!({ "channel": "Whatsapp", "displayName": "Otro Nombre", "phone": ph }),
-        None,
+        Some(&agent),
     )
     .await;
     again.assert_status(200);
@@ -138,17 +138,22 @@ async fn creates_then_reuses_the_customer_of_a_phone_owned_by_the_agent_user() {
 }
 
 #[tokio::test]
-#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
-async fn the_agent_header_is_optional_and_checked_when_present() {
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn the_agent_header_is_required_and_checked() {
     let host = acme();
+    let agent = new_user(&host, &admin(&host).await).await;
+    let before = customers("acme").await;
+    // Without the header there is no user whose grants could be checked: 400, nothing stored.
     let no_header = from_agent(&host, &body(&phone()), None).await;
-    no_header.assert_status(201);
-    let (_, owner, created_by) = stored(no_header.body["id"].as_str().unwrap()).await;
-    assert_eq!((owner, created_by), (None, None), "no header: no owner");
+    no_header.assert_problem(400, "VALIDATION_ERROR");
+    assert_eq!(
+        no_header.body["errors"][0]["pointer"],
+        "/headers/x-agent-session-user"
+    );
     // sessionId is optional, as long as a phone is there.
     let no_session =
         json!({ "channel": "Whatsapp", "displayName": "Sin sesión", "phone": phone() });
-    let res = from_agent(&host, &no_session, None).await;
+    let res = from_agent(&host, &no_session, Some(&agent)).await;
     res.assert_status(201);
     assert!(
         stored(res.body["id"].as_str().unwrap())
@@ -158,7 +163,8 @@ async fn the_agent_header_is_optional_and_checked_when_present() {
             .is_none()
     );
 
-    let before = customers("acme").await;
+    let before_bad = customers("acme").await;
+    assert_eq!(before_bad, (before.0 + 1, before.1 + 1), "{before:?}");
     for bad in [
         "not-a-uuid",
         "0192a1b2c3d44e5f8a9b0c1d2e3f4a5b",
@@ -170,15 +176,63 @@ async fn the_agent_header_is_optional_and_checked_when_present() {
     }
     assert_eq!(
         customers("acme").await,
-        before,
+        before_bad,
         "a bad agent header stores nothing"
     );
+}
+
+/// The agent acts as its user (S8): without `customers:create`, or without edit on a field it
+/// writes, the route answers like the record API and stores nothing.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn the_agent_user_needs_customers_create_and_the_field_grants() {
+    let host = acme();
+    let t = admin(&host).await;
+    let before = customers("acme").await;
+    let no_create = user_with(
+        &host,
+        &t,
+        &[
+            "customers:read",
+            "customers.Name:edit",
+            "customers.phone:edit",
+        ],
+    )
+    .await;
+    let res = from_agent(&host, &body(&phone()), Some(&no_create)).await;
+    res.assert_problem(403, "FORBIDDEN");
+    assert_eq!(res.body["detail"], "missing capability customers:create");
+    let nobody = user_with(&host, &t, &[]).await;
+    from_agent(&host, &body(&phone()), Some(&nobody))
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    // Create without edit on `phone`: refused like a record create, naming the field.
+    let no_phone = user_with(&host, &t, &["customers:create", "customers.Name:edit"]).await;
+    let res = from_agent(&host, &body(&phone()), Some(&no_phone)).await;
+    res.assert_problem(403, "FIELD_PERMISSION");
+    assert_eq!(res.body["errors"][0]["pointer"], "/data/phone");
+    assert_eq!(
+        customers("acme").await,
+        before,
+        "a refused call stores nothing"
+    );
+    // With the grants the customer is created. Finding one is behind the same grant: a user
+    // that may not create customers does not learn which phones are customers either.
+    let agent = new_user(&host, &t).await;
+    let ph = phone();
+    from_agent(&host, &body(&ph), Some(&agent))
+        .await
+        .assert_status(201);
+    from_agent(&host, &body(&ph), Some(&no_create))
+        .await
+        .assert_problem(403, "FORBIDDEN");
 }
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
 async fn invalid_bodies_are_400_and_store_nothing() {
     let host = acme();
+    let agent = new_user(&host, &admin(&host).await).await;
     let ok = body(&phone());
     let without = |k: &str| {
         let mut b = ok.clone();
@@ -226,7 +280,7 @@ async fn invalid_bodies_are_400_and_store_nothing() {
     ];
     let before = customers("acme").await;
     for (what, b, pointer) in cases {
-        let res = from_agent(&host, &b, None).await;
+        let res = from_agent(&host, &b, Some(&agent)).await;
         res.assert_problem(400, "VALIDATION_ERROR");
         let pointers: Vec<&str> = res.body["errors"]
             .as_array()
@@ -237,7 +291,7 @@ async fn invalid_bodies_are_400_and_store_nothing() {
         assert!(pointers.contains(&pointer), "{what}: {pointers:?}");
     }
     for raw in [&b"[]"[..], b"not json", b"\"text\"", b""] {
-        from_agent_raw(&host, raw.to_vec(), None)
+        from_agent_raw(&host, raw.to_vec(), Some(&agent))
             .await
             .assert_problem(400, "VALIDATION_ERROR");
     }
@@ -252,23 +306,24 @@ async fn invalid_bodies_are_400_and_store_nothing() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
 async fn a_pinned_id_is_used_once() {
     let host = acme();
+    let agent = new_user(&host, &admin(&host).await).await;
     let id = Uuid::now_v7().to_string();
     let mut b = body(&phone());
     b["id"] = json!(id);
-    let res = from_agent(&host, &b, None).await;
+    let res = from_agent(&host, &b, Some(&agent)).await;
     res.assert_status(201);
     assert_eq!(res.body["id"], id);
     let before = customers("acme").await;
     let mut other = body(&phone());
     other["id"] = json!(id);
-    from_agent(&host, &other, None)
+    from_agent(&host, &other, Some(&agent))
         .await
         .assert_problem(409, "CONFLICT");
     assert_eq!(customers("acme").await, before, "a taken id stores nothing");
     // The existing customer wins over a pinned id when the phone matches.
     let mut same_phone = b.clone();
     same_phone["id"] = json!(Uuid::now_v7().to_string());
-    let reuse = from_agent(&host, &same_phone, None).await;
+    let reuse = from_agent(&host, &same_phone, Some(&agent)).await;
     reuse.assert_status(200);
     assert_eq!(reuse.body["id"], id);
 }
@@ -277,11 +332,12 @@ async fn a_pinned_id_is_used_once() {
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
 async fn parallel_first_calls_for_one_phone_make_one_customer() {
     let host = acme();
+    let agent = new_user(&host, &admin(&host).await).await;
     let ph = phone();
     let before = customers("acme").await;
     let calls = (0..8).map(|_| {
-        let (host, b) = (host.clone(), body(&ph));
-        async move { from_agent(&host, &b, None).await }
+        let (host, b, agent) = (host.clone(), body(&ph), agent.clone());
+        async move { from_agent(&host, &b, Some(&agent)).await }
     });
     let results = futures_join(calls).await;
     let created = results.iter().filter(|r| r.status.as_u16() == 201).count();
@@ -314,10 +370,12 @@ async fn futures_join(
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
 async fn the_match_never_crosses_tenants() {
     let ph = phone();
-    let in_acme = from_agent(&acme(), &body(&ph), None).await;
+    let acme_agent = new_user(&acme(), &admin(&acme()).await).await;
+    let globex_agent = new_user(&globex(), &admin(&globex()).await).await;
+    let in_acme = from_agent(&acme(), &body(&ph), Some(&acme_agent)).await;
     in_acme.assert_status(201);
     let (g_before, a_before) = (customers("globex").await, customers("acme").await);
-    let in_globex = from_agent(&globex(), &body(&ph), None).await;
+    let in_globex = from_agent(&globex(), &body(&ph), Some(&globex_agent)).await;
     in_globex.assert_status(201);
     assert_ne!(
         in_globex.body["id"], in_acme.body["id"],

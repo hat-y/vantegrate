@@ -202,3 +202,74 @@ async fn an_invalid_body_is_400_with_pointers_and_stores_nothing() {
     res.assert_problem(400, "VALIDATION_ERROR");
     assert_eq!(footprint("acme").await, before);
 }
+
+/// The agent acts as its user (S8): the route asks the same capability the record API asks of a
+/// user (`orders:create`, 403 `FORBIDDEN`), before it reads anything of the body's customer.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
+async fn an_agent_user_without_orders_create_is_403_and_no_order_is_written() {
+    let host = acme();
+    let t = admin(&host).await;
+    let (p, c) = (product(&host, &t, 10, 100).await, customer(&host, &t).await);
+    let req = body(&c, &[(&p, 1)]);
+    let before = footprint("acme").await;
+    let read_only = user_with(&host, &t, &["orders:read", "orders.customerId:edit"]).await;
+    let nothing = user_with(&host, &t, &[]).await;
+    for agent in [&read_only, &nothing] {
+        let res = n8n(&host, FROM_AGENT, &req, Some(agent)).await;
+        res.assert_problem(403, "FORBIDDEN");
+        assert_eq!(res.body["detail"], "missing capability orders:create");
+    }
+    // The refusal comes before the customer lookup: no existence leak to an unprivileged user.
+    let ghost = body(&Uuid::now_v7().to_string(), &[(&p, 1)]);
+    n8n(&host, FROM_AGENT, &ghost, Some(&nothing))
+        .await
+        .assert_problem(403, "FORBIDDEN");
+    assert_eq!(footprint("acme").await, before, "nothing written");
+    // The same call as a user that holds the grants.
+    let agent = new_user(&host, &t).await;
+    n8n(&host, FROM_AGENT, &req, Some(&agent))
+        .await
+        .assert_status(201);
+}
+
+/// Field-level security applies to what the agent writes, like on a record create: 403
+/// `FIELD_PERMISSION` with a `/data/<field>` pointer, nothing written.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, N8N_PROVIDER_TOKEN, N8N_PROVIDER_HMAC_KEY"]
+async fn an_agent_user_without_edit_on_a_written_field_is_refused_like_the_record_api() {
+    let host = acme();
+    let t = admin(&host).await;
+    let (p, c) = (product(&host, &t, 10, 100).await, customer(&host, &t).await);
+    let before = footprint("acme").await;
+    let no_notes = user_with(
+        &host,
+        &t,
+        &[
+            "orders:create",
+            "orders.Name:edit",
+            "orders.customerId:edit",
+        ],
+    )
+    .await;
+    let mut with_notes = body(&c, &[(&p, 1)]);
+    with_notes["notes"] = json!("entregar mañana");
+    let res = n8n(&host, FROM_AGENT, &with_notes, Some(&no_notes)).await;
+    res.assert_problem(403, "FIELD_PERMISSION");
+    assert_eq!(res.pointers(), ["/data/notes"]);
+    let no_customer_field = user_with(&host, &t, &["orders:create", "orders.Name:edit"]).await;
+    let res = n8n(
+        &host,
+        FROM_AGENT,
+        &body(&c, &[(&p, 1)]),
+        Some(&no_customer_field),
+    )
+    .await;
+    res.assert_problem(403, "FIELD_PERMISSION");
+    assert_eq!(res.pointers(), ["/data/customerId"]);
+    assert_eq!(footprint("acme").await, before, "nothing written");
+    // Without the optional field in the body the same user drafts the order.
+    n8n(&host, FROM_AGENT, &body(&c, &[(&p, 1)]), Some(&no_notes))
+        .await
+        .assert_status(201);
+}
