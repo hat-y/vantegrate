@@ -56,6 +56,7 @@ vi.mock('@/core/components/ui/Toast', () => ({
 }));
 
 import EntityList from '../EntityList';
+import { readGrants } from './permissionTestUtils';
 import { withPermissions } from './permissionTestUtils';
 
 beforeEach(() => {
@@ -122,6 +123,7 @@ describe('EntityList filter panel lookup options', () => {
     );
 
     const jsx = await EntityList({
+      grants: readGrants('Product', ['Name', 'familyId']),
       objectKey: 'Product',
       slug: 'products',
       searchParams: Promise.resolve({}),

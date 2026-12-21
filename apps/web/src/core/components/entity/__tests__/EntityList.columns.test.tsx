@@ -78,7 +78,7 @@ vi.mock('@/core/components/ui/Toast', () => ({
 }));
 
 import EntityList from '../EntityList';
-import { withPermissions } from './permissionTestUtils';
+import { readGrants, withPermissions } from './permissionTestUtils';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -177,6 +177,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
     listFields.mockResolvedValue(fields);
 
     const jsx = await EntityList({
+      grants: readGrants('Customer', (await listFields()).map((f: { apiName: string }) => f.apiName)),
       objectKey: 'Customer',
       slug: 'customers',
       searchParams: Promise.resolve({}),
@@ -196,6 +197,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
     listFields.mockResolvedValue(fields);
 
     const jsx = await EntityList({
+      grants: readGrants('Customer', (await listFields()).map((f: { apiName: string }) => f.apiName)),
       objectKey: 'Customer',
       slug: 'customers',
       searchParams: Promise.resolve({}),
@@ -215,6 +217,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
     listFields.mockResolvedValue(fields);
 
     const jsx = await EntityList({
+      grants: readGrants('Customer', (await listFields()).map((f: { apiName: string }) => f.apiName)),
       objectKey: 'Customer',
       slug: 'customers',
       searchParams: Promise.resolve({}),
@@ -232,6 +235,7 @@ describe('EntityList column density (out-of-the-box default)', () => {
     listFields.mockResolvedValue(fields);
 
     const jsx = await EntityList({
+      grants: readGrants('Customer', (await listFields()).map((f: { apiName: string }) => f.apiName)),
       objectKey: 'Customer',
       slug: 'customers',
       // Explicit 2-column projection. Default must NOT widen it.

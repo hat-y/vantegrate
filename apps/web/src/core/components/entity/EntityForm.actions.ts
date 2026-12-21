@@ -8,11 +8,7 @@ import {
 
 import { CustomObjectError } from '@/core/types/customObjects';
 import { requireCapability } from '@/core/lib/permissions/requireCapability';
-import {
-  fieldCapabilitiesFromGrants,
-  resourceHasFlsGrants,
-} from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
-import { permissionResourceFromApiName } from '@/core/setup/permissions/resourceKey';
+import { fieldCapabilitiesFromGrants } from '@/core/lib/permissions/fieldCapabilitiesFromGrants';
 import { humanizeErrorCode, humanizeIssue } from '@/core/lib/errors/errorCopy';
 import { valueFromFormData } from '@/core/lib/registry/forms/formDataCoercion';
 import type {
@@ -196,32 +192,40 @@ export async function submitEntityAction(
     return errorState(error, issueFields);
   }
 
-  const resource = permissionResourceFromApiName(objectKey);
-  if (resourceHasFlsGrants(resource, grants)) {
-    for (const key of Object.keys(data)) {
-      // `items` on Order is the line-items payload from OrderLineItemsEditor,
-      // not an object field: it has no FLS row and is governed by the order
-      // create capability (checked above); Rust validates the lines itself.
-      // Real fields (declared by the schema / kind-* inputs) are never exempt.
-      if (
-        objectKey === ORDER_OBJECT_API_NAME &&
-        key === ORDER_LINES_KEY &&
-        !kindByApiName.has(key) &&
-        !(fields ?? []).some((f) => f.apiName === key)
-      ) {
-        continue;
-      }
-      const fls = fieldCapabilitiesFromGrants(objectKey, key, grants);
-      const allowed = mode === 'create' ? fls.canCreate : fls.canEdit;
-      if (!allowed) {
-        return {
-          kind: 'error',
-          error: humanizeErrorCode('FIELD_PERMISSION'),
-          issues: [
-            { path: key, message: 'No tenés permiso para editar este campo.' },
-          ],
-        };
-      }
+  // `items` on Order is the line-items payload from OrderLineItemsEditor, not an object
+  // field: it has no FLS row and is governed by the order create capability (checked
+  // above); Rust validates the lines itself. Real fields (declared by the schema / kind-*
+  // inputs) are never exempt.
+  const isOrderLines = (key: string) =>
+    objectKey === ORDER_OBJECT_API_NAME &&
+    key === ORDER_LINES_KEY &&
+    !kindByApiName.has(key) &&
+    !(fields ?? []).some((f) => f.apiName === key);
+  // The server also asks edit on every required field a create leaves without a default.
+  const written = Object.keys(data).filter((key) => !isOrderLines(key));
+  const checked =
+    mode === 'create'
+      ? [
+          ...written,
+          ...(fields ?? [])
+            .filter(
+              (f) =>
+                f.required &&
+                (f.defaultValue === null || f.defaultValue === undefined) &&
+                !written.includes(f.apiName),
+            )
+            .map((f) => f.apiName),
+        ]
+      : written;
+  for (const key of checked) {
+    const fls = fieldCapabilitiesFromGrants(objectKey, key, grants);
+    const allowed = mode === 'create' ? fls.canCreate : fls.canEdit;
+    if (!allowed) {
+      return {
+        kind: 'error',
+        error: humanizeErrorCode('FIELD_PERMISSION'),
+        issues: [{ path: key, message: 'No tenés permiso para editar este campo.' }],
+      };
     }
   }
 

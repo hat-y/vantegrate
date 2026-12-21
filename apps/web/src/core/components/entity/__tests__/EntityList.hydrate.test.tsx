@@ -76,6 +76,7 @@ vi.mock('@/core/components/ui/Toast', () => ({
 }));
 
 import EntityList from '../EntityList';
+import { readGrants } from './permissionTestUtils';
 import { withPermissions } from './permissionTestUtils';
 
 beforeEach(() => {
@@ -142,6 +143,7 @@ describe('EntityList hydrate scope', () => {
     // URL selection: only the first 4 fields. `f5` (Secret) and `f6`
     // (HiddenLookup) are NOT in the URL → must NOT be hydrated.
     const jsx = await EntityList({
+      grants: readGrants('Customer', ['Name', 'Status', 'Owner', 'Region', 'Secret', 'HiddenLookup']),
       objectKey: 'Customer',
       slug: 'customers',
       searchParams: Promise.resolve({ fields: 'Name,Status,Owner,Region' }),

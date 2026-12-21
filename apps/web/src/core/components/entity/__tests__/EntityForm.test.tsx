@@ -22,8 +22,17 @@ vi.mock('@/core/lib/customObjectsClient', () => ({
   listObjects: vi.fn(),
 }));
 
+const FORM_GRANTS = vi.hoisted(() => {
+  const keys = ['Name', 'qty', 'status', 'Active', 'Deleted', 'deliveryDate', 'customerId', 'extra'];
+  return ['customers', 'orders', 'testobj'].flatMap((resource) => [
+    `${resource}:create`,
+    `${resource}:edit`,
+    ...keys.map((key) => `${resource}.${key}:edit`),
+  ]);
+});
+
 vi.mock('@/core/lib/permissions/requireCapability', () => ({
-  requireCapability: vi.fn().mockResolvedValue({ profile: 'admin', grants: [] }),
+  requireCapability: vi.fn().mockResolvedValue({ profile: 'admin', grants: FORM_GRANTS }),
 }));
 
 vi.mock('@/core/components/ui/Toast', () => ({

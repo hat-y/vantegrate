@@ -52,6 +52,18 @@ beforeEach(() => {
 });
 
 describe('AssistantStructuredFields — backend HTML constraints', () => {
+  it('suggests a tenant-neutral assistant name', () => {
+    const { container } = render(
+      <AssistantStructuredFields
+        value={makeConfig({ identity: { name: '', role: 'Asistente comercial' } })}
+        onChange={vi.fn()}
+        editable
+      />,
+    );
+    const input = container.querySelector('#assistant-identity-name') as HTMLInputElement;
+    expect(input.placeholder).toBe('Nombre del asistente');
+  });
+
   it('marks identity.name as required and caps it at 100 chars', () => {
     const onChange = vi.fn();
     const { container } = render(

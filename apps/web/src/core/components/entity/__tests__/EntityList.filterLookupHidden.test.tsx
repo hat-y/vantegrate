@@ -36,6 +36,7 @@ vi.mock('@/core/lib/backend/backendFetch', () => ({
 }));
 
 import EntityList from '../EntityList';
+import { readGrants } from './permissionTestUtils';
 import { withPermissions } from './permissionTestUtils';
 
 function json(body: unknown, status = 200): Response {
@@ -114,6 +115,7 @@ describe('EntityList filter panel with a hidden reference column', () => {
   it('loads the options when the field is picked, not on page load', async () => {
     fakeBackend();
     const jsx = await EntityList({
+      grants: readGrants('Product', ['Name', 'familyId']),
       objectKey: 'Product',
       slug: 'products',
       searchParams: Promise.resolve({ fields: 'Name' }),
@@ -150,6 +152,7 @@ describe('EntityList filter panel with a hidden reference column', () => {
         : base(t, path),
     );
     const jsx = await EntityList({
+      grants: readGrants('Product', ['Name', 'familyId']),
       objectKey: 'Product',
       slug: 'products',
       searchParams: Promise.resolve({ fields: 'Name' }),

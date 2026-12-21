@@ -1,4 +1,5 @@
 import React from 'react';
+import { permissionResourceFromApiName } from '@/core/setup/permissions/resourceKey';
 import {
   PermissionProvider,
   type PermissionContextValue,
@@ -23,4 +24,16 @@ export function withPermissions(
       {ui}
     </PermissionProvider>
   );
+}
+
+/** `/me` keys of a person who may read the object and each of the given fields. */
+export function readGrants(
+  objectKey: string,
+  fieldApiNames: readonly string[],
+): string[] {
+  const resource = permissionResourceFromApiName(objectKey);
+  return [
+    `${resource}:read`,
+    ...fieldApiNames.map((name) => `${resource}.${name}:read`),
+  ];
 }

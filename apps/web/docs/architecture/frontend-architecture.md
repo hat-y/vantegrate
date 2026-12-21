@@ -138,8 +138,7 @@ El detalle del grafo y las URLs está en [Registro de navegación](./navigation-
 ## Límite de entorno
 
 Las variables de entorno se leen en código de servidor. `BACK_URL` es la base
-canónica del backend; algunos caminos conservan `BRAVIK_BACK_URL` como alias
-heredado y existe fallback local. La convención es una URL base de host: el
+canónica del backend; `CHAT_BACKEND_URL` es un alias y existe fallback local. La convención es una URL base de host: el
 código agrega `/api/...`.
 [`resolveBackBaseUrl`](../../src/core/lib/backBaseUrl.ts) normaliza slash final
 y un `/api` final accidental en los consumidores que lo usan.

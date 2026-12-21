@@ -38,6 +38,6 @@ export interface ResolvedTablePermissions {
   canEdit: boolean;
   canDelete: boolean;
   profile: NavProfile;
-  /** Effective `/me` keys. Empty → FLS fail-open to object CRUD. */
+  /** Effective `/me` keys. Empty → every field closed (FLS is fail-closed). */
   grants: readonly string[];
 }
