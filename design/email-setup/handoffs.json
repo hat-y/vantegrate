@@ -3,13 +3,14 @@
   "chosen": "01-tabla-y-detalle.html",
   "handoffs": {
     "01-tabla-y-detalle.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-21T07:53:08.678Z",
       "startedAt": "2026-12-21T07:53:32.065Z",
-      "implementedAt": null,
+      "implementedAt": "2026-12-21T08:28:42.143Z",
       "feature": "odd/tasks/email-imap-reader.md",
-      "note": "T2 de odd/tasks/email-imap-reader.md: implementando 01 con sus versiones 03 (celular) y 04 (laptop)."
+      "note": "Implementado en feat/email-imap-reader (ef043dd, dcbc83d, f1fa06d) con las versiones laptop (04) y celular (03).",
+      "previewUrl": "http://localhost:3077/setup/administracion/correo"
     }
   }
 }
