@@ -201,6 +201,34 @@ async fn a_duplicate_message_id_creates_one_message_and_the_document_is_linked()
         want.iter().all(|w| ids.contains(&w.as_str())),
         "{ids:?} vs {want:?}"
     );
+
+    // S5: the document links follow the same gates as the Console: another tenant gets a
+    // not-found and a user without the Arconte read grant is forbidden.
+    let globex = admin(GLOBEX).await;
+    assert_eq!(get(GLOBEX, &path, &globex).await.status, 404);
+    let unrelated = user_with(ACME, &["tool.email-mailbox:execute"]).await;
+    assert_eq!(get(ACME, &path, &unrelated).await.status, 403);
+}
+
+/// S3: hostile markup in an HTML-only mail never reaches the stored text: no tag, no link target,
+/// no script.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, ARCONTE_STUB_ADDR, N8N_PROVIDER_*, EMAIL_INBOUND_ADDRESS"]
+async fn hostile_html_is_stored_as_inert_text() {
+    let (t, mb) = setup().await;
+    let from = sender();
+    let html =
+        "<p>Hola</p><a href=\"javascript:alert(1)\">x</a><script>alert(1)</script><p>Chau</p>";
+    let raw = mail_with(&from, &mb.own, "Factura", &message_id(), "text/html", html);
+    deliver(&[&mb.own], &raw).await.ok(202);
+    let list = conversations(ACME, &t, &from).await;
+    assert_eq!(list.len(), 1, "{list:?}");
+    let messages = texts(ACME, &t, list[0]["id"].as_str().unwrap()).await;
+    let text = messages[0]["text"].as_str().unwrap().to_lowercase();
+    for never in ["<", "href", "script", "javascript"] {
+        assert!(!text.contains(never), "{never:?} leaked into {text:?}");
+    }
+    assert!(text.contains("hola") && text.contains("chau"), "{text:?}");
 }
 
 /// S5: the Console's own gate (`tool.chat-console-read:execute`) and tenant isolation.

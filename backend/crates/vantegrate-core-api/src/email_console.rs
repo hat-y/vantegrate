@@ -131,7 +131,20 @@ pub(crate) fn clean_body(raw: &str) -> String {
 /// The stored text of a mail: its subject as the first line, then the cleaned body, within the
 /// Console's message limit.
 pub(crate) fn console_text(subject: &str, raw_body: &str) -> String {
-    let subject = subject.trim();
+    // One line: control characters (newlines and tabs included) count as spaces or vanish, and
+    // runs of whitespace collapse, so a subject can never forge a second line of the message.
+    let subject: String = subject
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let subject = subject.as_str();
     let subject = if subject.is_empty() {
         NO_SUBJECT
     } else {
@@ -220,6 +233,15 @@ mod tests {
         assert_eq!(console_text("Factura", "Hola"), "Factura\nHola");
         assert_eq!(console_text("Factura", "> solo cita"), "Factura");
         assert_eq!(console_text("  ", "Hola"), "(sin asunto)\nHola");
+    }
+
+    #[test]
+    fn the_subject_is_one_clean_line() {
+        assert_eq!(
+            console_text("Factura\r\nA-1\n\n  de\tjunio\u{0}\u{7}", "Hola"),
+            "Factura A-1 de junio\nHola"
+        );
+        assert_eq!(console_text("\n\u{0}\t", "Hola"), "(sin asunto)\nHola");
     }
 
     #[test]

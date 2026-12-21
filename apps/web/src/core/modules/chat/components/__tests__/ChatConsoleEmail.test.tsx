@@ -114,6 +114,30 @@ describe("an Email conversation", () => {
     expect(bubble.querySelector("strong, b, ul, li")).toBeNull();
   });
 
+  it("shows hostile text literally: no img and no link come out of it", async () => {
+    const hostile = "<img src=x onerror=alert(1)>\n[x](javascript:alert(1))";
+    renderWithQuery(
+      <ChatConsoleModeProvider mode="sellium">
+        <ChatConversationBody
+          conversationId="e1"
+          initialMessages={[{ ...MESSAGES[0], text: `Asunto\n${hostile}` }] as never}
+          isHumanInTheLoop={false}
+          lastMessageDate={NOW}
+          channel="Email"
+          contactTitle="ana@proveedor.test"
+          contactSubtitle={null}
+          rating={null}
+          needsHumanIntervention={false}
+          isClosed={false}
+        />
+      </ChatConsoleModeProvider>,
+    );
+    const heading = await screen.findByRole("heading", { name: "Asunto" });
+    const bubble = heading.closest("[data-message-role]") as HTMLElement;
+    expect(within(bubble).getByTestId("email-body").textContent).toBe(hostile);
+    expect(bubble.querySelector("img, a")).toBeNull();
+  });
+
   it.each(["sellium", "arconte"] as const)("links each document of the mail in chips (%s)", async (mode) => {
     thread(mode);
     const first = await screen.findByRole("link", { name: /ARC-000201/ });
