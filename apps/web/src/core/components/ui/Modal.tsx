@@ -29,6 +29,12 @@ export interface ModalProps {
   children: ReactNode;
   /** Optional sticky chrome below the scrollable body (e.g. form actions). */
   footer?: ReactNode;
+  /**
+   * Opt-in: below 640px the dialog becomes a full-height sheet (edge to edge, no radius) with the
+   * header and the `footer` pinned and only the body scrolling. From 640px up it renders exactly
+   * like the default modal. Focus trap, Escape, description and aria are unchanged.
+   */
+  mobileSheet?: boolean;
 }
 
 const SIZE_CLASSES: Record<NonNullable<ModalProps['size']>, string> = {
@@ -37,6 +43,11 @@ const SIZE_CLASSES: Record<NonNullable<ModalProps['size']>, string> = {
   lg: 'max-w-4xl',
   xl: 'max-w-6xl',
 };
+
+// Below `sm` (640px): edge to edge, full height, no radius or border. `motion-reduce` drops the
+// entrance animation on top of the global prefers-reduced-motion override.
+const SHEET_PANEL_CLASSES =
+  'max-sm:mx-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:rounded-none max-sm:border-0 max-sm:shadow-none motion-reduce:animate-none';
 
 const subscribeNoop = () => () => {};
 
@@ -48,6 +59,7 @@ export default function Modal({
   size = 'md',
   children,
   footer,
+  mobileSheet = false,
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -130,6 +142,7 @@ export default function Modal({
   if (!open || !mounted) return null;
 
   const maxWidth = SIZE_CLASSES[size];
+  const sheetPanel = mobileSheet ? ` ${SHEET_PANEL_CLASSES}` : '';
 
   return createPortal(
     <div
@@ -140,12 +153,13 @@ export default function Modal({
       aria-describedby={hasDescription ? descriptionId : undefined}
       onClick={onClose}
       data-testid="modal-shell-root"
+      data-mobile-sheet={mobileSheet ? 'true' : undefined}
     >
       <div className="absolute inset-0 bg-black/50" data-testid="modal-shell-backdrop" />
 
       <div
         ref={panelRef}
-        className={`relative flex w-full ${maxWidth} mx-4 max-h-[calc(100vh-4rem)] flex-col overflow-hidden bg-surface border border-border-subtle rounded-xl shadow-modal animate-modal-enter outline-none`}
+        className={`relative flex w-full ${maxWidth} mx-4 max-h-[calc(100vh-4rem)] flex-col overflow-hidden bg-surface border border-border-subtle rounded-xl shadow-modal animate-modal-enter outline-none${sheetPanel}`}
         onClick={(event) => event.stopPropagation()}
         data-testid="modal-shell-panel"
       >

@@ -334,3 +334,45 @@ describe('Modal description prop (FE-001 / A11Y-003)', () => {
     expect(title.className).not.toContain('text-base');
   });
 });
+
+describe('Modal mobileSheet', () => {
+  afterEach(() => cleanup());
+  const open = (extra: Partial<React.ComponentProps<typeof Modal>> = {}) =>
+    render(
+      <Modal open onClose={() => {}} title="T" description="D" footer={<button>Guardar</button>} {...extra}>
+        <input aria-label="campo" />
+      </Modal>,
+    );
+
+  it('adds the full-height sheet layout below 640px only when mobileSheet is set', () => {
+    open({ mobileSheet: true });
+    const panel = screen.getByTestId('modal-shell-panel');
+    expect(panel.className).toContain('max-sm:h-dvh');
+    expect(panel.className).toContain('max-sm:rounded-none');
+    expect(panel.className).toContain('max-sm:max-w-none');
+    expect(panel.className).toContain('motion-reduce:animate-none');
+    expect(screen.getByTestId('modal-shell-root').getAttribute('data-mobile-sheet')).toBe('true');
+    expect(panel.className).not.toMatch(/#[0-9a-f]{3,6}/i);
+  });
+
+  it('leaves the default modal untouched', () => {
+    open();
+    const panel = screen.getByTestId('modal-shell-panel');
+    expect(panel.className).not.toContain('max-sm:');
+    expect(panel.className).toBe(
+      'relative flex w-full max-w-2xl mx-4 max-h-[calc(100vh-4rem)] flex-col overflow-hidden bg-surface border border-border-subtle rounded-xl shadow-modal animate-modal-enter outline-none',
+    );
+    expect(screen.getByTestId('modal-shell-root').hasAttribute('data-mobile-sheet')).toBe(false);
+  });
+
+  it('keeps aria, description, Escape and the footer in the sheet', () => {
+    const onClose = vi.fn();
+    open({ mobileSheet: true, onClose });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)!.textContent).toBe('D');
+    expect(screen.getByTestId('modal-shell-footer').textContent).toBe('Guardar');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

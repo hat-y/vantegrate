@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useMemo, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Mail, Plus, Trash2 } from 'lucide-react';
 import type { EmailMailboxDto } from '@vantegrate/api-types';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +36,8 @@ import {
   setupTabId,
 } from './ui';
 
+const MAILBOX_PARAM = 'casilla';
+
 type TabId = 'mails' | 'imap' | 'forward' | 'limits';
 const TAB_LABELS: Record<TabId, string> = {
   mails: 'Últimos correos',
@@ -55,7 +58,14 @@ const TAB_ORDER: TabId[] = ['mails', 'imap', 'forward', 'limits'];
 export function EmailMailboxesPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const router = useRouter();
+  const pathname = usePathname() ?? '';
+  const searchParams = useSearchParams();
+  // The URL is the state of the page: `?casilla=<key>` opens the detail of that mailbox.
+  const selectedKey = searchParams?.get(MAILBOX_PARAM) ?? null;
+  const openMailbox = (key: string) =>
+    router.push(`${pathname}?${MAILBOX_PARAM}=${encodeURIComponent(key)}`, { scroll: false });
+  const backToList = () => router.push(pathname, { scroll: false });
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<EmailMailboxDto | null>(null);
 
@@ -67,7 +77,8 @@ export function EmailMailboxesPage() {
 
   const forbidden = query.error instanceof EmailMailboxApiError && query.error.status === 403;
   const mailboxes = useMemo(() => query.data?.mailboxes ?? [], [query.data]);
-  const selected = mailboxes.find((m) => m.id === selectedId) ?? null;
+  const selected = selectedKey ? (mailboxes.find((m) => m.key === selectedKey) ?? null) : null;
+  const unknownKey = selectedKey !== null && !query.isPending && !query.isError && !selected;
 
   const remove = useMutation({
     mutationFn: (id: string) => deleteEmailMailbox(id),
@@ -76,7 +87,7 @@ export function EmailMailboxesPage() {
         old ? { ...old, mailboxes: old.mailboxes.filter((m) => m.id !== id) } : old,
       );
       setRemoving(null);
-      setSelectedId(null);
+      backToList();
       toast({ title: 'Casilla eliminada.', type: 'success' });
     },
     onError: (err: unknown) => {
@@ -95,7 +106,7 @@ export function EmailMailboxesPage() {
           <button
             type="button"
             aria-label={`Abrir casilla ${m.name}`}
-            onClick={() => setSelectedId(m.id)}
+            onClick={() => openMailbox(m.key)}
             className="block w-full min-w-0 truncate rounded text-left font-semibold text-text-main hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             title={m.name}
           >
@@ -140,7 +151,7 @@ export function EmailMailboxesPage() {
       <MailboxDetail
         key={selected.id}
         mailbox={selected}
-        onBack={() => setSelectedId(null)}
+        onBack={backToList}
         onRemove={() => setRemoving(selected)}
         dialog={
           <RemoveDialog
@@ -174,6 +185,15 @@ export function EmailMailboxesPage() {
           ) : undefined
         }
       />
+
+      {unknownKey ? (
+        <p
+          role="status"
+          className="rounded-lg border border-status-info bg-status-info-soft px-3 py-2.5 text-sm font-semibold text-status-info"
+        >
+          No encontramos esa casilla. Puede que se haya eliminado: elegí otra de la lista.
+        </p>
+      ) : null}
 
       {query.isPending ? (
         <p className="text-sm text-text-muted">Cargando casillas…</p>
@@ -223,7 +243,7 @@ export function EmailMailboxesPage() {
             columns={columns}
             rowKey={(m) => m.id}
             ariaLabel="Casillas de correo"
-            onRowClick={(m) => setSelectedId(m.id)}
+            onRowClick={(m) => openMailbox(m.key)}
             renderMobileCard={(m) => {
               const r = receptionOf(m);
               return (
@@ -232,7 +252,7 @@ export function EmailMailboxesPage() {
                     <button
                       type="button"
                       aria-label={`Abrir casilla ${m.name}`}
-                      onClick={() => setSelectedId(m.id)}
+                      onClick={() => openMailbox(m.key)}
                       className="flex min-h-11 min-w-0 flex-1 items-center text-left text-sm font-semibold text-text-main focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                     >
                       <span className="truncate">{m.name}</span>
@@ -256,7 +276,7 @@ export function EmailMailboxesPage() {
               ...query.data!,
               mailboxes: [...query.data!.mailboxes, created],
             });
-            setSelectedId(created.id);
+            openMailbox(created.key);
             setCreating(false);
             toast({ title: 'Casilla creada.', type: 'success' });
           }}

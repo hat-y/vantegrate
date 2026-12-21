@@ -78,6 +78,7 @@ export function CreateMailboxModal({
       title="Nueva casilla"
       description="Cada casilla tiene su propia dirección para reenviar correos. La lectura directa (IMAP) se configura después, dentro de la casilla."
       size="sm"
+      mobileSheet
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
           <button type="button" className={setupBtn} onClick={onClose} disabled={pending}>

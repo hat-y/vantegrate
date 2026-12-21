@@ -6,7 +6,38 @@ import type { EmailMailboxDto, ExternalCredentialDto } from '@vantegrate/api-typ
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
 import { ToastProvider } from '@/core/components/ui/Toast';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/setup' }));
+/** The URL is the state of the page (`?casilla=<key>`): a tiny store the router mock writes and the hook reads. */
+const nav = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  let params = new URLSearchParams();
+  return {
+    set(next: string) {
+      params = new URLSearchParams(next);
+      listeners.forEach((l) => l());
+    },
+    subscribe(l: () => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    get: () => params,
+    pushes: [] as string[],
+  };
+});
+vi.mock('next/navigation', async () => {
+  const React = await import('react');
+  return {
+    usePathname: () => '/setup',
+    useRouter: () => ({
+      push: (href: string) => {
+        nav.pushes.push(href);
+        nav.set(href.includes('?') ? href.split('?')[1] : '');
+      },
+      replace: (href: string) => nav.set(href.includes('?') ? href.split('?')[1] : ''),
+      back: () => nav.set(''),
+    }),
+    useSearchParams: () => React.useSyncExternalStore(nav.subscribe, nav.get, nav.get),
+  };
+});
 
 import { EmailMailboxesPage } from '../EmailMailboxesPage';
 
@@ -73,6 +104,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  nav.set('');
+  nav.pushes.length = 0;
   cleanup();
   vi.unstubAllGlobals();
 });
