@@ -290,8 +290,9 @@ export function savedFieldMessages(
 }
 
 /** The first field `REQUIRED` points at, for "Ir al campo" (the check itself carries none). */
-export function firstMissingRequired(doc: ArconteDocument): FieldKey | null {
+export function firstMissingRequired(doc: ArconteDocument, canRead: (key: string) => boolean = () => true): FieldKey | null {
   for (const k of REQUIRED_KEYS) {
+    if (!canRead(k)) continue;
     if (k === 'supplierTaxId' && doc.supplierForeign) continue;
     if (isBlank(doc, k)) return k;
   }

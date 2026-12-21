@@ -15,11 +15,14 @@ export default function LinesTab({
   lines,
   currency,
   locked,
+  noAccess = false,
   onChange,
 }: {
   lines: LineDraft[];
   currency: string;
   locked: boolean;
+  /** No `:read` on «Renglones»: the backend sent none, so there is nothing to show. */
+  noAccess?: boolean;
   onChange: (next: LineDraft[]) => void;
 }) {
   const total = formatMoney(sumLines(lines), currency || 'ARS') || formatMoney(0, currency || 'ARS');
@@ -60,6 +63,19 @@ export default function LinesTab({
       { uid, code: '', description: '', quantity: '1,00', unit: 'unidad', unitPrice: '0,00', vatRate: '21,00', amount: '0,00' },
     ]);
   };
+
+  if (noAccess) {
+    return (
+      <Card aria-labelledby="arconte-lines-title">
+        <div className="border-b border-border-subtle px-5 py-3">
+          <h2 id="arconte-lines-title" className="font-display text-sm font-bold leading-5 tracking-tight">
+            Renglones
+          </h2>
+        </div>
+        <p className="px-5 py-6 text-text-muted">Sin acceso a los renglones.</p>
+      </Card>
+    );
+  }
 
   return (
     <Card aria-labelledby="arconte-lines-title">

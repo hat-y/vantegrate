@@ -10,6 +10,7 @@ import type {
   UsersResponse,
 } from '@vantegrate/api-types';
 import type { SetupObjectCatalog } from './objectCatalog';
+import { withArconteCatalog } from './arconteFields';
 import type {
   AssignableUserDto,
   MutingSetDto,
@@ -66,7 +67,7 @@ export async function parseError(res: Response): Promise<SetupApiError> {
 export async function fetchObjectCatalog(): Promise<SetupObjectCatalog> {
   const res = await fetch('/api/setup/object-catalog', { cache: 'no-store' });
   if (!res.ok) throw await parseError(res);
-  return (await res.json()) as SetupObjectCatalog;
+  return withArconteCatalog((await res.json()) as SetupObjectCatalog);
 }
 
 export async function fetchTabCatalog(): Promise<{

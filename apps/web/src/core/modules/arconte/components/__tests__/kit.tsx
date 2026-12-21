@@ -126,6 +126,11 @@ export interface Call {
 
 type Handler = (call: Call) => Response | Promise<Response> | undefined;
 
+/** `/api/auth/me` of a person holding exactly these grants. */
+export function me(...permissions: string[]): (call: Call) => Response | undefined {
+  return (call) => (call.url.pathname === '/api/auth/me' ? json({ user: { permissions } }) : undefined);
+}
+
 /** Installs a `fetch` that tries the handlers in order; an unanswered request fails the test. */
 export function installFetch(...handlers: Handler[]) {
   const calls: Call[] = [];
@@ -142,6 +147,8 @@ export function installFetch(...handlers: Handler[]) {
       const res = await h(call);
       if (res) return res;
     }
+    // The person: an administrator unless the test answers `/api/auth/me` itself.
+    if (call.url.pathname === '/api/auth/me') return json({ user: { permissions: ['setup:manage'] } });
     throw new Error(`Unexpected request: ${call.method} ${url.pathname}${url.search}`);
   });
   vi.stubGlobal('fetch', fetchMock);
