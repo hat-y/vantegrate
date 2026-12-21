@@ -110,7 +110,7 @@ pub struct ChatConversationDto {
     pub subscriber_id: Option<String>,
     #[serde(rename = "displayName")]
     pub display_name: Option<String>,
-    /// `Whatsapp`, `Instagram`, `TikTok` or `Web`.
+    /// `Whatsapp`, `Instagram`, `TikTok`, `Web` or `Email` (receive-only).
     pub channel: String,
     #[serde(rename = "isHumanInTheLoop")]
     pub is_human_in_the_loop: bool,
