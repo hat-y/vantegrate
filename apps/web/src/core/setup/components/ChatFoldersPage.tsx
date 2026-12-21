@@ -3,16 +3,20 @@
 /**
  * Setup → Sellium → Carpetas y reglas
  * Org-wide folder CRUD + simple auto-rules (core setup chrome). The chat console is one, the
- * Sellium one; Arconte lists it too, so nothing here is Arconte-specific.
+ * Sellium one; Arconte lists it too, so nothing here is Arconte-specific. Writing needs
+ * `tool.chat-folders:execute` besides `setup:manage`: without it (or while `/me` is unknown) the
+ * page is read-only.
  */
 
 import { useMemo, useState, useTransition } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Info } from 'lucide-react';
 import type {
   ChatFolderAdminDto as ChatFolder,
   ChatFolderRuleDto as ChatFolderRule,
 } from '@vantegrate/api-types';
 import { useToast } from '@/core/components/ui/Toast';
+import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { CHAT_FOLDERS_GRANT } from '@/core/setup/permissions/featureCatalog';
 import { useConfirm } from '@/core/components/ui/ConfirmDialog';
 import { CellText, SetupPageHeader, SetupSection } from './ui';
 
@@ -56,6 +60,8 @@ export function ChatFoldersPage({
   const [folders, setFolders] = useState(initialFolders);
   const [rules, setRules] = useState(initialRules);
   const [pending, startTransition] = useTransition();
+  const { permissions, error: permissionsError } = useEffectivePermissions();
+  const canWrite = !permissionsError && permissions.has(CHAT_FOLDERS_GRANT);
 
   const [newLabel, setNewLabel] = useState('');
   const [newKey, setNewKey] = useState('');
@@ -359,48 +365,62 @@ export function ChatFoldersPage({
           {initialError}
         </p>
       )}
+      {canWrite ? null : (
+        <div
+          role="note"
+          className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft p-3 text-sm text-status-info"
+        >
+          <Info className="mt-0.5 size-4 flex-none" aria-hidden="true" />
+          <span>
+            Solo lectura. Podés ver las carpetas y las reglas; cambiarlas lo hace quien administra
+            las carpetas del chat.
+          </span>
+        </div>
+      )}
 
       <SetupSection
         id="carpetas"
         title="Carpetas"
         hint="Colas de toda la organización (Ventas, Soporte, VIP…). Quien atiende filtra y mueve conversaciones; las reglas acomodan al coincidir."
       >
-        <div className="flex flex-wrap gap-2 items-end">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Nombre
-            <input
-              value={newLabel}
-              onChange={(e) => {
-                setNewLabel(e.target.value);
-                if (!newKey) setNewKey(slugifyKey(e.target.value));
-              }}
-              className="min-w-[12rem] rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
-              placeholder="Ventas"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Clave
-            <input
-              value={newKey}
-              onChange={(e) => setNewKey(e.target.value)}
-              className="min-w-[10rem] rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main font-mono"
-              placeholder="ventas"
-            />
-          </label>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={createFolder}
-            className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
-          >
-            Crear carpeta
-          </button>
-        </div>
+        {canWrite ? (
+          <div className="flex flex-wrap gap-2 items-end">
+            <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              Nombre
+              <input
+                value={newLabel}
+                onChange={(e) => {
+                  setNewLabel(e.target.value);
+                  if (!newKey) setNewKey(slugifyKey(e.target.value));
+                }}
+                className="min-w-[12rem] rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                placeholder="Ventas"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+              Clave
+              <input
+                value={newKey}
+                onChange={(e) => setNewKey(e.target.value)}
+                className="min-w-[10rem] rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main font-mono"
+                placeholder="ventas"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={createFolder}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+            >
+              Crear carpeta
+            </button>
+          </div>
+        ) : null}
 
         <ul className="divide-y divide-border-subtle border border-border-subtle rounded-xl bg-surface">
           {folders.length === 0 ? (
             <li className="p-4 text-sm text-text-muted">
-              Todavía no hay carpetas. Creá la primera arriba.
+              {canWrite ? 'Todavía no hay carpetas. Creá la primera arriba.' : 'Todavía no hay carpetas.'}
             </li>
           ) : (
             [...folders]
@@ -470,49 +490,51 @@ export function ChatFoldersPage({
                     </>
                   )}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={pending || index === 0}
-                    onClick={() => moveFolder(f.id, 'up')}
-                    className="p-1 text-text-muted hover:text-primary disabled:opacity-30"
-                    title="Subir"
-                    aria-label={`Subir ${f.label}`}
-                  >
-                    <ChevronUp className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pending || index === sorted.length - 1}
-                    onClick={() => moveFolder(f.id, 'down')}
-                    className="p-1 text-text-muted hover:text-primary disabled:opacity-30"
-                    title="Bajar"
-                    aria-label={`Bajar ${f.label}`}
-                  >
-                    <ChevronDown className="w-4 h-4" />
-                  </button>
-                  {editingId !== f.id && (
+                {canWrite ? (
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={pending || index === 0}
+                      onClick={() => moveFolder(f.id, 'up')}
+                      className="p-1 text-text-muted hover:text-primary disabled:opacity-30"
+                      title="Subir"
+                      aria-label={`Subir ${f.label}`}
+                    >
+                      <ChevronUp className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pending || index === sorted.length - 1}
+                      onClick={() => moveFolder(f.id, 'down')}
+                      className="p-1 text-text-muted hover:text-primary disabled:opacity-30"
+                      title="Bajar"
+                      aria-label={`Bajar ${f.label}`}
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                    </button>
+                    {editingId !== f.id && (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => startEdit(f)}
+                        className="text-xs font-semibold text-text-muted hover:text-primary"
+                      >
+                        Renombrar
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={pending}
-                      onClick={() => startEdit(f)}
+                      onClick={() =>
+                        f.archivedAt ? archiveFolder(f.id, false) : void askArchiveFolder(f)
+                      }
+                      aria-label={`${f.archivedAt ? 'Restaurar' : 'Archivar'} carpeta ${f.label}`}
                       className="text-xs font-semibold text-text-muted hover:text-primary"
                     >
-                      Renombrar
+                      {f.archivedAt ? 'Restaurar' : 'Archivar'}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() =>
-                      f.archivedAt ? archiveFolder(f.id, false) : void askArchiveFolder(f)
-                    }
-                    aria-label={`${f.archivedAt ? 'Restaurar' : 'Archivar'} carpeta ${f.label}`}
-                    className="text-xs font-semibold text-text-muted hover:text-primary"
-                  >
-                    {f.archivedAt ? 'Restaurar' : 'Archivar'}
-                  </button>
-                </div>
+                  </div>
+                ) : null}
               </li>
             ))
           )}
@@ -525,100 +547,104 @@ export function ChatFoldersPage({
         hint="Cada regla necesita al menos un criterio. Si dos coinciden, gana la de prioridad más alta. Si movés una conversación a mano, se queda ahí hasta que otra regla vuelva a coincidir."
       >
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Nombre de la regla
-            <input
-              value={ruleName}
-              onChange={(e) => setRuleName(e.target.value)}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
-              placeholder="WhatsApp → Soporte"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Carpeta destino
-            <select
-              value={ruleFolderId}
-              onChange={(e) => setRuleFolderId(e.target.value)}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+        {canWrite ? (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+                Nombre de la regla
+                <input
+                  value={ruleName}
+                  onChange={(e) => setRuleName(e.target.value)}
+                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  placeholder="WhatsApp → Soporte"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+                Carpeta destino
+                <select
+                  value={ruleFolderId}
+                  onChange={(e) => setRuleFolderId(e.target.value)}
+                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                >
+                  <option value="">Elegir…</option>
+                  {activeFolders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+                Canal
+                <select
+                  value={ruleChannel}
+                  onChange={(e) => setRuleChannel(e.target.value)}
+                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                >
+                  <option value="">Cualquiera</option>
+                  <option value="Whatsapp">WhatsApp</option>
+                  <option value="Instagram">Instagram</option>
+                  <option value="TikTok">TikTok</option>
+                  <option value="Web">Web</option>
+                  <option value="Email">Correo</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+                Pide una persona
+                <select
+                  value={ruleNeedsHuman}
+                  onChange={(e) => setRuleNeedsHuman(e.target.value)}
+                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                >
+                  <option value="">Cualquiera</option>
+                  <option value="true">Sí</option>
+                  <option value="false">No</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+                Una persona tomó el control
+                <select
+                  value={ruleHitl}
+                  onChange={(e) => setRuleHitl(e.target.value)}
+                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                >
+                  <option value="">Cualquiera</option>
+                  <option value="true">Sí</option>
+                  <option value="false">No</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+                Cerrada
+                <select
+                  value={ruleClosed}
+                  onChange={(e) => setRuleClosed(e.target.value)}
+                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                >
+                  <option value="">Cualquiera</option>
+                  <option value="true">Sí</option>
+                  <option value="false">No</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
+                Prioridad (número)
+                <input
+                  value={rulePriority}
+                  onChange={(e) => setRulePriority(e.target.value)}
+                  className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
+                  type="number"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={createRule}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
             >
-              <option value="">Elegir…</option>
-              {activeFolders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Canal
-            <select
-              value={ruleChannel}
-              onChange={(e) => setRuleChannel(e.target.value)}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
-            >
-              <option value="">Cualquiera</option>
-              <option value="Whatsapp">WhatsApp</option>
-              <option value="Instagram">Instagram</option>
-              <option value="TikTok">TikTok</option>
-              <option value="Web">Web</option>
-              <option value="Email">Correo</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Pide una persona
-            <select
-              value={ruleNeedsHuman}
-              onChange={(e) => setRuleNeedsHuman(e.target.value)}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
-            >
-              <option value="">Cualquiera</option>
-              <option value="true">Sí</option>
-              <option value="false">No</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Una persona tomó el control
-            <select
-              value={ruleHitl}
-              onChange={(e) => setRuleHitl(e.target.value)}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
-            >
-              <option value="">Cualquiera</option>
-              <option value="true">Sí</option>
-              <option value="false">No</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Cerrada
-            <select
-              value={ruleClosed}
-              onChange={(e) => setRuleClosed(e.target.value)}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
-            >
-              <option value="">Cualquiera</option>
-              <option value="true">Sí</option>
-              <option value="false">No</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
-            Prioridad (número)
-            <input
-              value={rulePriority}
-              onChange={(e) => setRulePriority(e.target.value)}
-              className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-main"
-              type="number"
-            />
-          </label>
-        </div>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={createRule}
-          className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
-        >
-          Crear regla
-        </button>
+              Crear regla
+            </button>
+          </>
+        ) : null}
 
         <ul className="divide-y divide-border-subtle border border-border-subtle rounded-xl bg-surface">
           {rules.length === 0 ? (
@@ -644,15 +670,17 @@ export function ChatFoldersPage({
                     {!r.enabled ? ' · desactivada' : ''}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => void askDeleteRule(r)}
-                  aria-label={`Eliminar regla ${r.name}`}
-                  className="text-xs font-semibold text-text-muted hover:text-status-danger"
-                >
-                  Eliminar
-                </button>
+                {canWrite ? (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void askDeleteRule(r)}
+                    aria-label={`Eliminar regla ${r.name}`}
+                    className="text-xs font-semibold text-text-muted hover:text-status-danger"
+                  >
+                    Eliminar
+                  </button>
+                ) : null}
               </li>
             ))
           )}

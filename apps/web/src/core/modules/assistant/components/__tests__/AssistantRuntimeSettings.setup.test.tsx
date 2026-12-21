@@ -9,6 +9,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithToasts as render } from './AssistantRuntimeSettings.testUtils';
 
+vi.mock('@/core/auth/useEffectivePermissions', () => ({
+  useEffectivePermissions: () => ({
+    permissions: new Set(['tool.assistant-runtime:execute']),
+    loading: false,
+    error: null,
+  }),
+}));
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
   usePathname: () => '/setup/agentes/general',

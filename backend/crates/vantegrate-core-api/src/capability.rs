@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use vantegrate_core_store::TenantContext;
+use vantegrate_core_store::{TenantContext, TenantTx};
 use vantegrate_core_types::grants::{
-    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_KEY,
+    Action, ActionMask, CapabilitySet, Grant, ResourceType, SETUP_KEY, TOOL_ASSISTANT_RUNTIME,
+    TOOL_BOT_ENVIRONMENT, TOOL_CHAT_FOLDERS,
 };
 
 use crate::app::AppState;
@@ -177,6 +178,50 @@ impl Requirement for SetupManage {
     const RESOURCE_TYPE: ResourceType = ResourceType::Setup;
     const KEY: &'static str = SETUP_KEY;
     const ACTION: Action = Action::Manage;
+}
+
+/// `tool.chat-folders:execute`: writing the chat folder administration, besides `setup:manage`.
+pub struct ChatFoldersWrite;
+
+impl Requirement for ChatFoldersWrite {
+    const RESOURCE_TYPE: ResourceType = ResourceType::Tool;
+    const KEY: &'static str = TOOL_CHAT_FOLDERS;
+    const ACTION: Action = Action::Execute;
+}
+
+/// `tool.bot-environment:execute`: writing the bot environment, besides `setup:manage`.
+pub struct BotEnvironmentWrite;
+
+impl Requirement for BotEnvironmentWrite {
+    const RESOURCE_TYPE: ResourceType = ResourceType::Tool;
+    const KEY: &'static str = TOOL_BOT_ENVIRONMENT;
+    const ACTION: Action = Action::Execute;
+}
+
+/// `tool.assistant-runtime:execute`: writing the assistant runtime configs, besides `setup:manage`.
+pub struct AssistantRuntimeWrite;
+
+impl Requirement for AssistantRuntimeWrite {
+    const RESOURCE_TYPE: ResourceType = ResourceType::Tool;
+    const KEY: &'static str = TOOL_ASSISTANT_RUNTIME;
+    const ACTION: Action = Action::Execute;
+}
+
+/// Asks the database again, inside the transaction that is about to write, whether the actor
+/// still holds the requirement `R` (and `setup:manage`): the extractor's answer is from before
+/// the transaction began, and a revocation in between must not let the write through.
+pub async fn recheck<R: Requirement>(tx: &mut TenantTx, actor: uuid::Uuid) -> Result<(), ApiError> {
+    let caps = tx
+        .effective_capabilities(actor)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    require(
+        &caps,
+        SetupManage::RESOURCE_TYPE,
+        SetupManage::KEY,
+        SetupManage::ACTION,
+    )?;
+    require(&caps, R::RESOURCE_TYPE, R::KEY, R::ACTION)
 }
 
 /// Route guard: extracts only when the [`Principal`] has the capability `R` (else 401/403).

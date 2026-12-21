@@ -30,6 +30,7 @@ mod records;
 mod session_generation;
 mod settings;
 mod setup_audit;
+mod setup_grants;
 mod sharing;
 mod stored_objects;
 mod vantios;

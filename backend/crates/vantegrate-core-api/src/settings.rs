@@ -1,5 +1,6 @@
 //! `/api/v1/admin/settings` (T59, S34, ADR-0001 D51): tenant settings. Every route needs
-//! `setup:manage` (401 without a session, 403 without the capability).
+//! `setup:manage` (401 without a session, 403 without the capability); `PUT /bot-environment` also
+//! needs `tool.bot-environment:execute`, asked again inside its transaction.
 //!
 //! | Route | Success | Errors |
 //! |---|---|---|
@@ -34,7 +35,7 @@ use vantegrate_core_types::settings::{
 
 use crate::app::AppState;
 use crate::auth::parse_json;
-use crate::capability::{RequireCapability, SetupManage};
+use crate::capability::{BotEnvironmentWrite, RequireCapability, SetupManage, recheck};
 use crate::error::ApiError;
 use crate::media_image::{Sniffed, sniff};
 use crate::multipart;
@@ -161,10 +162,12 @@ async fn read_bot_environment(
 async fn write_bot_environment(
     State(state): State<AppState>,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<BotEnvironmentWrite>,
     body: Bytes,
 ) -> Result<Json<BotEnvironmentSettingDto>, ApiError> {
     let environment = parse_environment_body(&body)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<BotEnvironmentWrite>(&mut tx, guard.principal.user.id).await?;
     tx.set_bot_environment(&environment, guard.principal.user.id)
         .await
         .map_err(|e| internal(&e))?;

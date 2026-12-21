@@ -161,4 +161,16 @@ describe('featureCatalog', () => {
     expect(isAppActionGrantKey('arconte_documents:read')).toBe(true);
     expect(isConsoleFeatureGrantKey('arconte_documents:read')).toBe(false);
   });
+
+  it('the Setup write grants of chat folders, bot environment and assistant runtime are catalogued for Sellium', () => {
+    const sellium = APP_LEVEL_ACTIONS.filter((a) => a.appName === 'sellium');
+    expect(sellium.map((a) => [a.key, a.label, a.sensitive])).toEqual([
+      ['tool.chat-folders:execute', 'Administrar carpetas y reglas del chat', true],
+      ['tool.bot-environment:execute', 'Cambiar el entorno del bot', true],
+      ['tool.assistant-runtime:execute', 'Configurar el asistente del chat', true],
+    ]);
+    expect(sellium.every((a) => a.hint.length > 0 && !a.hint.includes('_'))).toBe(true);
+    expect(isAppActionGrantKey('tool.chat-folders:execute')).toBe(true);
+    expect(isConsoleFeatureGrantKey('tool.chat-folders:execute')).toBe(false);
+  });
 });

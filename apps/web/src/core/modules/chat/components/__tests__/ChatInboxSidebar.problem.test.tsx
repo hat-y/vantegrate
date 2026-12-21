@@ -18,7 +18,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/core/auth/useEffectivePermissions', () => ({
   useEffectivePermissions: () => ({
-    permissions: new Set(['setup:manage']),
+    permissions: new Set(['setup:manage', 'tool.chat-folders:execute']),
     roleKey: 'viewer',
     loading: false,
     error: null,

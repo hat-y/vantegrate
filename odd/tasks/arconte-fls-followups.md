@@ -25,8 +25,8 @@ governed by permission sets. Branch fix/arconte-fls-followups.
 
 - T5 [S5,S6] Admins + feature switches — route: worker — commit: this branch (feat/admin-grants-feature-switches)
 - T6 [S7] Meta credentials to external_credentials — route: worker — commit: c01160b2 (fix/meta-credentials)
-- T7 [S8] n8n agents with the agent user's grants — route: worker — commit: pending (own PR)
-- T8 [S9] Medium/low audit items — route: worker(s) — commit: pending (own PR)
+- T7 [S8] n8n agents with the agent user's grants — route: worker — commit: d143e431 (#125)
+- T8 [S9] Medium/low audit items — route: worker(s) — commits: this branch (feat/setup-capability-grants: grants for chat folders, bot environment, assistant runtime) and fix/web-field-permissions-closed (#128)
 
 ## Log
 
@@ -41,3 +41,4 @@ governed by permission sets. Branch fix/arconte-fls-followups.
   - T8: media access already checks the owning object's grant and record visibility (`records::open`): only pin it with a test. `/internal/tenant-status` is not routed from tenant hosts: explicit Caddy block/test only. Bravik in core is the `BRAVIK_BACK_URL` alias and placeholders. Real work: grants for chat folders, bot environment and assistant runtime writes, and TS field permissions fail-closed. T8 starts after T5 (same `seed.rs`, `featureCatalog.ts`); migration 0082+.
   - Merge order: #124, #125 (add/add conflict only in this document), T5 (0080), T6 (0081), T8.
 - L8 (T5/T6 done, both independently verified with mutation checks): T5 — no `setup:manage` pass is left for Arconte in the API, Vanti, console, intake or web; 0080 gives every `setup:manage` set the explicit grants and Releer (`tool.arconte_reprocess:execute`, new) to every set that could edit documents; the switches are written with `tool.arconte-settings:execute`, inside Setup, which still asks `setup:manage` to enter; with `Reread` off Releer answers 409 and its button is disabled with the reason. T6 — migration 0081 copies the sealed bytes and aborts for a tenant without users or with another value under the same key; `meta_cloud_*` keys are refused by the generic endpoints. All six contract shards, fmt, clippy, cargo test, typeshare, web typecheck/lint/full test exit 0 on both. Known limit: Vanti's action list may show «Reprocesar» to a set with the Releer grant but no document edit; the run refuses it.
+- L9 (T8 done): writes of chat folders, bot environment and assistant runtime need `tool.chat-folders:execute`, `tool.bot-environment:execute` and `tool.assistant-runtime:execute` on top of `setup:manage`, rechecked in the write transaction; reads and the n8n `published` read are unchanged. 0082 and the seed give them to every `setup:manage` set. The console's «Nueva carpeta» and personality gear follow the same grants. The bot environment has no screen, only the API. Web field permissions fail closed like `records.rs`; the `BRAVIK_BACK_URL` alias and Bravik placeholders are gone; media access was already pinned by `product_media_rust/access.rs` and `/internal` is not reachable from tenant hosts, so neither changed.

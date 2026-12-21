@@ -2,7 +2,8 @@
 //! already calls (outside `/api/v1`, like the console, D54). Port of braviktools-back
 //! `src/modules/chat/console/folders.{routes,service,repo}.ts` (admin half). Every route needs the
 //! `sellium-chat` licence (403 `MODULE_NOT_LICENSED`, first) and then `setup:manage` (403
-//! `FORBIDDEN`; TS `requireAdmin`).
+//! `FORBIDDEN`; TS `requireAdmin`). Every write (folders, rules, visibility) also needs
+//! `tool.chat-folders:execute`, asked again inside its transaction; the reads stay `setup:manage`.
 //!
 //! | Route | Success | Errors |
 //! |---|---|---|
@@ -37,7 +38,7 @@ use vantegrate_core_types::chat::{
 
 use crate::app::AppState;
 use crate::auth::parse_json;
-use crate::capability::{RequireCapability, SetupManage};
+use crate::capability::{ChatFoldersWrite, RequireCapability, SetupManage, recheck};
 use crate::error::{ApiError, code};
 use crate::modules::ConsoleLicence;
 use crate::permission_sets::{begin, internal, iso};
@@ -466,6 +467,7 @@ async fn create_folder(
     State(state): State<AppState>,
     _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<ChatFoldersWrite>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<ChatFolderAdminDto>), ApiError> {
     let CreateFolder {
@@ -474,6 +476,7 @@ async fn create_folder(
         sort_order,
     } = parse_create_folder(&body)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<ChatFoldersWrite>(&mut tx, guard.principal.user.id).await?;
     let folder = tx
         .create_chat_folder_audited(&slug, &label, sort_order, guard.principal.user.id)
         .await
@@ -492,12 +495,14 @@ async fn update_folder(
     State(state): State<AppState>,
     _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<ChatFoldersWrite>,
     Path(raw_id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChatFolderAdminDto>, ApiError> {
     let patch = parse_update_folder(&body)?;
     let id = parse_id(&raw_id, folder_not_found)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<ChatFoldersWrite>(&mut tx, guard.principal.user.id).await?;
     let folder = tx
         .update_chat_folder_audited(id, &patch, guard.principal.user.id)
         .await
@@ -524,10 +529,12 @@ async fn create_rule(
     State(state): State<AppState>,
     _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<ChatFoldersWrite>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<ChatFolderRuleDto>), ApiError> {
     let rule = parse_create_rule(&body)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<ChatFoldersWrite>(&mut tx, guard.principal.user.id).await?;
     match tx
         .create_chat_folder_rule_audited(&rule, guard.principal.user.id)
         .await
@@ -545,12 +552,14 @@ async fn update_rule(
     State(state): State<AppState>,
     _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<ChatFoldersWrite>,
     Path(raw_id): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChatFolderRuleDto>, ApiError> {
     let patch = parse_update_rule(&body)?;
     let id = parse_id(&raw_id, rule_not_found)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<ChatFoldersWrite>(&mut tx, guard.principal.user.id).await?;
     match tx
         .update_chat_folder_rule_audited(id, &patch, guard.principal.user.id)
         .await
@@ -568,10 +577,12 @@ async fn delete_rule(
     State(state): State<AppState>,
     _licence: ConsoleLicence,
     guard: RequireCapability<SetupManage>,
+    _write: RequireCapability<ChatFoldersWrite>,
     Path(raw_id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     let id = parse_id(&raw_id, rule_not_found)?;
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck::<ChatFoldersWrite>(&mut tx, guard.principal.user.id).await?;
     if !tx
         .delete_chat_folder_rule_audited(id, guard.principal.user.id)
         .await

@@ -40,9 +40,14 @@ const mount = (state: Partial<typeof perms.state>) => {
 const newFolder = () => screen.queryByRole('button', { name: 'Nueva carpeta' });
 
 describe('ChatInboxSidebar folder management (Rust folder admin needs setup:manage)', () => {
-  it('shows "Nueva carpeta" with setup:manage, whatever the role key is', () => {
-    mount({ permissions: new Set(['setup:manage']), roleKey: 'viewer' });
+  it('shows "Nueva carpeta" with setup:manage and the folders grant, whatever the role key is', () => {
+    mount({ permissions: new Set(['setup:manage', 'tool.chat-folders:execute']), roleKey: 'viewer' });
     expect(newFolder()).toBeTruthy();
+  });
+
+  it('hides it with setup:manage but without the folders grant', () => {
+    mount({ permissions: new Set(['setup:manage']), roleKey: 'viewer' });
+    expect(newFolder()).toBeNull();
   });
 
   it('hides it without setup:manage even for role_key admin', () => {
@@ -51,7 +56,7 @@ describe('ChatInboxSidebar folder management (Rust folder admin needs setup:mana
   });
 
   it('hides it while /me is loading and when /me failed', () => {
-    mount({ permissions: new Set(['setup:manage']), loading: true });
+    mount({ permissions: new Set(['setup:manage', 'tool.chat-folders:execute']), loading: true });
     expect(newFolder()).toBeNull();
     cleanup();
     mount({ error: 'HTTP 500' });

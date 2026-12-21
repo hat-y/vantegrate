@@ -4,7 +4,9 @@
 // lifecycle buttons, structured-fields editor (drafts only), prompt
 // template editor (drafts only), and modal triggers. The component owns no
 // state; everything flows in via props so the parent can keep a single
-// draft and a single pending state.
+// draft and a single pending state. Without `canWrite` (the grant
+// `tool.assistant-runtime:execute`) it only shows: no edit, publish, archive or
+// duplicate control is offered.
 
 import type {
   AssistantConfig,
@@ -47,6 +49,8 @@ export interface AssistantDetailPanelProps {
   onOpenChat: () => void;
   onOpenChatReal: () => void;
   hasPublished: boolean;
+  /** The person holds `tool.assistant-runtime:execute`; false while it is unknown. */
+  canWrite: boolean;
 }
 
 const DIRTY_RECOVERY_COPY =
@@ -71,8 +75,9 @@ export default function AssistantDetailPanel({
   onOpenChat,
   onOpenChatReal,
   hasPublished,
+  canWrite,
 }: AssistantDetailPanelProps): React.ReactElement {
-  const canEdit = config.status === "draft";
+  const canEdit = canWrite && config.status === "draft";
   const dirtyGuardTitle = DIRTY_RECOVERY_COPY;
   const saveInFlight = save.kind === "saving";
   // Every interactive control freezes while a lifecycle request is in flight.
@@ -93,7 +98,7 @@ export default function AssistantDetailPanel({
           </h2>
         </div>
         <div className="flex items-center gap-2">
-          {canEdit ? (
+          {!canWrite ? null : canEdit ? (
             <button
               type="button"
               onClick={onPublish}
@@ -133,6 +138,16 @@ export default function AssistantDetailPanel({
           )}
         </div>
       </header>
+
+      {canWrite ? null : (
+        <p
+          role="note"
+          className="text-xs text-status-info bg-status-info-soft border border-status-info/30 rounded-lg px-3 py-2"
+        >
+          Solo lectura. Podés ver las versiones del asistente; cambiarlas lo hace quien
+          administra el asistente del chat.
+        </p>
+      )}
 
       {isDirty ? (
         <p

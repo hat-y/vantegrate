@@ -14,8 +14,12 @@ mod onboarding;
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
+#[path = "../common/setup_user.rs"]
+mod setup_user;
+
 mod access;
 mod folders;
+mod grants;
 mod isolation;
 mod rules;
 

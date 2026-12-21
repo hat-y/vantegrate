@@ -11,6 +11,9 @@
 #[path = "../common/onboarding.rs"]
 mod onboarding;
 
+#[path = "../common/setup_user.rs"]
+mod setup_user;
+
 mod audit;
 mod bot_environment;
 mod currency;
