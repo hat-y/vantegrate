@@ -25,7 +25,13 @@ import {
   type LineDraft,
 } from '../lib/review';
 import { DOCUMENT_TYPE_LABEL } from '../lib/contract';
+import type { ArconteFieldAccess } from '../lib/fieldAccess';
 import { Btn, FOCUS } from './ui';
+
+const NO_ACCESS = 'Sin acceso';
+const READ_ONLY_HINT = 'Solo lectura: no tenés permiso para editar este campo.';
+const NO_ACCESS_HINT = 'No tenés permiso para ver este campo.';
+const AMOUNTS: FieldKey[] = ['netAmount', 'nonTaxedAmount', 'vatAmount', 'perceptionsAmount', 'totalAmount'];
 
 const INPUT =
   'h-9 w-full rounded-lg border bg-surface px-3 text-sm leading-5 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-muted';
@@ -41,6 +47,8 @@ interface FormProps {
   draft: Draft;
   threshold: number;
   locked: boolean;
+  /** What the person may read and edit of each field (S5). */
+  access: ArconteFieldAccess;
   messages: Record<string, FieldMessage>;
   /** Fields read below the threshold (and not corrected). */
   low: ReadonlySet<string>;
@@ -48,7 +56,8 @@ interface FormProps {
   onText: (key: FieldKey, text: string) => void;
 }
 
-function Chip({ doc, draft, k, low }: { doc: ArconteDocument; draft: Draft; k: FieldKey; low: boolean }) {
+function Chip({ doc, draft, k, low, hidden }: { doc: ArconteDocument; draft: Draft; k: FieldKey; low: boolean; hidden: boolean }) {
+  if (hidden) return null;
   const edited = new Set<string>(changedFields(doc, draft));
   const confidence = fieldConfidenceOf(doc)[k];
   if (edited.has(k)) return <span className="text-xs font-medium text-status-info">editado</span>;
@@ -106,19 +115,35 @@ function Control({
   props: FormProps;
   money?: boolean;
 }) {
-  const { doc, draft, locked, low, messages, onText } = props;
+  const { doc, draft, low, messages, onText, access } = props;
+  const noRead = !access.canRead(k);
+  const locked = props.locked || !access.canEdit(k);
   const def = FIELDS[k];
   const value = textOf(doc, draft, k);
   const isLow = low.has(k);
   const err = messages[k]?.level === 'error';
   const [touched, setTouched] = useState(false);
 
+  if (noRead) {
+    return (
+      <input
+        id={`f-${k}`}
+        type="text"
+        value={NO_ACCESS}
+        disabled
+        title={NO_ACCESS_HINT}
+        aria-describedby={`m-${k}`}
+        className={`${INPUT} border-border-strong italic ${money ? 'pl-7' : ''}`}
+      />
+    );
+  }
   if (def.kind === 'select') {
     return (
       <select
         id={`f-${k}`}
         value={value}
         disabled={locked}
+        title={!props.locked && locked ? READ_ONLY_HINT : undefined}
         onChange={(ev) => onText(k, ev.target.value)}
         className={`${INPUT} ${inputTone(isLow, err)} ${FOCUS}`}
       >
@@ -141,6 +166,7 @@ function Control({
         type="text"
         value={value}
         disabled={locked}
+        title={!props.locked && locked ? READ_ONLY_HINT : undefined}
         inputMode={def.kind === 'money' ? 'decimal' : def.kind === 'date' ? 'numeric' : undefined}
         maxLength={def.kind === 'date' ? 10 : undefined}
         placeholder={def.kind === 'date' ? 'dd/mm/aaaa' : undefined}
@@ -187,7 +213,7 @@ function Fld({ k, props, className }: { k: FieldKey; props: FormProps; className
             </span>
           ) : null}
         </label>
-        <Chip doc={doc} draft={draft} k={k} low={low.has(k)} />
+        <Chip doc={doc} draft={draft} k={k} low={low.has(k)} hidden={!props.access.canRead(k)} />
       </div>
       <Control k={k} props={props} />
       <Msg k={k} message={messages[k]} />
@@ -214,7 +240,7 @@ function AmountRow({ k, props, first, total }: { k: FieldKey; props: FormProps; 
   const prefix = (textOf(doc, draft, 'currency') || 'ARS').toUpperCase() === 'USD' ? 'US$' : '$';
   const R = reconciliationOf(doc, draft);
   const extra =
-    k === 'totalAmount' && R.bad && R.difference !== null && !props.locked ? (
+    k === 'totalAmount' && R.bad && R.difference !== null && !props.locked && props.access.canEdit('totalAmount') && AMOUNTS.every((a) => props.access.canRead(a)) ? (
       <Btn size="sm" data-usecalculated onClick={() => props.onText('totalAmount', formatNumber(R.calculated, 2, 2))}>
         Usar calculado
       </Btn>
@@ -232,7 +258,7 @@ function AmountRow({ k, props, first, total }: { k: FieldKey; props: FormProps; 
         <label htmlFor={`f-${k}`} className={['whitespace-nowrap text-[13px] leading-4 text-text-main', total ? 'text-sm font-bold' : 'font-semibold'].join(' ')}>
           {FIELDS[k].label}
         </label>
-        <Chip doc={doc} draft={draft} k={k} low={low.has(k)} />
+        <Chip doc={doc} draft={draft} k={k} low={low.has(k)} hidden={!props.access.canRead(k)} />
       </div>
       <div className="relative">
         <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-muted">
@@ -249,7 +275,9 @@ function AmountRow({ k, props, first, total }: { k: FieldKey; props: FormProps; 
 
 function Reconciliation({ props }: { props: FormProps }) {
   const { doc, draft, lines } = props;
-  const R = reconciliationOf(doc, draft);
+  // With an amount hidden the sum cannot be computed: say nothing instead of a false difference.
+  const visible = AMOUNTS.every((a) => props.access.canRead(a));
+  const R = visible ? reconciliationOf(doc, draft) : { ...reconciliationOf(doc, draft), applies: false, difference: null };
   const cur = textOf(doc, draft, 'currency') || 'ARS';
   const rates = vatByRate(lines);
   const vat = parseAmount(textOf(doc, draft, 'vatAmount'));
@@ -282,7 +310,7 @@ function Reconciliation({ props }: { props: FormProps }) {
           <span className="text-xs font-normal text-text-muted">· neto + no gravado + IVA + otros</span>
         </span>
         <span data-testid="calculated" className="pr-[13px] text-right text-sm tabular-nums">
-          {formatMoney(R.calculated, cur)}
+          {visible ? formatMoney(R.calculated, cur) : '—'}
         </span>
       </div>
       <AmountRow k="totalAmount" props={props} total />
@@ -342,7 +370,8 @@ export default function ExtractedForm(props: FormProps) {
                 id="f-supplierForeign"
                 type="checkbox"
                 className="size-4 accent-primary"
-                disabled={locked}
+                disabled={locked || !props.access.canEdit('supplierForeign')}
+                title={!props.access.canRead('supplierForeign') ? NO_ACCESS_HINT : undefined}
                 checked={textOf(doc, draft, 'supplierForeign') === 'true'}
                 onChange={(ev) => onText('supplierForeign', ev.target.checked ? 'true' : '')}
               />
@@ -383,9 +412,10 @@ export default function ExtractedForm(props: FormProps) {
               <input
                 id="f-currency"
                 type="text"
-                value={textOf(doc, draft, 'currency')}
-                disabled={locked}
-                maxLength={3}
+                value={props.access.canRead('currency') ? textOf(doc, draft, 'currency') : NO_ACCESS}
+                disabled={locked || !props.access.canEdit('currency')}
+                title={!props.access.canRead('currency') ? NO_ACCESS_HINT : undefined}
+                maxLength={props.access.canRead('currency') ? 3 : undefined}
                 onChange={(ev) => onText('currency', ev.target.value.toUpperCase())}
                 className={`h-7 w-[76px] rounded-lg border border-border-strong bg-surface px-2 text-center text-[13px] disabled:bg-surface-alt ${FOCUS}`}
               />

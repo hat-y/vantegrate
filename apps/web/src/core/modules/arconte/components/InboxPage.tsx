@@ -21,6 +21,7 @@ import {
 } from '@/core/components/ui/DataTable';
 import { useToast } from '@/core/components/ui/Toast';
 import { arconteDocuments, exportDocuments } from '../lib/client';
+import { useArconteFieldAccess } from '../lib/fieldAccess';
 import type { ArconteServerFilters } from '../lib/arconteFilterCatalog';
 import {
   DEFAULT_DAYS,
@@ -375,6 +376,8 @@ export default function InboxPage() {
 
   const readyToExport = list.data?.summary.readyToExport ?? 0;
   const exportCount = selected.size || readyToExport;
+  // The file carries every field of the document: all of them must be readable.
+  const { access } = useArconteFieldAccess();
 
   // ── Export ──────────────────────────────────────────────────────────
   const [menuOpen, setMenuOpen] = useState(false);
@@ -455,8 +458,12 @@ export default function InboxPage() {
             <Btn
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              disabled={exportCount === 0 || exporting}
-              title="Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados"
+              disabled={exportCount === 0 || exporting || !access.readAll}
+              title={
+                access.readAll
+                  ? 'Exporta los documentos que tildaste, o todos los aprobados si no tildaste ninguno, y los marca como exportados'
+                  : 'Exportar escribe todos los campos: necesitás permiso de lectura sobre todos.'
+              }
               className="@max-[639px]/workspace:min-h-11 @max-[639px]/workspace:w-full @max-[639px]/workspace:!px-2.5 @max-[639px]/workspace:!text-xs"
               onClick={() => setMenuOpen((o) => !o)}
             >

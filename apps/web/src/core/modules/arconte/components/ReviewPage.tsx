@@ -20,6 +20,7 @@ import StatusPath from '@/core/components/ui/StatusPath';
 import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
 import { useToast } from '@/core/components/ui/Toast';
 import { ArconteRequestError, arconteDocuments } from '../lib/client';
+import { useArconteFieldAccess, type ArconteFieldAccess } from '../lib/fieldAccess';
 import {
   DEFAULT_THRESHOLD,
   STATUS_LABEL,
@@ -36,6 +37,7 @@ import {
   linesFromDoc,
   lowConfidenceFields,
   patchPayload,
+  labelOf,
   reconciliationOf,
   savedFieldMessages,
   textOf,
@@ -59,10 +61,18 @@ const PATH_OPTIONS = [
   { value: 'approved', label: STATUS_LABEL.approved },
   { value: 'exported', label: STATUS_LABEL.exported },
 ];
+const REREAD_HINT = 'Releer reemplaza todos los campos: necesitás permiso de edición sobre todos.';
 const EDITABLE = new Set(['review', 'validated', 'error']);
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : 'Ocurrió un error. Intentá de nuevo.';
+}
+
+/** The fields a 403 `FIELD_PERMISSION` refused (`errors[].pointer` = `/<apiName>`), by their label. */
+function refusedFields(err: ArconteRequestError): string {
+  const labels = err.fields.map((f) => f.pointer.replace(/^\//, '')).map((k) => (k === 'lines' ? 'Renglones' : labelOf(k)));
+  const unique = [...new Set(labels)];
+  return unique.length ? `No se guardó: ${unique.join(', ')}.` : err.message;
 }
 
 export default function ReviewPage({ id }: { id: string }) {
@@ -90,8 +100,10 @@ export default function ReviewPage({ id }: { id: string }) {
     queryFn: ({ signal }) => arconteDocuments.settings(signal),
   });
   const threshold = settings.data?.confidenceThreshold ?? DEFAULT_THRESHOLD;
+  // Until the grants are known nothing is opened (closed by default).
+  const { access, loading: accessLoading } = useArconteFieldAccess();
 
-  if (doc.isPending) {
+  if (doc.isPending || accessLoading) {
     return (
       <p role="status" className="py-16 text-center text-sm text-text-muted">
         Cargando documento…
@@ -123,6 +135,7 @@ export default function ReviewPage({ id }: { id: string }) {
       key={doc.data.id}
       doc={doc.data}
       threshold={threshold}
+      access={access}
       onReread={() => {
         rereading.current = true;
       }}
@@ -133,10 +146,12 @@ export default function ReviewPage({ id }: { id: string }) {
 function ReviewBody({
   doc,
   threshold,
+  access,
   onReread,
 }: {
   doc: ArconteDocument;
   threshold: number;
+  access: ArconteFieldAccess;
   onReread: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -173,8 +188,10 @@ function ReviewBody({
   // Messages under the fields: the last validation (without the fields edited since) plus the
   // live reconciliation of the amounts.
   const messages: Record<string, FieldMessage> = savedFieldMessages(doc, checks, new Set(changed));
+  for (const key of Object.keys(messages)) if (!access.canRead(key)) delete messages[key];
+  const amountsVisible = ['netAmount', 'nonTaxedAmount', 'vatAmount', 'perceptionsAmount', 'totalAmount'].every(access.canRead);
   const recon = reconciliationOf(doc, draft);
-  if (recon.bad && recon.difference !== null) {
+  if (amountsVisible && recon.bad && recon.difference !== null) {
     const total = textOf(doc, draft, 'totalAmount');
     messages.totalAmount = {
       level: 'error',
@@ -203,7 +220,11 @@ function ReviewBody({
     try {
       return await work();
     } catch (err) {
-      toast({ title: 'No se pudo completar la acción', description: messageOf(err), type: 'error' });
+      if (err instanceof ArconteRequestError && err.code === 'FIELD_PERMISSION') {
+        toast({ title: 'No tenés permiso sobre estos campos', description: refusedFields(err), type: 'error' });
+      } else {
+        toast({ title: 'No se pudo completar la acción', description: messageOf(err), type: 'error' });
+      }
       return undefined;
     } finally {
       setBusy(null);
@@ -327,7 +348,11 @@ function ReviewBody({
             </div>
             <div className="flex flex-none flex-col items-end gap-1.5">
               <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
-                <Btn disabled={reading || busy !== null} onClick={() => void reread()}>
+                <Btn
+                  disabled={reading || busy !== null || !access.editAll}
+                  title={access.editAll ? undefined : REREAD_HINT}
+                  onClick={() => void reread()}
+                >
                   <RefreshCw className="size-4" aria-hidden="true" />
                   Releer
                 </Btn>
@@ -420,7 +445,7 @@ function ReviewBody({
             ].join(' ')}
           >
             {label}
-            {key === 'lines' ? (
+            {key === 'lines' && access.canRead('lines') ? (
               <span
                 aria-label={`${lines.length} renglones`}
                 className="ml-1.5 inline-flex min-w-5 justify-center rounded-md bg-surface-alt px-1.5 py-0.5 text-xs font-semibold tabular-nums text-text-muted"
@@ -444,6 +469,7 @@ function ReviewBody({
                 canSave={canSave}
                 saving={busy === 'save'}
                 readOnly={locked && status !== 'error'}
+                canRead={access.canRead}
                 onGo={goField}
                 onLines={() => setTab('lines')}
                 onSave={() => void save()}
@@ -461,6 +487,7 @@ function ReviewBody({
                 draft={draft}
                 threshold={threshold}
                 locked={locked || reading}
+                access={access}
                 messages={messages}
                 low={new Set<string>(low)}
                 lines={lines}
@@ -477,7 +504,13 @@ function ReviewBody({
         </div>
       </div>
       <div role="tabpanel" id="arconte-panel-lines" aria-labelledby="arconte-tab-lines" hidden={tab !== 'lines'}>
-        <LinesTab lines={lines} currency={currency} locked={locked || reading} onChange={setLinesDraft} />
+        <LinesTab
+          lines={lines}
+          currency={currency}
+          locked={locked || reading || !access.canEdit('lines')}
+          noAccess={!access.canRead('lines')}
+          onChange={setLinesDraft}
+        />
       </div>
 
       <ConfirmDialog

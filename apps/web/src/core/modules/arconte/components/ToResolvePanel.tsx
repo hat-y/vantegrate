@@ -165,6 +165,7 @@ export default function ToResolvePanel({
   canSave,
   saving,
   readOnly,
+  canRead,
   onGo,
   onLines,
   onSave,
@@ -177,6 +178,8 @@ export default function ToResolvePanel({
   saving: boolean;
   /** Approved or exported: nothing is pending. */
   readOnly: boolean;
+  /** A field the person cannot read is never pointed at (its value is hidden, not missing). */
+  canRead: (field: string) => boolean;
   onGo: (field: string) => void;
   onLines: () => void;
   onSave: () => void;
@@ -189,7 +192,7 @@ export default function ToResolvePanel({
   const alerts = doc.alerts ?? [];
 
   const goTo = (check: ArconteValidationCheck): string | null =>
-    check.field ?? (check.code === 'REQUIRED' ? firstMissingRequired(doc) : null);
+    check.field ?? (check.code === 'REQUIRED' ? firstMissingRequired(doc, canRead) : null);
 
   const action = (check: ArconteValidationCheck) => {
     const field = goTo(check);
