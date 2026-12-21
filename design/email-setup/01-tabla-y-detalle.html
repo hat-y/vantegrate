@@ -18,6 +18,7 @@
 --shadow-custom:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);
 --shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);
 --vantios-ink-shadow:color-mix(in srgb,var(--color-vantios-ink) 28%,transparent);
+--vantios-sheet-shadow:0 -12px 32px -12px var(--vantios-ink-shadow);--vantios-ease-out:cubic-bezier(.2,.8,.2,1);
 --duration-fast:150ms;--duration-base:200ms;--ease-standard:cubic-bezier(.4,0,.2,1);
 --scrim:color-mix(in srgb,var(--color-deep-navy) 50%,transparent)}
 *{box-sizing:border-box}
@@ -192,6 +193,23 @@ button.mcard:hover{background:var(--color-surface-alt)}
 .mbd{flex:1;min-height:0;overflow-y:auto;padding:16px 20px}
 .mft{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--color-border-subtle);background:var(--color-surface-alt)}
 
+/* nuevos estados: Nueva casilla y Lectura (IMAP) sin configurar */
+.demo>*{flex:none}
+.mcards.only-m{display:none}
+.tabwrap,.wrap>*{min-width:0}
+.h3{font:600 16px/22px var(--font-display);letter-spacing:-.01em}
+.emptyc .acts{justify-content:center;margin-top:16px}.emptyc .acts .btn{margin-top:0}
+.sw:disabled{opacity:.5;cursor:not-allowed}
+.imapgrid{display:flex;flex-direction:column;gap:16px}
+.ibtn{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border:0;background:none;border-radius:var(--radius-default);color:var(--color-text-muted)}
+.ibtn:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
+.input[aria-invalid=true]{border-color:var(--color-status-danger)}
+.ferr,.field .h.ferr{color:var(--color-status-danger);font-weight:500}
+#testout{scroll-margin-bottom:84px}
+.mpanel>form{display:flex;flex-direction:column;min-height:0;flex:1}
+.mpanel .mbd.stack{gap:16px}
+.mback{padding:0}
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:none}}
 @media (max-width:639px){
  .only-d{display:none!important}.only-m{display:block}
  .top-in{height:56px;padding:0 12px 0 16px;gap:8px}.logo{width:120px}.sech,.launch,.vr,.user>span:first-child{display:none}.right{margin-left:auto;gap:8px}
@@ -208,7 +226,10 @@ button.mcard:hover{background:var(--color-surface-alt)}
  .sec{padding:16px}
  .formacts .btn{flex:1 1 100%}.formacts .push{margin-left:0}
  .toastbox{left:16px;right:16px;bottom:80px}.toast{min-width:0;max-width:none}
- .mpanel{margin:0 8px;max-height:calc(100dvh - 32px)}
+ .sw::before{content:;position:absolute;inset:-8px -4px}.mcards.only-m{display:flex}.crumbs{display:none}.gh{min-height:44px}.nav a{min-height:44px}.link{display:inline-flex;align-items:center;min-height:44px}.ibtn{width:44px;height:44px}.kv dd .btn.sm{min-height:44px}
+ .mback{align-items:stretch}.mpanel,.mpanel.lg,.mpanel.xs{max-width:none;margin:0;height:100dvh;max-height:none;border:0;border-radius:0;box-shadow:var(--vantios-sheet-shadow);animation:sheetIn 260ms var(--vantios-ease-out) both}
+ .mhd{padding:8px 8px 8px 16px;align-items:center}.mhd p{display:none}.mclose{width:44px;height:44px}.mbd{padding:16px}.mft{padding:12px 16px calc(12px + env(safe-area-inset-bottom))}.mft .btn{flex:1}
+ .mhd.hasdesc p{display:block}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
@@ -239,16 +260,17 @@ button.mcard:hover{background:var(--color-surface-alt)}
 <div class="sech"><button type="button" class="search" aria-label="Buscar (⌘K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd>⌘K</kbd></button></div>
 <div class="right"><a class="gear" href="#" aria-current="page" aria-label="Configuración"><svg class="i s20" aria-hidden="true"><use href="#i-gear"/></svg></a><span class="vr" aria-hidden="true"></span>
 <button type="button" class="user" aria-label="Cuenta de Bravik Tool Admin, Administrador"><span><b>Bravik Tool Admin</b><span class="r">Administrador</span></span><span class="av" aria-hidden="true">B</span></button></div>
-</div></header><div class="demo" role="group" aria-label="Estados del mockup"><span class="lbl">Estados del mockup</span><span class="lbl">Vista</span><div class="seg" role="group" aria-label="Vista"><button type="button" data-view="list" aria-pressed="false">Lista</button><button type="button" data-view="detail" aria-pressed="true">Detalle</button></div><span class="lbl">Casilla</span><div class="seg" role="group" aria-label="Casilla del detalle"><button type="button" data-mbsel="bravik" aria-pressed="true">bravik</button><button type="button" data-mbsel="compras" aria-pressed="false">compras</button></div><span class="lbl">Resultado de «Probar conexión»</span><div class="seg" role="group" aria-label="Resultado de Probar conexión"><button type="button" data-test="ok" aria-pressed="true">Éxito</button><button type="button" data-test="err" aria-pressed="false">Error</button></div><span class="hint">Dirección A · tabla → detalle con pestañas</span></div><div class="setup"><aside class="side" id="side" aria-label="Configuración" >
+</div></header><div class="demo" role="group" aria-label="Estados del mockup"><span class="lbl">Estados del mockup</span><span class="lbl">Vista</span><div class="seg" role="group" aria-label="Vista"><button type="button" data-view="list" aria-pressed="false">Lista</button><button type="button" data-view="detail" aria-pressed="true">Detalle</button></div><span class="lbl">Casilla</span><div class="seg" role="group" aria-label="Casilla del detalle"><button type="button" data-mbsel="bravik" aria-pressed="true">bravik</button><button type="button" data-mbsel="compras" aria-pressed="false">compras</button></div><span class="lbl">Lectura IMAP</span><div class="seg" role="group" aria-label="Estado de la lectura IMAP antes o después de configurarla"><button type="button" data-imapset="done" aria-pressed="true">Configurada</button><button type="button" data-imapset="none" aria-pressed="false">Sin configurar</button></div><span class="lbl">Ventana</span><div class="seg" role="group" aria-label="Ventana abierta"><button type="button" data-modal="none" aria-pressed="true">Ninguna</button><button type="button" data-modal="new" aria-pressed="false">Nueva casilla</button></div><span class="lbl">Probar conexión</span><div class="seg" role="group" aria-label="Resultado de Probar conexión"><button type="button" data-test="ok" aria-pressed="true">Éxito</button><button type="button" data-test="err" aria-pressed="false">Error</button></div><span class="hint">A · tabla → detalle</span></div><div class="setup"><aside class="side" id="side" aria-label="Configuración" >
 <div class="sbs" role="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="sq">Buscar en el Setup</label><input id="sq" type="search" placeholder="Buscar…" autocomplete="off"></div>
 <div class="sg"><button type="button" class="gh" aria-expanded="false" aria-controls="n-per">Personas y acceso<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-per" hidden><li><a href="#">Usuarios</a></li><li><a href="#">Conjuntos de permisos</a></li><li><a href="#">Grupos de conjuntos</a></li></ul></div>
 <div class="sg"><button type="button" class="gh" aria-expanded="false" aria-controls="n-emp">Empresa<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-emp" hidden><li><a href="#">Moneda</a></li></ul></div>
 <div class="sg"><button type="button" class="gh" aria-expanded="true" aria-controls="n-int">Integraciones<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-int"><li><a href="#" aria-current="page">Correo</a></li><li><a href="#">Credenciales externas</a></li></ul></div>
 <div class="sg"><button type="button" class="gh" aria-expanded="false" aria-controls="n-arc">Arconte<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-arc" hidden><li><a href="#">Canales de ingreso</a></li><li><a href="#">Código fiscal</a></li></ul></div>
 <div class="sg"><button type="button" class="gh" aria-expanded="false" aria-controls="n-vos">VantiOS<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-vos" hidden><li><a href="#">General</a></li><li><a href="#">Modelos</a></li></ul></div>
-</aside><main class="main" id="main" tabindex="-1"><div class="wrap" id="view"></div></main><div class="fab" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 8l10 18L26 8" fill="none" stroke="var(--color-vantios-ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16a12 12 0 0 1 20-9" fill="none" stroke="var(--color-vantios-arc)" stroke-width="2.5" stroke-linecap="round"/></svg></div></div><nav class="tabbar" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 32 32"><path d="M6 8l10 18L26 8" fill="none" stroke="var(--color-vantios-ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16a12 12 0 0 1 20-9" fill="none" stroke="var(--color-vantios-arc)" stroke-width="2.5" stroke-linecap="round"/></svg>VantiOS</nav><div class="toastbox" id="toasts" role="region" aria-label="Avisos"></div>
+</aside><main class="main" id="main" tabindex="-1"><div class="wrap" id="view"></div></main><div class="fab" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 8l10 18L26 8" fill="none" stroke="var(--color-vantios-ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16a12 12 0 0 1 20-9" fill="none" stroke="var(--color-vantios-arc)" stroke-width="2.5" stroke-linecap="round"/></svg></div></div><nav class="tabbar" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 32 32"><path d="M6 8l10 18L26 8" fill="none" stroke="var(--color-vantios-ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16a12 12 0 0 1 20-9" fill="none" stroke="var(--color-vantios-arc)" stroke-width="2.5" stroke-linecap="round"/></svg>VantiOS</nav><div class="mback" id="mback" hidden></div><div class="toastbox" id="toasts" role="region" aria-label="Avisos"></div>
 <script>
 (function(){
+var LAP=false;
 
 var $=function(s,r){return (r||document).querySelector(s)},$$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -267,8 +289,9 @@ compras:{key:'compras',name:'compras',alias:'vantegratedemo+bravik.compras@gmail
  sub:'No se pudo iniciar sesión · revisó hace 2 min',recv:'Lectura IMAP · con error',lastMail:'',
  imap:{cred:'gmail_compras',host:'imap.gmail.com',port:'993',folder:'INBOX',on:true,ok:false,last:'hace 2 min',err:'No se pudo iniciar sesión'},mails:[]}};
 var ORDER=['bravik','compras'];
+function M(k){var b=MB[k];if(st.imap==='done')return b;var o={};for(var p in b)o[p]=b[p];o.imap=null;o.ok=true;o.sub='Solo reenvío · sin lectura directa';o.recv='Solo reenvío';return o}
 function bdg(k,t){return '<span class="sb '+k+'">'+esc(t)+'</span>'}
-function stateBdg(m){return m.ok?bdg('success','Activa'):bdg('danger','Con error')}
+function stateBdg(m){if(!m.imap)return bdg('neutral','Solo reenvío');return m.ok?bdg('success','Activa'):bdg('danger','Con error')}
 function crumbs(list){return '<p class="crumbs">'+list.map(function(c,i){var last=i===list.length-1;return (i?'<span class="sep" aria-hidden="true">›</span>':'')+(last?'<b>'+esc(c)+'</b>':'<a href="#">'+esc(c)+'</a>')}).join('')+'</p>'}
 function sec(id,title,hint,body,actions){return '<section class="sec" id="'+id+'" aria-labelledby="h-'+id+'"><header><div><h2 id="h-'+id+'">'+esc(title)+'</h2>'+(hint?'<p class="hint">'+esc(hint)+'</p>':'')+'</div>'+(actions?'<div class="acts">'+actions+'</div>':'')+'</header>'+body+'</section>'}
 function field(id,label,ctl,hint){return '<div class="field"><label for="'+id+'">'+esc(label)+'</label>'+ctl+(hint||'')+'</div>'}
@@ -278,14 +301,15 @@ function hintp(id,t){return '<p class="h" id="'+id+'">'+t+'</p>'}
 function listBody(act){
  var cols=act?'<col style="width:13%"><col><col style="width:11%"><col style="width:23%"><col style="width:21rem">':'<col style="width:16%"><col><col style="width:12%"><col style="width:30%">';
  var head=['Nombre','Dirección','Destino','Estado'].map(function(h){return '<th scope="col">'+h+'</th>'}).join('')+(act?'<th scope="col" class="ac">Acciones</th>':'');
- var rows=ORDER.map(function(k){var m=MB[k];
+ var rows=ORDER.map(function(k){var m=M(k);
   var name=act?'<span class="tr1">'+esc(m.name)+'</span>':'<button type="button" class="rowbtn" data-open="'+k+'" aria-label="Abrir casilla '+esc(m.name)+'"><span class="tr1">'+esc(m.name)+'</span></button>';
   var acts=act?'<td class="ac"><div class="rowacts"><button type="button" class="btn sm" data-act="mails" data-mb="'+k+'" aria-label="Ver los últimos correos de '+k+'">Correos</button><button type="button" class="btn sm" data-act="edit" data-mb="'+k+'" aria-label="Editar la casilla '+k+'">Editar</button><button type="button" class="btn sm" data-act="imap" data-mb="'+k+'" aria-label="Configurar la lectura IMAP de '+k+'">IMAP</button><button type="button" class="btn sm dg" data-act="remove" data-mb="'+k+'" aria-label="Quitar la casilla '+k+'">Quitar</button></div></td>':'';
   return '<tr'+(act?'':' data-open="'+k+'"')+'><td class="nm">'+name+'</td><td><span class="tr2" title="'+esc(m.alias)+'">'+esc(m.alias)+'</span></td><td>'+esc(m.purpose)+'</td><td>'+stateBdg(m)+'<p class="sub'+(m.ok?'':' err')+'">'+esc(m.sub)+'</p></td>'+acts+'</tr>'}).join('');
- var cards=ORDER.map(function(k){var m=MB[k];
+ var cards=ORDER.map(function(k){var m=M(k);
   var inner='<div class="row1"><p class="nm">'+esc(m.name)+'</p>'+stateBdg(m)+'</div><p class="sub'+(m.ok?'':' err')+'" style="margin-top:4px">'+esc(m.sub)+'</p><div class="kvr"><span>Dirección</span><span>'+esc(m.alias)+'</span></div><div class="kvr"><span>Destino</span><span>'+esc(m.purpose)+'</span></div>';
   if(act) return '<article class="mcard">'+inner+'<div class="sep cacts"><button type="button" class="btn" data-act="mails" data-mb="'+k+'">Correos</button><button type="button" class="btn" data-act="edit" data-mb="'+k+'">Editar</button><button type="button" class="btn" data-act="imap" data-mb="'+k+'">IMAP</button><button type="button" class="btn dg" data-act="remove" data-mb="'+k+'">Quitar</button></div></article>';
   return '<button type="button" class="mcard" data-open="'+k+'" aria-label="Abrir casilla '+esc(m.name)+'">'+inner+'<div class="sep open"><span>Abrir casilla</span>'+ic('right')+'</div></button>'}).join('');
+ if(LAP&&!act) return lapTable()+'<div class="mcards only-m" role="list" aria-label="Casillas de correo">'+cards+'</div>';
  return '<div class="tw only-d"><table class="tbl'+(act?'':' rows')+'"><caption class="sr">Casillas de correo</caption><colgroup>'+cols+'</colgroup><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div><div class="mcards only-m" role="list" aria-label="Casillas de correo">'+cards+'</div>'}
 
 /* últimos correos */
@@ -293,7 +317,7 @@ function mailsBody(m){
  if(!m.mails.length) return '<div class="emptyc"><div class="ico">'+ic('mail','s20')+'</div><h2>Todavía no llegó ningún correo</h2><p>'+(m.ok?'Cuando llegue uno, vas a ver acá qué pasó con cada adjunto.':'Mientras la lectura tenga un error no entra nada nuevo. Revisá la conexión en «Lectura (IMAP)».')+'</p>'+(m.ok?'':'<button type="button" class="btn" data-goto="imap">Revisar la lectura (IMAP)</button>')+'</div>';
  var rows=m.mails.map(function(x){return '<tr><td class="nm"><span class="tr2" title="'+esc(x.s)+'">'+esc(x.s)+'</span></td><td><span class="tr1" title="'+esc(x.f)+'">'+esc(x.f)+'</span></td><td>'+esc(x.t)+'</td><td>'+bdg(x.k,x.r)+(x.code?' <button type="button" class="btn sm" style="margin-left:4px">Ver código</button>':'')+'</td></tr>'}).join('');
  var cards=m.mails.map(function(x){return '<article class="mcard"><p class="nm">'+esc(x.s)+'</p><p class="sub">'+esc(x.f)+' · '+esc(x.t)+'</p><div style="margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px">'+bdg(x.k,x.r)+(x.code?'<button type="button" class="btn sm">Ver código</button>':'')+'</div></article>'}).join('');
- return '<div class="tw only-d"><table class="tbl"><caption class="sr">Últimos correos recibidos</caption><colgroup><col style="width:34%"><col style="width:26%"><col style="width:12rem"><col></colgroup><thead><tr><th scope="col">Asunto</th><th scope="col">De</th><th scope="col">Recibido</th><th scope="col">Resultado</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="mcards only-m" role="list" aria-label="Últimos correos recibidos">'+cards+'</div>'}
+ return '<div class="tw only-d"><table class="tbl"><caption class="sr">Últimos correos recibidos</caption><colgroup>'+(LAP?'<col style="width:30%"><col style="width:24%"><col style="width:9.5rem"><col>':'<col style="width:34%"><col style="width:26%"><col style="width:12rem"><col>')+'</colgroup><thead><tr><th scope="col">Asunto</th><th scope="col">De</th><th scope="col">Recibido</th><th scope="col">Resultado</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="mcards only-m" role="list" aria-label="Últimos correos recibidos">'+cards+'</div>'}
 
 /* lectura IMAP */
 var TEST={mode:'ok'};
@@ -301,19 +325,23 @@ function testHTML(m,mode){
  if(mode==='busy') return '<div class="res busy">'+ic('info')+'<div><b>Probando la conexión…</b><p>Esto tarda unos segundos.</p></div></div>';
  if(mode==='ok') return '<div class="res ok">'+ic('ok')+'<div><b>Conexión correcta</b><p>Iniciamos sesión en imap.gmail.com y encontramos la carpeta INBOX. Todavía no se leyó ningún correo: se leen los que lleguen desde que guardes.</p></div></div>';
  return '<div class="res err">'+ic('alert')+'<div><b>No se pudo iniciar sesión</b><p>Revisá el usuario y la contraseña de aplicación en Credenciales externas. Gmail pide la contraseña de aplicación sin espacios. No se cambió nada en tu casilla.</p></div></div>'}
-function imapBody(m,modal){var i=m.imap;
- var st='<dl class="imapst"><div class="kv"><dt>Estado</dt><dd>'+(i.ok?bdg('success','Activa'):bdg('danger','Con error'))+'</dd></div><div class="kv"><dt>Última revisión</dt><dd>'+esc(i.last)+' <span class="mut">· cada 2 minutos</span></dd></div><div class="kv"><dt>Último error</dt><dd>'+(i.err?'<span class="err-t">'+esc(i.err)+'</span>':'<span class="mut">Ninguno</span>')+'</dd></div></dl>';
- var note='<div class="notebox">'+ic('info')+'<p>Solo se leen los correos que lleguen <b>después de conectar</b>. Tu casilla no se modifica: no se marca nada como leído y no se mueve ni se borra ningún correo.</p></div>';
- var opts=CRED.map(function(c){return '<option value="'+c[0]+'"'+(c[0]===i.cred?' selected':'')+'>'+esc(c[1])+'</option>'}).join('');
- var sw='<div class="switchrow"><div><b id="sw-l">Leer esta casilla</b><span class="h" id="sw-h">Cada 2 minutos se revisan los correos nuevos.</span></div><button type="button" class="sw" role="switch" aria-checked="'+i.on+'" aria-labelledby="sw-l" aria-describedby="sw-h"><span class="sr">'+(i.on?'Activada':'Desactivada')+'</span></button></div>';
- var form='<form id="f-imap" class="stack" novalidate aria-label="Lectura directa de la casilla '+esc(m.name)+'">'+sw
- +field('im-cred','Credencial','<select id="im-cred" class="input" aria-describedby="im-cred-h">'+opts+'</select>',hintp('im-cred-h','Elegí la que tiene usuario y contraseña, cargada en <a class="link" href="#">Credenciales externas</a>. El secreto nunca se muestra acá.<br>En Gmail usá una <b>contraseña de aplicación</b> y cargala sin espacios (16 letras seguidas).'))
- +'<div class="g3">'+field('im-host','Servidor','<input id="im-host" class="input" type="text" value="'+esc(i.host)+'" autocomplete="off" spellcheck="false">')
- +field('im-port','Puerto','<input id="im-port" class="input tnum" type="text" inputmode="numeric" value="'+esc(i.port)+'">')
- +field('im-folder','Carpeta','<input id="im-folder" class="input" type="text" value="'+esc(i.folder)+'" autocomplete="off">')+'</div>'
- +'<div class="formacts">'+(modal?'':'<button type="submit" class="btn pri">Guardar cambios</button>')+'<button type="button" class="btn" id="btn-test">Probar conexión</button></div>'
- +'<div id="testout" aria-live="polite">'+testHTML(m,TEST.mode)+'</div></form>';
- return '<div class="stack">'+st+note+form+'</div>'}
+function imapBody(m,modal){var none=!m.imap,i=m.imap||{cred:'',host:'imap.gmail.com',port:'993',folder:'INBOX',on:false,ok:true,last:'',err:''},dis=none?' disabled':'';
+ var stat=none?'':'<dl class="imapst"><div class="kv"><dt>Estado</dt><dd>'+(i.ok?bdg('success','Activa'):bdg('danger','Con error'))+'</dd></div><div class="kv"><dt>Última revisión</dt><dd>'+esc(i.last)+' <span class="mut">· cada 2 minutos</span></dd></div><div class="kv"><dt>Último error</dt><dd>'+(i.err?'<span class="err-t">'+esc(i.err)+'</span>':'<span class="mut">Ninguno</span>')+'</dd></div>'+(LAP?'<div class="kv"><dt id="sw-l">Leer esta casilla</dt><dd><button type="button" class="sw" role="switch" aria-checked="'+i.on+'" aria-labelledby="sw-l"><span class="sr">'+(i.on?'Activada':'Desactivada')+'</span></button><span class="mut">Cada 2 minutos</span></dd></div>':'')+'</dl>';
+ var empty=none?'<div class="emptyc"><div class="ico">'+ic('plug','s20')+'</div><h2>Primero creá una credencial</h2><p>La lectura directa necesita el usuario y la contraseña de aplicación de esta casilla. Se cargan una sola vez en <b>Setup → Credenciales externas</b>, quedan cifradas y no se vuelven a mostrar. Después volvés acá y elegís cuál usar.</p><div class="acts"><a class="btn pri" href="#">Ir a Credenciales externas'+ic('right','s14')+'</a></div></div><h3 class="h3">Después, completá la conexión</h3>':'';
+ var note='<div class="notebox">'+ic('info')+'<p>Solo se leen los correos que lleguen <b>después de conectar</b>. Tu casilla no se modifica: no se marca, mueve ni borra nada.</p></div>';
+ var opts=none?'<option value="">No hay credenciales de usuario y contraseña</option>':CRED.map(function(c){return '<option value="'+c[0]+'"'+(c[0]===i.cred?' selected':'')+'>'+esc(c[1])+'</option>'}).join('');
+ var sw='<div class="switchrow"><div><b id="sw-l">Leer esta casilla</b><span class="h" id="sw-h">Cada 2 minutos se revisan los correos nuevos.</span></div><button type="button" class="sw" role="switch" aria-checked="'+i.on+'" aria-labelledby="sw-l" aria-describedby="sw-h"'+dis+'><span class="sr">'+(i.on?'Activada':'Desactivada')+'</span></button></div>';
+ var first=none?'Se habilita cuando exista una credencial de usuario y contraseña en <a class="link" href="#">Credenciales externas</a>. El secreto nunca se muestra acá.':'Elegí la que tiene usuario y contraseña, cargada en <a class="link" href="#">Credenciales externas</a>. El secreto nunca se muestra acá.';
+ var gm='En Gmail usá una <b>contraseña de aplicación</b> y cargala sin espacios (16 letras seguidas).';
+ var grid='<div class="imapgrid">'+field('im-cred','Credencial','<select id="im-cred" class="input" aria-describedby="im-cred-h"'+dis+'>'+opts+'</select>',hintp('im-cred-h',first+(LAP?'':'<br>'+gm)))
+ +'<div class="g3">'+field('im-host','Servidor','<input id="im-host" class="input" type="text" value="'+esc(i.host)+'" autocomplete="off" spellcheck="false"'+dis+'>')
+ +field('im-port','Puerto','<input id="im-port" class="input tnum" type="text" inputmode="numeric" value="'+esc(i.port)+'"'+dis+'>')
+ +field('im-folder','Carpeta','<input id="im-folder" class="input" type="text" value="'+esc(i.folder)+'" autocomplete="off"'+dis+'>')+'</div>'
+ +(LAP?'<p class="h gm">'+gm+'</p>':'')+'</div>';
+ var form='<form id="f-imap" class="stack" novalidate aria-label="Lectura directa de la casilla '+esc(m.name)+'">'+(LAP&&!none?'':sw)+grid
+ +'<div class="formacts">'+(modal?'':'<button type="submit" class="btn pri"'+dis+'>Guardar cambios</button>')+'<button type="button" class="btn" id="btn-test"'+dis+'>Probar conexión</button></div>'
+ +'<div id="testout" aria-live="polite">'+(none?'':testHTML(m,TEST.mode))+'</div></form>';
+ return '<div class="stack">'+stat+empty+note+form+'</div>'}
 
 /* cómo reenviar */
 function fwdBody(m){return '<ol class="steps"><li><b>1. Copiá la dirección de la casilla.</b><p><span class="al">'+esc(m.alias)+'</span></p></li><li><b>2. Activá el reenvío en tu correo.</b><p>En Gmail: Configuración, «Reenvío y correo POP/IMAP», «Añadir una dirección de reenvío». En Outlook: Configuración, Correo, «Reenvío». Podés reenviar todo o crear un filtro que reenvíe solo los correos con facturas.</p></li><li><b>3. Confirmá el reenvío.</b><p>Gmail y Outlook mandan un correo de confirmación con un código. Llega a esta casilla y lo ves en «Últimos correos», con el botón «Ver código».</p></li><li><b>4. Probalo.</b><p>Mandá un correo con una factura en PDF o imagen. Debería aparecer en «Últimos correos» y, si el ingreso a Arconte está activado, en la Mesa de entrada con origen «Correo».</p></li></ol><div class="notebox">'+ic('info')+'<p>¿Preferís no reenviar nada? Con la <b>lectura directa (IMAP)</b> Vantegrate revisa tu casilla y no hace falta configurar el reenvío.</p></div>'}
@@ -331,7 +359,7 @@ function limitsBody(m,modal){return '<form id="f-lim" class="stack" novalidate a
 function statusBody(m){
  return '<dl class="kvs"><div class="kv s2"><dt>Dirección de la casilla</dt><dd><span class="alias">'+esc(m.alias)+'</span><button type="button" class="btn sm" data-copy="'+esc(m.alias)+'" aria-label="Copiar la dirección de '+esc(m.name)+'">'+ic('copy','s14')+'Copiar</button></dd></div>'
  +'<div class="kv"><dt>Destino</dt><dd>'+esc(m.purpose)+'</dd></div>'
- +'<div class="kv"><dt>Recepción</dt><dd>'+(m.ok?bdg('success','Lectura IMAP activa'):bdg('danger','Lectura IMAP con error'))+'</dd></div>'
+ +'<div class="kv"><dt>Recepción</dt><dd>'+(m.imap?(m.ok?bdg('success','Lectura IMAP activa'):bdg('danger','Lectura IMAP con error')):bdg('neutral','Solo reenvío'))+'</dd></div>'
  +'<div class="kv"><dt>Ingreso a Arconte</dt><dd>'+bdg('success','Activado')+'<a class="link" href="#">Configurar en Arconte</a></dd></div>'
  +'<div class="kv"><dt>Último correo</dt><dd>'+(m.lastMail?esc(m.lastMail):'<span class="mut">Todavía no llegó ninguno</span>')+'</dd></div></dl>'}
 var TABS=[['mails','Últimos correos'],['imap','Lectura (IMAP)'],['fwd','Cómo reenviar'],['lim','Límites']];
@@ -342,29 +370,32 @@ function tabBody(m,tab){
  return sec('p-lim','Límites y dirección','Nombre, destino y cuánto se acepta por correo.',limitsBody(m,false))}
 function toast(msg){var b=$('#toasts'),el=document.createElement('div');el.className='toast';el.setAttribute('role','status');el.textContent=msg;b.appendChild(el);setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el)},3500)}
 function wireCommon(root){
- $$('[data-copy]',root).forEach(function(b){b.addEventListener('click',function(){try{navigator.clipboard&&navigator.clipboard.writeText(b.getAttribute('data-copy'))}catch(e){}toast('Dirección copiada.')})});
+ $$('[data-copy]',root).forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();try{navigator.clipboard&&navigator.clipboard.writeText(b.getAttribute('data-copy'))}catch(e){}toast('Dirección copiada.')})});
  $$('form',root).forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();toast('Cambios guardados.')})});
  $$('.sw',root).forEach(function(s){s.addEventListener('click',function(){var on=s.getAttribute('aria-checked')!=='true';s.setAttribute('aria-checked',String(on));s.firstChild.textContent=on?'Activada':'Desactivada'})});
- var t=$('#btn-test',root);if(t)t.addEventListener('click',function(){var out=$('#testout',root),m=MB[CUR()];t.disabled=true;t.setAttribute('aria-busy','true');out.innerHTML=testHTML(m,'busy');setTimeout(function(){t.disabled=false;t.removeAttribute('aria-busy');out.innerHTML=testHTML(m,TEST.mode)},900)})}
+ var t=$('#btn-test',root);if(t)t.addEventListener('click',function(){var out=$('#testout',root),m=M(CUR());t.disabled=true;t.setAttribute('aria-busy','true');out.innerHTML=testHTML(m,'busy');setTimeout(function(){t.disabled=false;t.removeAttribute('aria-busy');out.innerHTML=testHTML(m,TEST.mode);out.scrollIntoView({block:'nearest'})},900)})}
 function wireDemo(){
- $$('[data-test]').forEach(function(b){b.addEventListener('click',function(){TEST.mode=b.getAttribute('data-test');$$('[data-test]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b))});var out=$('#testout');if(out)out.innerHTML=testHTML(MB[CUR()],TEST.mode)})});
+ $$('[data-test]').forEach(function(b){b.addEventListener('click',function(){TEST.mode=b.getAttribute('data-test');$$('[data-test]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b))});var out=$('#testout');if(out)out.innerHTML=testHTML(M(CUR()),TEST.mode)})});
  $$('.gh').forEach(function(b){b.addEventListener('click',function(){var o=b.getAttribute('aria-expanded')==='true';b.setAttribute('aria-expanded',String(!o));document.getElementById(b.getAttribute('aria-controls')).hidden=o})});
  $$('a[href="#"]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault()})});
  var mb=$('#menubtn');if(mb)mb.addEventListener('click',function(){var s=$('#side'),o=s.classList.toggle('open');mb.setAttribute('aria-expanded',String(o))})}
 
-var st={view:'detail',key:'bravik',tab:'imap'};
+var st={view:'detail',key:'bravik',tab:'imap',imap:'done',modal:false};
 function CUR(){return st.key}
-function listPage(){return '<header class="ph"><div>'+crumbs(['Configuración','Integraciones','Correo'])+'<h1 id="h1" tabindex="-1">Correo</h1><p class="desc">Casillas que reciben los correos de tu organización y los pasan a Arconte. Elegí una para ver sus correos y configurarla.</p></div><div class="acts"><button type="button" class="btn pri">'+ic('plus')+'Nueva casilla</button></div></header>'+listBody(false)}
-function detailPage(){var m=MB[st.key];
+function listPage(){return '<header class="ph"><div>'+crumbs(['Configuración','Integraciones','Correo'])+'<h1 id="h1" tabindex="-1">Correo</h1><p class="desc">Casillas que reciben los correos de tu organización y los pasan a Arconte. Elegí una para ver sus correos y configurarla.</p></div><div class="acts"><button type="button" class="btn pri" data-new>'+ic('plus')+'Nueva casilla</button></div></header>'+listBody(false)}
+function detailPage(){var m=M(st.key);
  var tabs='<div class="tabs" role="tablist" aria-label="Secciones de la casilla">'+TABS.map(function(t){var s=t[0]===st.tab;return '<button type="button" role="tab" class="tab" id="tab-'+t[0]+'" aria-selected="'+s+'" aria-controls="panel" tabindex="'+(s?0:-1)+'" data-tab="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>';
- return '<header class="ph"><div>'+crumbs(['Configuración','Integraciones','Correo',m.name])+'<div class="tl"><h1 id="h1" tabindex="-1">'+esc(m.name)+'</h1>'+stateBdg(m)+'</div><p class="desc">Qué llegó a esta casilla y cómo se conecta.</p></div><div class="acts"><button type="button" class="btn" data-back>'+ic('left')+'Volver a casillas</button></div></header>'
- +'<div class="cols"><div class="tabwrap">'+tabs+'<div role="tabpanel" id="panel" aria-labelledby="tab-'+st.tab+'" tabindex="0">'+tabBody(m,st.tab)+'</div></div>'+sec('p-state','Estado de la casilla','',statusBody(m))+'</div>'}
+ var head='<header class="ph"><div>'+crumbs(['Configuración','Integraciones','Correo',m.name])+'<div class="tl"><h1 id="h1" tabindex="-1">'+esc(m.name)+'</h1>'+stateBdg(m)+'</div><p class="desc dd">Qué llegó a esta casilla y cómo se conecta.</p></div><div class="acts"><button type="button" class="btn" data-back>'+ic('left')+'Volver a casillas</button></div></header>'
+ var panel='<div role="tabpanel" id="panel" aria-labelledby="tab-'+st.tab+'" tabindex="0">'+tabBody(m,st.tab)+'</div>';
+ if(LAP) return head+statusStrip(m)+'<div class="tabwrap">'+tabs+panel+'</div>';
+ return head+'<div class="cols"><div class="tabwrap">'+tabs+panel+'</div>'+sec('p-state','Estado de la casilla','',statusBody(m))+'</div>'}
 function render(focusH1){
  $('#view').innerHTML=st.view==='list'?listPage():detailPage();
  $$('[data-view]').forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-view')===st.view))});
  $$('[data-mbsel]').forEach(function(b){b.setAttribute('aria-pressed',String(st.view==='detail'&&b.getAttribute('data-mbsel')===st.key))});
  var v=$('#view');wireCommon(v);
  $$('[data-open]',v).forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();st.view='detail';st.key=b.getAttribute('data-open');st.tab='mails';render(true)})});
+ $$('[data-new]',v).forEach(function(b){b.addEventListener('click',function(){openModal(b)})});
  $$('[data-back]',v).forEach(function(b){b.addEventListener('click',function(){st.view='list';render(true)})});
  $$('[data-goto]',v).forEach(function(b){b.addEventListener('click',function(){st.tab=b.getAttribute('data-goto');render(false);$('#tab-'+st.tab).focus()})});
  var tabs=$$('[role=tab]',v);
@@ -374,6 +405,39 @@ function render(focusH1){
 }
 $$('[data-view]').forEach(function(b){b.addEventListener('click',function(){st.view=b.getAttribute('data-view');render(false)})});
 $$('[data-mbsel]').forEach(function(b){b.addEventListener('click',function(){st.view='detail';st.key=b.getAttribute('data-mbsel');render(false)})});
+
+/* ventana «Nueva casilla»: Modal con description; en celular es una hoja a pantalla completa */
+var modalFrom=null;
+function modalHTML(){return '<div class="mpanel" role="dialog" aria-modal="true" aria-labelledby="nw-t" aria-describedby="nw-d"><div class="mhd hasdesc"><div><h2 id="nw-t">Nueva casilla</h2><p id="nw-d">Cada casilla tiene su propia dirección para reenviar correos. La lectura directa (IMAP) se configura después, dentro de la casilla.</p></div><button type="button" class="mclose" data-close aria-label="Cerrar">'+ic('x')+'</button></div>'
+ +'<form id="f-new" novalidate aria-labelledby="nw-t"><div class="mbd stack">'
+ +field('nw-key','Clave','<input id="nw-key" class="input" type="text" value="" autocomplete="off" spellcheck="false" aria-required="true" placeholder="facturas" aria-describedby="nw-key-h">',hintp('nw-key-h','Obligatoria. Va dentro de la dirección, por ejemplo vantegratedemo+bravik.<b>facturas</b>@gmail.com. Solo minúsculas, números y guiones; después no se cambia.'))
+ +field('nw-name','Nombre','<input id="nw-name" class="input" type="text" value="" autocomplete="off" aria-required="true" placeholder="Facturas de proveedores" aria-describedby="nw-name-h">',hintp('nw-name-h','Obligatorio. Así la ves en la lista de casillas.'))
+ +field('nw-dest','Destino','<select id="nw-dest" class="input" aria-describedby="nw-dest-h"><option>Arconte</option></select>',hintp('nw-dest-h','Adónde se manda lo que llegue a esta casilla.'))
+ +field('nw-own','Tu dirección de correo (opcional)','<input id="nw-own" class="input" type="email" value="" autocomplete="off" placeholder="facturas@tuempresa.com" aria-describedby="nw-own-h">',hintp('nw-own-h','La usamos para reconocer los correos que reenvías vos. Podés dejarla vacía.'))
+ +'</div><div class="mft"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn pri">Crear casilla</button></div></form></div>'}
+function syncModalBar(){$$('[data-modal]').forEach(function(b){b.setAttribute('aria-pressed',String((b.getAttribute('data-modal')==='new')===st.modal))})}
+function trapKey(e){var host=$('#mback');if(host.hidden)return;
+ if(e.key==='Escape'){e.preventDefault();closeModal();return}
+ if(e.key!=='Tab')return;var f=$$('button,input,select,a[href]',host).filter(function(x){return !x.disabled});if(!f.length)return;var a=f[0],z=f[f.length-1];
+ if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}}
+function openModal(from){if(st.modal)return;st.modal=true;modalFrom=from||null;var host=$('#mback');host.innerHTML=modalHTML();host.hidden=false;syncModalBar();
+ host.addEventListener('mousedown',function(e){if(e.target===host)closeModal()});
+ $$('[data-close]',host).forEach(function(b){b.addEventListener('click',closeModal)});
+ $('#f-new',host).addEventListener('submit',function(e){e.preventDefault();submitNew(host)});
+ $('#nw-key',host).focus()}
+function closeModal(){if(!st.modal)return;st.modal=false;var host=$('#mback');host.hidden=true;host.innerHTML='';syncModalBar();
+ var t=modalFrom&&document.body.contains(modalFrom)?modalFrom:$('#main');if(t)t.focus();modalFrom=null}
+function setErr(host,id,msg){var inp=$('#'+id,host),old=$('#'+id+'-e',host);if(old)old.parentNode.removeChild(old);
+ if(!msg){inp.removeAttribute('aria-invalid');inp.setAttribute('aria-describedby',id+'-h');return false}
+ var p=document.createElement('p');p.className='h ferr';p.id=id+'-e';p.setAttribute('role','alert');p.textContent=msg;inp.parentNode.appendChild(p);inp.setAttribute('aria-invalid','true');inp.setAttribute('aria-describedby',id+'-h '+id+'-e');return true}
+function submitNew(host){var key=$('#nw-key',host).value.trim(),name=$('#nw-name',host).value.trim();
+ var ek=!key?'Escribí una clave.':(!/^[a-z0-9-]+$/.test(key)?'Usá solo minúsculas, números y guiones.':(MB[key]?'Ya existe una casilla con esa clave.':''));
+ var kb=setErr(host,'nw-key',ek),nb=setErr(host,'nw-name',name?'':'Escribí un nombre.');
+ if(kb){$('#nw-key',host).focus();return}if(nb){$('#nw-name',host).focus();return}
+ closeModal();toast('Casilla «'+name+'» creada.')}
+document.addEventListener('keydown',trapKey);
+$$('[data-imapset]').forEach(function(b){b.addEventListener('click',function(){st.imap=b.getAttribute('data-imapset');if(st.imap==='none'){st.view='detail';st.tab='imap'}$$('[data-imapset]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b))});render(false)})});
+$$('[data-modal]').forEach(function(b){b.addEventListener('click',function(){if(b.getAttribute('data-modal')==='new')openModal(b);else closeModal()})});
 wireDemo();render(false);
 
 })();
