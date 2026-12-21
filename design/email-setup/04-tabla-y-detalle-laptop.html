@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Correo · Tabla y detalle en laptop · Setup · Vantegrate</title>
+<style>
+:root{
+--color-primary:var(--palette-primary);--color-primary-strong:var(--palette-primary-strong);--color-primary-soft:var(--palette-primary-soft);
+--color-deep-navy:#060A2A;--color-background:#F7F5F1;--color-surface:#FFFFFF;--color-surface-alt:#F1F5F9;--color-surface-workspace:#F5F0E8;
+--color-text-main:#0B1058;--color-text-muted:#5C6470;--color-text-placeholder:#5C6470;--color-border-subtle:#E2E8F0;--color-border-strong:#CBD5E1;
+--color-status-success:#047857;--color-status-success-soft:#D1FAE5;--color-status-warning:#B45309;--color-status-warning-soft:#FEF3C7;
+--color-status-danger:#B91C1C;--color-status-danger-soft:#FEE2E2;--color-status-info:#1D4ED8;--color-status-info-soft:#DBEAFE;
+--color-focus:var(--color-primary);--palette-primary:#0B1058;--palette-primary-strong:#060A2A;--palette-primary-soft:#E8EAF5;
+--color-vantios-ink:#0B105D;--color-vantios-arc:#FCA811;--color-vantios-fab:#FFFFFF;--color-vantios-fab-border:#E7E2D9;
+--font-display:'Outfit','Avenir Next',system-ui,sans-serif;--font-body:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+--radius-default:.25rem;--radius-lg-token:.5rem;--radius-xl-token:.75rem;
+--shadow-custom:0 1px 3px rgba(0,0,0,.02),0 1px 2px rgba(0,0,0,.04);--shadow-card:0 1px 2px rgba(15,23,42,.04),0 1px 1px rgba(15,23,42,.02);
+--shadow-modal:0 10px 25px -5px rgba(15,23,42,.12),0 8px 10px -6px rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.04);
+--vantios-ink-shadow:color-mix(in srgb,var(--color-vantios-ink) 28%,transparent);
+--vantios-sheet-shadow:0 -12px 32px -12px var(--vantios-ink-shadow);--vantios-ease-out:cubic-bezier(.2,.8,.2,1);
+--duration-fast:150ms;--duration-base:200ms;--ease-standard:cubic-bezier(.4,0,.2,1);
+--scrim:color-mix(in srgb,var(--color-deep-navy) 50%,transparent)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:400 14px/20px var(--font-body);color:var(--color-text-main);background:var(--color-background);-webkit-font-smoothing:antialiased;position:fixed;inset:0;width:100%;overflow:hidden;display:flex;flex-direction:column}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.i.s20{width:20px;height:20px}.i.s14{width:14px;height:14px}
+h1,h2,h3,p,ul,ol,dl,dd,dt{margin:0}ul,ol{padding:0;list-style:none}
+.only-m{display:none}
+
+/* shell (same as setup-redesign/07) */
+.top{flex:none;position:relative;z-index:30;background:var(--color-surface);border-bottom:1px solid var(--color-border-subtle);box-shadow:var(--shadow-custom)}
+.top-in{height:56px;padding:0 32px;display:flex;align-items:center;gap:12px}
+.logo{display:block;width:142px;height:36px}
+.logo text{font-family:var(--font-display);font-weight:600;font-size:25px;fill:var(--color-text-main);letter-spacing:-.4px}
+.launch{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface);box-shadow:var(--shadow-card);font-weight:600}
+.launch .i{color:var(--color-primary)}
+.sech{flex:1;display:flex;justify-content:center}
+.search{display:flex;align-items:center;gap:8px;width:256px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface-alt);color:var(--color-text-muted);text-align:left}
+.search span{flex:1}
+kbd{display:inline-flex;align-items:center;font:600 12px/16px var(--font-body);padding:0 6px;border:1px solid var(--color-border-subtle);border-radius:4px;background:var(--color-background);color:var(--color-text-muted)}
+.right{display:flex;align-items:center;gap:12px}
+.gear{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--radius-lg-token)}
+.vr{width:1px;height:16px;background:var(--color-border-subtle)}
+.user{display:flex;align-items:center;gap:12px;padding:6px;border:0;background:transparent;border-radius:var(--radius-lg-token);text-align:right}
+.user b{display:block;font-size:14px;line-height:14px;font-weight:700;margin-bottom:4px}
+.user .r{display:block;font-size:12px;line-height:12px;color:var(--color-text-muted)}
+.av{width:36px;height:36px;border-radius:999px;display:grid;place-items:center;background:var(--color-primary-soft);color:var(--color-primary);border:1px solid var(--color-primary-soft);font-weight:700;flex:none}
+.menubtn{display:none;width:44px;height:44px;place-items:center;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface)}
+.demo{flex:none;display:flex;align-items:center;gap:12px;height:40px;padding:0 32px;background:var(--color-surface-workspace);border-bottom:1px solid var(--color-border-subtle);font-size:12px;line-height:16px;white-space:nowrap;overflow-x:auto}
+.demo>span,.demo .lbl{color:var(--color-text-muted);font-weight:600}
+.demo .hint{font-weight:400}
+.seg{display:inline-flex;border:1px solid var(--color-border-strong);border-radius:var(--radius-lg-token);overflow:hidden;background:var(--color-surface)}
+.seg button{border:0;border-right:1px solid var(--color-border-subtle);background:transparent;padding:5px 12px;font-size:12px;line-height:16px;font-weight:600;color:var(--color-text-muted)}
+.seg button:last-child{border-right:0}.seg button:hover{background:var(--color-surface-alt)}
+.seg button[aria-pressed=true]{background:var(--color-primary);color:var(--color-surface)}
+.seg button:focus-visible{outline-offset:-2px}
+.setup{flex:1;min-height:0;position:relative;display:grid;grid-template-columns:248px minmax(0,1fr);grid-template-rows:minmax(0,1fr);background:linear-gradient(to right,var(--color-surface) 248px,var(--color-background) 248px)}
+.side{overflow-y:auto;background:var(--color-surface);border-right:1px solid var(--color-border-subtle);padding:16px 12px}
+.sbs{position:relative;margin-bottom:16px}.sbs .i{position:absolute;left:12px;top:10px;color:var(--color-text-muted)}
+.sbs input{width:100%;height:36px;padding:0 12px 0 38px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface)}
+.sbs input::placeholder{color:var(--color-text-placeholder)}
+.gh{display:flex;align-items:center;justify-content:space-between;width:100%;padding:10px 12px;border:0;border-radius:var(--radius-lg-token);background:none;font:600 16px/24px var(--font-body);text-align:left}
+.gh:hover{background:var(--color-surface-alt)}.gh .i{color:var(--color-text-muted)}
+.gh[aria-expanded=false] .i{transform:rotate(180deg)}
+.nav{display:flex;flex-direction:column;gap:2px;margin:2px 0 6px}.nav[hidden]{display:none}
+.nav a{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:var(--radius-lg-token);font-size:14px;line-height:20px}
+.nav a:hover{background:var(--color-surface-alt)}
+.nav a[aria-current=page]{background:var(--color-primary-soft);color:var(--color-primary);font-weight:600}
+.nav a:focus-visible{outline-offset:-2px}
+.main{min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:24px 32px 128px}
+.wrap{max-width:1064px;display:flex;flex-direction:column;gap:24px}
+.fab{position:absolute;right:28px;bottom:28px;width:56px;height:56px;border-radius:999px;display:grid;place-items:center;background:var(--color-vantios-fab);border:1px solid var(--color-vantios-fab-border);box-shadow:0 6px 18px -6px var(--vantios-ink-shadow);z-index:10;pointer-events:none}
+.fab svg{width:30px;height:30px}
+.tabbar{display:none}
+
+/* Setup page primitives */
+.crumbs{font-size:12px;line-height:16px;color:var(--color-text-muted);margin-bottom:4px}
+.crumbs .sep{margin:0 6px}.crumbs b{font-weight:600;color:var(--color-text-main)}.crumbs a:hover{text-decoration:underline;text-underline-offset:3px}
+.ph{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.ph .tl{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+h1{font:700 24px/32px var(--font-display);letter-spacing:-.02em;color:var(--color-text-main)}
+h1:focus{outline:none}
+.desc{margin-top:4px;max-width:65ch;color:var(--color-text-muted)}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:14px;line-height:20px;font-weight:600;color:var(--color-text-main);transition:background-color var(--duration-fast) var(--ease-standard)}
+.btn:hover{background:var(--color-surface-alt)}
+.btn.pri{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface);box-shadow:var(--shadow-card)}
+.btn.pri:hover{background:var(--color-primary-strong)}
+.btn.sm{min-height:32px;padding:4px 10px;font-size:12px;line-height:16px}
+.btn.dg{color:var(--color-status-danger)}.btn.dg:hover{background:var(--color-status-danger-soft)}
+.btn.dgf{background:var(--color-status-danger);border-color:var(--color-status-danger);color:var(--color-surface)}.btn.dgf:hover{background:var(--color-status-danger)}
+.btn:disabled{cursor:not-allowed;background:var(--color-surface-alt);color:var(--color-text-muted);box-shadow:none}
+.link{font-weight:600;color:var(--color-primary);text-decoration:underline;text-underline-offset:4px}
+.sec{display:flex;flex-direction:column;gap:16px;padding:20px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl-token)}
+.sec>header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
+.sec h2,.emptyc h2{font:600 20px/26px var(--font-display);letter-spacing:-.015em}
+.sec .hint{margin-top:4px;max-width:65ch;color:var(--color-text-muted)}
+.sb{display:inline-flex;align-items:center;padding:2px 10px;border:1px solid;border-radius:6px;font-size:12px;line-height:16px;font-weight:600;letter-spacing:.025em;white-space:nowrap}
+.sb.success{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:color-mix(in srgb,var(--color-status-success) 25%,transparent)}
+.sb.warning{background:var(--color-status-warning-soft);color:var(--color-status-warning);border-color:color-mix(in srgb,var(--color-status-warning) 25%,transparent)}
+.sb.danger{background:var(--color-status-danger-soft);color:var(--color-status-danger);border-color:color-mix(in srgb,var(--color-status-danger) 25%,transparent)}
+.sb.info{background:var(--color-status-info-soft);color:var(--color-status-info);border-color:color-mix(in srgb,var(--color-status-info) 25%,transparent)}
+.sb.neutral{background:var(--color-surface-alt);color:var(--color-text-muted);border-color:var(--color-border-subtle)}
+.tw{overflow:hidden;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl-token)}
+.sec .tw{border-radius:var(--radius-lg-token)}
+.tbl{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:14px}
+.tbl th{padding:8px 12px;background:var(--color-surface-alt);border-bottom:1px solid var(--color-border-subtle);text-align:left;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbl td{padding:12px;vertical-align:middle;text-align:left;color:var(--color-text-muted);min-width:0}
+.tbl tbody tr+tr td{border-top:1px solid var(--color-border-subtle)}
+.tbl td.nm{font-weight:600;color:var(--color-text-main)}
+.tbl td.ac{text-align:right;white-space:nowrap}.tbl th.ac{text-align:right}
+.tbl.rows tbody tr{cursor:pointer}.tbl.rows tbody tr:hover{background:var(--color-surface-alt)}
+.rowbtn{display:block;max-width:100%;padding:0;border:0;background:none;border-radius:var(--radius-default);font-weight:600;text-align:left;color:var(--color-text-main)}
+.rowbtn:hover{color:var(--color-primary)}
+.tr1{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.sub{margin-top:4px;font-size:12px;line-height:16px;color:var(--color-text-muted)}.sub.err{color:var(--color-status-danger);font-weight:500}
+.rowacts{display:inline-flex;gap:8px;justify-content:flex-end}
+.tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--color-border-subtle)}
+.tab{position:relative;flex:none;display:flex;align-items:center;min-height:40px;padding:0 12px;border:0;background:none;white-space:nowrap;font-size:14px;font-weight:600;color:var(--color-text-muted)}
+.tab:hover{color:var(--color-text-main)}
+.tab[aria-selected=true]{color:var(--color-primary)}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:var(--color-primary)}
+.tab:focus-visible{outline-offset:-2px}
+.tabwrap{display:flex;flex-direction:column;gap:16px}
+.kvs{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.cols{display:grid;gap:24px;align-items:start}@media (min-width:1180px){.cols{grid-template-columns:minmax(0,1fr) 20rem}}
+.kv{min-width:0}.kv.s2{grid-column:span 2}
+.kv dt{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
+.kv dd{margin-top:4px;color:var(--color-text-main);display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.kv dd .mut{color:var(--color-text-muted)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.kvlink{display:flex;align-items:center;gap:12px;min-height:44px;margin:-8px -12px;padding:8px 12px;border-radius:var(--radius-lg-token);color:inherit;text-decoration:none;transition:background-color var(--duration-fast) var(--ease-standard)}.kvlink:hover{background:var(--color-surface-alt)}.kvlink:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}.kvlink .kvt{flex:1;min-width:0}.kvlink .kvl{display:block;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}.kvlink .kvv{display:flex;margin-top:4px}.kvlink .chev{flex:none;color:var(--color-text-muted)}@media (prefers-reduced-motion:reduce){.kvlink{transition:none}}
+.alias{font-weight:600;overflow-wrap:anywhere}
+.stack{display:flex;flex-direction:column;gap:16px}
+.notebox{display:flex;gap:8px;align-items:flex-start;padding:12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface-alt);color:var(--color-text-main)}
+.notebox .i{margin-top:2px;color:var(--color-text-muted)}
+.imapst{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 24px;padding-bottom:16px;border-bottom:1px solid var(--color-border-subtle)}
+.err-t{color:var(--color-status-danger);font-weight:600}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field label{font-size:14px;font-weight:600;color:var(--color-text-main)}
+.field .h{color:var(--color-text-muted)}
+.input{width:100%;min-height:36px;padding:6px 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface);font-size:14px;color:var(--color-text-main)}
+.input::placeholder{color:var(--color-text-placeholder)}
+.input:disabled{cursor:not-allowed;background:var(--color-surface-alt);color:var(--color-text-muted)}
+.tnum{font-variant-numeric:tabular-nums}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.g3{display:grid;grid-template-columns:minmax(0,1fr) 120px minmax(0,1fr);gap:16px}
+.switchrow{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--color-border-subtle)}
+.switchrow b{font-weight:600;display:block}.switchrow span.h{color:var(--color-text-muted)}
+.sw{flex:none;position:relative;width:44px;height:24px;border:1px solid var(--color-border-strong);border-radius:999px;background:var(--color-surface-alt);padding:0;transition:background-color var(--duration-fast) var(--ease-standard)}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:999px;background:var(--color-surface);box-shadow:var(--shadow-custom);transition:transform var(--duration-fast) var(--ease-standard)}
+.sw[aria-checked=true]{background:var(--color-primary);border-color:var(--color-primary)}.sw[aria-checked=true]::after{transform:translateX(20px)}
+.formacts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:16px;border-top:1px solid var(--color-border-subtle)}
+.formacts .push{margin-left:auto}
+.res{display:flex;gap:8px;align-items:flex-start;padding:12px;border:1px solid;border-radius:var(--radius-lg-token)}
+.res .i{margin-top:2px}.res b{font-weight:600;display:block}.res p{margin-top:2px}
+.res.ok{background:var(--color-status-success-soft);color:var(--color-status-success);border-color:color-mix(in srgb,var(--color-status-success) 25%,transparent)}
+.res.err{background:var(--color-status-danger-soft);color:var(--color-status-danger);border-color:color-mix(in srgb,var(--color-status-danger) 25%,transparent)}
+.res.busy{background:var(--color-surface-alt);color:var(--color-text-main);border-color:var(--color-border-subtle)}
+.steps{display:flex;flex-direction:column;gap:16px}.steps b{font-weight:600;color:var(--color-text-main)}.steps p{margin-top:2px;color:var(--color-text-muted)}.steps .al{font-weight:600;color:var(--color-text-main);overflow-wrap:anywhere}
+.emptyc{padding:40px 24px;text-align:center;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl-token)}
+.sec .emptyc{border-radius:var(--radius-lg-token)}
+.emptyc .ico{display:grid;place-items:center;width:44px;height:44px;margin:0 auto 12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl-token);background:var(--color-surface-workspace)}
+.emptyc h2{font-size:16px;line-height:22px}
+.emptyc p{max-width:46ch;margin:6px auto 0;color:var(--color-text-muted)}
+.emptyc .btn{margin-top:16px}
+.mcards{display:flex;flex-direction:column;gap:12px}
+.mcard{display:block;width:100%;text-align:left;padding:16px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl-token);background:var(--color-surface);box-shadow:var(--shadow-card)}
+button.mcard:hover{background:var(--color-surface-alt)}
+.mcard .row1{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.mcard .nm{font-size:14px;font-weight:600;color:var(--color-text-main);overflow-wrap:anywhere}
+.mcard .kvr{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:12px;line-height:16px;margin-top:8px}
+.mcard .kvr span:first-child{color:var(--color-text-muted);flex:none}.mcard .kvr span:last-child{color:var(--color-text-main);text-align:right;overflow-wrap:anywhere}
+.mcard .sep{border-top:1px solid var(--color-border-subtle);margin-top:12px;padding-top:12px}
+.mcard .open{display:flex;align-items:center;justify-content:space-between;color:var(--color-primary);font-weight:600;font-size:14px}
+.mcard .cacts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.toastbox{position:fixed;z-index:60;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{pointer-events:auto;min-width:300px;max-width:400px;padding:16px;border-radius:var(--radius-xl-token);border:1px solid var(--color-status-success);background:var(--color-status-success-soft);color:var(--color-status-success);font-weight:500;box-shadow:var(--shadow-modal);animation:toastIn var(--duration-base) var(--ease-standard) both}
+@keyframes toastIn{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
+/* modal (B) */
+.mback{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:var(--scrim)}.mback[hidden]{display:none}
+.mpanel{display:flex;flex-direction:column;width:100%;max-width:560px;margin:0 16px;max-height:calc(100dvh - 64px);overflow:hidden;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-xl-token);box-shadow:var(--shadow-modal);animation:modalIn var(--duration-base) var(--ease-standard) both}
+.mpanel.lg{max-width:760px}.mpanel.xs{max-width:440px}
+@keyframes modalIn{from{opacity:0;transform:translateY(4px) scale(.96)}to{opacity:1;transform:none}}
+.mhd{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--color-border-subtle)}
+.mhd h2{font-size:18px;line-height:28px;font-weight:600;letter-spacing:-.01em}.mhd p{margin-top:2px;color:var(--color-text-muted)}
+.mclose{display:grid;place-items:center;width:32px;height:32px;border:0;background:none;color:var(--color-text-muted);border-radius:4px;flex:none}
+.mclose:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
+.mbd{flex:1;min-height:0;overflow-y:auto;padding:16px 20px}
+.mft{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--color-border-subtle);background:var(--color-surface-alt)}
+
+/* nuevos estados: Nueva casilla y Lectura (IMAP) sin configurar */
+.demo>*{flex:none}
+.mcards.only-m{display:none}
+.tabwrap,.wrap>*{min-width:0}
+.h3{font:600 16px/22px var(--font-display);letter-spacing:-.01em}
+.emptyc .acts{justify-content:center;margin-top:16px}.emptyc .acts .btn{margin-top:0}
+.sw:disabled{opacity:.5;cursor:not-allowed}
+.imapgrid{display:flex;flex-direction:column;gap:16px}
+.ibtn{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border:0;background:none;border-radius:var(--radius-default);color:var(--color-text-muted)}
+.ibtn:hover{background:var(--color-surface-alt);color:var(--color-text-main)}
+.input[aria-invalid=true]{border-color:var(--color-status-danger)}
+.ferr,.field .h.ferr{color:var(--color-status-danger);font-weight:500}
+#testout{scroll-margin-bottom:84px}
+.mpanel>form{display:flex;flex-direction:column;min-height:0;flex:1}
+.mpanel .mbd.stack{gap:16px}
+.mback{padding:0}
+@keyframes sheetIn{from{transform:translateY(100%)}to{transform:none}}
+
+.lap .top-in,.lap .demo{padding:0 24px}
+.lap .main{padding:20px 24px 0}
+.lap .wrap{max-width:none;gap:16px;padding-bottom:96px}
+.lap .dd{display:none}
+.lap .sec{padding:16px 20px;gap:12px}
+.lap .sec .hint{margin-top:2px}
+.lap .tw .tbl td{padding:10px 12px}
+.addr{display:flex;align-items:center;gap:4px;min-width:0}.addr .tr1{flex:0 1 auto;min-width:0}
+.chev{color:var(--color-text-muted);display:grid;place-items:center}
+.tbl.rows tbody tr:hover .chev{color:var(--color-primary)}
+.strip{display:grid;grid-template-columns:minmax(0,1.7fr) auto auto auto minmax(0,1.2fr);gap:8px 24px;align-items:start;padding:10px 16px;background:var(--color-surface);border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);box-shadow:var(--shadow-card)}
+.strip .kv dd{margin-top:2px;min-height:28px;flex-wrap:nowrap}
+.strip .kv dd .tr1{min-width:0}
+.lap .imapst{grid-template-columns:repeat(4,minmax(0,1fr));padding-bottom:12px;gap:8px 24px}
+.lap .imapgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:12px 24px;align-items:start}
+.lap .imapgrid .gm{grid-column:1/-1;margin-top:-4px}
+.lap .g3{grid-template-columns:minmax(0,1fr) 96px minmax(0,1fr);gap:12px}
+.lap .switchrow{padding:0 0 12px}
+.lap .stack{gap:12px}
+.lap #f-imap #testout{order:1}.lap #f-imap .formacts{order:2}
+.lap .formacts{position:sticky;bottom:0;z-index:5;margin:0 -20px -16px;padding:12px 84px 12px 20px;background:var(--color-surface);border-top:1px solid var(--color-border-subtle);border-radius:0 0 var(--radius-xl-token) var(--radius-xl-token);box-shadow:0 -4px 16px -10px var(--vantios-ink-shadow)}
+
+@media (max-width:639px){
+ .only-d{display:none!important}.only-m{display:block}
+ .top-in{height:56px;padding:0 12px 0 16px;gap:8px}.logo{width:120px}.sech,.launch,.vr,.user>span:first-child{display:none}.right{margin-left:auto;gap:8px}
+ .menubtn{display:grid}.gear{width:44px;height:44px}
+ .demo{padding:0 16px}
+ .setup{display:block;grid-template-rows:none;position:relative;background:var(--color-background);overflow:hidden}
+ .side{display:none;position:absolute;inset:0 48px 0 0;z-index:35;box-shadow:var(--shadow-modal)}.side.open{display:block}
+ .main{height:100%;padding:16px 16px 24px}
+ .fab{display:none}
+ .tabbar{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;height:64px;background:var(--color-surface);border-top:1px solid var(--color-border-subtle);box-shadow:0 -4px 16px -10px var(--vantios-ink-shadow);font-weight:600}
+ .btn,.input{min-height:44px}.btn.sm{min-height:44px;padding:4px 12px}.tab{min-height:44px}.sw{width:48px;height:28px}.sw::after{width:22px;height:22px}.sw[aria-checked=true]::after{transform:translateX(20px)}
+ .ph .acts,.ph .acts .btn.full{width:100%}.ph .acts .btn{flex:1}
+ .kvs,.imapst,.g2,.g3{grid-template-columns:minmax(0,1fr)}.kv.s2{grid-column:auto}
+ .sec{padding:16px}
+ .formacts .btn{flex:1 1 100%}.formacts .push{margin-left:0}
+ .toastbox{left:16px;right:16px;bottom:80px}.toast{min-width:0;max-width:none}
+ .sw::before{content:;position:absolute;inset:-8px -4px}.mcards.only-m{display:flex}.crumbs{display:none}.gh{min-height:44px}.nav a{min-height:44px}.link{display:inline-flex;align-items:center;min-height:44px}.ibtn{width:44px;height:44px}.kv dd .btn.sm{min-height:44px}
+ .mback{align-items:stretch}.mpanel,.mpanel.lg,.mpanel.xs{max-width:none;margin:0;height:100dvh;max-height:none;border:0;border-radius:0;box-shadow:var(--vantios-sheet-shadow);animation:sheetIn 260ms var(--vantios-ease-out) both}
+ .mhd{padding:8px 8px 8px 16px;align-items:center}.mhd p{display:none}.mclose{width:44px;height:44px}.mbd{padding:16px}.mft{padding:12px 16px calc(12px + env(safe-area-inset-bottom))}.mft .btn{flex:1}
+ .mhd.hasdesc p{display:block}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body class="lap">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v4a6 6 0 0 1-12 0V8z"/></symbol>
+</defs></svg>
+<header class="top"><div class="top-in">
+<button type="button" class="menubtn" id="menubtn" aria-label="Menú de configuración" aria-expanded="false" aria-controls="side"><svg class="i s20" aria-hidden="true"><use href="#i-menu"/></svg></button>
+<svg class="logo" viewBox="0 0 142 36" role="img" aria-label="Vantegrate"><text x="0" y="27">Vantegrate</text></svg>
+<button type="button" class="launch"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Aplicaciones<svg class="i s14" aria-hidden="true"><use href="#i-chev"/></svg></button>
+<div class="sech"><button type="button" class="search" aria-label="Buscar (⌘K)"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Buscar…</span><kbd>⌘K</kbd></button></div>
+<div class="right"><a class="gear" href="#" aria-current="page" aria-label="Configuración"><svg class="i s20" aria-hidden="true"><use href="#i-gear"/></svg></a><span class="vr" aria-hidden="true"></span>
+<button type="button" class="user" aria-label="Cuenta de Bravik Tool Admin, Administrador"><span><b>Bravik Tool Admin</b><span class="r">Administrador</span></span><span class="av" aria-hidden="true">B</span></button></div>
+</div></header><div class="demo" role="group" aria-label="Estados del mockup"><span class="lbl">Estados del mockup</span><span class="lbl">Vista</span><div class="seg" role="group" aria-label="Vista"><button type="button" data-view="list" aria-pressed="false">Lista</button><button type="button" data-view="detail" aria-pressed="true">Detalle</button></div><span class="lbl">Casilla</span><div class="seg" role="group" aria-label="Casilla del detalle"><button type="button" data-mbsel="bravik" aria-pressed="true">bravik</button><button type="button" data-mbsel="compras" aria-pressed="false">compras</button></div><span class="lbl">Lectura IMAP</span><div class="seg" role="group" aria-label="Estado de la lectura IMAP antes o después de configurarla"><button type="button" data-imapset="done" aria-pressed="true">Configurada</button><button type="button" data-imapset="none" aria-pressed="false">Sin configurar</button></div><span class="lbl">Ventana</span><div class="seg" role="group" aria-label="Ventana abierta"><button type="button" data-modal="none" aria-pressed="true">Ninguna</button><button type="button" data-modal="new" aria-pressed="false">Nueva casilla</button></div><span class="lbl">Probar conexión</span><div class="seg" role="group" aria-label="Resultado de Probar conexión"><button type="button" data-test="ok" aria-pressed="true">Éxito</button><button type="button" data-test="err" aria-pressed="false">Error</button></div><span class="hint">A · laptop 1366 × 768</span></div><div class="setup"><aside class="side" id="side" aria-label="Configuración" >
+<div class="sbs" role="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="sq">Buscar en el Setup</label><input id="sq" type="search" placeholder="Buscar…" autocomplete="off"></div>
+<div class="sg"><button type="button" class="gh" aria-expanded="false" aria-controls="n-per">Personas y acceso<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-per" hidden><li><a href="#">Usuarios</a></li><li><a href="#">Conjuntos de permisos</a></li><li><a href="#">Grupos de conjuntos</a></li></ul></div>
+<div class="sg"><button type="button" class="gh" aria-expanded="false" aria-controls="n-emp">Empresa<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-emp" hidden><li><a href="#">Moneda</a></li></ul></div>
+<div class="sg"><button type="button" class="gh" aria-expanded="true" aria-controls="n-int">Integraciones<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-int"><li><a href="#" aria-current="page">Correo</a></li><li><a href="#">Credenciales externas</a></li></ul></div>
+<div class="sg"><button type="button" class="gh" aria-expanded="false" aria-controls="n-arc">Arconte<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-arc" hidden><li><a href="#">Canales de ingreso</a></li><li><a href="#">Código fiscal</a></li></ul></div>
+<div class="sg"><button type="button" class="gh" aria-expanded="false" aria-controls="n-vos">VantiOS<svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><ul class="nav" id="n-vos" hidden><li><a href="#">General</a></li><li><a href="#">Modelos</a></li></ul></div>
+</aside><main class="main" id="main" tabindex="-1"><div class="wrap" id="view"></div></main><div class="fab" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 8l10 18L26 8" fill="none" stroke="var(--color-vantios-ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16a12 12 0 0 1 20-9" fill="none" stroke="var(--color-vantios-arc)" stroke-width="2.5" stroke-linecap="round"/></svg></div></div><nav class="tabbar" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 32 32"><path d="M6 8l10 18L26 8" fill="none" stroke="var(--color-vantios-ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16a12 12 0 0 1 20-9" fill="none" stroke="var(--color-vantios-arc)" stroke-width="2.5" stroke-linecap="round"/></svg>VantiOS</nav><div class="mback" id="mback" hidden></div><div class="toastbox" id="toasts" role="region" aria-label="Avisos"></div>
+<script>
+(function(){
+var LAP=true;
+
+var $=function(s,r){return (r||document).querySelector(s)},$$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function ic(n,c){return '<svg class="i '+(c||'')+'" aria-hidden="true"><use href="#i-'+n+'"/></svg>'}
+var CRED=[['gmail_bravik','Gmail bravik (usuario y contraseña)'],['gmail_compras','Gmail compras (usuario y contraseña)'],['outlook_admin','Outlook administración (usuario y contraseña)']];
+var MB={
+bravik:{key:'bravik',name:'bravik',alias:'vantegratedemo+bravik.bravik@gmail.com',purpose:'Arconte',own:'facturas@bravik.example.test',maxA:'5',maxMb:'10',ok:true,
+ sub:'Lectura IMAP · revisó hace 1 min',recv:'Lectura IMAP · activa',lastMail:'Factura prueba · hace 1 min',
+ imap:{cred:'gmail_bravik',host:'imap.gmail.com',port:'993',folder:'INBOX',on:true,ok:true,last:'hace 1 min',err:''},
+ mails:[
+ {s:'Factura prueba',f:'facusbrr@gmail.com',t:'Hoy, 10:42',k:'success',r:'1 documento'},
+ {s:'Confirmación de reenvío de Gmail',f:'forwarding-noreply@google.com',t:'Ayer, 18:05',k:'info',r:'Confirmación de reenvío',code:true},
+ {s:'Factura marzo · Ferretería El Puente',f:'administracion@elpuente.example.test',t:'Ayer, 17:40',k:'warning',r:'Ignorado: ingreso apagado'},
+ {s:'Saludos',f:'facusbrr@gmail.com',t:'Ayer, 09:12',k:'neutral',r:'Sin adjuntos legibles'}]},
+compras:{key:'compras',name:'compras',alias:'vantegratedemo+bravik.compras@gmail.com',purpose:'Arconte',own:'',maxA:'5',maxMb:'10',ok:false,
+ sub:'No se pudo iniciar sesión · revisó hace 2 min',recv:'Lectura IMAP · con error',lastMail:'',
+ imap:{cred:'gmail_compras',host:'imap.gmail.com',port:'993',folder:'INBOX',on:true,ok:false,last:'hace 2 min',err:'No se pudo iniciar sesión'},mails:[]}};
+var ORDER=['bravik','compras'];
+function M(k){var b=MB[k];if(st.imap==='done')return b;var o={};for(var p in b)o[p]=b[p];o.imap=null;o.ok=true;o.sub='Solo reenvío · sin lectura directa';o.recv='Solo reenvío';return o}
+function bdg(k,t){return '<span class="sb '+k+'">'+esc(t)+'</span>'}
+function stateBdg(m){if(!m.imap)return bdg('neutral','Solo reenvío');return m.ok?bdg('success','Activa'):bdg('danger','Con error')}
+function crumbs(list){return '<p class="crumbs">'+list.map(function(c,i){var last=i===list.length-1;return (i?'<span class="sep" aria-hidden="true">›</span>':'')+(last?'<b>'+esc(c)+'</b>':'<a href="#">'+esc(c)+'</a>')}).join('')+'</p>'}
+function sec(id,title,hint,body,actions){return '<section class="sec" id="'+id+'" aria-labelledby="h-'+id+'"><header><div><h2 id="h-'+id+'">'+esc(title)+'</h2>'+(hint?'<p class="hint">'+esc(hint)+'</p>':'')+'</div>'+(actions?'<div class="acts">'+actions+'</div>':'')+'</header>'+body+'</section>'}
+function field(id,label,ctl,hint){return '<div class="field"><label for="'+id+'">'+esc(label)+'</label>'+ctl+(hint||'')+'</div>'}
+function hintp(id,t){return '<p class="h" id="'+id+'">'+t+'</p>'}
+
+/* lista de casillas: tabla en escritorio, tarjetas en celular (DataTable) */
+function listBody(act){
+ var cols=act?'<col style="width:13%"><col><col style="width:11%"><col style="width:23%"><col style="width:21rem">':'<col style="width:16%"><col><col style="width:12%"><col style="width:30%">';
+ var head=['Nombre','Dirección','Destino','Estado'].map(function(h){return '<th scope="col">'+h+'</th>'}).join('')+(act?'<th scope="col" class="ac">Acciones</th>':'');
+ var rows=ORDER.map(function(k){var m=M(k);
+  var name=act?'<span class="tr1">'+esc(m.name)+'</span>':'<button type="button" class="rowbtn" data-open="'+k+'" aria-label="Abrir casilla '+esc(m.name)+'"><span class="tr1">'+esc(m.name)+'</span></button>';
+  var acts=act?'<td class="ac"><div class="rowacts"><button type="button" class="btn sm" data-act="mails" data-mb="'+k+'" aria-label="Ver los últimos correos de '+k+'">Correos</button><button type="button" class="btn sm" data-act="edit" data-mb="'+k+'" aria-label="Editar la casilla '+k+'">Editar</button><button type="button" class="btn sm" data-act="imap" data-mb="'+k+'" aria-label="Configurar la lectura IMAP de '+k+'">IMAP</button><button type="button" class="btn sm dg" data-act="remove" data-mb="'+k+'" aria-label="Quitar la casilla '+k+'">Quitar</button></div></td>':'';
+  return '<tr'+(act?'':' data-open="'+k+'"')+'><td class="nm">'+name+'</td><td><span class="tr2" title="'+esc(m.alias)+'">'+esc(m.alias)+'</span></td><td>'+esc(m.purpose)+'</td><td>'+stateBdg(m)+'<p class="sub'+(m.ok?'':' err')+'">'+esc(m.sub)+'</p></td>'+acts+'</tr>'}).join('');
+ var cards=ORDER.map(function(k){var m=M(k);
+  var inner='<div class="row1"><p class="nm">'+esc(m.name)+'</p>'+stateBdg(m)+'</div><p class="sub'+(m.ok?'':' err')+'" style="margin-top:4px">'+esc(m.sub)+'</p><div class="kvr"><span>Dirección</span><span>'+esc(m.alias)+'</span></div><div class="kvr"><span>Destino</span><span>'+esc(m.purpose)+'</span></div>';
+  if(act) return '<article class="mcard">'+inner+'<div class="sep cacts"><button type="button" class="btn" data-act="mails" data-mb="'+k+'">Correos</button><button type="button" class="btn" data-act="edit" data-mb="'+k+'">Editar</button><button type="button" class="btn" data-act="imap" data-mb="'+k+'">IMAP</button><button type="button" class="btn dg" data-act="remove" data-mb="'+k+'">Quitar</button></div></article>';
+  return '<button type="button" class="mcard" data-open="'+k+'" aria-label="Abrir casilla '+esc(m.name)+'">'+inner+'<div class="sep open"><span>Abrir casilla</span>'+ic('right')+'</div></button>'}).join('');
+ if(LAP&&!act) return lapTable()+'<div class="mcards only-m" role="list" aria-label="Casillas de correo">'+cards+'</div>';
+ return '<div class="tw only-d"><table class="tbl'+(act?'':' rows')+'"><caption class="sr">Casillas de correo</caption><colgroup>'+cols+'</colgroup><thead><tr>'+head+'</tr></thead><tbody>'+rows+'</tbody></table></div><div class="mcards only-m" role="list" aria-label="Casillas de correo">'+cards+'</div>'}
+
+/* últimos correos */
+function mailsBody(m){
+ if(!m.mails.length) return '<div class="emptyc"><div class="ico">'+ic('mail','s20')+'</div><h2>Todavía no llegó ningún correo</h2><p>'+(m.ok?'Cuando llegue uno, vas a ver acá qué pasó con cada adjunto.':'Mientras la lectura tenga un error no entra nada nuevo. Revisá la conexión en «Lectura (IMAP)».')+'</p>'+(m.ok?'':'<button type="button" class="btn" data-goto="imap">Revisar la lectura (IMAP)</button>')+'</div>';
+ var rows=m.mails.map(function(x){return '<tr><td class="nm"><span class="tr2" title="'+esc(x.s)+'">'+esc(x.s)+'</span></td><td><span class="tr1" title="'+esc(x.f)+'">'+esc(x.f)+'</span></td><td>'+esc(x.t)+'</td><td>'+bdg(x.k,x.r)+(x.code?' <button type="button" class="btn sm" style="margin-left:4px">Ver código</button>':'')+'</td></tr>'}).join('');
+ var cards=m.mails.map(function(x){return '<article class="mcard"><p class="nm">'+esc(x.s)+'</p><p class="sub">'+esc(x.f)+' · '+esc(x.t)+'</p><div style="margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px">'+bdg(x.k,x.r)+(x.code?'<button type="button" class="btn sm">Ver código</button>':'')+'</div></article>'}).join('');
+ return '<div class="tw only-d"><table class="tbl"><caption class="sr">Últimos correos recibidos</caption><colgroup>'+(LAP?'<col style="width:30%"><col style="width:24%"><col style="width:9.5rem"><col>':'<col style="width:34%"><col style="width:26%"><col style="width:12rem"><col>')+'</colgroup><thead><tr><th scope="col">Asunto</th><th scope="col">De</th><th scope="col">Recibido</th><th scope="col">Resultado</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="mcards only-m" role="list" aria-label="Últimos correos recibidos">'+cards+'</div>'}
+
+/* lectura IMAP */
+var TEST={mode:'ok'};
+function testHTML(m,mode){
+ if(mode==='busy') return '<div class="res busy">'+ic('info')+'<div><b>Probando la conexión…</b><p>Esto tarda unos segundos.</p></div></div>';
+ if(mode==='ok') return '<div class="res ok">'+ic('ok')+'<div><b>Conexión correcta</b><p>Iniciamos sesión en imap.gmail.com y encontramos la carpeta INBOX. Todavía no se leyó ningún correo: se leen los que lleguen desde que guardes.</p></div></div>';
+ return '<div class="res err">'+ic('alert')+'<div><b>No se pudo iniciar sesión</b><p>Revisá el usuario y la contraseña de aplicación en Credenciales externas. Gmail pide la contraseña de aplicación sin espacios. No se cambió nada en tu casilla.</p></div></div>'}
+function imapBody(m,modal){var none=!m.imap,i=m.imap||{cred:'',host:'imap.gmail.com',port:'993',folder:'INBOX',on:false,ok:true,last:'',err:''},dis=none?' disabled':'';
+ var stat=none?'':'<dl class="imapst"><div class="kv"><dt>Estado</dt><dd>'+(i.ok?bdg('success','Activa'):bdg('danger','Con error'))+'</dd></div><div class="kv"><dt>Última revisión</dt><dd>'+esc(i.last)+' <span class="mut">· cada 2 minutos</span></dd></div><div class="kv"><dt>Último error</dt><dd>'+(i.err?'<span class="err-t">'+esc(i.err)+'</span>':'<span class="mut">Ninguno</span>')+'</dd></div>'+(LAP?'<div class="kv"><dt id="sw-l">Leer esta casilla</dt><dd><button type="button" class="sw" role="switch" aria-checked="'+i.on+'" aria-labelledby="sw-l"><span class="sr">'+(i.on?'Activada':'Desactivada')+'</span></button><span class="mut">Cada 2 minutos</span></dd></div>':'')+'</dl>';
+ var empty=none?'<div class="emptyc"><div class="ico">'+ic('plug','s20')+'</div><h2>Primero creá una credencial</h2><p>La lectura directa necesita el usuario y la contraseña de aplicación de esta casilla. Se cargan una sola vez en <b>Setup → Credenciales externas</b>, quedan cifradas y no se vuelven a mostrar. Después volvés acá y elegís cuál usar.</p><div class="acts"><a class="btn pri" href="#">Ir a Credenciales externas'+ic('right','s14')+'</a></div></div><h3 class="h3">Después, completá la conexión</h3>':'';
+ var note='<div class="notebox">'+ic('info')+'<p>Solo se leen los correos que lleguen <b>después de conectar</b>. Tu casilla no se modifica: no se marca, mueve ni borra nada.</p></div>';
+ var opts=none?'<option value="">No hay credenciales de usuario y contraseña</option>':CRED.map(function(c){return '<option value="'+c[0]+'"'+(c[0]===i.cred?' selected':'')+'>'+esc(c[1])+'</option>'}).join('');
+ var sw='<div class="switchrow"><div><b id="sw-l">Leer esta casilla</b><span class="h" id="sw-h">Cada 2 minutos se revisan los correos nuevos.</span></div><button type="button" class="sw" role="switch" aria-checked="'+i.on+'" aria-labelledby="sw-l" aria-describedby="sw-h"'+dis+'><span class="sr">'+(i.on?'Activada':'Desactivada')+'</span></button></div>';
+ var first=none?'Se habilita cuando exista una credencial de usuario y contraseña en <a class="link" href="#">Credenciales externas</a>. El secreto nunca se muestra acá.':'Elegí la que tiene usuario y contraseña, cargada en <a class="link" href="#">Credenciales externas</a>. El secreto nunca se muestra acá.';
+ var gm='En Gmail usá una <b>contraseña de aplicación</b> y cargala sin espacios (16 letras seguidas).';
+ var grid='<div class="imapgrid">'+field('im-cred','Credencial','<select id="im-cred" class="input" aria-describedby="im-cred-h"'+dis+'>'+opts+'</select>',hintp('im-cred-h',first+(LAP?'':'<br>'+gm)))
+ +'<div class="g3">'+field('im-host','Servidor','<input id="im-host" class="input" type="text" value="'+esc(i.host)+'" autocomplete="off" spellcheck="false"'+dis+'>')
+ +field('im-port','Puerto','<input id="im-port" class="input tnum" type="text" inputmode="numeric" value="'+esc(i.port)+'"'+dis+'>')
+ +field('im-folder','Carpeta','<input id="im-folder" class="input" type="text" value="'+esc(i.folder)+'" autocomplete="off"'+dis+'>')+'</div>'
+ +(LAP?'<p class="h gm">'+gm+'</p>':'')+'</div>';
+ var form='<form id="f-imap" class="stack" novalidate aria-label="Lectura directa de la casilla '+esc(m.name)+'">'+(LAP&&!none?'':sw)+grid
+ +'<div class="formacts">'+(modal?'':'<button type="submit" class="btn pri"'+dis+'>Guardar cambios</button>')+'<button type="button" class="btn" id="btn-test"'+dis+'>Probar conexión</button></div>'
+ +'<div id="testout" aria-live="polite">'+(none?'':testHTML(m,TEST.mode))+'</div></form>';
+ return '<div class="stack">'+stat+empty+note+form+'</div>'}
+
+
+function lapTable(){
+ var rows=ORDER.map(function(k){var m=M(k);
+  return '<tr data-open="'+k+'"><td class="nm"><button type="button" class="rowbtn" data-open="'+k+'" aria-label="Abrir casilla '+esc(m.name)+'"><span class="tr1">'+esc(m.name)+'</span></button></td>'
+  +'<td><div class="addr"><span class="tr1" title="'+esc(m.alias)+'">'+esc(m.alias)+'</span><button type="button" class="ibtn" data-copy="'+esc(m.alias)+'" title="Copiar la dirección" aria-label="Copiar la dirección de '+esc(m.name)+'">'+ic('copy','s14')+'</button></div></td>'
+  +'<td>'+esc(m.purpose)+'</td><td>'+stateBdg(m)+'<p class="sub tr1'+(m.ok?'':' err')+'" title="'+esc(m.sub)+'">'+esc(m.sub)+'</p></td><td class="chev" aria-hidden="true">'+ic('right')+'</td></tr>'}).join('');
+ return '<div class="tw only-d"><table class="tbl rows"><caption class="sr">Casillas de correo</caption><colgroup><col style="width:12%"><col><col style="width:88px"><col style="width:300px"><col style="width:40px"></colgroup><thead><tr><th scope="col">Nombre</th><th scope="col">Dirección</th><th scope="col">Destino</th><th scope="col">Estado</th><th scope="col"><span class="sr">Abrir</span></th></tr></thead><tbody>'+rows+'</tbody></table></div>'}
+function statusStrip(m){
+ return '<dl class="strip" aria-label="Estado de la casilla"><div class="kv"><dt>Dirección de la casilla</dt><dd><span class="alias tr1" title="'+esc(m.alias)+'">'+esc(m.alias)+'</span><button type="button" class="ibtn" data-copy="'+esc(m.alias)+'" title="Copiar la dirección" aria-label="Copiar la dirección de '+esc(m.name)+'">'+ic('copy','s14')+'</button></dd></div>'
+ +'<div class="kv"><dt>Destino</dt><dd>'+esc(m.purpose)+'</dd></div>'
+ +'<div class="kv"><dt>Recepción</dt><dd>'+(m.imap?(m.ok?bdg('success','Lectura IMAP activa'):bdg('danger','Lectura IMAP con error')):bdg('neutral','Solo reenvío'))+'</dd></div>'
+ +'<div class="kv"><dt class="sr-only">Ingreso a Arconte</dt><dd><a class="kvlink" href="#" aria-label="Ingreso a Arconte: activado. Cambiarlo en Arconte, Canales"><span class="kvt"><span class="kvl">Ingreso a Arconte</span><span class="kvv">'+bdg('success','Activado')+'</span></span><svg class="chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></a></dd></div>'
+ +'<div class="kv"><dt>Último correo</dt><dd>'+(m.lastMail?'<span class="tr1" title="'+esc(m.lastMail)+'">'+esc(m.lastMail)+'</span>':'<span class="mut">Todavía no llegó ninguno</span>')+'</dd></div></dl>'}
+
+/* cómo reenviar */
+function fwdBody(m){return '<ol class="steps"><li><b>1. Copiá la dirección de la casilla.</b><p><span class="al">'+esc(m.alias)+'</span></p></li><li><b>2. Activá el reenvío en tu correo.</b><p>En Gmail: Configuración, «Reenvío y correo POP/IMAP», «Añadir una dirección de reenvío». En Outlook: Configuración, Correo, «Reenvío». Podés reenviar todo o crear un filtro que reenvíe solo los correos con facturas.</p></li><li><b>3. Confirmá el reenvío.</b><p>Gmail y Outlook mandan un correo de confirmación con un código. Llega a esta casilla y lo ves en «Últimos correos», con el botón «Ver código».</p></li><li><b>4. Probalo.</b><p>Mandá un correo con una factura en PDF o imagen. Debería aparecer en «Últimos correos» y, si el ingreso a Arconte está activado, en la Mesa de entrada con origen «Correo».</p></li></ol><div class="notebox">'+ic('info')+'<p>¿Preferís no reenviar nada? Con la <b>lectura directa (IMAP)</b> Vantegrate revisa tu casilla y no hace falta configurar el reenvío.</p></div>'}
+
+/* límites y dirección */
+function limitsBody(m,modal){return '<form id="f-lim" class="stack" novalidate aria-label="Límites y dirección de la casilla '+esc(m.name)+'">'
+ +'<div class="g2">'+field('li-name','Nombre','<input id="li-name" class="input" type="text" value="'+esc(m.name)+'" autocomplete="off">')
+ +field('li-purpose','Destino','<select id="li-purpose" class="input"><option>Arconte</option></select>')+'</div>'
+ +field('li-own','Tu dirección de correo (opcional)','<input id="li-own" class="input" type="email" value="'+esc(m.own)+'" placeholder="facturas@tuempresa.com" aria-describedby="li-own-h">',hintp('li-own-h','La usamos para reconocer los correos que reenvías vos.'))
+ +'<div class="g2">'+field('li-n','Adjuntos por correo','<input id="li-n" class="input tnum" type="text" inputmode="numeric" value="'+m.maxA+'" aria-describedby="li-n-h">',hintp('li-n-h','Máximo de la plataforma: 10.'))
+ +field('li-mb','Tamaño por adjunto (MB)','<input id="li-mb" class="input tnum" type="text" inputmode="decimal" value="'+m.maxMb+'" aria-describedby="li-mb-h">',hintp('li-mb-h','Máximo de la plataforma: 20 MB.'))+'</div>'
+ +(modal?'':'<div class="formacts"><button type="submit" class="btn pri">Guardar cambios</button><button type="button" class="btn dg push">Eliminar casilla</button></div>')+'</form>'}
+
+/* estado de la casilla: una sección común de Setup */
+function statusBody(m){
+ return '<dl class="kvs"><div class="kv s2"><dt>Dirección de la casilla</dt><dd><span class="alias">'+esc(m.alias)+'</span><button type="button" class="btn sm" data-copy="'+esc(m.alias)+'" aria-label="Copiar la dirección de '+esc(m.name)+'">'+ic('copy','s14')+'Copiar</button></dd></div>'
+ +'<div class="kv"><dt>Destino</dt><dd>'+esc(m.purpose)+'</dd></div>'
+ +'<div class="kv"><dt>Recepción</dt><dd>'+(m.imap?(m.ok?bdg('success','Lectura IMAP activa'):bdg('danger','Lectura IMAP con error')):bdg('neutral','Solo reenvío'))+'</dd></div>'
+ +'<div class="kv"><dt class="sr-only">Ingreso a Arconte</dt><dd><a class="kvlink" href="#" aria-label="Ingreso a Arconte: activado. Cambiarlo en Arconte, Canales"><span class="kvt"><span class="kvl">Ingreso a Arconte</span><span class="kvv">'+bdg('success','Activado')+'</span></span><svg class="chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></a></dd></div>'
+ +'<div class="kv"><dt>Último correo</dt><dd>'+(m.lastMail?esc(m.lastMail):'<span class="mut">Todavía no llegó ninguno</span>')+'</dd></div></dl>'}
+var TABS=[['mails','Últimos correos'],['imap','Lectura (IMAP)'],['fwd','Cómo reenviar'],['lim','Límites']];
+function tabBody(m,tab){
+ if(tab==='mails') return sec('p-mails','Últimos correos','Los últimos correos que llegaron a esta casilla y qué pasó con cada uno.',mailsBody(m));
+ if(tab==='imap') return sec('p-imap','Lectura directa (IMAP)','Vantegrate revisa tu casilla cada 2 minutos y trae los correos nuevos, sin reenvío.',imapBody(m,false));
+ if(tab==='fwd') return sec('p-fwd','Cómo reenviar tus correos','Tu casilla sigue siendo tuya: configurás el reenvío automático y nosotros solo recibimos lo que reenvíes. No hace falta compartir ninguna contraseña.',fwdBody(m));
+ return sec('p-lim','Límites y dirección','Nombre, destino y cuánto se acepta por correo.',limitsBody(m,false))}
+function toast(msg){var b=$('#toasts'),el=document.createElement('div');el.className='toast';el.setAttribute('role','status');el.textContent=msg;b.appendChild(el);setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el)},3500)}
+function wireCommon(root){
+ $$('[data-copy]',root).forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();try{navigator.clipboard&&navigator.clipboard.writeText(b.getAttribute('data-copy'))}catch(e){}toast('Dirección copiada.')})});
+ $$('form',root).forEach(function(f){f.addEventListener('submit',function(e){e.preventDefault();toast('Cambios guardados.')})});
+ $$('.sw',root).forEach(function(s){s.addEventListener('click',function(){var on=s.getAttribute('aria-checked')!=='true';s.setAttribute('aria-checked',String(on));s.firstChild.textContent=on?'Activada':'Desactivada'})});
+ var t=$('#btn-test',root);if(t)t.addEventListener('click',function(){var out=$('#testout',root),m=M(CUR());t.disabled=true;t.setAttribute('aria-busy','true');out.innerHTML=testHTML(m,'busy');setTimeout(function(){t.disabled=false;t.removeAttribute('aria-busy');out.innerHTML=testHTML(m,TEST.mode);out.scrollIntoView({block:'nearest'})},900)})}
+function wireDemo(){
+ $$('[data-test]').forEach(function(b){b.addEventListener('click',function(){TEST.mode=b.getAttribute('data-test');$$('[data-test]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b))});var out=$('#testout');if(out)out.innerHTML=testHTML(M(CUR()),TEST.mode)})});
+ $$('.gh').forEach(function(b){b.addEventListener('click',function(){var o=b.getAttribute('aria-expanded')==='true';b.setAttribute('aria-expanded',String(!o));document.getElementById(b.getAttribute('aria-controls')).hidden=o})});
+ $$('a[href="#"]').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault()})});
+ var mb=$('#menubtn');if(mb)mb.addEventListener('click',function(){var s=$('#side'),o=s.classList.toggle('open');mb.setAttribute('aria-expanded',String(o))})}
+
+var st={view:'detail',key:'bravik',tab:'imap',imap:'done',modal:false};
+function CUR(){return st.key}
+function listPage(){return '<header class="ph"><div>'+crumbs(['Configuración','Integraciones','Correo'])+'<h1 id="h1" tabindex="-1">Correo</h1><p class="desc">Casillas que reciben los correos de tu organización y los pasan a Arconte. Elegí una para ver sus correos y configurarla.</p></div><div class="acts"><button type="button" class="btn pri" data-new>'+ic('plus')+'Nueva casilla</button></div></header>'+listBody(false)}
+function detailPage(){var m=M(st.key);
+ var tabs='<div class="tabs" role="tablist" aria-label="Secciones de la casilla">'+TABS.map(function(t){var s=t[0]===st.tab;return '<button type="button" role="tab" class="tab" id="tab-'+t[0]+'" aria-selected="'+s+'" aria-controls="panel" tabindex="'+(s?0:-1)+'" data-tab="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>';
+ var head='<header class="ph"><div>'+crumbs(['Configuración','Integraciones','Correo',m.name])+'<div class="tl"><h1 id="h1" tabindex="-1">'+esc(m.name)+'</h1>'+stateBdg(m)+'</div><p class="desc dd">Qué llegó a esta casilla y cómo se conecta.</p></div><div class="acts"><button type="button" class="btn" data-back>'+ic('left')+'Volver a casillas</button></div></header>'
+ var panel='<div role="tabpanel" id="panel" aria-labelledby="tab-'+st.tab+'" tabindex="0">'+tabBody(m,st.tab)+'</div>';
+ if(LAP) return head+statusStrip(m)+'<div class="tabwrap">'+tabs+panel+'</div>';
+ return head+'<div class="cols"><div class="tabwrap">'+tabs+panel+'</div>'+sec('p-state','Estado de la casilla','',statusBody(m))+'</div>'}
+function render(focusH1){
+ $('#view').innerHTML=st.view==='list'?listPage():detailPage();
+ $$('[data-view]').forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-view')===st.view))});
+ $$('[data-mbsel]').forEach(function(b){b.setAttribute('aria-pressed',String(st.view==='detail'&&b.getAttribute('data-mbsel')===st.key))});
+ var v=$('#view');wireCommon(v);
+ $$('[data-open]',v).forEach(function(b){b.addEventListener('click',function(e){e.stopPropagation();st.view='detail';st.key=b.getAttribute('data-open');st.tab='mails';render(true)})});
+ $$('[data-new]',v).forEach(function(b){b.addEventListener('click',function(){openModal(b)})});
+ $$('[data-back]',v).forEach(function(b){b.addEventListener('click',function(){st.view='list';render(true)})});
+ $$('[data-goto]',v).forEach(function(b){b.addEventListener('click',function(){st.tab=b.getAttribute('data-goto');render(false);$('#tab-'+st.tab).focus()})});
+ var tabs=$$('[role=tab]',v);
+ tabs.forEach(function(t,i){t.addEventListener('click',function(){st.tab=t.getAttribute('data-tab');render(false);$('#tab-'+st.tab).focus()});
+  t.addEventListener('keydown',function(e){var n=-1;if(e.key==='ArrowRight')n=(i+1)%tabs.length;else if(e.key==='ArrowLeft')n=(i+tabs.length-1)%tabs.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;if(n<0)return;e.preventDefault();st.tab=tabs[n].getAttribute('data-tab');render(false);$('#tab-'+st.tab).focus()})});
+ if(focusH1){$('#h1').focus();$('#main').scrollTop=0}
+}
+$$('[data-view]').forEach(function(b){b.addEventListener('click',function(){st.view=b.getAttribute('data-view');render(false)})});
+$$('[data-mbsel]').forEach(function(b){b.addEventListener('click',function(){st.view='detail';st.key=b.getAttribute('data-mbsel');render(false)})});
+
+/* ventana «Nueva casilla»: Modal con description; en celular es una hoja a pantalla completa */
+var modalFrom=null;
+function modalHTML(){return '<div class="mpanel" role="dialog" aria-modal="true" aria-labelledby="nw-t" aria-describedby="nw-d"><div class="mhd hasdesc"><div><h2 id="nw-t">Nueva casilla</h2><p id="nw-d">Cada casilla tiene su propia dirección para reenviar correos. La lectura directa (IMAP) se configura después, dentro de la casilla.</p></div><button type="button" class="mclose" data-close aria-label="Cerrar">'+ic('x')+'</button></div>'
+ +'<form id="f-new" novalidate aria-labelledby="nw-t"><div class="mbd stack">'
+ +field('nw-key','Clave','<input id="nw-key" class="input" type="text" value="" autocomplete="off" spellcheck="false" aria-required="true" placeholder="facturas" aria-describedby="nw-key-h">',hintp('nw-key-h','Obligatoria. Va dentro de la dirección, por ejemplo vantegratedemo+bravik.<b>facturas</b>@gmail.com. Solo minúsculas, números y guiones; después no se cambia.'))
+ +field('nw-name','Nombre','<input id="nw-name" class="input" type="text" value="" autocomplete="off" aria-required="true" placeholder="Facturas de proveedores" aria-describedby="nw-name-h">',hintp('nw-name-h','Obligatorio. Así la ves en la lista de casillas.'))
+ +field('nw-dest','Destino','<select id="nw-dest" class="input" aria-describedby="nw-dest-h"><option>Arconte</option></select>',hintp('nw-dest-h','Adónde se manda lo que llegue a esta casilla.'))
+ +field('nw-own','Tu dirección de correo (opcional)','<input id="nw-own" class="input" type="email" value="" autocomplete="off" placeholder="facturas@tuempresa.com" aria-describedby="nw-own-h">',hintp('nw-own-h','La usamos para reconocer los correos que reenvías vos. Podés dejarla vacía.'))
+ +'</div><div class="mft"><button type="button" class="btn" data-close>Cancelar</button><button type="submit" class="btn pri">Crear casilla</button></div></form></div>'}
+function syncModalBar(){$$('[data-modal]').forEach(function(b){b.setAttribute('aria-pressed',String((b.getAttribute('data-modal')==='new')===st.modal))})}
+function trapKey(e){var host=$('#mback');if(host.hidden)return;
+ if(e.key==='Escape'){e.preventDefault();closeModal();return}
+ if(e.key!=='Tab')return;var f=$$('button,input,select,a[href]',host).filter(function(x){return !x.disabled});if(!f.length)return;var a=f[0],z=f[f.length-1];
+ if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}}
+function openModal(from){if(st.modal)return;st.modal=true;modalFrom=from||null;var host=$('#mback');host.innerHTML=modalHTML();host.hidden=false;syncModalBar();
+ host.addEventListener('mousedown',function(e){if(e.target===host)closeModal()});
+ $$('[data-close]',host).forEach(function(b){b.addEventListener('click',closeModal)});
+ $('#f-new',host).addEventListener('submit',function(e){e.preventDefault();submitNew(host)});
+ $('#nw-key',host).focus()}
+function closeModal(){if(!st.modal)return;st.modal=false;var host=$('#mback');host.hidden=true;host.innerHTML='';syncModalBar();
+ var t=modalFrom&&document.body.contains(modalFrom)?modalFrom:$('#main');if(t)t.focus();modalFrom=null}
+function setErr(host,id,msg){var inp=$('#'+id,host),old=$('#'+id+'-e',host);if(old)old.parentNode.removeChild(old);
+ if(!msg){inp.removeAttribute('aria-invalid');inp.setAttribute('aria-describedby',id+'-h');return false}
+ var p=document.createElement('p');p.className='h ferr';p.id=id+'-e';p.setAttribute('role','alert');p.textContent=msg;inp.parentNode.appendChild(p);inp.setAttribute('aria-invalid','true');inp.setAttribute('aria-describedby',id+'-h '+id+'-e');return true}
+function submitNew(host){var key=$('#nw-key',host).value.trim(),name=$('#nw-name',host).value.trim();
+ var ek=!key?'Escribí una clave.':(!/^[a-z0-9-]+$/.test(key)?'Usá solo minúsculas, números y guiones.':(MB[key]?'Ya existe una casilla con esa clave.':''));
+ var kb=setErr(host,'nw-key',ek),nb=setErr(host,'nw-name',name?'':'Escribí un nombre.');
+ if(kb){$('#nw-key',host).focus();return}if(nb){$('#nw-name',host).focus();return}
+ closeModal();toast('Casilla «'+name+'» creada.')}
+document.addEventListener('keydown',trapKey);
+$$('[data-imapset]').forEach(function(b){b.addEventListener('click',function(){st.imap=b.getAttribute('data-imapset');if(st.imap==='none'){st.view='detail';st.tab='imap'}$$('[data-imapset]').forEach(function(x){x.setAttribute('aria-pressed',String(x===b))});render(false)})});
+$$('[data-modal]').forEach(function(b){b.addEventListener('click',function(){if(b.getAttribute('data-modal')==='new')openModal(b);else closeModal()})});
+wireDemo();render(false);
+
+})();
+</script>
+</body>
+</html>

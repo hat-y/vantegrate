@@ -165,6 +165,15 @@ path = "arconte_console_rust/main.rs"
 name = "email_intake_rust"
 path = "email_intake_rust/main.rs"
 
+# Direct IMAP reading of a client's mailbox (email-imap-reader T1, S3-S6): the admin API, the reader
+# against a stand-in IMAP server over TLS served by the test (IMAP_TEST_TLS_DIR, a throwaway CA the
+# server trusts through EMAIL_IMAP_CA_FILE), the cursor, the read-only guarantee and the password
+# never exposed (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL + ARCONTE_STUB_ADDR +
+# CONTRACT_USERNAME/PASSWORD). Serial: the tests share acme's mailboxes and Arconte settings.
+[[test]]
+name = "email_imap_rust"
+path = "email_imap_rust/main.rs"
+
 # Orders (T57, ADR-0001 D47): the builtin Order object through the records API plus the order
 # actions (lines, numbering, state machine, stock with its ledger, OWD/capabilities, concurrent
 # confirms, tenant isolation) over HTTP (TENANCY_BASE_URL + TENANCY_ADMIN_DATABASE_URL). Tests use
@@ -238,6 +247,10 @@ vantegrate-core-storage.workspace = true
 vantegrate-core-store.workspace = true
 vantegrate-core-types.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync"] }
+# Stand-in IMAP server over TLS (email_imap_rust).
+rustls.workspace = true
+rustls-pki-types.workspace = true
+tokio-rustls.workspace = true
 
 [lints]
 workspace = true

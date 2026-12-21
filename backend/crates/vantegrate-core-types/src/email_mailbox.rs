@@ -113,6 +113,127 @@ pub struct EmailMailboxDto {
     pub max_attachment_bytes: i32,
     pub platform_max_attachments: i32,
     pub platform_max_attachment_bytes: i32,
+    /// Direct IMAP reading of the client's own mailbox (odd/tasks/email-imap-reader.md); always
+    /// present in answers. Optional only so a client that builds this type keeps compiling.
+    pub imap: Option<EmailImapStatusDto>,
+}
+
+/// The IMAP reading of a mailbox: its configuration and how the last poll went. Never a secret:
+/// `credential` is the KEY of a credential of Setup > Credenciales externas.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailImapStatusDto {
+    pub enabled: bool,
+    pub host: Option<String>,
+    pub port: i32,
+    pub folder: String,
+    pub credential: Option<String>,
+    /// RFC 3339 UTC instant of the last poll (successful or not).
+    pub last_polled_at: Option<String>,
+    /// A short, generic message about the last poll; absent when it went well.
+    pub last_error: Option<String>,
+}
+
+/// `PUT /api/v1/admin/email-mailboxes/{id}/imap`: turns direct IMAP reading on or off. Reading
+/// needs the mailbox's own address; the connection is TLS only. Starting it (or pointing it at
+/// another server or folder) reads only the mail that arrives afterwards.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailImapUpdateRequest {
+    pub enabled: bool,
+    pub host: Option<String>,
+    /// Defaults to 993.
+    #[serde(default)]
+    pub port: Option<i32>,
+    /// Defaults to `INBOX`.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// The `provider` key of a `basic` credential of Setup > Credenciales externas.
+    pub credential: Option<String>,
+}
+
+/// `POST /api/v1/admin/email-mailboxes/{id}/imap/test`: the connection works (it connected, logged
+/// in and opened the folder read-only).
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailImapTestDto {
+    pub ok: bool,
+}
+
+/// Default IMAP port: implicit TLS (IMAPS). There is no plaintext mode.
+pub const IMAP_DEFAULT_PORT: i32 = 993;
+/// Default folder read by the IMAP reader.
+pub const IMAP_DEFAULT_FOLDER: &str = "INBOX";
+
+/// `^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`: an IMAP server's host name or IP (lowercase; mirrors
+/// migration 0077). Labels are not empty and have at most 63 characters.
+pub fn is_valid_imap_host(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let edge = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    (1..=253).contains(&bytes.len())
+        && bytes.first().is_some_and(edge)
+        && bytes.last().is_some_and(edge)
+        && bytes.iter().all(|b| edge(b) || *b == b'.' || *b == b'-')
+        && value.split('.').all(|l| (1..=63).contains(&l.len()))
+}
+
+/// Whether an address is not a public internet one: loopback, private (RFC 1918), CGNAT, link-local
+/// (cloud metadata included), unique-local, unspecified, multicast, broadcast, documentation,
+/// benchmarking or reserved ranges, or an IPv4-mapped/compatible/NAT64 form of any of those. The
+/// IMAP reader refuses to connect to one (SSRF), and an admin cannot configure one as a host.
+pub fn is_internal_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    fn v4(a: Ipv4Addr) -> bool {
+        let [o0, o1, o2, _] = a.octets();
+        a.is_loopback()
+            || a.is_private()
+            || a.is_link_local()
+            || a.is_unspecified()
+            || a.is_multicast()
+            || a.is_broadcast()
+            || a.is_documentation()
+            || o0 == 0 // 0.0.0.0/8 "this network"
+            || (o0 == 100 && (64..=127).contains(&o1)) // CGNAT 100.64.0.0/10
+            || (o0 == 192 && o1 == 0 && o2 == 0) // IETF protocol assignments
+            || (o0 == 192 && o1 == 88 && o2 == 99) // deprecated 6to4 relay anycast
+            || (o0 == 198 && (o1 == 18 || o1 == 19)) // benchmarking 198.18.0.0/15
+            || o0 >= 240 // reserved
+    }
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => {
+            let s = a.segments();
+            if let Some(mapped) = a.to_ipv4_mapped() {
+                return v4(mapped);
+            }
+            // `::a.b.c.d` (deprecated IPv4-compatible) and NAT64 `64:ff9b::/96` embed an IPv4 address.
+            let embedded = |hi: u16, lo: u16| {
+                let [a0, a1] = hi.to_be_bytes();
+                let [a2, a3] = lo.to_be_bytes();
+                Ipv4Addr::new(a0, a1, a2, a3)
+            };
+            if s[..6].iter().all(|x| *x == 0) && v4(embedded(s[6], s[7])) {
+                return true;
+            }
+            if s[0] == 0x64 && s[1] == 0xff9b && s[2..6].iter().all(|x| *x == 0) {
+                return v4(embedded(s[6], s[7]));
+            }
+            a.is_loopback()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
+                || (s[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || (s[0] & 0xffc0) == 0xfec0 // site-local fec0::/10 (deprecated)
+                || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation 2001:db8::/32
+                || s[0] == 0x2002 // 6to4 2002::/16: embeds an IPv4 address, refused whole
+                || (s[0] == 0x2001 && s[1] == 0) // Teredo 2001::/32, refused whole
+                || (s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1) // local-use NAT64 64:ff9b:1::/48
+                || (s[0] == 0x100 && s[1..4].iter().all(|x| *x == 0)) // discard-only 100::/64
+        }
+    }
 }
 
 /// `GET /api/v1/admin/email-mailboxes`.
@@ -253,6 +374,116 @@ mod tests {
     fn the_ceilings_are_arcontes_upload_limit_and_ten_files() {
         assert_eq!(PLATFORM_MAX_ATTACHMENTS, 10);
         assert_eq!(PLATFORM_MAX_ATTACHMENT_BYTES, 4 * 1024 * 1024);
+    }
+
+    #[test]
+    fn an_imap_host_is_a_lowercase_name_or_ip_without_empty_labels() {
+        for ok in ["imap.gmail.com", "127.0.0.1", "mail-1.example.test", "a"] {
+            assert!(is_valid_imap_host(ok), "{ok:?}");
+        }
+        for bad in [
+            "",
+            "Imap.Gmail.com",
+            "imap..gmail.com",
+            ".imap.com",
+            "imap.com.",
+            "-imap.com",
+            "imap.com/x",
+            "imap.com:993",
+            "im ap.com",
+            "imap_x.com",
+            &format!("{}.com", "a".repeat(64)),
+        ] {
+            assert!(!is_valid_imap_host(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_classifier_refuses_every_non_public_range_and_accepts_public_addresses() {
+        let internal = [
+            "127.0.0.1",
+            "127.255.255.254",
+            "10.0.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "100.64.0.1",
+            "100.127.255.255",
+            "169.254.0.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "0.1.2.3",
+            "224.0.0.1",
+            "239.255.255.255",
+            "255.255.255.255",
+            "192.0.2.1",
+            "198.51.100.7",
+            "203.0.113.9",
+            "192.0.0.8",
+            "198.18.0.1",
+            "240.0.0.1",
+            "::1",
+            "::",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "febf::1",
+            "fec0::1",
+            "ff02::1",
+            "2001:db8::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.1.2.3",
+            "::ffff:169.254.169.254",
+            "::ffff:100.64.0.1",
+            "::127.0.0.1",
+            "64:ff9b::a00:1",
+        ];
+        for ip in internal {
+            assert!(is_internal_ip(ip.parse().unwrap()), "{ip} must be refused");
+        }
+        let public = [
+            "8.8.8.8",
+            "1.1.1.1",
+            "172.15.255.255",
+            "172.32.0.1",
+            "100.63.255.255",
+            "100.128.0.1",
+            "169.253.1.1",
+            "142.250.78.109",
+            "2606:4700:4700::1111",
+            "2a00:1450:4001::200e",
+            "::ffff:8.8.8.8",
+        ];
+        for ip in public {
+            assert!(!is_internal_ip(ip.parse().unwrap()), "{ip} is public");
+        }
+    }
+
+    #[test]
+    fn the_classifier_refuses_tunnel_and_special_purpose_prefixes_whole() {
+        for ip in [
+            "2002:7f00:1::",
+            "2002:a9fe:a9fe::",
+            "2002::1",
+            "64:ff9b:1::7f00:1",
+            "64:ff9b:1:ffff::1",
+            "100::1",
+            "2001::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "192.88.99.1",
+            "192.88.99.255",
+        ] {
+            assert!(is_internal_ip(ip.parse().unwrap()), "{ip} must be refused");
+        }
+        for ip in [
+            "2001:1::1",
+            "2001:4860:4860::8888",
+            "100:0:0:1::1",
+            "192.88.98.1",
+            "192.88.100.1",
+        ] {
+            assert!(!is_internal_ip(ip.parse().unwrap()), "{ip} is public");
+        }
     }
 
     #[test]

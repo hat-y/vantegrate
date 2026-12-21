@@ -1239,6 +1239,46 @@ export interface EmailDiscardedDto {
 	attachmentIndex: number;
 }
 
+/**
+ * The IMAP reading of a mailbox: its configuration and how the last poll went. Never a secret:
+ * `credential` is the KEY of a credential of Setup > Credenciales externas.
+ */
+export interface EmailImapStatusDto {
+	enabled: boolean;
+	host?: string;
+	port: number;
+	folder: string;
+	credential?: string;
+	/** RFC 3339 UTC instant of the last poll (successful or not). */
+	lastPolledAt?: string;
+	/** A short, generic message about the last poll; absent when it went well. */
+	lastError?: string;
+}
+
+/**
+ * `POST /api/v1/admin/email-mailboxes/{id}/imap/test`: the connection works (it connected, logged
+ * in and opened the folder read-only).
+ */
+export interface EmailImapTestDto {
+	ok: boolean;
+}
+
+/**
+ * `PUT /api/v1/admin/email-mailboxes/{id}/imap`: turns direct IMAP reading on or off. Reading
+ * needs the mailbox's own address; the connection is TLS only. Starting it (or pointing it at
+ * another server or folder) reads only the mail that arrives afterwards.
+ */
+export interface EmailImapUpdateRequest {
+	enabled: boolean;
+	host?: string;
+	/** Defaults to 993. */
+	port?: number;
+	/** Defaults to `INBOX`. */
+	folder?: string;
+	/** The `provider` key of a `basic` credential of Setup > Credenciales externas. */
+	credential?: string;
+}
+
 /** `POST /api/v1/admin/email-mailboxes`: the limits default to the platform ceilings. */
 export interface EmailMailboxCreateRequest {
 	key: string;
@@ -1265,6 +1305,11 @@ export interface EmailMailboxDto {
 	maxAttachmentBytes: number;
 	platformMaxAttachments: number;
 	platformMaxAttachmentBytes: number;
+	/**
+	 * Direct IMAP reading of the client's own mailbox (odd/tasks/email-imap-reader.md); always
+	 * present in answers. Optional only so a client that builds this type keeps compiling.
+	 */
+	imap?: EmailImapStatusDto;
 }
 
 /**

@@ -1,0 +1,35 @@
+{
+  "title": "Setup · Correo con el mismo patrón que el resto",
+  "brief": "Rehacer Setup → Integraciones → Correo para que se vea igual que Usuarios y Credenciales externas, y sumar la lectura directa por IMAP (credencial de Credenciales externas, servidor, puerto, carpeta, Probar conexión, estado y último error). Tenant Bravik con las casillas «bravik» (Activa) y «compras» (lectura IMAP con error). La barra «Estados del mockup» cambia vista, casilla y resultado de Probar conexión.",
+  "feature": "odd/tasks/email-imap-reader.md",
+  "artboards": [
+    {
+      "file": "01-tabla-y-detalle.html",
+      "title": "A · Tabla de casillas → detalle con pestañas",
+      "tradeoff": "Es el patrón de Usuarios: la casilla tiene su propia página con «Volver a casillas», pestañas (Últimos correos, Lectura (IMAP), Cómo reenviar, Límites) y el estado como una sección común de Setup a la derecha. El IMAP tiene espacio para explicar y probar la conexión, y los correos recientes se ven en una tabla. Cuesta un clic más para llegar a cualquier cosa y es más pantalla para construir (lista + detalle + 4 paneles). Incluye los estados «Nueva casilla» (Modal con descripción) y «Lectura (IMAP)» sin configurar (estado vacío que manda a Credenciales externas y formulario deshabilitado); la barra de estados los alterna.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-tabla-con-modales.html",
+      "title": "B · Tabla con acciones y modales",
+      "tradeoff": "Es el patrón de Credenciales externas: una sola tabla y las acciones de cada fila (Correos, Editar, IMAP, Quitar) abren modales; «Cómo reenviar» queda en el encabezado. Menos pantallas y más cerca de lo que ya existe, pero cuatro botones por fila aprietan la dirección, los correos recientes y el formulario IMAP quedan dentro de ventanas y el estado de la lectura solo se ve resumido en la tabla.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-tabla-y-detalle-celular.html",
+      "title": "A · Tabla y detalle en celular (390 × 844)",
+      "tradeoff": "La misma dirección A en celular, con la misma barra de estados que la 01 (lista, casilla, lectura IMAP configurada o no, ventana, resultado de Probar conexión). La tabla pasa a tarjetas que se abren enteras (44 px), las pestañas (Últimos correos, Lectura (IMAP), Cómo reenviar, Límites) se desplazan en horizontal y el estado baja al final del detalle, con el estado también en el encabezado. «Nueva casilla» es una hoja a pantalla completa con acciones fijas abajo. Se omiten las migas de pan (el botón «Volver a casillas» y el menú alcanzan). El costo es que la pestaña IMAP es larga y hay que desplazarse para llegar a Probar conexión.",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "file": "04-tabla-y-detalle-laptop.html",
+      "title": "Tabla y detalle · laptop",
+      "tradeoff": "La dirección A a 1366 × 768. Se mantiene la barra lateral de 248 px (token del sistema) y se recupera ancho moviendo «Estado de la casilla» de columna derecha a una franja arriba de las pestañas: las tablas usan todo el ancho (~1070 px) sin scroll horizontal y las direcciones se truncan con título y copiar. En Lectura (IMAP) el estado y el interruptor van en una fila, credencial y servidor comparten fila, y «Guardar» y «Probar conexión» quedan fijos al pie para verse sin bajar. Cuesta ~70 px de alto fijos antes de las pestañas y la franja de estado no explica cada dato como la columna.",
+      "width": 1366,
+      "height": 768
+    }
+  ]
+}

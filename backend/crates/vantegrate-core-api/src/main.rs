@@ -87,6 +87,9 @@ async fn serve() -> Result<(), String> {
         config: Arc::new(config),
         started: Instant::now(),
     };
+    // Direct IMAP reading of the clients' mailboxes (email-imap-reader T1): its handler needs the
+    // whole `AppState` (it delivers through `email_intake::ingest`), so it is registered here.
+    let jobs = vantegrate_core_api::email_imap::register(jobs, state.clone());
     let signalled =
         shutdown::signal_listener().map_err(|e| format!("install signal handlers: {e}"))?;
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
@@ -95,6 +98,12 @@ async fn serve() -> Result<(), String> {
         state.store.clone(),
         stop_rx.clone(),
     ));
+    let email_imap_task = state.config.email_imap_enabled.then(|| {
+        tokio::spawn(vantegrate_core_api::email_imap::schedule(
+            state.store.clone(),
+            stop_rx.clone(),
+        ))
+    });
     let jobs_task = (!jobs.is_empty()).then(|| tokio::spawn(jobs.run(stop_rx, drain)));
     let outcome = shutdown::serve(
         listener,
@@ -113,6 +122,9 @@ async fn serve() -> Result<(), String> {
     .await
     .map_err(|e| e.to_string())?;
     let _ = retention_task.await;
+    if let Some(task) = email_imap_task {
+        let _ = task.await;
+    }
     if let Some(task) = jobs_task {
         // The runner drains concurrently with the HTTP server and honours the same timeout.
         match task.await {

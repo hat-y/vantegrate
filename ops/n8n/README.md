@@ -44,6 +44,15 @@ backend responde 404 y el correo queda marcado como leído.
 Probar: enviar un mail con adjunto a `vantegratedemo+<cliente>.<casilla>@gmail.com` (alias que muestra Setup →
 Integraciones → Correo) y revisar la ejecución en n8n (HTTP 202) y la mesa de entrada de Arconte.
 
+## Lectura IMAP desde el backend (casilla propia del cliente)
+
+Una casilla con dirección propia puede leerse directo desde el backend, sin n8n ni reenvío
+(`odd/tasks/email-imap-reader.md`): Setup → Integraciones → Correo → casilla → «Lectura (IMAP)», con una
+credencial de usuario y contraseña de Credenciales externas. Un job de la cola `email-imap` revisa cada casilla
+cada ~2 minutos, solo lee (`EXAMINE` + `BODY.PEEK[]`, nunca marca, mueve ni borra), recuerda el último UID y
+entrega por la misma entrada (`email_intake::ingest`). Arranca desde los correos que lleguen después de
+conectarla. Este workflow de n8n sigue sirviendo a la casilla global y a los alias por reenvío.
+
 ## Límites conocidos
 
 - «Marcar como leído» ocurre al leer: si la entrega falla tras los reintentos, el correo no se reprocesa solo;

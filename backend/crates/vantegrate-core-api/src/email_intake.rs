@@ -55,6 +55,9 @@ use crate::provider_auth::ProviderAuth;
 
 /// Where n8n posts the raw mail.
 pub const INBOUND_PATH: &str = "/api/v1/webhooks/inbound-email";
+/// Largest raw RFC 822 message any transport hands to [`ingest`]: what the webhook's body limit
+/// (base64) holds. The IMAP reader skips a mail above it without downloading it.
+pub const MAX_RAW_MESSAGE_BYTES: usize = INBOUND_EMAIL_BODY_LIMIT / 4 * 3;
 /// Source of the documents this intake creates.
 pub const SOURCE: &str = "email";
 /// Envelope recipients read from one call (a mail to more addresses is not a mailbox's mail).

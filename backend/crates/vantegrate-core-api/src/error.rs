@@ -161,6 +161,10 @@ pub mod code {
     pub const EMAIL_MAILBOX_KEY_TAKEN: &str = "EMAIL_MAILBOX_KEY_TAKEN";
     /// An own address already belongs to a mailbox (409); never says whose.
     pub const EMAIL_ADDRESS_TAKEN: &str = "EMAIL_ADDRESS_TAKEN";
+    /// IMAP reading asked to be tested before it has a server and a credential.
+    pub const EMAIL_IMAP_NOT_CONFIGURED: &str = "EMAIL_IMAP_NOT_CONFIGURED";
+    /// "Probar conexión" failed; the detail is a generic message, never the server's text.
+    pub const EMAIL_IMAP_TEST_FAILED: &str = "EMAIL_IMAP_TEST_FAILED";
     /// The n8n provider gate refused the call (ADR-0001 D42): bad, missing or stale credentials.
     pub const PROVIDER_UNAUTHORIZED: &str = "PROVIDER_UNAUTHORIZED";
     pub const METHOD_NOT_ALLOWED: &str = "METHOD_NOT_ALLOWED";
