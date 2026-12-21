@@ -121,18 +121,74 @@ fn percent_above(value: Amount, base: Amount) -> i64 {
     (if num < 0 { -rounded } else { rounded }) as i64
 }
 
+/// Why a CUIT / CUIL fails its check, with what is needed to explain it.
+#[derive(Debug, PartialEq, Eq)]
+enum TaxIdFault {
+    Length(usize),
+    /// With these first ten digits no check digit is valid (the remainder gives 10).
+    NoValidDigit,
+    WrongDigit {
+        expected: u32,
+        printed: u32,
+    },
+}
+
 /// Check digit (modulo 11) of a CUIT / CUIL: 11 digits, dashes and spaces ignored.
-pub(crate) fn valid_tax_id(tax_id: &str) -> bool {
+fn tax_id_fault(tax_id: &str) -> Option<TaxIdFault> {
     let digits: Vec<u32> = tax_id.chars().filter_map(|c| c.to_digit(10)).collect();
     if digits.len() != 11 {
-        return false;
+        return Some(TaxIdFault::Length(digits.len()));
     }
     const WEIGHTS: [u32; 10] = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
     let sum: u32 = digits.iter().zip(WEIGHTS).map(|(d, w)| d * w).sum();
-    match 11 - sum % 11 {
-        11 => digits[10] == 0,
-        10 => false,
-        v => digits[10] == v,
+    let expected = match 11 - sum % 11 {
+        11 => 0,
+        10 => return Some(TaxIdFault::NoValidDigit),
+        v => v,
+    };
+    (digits[10] != expected).then_some(TaxIdFault::WrongDigit {
+        expected,
+        printed: digits[10],
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn valid_tax_id(tax_id: &str) -> bool {
+    tax_id_fault(tax_id).is_none()
+}
+
+/// The CUIT as `XX-XXXXXXXX-X` when it has 11 digits, otherwise as written.
+fn display_tax_id(tax_id: &str) -> String {
+    let digits: String = tax_id.chars().filter(char::is_ascii_digit).collect();
+    if digits.len() == 11 {
+        format!("{}-{}-{}", &digits[..2], &digits[2..10], &digits[10..])
+    } else {
+        tax_id.trim().to_string()
+    }
+}
+
+/// The explanation of a failed CUIT check; `supplier` picks who is asked to fix a printed CUIT.
+fn tax_id_message(tax_id: &str, fault: &TaxIdFault, supplier: bool) -> String {
+    let shown = display_tax_id(tax_id);
+    match fault {
+        TaxIdFault::Length(n) => {
+            format!(
+                "El CUIT tiene {n} dígitos y debe tener 11: revisá que esté completo y bien leído."
+            )
+        }
+        TaxIdFault::NoValidDigit => format!(
+            "El CUIT {shown} no es válido: con esos primeros 10 dígitos ningún dígito verificador es válido, así que ese CUIT no puede existir. Revisá los primeros dígitos."
+        ),
+        TaxIdFault::WrongDigit { expected, printed } => {
+            let who = if supplier {
+                "el CUIT impreso es incorrecto y conviene pedirle al proveedor que la corrija"
+            } else {
+                "el CUIT del comprador impreso es incorrecto"
+            };
+            format!(
+                "El CUIT {shown} no es válido: con esos primeros 10 dígitos el dígito verificador debería ser {expected}, no {printed}. Revisá que esté bien leído; si en la factura figura así, {who}."
+            )
+        }
     }
 }
 
@@ -274,37 +330,35 @@ pub(crate) fn validate(
         .as_deref()
         .filter(|t| !t.trim().is_empty())
     {
-        out.push(if valid_tax_id(tax_id) {
-            check(
+        out.push(match tax_id_fault(tax_id) {
+            None => check(
                 "SUPPLIER_TAX_ID",
                 Ok,
                 "El dígito verificador coincide.",
                 Some("supplierTaxId"),
-            )
-        } else {
-            check(
+            ),
+            Some(fault) => check(
                 "SUPPLIER_TAX_ID",
                 Error,
-                "El dígito verificador no coincide: revisá el CUIT.",
+                tax_id_message(tax_id, &fault, true),
                 Some("supplierTaxId"),
-            )
+            ),
         });
     }
     if let Some(tax_id) = d.buyer_tax_id.as_deref().filter(|t| !t.trim().is_empty()) {
-        out.push(if valid_tax_id(tax_id) {
-            check(
+        out.push(match tax_id_fault(tax_id) {
+            None => check(
                 "BUYER_TAX_ID",
                 Ok,
                 "El dígito verificador coincide.",
                 Some("buyerTaxId"),
-            )
-        } else {
-            check(
+            ),
+            Some(fault) => check(
                 "BUYER_TAX_ID",
                 Warn,
-                "El dígito verificador no coincide: revisá el CUIT.",
+                tax_id_message(tax_id, &fault, false),
                 Some("buyerTaxId"),
-            )
+            ),
         });
     }
 
@@ -1026,6 +1080,42 @@ mod tests {
     }
 
     #[test]
+    fn the_cuit_message_says_which_digit_it_expected() {
+        let mut d = row();
+        d.supplier_tax_id = Some("30-71234567-9".into());
+        let m = find(&run(&d, &two_lines()), "SUPPLIER_TAX_ID")
+            .message
+            .clone();
+        assert!(m.contains("debería ser 1, no 9"), "{m}");
+        assert!(m.starts_with("El CUIT 30-71234567-9 no es válido"), "{m}");
+    }
+
+    #[test]
+    fn the_cuit_message_says_how_many_digits_it_has() {
+        let mut d = row();
+        d.supplier_tax_id = Some("30-7123456-7".into());
+        let m = find(&run(&d, &two_lines()), "SUPPLIER_TAX_ID")
+            .message
+            .clone();
+        assert!(
+            m.starts_with("El CUIT tiene 10 dígitos y debe tener 11"),
+            "{m}"
+        );
+        assert!(m.contains("revisá"), "{m}");
+    }
+
+    #[test]
+    fn the_cuit_message_says_when_no_check_digit_exists() {
+        let mut d = row();
+        d.supplier_tax_id = Some("30000000040".into());
+        let m = find(&run(&d, &two_lines()), "SUPPLIER_TAX_ID")
+            .message
+            .clone();
+        assert!(m.contains("ningún dígito verificador es válido"), "{m}");
+        assert!(m.contains("30-00000004-0"), "{m}");
+    }
+
+    #[test]
     fn a_wrong_supplier_cuit_is_an_error_and_a_wrong_buyer_cuit_a_warning() {
         let mut d = row();
         d.supplier_tax_id = Some("30-71234567-8".into());
@@ -1035,11 +1125,15 @@ mod tests {
         assert_eq!(supplier.severity, ArconteSeverity::Error);
         assert_eq!(
             supplier.message,
-            "El dígito verificador no coincide: revisá el CUIT."
+            "El CUIT 30-71234567-8 no es válido: con esos primeros 10 dígitos el dígito verificador debería ser 1, no 8. Revisá que esté bien leído; si en la factura figura así, el CUIT impreso es incorrecto y conviene pedirle al proveedor que la corrija."
         );
         assert_eq!(supplier.field.as_deref(), Some("supplierTaxId"));
         let buyer = find(&checks, "BUYER_TAX_ID");
         assert_eq!(buyer.severity, ArconteSeverity::Warn);
+        assert_eq!(
+            buyer.message,
+            "El CUIT 30-36151743-1 no es válido: con esos primeros 10 dígitos el dígito verificador debería ser 8, no 1. Revisá que esté bien leído; si en la factura figura así, el CUIT del comprador impreso es incorrecto."
+        );
         assert_eq!(buyer.field.as_deref(), Some("buyerTaxId"));
         assert_eq!(status_for(&checks), "review");
         d.buyer_tax_id = None;

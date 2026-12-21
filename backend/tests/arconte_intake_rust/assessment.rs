@@ -174,7 +174,7 @@ async fn every_edit_recomputes_the_checks_the_alerts_and_the_status() {
     assert_eq!(cuit_check["severity"], "ERROR");
     assert_eq!(
         cuit_check["message"],
-        "El dígito verificador no coincide: revisá el CUIT."
+        "El CUIT 30-71234567-8 no es válido: con esos primeros 10 dígitos el dígito verificador debería ser 1, no 8. Revisá que esté bien leído; si en la factura figura así, el CUIT impreso es incorrecto y conviene pedirle al proveedor que la corrija."
     );
     assert_eq!(bad["status"], "review");
     approve(&t, &id)
