@@ -9,7 +9,7 @@ import ConversationDocumentCard from '../ConversationDocumentCard';
 import InboxPage from '../InboxPage';
 import InsightsPage from '../InsightsPage';
 import type { ArconteInsights } from '../../lib/contract';
-import { SETTINGS, installFetch, json, listOf, makeDoc, me, renderWithProviders } from './kit';
+import { ADMIN_GRANTS, SETTINGS, installFetch, json, listOf, makeDoc, me, renderWithProviders } from './kit';
 import { resetNav } from './navMock';
 
 vi.mock('next/navigation', () => import('./navMock'));
@@ -45,8 +45,8 @@ describe('ConversationDocumentCard', () => {
     expect(dd('Proveedor').textContent).toBe('Distribuidora Pampa Norte S.R.L.');
   });
 
-  it('keeps showing the values to who can read them (setup:manage)', async () => {
-    await card('setup:manage');
+  it('keeps showing the values to an administrator with its explicit grants', async () => {
+    await card(...ADMIN_GRANTS);
     await waitFor(() => expect(dd('Proveedor').textContent).toBe('Distribuidora Pampa Norte S.R.L.'));
     expect(dd('Total').textContent).toContain('1.210,00');
     expect(screen.queryByText('Sin acceso')).toBeNull();
@@ -82,8 +82,8 @@ describe('DocumentsTable columns (Mesa de entrada)', () => {
     expect(within(row).getAllByText('Sin acceso')).toHaveLength(2); // number and total
   });
 
-  it('shows everything to setup:manage', async () => {
-    const row = await open('setup:manage');
+  it('shows everything to an administrator with its explicit grants', async () => {
+    const row = await open(...ADMIN_GRANTS);
     await waitFor(() => expect(within(row).getByText('Distribuidora Pampa Norte S.R.L.')).toBeTruthy());
     expect(within(row).queryByText('Sin acceso')).toBeNull();
   });
@@ -127,8 +127,8 @@ describe('Estadísticas', () => {
     expect(within(screen.getByTestId('kpi-amount')).queryByText('Sin acceso')).toBeNull();
   });
 
-  it('shows no «Sin acceso» to setup:manage', async () => {
-    await open('setup:manage');
+  it('shows no «Sin acceso» to an administrator with its explicit grants', async () => {
+    await open(...ADMIN_GRANTS);
     expect(screen.queryByText('Sin acceso')).toBeNull();
     expect(screen.getByText('Todavía no hay documentos aprobados con proveedor y total.')).toBeTruthy();
   });

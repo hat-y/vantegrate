@@ -73,14 +73,15 @@ pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), Api
         ));
     }
     match tool {
-        // The Arconte routes: licence, the visible app, the action's grant (`setup:manage` passes);
+        // The Arconte routes: licence, the visible app, the action's own capability (no `setup:manage` pass);
         // the document is read to word the card, so reading it is required too.
         APPROVE_DOC | REPROCESS_DOC | EDIT_FIELDS | EXPORT_DOCS => {
             let cap = match tool {
                 APPROVE_DOC => Cap::Approve,
-                // Editing fields and re-reading both need the object `:edit`; the field grants
-                // are asked per field by the edit itself.
-                REPROCESS_DOC | EDIT_FIELDS => Cap::Edit,
+                // Releer needs the object `:edit` and the user grant of the feature; editing fields
+                // the object `:edit`. The field grants are asked per field by the edit itself.
+                REPROCESS_DOC => Cap::Reprocess,
+                EDIT_FIELDS => Cap::Edit,
                 _ => Cap::Export,
             };
             require_arconte(principal, cap)?;

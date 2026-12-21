@@ -1212,3 +1212,44 @@ async fn a_set_with_arconte_object_grants_gets_the_field_grants_and_a_second_run
     let fields: Vec<_> = grants.iter().filter(|(t, _, _)| t == "field").collect();
     assert_eq!(fields.len(), 1, "{grants:?}");
 }
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn arconte_editors_get_releer_and_arconte_administrators_get_the_settings_grant() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+    // An administrator that manages Arconte documents: Releer (it edits) and the settings surface.
+    let boss = managed_operator(
+        "[\"setup:manage\", \"arconte_documents:read\", \"arconte_documents:edit\"]",
+    );
+    let file = with_operator(&base, &boss);
+    let first = provision(&scratch.file(&slug, &file));
+    assert!(first.ok, "{}", first.stderr);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.expect("tenant");
+    let (_, grants) = set_state(&pool, tenant, "operator").await;
+    assert!(
+        grants.contains(&("tool".into(), "arconte_reprocess".into(), 1024)),
+        "{grants:?}"
+    );
+    assert!(
+        grants.contains(&("tool".into(), "arconte-settings".into(), 1024)),
+        "{grants:?}"
+    );
+    // Declared state: a managed re-run neither removes nor re-adds anything.
+    let second = provision(&scratch.file(&slug, &file));
+    assert!(second.ok, "{}", second.stderr);
+    assert!(plan_lines(&second.stderr).is_empty(), "{}", second.stderr);
+
+    // A reader (no edit, no setup:manage) gets neither.
+    let reader = managed_operator("[\"arconte_documents:read\"]");
+    let third = provision(&scratch.file(&slug, &with_operator(&base, &reader)));
+    assert!(third.ok, "{}", third.stderr);
+    let (_, grants) = set_state(&pool, tenant, "operator").await;
+    assert!(
+        !grants.iter().any(|(t, _, _)| t == "tool"),
+        "a reader gets no Arconte tool: {grants:?}"
+    );
+}

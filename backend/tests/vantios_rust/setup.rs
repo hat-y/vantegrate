@@ -872,7 +872,7 @@ async fn the_catalogue_lists_the_sets_that_hold_both_the_grant_and_the_screen_ca
     )
     .await;
     let approve_screen_only = make_set(&token, &["tool.arconte_approve:execute"]).await;
-    // `setup:manage` lets the Arconte screen through, but the action still needs its own grant.
+    // `setup:manage` passes neither the Arconte screen capability nor the action's own grant.
     let manager_with_grant = make_set(
         &token,
         &["setup:manage", "tool.vantios-arconte-approve:execute"],
@@ -896,7 +896,7 @@ async fn the_catalogue_lists_the_sets_that_hold_both_the_grant_and_the_screen_ca
     let approve = sets_of(&actions.body, "arconte.approve_doc");
     assert!(approve.contains(&approver.as_str()), "{approve:?}");
     assert!(
-        approve.contains(&manager_with_grant.as_str()),
+        !approve.contains(&manager_with_grant.as_str()),
         "{approve:?}"
     );
     assert!(

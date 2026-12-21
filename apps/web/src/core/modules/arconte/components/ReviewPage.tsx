@@ -61,7 +61,9 @@ const PATH_OPTIONS = [
   { value: 'approved', label: STATUS_LABEL.approved },
   { value: 'exported', label: STATUS_LABEL.exported },
 ];
-const REREAD_HINT = 'Releer reemplaza todos los campos: necesitás permiso de edición sobre todos.';
+const REREAD_HINT =
+  'Releer reemplaza todos los campos: necesitás el permiso de Releer y de edición sobre todos.';
+const REREAD_OFF = 'Releer está desactivado para tu organización.';
 const EDITABLE = new Set(['review', 'validated', 'error']);
 
 function messageOf(err: unknown): string {
@@ -100,6 +102,7 @@ export default function ReviewPage({ id }: { id: string }) {
     queryFn: ({ signal }) => arconteDocuments.settings(signal),
   });
   const threshold = settings.data?.confidenceThreshold ?? DEFAULT_THRESHOLD;
+  const rereadOff = settings.data?.features.Reread === false;
   // Until the grants are known nothing is opened (closed by default).
   const { access, loading: accessLoading } = useArconteFieldAccess();
 
@@ -135,6 +138,7 @@ export default function ReviewPage({ id }: { id: string }) {
       key={doc.data.id}
       doc={doc.data}
       threshold={threshold}
+      rereadOff={rereadOff}
       access={access}
       onReread={() => {
         rereading.current = true;
@@ -146,11 +150,13 @@ export default function ReviewPage({ id }: { id: string }) {
 function ReviewBody({
   doc,
   threshold,
+  rereadOff,
   access,
   onReread,
 }: {
   doc: ArconteDocument;
   threshold: number;
+  rereadOff: boolean;
   access: ArconteFieldAccess;
   onReread: () => void;
 }) {
@@ -349,8 +355,8 @@ function ReviewBody({
             <div className="flex flex-none flex-col items-end gap-1.5">
               <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
                 <Btn
-                  disabled={reading || busy !== null || !access.editAll}
-                  title={access.editAll ? undefined : REREAD_HINT}
+                  disabled={reading || busy !== null || rereadOff || !access.canReread}
+                  title={rereadOff ? REREAD_OFF : access.canReread ? undefined : REREAD_HINT}
                   onClick={() => void reread()}
                 >
                   <RefreshCw className="size-4" aria-hidden="true" />

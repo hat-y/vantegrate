@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// T10 / S14, S13: Arconte's app-level actions («Ver documentos», «Editar y reprocesar», …) live in
+// T10 / S14, S13: Arconte's app-level actions («Ver documentos», «Editar documentos», …) live in
 // «Apps y acciones» under the Arconte block, once, and write exactly the grants the backend checks.
 // Only the HTTP boundary is mocked.
 import React, { useState } from 'react';
@@ -26,6 +26,8 @@ const EDIT = 'arconte_documents:edit';
 const DELETE = 'arconte_documents:delete';
 const APPROVE = 'tool.arconte_approve:execute';
 const EXPORT = 'tool.arconte_export:execute';
+const REPROCESS = 'tool.arconte_reprocess:execute';
+const SETTINGS = 'tool.arconte-settings:execute';
 const VANTIOS_APPROVE = 'tool.vantios-arconte-approve:execute';
 const BASE_GRANTS = ['customers:read', 'tool.chat-console-read:execute', 'tab.sellium.chat-console:available', VANTIOS_APPROVE];
 
@@ -115,17 +117,20 @@ async function save(): Promise<string[]> {
 
 const CONTROLS: Array<[string, string]> = [
   ['Ver documentos', READ],
-  ['Editar y reprocesar', EDIT],
+  ['Editar documentos', EDIT],
   ['Eliminar documentos', DELETE],
+  ['Releer documentos', REPROCESS],
   ['Aprobar facturas', APPROVE],
   ['Exportar facturas aprobadas', EXPORT],
+  ['Configurar Arconte', SETTINGS],
 ];
+const ALL_KEYS = CONTROLS.map(([, key]) => key);
 
 describe('Arconte app-level actions in «Apps y acciones»', () => {
   it.each([
     ['three Arconte tabs', THREE],
     ['one Arconte tab', ONE],
-  ])('renders the five controls once, whatever the tabs (%s)', async (_n, list) => {
+  ])('renders the seven controls once, whatever the tabs (%s)', async (_n, list) => {
     tabs = list;
     await openApps();
     for (const [label] of CONTROLS) {
@@ -135,7 +140,7 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
     expect(screen.queryByRole('switch', { name: 'Ver documentos' })).toBeTruthy();
     // each has a one-line description
     expect(arconte().getByText('Ver facturas, estadísticas y precios de compra.')).toBeTruthy();
-    expect(arconte().getByText('Corregir datos, subir y volver a leer documentos.')).toBeTruthy();
+    expect(arconte().getByText('Corregir datos y subir documentos.')).toBeTruthy();
   });
 
   it('does not show them where the organization has no Arconte tabs', async () => {
@@ -148,16 +153,18 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
   it.each(CONTROLS)('«%s» writes exactly its own key (and the one it needs) and nothing else', async (label, key) => {
     await openApps();
     if (key !== READ) fireEvent.click(sw('Ver documentos'));
+    if (key === REPROCESS) fireEvent.click(sw('Editar documentos'));
     fireEvent.click(sw(label));
     expect(on(label)).toBe(true);
     const grants = await save();
     const added = grants.filter((g) => !BASE_GRANTS.includes(g)).sort();
-    expect(added).toEqual((key === READ ? [READ] : [READ, key]).sort());
+    const needed = key === READ ? [READ] : key === REPROCESS ? [READ, EDIT, key] : [READ, key];
+    expect(added).toEqual(needed.sort());
     expect(BASE_GRANTS.every((g) => grants.includes(g))).toBe(true);
     expect(grants.filter((g) => g.startsWith('tool.vantios-'))).toEqual([VANTIOS_APPROVE]);
   });
 
-  it('blocks the four that need «Ver documentos» until it is on, and says why', async () => {
+  it('blocks the six that need «Ver documentos» until it is on, and says why', async () => {
     await openApps();
     for (const [label, key] of CONTROLS.filter(([, k]) => k !== READ)) {
       expect(sw(label).disabled).toBe(true);
@@ -165,36 +172,40 @@ describe('Arconte app-level actions in «Apps y acciones»', () => {
     }
     expect(arconte().getAllByText('Necesita «Ver documentos».').length).toBeGreaterThan(0);
     fireEvent.click(sw('Ver documentos'));
-    for (const [label] of CONTROLS) expect(sw(label).disabled).toBe(false);
+    for (const [label] of CONTROLS.filter(([, k]) => k !== REPROCESS)) expect(sw(label).disabled).toBe(false);
+    expect(sw('Releer documentos').disabled).toBe(true);
+    expect(arconte().getByText('Necesita «Editar documentos».')).toBeTruthy();
+    fireEvent.click(sw('Editar documentos'));
+    expect(sw('Releer documentos').disabled).toBe(false);
   });
 
   it('turning «Ver documentos» off clears what needed it, says so, and leaves VantiOS grants alone', async () => {
-    await openApps([...BASE_GRANTS, READ, EDIT, APPROVE, EXPORT]);
+    await openApps([...BASE_GRANTS, READ, EDIT, REPROCESS, APPROVE, EXPORT, SETTINGS]);
     fireEvent.click(sw('Ver documentos'));
     for (const [label] of CONTROLS) expect(on(label)).toBe(false);
     const note = arconte().getByRole('status');
     expect(note.textContent).toBe(
-      'Al quitar «Ver documentos» también se quitó: Editar y reprocesar, Aprobar facturas, Exportar facturas aprobadas.',
+      'Al quitar «Ver documentos» también se quitó: Editar documentos, Releer documentos, Aprobar facturas, Exportar facturas aprobadas, Configurar Arconte.',
     );
     const grants = await save();
     expect(grants).toEqual([...BASE_GRANTS].sort());
   });
 
-  it('«Permitir todo» turns on all five Arconte actions, including the sensitive ones, without touching VantiOS', async () => {
+  it('«Permitir todo» turns on all seven Arconte actions, including the sensitive ones, without touching VantiOS', async () => {
     await openApps();
     fireEvent.click(arconte().getByRole('button', { name: 'Permitir todo' }));
     for (const [label] of CONTROLS) expect(on(label)).toBe(true);
     const all = await save();
-    for (const key of [READ, EDIT, DELETE, APPROVE, EXPORT]) expect(all).toContain(key);
+    for (const key of ALL_KEYS) expect(all).toContain(key);
     expect(all).toContain(VANTIOS_APPROVE);
   });
 
-  it('«Quitar todo» removes all five Arconte actions without touching VantiOS', async () => {
-    await openApps([...BASE_GRANTS, READ, EDIT, DELETE, APPROVE, EXPORT]);
+  it('«Quitar todo» removes all seven Arconte actions without touching VantiOS', async () => {
+    await openApps([...BASE_GRANTS, ...ALL_KEYS]);
     fireEvent.click(arconte().getByRole('button', { name: 'Quitar todo' }));
     for (const [label] of CONTROLS) expect(on(label)).toBe(false);
     const none = await save();
-    for (const key of [READ, EDIT, DELETE, APPROVE, EXPORT]) expect(none).not.toContain(key);
+    for (const key of ALL_KEYS) expect(none).not.toContain(key);
     expect(none).toContain(VANTIOS_APPROVE);
   });
 

@@ -1,7 +1,7 @@
 //! Manual upload intake of Arconte (T7 of arconte-os, S4): `POST /api/v1/arconte/documents/upload`,
 //! `multipart/form-data`, one or several files (every part that has a filename; at most
 //! [`UPLOAD_MAX_FILES`], see `multipart.rs`). Same gates as the documents API: module licence,
-//! `app.arconte:visible`, then `arconte_documents:edit` (or `setup:manage`), all before the body is
+//! `app.arconte:visible`, then `arconte_documents:edit`, all before the body is
 //! read; 503 when the n8n webhook or the object storage is not configured (nothing would read the
 //! file). Each file is judged on its own: the type is decided from its bytes (PDF, JPG, PNG, WEBP;
 //! never from the name) and its size (up to 4 MB); a rejected file does not stop the others.
