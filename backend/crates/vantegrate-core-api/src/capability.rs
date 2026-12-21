@@ -163,6 +163,43 @@ async fn load_principal(parts: &mut Parts, state: &AppState) -> Result<Principal
     Ok(principal)
 }
 
+/// The [`Principal`] of an n8n agent call (S8): the active user named by `X-Agent-Session-User`,
+/// loaded exactly like a session request loads it (role, effective capabilities through its
+/// permission sets and groups, licences), so the same capability and field-level checks apply to
+/// what the agent writes. `None` when the id is not an active user of the tenant.
+pub(crate) async fn agent_principal(
+    tx: &mut vantegrate_core_store::TenantTx,
+    tenant: &TenantContext,
+    user_id: uuid::Uuid,
+) -> Result<Option<Principal>, ApiError> {
+    let internal = |e: &vantegrate_core_store::StoreError| ApiError::internal(e);
+    let Some(user) = tx
+        .find_user_by_id(user_id)
+        .await
+        .map_err(|e| internal(&e))?
+        .filter(|u| u.is_active)
+    else {
+        return Ok(None);
+    };
+    let role_key = tx
+        .find_user_role_key(user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let capabilities = tx
+        .effective_capabilities(user.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    let modules = tx.tenant_modules().await.map_err(|e| internal(&e))?;
+    Ok(Some(Principal {
+        user,
+        tenant: tenant.clone(),
+        role_key,
+        capabilities: Arc::new(capabilities),
+        modules: Arc::new(modules),
+        acting_admin: None,
+    }))
+}
+
 /// A capability a route demands, as a type (extractors cannot take values).
 pub trait Requirement {
     const RESOURCE_TYPE: ResourceType;

@@ -71,6 +71,10 @@ grants = [
     "tool.vantios-console-assign:execute", "tool.vantios-console-close:execute",
     "tool.vantios-console-reopen:execute", "tool.vantios-console-take-control:execute",
     "tool.vantios-console-return-control:execute",
+    # n8n agent (S8): POST /api/customers/from-agent acts as the user named by X-Agent-Session-User
+    # (the administrator) and needs create on Customer plus edit on the two fields it writes.
+    # Create only: no read, no edit of existing customers.
+    "customers:create", "customers.Name:edit", "customers.phone:edit",
 ]
 
 [[permission_sets]]
