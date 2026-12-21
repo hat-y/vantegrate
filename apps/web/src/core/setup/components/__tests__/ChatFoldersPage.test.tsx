@@ -150,3 +150,12 @@ describe('ChatFoldersPage layout and destructive actions', () => {
     expect(screen.queryByRole('button', { name: 'Eliminar regla WhatsApp → Ventas' })).toBeNull();
   });
 });
+
+describe('ChatFoldersPage rule channel', () => {
+  it('offers Correo as a channel and describes a rule for it in plain words', () => {
+    renderPage([{ ...rule, matchChannel: 'Email', matchNeedsHuman: false } as ChatFolderRuleDto]);
+    expect(screen.getByRole('option', { name: 'Correo' })).toBeTruthy();
+    const row = screen.getByRole('listitem', { name: 'Carpeta Ventas' });
+    expect(within(row).getByText(/viene por Correo/)).toBeTruthy();
+  });
+});

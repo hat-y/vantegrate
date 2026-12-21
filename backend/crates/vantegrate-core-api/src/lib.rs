@@ -29,6 +29,7 @@ pub mod cors;
 pub mod custom_fields;
 pub mod custom_objects;
 pub mod customers_agent;
+mod email_console;
 pub mod email_imap;
 pub mod email_intake;
 pub mod email_mailboxes;

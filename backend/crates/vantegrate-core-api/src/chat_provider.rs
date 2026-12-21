@@ -89,13 +89,15 @@ fn optional_text(value: Option<&String>, max: usize, pointer: &str, errors: &mut
 fn channel_of(raw: Option<&str>, errors: &mut Vec<FieldError>) -> ChatChannel {
     match raw {
         None => ChatChannel::Web,
-        Some(c) => ChatChannel::parse(c).unwrap_or_else(|| {
-            errors.push(invalid(
-                "/channel",
-                "must be Whatsapp, Instagram, TikTok or Web",
-            ));
-            ChatChannel::Web
-        }),
+        Some(c) => ChatChannel::parse(c)
+            .filter(|channel| !channel.is_receive_only())
+            .unwrap_or_else(|| {
+                errors.push(invalid(
+                    "/channel",
+                    "must be Whatsapp, Instagram, TikTok or Web",
+                ));
+                ChatChannel::Web
+            }),
     }
 }
 

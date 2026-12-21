@@ -42,7 +42,7 @@ use crate::error::{ApiError, code};
 use crate::modules::ConsoleLicence;
 use crate::permission_sets::{begin, internal, iso};
 
-const CHANNELS: [&str; 4] = ["Whatsapp", "Instagram", "TikTok", "Web"];
+const CHANNELS: [&str; 5] = ["Whatsapp", "Instagram", "TikTok", "Web", "Email"];
 const NO_CRITERIA: &str = "at least one match criterion is required";
 
 pub fn routes() -> Router<AppState> {

@@ -131,8 +131,27 @@ impl TenantTx {
         .await?)
     }
 
+    /// Ties documents that have no conversation yet to `conversation_id` (the email intake does it
+    /// once the mail's Console conversation exists). A document that already has one keeps it.
+    pub async fn link_arconte_documents_to_conversation(
+        &mut self,
+        document_ids: &[Uuid],
+        conversation_id: Uuid,
+    ) -> Result<u64, StoreError> {
+        Ok(sqlx::query(
+            "UPDATE arconte_documents SET conversation_id = $2 \
+             WHERE id = ANY($1) AND conversation_id IS NULL AND deleted_at IS NULL",
+        )
+        .bind(document_ids)
+        .bind(conversation_id)
+        .execute(&mut **self)
+        .await?
+        .rows_affected())
+    }
+
     /// Claims the automatic reply of a document: the first caller gets what the reply needs, any
-    /// later one (and a document without a conversation, or a deleted one) gets `None`.
+    /// later one (and a document without a conversation, a deleted one, or one whose conversation
+    /// is of a receive-only channel) gets `None`.
     pub async fn claim_arconte_reply(
         &mut self,
         id: Uuid,
@@ -141,6 +160,7 @@ impl TenantTx {
             "UPDATE arconte_documents SET reply_queued_at = clock_timestamp() \
              WHERE id = $1 AND deleted_at IS NULL AND conversation_id IS NOT NULL \
                AND reply_queued_at IS NULL \
+               AND conversation_id IN (SELECT id FROM console_conversations WHERE channel <> 'Email') \
              RETURNING conversation_id, status, document_type, letter, point_of_sale, \
                 document_number, supplier_name",
         )
