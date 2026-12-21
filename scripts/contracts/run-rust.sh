@@ -42,7 +42,7 @@ SHARD_chat=(chat_console_rust chat_folders_rust chat_ingest_rust chat_summary_ru
 SHARD_vantios_a=(vantios_base vantios_writes_confirm vantios_setup_conversations)
 SHARD_vantios_c=(vantios_writes vantios_orders_stats)
 SHARD_vantios_b=(vantios_permissions vantios_knowledge vantios_attachments vantios_voice arconte_rust
-  arconte_documents_rust arconte_intake_rust arconte_console_rust email_intake_rust)
+  arconte_documents_rust arconte_intake_rust arconte_console_rust email_intake_rust email_imap_rust)
 
 if [[ "${CONTRACT_SHARD_LIST:-}" == 1 ]]; then printf '%s\n' "${SHARD_NAMES[@]}"; exit 0; fi
 
@@ -205,6 +205,39 @@ for _ in $(seq 1 40); do
   grep -q listening "$LOG_DIR/smtp_sink.log" 2>/dev/null && break
   sleep 0.25
 done
+# TLS of the IMAP stand-in (email_imap_rust): a throwaway CA and a server certificate for
+# 127.0.0.1/localhost, made here per run in the scratch directory (never committed). The main server
+# trusts the CA through EMAIL_IMAP_CA_FILE (an extra trust anchor; TLS stays mandatory); the test
+# process serves the stand-in with the server certificate from IMAP_TEST_TLS_DIR. Only the main
+# server gets EMAIL_IMAP_ALLOW_PRIVATE_HOSTS=true (tests/dev only: the stand-in is on loopback); the
+# limits server keeps the default (internal hosts refused: the SSRF cases of email_imap_rust).
+IMAP_TLS_DIR="$LOG_DIR/imap-tls"
+mkdir -p "$IMAP_TLS_DIR"
+cat >"$IMAP_TLS_DIR/ca.cnf" <<'CNF'
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = Vantegrate contract tests CA
+[ext]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign
+CNF
+cat >"$IMAP_TLS_DIR/server.cnf" <<'CNF'
+subjectAltName = DNS:localhost,IP:127.0.0.1
+basicConstraints = CA:FALSE
+keyUsage = digitalSignature
+extendedKeyUsage = serverAuth
+CNF
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+  -keyout "$IMAP_TLS_DIR/ca-priv.pem" -out "$IMAP_TLS_DIR/ca.pem" -config "$IMAP_TLS_DIR/ca.cnf" 2>/dev/null
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=localhost" \
+  -keyout "$IMAP_TLS_DIR/server-priv.pem" -out "$IMAP_TLS_DIR/server.csr" 2>/dev/null
+openssl x509 -req -in "$IMAP_TLS_DIR/server.csr" -CA "$IMAP_TLS_DIR/ca.pem" -CAkey "$IMAP_TLS_DIR/ca-priv.pem" \
+  -CAcreateserial -out "$IMAP_TLS_DIR/server.pem" -days 30 -extfile "$IMAP_TLS_DIR/server.cnf" 2>/dev/null
+export IMAP_TEST_TLS_DIR="$IMAP_TLS_DIR"
+
 SMTP_SERVER_ENV=(SMTP_HOST="$HOST" SMTP_PORT="$SMTP_SINK_PORT" SMTP_SECURITY=none
   SMTP_USERNAME=sink-user SMTP_PASSWORD=sink-password-for-tests-only
   SMTP_FROM="Vantegrate <noreply@vantegrate.test>")
@@ -226,7 +259,7 @@ start_server() {
     -u META_GRAPH_BASE_URL -u META_TIMEOUT_MS -u CHAT_DISPATCH_ENABLED -u CHAT_DISPATCH_POLL_MS \
     -u CHAT_DISPATCH_BACKOFF_BASE_MS -u WEB_CHAT_RATE_WINDOW_SECS -u WEB_CHAT_SEND_IP_MAX \
     -u WEB_CHAT_SEND_SESSION_MAX -u WEB_CHAT_READ_IP_MAX -u WEB_CHAT_READ_SESSION_MAX \
-    -u CORS_ALLOWED_ORIGINS -u EMAIL_INBOUND_ADDRESS \
+    -u CORS_ALLOWED_ORIGINS -u EMAIL_INBOUND_ADDRESS -u EMAIL_IMAP_ENABLED -u EMAIL_IMAP_CA_FILE -u EMAIL_IMAP_ALLOW_PRIVATE_HOSTS \
     -u SMTP_HOST -u SMTP_PORT -u SMTP_SECURITY -u SMTP_USERNAME -u SMTP_PASSWORD -u SMTP_FROM \
     -u SMTP_TIMEOUT_MS -u PUBLIC_WEB_URL_TEMPLATE -u PASSWORD_FORGOT_IP_MAX_REQUESTS \
     -u PASSWORD_FORGOT_IP_WINDOW_SECS -u PASSWORD_FORGOT_EMAIL_MAX_REQUESTS \
@@ -265,6 +298,7 @@ start_server main "$PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MA
   N8N_ARCONTE_WEBHOOK_URL="http://$HOST:$ARCONTE_STUB_PORT/webhook/arconte" N8N_ARCONTE_TIMEOUT_MS=1500 \
   N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HMAC_KEY" \
   CORS_ALLOWED_ORIGINS="$CORS_TEST_ORIGIN" EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
+  EMAIL_IMAP_CA_FILE="$IMAP_TLS_DIR/ca.pem" EMAIL_IMAP_ALLOW_PRIVATE_HOSTS=true \
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" "${SMTP_SERVER_ENV[@]}" \
   CHAT_OPENROUTER_URL="http://$HOST:$OPENROUTER_STUB_PORT" CHAT_OPENROUTER_KEY="$OPENROUTER_KEY_FAKE" \
   CHAT_OPENROUTER_MODEL="stub/summary-model" CHAT_OPENROUTER_TIMEOUT_MS=2000 \
@@ -285,7 +319,9 @@ SERVER_LOG="$LOG_DIR/main.log"
 # stays without the Arconte webhook (that is the 503 case) and without the chat batch window (only
 # the enqueuing server reads it). Tiny public web-chat budgets (T64, D59; 60 s window) are what
 # chat_web_rust's limits tests count against: they hard-code these numbers.
-start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1 \
+# EMAIL_IMAP_ENABLED=false: the limits and dispatch servers share the database but neither have the
+# IMAP stand-in's CA nor read mailboxes, so they must not claim the `email-imap` jobs (email_imap_rust).
+start_server limits "$LIMITS_PORT" TRUSTED_PROXIES=127.0.0.1 EMAIL_IMAP_ENABLED=false \
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" \
   META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=false \
   WEB_CHAT_SEND_IP_MAX=6 WEB_CHAT_SEND_SESSION_MAX=3 WEB_CHAT_READ_IP_MAX=5 WEB_CHAT_READ_SESSION_MAX=3
@@ -576,7 +612,7 @@ echo "[rust] chat_dispatch_rust (outbound dispatcher: operator and bot replies t
 start_server dispatch "$DISPATCH_PORT" LOGIN_RATE_IP_MAX_ATTEMPTS=1000000 LOGIN_RATE_EMAIL_MAX_FAILURES=1000000 \
   CHANNEL_SECRETS_KEY="$CHANNEL_SECRETS_KEY_FAKE" "${SMTP_SERVER_ENV[@]}" \
   N8N_WEBHOOK_URL="http://$HOST:$CHAT_STUB_PORT/webhook/chat" CHAT_BATCH_WINDOW_MS=1000 \
-  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=true \
+  META_GRAPH_BASE_URL="http://$HOST:$META_STUB_PORT/v25.0" CHAT_DISPATCH_ENABLED=true EMAIL_IMAP_ENABLED=false \
   CHAT_DISPATCH_POLL_MS=250 CHAT_DISPATCH_BACKOFF_BASE_MS=500 \
   WEB_CHAT_SEND_IP_MAX=1000000 WEB_CHAT_SEND_SESSION_MAX=1000000 \
   WEB_CHAT_READ_IP_MAX=1000000 WEB_CHAT_READ_SESSION_MAX=1000000
@@ -629,6 +665,16 @@ N8N_PROVIDER_TOKEN="$N8N_PROVIDER_TOKEN" N8N_PROVIDER_HMAC_KEY="$N8N_PROVIDER_HM
 EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
 CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
   perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test email_intake_rust -- --ignored --test-threads=1
+fi
+
+if step email_imap_rust; then
+echo "[rust] email_imap_rust (direct IMAP reading: stand-in IMAP server over TLS, new mail ingested, UIDs not re-read, mailbox never modified (read-only commands only), UIDVALIDITY reset, failing delivery keeps the cursor, credential never exposed, grant, tenant isolation, scheduled poll)"
+TENANCY_BASE_URL="http://$HOST:$PORT" TENANCY_ADMIN_DATABASE_URL="$ADMIN_URL" \
+LIMITS_BASE_URL="http://$HOST:$LIMITS_PORT" \
+ARCONTE_STUB_ADDR="$HOST:$ARCONTE_STUB_PORT" \
+EMAIL_INBOUND_ADDRESS="$EMAIL_INBOUND_ADDRESS_FAKE" \
+CONTRACT_USERNAME="$CONTRACT_USERNAME" CONTRACT_PASSWORD="$CONTRACT_PASSWORD" \
+  perl -e 'alarm 600; exec @ARGV' cargo test -p vantegrate-integration-tests --test email_imap_rust -- --ignored --test-threads=1
 fi
 
 if step orders_rust; then

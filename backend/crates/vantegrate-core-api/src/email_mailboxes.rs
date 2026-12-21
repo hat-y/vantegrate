@@ -5,6 +5,13 @@
 //! * `GET|PUT|DELETE /api/v1/admin/email-mailboxes/{id}`
 //! * `GET /api/v1/admin/email-mailboxes/{id}/messages`
 //!
+//! * `PUT /api/v1/admin/email-mailboxes/{id}/imap` (turns direct IMAP reading of the client's own
+//!   mailbox on or off; see [`crate::email_imap`]) and `POST .../{id}/imap/test` ("probar
+//!   conexión": connects, logs in and opens the folder read-only; 200 `{ok: true}` or 502
+//!   `EMAIL_IMAP_TEST_FAILED` with a generic message). The mailbox DTO carries the reading's status
+//!   (`imap`: enabled, host, port, folder, credential key, last poll, last error); the secret is
+//!   the one of Setup > Credenciales externas and is never returned.
+//!
 //! All of it needs the grant `tool.email-mailbox:execute` (403 `FORBIDDEN`, no `setup:manage`
 //! needed) and nothing else: a tenant without the Arconte licence may still prepare its mailboxes.
 //! Nothing secret is stored: the mail reaches a mailbox by forwarding to its alias. An unknown or
@@ -19,20 +26,22 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post, put};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 use vantegrate_core_store::TenantTx;
 use vantegrate_core_store::email_mailboxes::{
-    MailboxChanges, MailboxRow, MailboxWriteError, MessageRow, NewMailbox,
+    ImapConfig, MailboxChanges, MailboxRow, MailboxWriteError, MessageRow, NewMailbox,
 };
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
 use vantegrate_core_types::FieldError;
 use vantegrate_core_types::email_mailbox::{
-    EmailDiscardedDto, EmailMailboxDto, EmailMailboxesDto, EmailMessageDto, EmailMessagesDto,
-    MAX_LOCAL_PART, PLATFORM_MAX_ATTACHMENT_BYTES, PLATFORM_MAX_ATTACHMENTS, PURPOSES,
-    TOOL_EMAIL_MAILBOX, is_valid_key, normalize_address,
+    EmailDiscardedDto, EmailImapStatusDto, EmailImapTestDto, EmailMailboxDto, EmailMailboxesDto,
+    EmailMessageDto, EmailMessagesDto, IMAP_DEFAULT_FOLDER, IMAP_DEFAULT_PORT, MAX_LOCAL_PART,
+    PLATFORM_MAX_ATTACHMENT_BYTES, PLATFORM_MAX_ATTACHMENTS, PURPOSES, TOOL_EMAIL_MAILBOX,
+    is_internal_ip, is_valid_imap_host, is_valid_key, normalize_address,
 };
+use vantegrate_core_types::external_credentials::{AUTH_TYPE_BASIC, is_valid_credential_key};
 use vantegrate_core_types::grants::{Action, ResourceType};
 
 use crate::app::AppState;
@@ -50,6 +59,8 @@ pub fn routes() -> Router<AppState> {
         .route("/", get(list).post(create))
         .route("/{id}", get(read).put(replace).delete(remove))
         .route("/{id}/messages", get(messages))
+        .route("/{id}/imap", put(imap_update))
+        .route("/{id}/imap/test", post(imap_test))
 }
 
 fn require(principal: &Principal) -> Result<(), ApiError> {
@@ -96,11 +107,36 @@ fn audit_summary(row: &MailboxRow) -> Value {
     })
 }
 
+/// The IMAP reading of a mailbox as its audit row keeps it: where and with which credential KEY,
+/// never a secret.
+fn imap_summary(row: &MailboxRow) -> Value {
+    serde_json::json!({
+        "key": row.key,
+        "imap": {
+            "enabled": row.imap_enabled,
+            "host": row.imap_host,
+            "port": row.imap_port,
+            "folder": row.imap_folder,
+            "credential": row.imap_credential,
+        },
+    })
+}
+
 const AUDIT_SECTION: &str = "email_mailboxes";
 const AUDIT_TARGET: &str = "email_mailbox";
 
 fn dto(config: &Config, tenant_slug: &str, row: MailboxRow) -> EmailMailboxDto {
+    let imap = EmailImapStatusDto {
+        enabled: row.imap_enabled,
+        host: row.imap_host.clone(),
+        port: row.imap_port,
+        folder: row.imap_folder.clone(),
+        credential: row.imap_credential.clone(),
+        last_polled_at: row.imap_last_polled_at.map(iso),
+        last_error: row.imap_last_error.clone(),
+    };
     EmailMailboxDto {
+        imap: Some(imap),
         alias_address: alias_address(config, tenant_slug, &row.key),
         id: row.id.to_string(),
         key: row.key,
@@ -323,6 +359,10 @@ fn write_error(e: MailboxWriteError) -> ApiError {
             code::EMAIL_ADDRESS_TAKEN,
             "Esa dirección ya está en uso por otra casilla",
         ),
+        MailboxWriteError::ImapIncomplete => ApiError::validation(vec![field(
+            "/ownAddress",
+            "No se puede quitar la dirección propia mientras la lectura IMAP está activa: desactivala primero.",
+        )]),
         MailboxWriteError::Store(e) => internal(&e),
     }
 }
@@ -336,7 +376,12 @@ async fn audit(
     before: Option<&MailboxRow>,
     after: Option<&MailboxRow>,
 ) -> Result<(), ApiError> {
-    let (before, after) = (before.map(audit_summary), after.map(audit_summary));
+    let summary = if action == "update_imap" {
+        imap_summary
+    } else {
+        audit_summary
+    };
+    let (before, after) = (before.map(summary), after.map(summary));
     tx.insert_setup_audit(&SetupAuditEntry {
         actor: principal.user.id,
         action,
@@ -506,6 +551,230 @@ async fn messages(
     Ok(Json(EmailMessagesDto {
         messages: rows.into_iter().map(message_dto).collect(),
     }))
+}
+
+// ---- Direct IMAP reading --------------------------------------------------------------------
+
+/// The IMAP reading configuration of a write, validated.
+struct ImapFields {
+    enabled: bool,
+    host: Option<String>,
+    port: i32,
+    folder: String,
+    credential: Option<String>,
+}
+
+fn parse_imap(body: &Bytes, allow_private_hosts: bool) -> Result<ImapFields, ApiError> {
+    let map = object(body)?;
+    let mut errors = Vec::new();
+    let enabled = match map.get("enabled") {
+        Some(Value::Bool(b)) => *b,
+        _ => {
+            errors.push(field("/enabled", "Tiene que ser verdadero o falso."));
+            false
+        }
+    };
+    let host = match map.get("host") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s.trim().is_empty() => None,
+        Some(Value::String(s)) if is_valid_imap_host(&s.trim().to_lowercase()) => {
+            let host = s.trim().to_lowercase();
+            // A literal address is judged now; a name is judged (resolved) when it is used.
+            let internal = host.parse::<std::net::IpAddr>().is_ok_and(is_internal_ip);
+            if internal && !allow_private_hosts {
+                errors.push(field(
+                    "/host",
+                    "Ese servidor no es una dirección pública: usá el nombre o la IP pública del servidor de correo.",
+                ));
+                None
+            } else {
+                Some(host)
+            }
+        }
+        Some(_) => {
+            errors.push(field(
+                "/host",
+                "No es un servidor válido: usá solo el nombre (por ejemplo imap.gmail.com), sin puerto ni https://.",
+            ));
+            None
+        }
+    };
+    let port = match map.get("port") {
+        None | Some(Value::Null) => IMAP_DEFAULT_PORT,
+        Some(v) => match v.as_i64().and_then(|n| i32::try_from(n).ok()) {
+            Some(n) if (1..=65535).contains(&n) => n,
+            _ => {
+                errors.push(field("/port", "Tiene que ser un número entre 1 y 65535."));
+                IMAP_DEFAULT_PORT
+            }
+        },
+    };
+    let folder = match map.get("folder") {
+        None | Some(Value::Null) => IMAP_DEFAULT_FOLDER.to_string(),
+        Some(Value::String(s))
+            if (1..=255).contains(&s.chars().count()) && !s.chars().any(char::is_control) =>
+        {
+            s.clone()
+        }
+        Some(_) => {
+            errors.push(field(
+                "/folder",
+                "La carpeta es obligatoria (hasta 255 caracteres, sin saltos de línea).",
+            ));
+            IMAP_DEFAULT_FOLDER.to_string()
+        }
+    };
+    let credential = match map.get("credential") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s.trim().is_empty() => None,
+        Some(Value::String(s)) if is_valid_credential_key(s.trim()) => Some(s.trim().to_string()),
+        Some(_) => {
+            errors.push(field(
+                "/credential",
+                "El identificador solo admite minúsculas, números, '_' o '-' (1 a 48 caracteres).",
+            ));
+            None
+        }
+    };
+    if enabled && errors.iter().all(|e| e.pointer != "/host") && host.is_none() {
+        errors.push(field(
+            "/host",
+            "El servidor es obligatorio para activar la lectura.",
+        ));
+    }
+    if enabled && errors.iter().all(|e| e.pointer != "/credential") && credential.is_none() {
+        errors.push(field(
+            "/credential",
+            "La credencial es obligatoria para activar la lectura.",
+        ));
+    }
+    if !errors.is_empty() {
+        return Err(ApiError::validation(errors));
+    }
+    Ok(ImapFields {
+        enabled,
+        host,
+        port,
+        folder,
+        credential,
+    })
+}
+
+/// `PUT /{id}/imap`: turns direct IMAP reading on or off and points it at a server, a folder and a
+/// `basic` credential of Setup > Credenciales externas (checked to exist, never read here).
+/// Enabling needs the mailbox's own address. Starting it, or pointing it at another server, folder
+/// or credential, forgets the cursor: only mail that arrives afterwards is read.
+async fn imap_update(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<EmailMailboxDto>, ApiError> {
+    require(&principal)?;
+    let id = parse_id(&id)?;
+    let fields = parse_imap(&body, state.config.email_imap_allow_private_hosts)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    let before = tx
+        .find_email_mailbox(id)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    let mut errors = Vec::new();
+    if fields.enabled && before.own_address.is_none() {
+        errors.push(field(
+            "/enabled",
+            "La lectura IMAP necesita la dirección propia de la casilla: cargala primero.",
+        ));
+    }
+    if let Some(credential) = fields.credential.as_deref() {
+        let stored = tx
+            .external_credential_statuses()
+            .await
+            .map_err(|e| internal(&e))?;
+        let usable = stored.iter().any(|s| {
+            s.provider == credential && s.auth_type == AUTH_TYPE_BASIC && s.username.is_some()
+        });
+        if !usable {
+            errors.push(field(
+                "/credential",
+                "No hay una credencial de tipo «basic» con usuario con ese identificador en Credenciales externas.",
+            ));
+        }
+    }
+    if !errors.is_empty() {
+        return Err(ApiError::validation(errors));
+    }
+    let moved = !before.imap_enabled
+        || before.imap_host != fields.host
+        || before.imap_port != fields.port
+        || before.imap_folder != fields.folder
+        || before.imap_credential != fields.credential;
+    let row = tx
+        .set_email_mailbox_imap(
+            id,
+            &ImapConfig {
+                enabled: fields.enabled,
+                host: fields.host.as_deref(),
+                port: fields.port,
+                folder: &fields.folder,
+                credential: fields.credential.as_deref(),
+            },
+            fields.enabled && moved,
+        )
+        .await
+        .map_err(write_error)?
+        .ok_or_else(not_found)?;
+    audit(
+        &mut tx,
+        &principal,
+        "update_imap",
+        &row.key,
+        Some(&before),
+        Some(&row),
+    )
+    .await?;
+    tx.commit().await.map_err(|e| internal(&e))?;
+    Ok(Json(dto(&state.config, principal.tenant.slug(), row)))
+}
+
+/// `POST /{id}/imap/test`: "probar conexión" with the saved configuration. Reads nothing and
+/// changes nothing in the client's mailbox; the failure is one generic message.
+async fn imap_test(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<String>,
+) -> Result<Json<EmailImapTestDto>, ApiError> {
+    require(&principal)?;
+    let id = parse_id(&id)?;
+    let row = {
+        let mut tx = begin(&state, &principal.tenant).await?;
+        tx.find_email_mailbox(id)
+            .await
+            .map_err(|e| internal(&e))?
+            .ok_or_else(not_found)?
+    };
+    let (Some(host), Some(credential)) = (row.imap_host.as_deref(), row.imap_credential.as_deref())
+    else {
+        return Err(ApiError::conflict(
+            code::EMAIL_IMAP_NOT_CONFIGURED,
+            "Primero configurá el servidor y la credencial de la lectura IMAP",
+        ));
+    };
+    let endpoint = crate::email_imap::Endpoint {
+        host,
+        port: u16::try_from(row.imap_port).unwrap_or(993),
+        folder: &row.imap_folder,
+    };
+    crate::email_imap::check_connection(&state, &principal.tenant, &endpoint, credential)
+        .await
+        .map_err(|failure| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                code::EMAIL_IMAP_TEST_FAILED,
+                failure.message(),
+            )
+        })?;
+    Ok(Json(EmailImapTestDto { ok: true }))
 }
 
 #[cfg(test)]

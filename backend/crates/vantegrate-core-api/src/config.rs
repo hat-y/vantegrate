@@ -106,6 +106,17 @@ pub struct Config {
     /// alias `<local>+<tenant slug>.<key>@<domain>` in it. `None` = no alias is offered or
     /// resolved (own addresses still work).
     pub email_inbound_address: Option<String>,
+    /// Whether this instance polls the clients' IMAP mailboxes (`EMAIL_IMAP_ENABLED`, default
+    /// true): the scheduler and the `email-imap` handler run only where it is on. Every instance of
+    /// a deployment shares the settings the reader needs (the master key above, the CA file below).
+    pub email_imap_enabled: bool,
+    /// Extra trust anchors for IMAP servers (`EMAIL_IMAP_CA_FILE`, PEM): a private CA of the
+    /// operator's. The public web roots always apply; this never turns TLS off.
+    pub email_imap_ca_file: Option<std::path::PathBuf>,
+    /// `EMAIL_IMAP_ALLOW_PRIVATE_HOSTS` (default false): lets an IMAP host be loopback, private or
+    /// link-local. **Tests and local development only** (the contract servers talk to a loopback
+    /// stand-in); a deployment never sets it: the reader refuses internal addresses (SSRF).
+    pub email_imap_allow_private_hosts: bool,
     /// Master key of the per-tenant channel credentials (T69, ADR-0001 D53); `None` = channel
     /// integrations are not configured (their credential routes answer 503, nothing panics).
     pub channel_keys: Option<Arc<SecretKeys>>,
@@ -248,6 +259,11 @@ impl Config {
                 })?,
             ),
         };
+        let email_imap_enabled = flag(&get, "EMAIL_IMAP_ENABLED", true)?;
+        let email_imap_allow_private_hosts = flag(&get, "EMAIL_IMAP_ALLOW_PRIVATE_HOSTS", false)?;
+        let email_imap_ca_file = get("EMAIL_IMAP_CA_FILE")
+            .filter(|v| !v.is_empty())
+            .map(std::path::PathBuf::from);
         let outbound = OutboundConfig::from_lookup(&get).map_err(|e| ConfigError::Invalid {
             name: e.name,
             reason: e.reason,
@@ -341,6 +357,9 @@ impl Config {
             web_chat_limits,
             provider_gate: Arc::new(provider_gate),
             email_inbound_address,
+            email_imap_enabled,
+            email_imap_ca_file,
+            email_imap_allow_private_hosts,
             database_url: Secret(required(&get, "DATABASE_URL")?),
             database_pool_max,
             bind_addr,
