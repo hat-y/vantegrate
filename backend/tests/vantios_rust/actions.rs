@@ -936,6 +936,27 @@ async fn edit_fields_never_proposes_a_field_the_person_cannot_edit() {
     assert_eq!(pending_count(me).await, 0);
     assert_eq!(doc_fields(doc).await, before);
 
+    // A hidden field is refused the same with its stored value as with another one: no oracle.
+    let refusal = |p: &Proposal| p.events[1].data["summary"].as_str().unwrap().to_string();
+    let same = propose_edit(
+        &token,
+        &json!({"id": doc, "fields": {"supplierName": "Proveedor reservado"}}),
+    )
+    .await;
+    let other = propose_edit(
+        &token,
+        &json!({"id": doc, "fields": {"supplierName": "Otro"}}),
+    )
+    .await;
+    assert!(same.action.is_empty() && other.action.is_empty());
+    assert!(
+        refusal(&same).contains("/supplierName"),
+        "{}",
+        refusal(&same)
+    );
+    assert_eq!(refusal(&same), refusal(&other));
+    assert_eq!(pending_count(me).await, 0);
+
     // What the person may edit works, and its card shows nothing else of the document.
     let p = propose_edit(
         &token,

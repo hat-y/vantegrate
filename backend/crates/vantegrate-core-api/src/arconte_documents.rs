@@ -1725,6 +1725,16 @@ pub(crate) fn parse_patch(body: &Map<String, Value>) -> Result<Patch, ApiError> 
     Ok(Patch { edits, lines })
 }
 
+impl Patch {
+    /// Every field the body names, changed or not, `lines` included.
+    fn named(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.edits
+            .iter()
+            .map(|(s, _)| s.api)
+            .chain(self.lines.as_ref().map(|_| LINES_FIELD))
+    }
+}
+
 /// What a patch would change on a document as it is now.
 struct Plan {
     changed: Vec<(&'static Spec, PatchValue)>,
@@ -1849,6 +1859,9 @@ pub(crate) async fn preview_patch(
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
     editable_status(&row)?;
+    // A field the person cannot read is refused before its value is compared with the stored one,
+    // so equal and different guesses answer the same.
+    require_field_read(principal, patch.named())?;
     let plan = plan_patch(tx, &row, &patch).await?;
     require_field_edit(principal, plan.touched())?;
     let mut changes: Vec<FieldChange> = plan
@@ -1912,6 +1925,7 @@ pub(crate) async fn patch_in_tx(
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
     editable_status(&row)?;
+    require_field_read(principal, patch.named())?;
     if let Some(seen) = expected
         && (row.updated_at != seen.updated_at
             || seen

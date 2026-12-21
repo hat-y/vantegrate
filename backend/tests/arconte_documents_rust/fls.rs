@@ -72,8 +72,13 @@ async fn a_field_without_edit_is_refused_and_nothing_is_written() {
         "a refused edit writes nothing, not even the allowed field"
     );
 
-    // A refused field that holds the same value is not a change: allowed (nothing to protect).
-    let same = patch(ACME, &doc_path(id), &user, json!({"currency": "ARS"})).await;
+    // A field that is readable but not editable and holds the same value is not a change: allowed.
+    let reader = user_with_fields(
+        &OBJECT_EDIT,
+        &[("supplierName", "edit"), ("currency", "read")],
+    )
+    .await;
+    let same = patch(ACME, &doc_path(id), &reader, json!({"currency": "ARS"})).await;
     same.ok(200);
 
     // Lines are one field of their own.
@@ -109,6 +114,57 @@ async fn a_field_without_edit_is_refused_and_nothing_is_written() {
         .await
         .problem(403, "FIELD_PERMISSION", None);
     assert_eq!(stored(other).await, before);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_hidden_field_is_no_value_oracle_for_patch() {
+    let (id, _) = insert_doc(ACME, &Seed::new("review").supplier("Proveedor reservado")).await;
+    // Object edit, `:edit` on the CAE only: the supplier is hidden, the currency readable.
+    let user = user_with_fields(&OBJECT_EDIT, &[("cae", "edit"), ("currency", "read")]).await;
+    let before = stored(id).await;
+    let confidence = |id| async move {
+        sqlx::query_scalar::<_, String>(
+            "SELECT field_confidence::text FROM arconte_documents WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+    };
+    let conf = confidence(id).await;
+
+    let guess = |v: Value| json!({ "supplierName": v });
+    let equal = patch(
+        ACME,
+        &doc_path(id),
+        &user,
+        guess(json!("Proveedor reservado")),
+    )
+    .await;
+    let equal = equal.problem(403, "FIELD_PERMISSION", None);
+    let other = patch(ACME, &doc_path(id), &user, guess(json!("otro"))).await;
+    let other = other.problem(403, "FIELD_PERMISSION", None);
+    let (mut equal_body, mut other_body) = (equal.clone(), other.clone());
+    equal_body.as_object_mut().unwrap().remove("traceId");
+    other_body.as_object_mut().unwrap().remove("traceId");
+    assert_eq!(
+        equal_body, other_body,
+        "equal and different guesses answer alike"
+    );
+    assert_eq!(equal["errors"][0]["pointer"], "/supplierName");
+
+    // The line items are one hidden field too, whatever they hold.
+    patch(ACME, &doc_path(id), &user, json!({"lines": []}))
+        .await
+        .problem(403, "FIELD_PERMISSION", None);
+    assert_eq!(stored(id).await, before);
+    assert_eq!(confidence(id).await, conf);
+
+    // Readable but not editable, unchanged: still accepted.
+    patch(ACME, &doc_path(id), &user, json!({"currency": "ARS"}))
+        .await
+        .ok(200);
 }
 
 #[tokio::test]
