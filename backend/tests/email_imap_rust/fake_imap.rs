@@ -37,6 +37,12 @@ struct State {
     commands: Vec<String>,
     /// How many mails were downloaded (`BODY...[]`), per UID.
     downloads: Vec<u32>,
+    /// The server leaves `RFC822.SIZE` out of its answers (it omits it, or cannot be trusted).
+    hide_sizes: bool,
+    /// UIDs whose FETCH answer carries no body at all (a broken answer, not an empty message).
+    no_body: BTreeSet<u32>,
+    /// Bytes of body sent per download, by UID.
+    sent: Vec<(u32, usize)>,
     /// TCP connections accepted (TLS or not).
     connections: usize,
     /// Bumped by every change the test makes; a session remembers the one it started with.
@@ -84,6 +90,9 @@ impl FakeImap {
             seen: BTreeSet::new(),
             commands: Vec::new(),
             downloads: Vec::new(),
+            hide_sizes: false,
+            no_body: BTreeSet::new(),
+            sent: Vec::new(),
             connections: 0,
             version: 0,
             finished: Vec::new(),
@@ -153,6 +162,34 @@ impl FakeImap {
     /// TCP connections the server has accepted so far.
     pub(crate) fn connections(&self) -> usize {
         self.state.lock().unwrap().connections
+    }
+
+    /// From now on the server leaves `RFC822.SIZE` out of its answers.
+    pub(crate) fn hide_sizes(&self) {
+        self.change(|s| s.hide_sizes = true);
+    }
+
+    /// The FETCH answer for `uid` carries no body (`true`), or does again (`false`).
+    pub(crate) fn omit_body(&self, uid: u32, omit: bool) {
+        self.change(|s| {
+            if omit {
+                s.no_body.insert(uid);
+            } else {
+                s.no_body.remove(&uid);
+            }
+        });
+    }
+
+    /// The most body bytes the server sent for one download.
+    pub(crate) fn max_sent(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap()
+            .sent
+            .iter()
+            .map(|(_, n)| *n)
+            .max()
+            .unwrap_or(0)
     }
 
     pub(crate) fn commands(&self) -> Vec<String> {
@@ -384,21 +421,49 @@ fn uid_command(s: &mut State, words: &[String]) -> Reply {
                 }
                 let seq = seq + 1;
                 if body_item {
-                    let raw = s.messages[&uid].raw.clone();
-                    s.downloads.push(uid);
+                    if !items.contains("BODY.PEEK[]<") || items.contains("BODY.PEEK[]<0.") {
+                        s.downloads.push(uid); // once per mail: its first piece
+                    }
+                    if s.no_body.contains(&uid) {
+                        out.extend_from_slice(format!("* {seq} FETCH (UID {uid})\r\n").as_bytes());
+                        continue;
+                    }
+                    let mut raw = s.messages[&uid].raw.clone();
+                    // `BODY.PEEK[]<offset.n>`: at most n bytes from `offset`.
+                    let partial = items
+                        .split_once("BODY.PEEK[]<")
+                        .and_then(|(_, rest)| rest.split_once('>'))
+                        .and_then(|(range, _)| range.split_once('.'))
+                        .and_then(|(o, n)| {
+                            Some((o.parse::<usize>().ok()?, n.parse::<usize>().ok()?))
+                        });
+                    let name = if let Some((offset, n)) = partial {
+                        raw = raw
+                            .get(offset.min(raw.len())..)
+                            .unwrap_or_default()
+                            .to_vec();
+                        raw.truncate(n);
+                        format!("BODY[]<{offset}>")
+                    } else {
+                        "BODY[]".to_string()
+                    };
+                    s.sent.push((uid, raw.len()));
                     if !peek {
                         s.seen.insert(uid);
                     }
                     out.extend_from_slice(
-                        format!("* {seq} FETCH (UID {uid} BODY[] {{{}}}\r\n", raw.len()).as_bytes(),
+                        format!("* {seq} FETCH (UID {uid} {name} {{{}}}\r\n", raw.len()).as_bytes(),
                     );
                     out.extend_from_slice(&raw);
                     out.extend_from_slice(b")\r\n");
                 } else {
                     let size = s.messages[&uid].announced;
-                    out.extend_from_slice(
-                        format!("* {seq} FETCH (UID {uid} RFC822.SIZE {size})\r\n").as_bytes(),
-                    );
+                    let line = if s.hide_sizes {
+                        format!("* {seq} FETCH (UID {uid})\r\n")
+                    } else {
+                        format!("* {seq} FETCH (UID {uid} RFC822.SIZE {size})\r\n")
+                    };
+                    out.extend_from_slice(line.as_bytes());
                 }
             }
             ok(out, "FETCH completed")

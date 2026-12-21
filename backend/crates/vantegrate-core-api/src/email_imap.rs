@@ -15,7 +15,10 @@
 //! * `last_uid` advances only after `ingest` returned `Ok` for that mail; a mail that fails stops
 //!   the batch and is retried by the next poll (at-least-once; `ingest` is idempotent by
 //!   (mailbox, message-id)). At most [`BATCH_MAX`] mails per poll; a mail above
-//!   [`MAX_RAW_MESSAGE_BYTES`] is skipped (and noted) without being downloaded.
+//!   [`MAX_RAW_MESSAGE_BYTES`] is skipped and noted (announced size, or, when the server omits or
+//!   lies about `RFC822.SIZE`, the bounded 1 MiB `BODY.PEEK[]<offset.n>` pieces stop one byte past the
+//!   ceiling) and the cursor goes past it. An answer with no body at all (not an empty message) stops
+//!   the batch with the cursor before it; an empty message is delivered like any other.
 //!
 //! **Recipient.** IMAP has no SMTP envelope, so `ingest` gets the mailbox's own address.
 //!
@@ -456,23 +459,37 @@ async fn poll_session(
     let recipients = [target.own_address.clone()];
     let mut outcome = Outcome::default();
     for uid in uids {
-        if sizes
+        let announced_too_large = sizes
             .get(&uid)
-            .is_some_and(|s| usize::try_from(*s).map_or(true, |n| n > MAX_RAW_MESSAGE_BYTES))
-        {
-            outcome.notice = Some(NOTICE_TOO_LARGE);
-        } else if let Some(raw) = fetch_raw(session, uid).await?
-            && let Err(e) = ingest(state, &recipients, &raw).await
-        {
-            tracing::warn!(
-                event = "email.imap.delivery_failed",
-                tenant = %tenant.slug(),
-                mailbox = %target.id,
-                error = ?e,
-                "a mail could not be delivered; the batch stops and it is retried"
-            );
-            outcome.failure = Some(Failure::Delivery);
-            return Ok(outcome);
+            .is_some_and(|s| usize::try_from(*s).map_or(true, |n| n > MAX_RAW_MESSAGE_BYTES));
+        let fetched = if announced_too_large {
+            Fetched::TooLarge
+        } else {
+            fetch_raw(session, uid).await?
+        };
+        match fetched {
+            Fetched::Body(raw) => {
+                if let Err(e) = ingest(state, &recipients, &raw).await {
+                    tracing::warn!(
+                        event = "email.imap.delivery_failed",
+                        tenant = %tenant.slug(),
+                        mailbox = %target.id,
+                        error_code = e.code,
+                        "a mail could not be delivered; the batch stops and it is retried"
+                    );
+                    outcome.failure = Some(Failure::Delivery);
+                    return Ok(outcome);
+                }
+            }
+            Fetched::TooLarge => outcome.notice = Some(NOTICE_TOO_LARGE),
+            // The server answered the FETCH without any body: not an empty message. The cursor
+            // stays before it and nothing after it is read; the next poll asks again.
+            Fetched::NoBody => {
+                outcome.failure = Some(Failure::Protocol);
+                return Ok(outcome);
+            }
+            // Expunged between the search and the fetch: nothing to deliver.
+            Fetched::Gone => {}
         }
         // Delivered (or gone, or too large to take): the cursor moves past it.
         if !save_cursor(state, tenant, target, validity, i64::from(uid)).await? {
@@ -505,23 +522,78 @@ async fn sizes_of(session: &mut Session, uids: &[u32]) -> Result<HashMap<u32, u3
     }
 }
 
-/// `UID FETCH <uid> (UID BODY.PEEK[])`: the raw message, without marking it read. `None` when the
-/// server no longer has it.
-async fn fetch_raw(session: &mut Session, uid: u32) -> Result<Option<Vec<u8>>, Failure> {
-    let mut stream = within(session.uid_fetch(uid.to_string(), "(UID BODY.PEEK[])")).await?;
-    let mut raw = None;
+/// What the server gave for one UID.
+enum Fetched {
+    Body(Vec<u8>),
+    /// More than [`MAX_RAW_MESSAGE_BYTES`]: it can never be delivered.
+    TooLarge,
+    /// A FETCH answer for the UID with no body in it (not the same as an empty body).
+    NoBody,
+    /// No answer for the UID: the message is gone.
+    Gone,
+}
+
+/// Bytes asked for by one partial FETCH: keeps every answer small enough for the IMAP parser (which
+/// re-scans a literal as it grows) and each command inside its timeout.
+const CHUNK: usize = 1024 * 1024;
+
+/// One partial answer for `uid`: whether the server answered for it at all and the body part, if any.
+async fn fetch_part(
+    session: &mut Session,
+    uid: u32,
+    offset: usize,
+    len: usize,
+) -> Result<(bool, Option<Vec<u8>>), Failure> {
+    let query = format!("(UID BODY.PEEK[]<{offset}.{len}>)");
+    let mut stream = within(session.uid_fetch(uid.to_string(), query)).await?;
+    let mut answered = false;
+    let mut part = None;
     loop {
         match timeout(COMMAND_TIMEOUT, stream.next()).await {
             Ok(Some(Ok(f))) => {
                 if f.uid == Some(uid) {
-                    raw = f.body().map(<[u8]>::to_vec);
+                    answered = true;
+                    part = f.body().map(<[u8]>::to_vec);
                 }
             }
             Ok(Some(Err(e))) => return Err(classify(&e)),
-            Ok(None) => return Ok(raw),
+            Ok(None) => return Ok((answered, part)),
             Err(_) => return Err(Failure::Timeout),
         }
     }
+}
+
+/// The raw message, read in `BODY.PEEK[]<offset.n>` pieces (PEEK: never marks it read) and never
+/// more than the ceiling plus one byte, whatever the server announced (or left out of
+/// `RFC822.SIZE`): one byte past the ceiling means the mail is over it.
+async fn fetch_raw(session: &mut Session, uid: u32) -> Result<Fetched, Failure> {
+    let limit = MAX_RAW_MESSAGE_BYTES + 1;
+    let mut raw: Vec<u8> = Vec::new();
+    let mut first = true;
+    loop {
+        let want = CHUNK.min(limit - raw.len());
+        let (answered, part) = fetch_part(session, uid, raw.len(), want).await?;
+        let Some(part) = part else {
+            if first {
+                return Ok(if answered {
+                    Fetched::NoBody
+                } else {
+                    Fetched::Gone
+                });
+            }
+            break; // past the end of the message
+        };
+        first = false;
+        raw.extend_from_slice(&part);
+        if part.len() < want || raw.len() >= limit {
+            break;
+        }
+    }
+    Ok(if raw.len() > MAX_RAW_MESSAGE_BYTES {
+        Fetched::TooLarge
+    } else {
+        Fetched::Body(raw)
+    })
 }
 
 /// One poll of one mailbox, with its credential, from connection to logout.
@@ -605,10 +677,28 @@ async fn handle(state: AppState, ctx: JobContext) -> Result<(), JobError> {
         let mut tx = state.store.begin_tenant(&tenant).await?;
         tx.list_email_imap_targets().await?
     };
+    // One mailbox's database error must not stop the tenant's others: it is logged and the rest are
+    // polled. The job fails (retry with backoff) only when every mailbox failed.
+    let total = targets.len();
+    let mut failed = 0;
+    let mut last = None;
     for target in targets {
-        poll_one(&state, &tenant, target.id).await?;
+        if let Err(e) = poll_one(&state, &tenant, target.id).await {
+            tracing::error!(
+                event = "email.imap.mailbox_failed",
+                tenant = %tenant.slug(),
+                mailbox = %target.id,
+                error = %e,
+                "a mailbox could not be polled; the tenant's other mailboxes go on"
+            );
+            failed += 1;
+            last = Some(e);
+        }
     }
-    Ok(())
+    match last {
+        Some(e) if failed == total => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Enqueues the job of every active tenant that has an enabled mailbox and none due. Returns how

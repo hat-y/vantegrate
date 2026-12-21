@@ -75,7 +75,7 @@ async fn new_mail_is_ingested_once_and_the_mailbox_is_only_read() {
     assert_read_only(&fake);
     assert!(
         fake.commands()
-            .contains(&format!("UID FETCH {pdf_uid} (UID BODY.PEEK[])")),
+            .contains(&format!("UID FETCH {pdf_uid} (UID BODY.PEEK[]<0.1048576>)")),
         "{:?}",
         fake.commands()
     );
@@ -393,6 +393,149 @@ async fn switching_off_stops_the_reading_and_switching_on_starts_from_the_curren
         0,
         "only mail arriving after connecting is read"
     );
+    reset_mailboxes(ACME).await;
+}
+
+/// S3: the download is bounded by the reader, not by what the server announces: a server that leaves
+/// `RFC822.SIZE` out (or lies) cannot make the reader take more than the raw-size ceiling; the mail is
+/// skipped with the size notice, the cursor goes past it (it can never be delivered) and the mailbox
+/// is still only read.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+async fn a_server_that_hides_the_size_cannot_make_the_reader_download_past_the_ceiling() {
+    let ceiling = vantegrate_core_types::email_mailbox::INBOUND_EMAIL_BODY_LIMIT / 4 * 3;
+    let t = setup(ACME).await;
+    let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
+    let mb = enabled_mailbox(ACME, &t, &fake, "imap-nosize").await;
+    poll(&fake, "acme").await;
+    fake.hide_sizes();
+    let mut huge = plain_mail(&mb.own, &message_id(), "Enorme");
+    huge.extend(std::iter::repeat_n(b'a', ceiling + 1000));
+    let small_id = message_id();
+    let huge_uid = fake.add_mail(huge);
+    let small_uid = fake.add_mail(plain_mail(&mb.own, &small_id, "Chico"));
+    fake.clear_commands();
+    poll(&fake, "acme").await;
+    let c = cursor(&mb.id).await;
+    assert_eq!(
+        c.last_uid,
+        Some(i64::from(small_uid)),
+        "the cursor goes past the huge mail"
+    );
+    assert_eq!(fake.downloads(), [huge_uid, small_uid]);
+    assert!(
+        fake.max_sent() <= ceiling + 1,
+        "at most the ceiling (+1 to tell it is over) was downloaded: {}",
+        fake.max_sent()
+    );
+    assert_eq!(
+        c.error.as_deref(),
+        Some("Se omitió un correo que supera el tamaño máximo.")
+    );
+    assert_eq!(listed_mail(ACME, &t, &mb.id).await, [small_id]);
+    assert_read_only(&fake);
+    reset_mailboxes(ACME).await;
+}
+
+/// S3: a genuinely empty message is delivered like any other, but an answer with no body at all is not
+/// an empty message: the cursor stays before it, the batch stops (nothing after it is read) and the
+/// next poll retries.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+async fn an_empty_message_is_delivered_but_a_missing_body_stops_the_batch_and_is_retried() {
+    let t = setup(ACME).await;
+    let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
+    let mb = enabled_mailbox(ACME, &t, &fake, "imap-nobody").await;
+    poll(&fake, "acme").await;
+    let (second_id, third_id) = (message_id(), message_id());
+    let empty = fake.add_mail(Vec::new());
+    let second = fake.add_mail(plain_mail(&mb.own, &second_id, "Sin cuerpo"));
+    let third = fake.add_mail(plain_mail(&mb.own, &third_id, "Tercero"));
+    fake.omit_body(second, true);
+    fake.clear_commands();
+    poll(&fake, "acme").await;
+    let c = cursor(&mb.id).await;
+    assert_eq!(
+        c.last_uid,
+        Some(i64::from(empty)),
+        "the empty message was delivered, the missing body was not skipped"
+    );
+    assert_eq!(
+        fake.downloads(),
+        [empty, second],
+        "the batch stopped: {third} was not read"
+    );
+    assert_eq!(
+        c.error.as_deref(),
+        Some("El servidor de correo respondió algo inesperado.")
+    );
+    assert_eq!(
+        listed_mail(ACME, &t, &mb.id).await.len(),
+        1,
+        "the empty message is listed"
+    );
+
+    fake.omit_body(second, false);
+    fake.clear_commands();
+    poll(&fake, "acme").await;
+    let c = cursor(&mb.id).await;
+    assert_eq!((c.last_uid, c.error), (Some(i64::from(third)), None));
+    let listed = listed_mail(ACME, &t, &mb.id).await;
+    assert_eq!(listed.len(), 3, "{listed:?}");
+    assert!(listed.contains(&second_id) && listed.contains(&third_id));
+    assert_read_only(&fake);
+    reset_mailboxes(ACME).await;
+}
+
+/// A database error in one mailbox of the tenant (its lease cannot be taken) must not stop the others
+/// of the same job; the mailbox that failed catches up once it works again.
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, IMAP_TEST_TLS_DIR, ARCONTE_STUB_ADDR"]
+async fn a_database_error_in_one_mailbox_does_not_stop_the_tenants_other_mailboxes() {
+    let t = setup(ACME).await;
+    let fake = FakeImap::start(IMAP_USER, IMAP_PASS).await;
+    // Mailboxes are polled in key order: the failing one goes first.
+    let a = enabled_mailbox(ACME, &t, &fake, "imap-iso-a").await;
+    let b = enabled_mailbox(ACME, &t, &fake, "imap-iso-b").await;
+    poll(&fake, "acme").await;
+    let id = message_id();
+    let uid = fake.add_mail(plain_mail("cualquiera@example.test", &id, "Para las dos"));
+
+    sqlx::raw_sql(
+        "DROP TRIGGER IF EXISTS imap_test_lease_fail ON email_mailboxes; \
+         DROP FUNCTION IF EXISTS imap_test_lease_fail(); \
+         CREATE FUNCTION imap_test_lease_fail() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'imap test failure'; END $$; \
+         CREATE TRIGGER imap_test_lease_fail BEFORE UPDATE OF imap_poll_lease_until \
+         ON email_mailboxes FOR EACH ROW WHEN (NEW.key = 'imap-iso-a') \
+         EXECUTE FUNCTION imap_test_lease_fail()",
+    )
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    poll(&fake, "acme").await;
+    let (ca, cb) = (cursor(&a.id).await, cursor(&b.id).await);
+    assert_eq!(
+        cb.last_uid,
+        Some(i64::from(uid)),
+        "the second mailbox was read"
+    );
+    assert_eq!(
+        listed_mail(ACME, &t, &b.id).await,
+        std::slice::from_ref(&id)
+    );
+    assert_eq!(ca.last_uid, Some(0), "the first one could not be polled");
+
+    sqlx::raw_sql(
+        "DROP TRIGGER IF EXISTS imap_test_lease_fail ON email_mailboxes; \
+         DROP FUNCTION IF EXISTS imap_test_lease_fail()",
+    )
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    poll(&fake, "acme").await;
+    assert_eq!(cursor(&a.id).await.last_uid, Some(i64::from(uid)));
+    assert_eq!(listed_mail(ACME, &t, &a.id).await, [id]);
     reset_mailboxes(ACME).await;
 }
 

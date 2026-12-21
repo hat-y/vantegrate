@@ -198,6 +198,7 @@ pub fn is_internal_ip(ip: std::net::IpAddr) -> bool {
             || o0 == 0 // 0.0.0.0/8 "this network"
             || (o0 == 100 && (64..=127).contains(&o1)) // CGNAT 100.64.0.0/10
             || (o0 == 192 && o1 == 0 && o2 == 0) // IETF protocol assignments
+            || (o0 == 192 && o1 == 88 && o2 == 99) // deprecated 6to4 relay anycast
             || (o0 == 198 && (o1 == 18 || o1 == 19)) // benchmarking 198.18.0.0/15
             || o0 >= 240 // reserved
     }
@@ -227,6 +228,10 @@ pub fn is_internal_ip(ip: std::net::IpAddr) -> bool {
                 || (s[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
                 || (s[0] & 0xffc0) == 0xfec0 // site-local fec0::/10 (deprecated)
                 || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation 2001:db8::/32
+                || s[0] == 0x2002 // 6to4 2002::/16: embeds an IPv4 address, refused whole
+                || (s[0] == 0x2001 && s[1] == 0) // Teredo 2001::/32, refused whole
+                || (s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1) // local-use NAT64 64:ff9b:1::/48
+                || (s[0] == 0x100 && s[1..4].iter().all(|x| *x == 0)) // discard-only 100::/64
         }
     }
 }
@@ -450,6 +455,33 @@ mod tests {
             "::ffff:8.8.8.8",
         ];
         for ip in public {
+            assert!(!is_internal_ip(ip.parse().unwrap()), "{ip} is public");
+        }
+    }
+
+    #[test]
+    fn the_classifier_refuses_tunnel_and_special_purpose_prefixes_whole() {
+        for ip in [
+            "2002:7f00:1::",
+            "2002:a9fe:a9fe::",
+            "2002::1",
+            "64:ff9b:1::7f00:1",
+            "64:ff9b:1:ffff::1",
+            "100::1",
+            "2001::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "192.88.99.1",
+            "192.88.99.255",
+        ] {
+            assert!(is_internal_ip(ip.parse().unwrap()), "{ip} must be refused");
+        }
+        for ip in [
+            "2001:1::1",
+            "2001:4860:4860::8888",
+            "100:0:0:1::1",
+            "192.88.98.1",
+            "192.88.100.1",
+        ] {
             assert!(!is_internal_ip(ip.parse().unwrap()), "{ip} is public");
         }
     }
