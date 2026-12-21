@@ -1,0 +1,28 @@
+{
+  "title": "Setup · Correo con el mismo patrón que el resto",
+  "brief": "Rehacer Setup → Integraciones → Correo para que se vea igual que Usuarios y Credenciales externas, y sumar la lectura directa por IMAP (credencial de Credenciales externas, servidor, puerto, carpeta, Probar conexión, estado y último error). Tenant Bravik con las casillas «bravik» (Activa) y «compras» (lectura IMAP con error). La barra «Estados del mockup» cambia vista, casilla y resultado de Probar conexión.",
+  "feature": "odd/tasks/email-imap-reader.md",
+  "artboards": [
+    {
+      "file": "01-tabla-y-detalle.html",
+      "title": "A · Tabla de casillas → detalle con pestañas",
+      "tradeoff": "Es el patrón de Usuarios: la casilla tiene su propia página con «Volver a casillas», pestañas (Últimos correos, Lectura (IMAP), Cómo reenviar, Límites) y el estado como una sección común de Setup a la derecha. El IMAP tiene espacio para explicar y probar la conexión, y los correos recientes se ven en una tabla. Cuesta un clic más para llegar a cualquier cosa y es más pantalla para construir (lista + detalle + 4 paneles).",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-tabla-con-modales.html",
+      "title": "B · Tabla con acciones y modales",
+      "tradeoff": "Es el patrón de Credenciales externas: una sola tabla y las acciones de cada fila (Correos, Editar, IMAP, Quitar) abren modales; «Cómo reenviar» queda en el encabezado. Menos pantallas y más cerca de lo que ya existe, pero cuatro botones por fila aprietan la dirección, los correos recientes y el formulario IMAP quedan dentro de ventanas y el estado de la lectura solo se ve resumido en la tabla.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-tabla-y-detalle-celular.html",
+      "title": "A · Tabla y detalle en celular (390 × 844)",
+      "tradeoff": "La misma dirección A en celular: la tabla pasa a tarjetas que se abren enteras (objetivo de 44 px), las pestañas se desplazan en horizontal y el estado baja al final del detalle. Se ve el estado en el encabezado (Activa / Con error) para no depender del scroll; el formulario IMAP es de una columna con botones de ancho completo.",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}
