@@ -134,6 +134,8 @@ h1:focus{outline:none}
 .kv dt{font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}
 .kv dd{margin-top:4px;color:var(--color-text-main);display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
 .kv dd .mut{color:var(--color-text-muted)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.kvlink{display:flex;align-items:center;gap:12px;min-height:44px;margin:-8px -12px;padding:8px 12px;border-radius:var(--radius-lg-token);color:inherit;text-decoration:none;transition:background-color var(--duration-fast) var(--ease-standard)}.kvlink:hover{background:var(--color-surface-alt)}.kvlink:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}.kvlink .kvt{flex:1;min-width:0}.kvlink .kvl{display:block;font-size:12px;line-height:16px;font-weight:500;letter-spacing:.02em;color:var(--color-text-muted)}.kvlink .kvv{display:flex;margin-top:4px}.kvlink .chev{flex:none;color:var(--color-text-muted)}@media (prefers-reduced-motion:reduce){.kvlink{transition:none}}
 .alias{font-weight:600;overflow-wrap:anywhere}
 .stack{display:flex;flex-direction:column;gap:16px}
 .notebox{display:flex;gap:8px;align-items:flex-start;padding:12px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-lg-token);background:var(--color-surface-alt);color:var(--color-text-main)}
@@ -360,7 +362,7 @@ function statusBody(m){
  return '<dl class="kvs"><div class="kv s2"><dt>Dirección de la casilla</dt><dd><span class="alias">'+esc(m.alias)+'</span><button type="button" class="btn sm" data-copy="'+esc(m.alias)+'" aria-label="Copiar la dirección de '+esc(m.name)+'">'+ic('copy','s14')+'Copiar</button></dd></div>'
  +'<div class="kv"><dt>Destino</dt><dd>'+esc(m.purpose)+'</dd></div>'
  +'<div class="kv"><dt>Recepción</dt><dd>'+(m.imap?(m.ok?bdg('success','Lectura IMAP activa'):bdg('danger','Lectura IMAP con error')):bdg('neutral','Solo reenvío'))+'</dd></div>'
- +'<div class="kv"><dt>Ingreso a Arconte</dt><dd>'+bdg('success','Activado')+'<a class="link" href="#">Configurar en Arconte</a></dd></div>'
+ +'<div class="kv"><dt class="sr-only">Ingreso a Arconte</dt><dd><a class="kvlink" href="#" aria-label="Ingreso a Arconte: activado. Cambiarlo en Arconte, Canales"><span class="kvt"><span class="kvl">Ingreso a Arconte</span><span class="kvv">'+bdg('success','Activado')+'</span></span><svg class="chev" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg></a></dd></div>'
  +'<div class="kv"><dt>Último correo</dt><dd>'+(m.lastMail?esc(m.lastMail):'<span class="mut">Todavía no llegó ninguno</span>')+'</dd></div></dl>'}
 var TABS=[['mails','Últimos correos'],['imap','Lectura (IMAP)'],['fwd','Cómo reenviar'],['lim','Límites']];
 function tabBody(m,tab){
