@@ -407,7 +407,26 @@ describe("the thread in Arconte mode", () => {
       .mockImplementation(async (url: string) => threadBackend(url));
   });
 
+  it("shows «Sin acceso» in the card for the document fields the person cannot read", async () => {
+    // beforeEach grants only the console tool: no `arconte_documents.<field>:read` at all.
+    thread("arconte");
+    const card = await screen.findByRole("article", {
+      name: "Documento enviado a Arconte ARC-000147",
+    });
+    await waitFor(() =>
+      expect(within(card).getAllByText("Sin acceso")).toHaveLength(2),
+    );
+    expect(within(card).queryByText("Pampa Norte S.R.L.")).toBeNull();
+    expect(within(card).queryByText(/1\.210,00/)).toBeNull();
+    expect(within(card).getByText("ARC-000147")).toBeTruthy();
+  });
+
   it("shows the document card right after the message that carried it", async () => {
+    me = meWith([
+      "tool.chat-console-read:execute",
+      "arconte_documents.supplierName:read",
+      "arconte_documents.totalAmount:read",
+    ]);
     thread("arconte");
     const card = await screen.findByRole("article", {
       name: "Documento enviado a Arconte ARC-000147",

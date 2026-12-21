@@ -74,6 +74,18 @@ const ORDER: Record<string, number> = {
   QR: 6,
 };
 
+/**
+ * The fields a check is about when it carries no `field` of its own: a check on a field the
+ * person cannot read is neither listed nor pointed at (its message would quote the hidden value).
+ */
+const CHECK_FIELDS: Record<string, readonly string[]> = {
+  SUPPLIER_TAX_ID: ['supplierTaxId'],
+  BUYER_TAX_ID: ['buyerTaxId'],
+  CAE: ['cae', 'caeDueDate'],
+  LINES: ['lines'],
+  TOTALS: ['netAmount', 'nonTaxedAmount', 'vatAmount', 'perceptionsAmount', 'totalAmount'],
+};
+
 function Row({
   tone,
   title,
@@ -184,11 +196,16 @@ export default function ToResolvePanel({
   onLines: () => void;
   onSave: () => void;
 }) {
-  const errors = checks.filter((c) => severityOf(c) === 'ERROR');
-  const warns = checks
+  const visible = (c: ArconteValidationCheck) =>
+    (c.field ? canRead(c.field) : true) && (CHECK_FIELDS[c.code] ?? []).every(canRead);
+  const shown = checks.filter(visible);
+  const hiddenErrors = checks.some((c) => !visible(c) && severityOf(c) === 'ERROR');
+  const lowReadable = low.filter(canRead);
+  const errors = shown.filter((c) => severityOf(c) === 'ERROR');
+  const warns = shown
     .filter((c) => severityOf(c) === 'WARN')
     .sort((a, b) => (ORDER[a.code] ?? 9) - (ORDER[b.code] ?? 9));
-  const oks = checks.filter((c) => severityOf(c) === 'OK');
+  const oks = shown.filter((c) => severityOf(c) === 'OK');
   const alerts = doc.alerts ?? [];
 
   const goTo = (check: ArconteValidationCheck): string | null =>
@@ -247,7 +264,13 @@ export default function ToResolvePanel({
         </div>
       ) : null}
 
-      {errors.length === 0 ? (
+      {errors.length === 0 && hiddenErrors ? (
+        <p className="px-4 py-3 text-xs leading-4 text-text-muted">
+          Hay controles pendientes sobre campos que no podés ver.
+        </p>
+      ) : null}
+
+      {errors.length === 0 && !hiddenErrors ? (
         <div className="flex items-center gap-2.5 bg-status-success-soft px-4 py-3 text-status-success">
           <CircleCheck className="size-5" aria-hidden="true" />
           <div className="flex flex-col">
@@ -274,9 +297,9 @@ export default function ToResolvePanel({
               code={c.code}
               action={action(c)}
             >
-              {c.code === 'CONFIDENCE' && low.length > 0 ? (
+              {c.code === 'CONFIDENCE' && lowReadable.length > 0 ? (
                 <div className="mt-1 flex flex-wrap">
-                  {low.map((k) => (
+                  {lowReadable.map((k) => (
                     <button
                       key={k}
                       type="button"

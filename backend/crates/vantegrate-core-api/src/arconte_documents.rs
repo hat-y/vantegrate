@@ -886,6 +886,19 @@ fn parse_sort(raw: &str) -> Option<ArconteDocumentSort> {
     Some(ArconteDocumentSort { column, desc })
 }
 
+/// The fields whose values a sort by `column` would order by (and so disclose through the order):
+/// the column of a field is that field; the overall confidence and the alert count are computed
+/// over all of them (the alerts and checks quote any field), so they need every one readable.
+fn sort_needs(column: &str) -> Vec<&'static str> {
+    if let Some(spec) = FIELDS.iter().find(|s| s.column == column) {
+        return vec![spec.api];
+    }
+    match column {
+        "confidence" | "alert_count" => all_fields().collect(),
+        _ => Vec::new(),
+    }
+}
+
 fn valid_decimal_str(raw: &str) -> bool {
     let s = raw.strip_prefix('-').unwrap_or(raw);
     if s.is_empty() || s.len() > 20 {
@@ -1088,11 +1101,9 @@ async fn list_documents(
     // ignored (like any unknown query parameter) and a sort by one is refused like an unknown order.
     args.filter.hidden_fields = hidden_fields(&principal);
     if let Some(sort) = args.sort
-        && let Some(api) = FIELDS
+        && sort_needs(sort.column)
             .iter()
-            .find(|s| s.column == sort.column)
-            .map(|s| s.api)
-        && args.filter.hidden_fields.contains(&api)
+            .any(|api| args.filter.hidden_fields.contains(api))
     {
         let mut f = Fields::new();
         f.reject(

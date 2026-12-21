@@ -157,8 +157,11 @@ function PermissionSetDetailInner({
   };
 
   const saveRef = useRef<() => void>(() => {});
+  // In-flight guard read through a ref: «Reintentar» can fire before the render that clears
+  // `saving` refreshes `saveRef`, and the stale closure would otherwise drop the retry.
+  const savingRef = useRef(false);
   const save = async () => {
-    if (saving || !dirty) return;
+    if (savingRef.current || !dirty) return;
     if (!label.trim()) {
       setTab('resumen');
       return;
@@ -172,6 +175,7 @@ function PermissionSetDetailInner({
       const dataChanged = dirtyTabsOf(base, draft, catalog).includes('datos');
       body.grants = dataChanged ? withSeededFields(draft, catalog) : norm(draft);
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       const updated = await updatePermissionSet(set.key, body);
@@ -192,6 +196,7 @@ function PermissionSetDetailInner({
         action: { label: 'Reintentar', onClick: () => saveRef.current() },
       });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

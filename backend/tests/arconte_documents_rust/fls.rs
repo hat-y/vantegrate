@@ -430,6 +430,153 @@ async fn list_filters_search_and_sort_never_reach_a_hidden_field() {
 
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_supplier_filter_only_matches_the_supplier_fields_the_person_may_read() {
+    let token = token("Sup");
+    let (a_name, b_name) = (format!("{token} Alfa SA"), format!("{token} Beta SA"));
+    let (a_tax, b_tax) = (
+        format!("TA{}", &Uuid::now_v7().simple().to_string()[20..]),
+        format!("TB{}", &Uuid::now_v7().simple().to_string()[20..]),
+    );
+    let (a_id, _) = insert_doc(ACME, &Seed::new("review").supplier(&a_name)).await;
+    let (b_id, _) = insert_doc(ACME, &Seed::new("review").supplier(&b_name)).await;
+    for (id, tax) in [(a_id, &a_tax), (b_id, &b_tax)] {
+        sqlx::query("UPDATE arconte_documents SET supplier_tax_id = $2 WHERE id = $1")
+            .bind(id)
+            .bind(tax)
+            .execute(&sql().await)
+            .await
+            .unwrap();
+    }
+    let (a_s, b_s) = (a_id.to_string(), b_id.to_string());
+    let object = ["app.arconte:visible", "arconte_documents:read"];
+    let both = user_with_fields(
+        &object,
+        &[("supplierName", "read"), ("supplierTaxId", "read")],
+    )
+    .await;
+    let tax_only = user_with_fields(&object, &[("supplierTaxId", "read")]).await;
+    let name_only = user_with_fields(&object, &[("supplierName", "read")]).await;
+    let neither = user_with_fields(&object, &[("totalAmount", "read")]).await;
+    let list = |user: &str, query: String| {
+        let user = user.to_string();
+        async move {
+            get(ACME, &format!("{API}/documents?{query}"), &user)
+                .await
+                .ok(200)
+        }
+    };
+    let ids_of = |list: &Value| -> Vec<String> {
+        list["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let by_tax = format!("supplier={a_tax}");
+    let by_name = format!("supplier={token}%20Alfa");
+
+    // Both readable: the text matches the name or the tax id, as before.
+    for query in [&by_tax, &by_name] {
+        let r = list(&both, query.clone()).await;
+        assert_eq!(ids_of(&r), std::slice::from_ref(&a_s), "{query}: {r}");
+        assert_eq!(r["total"], 1);
+    }
+
+    // Only the tax id readable: it matches by tax id alone; the name never matches.
+    let r = list(&tax_only, by_tax.clone()).await;
+    assert_eq!(ids_of(&r), std::slice::from_ref(&a_s), "{r}");
+    assert_eq!(r["total"], 1);
+    assert!(r["documents"][0]["supplierName"].is_null(), "{r}");
+    let r = list(&tax_only, by_name.clone()).await;
+    assert!(ids_of(&r).is_empty(), "a hidden name matches nothing: {r}");
+    assert_eq!(r["total"], 0);
+
+    // Only the name readable: the tax id never matches.
+    let r = list(&name_only, by_tax.clone()).await;
+    assert!(ids_of(&r).is_empty(), "{r}");
+    let r = list(&name_only, by_name).await;
+    assert_eq!(ids_of(&r), std::slice::from_ref(&a_s), "{r}");
+
+    // Neither readable: the filter is ignored like an unknown parameter, and the total and the
+    // breakdowns count the same documents as the unfiltered list.
+    let unfiltered = list(&neither, "pageSize=100".into()).await;
+    let ignored = list(&neither, format!("{by_tax}&pageSize=100")).await;
+    let unknown = list(&neither, "nope=1&pageSize=100".into()).await;
+    assert_eq!(ignored["total"], unfiltered["total"]);
+    assert_eq!(ignored["counts"], unfiltered["counts"]);
+    assert_eq!(ignored["total"], unknown["total"]);
+    assert_eq!(ids_of(&ignored), ids_of(&unfiltered));
+    assert!(ids_of(&ignored).contains(&a_s) && ids_of(&ignored).contains(&b_s));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn sorting_by_any_column_that_carries_a_hidden_field_is_an_unknown_order() {
+    let object = ["app.arconte:visible", "arconte_documents:read"];
+    let all_fields: Vec<(&str, &str)> = crate::arconte_fields::ARCONTE_FIELDS
+        .iter()
+        .map(|f| (*f, "read"))
+        .collect();
+    let full = user_with_fields(&object, &all_fields).await;
+    // Every column of the sort whitelist and the one field a user could lack to be refused
+    // (`None`: nothing to hide; `confidence` and `alertCount` are computed over every field, so
+    // any one is enough, here the CAE, which no sortable column shows).
+    let whitelist = [
+        ("createdAt", None),
+        ("status", None),
+        ("code", None),
+        ("supplierName", Some("supplierName")),
+        ("issueDate", Some("issueDate")),
+        ("totalAmount", Some("totalAmount")),
+        ("confidence", Some("cae")),
+        ("alertCount", Some("cae")),
+    ];
+    for (key, hidden) in whitelist {
+        for dir in ["asc", "desc"] {
+            get(ACME, &format!("{API}/documents?sort={key}:{dir}"), &full)
+                .await
+                .ok(200);
+        }
+        let fields: Vec<(&str, &str)> = all_fields
+            .iter()
+            .copied()
+            .filter(|(f, _)| Some(*f) != hidden)
+            .collect();
+        let user = user_with_fields(&object, &fields).await;
+        let res = get(ACME, &format!("{API}/documents?sort={key}:asc"), &user).await;
+        if hidden.is_none() {
+            res.ok(200);
+        } else {
+            let body = res.problem(400, "VALIDATION_ERROR", None);
+            assert!(
+                body.to_string()
+                    .contains(&format!("Orden inválido: {key}:asc.")),
+                "{key}: {body}"
+            );
+        }
+    }
+    // The line items are one field too: without them the computed columns are refused as well.
+    let no_lines: Vec<(&str, &str)> = all_fields
+        .iter()
+        .copied()
+        .filter(|(f, _)| *f != "lines")
+        .collect();
+    let user = user_with_fields(&object, &no_lines).await;
+    for key in ["confidence", "alertCount"] {
+        get(ACME, &format!("{API}/documents?sort={key}:desc"), &user)
+            .await
+            .problem(400, "VALIDATION_ERROR", None);
+    }
+    // The same refusal as an order nobody has.
+    let unknown = get(ACME, &format!("{API}/documents?sort=nope:asc"), &full)
+        .await
+        .problem(400, "VALIDATION_ERROR", None);
+    assert!(unknown.to_string().contains("Orden inválido: nope:asc."));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
 async fn export_needs_read_on_every_field_and_a_refusal_exports_nothing() {
     let (id, _) = insert_doc(ACME, &Seed::new("approved")).await;
     let tool = "tool.arconte_export:execute";

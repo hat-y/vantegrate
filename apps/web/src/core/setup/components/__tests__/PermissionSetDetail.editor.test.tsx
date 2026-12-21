@@ -3,7 +3,7 @@
 // edit ONE draft of the grants, with one save bar. Only the HTTP boundary is mocked.
 import React, { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { VantiosActionDto } from '@vantegrate/api-types';
 import { ToastProvider } from '@/core/components/ui/Toast';
 import { QueryTestWrapper } from '@/core/lib/query/testUtils';
@@ -310,6 +310,12 @@ describe('one save bar for the whole set', () => {
     expect(level('Cliente', 'Control total').getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByText(/Guardaste los cambios/)).toBeNull();
 
+    // The toast shows in the same tick that the save lock is released, but the toast's button calls
+    // the latest save handler, which is refreshed in an effect after that render. Wait for the bar
+    // to leave «Guardando…» and for those effects to flush, or the click can hit the stale handler
+    // (still «saving») and send nothing: this was the CI flake (the retry request never recorded).
+    await screen.findByRole('button', { name: 'Guardar cambios' });
+    await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     await waitFor(() => expect(puts).toHaveLength(2));
     expect(puts[1].body).toEqual(puts[0].body);

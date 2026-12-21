@@ -25,6 +25,8 @@ import type { ArconteInsights } from '../lib/contract';
 import { formatMoney, formatNumber } from '../lib/format';
 import { BarList, StatusDonut, VolumeChart, sourceLabel, type Bar } from './InsightsCharts';
 import { readInsightDays, useUrlPatch } from '../lib/urlState';
+import { useArconteFieldAccess } from '../lib/fieldAccess';
+import NoAccess from './NoAccess';
 import { Btn, Card, FOCUS } from './ui';
 
 const RANGES = [
@@ -49,12 +51,14 @@ interface Kpi {
   id: string;
   label: string;
   value: string;
+  /** The figure needs a field the person cannot read: «Sin acceso» instead of the value. */
+  noAccess?: boolean;
   hint: string;
   icon: LucideIcon;
   tone: Tone;
 }
 
-function kpisOf(d: ArconteInsights): Kpi[] {
+function kpisOf(d: ArconteInsights, amountHidden: boolean): Kpi[] {
   const int = (n: number) => formatNumber(n, 0, 0);
   const share = d.read > 0 ? `${Math.round((d.untouched / d.read) * 100)}%` : '—';
   const mainTotal = d.totals[0]?.total ?? 0;
@@ -118,6 +122,7 @@ function kpisOf(d: ArconteInsights): Kpi[] {
     },
     {
       id: 'amount',
+      noAccess: amountHidden,
       label: 'Monto procesado',
       value: d.amountCurrency ? formatMoney(Number(d.amountProcessed), d.amountCurrency).replace(/,\d\d$/, '') : '—',
       hint: d.amountCurrency
@@ -145,14 +150,14 @@ function KpiCard({ kpi }: { kpi: Kpi }) {
         <div className="min-w-0">
           <p className="text-sm font-medium text-text-muted">{kpi.label}</p>
           <p data-testid={`kpi-${kpi.id}`} className="mt-1 whitespace-nowrap font-display text-2xl font-bold leading-8">
-            {kpi.value}
+            {kpi.noAccess ? <NoAccess /> : kpi.value}
           </p>
         </div>
         <span aria-hidden="true" className={`grid size-10 flex-none place-items-center rounded-full ${tone.icon}`}>
           <Icon className="size-5" />
         </span>
       </div>
-      <p className="relative mt-2 max-w-[88%] text-xs leading-4 text-text-muted">{kpi.hint}</p>
+      {kpi.noAccess ? null : <p className="relative mt-2 max-w-[88%] text-xs leading-4 text-text-muted">{kpi.hint}</p>}
     </article>
   );
 }
@@ -183,6 +188,10 @@ export default function InsightsPage() {
     queryFn: ({ signal }) => arconteDocuments.insights(insightDays, signal),
   });
   const data = query.data;
+  // The amounts need totalAmount and currency; the supplier ranking also needs supplierName.
+  const { access, loading: accessLoading } = useArconteFieldAccess();
+  const amountHidden = !accessLoading && !(access.canRead('totalAmount') && access.canRead('currency'));
+  const suppliersHidden = amountHidden || (!accessLoading && !access.canRead('supplierName'));
 
   const suppliers: Bar[] =
     data?.topSuppliers.map((s) => ({
@@ -272,7 +281,7 @@ export default function InsightsPage() {
             aria-label="Indicadores del período"
             className="grid grid-cols-1 gap-4 @[520px]/workspace:grid-cols-2 @[980px]/workspace:grid-cols-4"
           >
-            {kpisOf(data).map((k) => (
+            {kpisOf(data, amountHidden).map((k) => (
               <KpiCard key={k.id} kpi={k} />
             ))}
           </section>
@@ -312,7 +321,11 @@ export default function InsightsPage() {
                   Documentos aprobados y exportados{data.amountCurrency ? `, en ${data.amountCurrency}` : ''}
                 </p>
               </header>
-              {suppliers.length ? (
+              {suppliersHidden ? (
+                <p className="p-5 text-sm">
+                  <NoAccess />
+                </p>
+              ) : suppliers.length ? (
                 <BarList bars={suppliers} label="Proveedores con mayor monto" />
               ) : (
                 <p className="p-5 text-sm text-text-muted">Todavía no hay documentos aprobados con proveedor y total.</p>

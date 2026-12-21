@@ -12,11 +12,15 @@ import StatusBadge from '@/core/components/ui/StatusBadge';
 import type { ArconteDocument } from '../lib/contract';
 import { CONSOLE_STATUS_TONE, statusLabel } from '../lib/console';
 import { formatMoney } from '../lib/format';
+import { useArconteFieldAccess } from '../lib/fieldAccess';
 import { documentHref } from './DocumentsTable';
+import NoAccess from './NoAccess';
 import { FOCUS } from './ui';
 
 export default function ConversationDocumentCard({ doc }: { doc: ArconteDocument }) {
+  const { access, loading } = useArconteFieldAccess();
   const total = formatMoney(doc.totalAmount, doc.currency);
+  const hidden = (key: string) => !loading && !access.canRead(key);
   return (
     <article
       aria-label={`Documento enviado a Arconte ${doc.code}`}
@@ -32,9 +36,9 @@ export default function ConversationDocumentCard({ doc }: { doc: ArconteDocument
       </div>
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         <dt className="text-text-muted">Proveedor</dt>
-        <dd className="text-text-main">{doc.supplierName || '—'}</dd>
+        <dd className="text-text-main">{hidden('supplierName') ? <NoAccess /> : doc.supplierName || '—'}</dd>
         <dt className="text-text-muted">Total</dt>
-        <dd className="tabular-nums text-text-main">{total || '—'}</dd>
+        <dd className="tabular-nums text-text-main">{hidden('totalAmount') ? <NoAccess /> : total || '—'}</dd>
       </dl>
       {doc.status === 'error' && doc.errorMessage ? (
         <p className="mt-2 text-xs text-status-danger">{doc.errorMessage}</p>

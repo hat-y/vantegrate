@@ -118,10 +118,25 @@ describe('Releer', () => {
   });
 
   it('is enabled with :edit on all 21 fields and reprocesses', async () => {
-    const f = await open(makeDoc(), OBJECT_EDIT, ...ALL_EDIT);
+    const f = installFetch(
+      me(OBJECT_EDIT, ...ALL_EDIT),
+      (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
+      (c) =>
+        c.url.pathname === `${DOC_PATH}/reprocess` && c.method === 'POST'
+          ? json(makeDoc({ status: 'processing', validation: [], alerts: [] }))
+          : undefined,
+      (c) => (c.url.pathname === DOC_PATH && c.method === 'GET' ? json(makeDoc()) : undefined),
+    );
+    renderWithProviders(<ReviewPage id="doc-1" />);
+    await screen.findByRole('heading', { level: 1, name: 'ARC-000147' });
     expect(releer().disabled).toBe(false);
     expect(releer().getAttribute('title')).toBeNull();
     expect(f.count('POST', `${DOC_PATH}/reprocess`)).toBe(0);
+
+    fireEvent.click(releer());
+    await screen.findByText('Arconte está leyendo el documento… Los datos extraídos aparecen en unos segundos.');
+    expect(f.count('POST', `${DOC_PATH}/reprocess`)).toBe(1);
+    expect(f.last('POST', `${DOC_PATH}/reprocess`)?.body).toEqual({});
   });
 });
 

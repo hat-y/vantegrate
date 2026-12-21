@@ -164,4 +164,32 @@ describe('SavedArtifactsView', () => {
     await screen.findByRole('alert');
     expect(screen.getByText('Resumen comercial diciembre')).toBeTruthy();
   });
+
+  it('shows a saved report the person can no longer read as «Sin acceso», without values', async () => {
+    const hidden: VantiosSavedArtifactDto = {
+      id: 'art-hidden',
+      kind: 'visual_report' as VantiosSavedArtifactDto['kind'],
+      appSlug: 'arconte',
+      title: 'Gasto por proveedor',
+      createdAt: '2026-12-01T10:00:00Z',
+      updatedAt: '2026-12-01T10:00:00Z',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ items: [hidden] }), { status: 200 })),
+    );
+
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <SavedArtifactsView active onOpenReport={vi.fn()} />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText('Gasto por proveedor');
+    expect(
+      screen.getByText('Sin acceso: ya no podés ver algunos datos que este reporte necesita.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Reporte')).toBeTruthy();
+    expect(screen.queryByText('Canvas')).toBeNull();
+  });
 });
