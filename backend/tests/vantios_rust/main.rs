@@ -12,6 +12,9 @@ mod onboarding;
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
+#[path = "../common/arconte_fields.rs"]
+mod arconte_fields;
+
 mod actions;
 mod attachments;
 mod conversations;
@@ -176,7 +179,8 @@ pub(crate) const READ_GRANTS: [&str; 4] = [
 pub(crate) async fn user_with(grants: &[String]) -> String {
     let mut all = vec![USE.to_string()];
     all.extend(READ_GRANTS.iter().map(|g| (*g).to_string()));
-    all.extend(grants.iter().cloned());
+    // The Arconte field grants that go with the object grants (migration 0078 gives them to sets).
+    all.extend(crate::arconte_fields::with_field_grants(grants));
     user_with_exact(&all).await
 }
 
@@ -361,7 +365,7 @@ pub(crate) async fn set_grants(token: &str, grants: &[String]) {
     }
     let mut all = vec![USE.to_string()];
     all.extend(READ_GRANTS.iter().map(|g| (*g).to_string()));
-    all.extend(grants.iter().cloned());
+    all.extend(crate::arconte_fields::with_field_grants(grants));
     let key = base("vos-set-");
     let body = json!({ "key": key, "label": "Vos set", "grants": all });
     call(

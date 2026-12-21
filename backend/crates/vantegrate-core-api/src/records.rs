@@ -79,22 +79,34 @@ pub(crate) fn field_allowed(
     key: &str,
     action: Action,
 ) -> bool {
-    // TS accepts the grant on the payload key or on the stored name (`Tx` / `Tx__c`).
-    let variants = [key.to_string(), format!("{key}__c")];
-    let allows = |a| {
-        variants.iter().any(|name| {
-            let resource = format!("{}.{name}", object.permission_resource);
-            capabilities.allows(ResourceType::Field, &resource, a)
-        })
-    };
+    let resource = object.permission_resource.as_str();
     match action {
-        Action::Edit => allows(Action::Edit),
+        Action::Edit => field_granted(capabilities, resource, key, Action::Edit),
         _ => {
             key == ALWAYS_READABLE
                 || (key == crate::orders::ORDER_NUMBER && crate::orders::is_order(object))
-                || allows(Action::Read)
-                || allows(Action::Edit)
+                || field_granted(capabilities, resource, key, Action::Read)
         }
+    }
+}
+
+/// The grant half of [`field_allowed`], shared with the modules whose objects are not records
+/// (Arconte documents): `<resource>.<key>:edit` allows both actions, `:read` only reading. TS
+/// accepts the grant on the payload key or on the stored name (`Tx` / `Tx__c`).
+pub(crate) fn field_granted(
+    capabilities: &vantegrate_core_types::grants::CapabilitySet,
+    resource: &str,
+    key: &str,
+    action: Action,
+) -> bool {
+    let allows = |a| {
+        [key.to_string(), format!("{key}__c")]
+            .iter()
+            .any(|name| capabilities.allows(ResourceType::Field, &format!("{resource}.{name}"), a))
+    };
+    match action {
+        Action::Edit => allows(Action::Edit),
+        _ => allows(Action::Read) || allows(Action::Edit),
     }
 }
 

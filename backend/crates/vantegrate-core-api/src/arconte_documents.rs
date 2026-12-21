@@ -28,6 +28,7 @@ use vantegrate_core_store::arconte_documents::{
     ArcontePurchasePriceRow, ArconteSettingsRow, PatchValue, STUCK_PROCESSING_MINUTES,
 };
 use vantegrate_core_store::setup_audit::SetupAuditEntry;
+use vantegrate_core_types::FieldError;
 use vantegrate_core_types::arconte_documents::{
     ArconteDocument, ArconteDocumentCounts, ArconteDocumentLine, ArconteDocumentList,
     ArconteDocumentSummary, ArconteExportRequest, ArconteInsights, ArconteInsightsSlice,
@@ -306,6 +307,240 @@ pub(crate) fn to_dto(r: ArconteDocumentRow, lines: Option<Vec<ArconteLineRow>>) 
         email_subject: None,
         lines: lines.map(|l| l.into_iter().map(line_dto).collect()),
     }
+}
+
+// ── Field-level security ───────────────────────────────────────────────────────────────────────
+
+/// Resource the field grants hang on: `arconte_documents.<field>:read|edit` (the same shape the
+/// Setup catalog builds with `fieldGrantKey(resource, apiName, action)`).
+const FIELD_RESOURCE: &str = "arconte_documents";
+/// The line items are one field for security: `arconte_documents.lines:read|edit`.
+const LINES_FIELD: &str = "lines";
+
+/// Field-level security of an Arconte document field, fail-closed (no grant, no access; read is
+/// implied by `:edit`, as for records). `setup:manage` passes like it does for the object
+/// capability in [`require`] (an administrator can grant it to themselves anyway).
+pub(crate) fn field_allowed(p: &Principal, field: &str, action: Action) -> bool {
+    p.require(ResourceType::Setup, SETUP_KEY, Action::Manage)
+        .is_ok()
+        || crate::records::field_granted(&p.capabilities, FIELD_RESOURCE, field, action)
+}
+
+/// Every field of a document that is editable by hand or rewritten by a re-read.
+fn all_fields() -> impl Iterator<Item = &'static str> {
+    FIELDS.iter().map(|s| s.api).chain([LINES_FIELD])
+}
+
+/// 403 `FIELD_PERMISSION` with a `/<field>` pointer per field of `fields` the principal may not
+/// edit; nothing is written by the caller before this answers.
+pub(crate) fn require_field_edit<'a>(
+    p: &Principal,
+    fields: impl Iterator<Item = &'a str>,
+) -> Result<(), ApiError> {
+    require_fields(p, fields, Action::Edit)
+}
+
+/// The same 403 for `:read` (the export file carries every field).
+pub(crate) fn require_field_read<'a>(
+    p: &Principal,
+    fields: impl Iterator<Item = &'a str>,
+) -> Result<(), ApiError> {
+    require_fields(p, fields, Action::Read)
+}
+
+fn require_fields<'a>(
+    p: &Principal,
+    fields: impl Iterator<Item = &'a str>,
+    action: Action,
+) -> Result<(), ApiError> {
+    let verb = if action == Action::Edit {
+        "edit"
+    } else {
+        "read"
+    };
+    let denied: Vec<FieldError> = fields
+        .filter(|f| !field_allowed(p, f, action))
+        .map(|f| FieldError {
+            pointer: format!("/{f}"),
+            detail: format!("missing capability to {verb} {f}"),
+        })
+        .collect();
+    if denied.is_empty() {
+        return Ok(());
+    }
+    let mut err = ApiError::new(
+        StatusCode::FORBIDDEN,
+        "FIELD_PERMISSION",
+        "missing field capability",
+    );
+    err.errors = denied;
+    Err(err)
+}
+
+/// Whether the principal may read every one of `fields`.
+pub(crate) fn readable_all(p: &Principal, fields: &[&str]) -> bool {
+    fields.iter().all(|f| field_allowed(p, f, Action::Read))
+}
+
+/// The API names of the fields this principal may NOT read (what a filter, sort or search of the
+/// documents must not touch).
+pub(crate) fn hidden_fields(p: &Principal) -> Vec<&'static str> {
+    all_fields()
+        .filter(|f| !field_allowed(p, f, Action::Read))
+        .collect()
+}
+
+/// The fields whose values a validation check or an alert states in its message, by code. A check
+/// or alert is shown only when every one of them (and its own `field`) is readable; a code that
+/// quotes no field value (the QR status, the re-read note) is always shown.
+fn quoted_fields(code: &str) -> &'static [&'static str] {
+    match code {
+        "REQUIRED" => &[
+            "supplierName",
+            "supplierTaxId",
+            "documentNumber",
+            "issueDate",
+            "totalAmount",
+        ],
+        "SUPPLIER_TAX_ID" => &["supplierTaxId", "supplierForeign"],
+        "BUYER_TAX_ID" => &["buyerTaxId"],
+        "TOTALS" => &[
+            "netAmount",
+            "nonTaxedAmount",
+            "vatAmount",
+            "perceptionsAmount",
+            "totalAmount",
+        ],
+        "LINES" => &["lines", "netAmount", "totalAmount"],
+        "CAE" => &["cae", "caeDueDate", "issueDate"],
+        "DUPLICATE" => &[
+            "supplierTaxId",
+            "documentType",
+            "pointOfSale",
+            "documentNumber",
+        ],
+        // Names the fields read below the threshold.
+        "CONFIDENCE" => &[
+            "documentType",
+            "letter",
+            "supplierName",
+            "supplierTaxId",
+            "buyerName",
+            "buyerTaxId",
+            "pointOfSale",
+            "documentNumber",
+            "issueDate",
+            "dueDate",
+            "paymentTerms",
+            "currency",
+            "netAmount",
+            "nonTaxedAmount",
+            "vatAmount",
+            "perceptionsAmount",
+            "totalAmount",
+            "cae",
+            "caeDueDate",
+        ],
+        "FUTURE_DATE" | "OLD_DATE" => &["issueDate"],
+        "OVERDUE" | "DUE_SOON" => &["dueDate"],
+        "NEW_SUPPLIER" => &["supplierName", "supplierTaxId"],
+        "TWIN" => &["supplierName", "totalAmount", "issueDate", "documentNumber"],
+        "AMOUNT" => &["supplierName", "totalAmount"],
+        "PRICE" => &["supplierName", "lines"],
+        _ => &[],
+    }
+}
+
+/// Whether a validation check or alert (`code`, with its own `field`) may be shown to `p`.
+pub(crate) fn finding_visible(p: &Principal, code: &str, field: Option<&str>) -> bool {
+    readable_all(p, quoted_fields(code)) && field.is_none_or(|f| field_allowed(p, f, Action::Read))
+}
+
+/// The insights as this principal may read them: the amounts need `totalAmount` and `currency`,
+/// the supplier ranking needs `supplierName` and `totalAmount` as well.
+pub(crate) fn redact_insights(p: &Principal, d: &mut ArconteInsights) {
+    if !readable_all(p, &["totalAmount", "currency"]) {
+        d.totals.clear();
+        d.amount_processed = "0".to_string();
+        d.amount_currency = None;
+    }
+    if !readable_all(p, &["supplierName", "totalAmount", "currency"]) {
+        d.top_suppliers.clear();
+    }
+}
+
+/// The purchase prices as this principal may read them: the priced lines need `lines`; each
+/// document field next to a line needs its own `:read`.
+pub(crate) fn redact_prices(p: &Principal, d: &mut ArcontePurchasePrices) {
+    if !field_allowed(p, LINES_FIELD, Action::Read) {
+        d.lines.clear();
+        return;
+    }
+    let (name, tax, date, currency) = (
+        field_allowed(p, "supplierName", Action::Read),
+        field_allowed(p, "supplierTaxId", Action::Read),
+        field_allowed(p, "issueDate", Action::Read),
+        field_allowed(p, "currency", Action::Read),
+    );
+    for l in &mut d.lines {
+        l.supplier_name = l.supplier_name.take().filter(|_| name);
+        l.supplier_tax_id = l.supplier_tax_id.take().filter(|_| tax);
+        l.issue_date = l.issue_date.take().filter(|_| date);
+        l.currency = l.currency.take().filter(|_| currency);
+    }
+}
+
+/// The document as this principal may read it: a field without `:read` (or `:edit`) comes back
+/// empty (`null`, `false` for `supplierForeign`, no `lines`) and its confidence and correction
+/// marks are dropped, so the wire type keeps its shape.
+pub(crate) fn redact(p: &Principal, d: &mut ArconteDocument) {
+    let hidden = |field: &str| !field_allowed(p, field, Action::Read);
+    d.document_type = d.document_type.take().filter(|_| !hidden("documentType"));
+    d.letter = d.letter.take().filter(|_| !hidden("letter"));
+    d.supplier_name = d.supplier_name.take().filter(|_| !hidden("supplierName"));
+    if hidden("supplierForeign") {
+        d.supplier_foreign = false;
+    }
+    d.supplier_tax_id = d
+        .supplier_tax_id
+        .take()
+        .filter(|_| !hidden("supplierTaxId"));
+    d.buyer_name = d.buyer_name.take().filter(|_| !hidden("buyerName"));
+    d.buyer_tax_id = d.buyer_tax_id.take().filter(|_| !hidden("buyerTaxId"));
+    d.point_of_sale = d.point_of_sale.take().filter(|_| !hidden("pointOfSale"));
+    d.document_number = d
+        .document_number
+        .take()
+        .filter(|_| !hidden("documentNumber"));
+    d.issue_date = d.issue_date.take().filter(|_| !hidden("issueDate"));
+    d.due_date = d.due_date.take().filter(|_| !hidden("dueDate"));
+    d.payment_terms = d.payment_terms.take().filter(|_| !hidden("paymentTerms"));
+    d.currency = d.currency.take().filter(|_| !hidden("currency"));
+    d.net_amount = d.net_amount.take().filter(|_| !hidden("netAmount"));
+    d.non_taxed_amount = d
+        .non_taxed_amount
+        .take()
+        .filter(|_| !hidden("nonTaxedAmount"));
+    d.vat_amount = d.vat_amount.take().filter(|_| !hidden("vatAmount"));
+    d.perceptions_amount = d
+        .perceptions_amount
+        .take()
+        .filter(|_| !hidden("perceptionsAmount"));
+    d.total_amount = d.total_amount.take().filter(|_| !hidden("totalAmount"));
+    d.cae = d.cae.take().filter(|_| !hidden("cae"));
+    d.cae_due_date = d.cae_due_date.take().filter(|_| !hidden("caeDueDate"));
+    if hidden(LINES_FIELD) {
+        d.lines = None;
+    }
+    if let Value::Object(map) = &mut d.field_confidence {
+        map.retain(|k, _| !hidden(k));
+    }
+    d.corrected_fields.retain(|k| !hidden(k));
+    // A check or alert that quotes a field the principal cannot read is dropped.
+    d.validation
+        .retain(|c| finding_visible(p, &c.code, c.field.as_deref()));
+    d.alerts
+        .retain(|a| finding_visible(p, &a.code, a.field.as_deref()));
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────────────────────────
@@ -843,6 +1078,26 @@ async fn list_documents(
 ) -> Result<Json<ArconteDocumentList>, ApiError> {
     require(&principal, Cap::Read)?;
     let mut args = parse_list(&query)?;
+    // Filters, search and sort never reach a field the principal cannot read: a filter on one is
+    // ignored (like any unknown query parameter) and a sort by one is refused like an unknown order.
+    args.filter.hidden_fields = hidden_fields(&principal);
+    if let Some(sort) = args.sort
+        && let Some(api) = FIELDS
+            .iter()
+            .find(|s| s.column == sort.column)
+            .map(|s| s.api)
+        && args.filter.hidden_fields.contains(&api)
+    {
+        let mut f = Fields::new();
+        f.reject(
+            "/query/sort",
+            format!(
+                "Orden inválido: {}.",
+                query.get("sort").map_or("", String::as_str)
+            ),
+        );
+        f.finish()?;
+    }
     let mut tx = begin(&state, &principal.tenant).await?;
     let days = match args.days {
         Some(d) => d,
@@ -870,6 +1125,7 @@ async fn list_documents(
     };
     let mut documents: Vec<ArconteDocument> = rows.into_iter().map(|r| to_dto(r, None)).collect();
     attach_email_senders(&mut tx, &mut documents).await?;
+    documents.iter_mut().for_each(|d| redact(&principal, d));
     Ok(Json(ArconteDocumentList {
         days: days as i32,
         total,
@@ -977,7 +1233,9 @@ async fn get_insights(
     require(&principal, Cap::Read)?;
     let requested = insight_days(query.get("days").map(String::as_str))?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    Ok(Json(insights_in(&mut tx, requested).await?))
+    let mut out = insights_in(&mut tx, requested).await?;
+    redact_insights(&principal, &mut out);
+    Ok(Json(out))
 }
 
 /// The Estadísticas figures for `requested` days (the tenant default when `None`), computed by SQL
@@ -1048,7 +1306,9 @@ async fn get_purchase_prices(
     require(&principal, Cap::Read)?;
     let requested = insight_days(query.get("days").map(String::as_str))?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    Ok(Json(purchase_prices_in(&mut tx, requested).await?))
+    let mut out = purchase_prices_in(&mut tx, requested).await?;
+    redact_prices(&principal, &mut out);
+    Ok(Json(out))
 }
 
 /// The priced lines of approved documents for `requested` days (the tenant default when `None`).
@@ -1105,6 +1365,7 @@ fn purchase_price(row: ArcontePurchasePriceRow) -> ArcontePurchasePrice {
 
 async fn detail(
     tx: &mut vantegrate_core_store::TenantTx,
+    principal: &Principal,
     id: Uuid,
 ) -> Result<ArconteDocument, ApiError> {
     let row = tx
@@ -1118,7 +1379,8 @@ async fn detail(
         .map_err(|e| internal(&e))?;
     let mut documents = [to_dto(row, Some(lines))];
     attach_email_senders(tx, &mut documents).await?;
-    let [document] = documents;
+    let [mut document] = documents;
+    redact(principal, &mut document);
     Ok(document)
 }
 
@@ -1130,7 +1392,7 @@ async fn get_document(
     require(&principal, Cap::Read)?;
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    Ok(Json(detail(&mut tx, id).await?))
+    Ok(Json(detail(&mut tx, &principal, id).await?))
 }
 
 /// `GET /documents/{id}/file`: the stored original (PDF or image) with its content type, inline,
@@ -1467,6 +1729,25 @@ async fn patch_document(
         .into_iter()
         .filter(|(s, v)| canonical(v) != current(&row, s.api))
         .collect();
+    // Field-level security: every field this call would change needs its own `:edit`, checked
+    // before anything is written (one denied field refuses the whole call).
+    let lines_changed = match &lines {
+        Some(new) => {
+            let stored = tx
+                .arconte_document_lines(id)
+                .await
+                .map_err(|e| internal(&e))?;
+            &stored != new
+        }
+        None => false,
+    };
+    require_field_edit(
+        &principal,
+        changed
+            .iter()
+            .map(|(s, _)| s.api)
+            .chain(lines_changed.then_some(LINES_FIELD)),
+    )?;
     if !changed.is_empty() {
         let value_of = |api: &str| -> Option<String> {
             changed
@@ -1530,7 +1811,7 @@ async fn patch_document(
             .await
             .map_err(|e| internal(&e))?;
     }
-    let out = detail(&mut tx, id).await?;
+    let out = detail(&mut tx, &principal, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
 }
@@ -1546,7 +1827,7 @@ async fn approve_document(
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     approve_in_tx(&mut tx, principal.user.id, id, None).await?;
-    let out = detail(&mut tx, id).await?;
+    let out = detail(&mut tx, &principal, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
 }
@@ -1621,8 +1902,8 @@ async fn reprocess_document(
     require(&principal, Cap::Edit)?;
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
-    reprocess_in_tx(&mut tx, principal.user.id, id, None).await?;
-    let out = detail(&mut tx, id).await?;
+    reprocess_in_tx(&mut tx, &principal, id, None).await?;
+    let out = detail(&mut tx, &principal, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))
 }
@@ -1646,7 +1927,7 @@ pub(crate) fn reprocessable(row: &ArconteDocumentRow) -> Result<(), ApiError> {
 /// row; the REST route has never audited this and still does not. Returns the document as it was.
 pub(crate) async fn reprocess_in_tx(
     tx: &mut TenantTx,
-    actor: Uuid,
+    principal: &Principal,
     id: Uuid,
     origin: Option<Value>,
 ) -> Result<ArconteDocumentRow, ApiError> {
@@ -1655,6 +1936,9 @@ pub(crate) async fn reprocess_in_tx(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
+    // A re-read overwrites every extracted field: it needs `:edit` on all of them (S4).
+    require_field_edit(principal, all_fields())?;
+    let actor = principal.user.id;
     reprocessable(&row)?;
     if !tx
         .reprocess_arconte_document(id)
@@ -1755,8 +2039,7 @@ async fn export_documents(
     f.finish()?;
 
     let mut tx = begin(&state, &principal.tenant).await?;
-    let (file, format, _) =
-        export_in_tx(&mut tx, principal.user.id, &ids, format, false, None).await?;
+    let (file, format, _) = export_in_tx(&mut tx, &principal, &ids, format, false, None).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     let name = format!(
         "arconte-export-{}.{}",
@@ -1788,12 +2071,16 @@ async fn export_documents(
 /// the REST route has never audited this and still does not. The caller commits.
 pub(crate) async fn export_in_tx(
     tx: &mut TenantTx,
-    actor: Uuid,
+    principal: &Principal,
     ids: &[Uuid],
     format: Option<&str>,
     strict: bool,
     origin: Option<Value>,
 ) -> Result<(Vec<u8>, String, Vec<Uuid>), ApiError> {
+    // The file carries every field (and the lines): it needs `:read` on all of them, or nothing
+    // is exported (a file with holes would not import anywhere).
+    require_field_read(principal, all_fields())?;
+    let actor = principal.user.id;
     let format = match format {
         Some(x) => x.to_string(),
         None => load_settings(tx).await?.default_export_format,
@@ -1852,6 +2139,12 @@ pub(crate) async fn export_in_tx(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_field_grant_keys_are_the_editable_fields_plus_lines() {
+        let keys: Vec<&str> = all_fields().collect();
+        assert_eq!(keys, vantegrate_core_types::arconte_documents::FIELD_KEYS);
+    }
 
     #[test]
     fn decimals_are_validated_as_text() {

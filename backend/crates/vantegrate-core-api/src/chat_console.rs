@@ -873,6 +873,7 @@ fn arconte_scope(licence: &ConsoleLicence, params: &Params) -> Result<bool, ApiE
 fn arconte_filter(
     params: &Params,
     me: Uuid,
+    principal: &Principal,
     filter: &mut ConversationFilter,
 ) -> Result<Option<()>, ApiError> {
     let mut status: Option<String> = None;
@@ -912,6 +913,10 @@ fn arconte_filter(
         Some(raw) => Some(raw.trim().to_string()).filter(|s| !s.is_empty()),
         None => None,
     };
+    // A supplier filter would reveal the supplier of documents the caller may not read it on.
+    let supplier = supplier.filter(|_| {
+        crate::arconte_documents::field_allowed(principal, "supplierName", Action::Read)
+    });
     filter.arconte = Some(ArconteFilter { status, supplier });
     Ok(Some(()))
 }
@@ -919,6 +924,7 @@ fn arconte_filter(
 /// Fills `latestDocument` and `documentCount` of the rows (Arconte mode).
 async fn with_arconte_documents(
     tx: &mut TenantTx,
+    principal: &Principal,
     dtos: &mut [ChatConversationDto],
 ) -> Result<(), ApiError> {
     let ids: Vec<Uuid> = dtos.iter().filter_map(|d| d.id.parse().ok()).collect();
@@ -935,7 +941,9 @@ async fn with_arconte_documents(
                 id: row.id.to_string(),
                 code: row.code.clone(),
                 status: row.status.clone(),
-                supplier_name: row.supplier_name.clone(),
+                supplier_name: row.supplier_name.clone().filter(|_| {
+                    crate::arconte_documents::field_allowed(principal, "supplierName", Action::Read)
+                }),
             });
             dto.document_count = Some(row.document_count);
         }
@@ -1012,7 +1020,7 @@ async fn list_conversations(
     filter.unread_for = params.flag(&["unread"])?.filter(|v| *v).map(|_| me);
     let in_arconte = arconte_scope(&licence, &params)?;
     if in_arconte {
-        if arconte_filter(&params, me, &mut filter)?.is_none() {
+        if arconte_filter(&params, me, &guard.principal, &mut filter)?.is_none() {
             return Ok(Json(ChatConversationPageDto {
                 conversations: Vec::new(),
                 next_cursor: None,
@@ -1039,7 +1047,7 @@ async fn list_conversations(
         .flatten();
     let mut conversations = conversation_dtos(&mut tx, page.items, me).await?;
     if in_arconte {
-        with_arconte_documents(&mut tx, &mut conversations).await?;
+        with_arconte_documents(&mut tx, &guard.principal, &mut conversations).await?;
     }
     Ok(Json(ChatConversationPageDto {
         conversations,
@@ -1059,7 +1067,7 @@ async fn get_conversation(
     ensure_in_scope(&mut tx, &licence, id).await?;
     let mut dto = one_conversation_dto(&mut tx, id, guard.principal.user.id).await?;
     if licence.arconte_only {
-        with_arconte_documents(&mut tx, std::slice::from_mut(&mut dto)).await?;
+        with_arconte_documents(&mut tx, &guard.principal, std::slice::from_mut(&mut dto)).await?;
     }
     Ok(Json(dto))
 }

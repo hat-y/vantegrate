@@ -20,7 +20,7 @@ use vantegrate_core_types::grants::{Action, ResourceType};
 
 use crate::app::AppState;
 use crate::arconte::ArconteAccess;
-use crate::arconte_documents::{Cap, require, to_dto};
+use crate::arconte_documents::{Cap, redact, require, to_dto};
 use crate::capability::Principal;
 use crate::error::{ApiError, code};
 use crate::permission_sets::{begin, internal};
@@ -60,7 +60,7 @@ pub(crate) async fn conversation_documents(
         .list_arconte_documents_of_conversation(id)
         .await
         .map_err(|e| internal(&e))?;
-    Ok(Json(ArconteConversationDocuments {
-        documents: rows.into_iter().map(|r| to_dto(r, None)).collect(),
-    }))
+    let mut documents: Vec<_> = rows.into_iter().map(|r| to_dto(r, None)).collect();
+    documents.iter_mut().for_each(|d| redact(&principal, d));
+    Ok(Json(ArconteConversationDocuments { documents }))
 }

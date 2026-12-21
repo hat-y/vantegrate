@@ -109,7 +109,13 @@ async fn the_app_grant_comes_before_the_capabilities_and_each_action_needs_its_o
         ("tool.arconte_export:execute", "EXPORT"),
     ];
     for (grant, own) in cases {
-        let user = user_with(ACME, &["app.arconte:visible", grant]).await;
+        // The export file carries every field: its tool opens the route together with `:read` on
+        // them (a missing one is the field-level 403 of `fls.rs`, not this gate).
+        let mut held = vec!["app.arconte:visible".to_string(), grant.to_string()];
+        if grant == "tool.arconte_export:execute" {
+            held.extend(crate::arconte_fields::field_grants("read"));
+        }
+        let user = user_with_exact(ACME, &held).await;
         let doc = doc_path(id);
         let tried = [
             ("GET", get(ACME, &doc, &user).await),

@@ -192,6 +192,9 @@ pub struct ArconteDocumentFilter {
     pub max_total: Option<String>,
     pub date_from: Option<NaiveDate>,
     pub date_to: Option<NaiveDate>,
+    /// API names of the fields the caller may not read (field-level security): a filter or search
+    /// term on one of them is left out of the query, so no answer depends on its values.
+    pub hidden_fields: Vec<&'static str>,
 }
 
 /// Whitelisted SQL sort specification for `arconte_documents`.
@@ -416,41 +419,53 @@ fn push_filters(
     if let Some(since) = f.since {
         q.push(" AND created_at >= ").push_bind(since);
     }
+    let hidden = |name: &str| f.hidden_fields.contains(&name);
     if let Some(search) = &f.search {
         let pattern = like_pattern(search);
-        q.push(" AND (supplier_name ILIKE ")
-            .push_bind(pattern.clone())
-            .push(" OR document_number ILIKE ")
-            .push_bind(pattern.clone())
-            .push(" OR code ILIKE ")
-            .push_bind(pattern)
-            .push(")");
+        q.push(" AND (code ILIKE ").push_bind(pattern.clone());
+        if !hidden("supplierName") {
+            q.push(" OR supplier_name ILIKE ")
+                .push_bind(pattern.clone());
+        }
+        if !hidden("documentNumber") {
+            q.push(" OR document_number ILIKE ").push_bind(pattern);
+        }
+        q.push(")");
     }
-    if let Some(doc_type) = &f.document_type {
+    if let Some(doc_type) = f.document_type.as_ref().filter(|_| !hidden("documentType")) {
         q.push(" AND document_type = ").push_bind(doc_type.clone());
     }
-    if let Some(supplier) = &f.supplier {
+    // The supplier text matches the name and the tax id: only the ones the caller may read.
+    if let Some(supplier) = &f.supplier
+        && (!hidden("supplierName") || !hidden("supplierTaxId"))
+    {
         let pattern = like_pattern(supplier);
-        q.push(" AND (supplier_name ILIKE ")
-            .push_bind(pattern.clone())
-            .push(" OR supplier_tax_id ILIKE ")
-            .push_bind(pattern)
-            .push(")");
+        q.push(" AND (");
+        if !hidden("supplierName") {
+            q.push("supplier_name ILIKE ").push_bind(pattern.clone());
+        }
+        if !hidden("supplierName") && !hidden("supplierTaxId") {
+            q.push(" OR ");
+        }
+        if !hidden("supplierTaxId") {
+            q.push("supplier_tax_id ILIKE ").push_bind(pattern);
+        }
+        q.push(")");
     }
-    if let Some(min_total) = &f.min_total {
+    if let Some(min_total) = f.min_total.as_ref().filter(|_| !hidden("totalAmount")) {
         q.push(" AND total_amount >= ")
             .push_bind(min_total.clone())
             .push("::numeric");
     }
-    if let Some(max_total) = &f.max_total {
+    if let Some(max_total) = f.max_total.as_ref().filter(|_| !hidden("totalAmount")) {
         q.push(" AND total_amount <= ")
             .push_bind(max_total.clone())
             .push("::numeric");
     }
-    if let Some(date_from) = f.date_from {
+    if let Some(date_from) = f.date_from.filter(|_| !hidden("issueDate")) {
         q.push(" AND issue_date >= ").push_bind(date_from);
     }
-    if let Some(date_to) = f.date_to {
+    if let Some(date_to) = f.date_to.filter(|_| !hidden("issueDate")) {
         q.push(" AND issue_date <= ").push_bind(date_to);
     }
 }

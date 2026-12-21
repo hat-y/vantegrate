@@ -12,8 +12,12 @@ mod onboarding;
 #[path = "../common/licence_guard.rs"]
 mod licence_guard;
 
+#[path = "../common/arconte_fields.rs"]
+mod arconte_fields;
+
 mod access;
 mod export;
+mod fls;
 mod insights;
 mod list;
 mod pins;
@@ -143,8 +147,17 @@ pub(crate) fn token(prefix: &str) -> String {
     format!("{prefix}{}", &Uuid::now_v7().simple().to_string()[12..])
 }
 
-/// A fresh user of `host`'s tenant holding exactly `grants` (and no `setup:manage`).
+/// A fresh user of `host`'s tenant holding `grants` (and no `setup:manage`), plus the field grants
+/// that go with its `arconte_documents:read` / `:edit` (migration 0078 gives them to existing sets).
 pub(crate) async fn user_with(host: &str, grants: &[&str]) -> String {
+    let all = crate::arconte_fields::with_field_grants(grants);
+    user_with_exact(host, &all).await
+}
+
+/// A fresh user of `host`'s tenant holding exactly `grants` (and no `setup:manage`): no field
+/// grant unless listed.
+pub(crate) async fn user_with_exact<S: AsRef<str>>(host: &str, grants: &[S]) -> String {
+    let grants: Vec<&str> = grants.iter().map(AsRef::as_ref).collect();
     let admin_token = admin(host).await;
     let email = format!("{}@example.test", token("arcdoc-user-"));
     let body = json!({ "email": email, "displayName": "Arc" });
