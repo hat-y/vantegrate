@@ -1,13 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
-import { Check, ChevronRight, Copy } from 'lucide-react';
-import type { EmailMailboxDto, EmailMessageDto } from '@vantegrate/api-types';
-import StatusBadge from '@/core/components/ui/StatusBadge';
-import { useToast } from '@/core/components/ui/Toast';
-import { SetupSection, setupBtn } from '../ui';
-import { ARCONTE_CHANNELS_HREF, copyText, formatInstant, purposeLabel, receptionOf } from './shared';
+import React, { useState } from "react";
+import Link from "next/link";
+import { Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
+import type { EmailMailboxDto, EmailMessageDto } from "@vantegrate/api-types";
+import StatusBadge from "@/core/components/ui/StatusBadge";
+import { useToast } from "@/core/components/ui/Toast";
+import { setupBtn } from "../ui";
+import {
+  ARCONTE_CHANNELS_HREF,
+  copyText,
+  formatInstant,
+  purposeLabel,
+  receptionOf,
+} from "./shared";
 
 /** The address of the mailbox with its copy button. */
 export function AliasRow({ address, label }: { address: string; label?: string }) {
@@ -41,9 +47,27 @@ export function AliasRow({ address, label }: { address: string; label?: string }
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+/**
+ * One fact of the status. Layout follows the width of the page content (container queries, set on
+ * the detail root), not the viewport: the app sidebar eats 250px, so a 1366px screen has a laptop
+ * sized content area. Wide (≥1180px): a stacked column. Below: a horizontal strip. On a phone
+ * (<640px) the rows marked `fold` hide until «Ver estado» is pressed.
+ */
+function Row({
+  label,
+  children,
+  fold,
+  open,
+}: {
+  label: string;
+  children: React.ReactNode;
+  fold?: boolean;
+  open?: boolean;
+}) {
   return (
-    <div className="space-y-1 border-t border-border-subtle pt-3 first:border-t-0 first:pt-0">
+    <div
+      className={`min-w-0 space-y-1 @min-[1180px]:border-t @min-[1180px]:border-border-subtle @min-[1180px]:pt-3 @min-[1180px]:first:border-t-0 @min-[1180px]:first:pt-0 ${fold && !open ? "@max-[639px]:hidden" : ""}`}
+    >
       <dt className="text-sm text-text-muted">{label}</dt>
       <dd className="min-w-0 text-sm text-text-main">{children}</dd>
     </div>
@@ -73,12 +97,23 @@ export function StatusPanel({
           ? 'Activado'
           : 'Apagado';
   const intakeAria =
-    intake.state === 'ready'
-      ? `Ingreso a Arconte: ${intakeOn ? 'activado' : 'apagado'}. Cambiarlo en Arconte, Canales`
-      : 'Ingreso a Arconte. Cambiarlo en Arconte, Canales';
+    intake.state === "ready"
+      ? `Ingreso a Arconte: ${intakeOn ? "activado" : "apagado"}. Cambiarlo en Arconte, Canales`
+      : "Ingreso a Arconte. Cambiarlo en Arconte, Canales";
+  const [open, setOpen] = useState(false);
   return (
-    <SetupSection id="email-status" title="Estado de la casilla">
-      <dl className="space-y-3">
+    <section
+      id="email-status"
+      aria-labelledby="h-email-status"
+      className="space-y-3 rounded-xl border border-border-subtle bg-surface p-4 @min-[1180px]:space-y-4 @min-[1180px]:p-5"
+    >
+      <h2
+        id="h-email-status"
+        className="sr-only font-display text-xl font-semibold text-text-main @min-[1180px]:not-sr-only"
+      >
+        Estado de la casilla
+      </h2>
+      <dl className="flex flex-col gap-3 @min-[640px]:flex-row @min-[640px]:flex-wrap @min-[640px]:items-start @min-[640px]:gap-x-8 @min-[1180px]:flex-col">
         <Row label="Dirección">
           {mailbox.aliasAddress ? (
             <AliasRow address={mailbox.aliasAddress} label={`Copiar la dirección de ${mailbox.name}`} />
@@ -86,11 +121,13 @@ export function StatusPanel({
             'Todavía no hay una dirección disponible. Pedile al equipo de la plataforma que la habilite.'
           )}
         </Row>
-        <Row label="Destino">{purposeLabel(mailbox.purpose)}</Row>
-        <Row label="Recepción">
+        <Row label="Destino" fold open={open}>
+          {purposeLabel(mailbox.purpose)}
+        </Row>
+        <Row label="Recepción" fold open={open}>
           <StatusBadge status={reception.status}>{reception.label}</StatusBadge>
         </Row>
-        <Row label="Ingreso a Arconte">
+        <Row label="Ingreso a Arconte" fold open={open}>
           <Link
             href={ARCONTE_CHANNELS_HREF}
             aria-label={intakeAria}
@@ -111,8 +148,8 @@ export function StatusPanel({
             <ChevronRight className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
           </Link>
         </Row>
-        <Row label="Último correo">
-          {lastMailState === 'loading' ? (
+        <Row label="Último correo" fold open={open}>
+          {lastMailState === "loading" ? (
             <span className="text-text-muted">Cargando…</span>
           ) : lastMailState === 'error' ? (
             <span className="text-text-muted">No se pudo cargar.</span>
@@ -128,6 +165,18 @@ export function StatusPanel({
           )}
         </Row>
       </dl>
-    </SetupSection>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`${setupBtn} w-full @min-[640px]:hidden`}
+      >
+        {open ? "Ocultar estado" : "Ver estado"}
+        <ChevronDown
+          className={`size-4 transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
+      </button>
+    </section>
   );
 }

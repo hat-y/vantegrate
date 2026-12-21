@@ -30,9 +30,12 @@ const mbText = (bytes: number) => String(bytes / MIB).replace('.', ',');
 export function LimitsPanel({
   mailbox,
   onDirtyChange,
+  removeAction,
 }: {
   mailbox: EmailMailboxDto;
   onDirtyChange: (dirty: boolean) => void;
+  /** «Eliminar casilla», given here instead of the page header when the page is narrow. */
+  removeAction?: React.ReactNode;
 }) {
   const formId = useId();
   const queryClient = useQueryClient();
@@ -228,6 +231,15 @@ export function LimitsPanel({
           ) : null}
         </div>
       </form>
+      {removeAction ? (
+        <div className="border-t border-border-subtle pt-4">
+          <p className="mb-2 text-sm text-text-muted">
+            Eliminar la casilla borra su lista de correos. Los documentos de
+            Arconte se conservan.
+          </p>
+          {removeAction}
+        </div>
+      ) : null}
     </SetupSection>
   );
 }

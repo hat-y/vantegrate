@@ -1,15 +1,23 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, Mail, Plus, Trash2 } from 'lucide-react';
-import type { EmailMailboxDto } from '@vantegrate/api-types';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ConfirmDialog } from '@/core/components/ui/ConfirmDialog';
-import DataTable, { type DataTableColumn } from '@/core/components/ui/DataTable';
-import StatusBadge from '@/core/components/ui/StatusBadge';
-import { useToast } from '@/core/components/ui/Toast';
-import { arconteDocuments } from '@/core/modules/arconte/lib/client';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Mail, Plus, Trash2 } from "lucide-react";
+import type { EmailMailboxDto } from "@vantegrate/api-types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ConfirmDialog } from "@/core/components/ui/ConfirmDialog";
+import DataTable, {
+  type DataTableColumn,
+} from "@/core/components/ui/DataTable";
+import StatusBadge from "@/core/components/ui/StatusBadge";
+import { useToast } from "@/core/components/ui/Toast";
+import { arconteDocuments } from "@/core/modules/arconte/lib/client";
 import {
   EMAIL_MAILBOXES_QUERY_KEY,
   EmailMailboxApiError,
@@ -18,14 +26,20 @@ import {
   fetchEmailMailboxes,
   fetchEmailMessages,
   mailboxErrorMessage,
-} from '../emailMailboxes/client';
-import { CreateMailboxModal } from './emailMailboxes/CreateMailboxModal';
-import { ForwardPanel } from './emailMailboxes/ForwardPanel';
-import { ImapPanel } from './emailMailboxes/ImapPanel';
-import { LimitsPanel } from './emailMailboxes/LimitsPanel';
-import { MessagesPanel } from './emailMailboxes/MessagesPanel';
-import { AliasRow, StatusPanel } from './emailMailboxes/StatusPanel';
-import { TAB_PREFIX, purposeLabel, receptionOf } from './emailMailboxes/shared';
+} from "../emailMailboxes/client";
+import { CreateMailboxModal } from "./emailMailboxes/CreateMailboxModal";
+import { ForwardPanel } from "./emailMailboxes/ForwardPanel";
+import { ImapPanel } from "./emailMailboxes/ImapPanel";
+import { LimitsPanel } from "./emailMailboxes/LimitsPanel";
+import { MessagesPanel } from "./emailMailboxes/MessagesPanel";
+import { AliasRow, StatusPanel } from "./emailMailboxes/StatusPanel";
+import {
+  TAB_PREFIX,
+  imapListNote,
+  purposeLabel,
+  receptionBadgeOf,
+} from "./emailMailboxes/shared";
+import { SetupBreadcrumbs } from "./SetupBreadcrumbs";
 import {
   CellText,
   SetupPageHeader,
@@ -36,7 +50,9 @@ import {
   setupTabId,
 } from './ui';
 
-const MAILBOX_PARAM = 'casilla';
+const MAILBOX_PARAM = "casilla";
+/** Width of the page content (not the viewport) under which the detail is laid out as on a phone. */
+const PHONE_CONTENT_WIDTH = 640;
 
 type TabId = 'mails' | 'imap' | 'forward' | 'limits';
 const TAB_LABELS: Record<TabId, string> = {
@@ -132,12 +148,24 @@ export function EmailMailboxesPage() {
         cell: (m) => <span className="text-text-main">{purposeLabel(m.purpose)}</span>,
       },
       {
-        key: 'reception',
-        header: 'Estado',
-        width: 210,
+        key: "reception",
+        header: "Estado",
+        width: 280,
         cell: (m) => {
-          const r = receptionOf(m);
-          return <StatusBadge status={r.status}>{r.label}</StatusBadge>;
+          const r = receptionBadgeOf(m);
+          const note = imapListNote(m);
+          return (
+            <div className="min-w-0 space-y-1">
+              <StatusBadge status={r.status}>{r.label}</StatusBadge>
+              {note ? (
+                <p
+                  className={`text-xs ${m.imap?.lastError ? "text-status-danger" : "text-text-muted"}`}
+                >
+                  {note}
+                </p>
+              ) : null}
+            </div>
+          );
         },
       },
     ],
@@ -245,7 +273,8 @@ export function EmailMailboxesPage() {
             ariaLabel="Casillas de correo"
             onRowClick={(m) => openMailbox(m.key)}
             renderMobileCard={(m) => {
-              const r = receptionOf(m);
+              const r = receptionBadgeOf(m);
+              const note = imapListNote(m);
               return (
                 <article className="space-y-3 p-1">
                   <div className="flex items-start justify-between gap-2">
@@ -259,8 +288,22 @@ export function EmailMailboxesPage() {
                     </button>
                     <StatusBadge status={r.status}>{r.label}</StatusBadge>
                   </div>
-                  {m.aliasAddress ? <AliasRow address={m.aliasAddress} label={`Copiar la dirección de ${m.name}`} /> : null}
-                  <p className="text-xs text-text-muted">Destino: {purposeLabel(m.purpose)}</p>
+                  {m.aliasAddress ? (
+                    <AliasRow
+                      address={m.aliasAddress}
+                      label={`Copiar la dirección de ${m.name}`}
+                    />
+                  ) : null}
+                  <p className="text-xs text-text-muted">
+                    Destino: {purposeLabel(m.purpose)}
+                  </p>
+                  {note ? (
+                    <p
+                      className={`text-xs ${m.imap?.lastError ? "text-status-danger" : "text-text-muted"}`}
+                    >
+                      {note}
+                    </p>
+                  ) : null}
                 </article>
               );
             }}
@@ -324,7 +367,21 @@ function MailboxDetail({
   onRemove: () => void;
   dialog: React.ReactNode;
 }) {
-  const [tab, setTab] = useState<TabId>('mails');
+  const [tab, setTab] = useState<TabId>("mails");
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Measured (not a viewport media query): the app sidebar narrows the content, so the phone
+  // layout depends on the width the page actually has. Unknown (no ResizeObserver) = not a phone.
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setPhone(el.clientWidth > 0 && el.clientWidth < PHONE_CONTENT_WIDTH);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [limitsDirty, setLimitsDirty] = useState(false);
   const [imapDirty, setImapDirty] = useState(false);
   const onLimitsDirty = useCallback((d: boolean) => setLimitsDirty(d), []);
@@ -359,36 +416,56 @@ function MailboxDetail({
     </div>
   );
 
-  return (
-    <div className="space-y-6">
-      <SetupPageHeader
-        crumbs={[
-          { label: 'Configuración', href: '/setup' },
-          { label: 'Integraciones' },
-          { label: 'Correo' },
-        ]}
-        title={mailbox.name}
-        description="Estado, últimos correos, lectura directa y límites de esta casilla."
-        actions={
-          <>
-            <button type="button" className={setupBtn} onClick={onBack}>
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              Volver a casillas
-            </button>
-            <button
-              type="button"
-              className={`${setupBtn} text-status-danger hover:bg-status-danger-soft`}
-              onClick={onRemove}
-            >
-              <Trash2 className="size-4" aria-hidden="true" />
-              Eliminar casilla
-            </button>
-          </>
-        }
-      />
+  const removeButton = (
+    <button
+      type="button"
+      className={`${setupBtn} text-status-danger hover:bg-status-danger-soft`}
+      onClick={onRemove}
+    >
+      <Trash2 className="size-4" aria-hidden="true" />
+      Eliminar casilla
+    </button>
+  );
+  const reception = receptionBadgeOf(mailbox);
 
-      <div className="grid items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="min-w-0 space-y-4 min-[1180px]:col-start-2 min-[1180px]:row-start-1">
+  return (
+    <div ref={rootRef} className="@container space-y-4 @min-[640px]:space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <SetupBreadcrumbs
+            crumbs={[
+              { label: "Configuración", href: "/setup" },
+              { label: "Integraciones" },
+              { label: "Correo" },
+            ]}
+          />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="font-display text-2xl font-bold text-text-main">
+              {mailbox.name}
+            </h1>
+            <StatusBadge status={reception.status}>
+              {reception.label}
+            </StatusBadge>
+          </div>
+          <p className="mt-1 max-w-[65ch] text-sm text-text-muted">
+            Estado, últimos correos, lectura directa y límites de esta casilla.
+          </p>
+        </div>
+        <div className="flex w-full flex-wrap items-center gap-2 @min-[640px]:w-auto">
+          <button
+            type="button"
+            className={`${setupBtn} w-full @min-[640px]:w-auto`}
+            onClick={onBack}
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Volver a casillas
+          </button>
+          {phone ? null : removeButton}
+        </div>
+      </header>
+
+      <div className="grid items-start gap-4 @min-[1180px]:grid-cols-[minmax(0,1fr)_22rem] @min-[1180px]:gap-5">
+        <div className="min-w-0 space-y-4 @min-[1180px]:col-start-2 @min-[1180px]:row-start-1">
           <StatusPanel
             mailbox={mailbox}
             intake={
@@ -403,8 +480,8 @@ function MailboxDetail({
           />
         </div>
 
-        <div className="min-w-0 space-y-4 min-[1180px]:col-start-1 min-[1180px]:row-start-1">
-          {needsCode && tab !== 'mails' ? (
+        <div className="min-w-0 space-y-4 @min-[1180px]:col-start-1 @min-[1180px]:row-start-1">
+          {needsCode && tab !== "mails" ? (
             <p
               role="status"
               className="rounded-lg border border-status-info bg-status-info-soft px-3 py-2.5 text-sm font-semibold text-status-info"
@@ -434,9 +511,19 @@ function MailboxDetail({
               failed={messages.isError}
             />,
           )}
-          {panel('imap', <ImapPanel mailbox={mailbox} onDirtyChange={onImapDirty} />)}
-          {panel('forward', <ForwardPanel mailbox={mailbox} />)}
-          {panel('limits', <LimitsPanel mailbox={mailbox} onDirtyChange={onLimitsDirty} />)}
+          {panel(
+            "imap",
+            <ImapPanel mailbox={mailbox} onDirtyChange={onImapDirty} />,
+          )}
+          {panel("forward", <ForwardPanel mailbox={mailbox} />)}
+          {panel(
+            "limits",
+            <LimitsPanel
+              mailbox={mailbox}
+              onDirtyChange={onLimitsDirty}
+              removeAction={phone ? removeButton : undefined}
+            />,
+          )}
         </div>
       </div>
       {dialog}

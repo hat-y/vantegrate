@@ -39,6 +39,47 @@ export function receptionOf(m: EmailMailboxDto): { label: string; status: Status
   return { label: 'Solo reenvío', status: 'neutral' };
 }
 
+/** The same state in one word, for the title and the list: «Activa», «Con error» or «Solo reenvío». */
+export function receptionBadgeOf(m: EmailMailboxDto): {
+  label: string;
+  status: StatusBadgeStatus;
+} {
+  const full = receptionOf(m);
+  if (!m.imap?.enabled) return full;
+  return {
+    label: m.imap.lastError ? "Con error" : "Activa",
+    status: full.status,
+  };
+}
+
+/** «hace 1 min», «hace 3 h», «hace 2 d» for an instant in the past. */
+export function relativeAgo(iso: string, now: number = Date.now()): string {
+  const minutes = Math.max(
+    0,
+    Math.floor((now - new Date(iso).getTime()) / 60_000),
+  );
+  if (minutes < 60) return `hace ${Math.max(1, minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `hace ${hours} h`;
+  return `hace ${Math.floor(hours / 24)} d`;
+}
+
+/** Line under the list badge when IMAP is on: the last check, or the error that stopped it. */
+export function imapListNote(
+  m: EmailMailboxDto,
+  now: number = Date.now(),
+): string | null {
+  const imap = m.imap;
+  if (!imap?.enabled) return null;
+  const when = imap.lastPolledAt
+    ? ` · revisó ${relativeAgo(imap.lastPolledAt, now)}`
+    : "";
+  if (imap.lastError) return `${imap.lastError.replace(/\.$/, "")}${when}`;
+  return imap.lastPolledAt
+    ? `Lectura IMAP${when}`
+    : "Lectura IMAP · todavía sin revisar";
+}
+
 const REASON_COPY: Record<string, string> = {
   MODULE_NOT_LICENSED: 'Arconte no está habilitado para tu organización.',
   EMAIL_INTAKE_DISABLED: 'El ingreso por correo de Arconte está apagado.',

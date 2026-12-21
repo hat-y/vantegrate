@@ -158,7 +158,7 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
       credential: 'gmail_facturas',
     });
     expect(put.body).not.toMatch(/secret|password|contraseña/i);
-    expect(screen.getByText('Activa')).toBeTruthy();
+    expect(within(screen.getByRole('tabpanel', { name: /Lectura \(IMAP\)/ })).getByText('Activa')).toBeTruthy();
     expect(screen.getByText('Sin errores')).toBeTruthy();
   });
 
@@ -209,7 +209,8 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
       },
     };
     await openImapTab();
-    expect(screen.getByText('Con error')).toBeTruthy();
+    const panel = screen.getByRole('tabpanel', { name: /Lectura \(IMAP\)/ });
+    expect(within(panel).getByText('Con error')).toBeTruthy();
     expect(screen.getByText('12/06/2026, 12:30')).toBeTruthy();
     expect(screen.getByText('No se pudo iniciar sesión.')).toBeTruthy();
   });
@@ -270,5 +271,43 @@ describe('EmailMailboxesPage · Lectura (IMAP)', () => {
     expect(screen.getByRole('switch', { name: 'Leer esta casilla por IMAP' }).matches(':disabled')).toBe(true);
     expect((screen.getByRole('button', { name: 'Guardar cambios' }) as HTMLButtonElement).disabled).toBe(true);
     expect(imapCalls()).toHaveLength(0);
+  });
+  it('orders the tab: status, note, switch, credential and fields, then the actions', async () => {
+    await openImapTab();
+    const panel = screen.getByRole('tabpanel', { name: /Lectura \(IMAP\)/ });
+    const nodes = [
+      within(panel).getByText('Última revisión'),
+      within(panel).getByText(/Tu casilla no se\s+modifica/),
+      within(panel).getByRole('switch', { name: 'Leer esta casilla por IMAP' }),
+      within(panel).getByLabelText('Credencial'),
+      within(panel).getByLabelText('Servidor'),
+      within(panel).getByLabelText('Puerto'),
+      within(panel).getByLabelText('Carpeta'),
+      within(panel).getByRole('button', { name: 'Guardar cambios' }),
+    ];
+    for (let i = 1; i < nodes.length; i++) {
+      expect(nodes[i - 1].compareDocumentPosition(nodes[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('with no credential, the empty state comes before the fields', async () => {
+    credentials = [BEARER, NO_USER];
+    render(
+      <QueryTestWrapper>
+        <ToastProvider>
+          <EmailMailboxesPage />
+        </ToastProvider>
+      </QueryTestWrapper>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Abrir casilla Facturas de proveedores' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Lectura (IMAP)' }));
+    const empty = await screen.findByRole('heading', { name: 'Primero creá una credencial' });
+    expect(
+      empty.compareDocumentPosition(screen.getByLabelText('Servidor')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('switch', { name: 'Leer esta casilla por IMAP' }).compareDocumentPosition(empty) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

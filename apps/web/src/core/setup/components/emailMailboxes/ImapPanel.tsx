@@ -196,72 +196,116 @@ export function ImapPanel({
         </p>
       ) : null}
 
-      {noCredentials ? (
-        <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border-strong bg-background px-4 py-6 text-center">
-          <KeyRound className="mb-1 size-6 text-text-muted" aria-hidden="true" />
-          <h3 className="text-base font-semibold text-text-main">Primero creá una credencial</h3>
-          <p className="max-w-[52ch] text-sm text-text-muted">
-            La lectura directa necesita el usuario y la contraseña de aplicación de esta casilla. Se
-            cargan una sola vez en Setup → Credenciales externas, quedan cifradas y no se vuelven a
-            mostrar. Después volvés acá y elegís cuál usar.
-          </p>
-          <Link href={EXTERNAL_CREDENTIALS_HREF} className={`${setupBtnPrimary} mt-2`}>
-            Ir a Credenciales externas
-            <ChevronRight className="size-4" aria-hidden="true" />
-          </Link>
-        </div>
-      ) : null}
-
       <form
         id={formId}
         onSubmit={submit}
         noValidate
         aria-label="Lectura directa (IMAP)"
-        className="space-y-4"
+        className="@container space-y-4"
       >
-        <fieldset disabled={locked} className="min-w-0 space-y-4 border-0 p-0">
-          <SwitchRow
-            id={`${formId}-enabled`}
-            label="Leer esta casilla por IMAP"
-            hint="Revisamos la casilla cada 2 minutos."
-            checked={enabled}
-            onChange={setEnabled}
-            disabled={locked}
+        <dl className="grid gap-3 rounded-lg border border-border-subtle bg-surface-workspace p-3 text-sm @min-[640px]:grid-cols-3">
+          <div>
+            <dt className="text-text-muted">Estado</dt>
+            <dd className="mt-1">
+              <StatusBadge status={state.status}>{state.label}</StatusBadge>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-text-muted">Última revisión</dt>
+            <dd className="mt-1 text-text-main">
+              {saved?.lastPolledAt
+                ? formatInstant(saved.lastPolledAt)
+                : "Todavía no se revisó"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-text-muted">Último error</dt>
+            <dd className="mt-1 break-words text-text-main">
+              {saved?.lastError ?? "Sin errores"}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="flex items-start gap-2 rounded-lg border border-status-info/25 bg-status-info-soft p-3 text-sm text-text-main">
+          <Info
+            className="mt-0.5 size-4 shrink-0 text-status-info"
+            aria-hidden="true"
           />
-          {err('/enabled') ? (
-            <p role="alert" className="text-sm font-medium text-status-danger">
-              {err('/enabled')}
+          <p>
+            Solo se leen los correos que lleguen <b>después de conectar</b>. Tu
+            casilla no se modifica: no se marca, mueve ni borra nada.
+          </p>
+        </div>
+        <SwitchRow
+          id={`${formId}-enabled`}
+          label="Leer esta casilla por IMAP"
+          hint="Revisamos la casilla cada 2 minutos."
+          checked={enabled}
+          onChange={setEnabled}
+          disabled={locked}
+        />
+        {err("/enabled") ? (
+          <p role="alert" className="text-sm font-medium text-status-danger">
+            {err("/enabled")}
+          </p>
+        ) : null}
+
+        {noCredentials ? (
+          <div className="flex flex-col items-center gap-1 rounded-lg border border-dashed border-border-strong bg-background px-4 py-6 text-center">
+            <KeyRound
+              className="mb-1 size-6 text-text-muted"
+              aria-hidden="true"
+            />
+            <h3 className="text-base font-semibold text-text-main">
+              Primero creá una credencial
+            </h3>
+            <p className="max-w-[52ch] text-sm text-text-muted">
+              La lectura directa necesita el usuario y la contraseña de
+              aplicación de esta casilla. Se cargan una sola vez en Setup →
+              Credenciales externas, quedan cifradas y no se vuelven a mostrar.
+              Después volvés acá y elegís cuál usar.
             </p>
-          ) : null}
+            <Link
+              href={EXTERNAL_CREDENTIALS_HREF}
+              className={`${setupBtnPrimary} mt-2`}
+            >
+              Ir a Credenciales externas
+              <ChevronRight className="size-4" aria-hidden="true" />
+            </Link>
+          </div>
+        ) : null}
 
-          <SetupField
-            id={`${formId}-credential`}
-            label="Credencial"
-            hint="Se elige de Credenciales externas. Acá nunca se ve ni se escribe la contraseña."
-            error={err('/credential')}
-          >
-            {(aria) => (
-              <select
-                {...aria}
-                value={credential}
-                disabled={locked || credentials.isPending}
-                onChange={(e) => setCredential(e.target.value)}
-                className={setupInput}
+        <fieldset disabled={locked} className="min-w-0 space-y-4 border-0 p-0">
+          <div className="grid gap-4 @min-[480px]:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)] @min-[900px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_6rem_minmax(0,1fr)]">
+            <div className="@min-[480px]:col-span-3 @min-[900px]:col-span-1">
+              <SetupField
+                id={`${formId}-credential`}
+                label="Credencial"
+                hint="Se elige de Credenciales externas. Acá nunca se ve ni se escribe la contraseña."
+                error={err("/credential")}
               >
-                <option value="">Elegí una credencial</option>
-                {credential && !usable.some((c) => c.provider === credential) ? (
-                  <option value={credential}>{credential}</option>
-                ) : null}
-                {usable.map((c) => (
-                  <option key={c.provider} value={c.provider}>
-                    {c.label} ({c.username})
-                  </option>
-                ))}
-              </select>
-            )}
-          </SetupField>
-
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                {(aria) => (
+                  <select
+                    {...aria}
+                    value={credential}
+                    disabled={locked || credentials.isPending}
+                    onChange={(e) => setCredential(e.target.value)}
+                    className={setupInput}
+                  >
+                    <option value="">Elegí una credencial</option>
+                    {credential &&
+                    !usable.some((c) => c.provider === credential) ? (
+                      <option value={credential}>{credential}</option>
+                    ) : null}
+                    {usable.map((c) => (
+                      <option key={c.provider} value={c.provider}>
+                        {c.label} ({c.username})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </SetupField>
+            </div>
             <SetupField
               id={`${formId}-host`}
               label="Servidor"
@@ -293,58 +337,35 @@ export function ImapPanel({
                 />
               )}
             </SetupField>
+            <SetupField
+              id={`${formId}-folder`}
+              label="Carpeta"
+              error={err("/folder")}
+            >
+              {(aria) => (
+                <input
+                  {...aria}
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={255}
+                  value={folder}
+                  onChange={(e) => setFolder(e.target.value)}
+                  className={setupInput}
+                />
+              )}
+            </SetupField>
           </div>
-
-          <SetupField id={`${formId}-folder`} label="Carpeta" error={err('/folder')}>
-            {(aria) => (
-              <input
-                {...aria}
-                type="text"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={255}
-                value={folder}
-                onChange={(e) => setFolder(e.target.value)}
-                className={setupInput}
-              />
-            )}
-          </SetupField>
         </fieldset>
 
         <p className="text-sm text-text-muted">
           En Gmail usá una contraseña de aplicación y cargala sin espacios (16 letras seguidas).
         </p>
-        <div className="flex items-start gap-2 rounded-lg border border-status-info/25 bg-status-info-soft p-3 text-sm text-text-main">
-          <Info className="mt-0.5 size-4 shrink-0 text-status-info" aria-hidden="true" />
-          <p>
-            Solo se leen los correos que lleguen <b>después de conectar</b>. Tu casilla no se
-            modifica: no se marca, mueve ni borra nada.
-          </p>
-        </div>
         {!mailbox.ownAddress ? (
           <p className="text-sm text-text-muted">
             Para activar la lectura cargá antes tu dirección de correo en «Límites y dirección».
           </p>
         ) : null}
-
-        <dl className="grid gap-3 rounded-lg border border-border-subtle bg-surface-workspace p-3 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="text-text-muted">Estado</dt>
-            <dd className="mt-1">
-              <StatusBadge status={state.status}>{state.label}</StatusBadge>
-            </dd>
-          </div>
-          <div>
-            <dt className="text-text-muted">Última revisión</dt>
-            <dd className="mt-1 text-text-main">
-              {saved?.lastPolledAt ? formatInstant(saved.lastPolledAt) : 'Todavía no se revisó'}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-text-muted">Último error</dt>
-            <dd className="mt-1 break-words text-text-main">{saved?.lastError ?? 'Sin errores'}</dd>
-          </div>
-        </dl>
 
         <div className="sticky bottom-0 z-10 -mx-5 -mb-5 space-y-2 rounded-b-xl border-t border-border-subtle bg-surface px-5 py-3 [@media(min-height:900px)]:static [@media(min-height:900px)]:mx-0 [@media(min-height:900px)]:mb-0 [@media(min-height:900px)]:bg-transparent [@media(min-height:900px)]:px-0">
           <div aria-live="polite" className="min-h-0">
