@@ -21,6 +21,8 @@ vi.mock('next/headers', () => ({
 import * as list from '../route';
 import * as one from '../[id]/route';
 import * as msgs from '../[id]/messages/route';
+import * as imap from '../[id]/imap/route';
+import * as imapTest from '../[id]/imap/test/route';
 
 type Stub = Awaited<ReturnType<typeof startStubBackend>>;
 let stub: Stub;
@@ -62,12 +64,15 @@ afterEach(async () => {
 });
 
 const BODY = JSON.stringify({ key: 'facturas', name: 'Facturas', purpose: 'arconte' });
+const IMAP_BODY = JSON.stringify({ enabled: true, host: 'imap.gmail.com', port: 993, folder: 'INBOX', credential: 'gmail_facturas' });
 const CASES = [
   { name: 'GET list', call: () => list.GET(), method: 'GET', url: '/api/v1/admin/email-mailboxes', body: '' },
   { name: 'POST create', call: () => list.POST(req('POST', BODY)), method: 'POST', url: '/api/v1/admin/email-mailboxes', body: BODY },
   { name: 'GET one', call: () => one.GET(req('GET'), ctx('mb-1')), method: 'GET', url: '/api/v1/admin/email-mailboxes/mb-1', body: '' },
   { name: 'PUT one', call: () => one.PUT(req('PUT', BODY), ctx('mb-1')), method: 'PUT', url: '/api/v1/admin/email-mailboxes/mb-1', body: BODY },
   { name: 'DELETE one', call: () => one.DELETE(req('DELETE'), ctx('mb-1')), method: 'DELETE', url: '/api/v1/admin/email-mailboxes/mb-1', body: '' },
+  { name: 'PUT imap', call: () => imap.PUT(req('PUT', IMAP_BODY), ctx('mb-1')), method: 'PUT', url: '/api/v1/admin/email-mailboxes/mb-1/imap', body: IMAP_BODY },
+  { name: 'POST imap test', call: () => imapTest.POST(req('POST'), ctx('mb-1')), method: 'POST', url: '/api/v1/admin/email-mailboxes/mb-1/imap/test', body: '' },
   { name: 'GET messages', call: () => msgs.GET(req('GET'), ctx('mb-1')), method: 'GET', url: '/api/v1/admin/email-mailboxes/mb-1/messages', body: '' },
 ];
 

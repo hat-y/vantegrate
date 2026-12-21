@@ -1,4 +1,6 @@
 import type {
+  EmailImapTestDto,
+  EmailImapUpdateRequest,
   EmailMailboxCreateRequest,
   EmailMailboxDto,
   EmailMailboxUpdateRequest,
@@ -23,12 +25,21 @@ export class EmailMailboxApiError extends Error {
   readonly status: number;
   readonly code?: string;
   readonly fields: MailboxFieldProblem[];
-  constructor(message: string, status: number, code?: string, fields: MailboxFieldProblem[] = []) {
+  /** The backend's own short message (generic by contract: never a secret). */
+  readonly detail?: string;
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    fields: MailboxFieldProblem[] = [],
+    detail?: string,
+  ) {
     super(message);
     this.name = 'EmailMailboxApiError';
     this.status = status;
     this.code = code;
     this.fields = fields;
+    this.detail = detail;
   }
 }
 
@@ -38,6 +49,9 @@ export function mailboxErrorMessage(err: unknown): string {
   const code = err instanceof EmailMailboxApiError ? err.code : undefined;
   if (code === 'EMAIL_MAILBOX_KEY_TAKEN') return 'Ya tenés una casilla con esa clave. Elegí otra.';
   if (code === 'EMAIL_ADDRESS_TAKEN') return 'Esa dirección ya está en uso por otra casilla.';
+  if (code === 'EMAIL_IMAP_NOT_CONFIGURED') {
+    return 'Primero guardá el servidor y la credencial de la lectura IMAP.';
+  }
   if (status === 403) return 'No tenés permiso para administrar las casillas de correo.';
   if (status === 401) return 'Tu sesión venció. Iniciá sesión de nuevo.';
   if (status === 404) return 'Esa casilla ya no existe.';
@@ -47,10 +61,13 @@ export function mailboxErrorMessage(err: unknown): string {
 
 async function failure(res: Response): Promise<EmailMailboxApiError> {
   let code: string | undefined;
+  let detail: string | undefined;
   const fields: MailboxFieldProblem[] = [];
   try {
     const body = (await res.json()) as { code?: unknown; errors?: unknown };
     if (typeof body.code === 'string') code = body.code;
+    const message = (body as { message?: unknown }).message;
+    if (typeof message === 'string') detail = message;
     if (Array.isArray(body.errors)) {
       for (const e of body.errors as { pointer?: unknown; detail?: unknown }[]) {
         if (typeof e?.pointer === 'string' && typeof e.detail === 'string') {
@@ -61,7 +78,7 @@ async function failure(res: Response): Promise<EmailMailboxApiError> {
   } catch {
     // non-JSON body
   }
-  return new EmailMailboxApiError(`Error ${res.status}`, res.status, code, fields);
+  return new EmailMailboxApiError(`Error ${res.status}`, res.status, code, fields, detail);
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -104,4 +121,25 @@ export async function updateEmailMailbox(
 export async function deleteEmailMailbox(id: string): Promise<void> {
   const res = await fetch(`${URL_BASE}/${encodeURIComponent(id)}`, { method: 'DELETE' });
   if (!res.ok) throw await failure(res);
+}
+
+/** Turns the direct IMAP reading on or off. Only the KEY of a credential travels, never a secret. */
+export async function updateEmailImap(
+  id: string,
+  input: EmailImapUpdateRequest,
+): Promise<EmailMailboxDto> {
+  const res = await fetch(`${URL_BASE}/${encodeURIComponent(id)}/imap`, {
+    method: 'PUT',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await failure(res);
+  return (await res.json()) as EmailMailboxDto;
+}
+
+/** «Probar conexión» with the saved configuration. */
+export async function testEmailImap(id: string): Promise<EmailImapTestDto> {
+  const res = await fetch(`${URL_BASE}/${encodeURIComponent(id)}/imap/test`, { method: 'POST' });
+  if (!res.ok) throw await failure(res);
+  return (await res.json()) as EmailImapTestDto;
 }
