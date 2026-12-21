@@ -348,6 +348,14 @@ pub(crate) fn grant_of(tool: &str) -> String {
 /// Replaces every permission set of the user with one holding `tool.vantios:execute`, the four
 /// read grants and `grants`.
 pub(crate) async fn set_grants(token: &str, grants: &[String]) {
+    let mut all = vec![USE.to_string()];
+    all.extend(READ_GRANTS.iter().map(|g| (*g).to_string()));
+    all.extend(crate::arconte_fields::with_field_grants(grants));
+    set_grants_exact(token, &all).await;
+}
+
+/// Replaces every permission set of the user with one holding exactly `all`.
+pub(crate) async fn set_grants_exact(token: &str, all: &[String]) {
     let admin_token = admin().await;
     let user = sub(token);
     let sets = sqlx::query_scalar::<_, String>(
@@ -363,9 +371,6 @@ pub(crate) async fn set_grants(token: &str, grants: &[String]) {
         let res = call(Method::DELETE, ACME, &path, Some(&admin_token), None).await;
         assert_eq!(res.status, 204, "{}", res.body);
     }
-    let mut all = vec![USE.to_string()];
-    all.extend(READ_GRANTS.iter().map(|g| (*g).to_string()));
-    all.extend(crate::arconte_fields::with_field_grants(grants));
     let key = base("vos-set-");
     let body = json!({ "key": key, "label": "Vos set", "grants": all });
     call(
@@ -477,6 +482,7 @@ pub(crate) async fn new_thread(
     res.body["id"].as_str().unwrap().to_string()
 }
 
+#[derive(Debug)]
 pub(crate) struct Ev {
     pub id: i32,
     pub event: String,

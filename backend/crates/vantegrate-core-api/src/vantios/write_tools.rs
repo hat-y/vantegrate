@@ -28,7 +28,10 @@ use super::tools::{
     uuid_arg,
 };
 use super::turn::{ConfirmRequest, ToolOutput};
-use crate::arconte_documents::{export_in_tx, reprocess_in_tx, reprocessable};
+use crate::arconte_documents::{
+    Expected, export_in_tx, field_allowed, parse_patch, patch_in_tx, preview_patch,
+    reprocess_in_tx, reprocessable, require_all_fields_readable,
+};
 use crate::capability::Principal;
 use crate::chat_console::{
     AssignInput, assign_in_tx, ensure_in_scope, hitl_in_tx, is_live, set_closed_in_tx,
@@ -50,6 +53,7 @@ use crate::validation::MAX_DISPLAY_NAME_CHARS;
 
 pub const REPROCESS_DOC: &str = "arconte.reprocess_doc";
 pub const EXPORT_DOCS: &str = "arconte.export_docs";
+pub const EDIT_FIELDS: &str = "arconte.edit_fields";
 pub const ASSIGN_THREAD: &str = "console.assign_thread";
 pub const CLOSE_THREAD: &str = "console.close_thread";
 pub const REOPEN_THREAD: &str = "console.reopen_thread";
@@ -67,10 +71,11 @@ pub const DELIVER_ORDER: &str = "orders.deliver";
 pub const CREATE_USER: &str = "users.create";
 
 /// Every write tool VantiOS can propose today, in the order the catalogue offers them.
-pub(super) const WRITE_KEYS: [&str; 18] = [
+pub(super) const WRITE_KEYS: [&str; 19] = [
     APPROVE_DOC,
     REPROCESS_DOC,
     EXPORT_DOCS,
+    EDIT_FIELDS,
     ASSIGN_THREAD,
     CLOSE_THREAD,
     REOPEN_THREAD,
@@ -101,6 +106,7 @@ pub fn label(tool: &str) -> Option<&'static str> {
     Some(match tool {
         REPROCESS_DOC => "Preparando el reprocesamiento del documento...",
         EXPORT_DOCS => "Preparando la exportación de facturas...",
+        EDIT_FIELDS => "Preparando la corrección del documento...",
         ASSIGN_THREAD => "Preparando la asignación de la conversación...",
         CLOSE_THREAD => "Preparando el cierre de la conversación...",
         REOPEN_THREAD => "Preparando la reapertura de la conversación...",
@@ -160,6 +166,14 @@ pub(super) fn definition(tool: &str) -> Option<(&'static str, Value)> {
                 "ids": {"type": "array", "maxItems": MAX_EXPORT_IDS, "items": {"type": "string"}, "description": "UUID de los documentos; si falta, todos los aprobados."},
                 "format": {"type": "string", "enum": EXPORT_FORMATS, "description": "Formato del archivo; si falta, el del cliente."},
             }}),
+        ),
+        EDIT_FIELDS => (
+            "Propone corregir campos de un documento de Arconte (en Revisión, Validado o Error). Solo los campos que la persona puede editar. No guarda nada: la persona tiene que confirmarlo en pantalla.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "string", "description": "UUID del documento."},
+                "fields": {"type": "object", "description": "Campos a corregir por su apiName (por ejemplo supplierName, supplierTaxId, documentNumber, issueDate AAAA-MM-DD, totalAmount como texto decimal); null vacía el campo."},
+                "lines": {"type": "array", "maxItems": 500, "items": {"type": "object"}, "description": "Opcional: la lista completa de renglones (code, description, quantity, unit, unitPrice, vatRate, amount); reemplaza a los actuales."},
+            }, "required": ["id"]}),
         ),
         ASSIGN_THREAD => (
             "Propone asignar una conversación de la consola a una persona y/o a un grupo (sin user_id queda sin persona). No asigna: la persona tiene que confirmarlo en pantalla.",
@@ -237,6 +251,35 @@ struct Draft {
     summary: String,
 }
 
+/// The summary column holds 2000 characters.
+const MAX_SUMMARY_CHARS: usize = 1900;
+
+/// Why a document edit cannot be proposed, in words the model can act on: the fields that failed
+/// validation or lack the person's `:edit` (their names, never values).
+fn patch_failure(e: ApiError) -> Failed {
+    if e.errors.is_empty() {
+        return match e.status.as_u16() {
+            // The document is not in a state that can be edited: the detail says which.
+            409 => Failed::new(&e.detail),
+            404 => Failed::new("No encontré ese documento."),
+            _ => Failed::from(e),
+        };
+    }
+    let fields = e
+        .errors
+        .iter()
+        .map(|f| {
+            if e.status == axum::http::StatusCode::FORBIDDEN {
+                format!("{}: la persona no puede editar ese campo", f.pointer)
+            } else {
+                format!("{}: {}", f.pointer, f.detail)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Failed::new(&format!("No se puede proponer esa corrección ({fields})."))
+}
+
 fn clip_name(name: &str) -> String {
     name.chars().take(MAX_NAME_CHARS).collect()
 }
@@ -275,6 +318,29 @@ fn payload_uuid(payload: &Value, key: &str) -> Result<Uuid, ApiError> {
         .and_then(Value::as_str)
         .and_then(|s| Uuid::parse_str(s).ok())
         .ok_or_else(invalid_payload)
+}
+
+/// What the document looked like when the edit was proposed, from the stored payload.
+fn expected_of(payload: &Value) -> Result<Expected, ApiError> {
+    let seen = payload.get("expected").ok_or_else(invalid_payload)?;
+    let updated_at = seen
+        .get("updatedAt")
+        .and_then(Value::as_str)
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.with_timezone(&chrono::Utc))
+        .ok_or_else(invalid_payload)?;
+    let before = seen
+        .get("before")
+        .and_then(Value::as_object)
+        .ok_or_else(invalid_payload)?
+        .iter()
+        .map(|(k, v)| match v {
+            Value::Null => Ok((k.clone(), None)),
+            Value::String(t) => Ok((k.clone(), Some(t.clone()))),
+            _ => Err(invalid_payload()),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Expected { updated_at, before })
 }
 
 /// `user_id` / `group` of an assignment, from the model's arguments or the stored payload.
@@ -322,6 +388,7 @@ impl DbTools {
             APPROVE_DOC => self.draft_approval(&mut tx, args).await?,
             REPROCESS_DOC => self.draft_reprocess(&mut tx, args).await?,
             EXPORT_DOCS => self.draft_export(&mut tx, args).await?,
+            EDIT_FIELDS => self.draft_edit_fields(&mut tx, args).await?,
             ASSIGN_THREAD => self.draft_assign(&mut tx, args).await?,
             CLOSE_THREAD | REOPEN_THREAD => self.draft_close(&mut tx, args, tool).await?,
             TAKE_CONTROL | RETURN_CONTROL => self.draft_control(&mut tx, args, tool).await?,
@@ -388,7 +455,7 @@ impl DbTools {
         Ok(Draft {
             payload: json!({"id": doc.id.to_string()}),
             title: format!("Aprobar {}", doc.code),
-            summary: document_summary(&doc),
+            summary: document_summary(&self.principal, &doc),
         })
     }
 
@@ -404,11 +471,70 @@ impl DbTools {
         Ok(Draft {
             payload: json!({"id": doc.id.to_string()}),
             title: format!("Reprocesar {}", doc.code),
-            summary: document_summary(&doc),
+            summary: document_summary(&self.principal, &doc),
+        })
+    }
+
+    /// The corrections Vanti proposes on a document. The same parser and field checks as the
+    /// PATCH of the screen; the card shows old → new for the fields that change, all of which the
+    /// person may edit (so read), never the others.
+    async fn draft_edit_fields(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
+        let id = uuid_arg(args, "id", self.chip.as_ref().and_then(|c| c.record_id))?;
+        let mut body = match args.get("fields") {
+            None | Some(Value::Null) => Map::new(),
+            Some(Value::Object(m)) => m.clone(),
+            Some(_) => return Err(Failed::new("`fields` debe ser un objeto con los campos.")),
+        };
+        match args.get("lines") {
+            None | Some(Value::Null) => {}
+            Some(lines) => {
+                body.insert("lines".into(), lines.clone());
+            }
+        }
+        if body.is_empty() {
+            return Err(Failed::new("Indicá al menos un campo en `fields`."));
+        }
+        let preview = preview_patch(tx, &self.principal, id, &body)
+            .await
+            .map_err(patch_failure)?;
+        if preview.changes.is_empty() {
+            return Err(Failed::new("No hay cambios para aplicar en ese documento."));
+        }
+        let mut summary = preview
+            .changes
+            .iter()
+            .map(|c| format!("{}: {} → {}", c.label, clip_name(&c.old), clip_name(&c.new)))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if summary.chars().count() > MAX_SUMMARY_CHARS {
+            summary = summary
+                .chars()
+                .take(MAX_SUMMARY_CHARS - 1)
+                .collect::<String>()
+                + "…";
+        }
+        Ok(Draft {
+            payload: json!({
+                "id": id.to_string(),
+                "body": Value::Object(body),
+                "expected": {
+                    "updatedAt": preview.expected.updated_at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+                    "before": preview.expected.before,
+                },
+            }),
+            title: format!("Corregir {}", preview.code),
+            summary,
         })
     }
 
     async fn draft_export(&self, tx: &mut TenantTx, args: &Value) -> Result<Draft, Failed> {
+        // The card shows the amounts and the file carries every field: without `:read` on all of
+        // them the export cannot run, and the amounts must not be shown either.
+        require_all_fields_readable(&self.principal).map_err(|_| {
+            Failed::new(
+                "No tenés permiso para leer todos los campos de los documentos y la exportación los incluye.",
+            )
+        })?;
         let mut ids = Vec::new();
         match args.get("ids") {
             None | Some(Value::Null) => {}
@@ -932,12 +1058,22 @@ impl DbTools {
     }
 }
 
-fn document_summary(doc: &vantegrate_core_store::arconte_documents::ArconteDocumentRow) -> String {
+/// The card line of a document: its supplier and total, each only when the person may read that
+/// field (field-level security; a person without `:read` gets a card without it).
+fn document_summary(
+    principal: &Principal,
+    doc: &vantegrate_core_store::arconte_documents::ArconteDocumentRow,
+) -> String {
+    let may = |field: &str| field_allowed(principal, field, Action::Read);
     [
-        doc.supplier_name.clone(),
+        doc.supplier_name.clone().filter(|_| may("supplierName")),
         doc.total_amount
             .as_deref()
-            .map(|t| format_money(doc.currency.as_deref(), t)),
+            .filter(|_| may("totalAmount"))
+            .map(|t| {
+                let currency = doc.currency.as_deref().filter(|_| may("currency"));
+                format_money(currency, t)
+            }),
     ]
     .into_iter()
     .flatten()
@@ -1011,6 +1147,20 @@ pub(super) async fn execute(
                 plural(exported.len(), "factura", "facturas"),
                 format.to_uppercase()
             )
+        }
+        EDIT_FIELDS => {
+            let id = payload_uuid(payload, "id")?;
+            let body = payload
+                .get("body")
+                .and_then(Value::as_object)
+                .ok_or_else(invalid_payload)?;
+            let expected = expected_of(payload)?;
+            // The PATCH of the screen: same parser, document state, field grants (asked again for
+            // the person NOW) and recomputed validations, plus the guard that the document is
+            // still the one the proposal saw.
+            let patch = parse_patch(body)?;
+            let row = patch_in_tx(tx, principal, id, &patch, Some(&expected), Some(origin)).await?;
+            format!("Documento {} corregido.", row.code)
         }
         ASSIGN_THREAD => {
             let input = assignment_from(payload).map_err(|_| invalid_payload())?;

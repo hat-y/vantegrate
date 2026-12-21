@@ -12,8 +12,8 @@ use vantegrate_core_types::chat::{
 };
 use vantegrate_core_types::grants::{Action, CapabilitySet, Grant, ResourceType, SETUP_KEY};
 use vantegrate_core_types::vantios::{
-    TOOL_ARCONTE_APPROVE, TOOL_ARCONTE_EXPORT, TOOL_ARCONTE_REPROCESS, TOOL_CONSOLE_ASSIGN,
-    TOOL_CONSOLE_CLOSE, TOOL_CONSOLE_REOPEN, TOOL_CONSOLE_RETURN_CONTROL,
+    TOOL_ARCONTE_APPROVE, TOOL_ARCONTE_EDIT_FIELDS, TOOL_ARCONTE_EXPORT, TOOL_ARCONTE_REPROCESS,
+    TOOL_CONSOLE_ASSIGN, TOOL_CONSOLE_CLOSE, TOOL_CONSOLE_REOPEN, TOOL_CONSOLE_RETURN_CONTROL,
     TOOL_CONSOLE_TAKE_CONTROL, TOOL_ORDERS_CANCEL, TOOL_ORDERS_CONFIRM, TOOL_ORDERS_DELIVER,
     TOOL_ORDERS_ROLLBACK, TOOL_ORDERS_SHIP, TOOL_RECORDS_CREATE, TOOL_RECORDS_DELETE,
     TOOL_RECORDS_RESTORE, TOOL_RECORDS_UPDATE, TOOL_USERS_CREATE, VantiosActionGroup,
@@ -174,7 +174,7 @@ const B: VantiosActionGroup = VantiosActionGroup::B;
 const C: VantiosActionGroup = VantiosActionGroup::C;
 
 /// Every action, in the order Setup lists them (by app).
-pub(crate) const CATALOG: [ActionSpec; 18] = [
+pub(crate) const CATALOG: [ActionSpec; 19] = [
     ActionSpec {
         key: "arconte.approve_doc",
         grant: TOOL_ARCONTE_APPROVE,
@@ -207,6 +207,17 @@ pub(crate) const CATALOG: [ActionSpec; 18] = [
         capability: arconte(ResourceType::Tool, "arconte_export", Action::Execute),
         reversible: false,
         risk_note: "Las facturas quedan marcadas como exportadas y el archivo puede salir de la organización.",
+    },
+    ActionSpec {
+        key: "arconte.edit_fields",
+        grant: TOOL_ARCONTE_EDIT_FIELDS,
+        app: "arconte",
+        label: "Corregir campos de un documento",
+        description: "Propone correcciones a los campos de un documento de Arconte; se guardan solo cuando la persona las confirma, y solo en los campos que ella puede editar.",
+        group: A,
+        capability: arconte(ResourceType::Object, "arconte_documents", Action::Edit),
+        reversible: false,
+        risk_note: "Pisa el valor de los campos corregidos y los marca como corregidos a mano; el valor anterior no se conserva.",
     },
     ActionSpec {
         key: "console.assign_thread",
@@ -419,7 +430,7 @@ mod tests {
     #[test]
     fn the_catalogue_has_all_actions_with_unique_keys_and_apps() {
         let keys: BTreeSet<&str> = CATALOG.iter().map(|a| a.key).collect();
-        assert_eq!(keys.len(), 18);
+        assert_eq!(keys.len(), 19);
         for a in &CATALOG {
             assert!(a.key.starts_with(&format!("{}.", a.app)), "{}", a.key);
             assert!(!a.label.is_empty() && !a.description.is_empty() && !a.risk_note.is_empty());
@@ -444,7 +455,7 @@ mod tests {
         let grants: Vec<&str> = CATALOG.iter().map(|a| a.grant).collect();
         assert_eq!(grants, VANTIOS_ACTION_TOOLS, "same keys, same order");
         let unique: BTreeSet<&str> = grants.iter().copied().collect();
-        assert_eq!(unique.len(), 18);
+        assert_eq!(unique.len(), 19);
         for a in &CATALOG {
             assert!(
                 a.grant.starts_with(&format!("vantios-{}-", a.app)),

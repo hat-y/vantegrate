@@ -72,8 +72,13 @@ async fn a_field_without_edit_is_refused_and_nothing_is_written() {
         "a refused edit writes nothing, not even the allowed field"
     );
 
-    // A refused field that holds the same value is not a change: allowed (nothing to protect).
-    let same = patch(ACME, &doc_path(id), &user, json!({"currency": "ARS"})).await;
+    // A field that is readable but not editable and holds the same value is not a change: allowed.
+    let reader = user_with_fields(
+        &OBJECT_EDIT,
+        &[("supplierName", "edit"), ("currency", "read")],
+    )
+    .await;
+    let same = patch(ACME, &doc_path(id), &reader, json!({"currency": "ARS"})).await;
     same.ok(200);
 
     // Lines are one field of their own.
@@ -109,6 +114,57 @@ async fn a_field_without_edit_is_refused_and_nothing_is_written() {
         .await
         .problem(403, "FIELD_PERMISSION", None);
     assert_eq!(stored(other).await, before);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_hidden_field_is_no_value_oracle_for_patch() {
+    let (id, _) = insert_doc(ACME, &Seed::new("review").supplier("Proveedor reservado")).await;
+    // Object edit, `:edit` on the CAE only: the supplier is hidden, the currency readable.
+    let user = user_with_fields(&OBJECT_EDIT, &[("cae", "edit"), ("currency", "read")]).await;
+    let before = stored(id).await;
+    let confidence = |id| async move {
+        sqlx::query_scalar::<_, String>(
+            "SELECT field_confidence::text FROM arconte_documents WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+    };
+    let conf = confidence(id).await;
+
+    let guess = |v: Value| json!({ "supplierName": v });
+    let equal = patch(
+        ACME,
+        &doc_path(id),
+        &user,
+        guess(json!("Proveedor reservado")),
+    )
+    .await;
+    let equal = equal.problem(403, "FIELD_PERMISSION", None);
+    let other = patch(ACME, &doc_path(id), &user, guess(json!("otro"))).await;
+    let other = other.problem(403, "FIELD_PERMISSION", None);
+    let (mut equal_body, mut other_body) = (equal.clone(), other.clone());
+    equal_body.as_object_mut().unwrap().remove("traceId");
+    other_body.as_object_mut().unwrap().remove("traceId");
+    assert_eq!(
+        equal_body, other_body,
+        "equal and different guesses answer alike"
+    );
+    assert_eq!(equal["errors"][0]["pointer"], "/supplierName");
+
+    // The line items are one hidden field too, whatever they hold.
+    patch(ACME, &doc_path(id), &user, json!({"lines": []}))
+        .await
+        .problem(403, "FIELD_PERMISSION", None);
+    assert_eq!(stored(id).await, before);
+    assert_eq!(confidence(id).await, conf);
+
+    // Readable but not editable, unchanged: still accepted.
+    patch(ACME, &doc_path(id), &user, json!({"currency": "ARS"}))
+        .await
+        .ok(200);
 }
 
 #[tokio::test]
@@ -401,4 +457,83 @@ async fn export_needs_read_on_every_field_and_a_refusal_exports_nothing() {
     let res = post(ACME, &format!("{API}/documents/export"), &full, Some(body)).await;
     assert_eq!(res.status.as_u16(), 200, "{}", res.text());
     assert_eq!(status_of(id).await, "exported");
+}
+
+/// Uploads one PDF as acme's admin and returns `(document id, file bytes)`.
+async fn upload_original(marker: &str) -> (Uuid, Vec<u8>) {
+    let bytes = format!("%PDF-1.4\n% {marker}\n%%EOF\n").into_bytes();
+    let mut body = Vec::new();
+    body.extend_from_slice(b"--B\r\n");
+    body.extend_from_slice(
+        b"Content-Disposition: form-data; name=\"files\"; filename=\"factura.pdf\"\r\n\r\n",
+    );
+    body.extend_from_slice(&bytes);
+    body.extend_from_slice(b"\r\n--B--\r\n");
+    let admin_token = admin(ACME).await;
+    let url = format!(
+        "{}{API}/documents/upload",
+        env("TENANCY_BASE_URL").trim_end_matches('/')
+    );
+    let res = reqwest::Client::new()
+        .post(url)
+        .header("host", ACME)
+        .header("content-type", "multipart/form-data; boundary=B")
+        .bearer_auth(admin_token)
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    let json: Value = res.json().await.unwrap();
+    assert_eq!(json["files"][0]["accepted"], true, "{json}");
+    (
+        json["files"][0]["documentId"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap(),
+        bytes,
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_original_file_needs_read_on_every_field() {
+    let marker = format!("fls-{}", Uuid::now_v7());
+    let (id, bytes) = upload_original(&marker).await;
+    let path = format!("{}/file", doc_path(id));
+
+    // Object read and every field read but `cae`: refused, no file bytes in the answer.
+    let mut some: Vec<String> = vec![
+        "app.arconte:visible".into(),
+        "arconte_documents:read".into(),
+    ];
+    some.extend(
+        field_grants("read")
+            .into_iter()
+            .filter(|g| !g.contains(".cae:")),
+    );
+    let partial = user_with_exact(ACME, &some).await;
+    let res = get(ACME, &path, &partial).await;
+    let body = res.problem(403, "FIELD_PERMISSION", None);
+    assert_eq!(body["errors"][0]["pointer"], "/cae", "{body}");
+    assert!(
+        !String::from_utf8_lossy(&res.bytes).contains(&marker),
+        "a refusal carries no file bytes"
+    );
+    // The detail (file name, notes) stays under object read.
+    get(ACME, &doc_path(id), &partial).await.ok(200);
+
+    // Every field read: served.
+    let mut every = some.clone();
+    every.push("arconte_documents.cae:read".into());
+    let full = user_with_exact(ACME, &every).await;
+    let res = get(ACME, &path, &full).await;
+    assert_eq!(res.status.as_u16(), 200, "{}", res.text());
+    assert_eq!(res.bytes, bytes);
+
+    // setup:manage (the admin) passes.
+    let res = get(ACME, &path, &admin(ACME).await).await;
+    assert_eq!(res.status.as_u16(), 200);
+    assert_eq!(res.bytes, bytes);
 }
