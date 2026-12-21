@@ -162,3 +162,30 @@ describe('a refused save (403 FIELD_PERMISSION)', () => {
     expect(field('totalAmount').value).toBe('1300,00');
   });
 });
+
+describe('the original file (decision L9: only whoever reads all fields)', () => {
+  const ORIGINAL = 'Sin acceso al archivo original';
+
+  it('shows «Sin acceso al archivo original» and no viewer or link when one field is not readable', async () => {
+    const f = await open(makeDoc(), ...read(...ARCONTE_FIELD_KEYS.filter((k) => k !== 'cae')));
+    expect(screen.getByText(ORIGINAL)).toBeTruthy();
+    expect(screen.queryByTitle('Documento original ARC-000147')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Abrir archivo/ })).toBeNull();
+    expect(f.calls.some((c) => c.url.pathname.endsWith('/file'))).toBe(false);
+    // The source footer is not a field: it stays.
+    expect(screen.getByText(/Origen:/)).toBeTruthy();
+  });
+
+  it('shows the viewer when every field is readable', async () => {
+    await open(makeDoc(), ...read(...ARCONTE_FIELD_KEYS));
+    expect(screen.queryByText(ORIGINAL)).toBeNull();
+    const frame = screen.getByTitle('Documento original ARC-000147') as HTMLIFrameElement;
+    expect(frame.getAttribute('src')).toBe('/api/arconte/documents/doc-1/file');
+    expect(screen.getByRole('link', { name: /Abrir archivo/ })).toBeTruthy();
+  });
+
+  it('setup:manage sees the viewer', async () => {
+    await open(makeDoc(), 'setup:manage');
+    expect(screen.getByTitle('Documento original ARC-000147')).toBeTruthy();
+  });
+});

@@ -1403,13 +1403,15 @@ async fn get_document(
 
 /// `GET /documents/{id}/file`: the stored original (PDF or image) with its content type, inline,
 /// for the review page preview. Same gate as the detail; 404 for a missing, deleted or file-less
-/// document.
+/// document. The original shows every field, so it also needs `:read` on all of them (decision
+/// L9; `setup:manage` passes): 403 `FIELD_PERMISSION` and nothing is read from storage.
 async fn get_document_file(
     State(state): State<AppState>,
     ArconteAccess(principal): ArconteAccess,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     require(&principal, Cap::Read)?;
+    require_all_fields_readable(&principal)?;
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let file = tx

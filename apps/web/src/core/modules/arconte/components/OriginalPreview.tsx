@@ -11,6 +11,7 @@ import { Eye, Mail, MessageCircle, Minus, Plus, Upload } from 'lucide-react';
 import { arconteDocuments } from '../lib/client';
 import { SOURCE_LABEL, type ArconteDocument, type DocumentSource } from '../lib/contract';
 import { formatDateTime, formatSize } from '../lib/format';
+import { useArconteFieldAccess } from '../lib/fieldAccess';
 import { Btn, Card } from './ui';
 
 const MIN = 0.5;
@@ -23,6 +24,9 @@ const SOURCE_ICON = { upload: Upload, whatsapp: MessageCircle, email: Mail } as 
 export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
   const [zoom, setZoom] = useState(1);
   const [failed, setFailed] = useState(false);
+  // The original shows every field: only whoever reads all of them gets the viewer or the link.
+  const { access } = useArconteFieldAccess();
+  const canOpen = access.readAll;
   const src = arconteDocuments.fileUrl(doc.id);
   const isPdf = (doc.contentType ?? '').includes('pdf') || /\.pdf$/i.test(doc.fileName ?? '');
   const percent = Math.round(zoom * 100);
@@ -36,6 +40,8 @@ export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
         <h2 id="arconte-original-title" className="flex-1 font-display text-sm font-bold leading-5 tracking-tight">
           Documento original
         </h2>
+        {canOpen ? (
+          <>
         <Btn variant="ghost" size="icon" aria-label="Alejar vista previa" title="Alejar" disabled={zoom <= MIN} onClick={() => set(zoom - STEP)}>
           <Minus className="size-4" aria-hidden="true" />
         </Btn>
@@ -60,7 +66,10 @@ export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
           <Eye className="size-4" aria-hidden="true" />
           Abrir archivo
         </a>
+          </>
+        ) : null}
       </div>
+      {canOpen ? (
       <div
         tabIndex={0}
         aria-label="Vista previa del documento original, con desplazamiento"
@@ -88,6 +97,11 @@ export default function OriginalPreview({ doc }: { doc: ArconteDocument }) {
           />
         )}
       </div>
+      ) : (
+        <p role="status" className="min-h-0 flex-1 bg-surface-alt p-6 text-sm text-text-muted">
+          Sin acceso al archivo original
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-border-subtle bg-surface px-4 py-[9px] text-xs leading-4 text-text-muted">
         <span className="inline-flex items-center gap-1.5">
           <SourceIcon className="size-4" aria-hidden="true" />

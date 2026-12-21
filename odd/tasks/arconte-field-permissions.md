@@ -18,7 +18,7 @@ correct document fields only after the user confirms. High risk: permissions and
 
 - T1 [S1,S2,S3,S4,S7] Backend field grants for Arconte: catalog, PATCH/read enforcement, reprocess rule, migration 0078, contract tests — route: worker — commit: de638d0
 - T2 [S1,S5] Setup catalog + review screen per-field lock — route: worker (after T1) — commit: a3239f6
-- T3 [S6,S7] Vanti `arconte.edit_fields` action with confirmation and FLS re-check at confirm — route: worker (after T1) — commit: pending
+- T3 [S6,S7] Vanti `arconte.edit_fields` action with confirmation and FLS re-check at confirm — route: worker (after T1) — commit: 1cee36f
 - T4 [S1–S7] Independent verification + native review — route: gentle-ai-verify — commit: n/a
 
 ## Log
@@ -59,3 +59,4 @@ correct document fields only after the user confirms. High risk: permissions and
 - L8 (T4 verify): S1–S7 pass; clippy, cargo test (727), typeshare, shards vantios_a/b/c, records, chat, core and full web suite exit 0. Findings: (1) PATCH/preview value oracle for unreadable fields — fixing: any named field without read is refused with the same 403 before comparing; (2) original file exposes every value; (3) lines text compare errs closed; (4) other Arconte screens show hidden fields empty without «Sin acceso».
 - L9 (user decision on finding 2): archivo original "Solo quien lee todos los campos (recomendado)". Notes, error message, email subject/sender and file name are not form fields and stay under object read.
 - L10 (finding 1 closed): any field named in a PATCH, Vanti proposal or confirm (including `lines`) that the principal cannot read is refused with 403 `FIELD_PERMISSION` before comparing with the stored value, so equal and different guesses answer the same (`Patch::named` + `require_field_read` in `preview_patch`/`patch_in_tx`). Readable-but-not-editable fields keep the old rule. The web form sends only changed fields (`review.ts:336`), unaffected. Tests `fls::a_hidden_field_is_no_value_oracle_for_patch`, `actions::edit_fields_never_proposes_a_field_the_person_cannot_edit`; fmt, clippy, cargo test, shards vantios_a/b/c exit 0.
+- L11 (finding 2 closed per L9): the original file requires `:read` on all 21 field keys or `setup:manage`; `GET /documents/{id}/file` refuses with 403 `FIELD_PERMISSION` before reading storage. It is the only path serving the original (no DTO carries a file URL; Vanti and console have no file link). Web `OriginalPreview` shows «Sin acceso al archivo original» unless all fields are readable. Tests `fls::the_original_file_needs_read_on_every_field` (RED 200 → 403) and 3 in `ReviewPage.fields.test.tsx`; fmt, clippy, cargo test, typeshare, shards vantios_a/b/c and chat, web typecheck/lint/full test exit 0.
