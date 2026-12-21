@@ -867,7 +867,7 @@ export interface ChatConversationDto {
 	phoneNumber: string;
 	subscriberId?: string;
 	displayName?: string;
-	/** `Whatsapp`, `Instagram`, `TikTok` or `Web`. */
+	/** `Whatsapp`, `Instagram`, `TikTok`, `Web` or `Email` (receive-only). */
 	channel: string;
 	isHumanInTheLoop: boolean;
 	needsHumanIntervention: boolean;

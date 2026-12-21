@@ -20,6 +20,7 @@ mod stub;
 
 mod acceptance;
 mod config;
+mod console;
 mod followups;
 mod mailboxes;
 

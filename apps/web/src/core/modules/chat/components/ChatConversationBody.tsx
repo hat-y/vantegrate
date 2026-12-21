@@ -27,6 +27,7 @@ import type { Message } from '@/core/modules/chat/lib/chatClient';
 import ChatThread from './ChatThread';
 import ChatThreadHeader from './ChatThreadHeader';
 import MessageComposer from './MessageComposer';
+import { EMAIL_READ_ONLY_COPY, isEmailChannel } from '@/core/modules/chat/lib/emailMessage';
 import { chatKeys, patchConversation, useMarkReadMutation } from '@/core/modules/chat/lib/chatConsoleQueries';
 
 const ChatDetailsDrawer = dynamic(() => import('./ChatDetailsDrawer'));
@@ -252,15 +253,25 @@ export default function ChatConversationBody({
           conversationId={conversationId}
           initialMessages={initialMessages}
           initialNextCursor={initialNextCursor}
+          channel={channel}
           onLatestActivity={setLatestActivity}
         />
-        <MessageComposer
-          conversationId={conversationId}
-          isHumanInTheLoop={hitl}
-          lastMessageDate={latestActivity}
-          replyWindowClosed={windowView ? !windowView.open : false}
-          controlPending={hitlPending}
-        />
+        {isEmailChannel(channel) ? (
+          <p
+            role="status"
+            className="shrink-0 border-t border-border-subtle bg-surface px-3 py-3 text-sm text-text-muted"
+          >
+            {EMAIL_READ_ONLY_COPY}
+          </p>
+        ) : (
+          <MessageComposer
+            conversationId={conversationId}
+            isHumanInTheLoop={hitl}
+            lastMessageDate={latestActivity}
+            replyWindowClosed={windowView ? !windowView.open : false}
+            controlPending={hitlPending}
+          />
+        )}
       </section>
       <ChatDetailsDrawer
         conversationId={conversationId}

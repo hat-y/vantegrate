@@ -602,7 +602,8 @@ struct Extras {
 
 /// The 24 h customer-service window (WhatsApp): it closes [`REPLY_WINDOW_HOURS`] after the
 /// customer's last message and reopens only when the customer writes again. Channels without such a
-/// window (web chat, and Instagram/TikTok, which are not delivered) have none: `None`. A WhatsApp
+/// window (web chat, receive-only email, and Instagram/TikTok, which are not delivered) have none:
+/// `None`. A WhatsApp
 /// conversation where the customer never wrote has a closed window without a closing time.
 fn reply_window(
     channel: &str,
@@ -968,7 +969,7 @@ async fn list_conversations(
         filter.channel = Some(ChatChannel::parse(raw).ok_or_else(|| {
             ApiError::validation(vec![field(
                 "/channel",
-                "channel must be Whatsapp, Instagram, TikTok or Web",
+                "channel must be Whatsapp, Instagram, TikTok, Web or Email",
             )])
         })?);
     }
@@ -1510,6 +1511,12 @@ async fn send_message(
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(conversation_not_found)?;
+    if ChatChannel::parse(&current.channel).is_some_and(ChatChannel::is_receive_only) {
+        return Err(conflict(
+            code::CHANNEL_READ_ONLY,
+            "Las conversaciones de correo son de solo lectura: no se pueden responder desde la consola.",
+        ));
+    }
     if current.is_closed {
         return Err(conflict(
             code::CONVERSATION_CLOSED,
@@ -2456,7 +2463,7 @@ mod tests {
     #[test]
     fn channels_without_a_customer_service_window_have_none() {
         let now = Utc::now();
-        for channel in ["Web", "Instagram", "TikTok"] {
+        for channel in ["Web", "Instagram", "TikTok", "Email"] {
             assert_eq!(reply_window(channel, Some(now), now), None, "{channel}");
         }
     }
