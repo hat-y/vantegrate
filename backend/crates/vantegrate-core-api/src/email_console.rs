@@ -37,6 +37,51 @@ fn opens_attribution(line: &str) -> bool {
     lower.starts_with("el ") || lower.starts_with("on ")
 }
 
+/// The text of a mail: its `text/plain` part, or, when it only has HTML, that HTML as text with
+/// one line per block (`<div>`, `<p>`, `<li>` as «- », `<tr>`, `<h1>`…) and no raw markup.
+pub(crate) fn mail_body_text(message: &mail_parser::Message<'_>) -> String {
+    let html_only = message
+        .text_body()
+        .next()
+        .is_some_and(|part| matches!(part.kind(), mail_parser::PartKind::Html));
+    if html_only && let Some(html) = message.body_html(0) {
+        return mail_parser::decoders::html::html_to_text(&mark_list_items(&html));
+    }
+    message
+        .body_text(0)
+        .map(|b| b.into_owned())
+        .unwrap_or_default()
+}
+
+/// Puts a «- » at the start of every `<li>` so a list reads as a list once tags are gone.
+fn mark_list_items(html: &str) -> String {
+    // ASCII lowercasing keeps every byte offset, so positions found here index `html` too.
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut pos = 0;
+    while let Some(found) = lower[pos..].find("<li") {
+        let at = pos + found;
+        let after = at + 3;
+        let is_li = lower[after..]
+            .chars()
+            .next()
+            .is_some_and(|c| c == '>' || c == '/' || c.is_whitespace());
+        let close = lower[after..].find('>').filter(|_| is_li);
+        let Some(close) = close else {
+            out.push_str(&html[pos..after]);
+            pos = after;
+            continue;
+        };
+        let end = after + close + 1;
+        out.push_str(&html[pos..end]);
+        out.push_str("- ");
+        pos = end;
+    }
+    let rest = &html[pos..];
+    out.push_str(rest);
+    out
+}
+
 /// The text of a mail body without its quoted reply, signature and noise.
 pub(crate) fn clean_body(raw: &str) -> String {
     let text = raw.replace("\r\n", "\n").replace('\r', "\n");
@@ -181,5 +226,46 @@ mod tests {
     fn the_text_is_capped_to_the_console_limit() {
         let long = "a".repeat(MAX_MESSAGE_CHARS * 2);
         assert_eq!(console_text("S", &long).chars().count(), MAX_MESSAGE_CHARS);
+    }
+
+    fn html_mail_text(html: &str) -> String {
+        let raw = format!(
+            "From: a@x.test\r\nSubject: S\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{html}"
+        );
+        let message = mail_parser::MessageParser::default()
+            .parse(raw.as_bytes())
+            .unwrap();
+        mail_body_text(&message)
+    }
+
+    #[test]
+    fn a_mail_with_one_div_per_line_keeps_its_lines() {
+        let text =
+            html_mail_text("<div>Hola Juan</div><div>Adjunto la factura</div><div>Gracias</div>");
+        assert_eq!(clean_body(&text), "Hola Juan\nAdjunto la factura\nGracias");
+    }
+
+    #[test]
+    fn list_items_and_headings_become_lines_and_items_get_a_dash() {
+        let text =
+            html_mail_text("<h1>Facturas</h1><ul><li>A-001</li><li>A-002</li></ul><p>Chau</p>");
+        assert_eq!(clean_body(&text), "Facturas\n- A-001\n- A-002\nChau");
+    }
+
+    #[test]
+    fn a_table_row_is_a_line() {
+        let text = html_mail_text(
+            "<table><tr><td>Nro</td><td>1</td></tr><tr><td>Total</td><td>9</td></tr></table>",
+        );
+        assert_eq!(clean_body(&text), "Nro 1\nTotal 9");
+    }
+
+    #[test]
+    fn a_plain_text_mail_is_not_touched() {
+        let raw = "From: a@x.test\r\nSubject: S\r\n\r\nUno\r\nDos";
+        let message = mail_parser::MessageParser::default()
+            .parse(raw.as_bytes())
+            .unwrap();
+        assert_eq!(clean_body(&mail_body_text(&message)), "Uno\nDos");
     }
 }

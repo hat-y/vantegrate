@@ -7,7 +7,7 @@ import {
   criteriaFromListFilter,
   splitListCriteria,
 } from '@/core/modules/chat/lib/conversationFilterMatch';
-import { FOLDER_NONE_VALUE } from '@/core/modules/chat/lib/conversationFilterCatalog';
+import { FOLDER_NONE_VALUE, buildConversationFilterFields } from '@/core/modules/chat/lib/conversationFilterCatalog';
 import type { FilterCriterion } from '@/core/lib/filterOperators';
 
 function conv(overrides: Partial<Conversation> = {}): Conversation {
@@ -117,5 +117,20 @@ describe('splitListCriteria', () => {
       'folderId',
       'phoneNumber',
     ]);
+  });
+});
+
+describe('the Correo channel', () => {
+  it('is one of the channels the filter offers, labelled «Correo»', () => {
+    const channel = buildConversationFilterFields().find((f) => f.apiName === 'channel');
+    const options = (channel?.config as { options: { value: string; label: string }[] }).options;
+    expect(options).toContainEqual({ value: 'Email', label: 'Correo' });
+    expect(options.map((o) => o.value)).toContain('Whatsapp');
+  });
+
+  it('goes to the list as the channel filter', () => {
+    const split = splitListCriteria([{ id: '1', field: 'channel', operator: '__eq', value: 'Email' }]);
+    expect(split.filter).toEqual({ channel: 'Email' });
+    expect(split.extra).toEqual([]);
   });
 });

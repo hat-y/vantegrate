@@ -633,10 +633,10 @@ impl ParsedMail {
             .and_then(|m| m.address().map(str::to_lowercase))
             .unwrap_or_default();
         let subject = message.subject().unwrap_or_default().to_string();
-        let full_body = message
-            .body_text(0)
-            .map(|b| b.chars().take(MAX_BODY_CHARS).collect::<String>())
-            .unwrap_or_default();
+        let full_body: String = crate::email_console::mail_body_text(&message)
+            .chars()
+            .take(MAX_BODY_CHARS)
+            .collect();
         let head: String = full_body.chars().take(4000).collect();
         let confirmation = forwarding_confirmation(&from, &subject, &head);
         let attachments = if confirmation.is_some() {

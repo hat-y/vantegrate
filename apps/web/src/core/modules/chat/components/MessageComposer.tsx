@@ -20,6 +20,7 @@ import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
 import { useChatConsoleChrome } from './ChatConsoleChrome';
 import { CHAT_TOOL, canUseChatTool } from '@/core/modules/chat/lib/chatToolGate';
 import { REPLY_WINDOW_CLOSED_COPY } from '@/core/modules/chat/lib/chatReplyWindow';
+import { EMAIL_READ_ONLY_COPY } from '@/core/modules/chat/lib/emailMessage';
 import {
   interventionWindowErrorMessage,
   isLiveForIntervention,
@@ -102,10 +103,14 @@ export default function MessageComposer({
         const data = (await res.json().catch(() => ({}))) as {
           message?: string;
           error?: string;
+          code?: string;
         };
         const detail = data.message ?? data.error;
         if (res.status === 403) {
           throw new Error('No tenés permiso para enviar mensajes.');
+        }
+        if (res.status === 409 && (data.code ?? data.error) === 'CHANNEL_READ_ONLY') {
+          throw new Error(EMAIL_READ_ONLY_COPY);
         }
         const windowMsg = interventionWindowErrorMessage(detail);
         if (windowMsg) throw new Error(windowMsg);
@@ -121,6 +126,7 @@ export default function MessageComposer({
         err instanceof Error &&
         (err.message.startsWith('No tenés') ||
           err.message === WINDOW_EXPIRED_COPY ||
+          err.message === EMAIL_READ_ONLY_COPY ||
           err.message === 'El contacto está bloqueado.' ||
           err.message.startsWith('Tomá el control'))
           ? err.message

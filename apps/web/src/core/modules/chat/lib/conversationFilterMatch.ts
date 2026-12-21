@@ -117,7 +117,7 @@ const KIND_BY_FIELD: Record<string, string> = {
   phoneNumber: 'text',
 };
 
-const CHANNELS = new Set(['Whatsapp', 'Instagram', 'TikTok', 'Web']);
+const CHANNELS = new Set(['Whatsapp', 'Instagram', 'TikTok', 'Web', 'Email']);
 
 function oneValue(value: string): string | null {
   const parts = value.split(',').map((v) => v.trim()).filter(Boolean);

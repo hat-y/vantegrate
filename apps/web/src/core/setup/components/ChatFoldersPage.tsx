@@ -303,6 +303,7 @@ export function ChatFoldersPage({
     Instagram: 'Instagram',
     TikTok: 'TikTok',
     Web: 'la web',
+    Email: 'Correo',
   };
 
   /** «Cuando viene por WhatsApp y pide una persona.» */
@@ -561,6 +562,7 @@ export function ChatFoldersPage({
               <option value="Instagram">Instagram</option>
               <option value="TikTok">TikTok</option>
               <option value="Web">Web</option>
+              <option value="Email">Correo</option>
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs font-semibold text-text-muted">
