@@ -30,7 +30,8 @@ use super::toolsets::{ENABLE_TOOLS, ToolsetId};
 use super::turn::{ToolExecutor, ToolOutput};
 use crate::app::AppState;
 use crate::arconte_documents::{
-    Cap, INSIGHT_PERIODS, PURCHASE_PRICE_LIMIT, insights_in, purchase_prices_for, require,
+    Cap, INSIGHT_PERIODS, PURCHASE_PRICE_LIMIT, field_allowed, finding_visible, hidden_fields,
+    insights_in, purchase_prices_for, readable_all, redact_insights, redact_prices, require,
 };
 use crate::capability::Principal;
 use crate::chat_console::{ensure_in_scope, list_for_assistant};
@@ -882,8 +883,11 @@ impl DbTools {
                 .get("alerts_only")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            // Field-level security: no search or filter reaches a field the person cannot read.
+            hidden_fields: hidden_fields(&self.principal),
             ..Default::default()
         };
+        let see = |field: &str| field_allowed(&self.principal, field, Action::Read);
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let rows = tx
             .list_arconte_documents_page(&filter, None, limit, offset)
@@ -901,11 +905,11 @@ impl DbTools {
                         "id": d.id,
                         "codigo": d.code,
                         "estado": d.status,
-                        "proveedor": d.supplier_name,
-                        "numero": d.document_number,
-                        "fecha": d.issue_date.map(|x| x.to_string()),
-                        "moneda": d.currency,
-                        "total": d.total_amount,
+                        "proveedor": d.supplier_name.as_ref().filter(|_| see("supplierName")),
+                        "numero": d.document_number.as_ref().filter(|_| see("documentNumber")),
+                        "fecha": d.issue_date.filter(|_| see("issueDate")).map(|x| x.to_string()),
+                        "moneda": d.currency.as_ref().filter(|_| see("currency")),
+                        "total": d.total_amount.as_ref().filter(|_| see("totalAmount")),
                         "alertas": d.alert_count,
                     }),
                     arconte_doc_url_for(&self.nav, d.id),
@@ -949,10 +953,32 @@ impl DbTools {
             .arconte_document_lines(id)
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        let alerts: Value = serde_json::from_str(&d.alerts).unwrap_or(Value::Null);
-        let validation: Value = serde_json::from_str(&d.validation).unwrap_or(Value::Null);
-        let field_confidence: Value =
+        // Field-level security: a field without `:read` is `null`, its confidence and correction
+        // marks are dropped, and so is any check or alert that quotes it.
+        let see = |field: &str| field_allowed(&self.principal, field, Action::Read);
+        let shown = |list: &str| -> Value {
+            let mut v: Value = serde_json::from_str(list).unwrap_or(Value::Null);
+            if let Some(items) = v.as_array_mut() {
+                items.retain(|i| {
+                    finding_visible(
+                        &self.principal,
+                        i.get("code").and_then(Value::as_str).unwrap_or_default(),
+                        i.get("field").and_then(Value::as_str),
+                    )
+                });
+            }
+            v
+        };
+        let alerts = shown(&d.alerts);
+        let validation = shown(&d.validation);
+        let mut field_confidence: Value =
             serde_json::from_str(&d.field_confidence).unwrap_or(Value::Null);
+        if let Some(map) = field_confidence.as_object_mut() {
+            map.retain(|k, _| see(k));
+        }
+        let corrected: Vec<&String> = d.corrected_fields.iter().filter(|k| see(k)).collect();
+        let lines_visible = see("lines");
+        let raw_lines = if lines_visible { raw_lines } else { Vec::new() };
         let lines: Vec<Value> = raw_lines
             .iter()
             .take(MAX_DOC_LINES)
@@ -969,38 +995,42 @@ impl DbTools {
                 })
             })
             .collect();
+        let text = |field: &str, v: &Option<String>| v.as_ref().filter(|_| see(field)).cloned();
+        let day = |field: &str, v: Option<chrono::NaiveDate>| {
+            v.filter(|_| see(field)).map(|x| x.to_string())
+        };
         let payload = with_url(
             json!({
                 "id": d.id,
                 "codigo": d.code,
                 "estado": d.status,
-                "tipo": d.document_type,
-                "letra": d.letter,
-                "punto_de_venta": d.point_of_sale,
-                "proveedor": d.supplier_name,
-                "cuit_proveedor": d.supplier_tax_id,
-                "comprador": d.buyer_name,
-                "cuit_comprador": d.buyer_tax_id,
-                "numero": d.document_number,
-                "fecha": d.issue_date.map(|x| x.to_string()),
-                "vencimiento": d.due_date.map(|x| x.to_string()),
-                "condicion_pago": d.payment_terms,
-                "moneda": d.currency,
-                "neto": d.net_amount,
-                "no_gravado": d.non_taxed_amount,
-                "iva": d.vat_amount,
-                "percepciones": d.perceptions_amount,
-                "total": d.total_amount,
-                "cae": d.cae,
-                "vencimiento_cae": d.cae_due_date.map(|x| x.to_string()),
+                "tipo": text("documentType", &d.document_type),
+                "letra": text("letter", &d.letter),
+                "punto_de_venta": text("pointOfSale", &d.point_of_sale),
+                "proveedor": text("supplierName", &d.supplier_name),
+                "cuit_proveedor": text("supplierTaxId", &d.supplier_tax_id),
+                "comprador": text("buyerName", &d.buyer_name),
+                "cuit_comprador": text("buyerTaxId", &d.buyer_tax_id),
+                "numero": text("documentNumber", &d.document_number),
+                "fecha": day("issueDate", d.issue_date),
+                "vencimiento": day("dueDate", d.due_date),
+                "condicion_pago": text("paymentTerms", &d.payment_terms),
+                "moneda": text("currency", &d.currency),
+                "neto": text("netAmount", &d.net_amount),
+                "no_gravado": text("nonTaxedAmount", &d.non_taxed_amount),
+                "iva": text("vatAmount", &d.vat_amount),
+                "percepciones": text("perceptionsAmount", &d.perceptions_amount),
+                "total": text("totalAmount", &d.total_amount),
+                "cae": text("cae", &d.cae),
+                "vencimiento_cae": day("caeDueDate", d.cae_due_date),
                 "confianza": d.confidence,
                 "confianza_por_campo": field_confidence,
-                "campos_corregidos": d.corrected_fields,
+                "campos_corregidos": corrected,
                 "validacion": validation,
                 "alertas": alerts,
                 "notas": d.notes,
                 "error": d.error_message,
-                "total_lineas": raw_lines.len(),
+                "total_lineas": lines_visible.then_some(raw_lines.len()),
                 "lineas": lines,
             }),
             arconte_doc_url_for(&self.nav, d.id),
@@ -1022,7 +1052,8 @@ impl DbTools {
             return self.insights_month(year, month).await;
         }
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
-        let dto = insights_in(&mut tx, requested).await?;
+        let mut dto = insights_in(&mut tx, requested).await?;
+        redact_insights(&self.principal, &mut dto);
         // The count of "aprobadas" (approved or exported) next to the figures of the screen.
         let (since, _, _) = tx
             .arconte_insight_period(i64::from(dto.days))
@@ -1057,6 +1088,8 @@ impl DbTools {
             })
             .collect();
         let label = format!("{year:04}-{month:02}");
+        let money = readable_all(&self.principal, &["totalAmount", "currency"]);
+        let suppliers = money && readable_all(&self.principal, &["supplierName"]);
         Ok(Found {
             summary: format!("Estadísticas de {label}"),
             source: "Estadísticas de Arconte".into(),
@@ -1070,8 +1103,8 @@ impl DbTools {
                 "waiting": row.waiting,
                 "failed": row.failed,
                 "withAlerts": row.with_alerts,
-                "totals": row.totals.iter().map(slice).collect::<Vec<_>>(),
-                "topSuppliers": row.top_suppliers.iter().map(slice).collect::<Vec<_>>(),
+                "totals": row.totals.iter().filter(|_| money).map(slice).collect::<Vec<_>>(),
+                "topSuppliers": row.top_suppliers.iter().filter(|_| suppliers).map(slice).collect::<Vec<_>>(),
                 "byStatus": by_status,
             })
             .to_string(),
@@ -1081,7 +1114,9 @@ impl DbTools {
     async fn purchase_prices(&self, args: &Value) -> Result<Found, Failed> {
         require_arconte(&self.principal, Cap::Read)?;
         let requested = days_arg(args)?;
-        let supplier = text_arg(args, "supplier");
+        // A supplier filter would reveal the supplier of lines the person cannot read it on.
+        let supplier = text_arg(args, "supplier")
+            .filter(|_| readable_all(&self.principal, &["supplierName", "supplierTaxId"]));
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         // The supplier filter runs in SQL before the limit of lines: an old supplier is not cut
         // off by newer lines of other suppliers.
@@ -1092,6 +1127,8 @@ impl DbTools {
             PURCHASE_PRICE_LIMIT,
         )
         .await?;
+        let mut dto = dto;
+        redact_prices(&self.principal, &mut dto);
         let lines = dto.lines;
         let total = lines.len();
         // At most MAX_PRICE_LINES lines and MAX_PRICE_BYTES of JSON: more would be clipped mid-line.
@@ -1205,6 +1242,28 @@ impl DbTools {
             }
         };
         let limit = bounded_limit_arg(args, 20, MAX_ANALYZE_LIMIT)?;
+
+        // Field-level security: the report is built from these fields, so it needs `:read` on
+        // every one it groups, filters or sums (it never answers with part of the data).
+        let mut needed = vec!["totalAmount", "currency"];
+        match group_by {
+            ArconteAnalyzeGroup::Supplier => needed.push("supplierName"),
+            ArconteAnalyzeGroup::Month | ArconteAnalyzeGroup::Day => needed.push("issueDate"),
+            ArconteAnalyzeGroup::DocumentType => needed.push("documentType"),
+            ArconteAnalyzeGroup::Item => needed.push("lines"),
+            ArconteAnalyzeGroup::Status | ArconteAnalyzeGroup::Currency => {}
+        }
+        if supplier.is_some() {
+            needed.extend(["supplierName", "supplierTaxId"]);
+        }
+        if from.is_some() || to.is_some() {
+            needed.push("issueDate");
+        }
+        if !readable_all(&self.principal, &needed) {
+            return Err(Failed::new(
+                "No tenés permiso para leer algunos campos que ese análisis necesita.",
+            ));
+        }
 
         let mut tx = begin(&self.state, &self.principal.tenant).await?;
         let since = if from.is_none() && to.is_none() {

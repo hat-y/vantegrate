@@ -1173,3 +1173,42 @@ async fn a_non_boolean_managed_flag_is_refused_with_a_clear_error_and_nothing_is
     assert!(run.stderr.contains("managed"), "{}", run.stderr);
     assert!(tenant_id(&sql().await, &slug).await.is_none());
 }
+
+#[tokio::test]
+#[ignore = "requires PROVISION_BIN and friends (run-rust.sh)"]
+async fn a_set_with_arconte_object_grants_gets_the_field_grants_and_a_second_run_changes_nothing() {
+    let scratch = Scratch::new();
+    let slug = new_slug();
+    let admin = format!("admin@{slug}.test");
+    let base = tenant_toml(&slug, false, &[(&admin, "system_administrator")]);
+    let editor = "key = \"operator\"\nlabel = \"Operator\"\nmanaged = true\ngrants = [\"arconte_documents:read\", \"arconte_documents:edit\"]";
+    let file = with_operator(&base, editor);
+    let first = provision(&scratch.file(&slug, &file));
+    assert!(first.ok, "{}", first.stderr);
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, &slug).await.expect("tenant");
+    let (_, grants) = set_state(&pool, tenant, "operator").await;
+    let fields: Vec<_> = grants.iter().filter(|(t, _, _)| t == "field").collect();
+    assert_eq!(fields.len(), 21, "{grants:?}");
+    assert!(
+        fields
+            .iter()
+            .all(|(_, k, mask)| k.starts_with("arconte_documents.") && *mask == 5),
+        "{fields:?}"
+    );
+    assert!(grants.contains(&("object".into(), "arconte_documents".into(), 5)));
+
+    // The expansion is part of the declared state: a managed re-run neither removes nor re-adds.
+    let second = provision(&scratch.file(&slug, &file));
+    assert!(second.ok, "{}", second.stderr);
+    assert!(plan_lines(&second.stderr).is_empty(), "{}", second.stderr);
+    assert_eq!(set_state(&pool, tenant, "operator").await.1, grants);
+
+    // A file that lists its own field grants is taken as written (no expansion).
+    let own = "key = \"operator\"\nlabel = \"Operator\"\nmanaged = true\ngrants = [\"arconte_documents:edit\", \"arconte_documents.cae:read\"]";
+    let third = provision(&scratch.file(&slug, &with_operator(&base, own)));
+    assert!(third.ok, "{}", third.stderr);
+    let (_, grants) = set_state(&pool, tenant, "operator").await;
+    let fields: Vec<_> = grants.iter().filter(|(t, _, _)| t == "field").collect();
+    assert_eq!(fields.len(), 1, "{grants:?}");
+}

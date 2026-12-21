@@ -983,7 +983,7 @@ pub(super) async fn execute(
     let summary = match action.tool_name.as_str() {
         REPROCESS_DOC => {
             let row =
-                reprocess_in_tx(tx, actor, payload_uuid(payload, "id")?, Some(origin)).await?;
+                reprocess_in_tx(tx, principal, payload_uuid(payload, "id")?, Some(origin)).await?;
             format!("Documento {} enviado a procesar de nuevo.", row.code)
         }
         EXPORT_DOCS => {
@@ -1005,7 +1005,7 @@ pub(super) async fn execute(
             // The file is built (and validated) by the same code as the REST export; here the
             // documents are marked exported and the person downloads the file from Arconte.
             let (_, format, exported) =
-                export_in_tx(tx, actor, &ids, format, true, Some(origin)).await?;
+                export_in_tx(tx, principal, &ids, format, true, Some(origin)).await?;
             format!(
                 "Se exportaron {} en formato {}. Descargá el archivo desde Arconte, eligiendo esas facturas.",
                 plural(exported.len(), "factura", "facturas"),

@@ -12,7 +12,9 @@ use serde::Deserialize;
 use sqlx::Row;
 use uuid::Uuid;
 use vantegrate_core_types::canonical_email;
-use vantegrate_core_types::grants::{ActionMask, CapabilitySet, Grant, parse_permission};
+use vantegrate_core_types::grants::{
+    Action, ActionMask, CapabilitySet, Grant, ResourceType, parse_permission,
+};
 use vantegrate_core_types::modules::{MODULE_KEYS, is_module_key};
 
 use crate::custom_objects::SeedOutcome;
@@ -522,7 +524,7 @@ pub async fn provision_dry_run(
                 created: true,
                 managed: s.managed,
                 managed_changed: false,
-                added: grant_strings(grants_of(&s.grants)),
+                added: grant_strings(grants_of(&with_arconte_field_grants(&s.grants))),
                 removed: Vec::new(),
             })
             .collect());
@@ -643,7 +645,7 @@ async fn apply_tenant(
             let id = tx
                 .upsert_permission_set(&s.key, &s.label, &s.description)
                 .await?;
-            let declared = grants_of(&s.grants);
+            let declared = grants_of(&with_arconte_field_grants(&s.grants));
             if s.managed {
                 tx.sync_permission_set_grants(id, &declared).await?;
             } else {
@@ -832,6 +834,40 @@ async fn store_invite(
         created_by: None,
     })
     .await
+}
+
+/// A permission set that holds `arconte_documents:edit` (`:read`) and declares no
+/// `arconte_documents.<field>` grant of its own gets `:edit` (`:read`) on every Arconte field, like
+/// migration 0078 gave the existing sets: field security is closed by default, and a tenant file
+/// should not have to list the 21 fields per set. A file that lists any field grant is taken as
+/// written. Only permission sets expand, never muting sets.
+pub fn with_arconte_field_grants(grants: &[String]) -> Vec<String> {
+    const OBJECT: &str = "arconte_documents";
+    let mut out = grants.to_vec();
+    let own_fields = grants.iter().any(|g| {
+        g.strip_prefix(OBJECT)
+            .is_some_and(|rest| rest.starts_with('.'))
+    });
+    if own_fields {
+        return out;
+    }
+    let holds = |action: Action| {
+        grants_of(grants).iter().any(|g| {
+            g.resource_type == ResourceType::Object
+                && g.resource_key == OBJECT
+                && g.actions.contains(action)
+        })
+    };
+    let (edit, read) = (holds(Action::Edit), holds(Action::Read));
+    for field in vantegrate_core_types::arconte_documents::FIELD_KEYS {
+        if edit {
+            out.push(format!("{OBJECT}.{field}:edit"));
+        }
+        if edit || read {
+            out.push(format!("{OBJECT}.{field}:read"));
+        }
+    }
+    out
 }
 
 /// Grants of a fixture list, merged per resource (`orders:read` + `orders:edit` = one row).
@@ -1405,6 +1441,49 @@ mod tests {
             }
         }
         assert!(checked >= 3, "checked {checked} administrator sets");
+    }
+
+    #[test]
+    fn object_grants_on_arconte_documents_expand_to_every_field_unless_the_file_lists_its_own() {
+        let strings = |v: &[&str]| v.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let merged = |v: &[&str]| -> Vec<String> {
+            CapabilitySet::from_grants(grants_of(&with_arconte_field_grants(&strings(v))))
+                .permissions()
+        };
+        let keys = vantegrate_core_types::arconte_documents::FIELD_KEYS;
+        // Edit holders get read+edit on all 21 fields, read holders read only.
+        let editor = merged(&["arconte_documents:read", "arconte_documents:edit"]);
+        for f in keys {
+            assert!(
+                editor.contains(&format!("arconte_documents.{f}:edit")),
+                "{f}"
+            );
+            assert!(
+                editor.contains(&format!("arconte_documents.{f}:read")),
+                "{f}"
+            );
+        }
+        let reader = merged(&["arconte_documents:read"]);
+        assert!(reader.contains(&"arconte_documents.lines:read".to_string()));
+        assert!(
+            !reader
+                .iter()
+                .any(|g| g.contains(":edit") && g.contains("arconte_documents."))
+        );
+        // Edit alone is enough (read is implied); no object grant, nothing expands.
+        assert!(
+            merged(&["arconte_documents:edit"]).contains(&"arconte_documents.cae:read".to_string())
+        );
+        assert_eq!(merged(&["orders:edit"]), vec!["orders:edit".to_string()]);
+        // A file that lists its own field grants is taken as written.
+        let own = merged(&["arconte_documents:edit", "arconte_documents.cae:read"]);
+        assert_eq!(
+            own,
+            vec![
+                "arconte_documents.cae:read".to_string(),
+                "arconte_documents:edit".to_string()
+            ]
+        );
     }
 
     #[test]

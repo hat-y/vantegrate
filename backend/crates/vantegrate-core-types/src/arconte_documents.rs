@@ -8,6 +8,32 @@ use std::collections::BTreeMap;
 use typeshare::typeshare;
 
 /// Statuses (lowercase keys): `processing`, `review`, `validated`, `approved`, `exported`, `error`.
+/// The field-level-security keys of an Arconte document (`arconte_documents.<key>:read|edit`): the
+/// 20 editable fields of the documents API plus `lines`. The API pins its `FIELDS` against this.
+pub const FIELD_KEYS: [&str; 21] = [
+    "documentType",
+    "letter",
+    "supplierName",
+    "supplierForeign",
+    "supplierTaxId",
+    "buyerName",
+    "buyerTaxId",
+    "pointOfSale",
+    "documentNumber",
+    "issueDate",
+    "dueDate",
+    "paymentTerms",
+    "currency",
+    "netAmount",
+    "nonTaxedAmount",
+    "vatAmount",
+    "perceptionsAmount",
+    "totalAmount",
+    "cae",
+    "caeDueDate",
+    "lines",
+];
+
 pub const STATUSES: [&str; 6] = [
     "processing",
     "review",

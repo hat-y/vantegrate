@@ -671,3 +671,64 @@ async fn a_sellium_only_tenant_keeps_every_conversation_and_action() {
     })
     .await;
 }
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn the_console_hides_the_supplier_of_a_document_from_who_cannot_read_it() {
+    let token = unique("fls");
+    let a = conversation_with(
+        ACME,
+        &token,
+        "Whatsapp",
+        "review",
+        "Reservado Uno S.A.",
+        None,
+    )
+    .await;
+    let b = conversation_with(ACME, &token, "Whatsapp", "review", "Otro Dos S.A.", None).await;
+    let tools = ["app.arconte:visible", "tool.chat-console-read:execute"];
+    let mut with_field = tools.to_vec();
+    with_field.push("arconte_documents.supplierName:read");
+    let sees = user_with(ACME, &with_field).await;
+    let blind = user_with(ACME, &tools).await;
+
+    let q = format!("search={token}");
+    let seen = list(&sees, &q).await;
+    let row = |l: &Value, f: &Fixture| -> Value {
+        l["conversations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == f.conversation.to_string().as_str())
+            .unwrap()["latestDocument"]
+            .clone()
+    };
+    assert_eq!(row(&seen, &a)["supplierName"], "Reservado Uno S.A.");
+    let hidden = list(&blind, &q).await;
+    assert!(row(&hidden, &a)["supplierName"].is_null(), "{hidden}");
+    assert_eq!(
+        row(&hidden, &a)["code"],
+        a.code,
+        "the rest of the chip stays"
+    );
+    // The supplier filter finds by name only for who may read it; for the rest it is ignored.
+    let by_name = format!("{q}&proveedor=reservado");
+    assert_eq!(
+        ids(&list(&sees, &by_name).await),
+        vec![a.conversation.to_string()]
+    );
+    let mut all = ids(&list(&blind, &by_name).await);
+    all.sort();
+    let mut want = vec![a.conversation.to_string(), b.conversation.to_string()];
+    want.sort();
+    assert_eq!(all, want, "the filter on a hidden field reveals nothing");
+    // The detail of one conversation and the thread's cards answer the same way.
+    let one = get(
+        ACME,
+        &format!("{CHAT}/conversations/{}", a.conversation),
+        &blind,
+    )
+    .await
+    .ok(200);
+    assert!(one["latestDocument"]["supplierName"].is_null(), "{one}");
+}

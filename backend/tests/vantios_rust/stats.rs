@@ -1169,3 +1169,118 @@ async fn the_sales_query_reads_records_and_order_lines_by_index() {
         );
     }
 }
+
+// ── Field-level security of the Arconte read tools (arconte-field-permissions T1, S2) ─────────
+
+/// A VantiOS user who reads Arconte documents and holds exactly these field grants.
+async fn arconte_reader_with_fields(fields: &[&str]) -> String {
+    let mut all = vec![
+        USE.to_string(),
+        "tool.vantios-arconte-read:execute".to_string(),
+        "app.arconte:visible".to_string(),
+        "arconte_documents:read".to_string(),
+    ];
+    all.extend(fields.iter().map(|f| format!("arconte_documents.{f}:read")));
+    user_with_exact(&all).await
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_arconte_read_tools_leave_out_what_the_person_cannot_read() {
+    let supplier = base("Fls ");
+    let id = arconte_doc("acme", &supplier, "ARS", "1210.50", "review").await;
+    add_line("acme", id, 1, "Item reservado", "100.00").await;
+    let quoted = json!([
+        {"code": "SUPPLIER_TAX_ID", "severity": "ERROR", "field": "supplierTaxId",
+         "message": "El CUIT 30-71234567-8 no es válido."},
+        {"code": "TOTALS", "severity": "OK", "field": "totalAmount", "message": "Suman $ 1.210,50."},
+        {"code": "QR", "severity": "WARN", "message": "No se encontró un código QR fiscal."}
+    ]);
+    sqlx::query("UPDATE arconte_documents SET validation = $2::text::jsonb WHERE id = $1")
+        .bind(id)
+        .bind(quoted.to_string())
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let number: String =
+        sqlx::query_scalar("SELECT document_number FROM arconte_documents WHERE id = $1")
+            .bind(id)
+            .fetch_one(&sql().await)
+            .await
+            .unwrap();
+
+    // The whole reader sees everything (control).
+    let whole = user_with(&grants(&ARCONTE_READ)).await;
+    let full = ask(&whole, "arconte.get_doc", json!({"id": id})).await;
+    let full = full.data();
+    assert_eq!(full["cuit_proveedor"], "30-71234567-8");
+    assert_eq!(full["lineas"].as_array().unwrap().len(), 1);
+    assert_eq!(full["validacion"].as_array().unwrap().len(), 3);
+
+    // Supplier, total and currency only.
+    let part = arconte_reader_with_fields(&["supplierName", "totalAmount", "currency"]).await;
+    let got = ask(&part, "arconte.get_doc", json!({"id": id})).await;
+    let got = got.data();
+    assert_eq!(got["proveedor"], supplier);
+    assert_eq!(got["total"], "1210.50");
+    for hidden in ["cuit_proveedor", "numero", "fecha", "cae", "tipo", "neto"] {
+        assert!(got[hidden].is_null(), "{hidden} leaked: {got}");
+    }
+    assert!(got["total_lineas"].is_null(), "{got}");
+    assert!(got["lineas"].as_array().unwrap().is_empty(), "{got}");
+    let codes: Vec<&str> = got["validacion"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["code"].as_str().unwrap())
+        .collect();
+    // The CUIT check (and its message) is gone; the total check needs the other amounts too.
+    assert_eq!(codes, ["QR"], "{got}");
+    assert!(!got.to_string().contains("30-71234567-8"), "{got}");
+
+    let listed = ask(&part, "arconte.list_docs", json!({"search": supplier})).await;
+    let doc = &listed.data()["documentos"][0];
+    assert_eq!(doc["proveedor"], supplier);
+    assert!(doc["numero"].is_null() && doc["fecha"].is_null(), "{doc}");
+    // A search by a field it cannot read finds nothing: it never matches on it.
+    let by_number = ask(&part, "arconte.list_docs", json!({"search": number})).await;
+    assert_eq!(by_number.data()["total"], 0, "{}", by_number.raw);
+    let by_number = ask(&whole, "arconte.list_docs", json!({"search": number})).await;
+    assert_eq!(by_number.data()["total"], 1);
+
+    // The analysis is refused (not answered with part of the data) when it needs a hidden field.
+    let by_month = ask(&part, "arconte.analyze", json!({"group_by": "month"})).await;
+    assert_eq!(
+        tool_event(&by_month, "TOOL_CALL_RESULT").data["status"],
+        "error"
+    );
+    assert!(
+        by_month.raw.contains("No tenés permiso"),
+        "{}",
+        by_month.raw
+    );
+    let by_supplier = ask(&part, "arconte.analyze", json!({"group_by": "supplier"})).await;
+    assert!(by_supplier.result.is_some(), "{}", by_supplier.raw);
+
+    // Amounts and the supplier ranking need their fields; prices need the lines.
+    let closed = arconte_reader_with_fields(&[]).await;
+    let insights = ask(&closed, "arconte.insights", json!({"days": 30})).await;
+    let insights = insights.data();
+    assert!(
+        insights["totals"].as_array().unwrap().is_empty(),
+        "{insights}"
+    );
+    assert!(
+        insights["topSuppliers"].as_array().unwrap().is_empty(),
+        "{insights}"
+    );
+    assert_eq!(insights["amountProcessed"], "0");
+    let rest_insights = rest(&closed, "/api/v1/arconte/insights?days=30").await;
+    assert!(rest_insights["totals"].as_array().unwrap().is_empty());
+    assert!(rest_insights["topSuppliers"].as_array().unwrap().is_empty());
+    let prices = ask(&closed, "arconte.purchase_prices", json!({"days": 30})).await;
+    assert!(prices.data()["lineas"].as_array().unwrap().is_empty());
+    let rest_prices = rest(&closed, "/api/v1/arconte/purchase-prices?days=30").await;
+    assert!(rest_prices["lines"].as_array().unwrap().is_empty());
+    forget_docs(&[id]).await;
+}
