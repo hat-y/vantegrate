@@ -6,8 +6,8 @@ Workflow **«Vantegrate · Correo entrante → Arconte»** (`inbound-email-arcon
 n8n solo transporta: el backend resuelve cliente y casilla por destinatario, lee adjuntos y crea los documentos
 (`odd/tasks/email-intake.md`, S3 y S9). Un lector IMAP del backend podrá reemplazarlo usando la misma entrada.
 
-Nodos: **Correo entrante (IMAP)** (INBOX, no leídos, formato crudo, marca como leído) → **Firmar payload** (Code:
-destinatarios del sobre, base64 y HMAC) → **Entregar a Vantegrate** (HTTP, 3 intentos con 5 s, timeout 60 s) →
+Nodos: **Correo entrante (IMAP)** (INBOX, no leídos, formato «resolved», marca como leído) → **Firmar payload**
+(Code: destinatarios del sobre, reconstrucción RFC 822, base64 y HMAC) → **Entregar a Vantegrate** (HTTP, 3 intentos con 5 s, timeout 60 s) →
 error → **Fallo de entrega** (Stop and Error, dispara el error workflow «Error Handler - Alerta por mail»).
 
 ## Esquema de firma (el de `ProviderGateConfig`)
@@ -57,4 +57,9 @@ conectarla. Este workflow de n8n sigue sirviendo a la casilla global y a los ali
 
 - «Marcar como leído» ocurre al leer: si la entrega falla tras los reintentos, el correo no se reprocesa solo;
   el error workflow avisa y se reenvía a mano (marcarlo como no leído en Gmail).
-- El nodo IMAP entrega el mensaje crudo como texto; es fiel para MIME habitual (7 bit/base64).
+- En formato «raw» el nodo IMAP v2 entrega solo la parte TEXT, sin encabezados (sin destinatarios). Por eso lee en
+  «resolved» y «Firmar payload» reconstruye el mensaje: encabezados originales (un encabezado repetido, como
+  `Received`, conserva solo su última línea), texto, HTML y cada adjunto. No es el mensaje byte a byte: la
+  estructura MIME original (partes en línea, firmas S/MIME) no se conserva. Lo reemplaza el lector IMAP del backend (T7).
+- Si `N8N_PROVIDER_HMAC_KEY` no está definida en el backend (solo Bearer), la firma se ignora y `KEY_HEX` puede
+  llevar cualquier hex de 32 caracteres.
