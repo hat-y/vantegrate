@@ -456,6 +456,22 @@ pub(super) async fn build_visual_report(
     }
 }
 
+/// The Arconte document fields a report of this spec reads (amounts, dates, its grouping field and
+/// what it filters by); the same list gates building it and opening a saved snapshot of it.
+fn arconte_report_fields(spec: &VantiosVisualQuerySpecDto) -> Vec<&'static str> {
+    let mut needed = vec!["totalAmount", "currency", "issueDate"];
+    match spec.group_by.as_str() {
+        "supplier" | "month" | "day" => needed.push("supplierName"),
+        "document_type" => needed.push("documentType"),
+        "item" => needed.push("lines"),
+        _ => {}
+    }
+    if spec.supplier.is_some() {
+        needed.extend(["supplierName", "supplierTaxId"]);
+    }
+    needed
+}
+
 async fn build_arconte_report(
     state: &AppState,
     principal: &Principal,
@@ -525,17 +541,7 @@ async fn build_arconte_report(
     // Field-level security: the report sums the total in its currency over time and groups by one
     // field, so it needs `:read` on every one of them (and on what it filters by). It never
     // answers with part of the data.
-    let mut needed = vec!["totalAmount", "currency", "issueDate"];
-    match spec.group_by.as_str() {
-        "supplier" | "month" | "day" => needed.push("supplierName"),
-        "document_type" => needed.push("documentType"),
-        "item" => needed.push("lines"),
-        _ => {}
-    }
-    if spec.supplier.is_some() {
-        needed.extend(["supplierName", "supplierTaxId"]);
-    }
-    if !readable_all(principal, &needed) {
+    if !readable_all(principal, &arconte_report_fields(spec)) {
         return Err(Failed::new(
             "No tenés permiso para leer algunos campos que ese reporte necesita.",
         ));
@@ -1392,14 +1398,22 @@ pub(super) fn summary_for_model(report: &VantiosVisualReportDto) -> Value {
     out
 }
 
-fn artifact_to_dto(row: AiSavedArtifact) -> VantiosSavedArtifactDto {
+fn artifact_to_dto(principal: &Principal, row: AiSavedArtifact) -> VantiosSavedArtifactDto {
     let kind = match row.kind.as_str() {
         "canvas" => VantiosSavedArtifactKind::Canvas,
         _ => VantiosSavedArtifactKind::VisualReport,
     };
     let (visual_report, canvas_excerpt) = match kind {
         VantiosSavedArtifactKind::VisualReport => (
-            serde_json::from_value::<VantiosVisualReportDto>(row.payload).ok(),
+            serde_json::from_value::<VantiosVisualReportDto>(row.payload)
+                .ok()
+                // The snapshot holds the values as they were when saved: opening it rechecks the
+                // field grants of today, so a person who lost `:read` on a field the report needs
+                // gets no stored value (they still see the item, and refreshing refuses as building).
+                .filter(|r| {
+                    r.refresh_query.source != "arconte"
+                        || readable_all(principal, &arconte_report_fields(&r.refresh_query))
+                }),
             None,
         ),
         VantiosSavedArtifactKind::Canvas => (
@@ -1482,7 +1496,10 @@ pub(super) async fn list_saved(
         .await
         .map_err(|e| internal(&e))?;
     Ok(Json(VantiosSavedArtifactListDto {
-        items: rows.into_iter().map(artifact_to_dto).collect(),
+        items: rows
+            .into_iter()
+            .map(|r| artifact_to_dto(&guard.principal, r))
+            .collect(),
     }))
 }
 
@@ -1564,7 +1581,10 @@ pub(super) async fn create_saved(
         .await
         .map_err(|e| internal(&e))?;
     tx.commit().await.map_err(|e| internal(&e))?;
-    Ok((StatusCode::CREATED, Json(artifact_to_dto(row))))
+    Ok((
+        StatusCode::CREATED,
+        Json(artifact_to_dto(&guard.principal, row)),
+    ))
 }
 
 /// `DELETE /api/v1/ai/saved/:id`
@@ -1656,7 +1676,7 @@ pub(super) async fn refresh_saved(
         .map_err(|e| internal(&e))?
         .ok_or_else(ApiError::not_found)?;
     tx.commit().await.map_err(|e| internal(&e))?;
-    Ok(Json(artifact_to_dto(updated)))
+    Ok(Json(artifact_to_dto(&guard.principal, updated)))
 }
 
 #[cfg(test)]

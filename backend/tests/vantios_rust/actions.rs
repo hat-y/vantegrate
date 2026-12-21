@@ -1199,6 +1199,119 @@ async fn the_visual_arconte_report_needs_read_on_every_field_it_groups_filters_o
     assert_eq!(res.status, 200, "{}", res.body);
 }
 
+/// Takes `:read` and `:edit` of one document field away from a user who already holds it.
+async fn revoke_field(token: &str, field: &str) {
+    let revoked = sqlx::query(
+        "DELETE FROM permission_set_grants g USING user_permission_sets u \
+         WHERE u.permission_set_id = g.permission_set_id AND u.user_id = $1 \
+           AND g.resource_type = 'field' AND g.resource_key = $2",
+    )
+    .bind(sub(token))
+    .bind(format!("arconte_documents.{field}"))
+    .execute(&sql().await)
+    .await
+    .unwrap()
+    .rows_affected();
+    assert_eq!(revoked, 1, "{field}: one field grant row to revoke");
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn a_saved_arconte_report_is_not_opened_after_the_person_loses_read_on_its_fields() {
+    let token = user_with_exact(&grants_hiding(&VISUAL_READER, &[])).await;
+    let saved = |token: String| async move {
+        call(
+            Method::GET,
+            ACME,
+            &format!("{AI}/saved?kind=visual_report&app=arconte"),
+            Some(&token),
+            None,
+        )
+        .await
+    };
+    let report = visual_query(&token, json!({"source": "arconte", "groupBy": "supplier"})).await;
+    assert_eq!(report.status, 200, "{}", report.body);
+    let created = call(
+        Method::POST,
+        ACME,
+        &format!("{AI}/saved"),
+        Some(&token),
+        Some(json!({
+            "kind": "visual_report",
+            "appSlug": "arconte",
+            "title": "Compras por proveedor",
+            "visualReport": report.body,
+        })),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    let id = created.body["id"].as_str().unwrap().to_string();
+
+    // While the person reads every field the report needs, the snapshot opens as saved.
+    let before = saved(token.clone()).await;
+    assert_eq!(before.status, 200, "{}", before.body);
+    let item = before.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(item["title"], "Compras por proveedor");
+    assert!(
+        item["visualReport"]["breakdown"].is_array() && item["visualReport"]["kpis"].is_array(),
+        "{item}"
+    );
+
+    // A field the report does not touch changes nothing; one it needs closes the snapshot.
+    revoke_field(&token, "cae").await;
+    let still = saved(token.clone()).await;
+    assert!(
+        still.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["id"] == id.as_str() && i["visualReport"].is_object()),
+        "{}",
+        still.body
+    );
+    revoke_field(&token, "supplierName").await;
+    let after = saved(token.clone()).await;
+    assert_eq!(after.status, 200, "{}", after.body);
+    let item = after.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id.as_str())
+        .unwrap()
+        .clone();
+    assert!(item.get("visualReport").is_none(), "{item}");
+    assert_eq!(item["title"], "Compras por proveedor");
+    assert!(
+        !after.body.to_string().contains("breakdown"),
+        "no stored value is returned: {}",
+        after.body
+    );
+    // Refreshing it is refused exactly like building the report.
+    let refresh = call(
+        Method::POST,
+        ACME,
+        &format!("{AI}/saved/{id}/refresh"),
+        Some(&token),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(refresh.status, 400, "{}", refresh.body);
+    assert!(
+        refresh.body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("No tenés permiso para leer algunos campos"),
+        "{}",
+        refresh.body
+    );
+}
+
 #[tokio::test]
 #[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
 async fn the_approve_and_export_cards_show_only_what_the_person_may_read() {

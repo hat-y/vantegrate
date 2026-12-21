@@ -215,7 +215,7 @@ function SavedArtifactsViewInner({
                 <div className="vantios-saved-head-row">
                   <div className="vantios-saved-badges">
                     <span className="vantios-pill-navy">{appDisplayName(item.appSlug)}</span>
-                    <span className="vantios-pill-info">Canvas</span>
+                    <span className="vantios-pill-info">{isVisual ? 'Reporte' : 'Canvas'}</span>
                   </div>
                   <div className="vantios-saved-acts">
                     <button
@@ -230,7 +230,11 @@ function SavedArtifactsViewInner({
                   </div>
                 </div>
                 <b className="vantios-saved-title">{item.title}</b>
-                {item.canvasExcerpt ? (
+                {isVisual ? (
+                  <p className="vantios-hnote">
+                    Sin acceso: ya no podés ver algunos datos que este reporte necesita.
+                  </p>
+                ) : item.canvasExcerpt ? (
                   <p className="vantios-canvas-preview">{item.canvasExcerpt}</p>
                 ) : null}
               </article>
