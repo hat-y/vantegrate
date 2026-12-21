@@ -73,6 +73,7 @@ pub const VANTIOS_TOOLS: [&str; 13] = [
 pub const TOOL_ARCONTE_APPROVE: &str = "vantios-arconte-approve";
 pub const TOOL_ARCONTE_REPROCESS: &str = "vantios-arconte-reprocess";
 pub const TOOL_ARCONTE_EXPORT: &str = "vantios-arconte-export";
+pub const TOOL_ARCONTE_EDIT_FIELDS: &str = "vantios-arconte-edit-fields";
 pub const TOOL_CONSOLE_ASSIGN: &str = "vantios-console-assign";
 pub const TOOL_CONSOLE_CLOSE: &str = "vantios-console-close";
 pub const TOOL_CONSOLE_REOPEN: &str = "vantios-console-reopen";
@@ -89,10 +90,11 @@ pub const TOOL_ORDERS_SHIP: &str = "vantios-orders-ship";
 pub const TOOL_ORDERS_DELIVER: &str = "vantios-orders-deliver";
 pub const TOOL_USERS_CREATE: &str = "vantios-users-create";
 /// Every action grant, in the order of the actions catalogue.
-pub const VANTIOS_ACTION_TOOLS: [&str; 18] = [
+pub const VANTIOS_ACTION_TOOLS: [&str; 19] = [
     TOOL_ARCONTE_APPROVE,
     TOOL_ARCONTE_REPROCESS,
     TOOL_ARCONTE_EXPORT,
+    TOOL_ARCONTE_EDIT_FIELDS,
     TOOL_CONSOLE_ASSIGN,
     TOOL_CONSOLE_CLOSE,
     TOOL_CONSOLE_REOPEN,
@@ -1634,7 +1636,7 @@ mod tests {
             let grant = parse_permission(&format!("tool.{key}:execute")).expect(key);
             assert_eq!(grant.resource_key, key);
         }
-        assert_eq!(seen.len(), 18);
+        assert_eq!(seen.len(), 19);
     }
 
     #[test]

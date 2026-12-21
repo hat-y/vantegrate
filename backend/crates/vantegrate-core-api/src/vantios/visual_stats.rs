@@ -37,7 +37,7 @@ use vantegrate_core_types::vantios::{
 use super::VantiosUser;
 use super::tools::{Failed, require_arconte};
 use crate::app::AppState;
-use crate::arconte_documents::{Cap, INSIGHT_PERIODS};
+use crate::arconte_documents::{Cap, INSIGHT_PERIODS, readable_all};
 use crate::auth::parse_json;
 use crate::capability::Principal;
 use crate::error::ApiError;
@@ -521,6 +521,25 @@ async fn build_arconte_report(
             ));
         }
     };
+
+    // Field-level security: the report sums the total in its currency over time and groups by one
+    // field, so it needs `:read` on every one of them (and on what it filters by). It never
+    // answers with part of the data.
+    let mut needed = vec!["totalAmount", "currency", "issueDate"];
+    match spec.group_by.as_str() {
+        "supplier" | "month" | "day" => needed.push("supplierName"),
+        "document_type" => needed.push("documentType"),
+        "item" => needed.push("lines"),
+        _ => {}
+    }
+    if spec.supplier.is_some() {
+        needed.extend(["supplierName", "supplierTaxId"]);
+    }
+    if !readable_all(principal, &needed) {
+        return Err(Failed::new(
+            "No tenés permiso para leer algunos campos que ese reporte necesita.",
+        ));
+    }
 
     let view_mode = match spec.view_mode.as_deref() {
         None => "full_report".to_string(),

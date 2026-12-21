@@ -590,3 +590,656 @@ async fn decide_list(token: &str) -> Res {
     )
     .await
 }
+
+// ---- arconte.edit_fields (S6, S7): Vanti corrects document fields only after the owner confirms ----
+
+const EDITOR: [&str; 5] = [
+    "app.arconte:visible",
+    "arconte_documents:read",
+    "arconte_documents:edit",
+    "tool.vantios-arconte-edit-fields:execute",
+    "tool.arconte_approve:execute",
+];
+
+/// Everything `user_with(&EDITOR)` holds, minus the `:edit` of the named document fields.
+fn editor_grants_without_edit(fields: &[&str]) -> Vec<String> {
+    let mut all = vec![USE.to_string()];
+    all.extend(READ_GRANTS.iter().map(|g| (*g).to_string()));
+    all.extend(arconte_fields::with_field_grants(&grants(&EDITOR)));
+    all.retain(|g| {
+        !fields
+            .iter()
+            .any(|f| g == &format!("arconte_documents.{f}:edit"))
+    });
+    all
+}
+
+/// `(supplier_name, total_amount, corrected_fields, updated_at)` of a document, as stored.
+async fn doc_fields(id: Uuid) -> (Option<String>, Option<String>, Vec<String>, String) {
+    sqlx::query_as(
+        "SELECT supplier_name, total_amount::text, corrected_fields, updated_at::text \
+         FROM arconte_documents WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&sql().await)
+    .await
+    .unwrap()
+}
+
+async fn line_count(id: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM arconte_document_lines WHERE document_id = $1")
+        .bind(id)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+}
+
+async fn pending_count(user: Uuid) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM ai_pending_actions WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(&sql().await)
+        .await
+        .unwrap()
+}
+
+/// A turn in which the model proposes `arconte.edit_fields` with `args`.
+async fn propose_edit(token: &str, args: &Value) -> Proposal {
+    crate::reset_settings().await;
+    stub::ensure();
+    let base_url = env("TENANCY_BASE_URL");
+    let thread = new_thread(&base_url, ACME, token, None).await;
+    let text = format!("[[S:tool|arconte.edit_fields|{args}]] corregí ese documento");
+    let mut res = post_run(&base_url, ACME, token, &thread, &text, None).await;
+    assert_eq!(res.status(), 200);
+    let events = read_events(&mut res, |_| false).await;
+    let action = events
+        .iter()
+        .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+        .map(|e| e.data["pending_action_id"].as_str().unwrap().to_string())
+        .unwrap_or_default();
+    Proposal {
+        thread,
+        action,
+        events,
+    }
+}
+
+fn fix(doc: Uuid) -> Value {
+    json!({"id": doc, "fields": {"supplierName": "Nuevo Proveedor S.R.L.", "totalAmount": "500000.00"}})
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn edit_fields_is_offered_only_with_its_own_grant_and_the_edit_capability() {
+    let tool = "arconte.edit_fields".to_string();
+    let editor = user_with(&grants(&EDITOR)).await;
+    assert!(writes::offered(&editor).await.contains(&tool));
+    // The object capability and the field grants without the action's grant: not offered.
+    let no_grant = user_with(&grants(&[
+        "app.arconte:visible",
+        "arconte_documents:read",
+        "arconte_documents:edit",
+    ]))
+    .await;
+    assert!(!writes::offered(&no_grant).await.contains(&tool));
+    // The action's grant without the screen capability: not offered.
+    let no_edit = user_with(&grants(&[
+        "app.arconte:visible",
+        "arconte_documents:read",
+        "tool.vantios-arconte-edit-fields:execute",
+    ]))
+    .await;
+    assert!(!writes::offered(&no_edit).await.contains(&tool));
+
+    // A model that calls it anyway for somebody without the grant stores nothing and changes nothing.
+    let (doc, _) = review_doc("Proveedor sin permiso").await;
+    let before = doc_fields(doc).await;
+    let p = propose_edit(&no_grant, &fix(doc)).await;
+    assert!(p.action.is_empty(), "{:?}", p.events);
+    assert_eq!(p.events[1].data["status"], "error");
+    assert_eq!(pending_count(sub(&no_grant)).await, 0);
+    assert_eq!(doc_fields(doc).await, before);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn edit_fields_proposes_old_to_new_changes_nothing_and_applies_once_on_confirm() {
+    let token = user_with(&grants(&EDITOR)).await;
+    let (doc, code) = review_doc("Norte Logística S.A.").await;
+    let before = doc_fields(doc).await;
+    let calls = stub::count();
+    let p = propose_edit(&token, &fix(doc)).await;
+    let names: Vec<&str> = p.events.iter().map(|e| e.event.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "TOOL_CALL_START",
+            "TOOL_CALL_RESULT",
+            "ACTION_CONFIRM_REQUIRED",
+            "TEXT_MESSAGE_DELTA",
+            "RUN_FINISHED"
+        ],
+        "{names:?}"
+    );
+    let ask = &p.events[2].data;
+    assert_eq!(ask["tool"], "arconte.edit_fields");
+    assert_eq!(ask["title"], format!("Corregir {code}"));
+    let card = "Proveedor: Norte Logística S.A. → Nuevo Proveedor S.R.L. · Total: 412500 → 500000";
+    assert_eq!(ask["summary"], card);
+    let (status, tool, payload, title, summary, ttl) = pending_row(&p.action).await;
+    assert_eq!(
+        (status.as_str(), tool.as_str()),
+        ("pending", "arconte.edit_fields")
+    );
+    assert_eq!(title, format!("Corregir {code}"));
+    assert_eq!(summary, card);
+    assert_eq!(ttl, 15 * 60);
+    assert_eq!(payload["id"], doc.to_string());
+    // A proposal changes nothing and leaves no trace on the document.
+    assert_eq!(doc_fields(doc).await, before);
+    assert!(audit_rows(doc).await.is_empty());
+    // The model hears that nothing ran, not the values.
+    assert!(stub::since(calls)[1].tool_results()[0].contains("NO se ejecutó"));
+
+    let done = decide(&token, &p.action, "confirm", None).await;
+    done.assert_status(200);
+    assert_eq!(done.body["status"], "confirmed");
+    assert_eq!(
+        done.body["resultSummary"],
+        format!("Documento {code} corregido.")
+    );
+    let (name, total, corrected, updated) = doc_fields(doc).await;
+    assert_eq!(name.as_deref(), Some("Nuevo Proveedor S.R.L."));
+    assert!(
+        total.as_deref().is_some_and(|t| t.starts_with("500000")),
+        "{total:?}"
+    );
+    assert!(
+        corrected.contains(&"supplierName".to_string()),
+        "{corrected:?}"
+    );
+    assert!(
+        corrected.contains(&"totalAmount".to_string()),
+        "{corrected:?}"
+    );
+    assert_eq!(doc_status(doc).await.0, "review");
+    assert_ne!(updated, before.3);
+    let audit = audit_rows(doc).await;
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert_eq!(audit[0].0, "edit_document_fields");
+    assert_eq!(audit[0].1["initiatedFrom"], "vantios");
+    assert_eq!(audit[0].1["pendingActionId"], p.action);
+    assert_eq!(
+        audit[0].1["fields"],
+        json!(["supplierName", "totalAmount"]),
+        "the audit names the fields"
+    );
+    assert!(
+        !audit[0].1.to_string().contains("Nuevo Proveedor"),
+        "and never their values: {}",
+        audit[0].1
+    );
+    let history = messages(&p.thread, &token).await;
+    let last = history.last().unwrap();
+    assert!(
+        last.1
+            .starts_with(&format!("Corregir {code} · confirmado por Ana Vos · ")),
+        "{last:?}"
+    );
+
+    // Once: a second confirm is a conflict and writes nothing more.
+    let again = decide(&token, &p.action, "confirm", None).await;
+    assert_eq!(again.status, 409, "{}", again.body);
+    assert_eq!(again.body["code"], "AI_ACTION_NOT_PENDING");
+    assert_eq!(doc_fields(doc).await.3, updated);
+    assert_eq!(audit_rows(doc).await.len(), 1);
+    assert_eq!(messages(&p.thread, &token).await.len(), history.len());
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn edit_fields_replaces_the_lines_only_for_somebody_who_may_edit_them() {
+    let (doc, code) = review_doc("Proveedor con renglones").await;
+    let lines = json!([
+        {"description": "Resma A4", "quantity": "10", "unitPrice": "100.50", "amount": "1005.00"},
+        {"description": "Toner", "quantity": "2", "unitPrice": "900", "amount": "1800"}
+    ]);
+    let args = json!({"id": doc, "lines": lines});
+
+    let no_lines = user_with_exact(&editor_grants_without_edit(&["lines"])).await;
+    let p = propose_edit(&no_lines, &args).await;
+    assert!(p.action.is_empty(), "{:?}", p.events);
+    assert!(
+        p.events[1].data["summary"]
+            .as_str()
+            .unwrap()
+            .contains("/lines"),
+        "{:?}",
+        p.events[1].data
+    );
+    assert_eq!(line_count(doc).await, 0);
+
+    let token = user_with(&grants(&EDITOR)).await;
+    let p = propose_edit(&token, &args).await;
+    assert_eq!(
+        p.events[2].data["summary"],
+        "Renglones: 0 renglones → 2 renglones"
+    );
+    assert_eq!(line_count(doc).await, 0, "a proposal writes nothing");
+    decide(&token, &p.action, "confirm", None)
+        .await
+        .assert_status(200);
+    assert_eq!(line_count(doc).await, 2);
+    assert_eq!(
+        doc_fields(doc).await.2,
+        vec!["lines".to_string()],
+        "{code}: a lines-only correction leaves its trace"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn edit_fields_refuses_at_the_proposal_what_the_screen_would_refuse() {
+    let token = user_with(&grants(&EDITOR)).await;
+    let me = sub(&token);
+    let (doc, _) = review_doc("Proveedor intacto").await;
+    let before = doc_fields(doc).await;
+    let refused = |p: &Proposal| {
+        assert!(p.action.is_empty(), "{:?}", p.events);
+        assert_eq!(
+            p.events[1].data["status"], "error",
+            "{:?}",
+            p.events[1].data
+        );
+        p.events[1].data["summary"].as_str().unwrap().to_string()
+    };
+
+    // Values the PATCH parser rejects, an unknown field, nothing to change, an empty call.
+    let p = propose_edit(
+        &token,
+        &json!({"id": doc, "fields": {"totalAmount": "abc"}}),
+    )
+    .await;
+    assert!(
+        refused(&p).contains("/totalAmount: Importe inválido"),
+        "bad money"
+    );
+    let p = propose_edit(
+        &token,
+        &json!({"id": doc, "fields": {"issueDate": "18/06/2026"}}),
+    )
+    .await;
+    assert!(
+        refused(&p).contains("/issueDate: Fecha inválida"),
+        "bad date"
+    );
+    let p = propose_edit(&token, &json!({"id": doc, "fields": {"nope": "x"}})).await;
+    assert!(refused(&p).contains("/nope"), "unknown field");
+    let p = propose_edit(
+        &token,
+        &json!({"id": doc, "fields": {"supplierName": "Proveedor intacto"}}),
+    )
+    .await;
+    assert_eq!(refused(&p), "No hay cambios para aplicar en ese documento.");
+    let p = propose_edit(&token, &json!({"id": doc})).await;
+    assert_eq!(refused(&p), "Indicá al menos un campo en `fields`.");
+    let p = propose_edit(
+        &token,
+        &json!({"id": Uuid::now_v7(), "fields": {"cae": "1"}}),
+    )
+    .await;
+    refused(&p);
+
+    // A document that is no longer editable (the screen answers 409 to the same PATCH).
+    let (approved, _) = review_doc("Proveedor aprobado").await;
+    sqlx::query("UPDATE arconte_documents SET status = 'approved' WHERE id = $1")
+        .bind(approved)
+        .execute(&sql().await)
+        .await
+        .unwrap();
+    let p = propose_edit(&token, &fix(approved)).await;
+    assert_eq!(
+        refused(&p),
+        "El documento está aprobado y no se puede modificar."
+    );
+
+    assert_eq!(pending_count(me).await, 0, "nothing was stored");
+    assert_eq!(doc_fields(doc).await, before);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn edit_fields_never_proposes_a_field_the_person_cannot_edit() {
+    // `totalAmount` is readable but not editable; `supplierName` is hidden altogether.
+    let mut grants_list = editor_grants_without_edit(&["totalAmount", "supplierName"]);
+    grants_list.retain(|g| g != "arconte_documents.supplierName:read");
+    let token = user_with_exact(&grants_list).await;
+    let me = sub(&token);
+    let (doc, _) = review_doc("Proveedor reservado").await;
+    let before = doc_fields(doc).await;
+
+    for (fields, pointer) in [
+        (json!({"totalAmount": "1"}), "/totalAmount"),
+        (json!({"supplierName": "X"}), "/supplierName"),
+        // One denied field refuses the whole proposal, whatever else is allowed.
+        (json!({"cae": "99", "totalAmount": "1"}), "/totalAmount"),
+    ] {
+        let p = propose_edit(&token, &json!({"id": doc, "fields": fields})).await;
+        assert!(p.action.is_empty(), "{fields}: {:?}", p.events);
+        let summary = p.events[1].data["summary"].as_str().unwrap();
+        assert!(summary.contains(pointer), "{fields}: {summary}");
+        assert!(
+            !summary.contains("Proveedor reservado") && !summary.contains("412500"),
+            "the refusal carries no value of the document: {summary}"
+        );
+    }
+    assert_eq!(pending_count(me).await, 0);
+    assert_eq!(doc_fields(doc).await, before);
+
+    // What the person may edit works, and its card shows nothing else of the document.
+    let p = propose_edit(
+        &token,
+        &json!({"id": doc, "fields": {"cae": "99999999999999"}}),
+    )
+    .await;
+    assert!(!p.action.is_empty(), "{:?}", p.events);
+    let card = p.events[2].data["summary"].as_str().unwrap();
+    assert_eq!(card, "CAE: 70123456789012 → 99999999999999");
+    assert!(!card.contains("Proveedor reservado") && !card.contains("412500"));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn edit_fields_asks_the_grants_again_at_the_confirmation() {
+    let token = user_with(&grants(&EDITOR)).await;
+    let (doc, _) = review_doc("Proveedor revocado").await;
+    let before = doc_fields(doc).await;
+    let p = propose_edit(&token, &fix(doc)).await;
+    let history = messages(&p.thread, &token).await.len();
+    let untouched = |why: &'static str| {
+        let (thread, action, token) = (p.thread.clone(), p.action.clone(), token.clone());
+        let before = before.clone();
+        async move {
+            assert_eq!(doc_fields(doc).await, before, "{why}");
+            assert!(audit_rows(doc).await.is_empty(), "{why}");
+            assert_eq!(pending_row(&action).await.0, "pending", "{why}");
+            assert_eq!(messages(&thread, &token).await.len(), history, "{why}");
+        }
+    };
+
+    // The `:edit` of one of the two fields is revoked: the whole confirmation is refused.
+    set_grants_exact(&token, &editor_grants_without_edit(&["totalAmount"])).await;
+    let res = decide(&token, &p.action, "confirm", None).await;
+    assert_eq!(res.status, 403, "{}", res.body);
+    assert_eq!(res.body["code"], "FIELD_PERMISSION");
+    assert_eq!(res.body["errors"][0]["pointer"], "/totalAmount");
+    untouched("field edit revoked").await;
+
+    // The action's own grant is revoked.
+    let mut no_tool = editor_grants_without_edit(&[]);
+    no_tool.retain(|g| g != "tool.vantios-arconte-edit-fields:execute");
+    set_grants_exact(&token, &no_tool).await;
+    let res = decide(&token, &p.action, "confirm", None).await;
+    assert_eq!(res.status, 403, "{}", res.body);
+    assert_eq!(res.body["code"], "AI_ACTION_NOT_GRANTED");
+    untouched("tool grant revoked").await;
+
+    // The object capability is revoked (the field grants alone are not enough).
+    let mut no_object = editor_grants_without_edit(&[]);
+    no_object.retain(|g| g != "arconte_documents:edit");
+    set_grants_exact(&token, &no_object).await;
+    let res = decide(&token, &p.action, "confirm", None).await;
+    assert_eq!(res.status, 403, "{}", res.body);
+    untouched("object capability revoked").await;
+
+    // Everything back: the same card runs.
+    set_grants_exact(&token, &editor_grants_without_edit(&[])).await;
+    decide(&token, &p.action, "confirm", None)
+        .await
+        .assert_status(200);
+    assert_eq!(
+        doc_fields(doc).await.0.as_deref(),
+        Some("Nuevo Proveedor S.R.L.")
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn edit_fields_refuses_a_document_that_changed_after_the_proposal() {
+    let token = user_with(&grants(&EDITOR)).await;
+    let pool = sql().await;
+    for (why, change, status, code) in [
+        (
+            "a value changed (even by a write that does not touch updated_at)",
+            "UPDATE arconte_documents SET supplier_name = 'Otro nombre' WHERE id = $1",
+            409,
+            "ARCONTE_DOCUMENT_CHANGED",
+        ),
+        (
+            "somebody touched the document",
+            "UPDATE arconte_documents SET updated_at = clock_timestamp(), human_touched = true \
+             WHERE id = $1",
+            409,
+            "ARCONTE_DOCUMENT_CHANGED",
+        ),
+        (
+            "it was approved meanwhile",
+            "UPDATE arconte_documents SET status = 'approved' WHERE id = $1",
+            409,
+            "ARCONTE_INVALID_STATE",
+        ),
+        (
+            "it was deleted meanwhile",
+            "UPDATE arconte_documents SET deleted_at = now() WHERE id = $1",
+            404,
+            "ARCONTE_DOCUMENT_NOT_FOUND",
+        ),
+    ] {
+        let (doc, _) = review_doc("Proveedor cambiante").await;
+        let p = propose_edit(&token, &fix(doc)).await;
+        assert!(!p.action.is_empty(), "{why}: {:?}", p.events);
+        let history = messages(&p.thread, &token).await.len();
+        sqlx::query(change).bind(doc).execute(&pool).await.unwrap();
+        let moved = doc_fields(doc).await;
+        let res = decide(&token, &p.action, "confirm", None).await;
+        assert_eq!(res.status, status, "{why}: {}", res.body);
+        assert_eq!(res.body["code"], code, "{why}");
+        assert_eq!(doc_fields(doc).await, moved, "{why}: nothing was written");
+        assert!(audit_rows(doc).await.is_empty(), "{why}");
+        assert_eq!(pending_row(&p.action).await.0, "pending", "{why}");
+        assert_eq!(messages(&p.thread, &token).await.len(), history, "{why}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn edit_fields_rejecting_leaves_the_document_unchanged() {
+    let token = user_with(&grants(&EDITOR)).await;
+    let (doc, _) = review_doc("Proveedor rechazado").await;
+    let before = doc_fields(doc).await;
+    let p = propose_edit(&token, &fix(doc)).await;
+    let res = decide(&token, &p.action, "reject", None).await;
+    res.assert_status(200);
+    assert_eq!(res.body["status"], "rejected");
+    assert_eq!(doc_fields(doc).await, before);
+    assert!(audit_rows(doc).await.is_empty());
+    assert_eq!(pending_row(&p.action).await.0, "rejected");
+    assert_eq!(
+        messages(&p.thread, &token).await.pop().unwrap(),
+        ("assistant".to_string(), "Cancelado".to_string())
+    );
+    // A rejected card cannot be confirmed afterwards, and a body cannot redirect a confirm.
+    assert_eq!(decide(&token, &p.action, "confirm", None).await.status, 409);
+    assert_eq!(doc_fields(doc).await, before);
+
+    let (stored, _) = review_doc("Proveedor guardado").await;
+    let (other, _) = review_doc("Proveedor ajeno al pedido").await;
+    let other_before = doc_fields(other).await;
+    let p = propose_edit(&token, &fix(stored)).await;
+    decide(
+        &token,
+        &p.action,
+        "confirm",
+        Some(json!({"id": other.to_string(), "body": {"fields": {"cae": "1"}}})),
+    )
+    .await
+    .assert_status(200);
+    assert_eq!(
+        doc_fields(stored).await.0.as_deref(),
+        Some("Nuevo Proveedor S.R.L.")
+    );
+    assert_eq!(doc_fields(other).await, other_before);
+}
+
+// ---- Arconte values in Vanti cards and reports respect the field `:read` grants (S2) -----------------
+
+/// `base` plus the VantiOS grants and the field grants that go with the object grants, minus the
+/// `:read` and `:edit` of the named document fields.
+fn grants_hiding(base: &[&str], hidden: &[&str]) -> Vec<String> {
+    let mut all = vec![USE.to_string()];
+    all.extend(READ_GRANTS.iter().map(|g| (*g).to_string()));
+    all.extend(arconte_fields::with_field_grants(&grants(base)));
+    all.retain(|g| {
+        !hidden.iter().any(|f| {
+            g == &format!("arconte_documents.{f}:read")
+                || g == &format!("arconte_documents.{f}:edit")
+        })
+    });
+    all
+}
+
+const VISUAL_READER: [&str; 3] = [
+    "app.arconte:visible",
+    "arconte_documents:read",
+    "tool.vantios-visual-stats:execute",
+];
+
+async fn visual_query(token: &str, query: Value) -> Res {
+    call(
+        Method::POST,
+        ACME,
+        &format!("{AI}/visual-stats/query"),
+        Some(token),
+        Some(json!({ "query": query })),
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_visual_arconte_report_needs_read_on_every_field_it_groups_filters_or_sums() {
+    let full = user_with(&grants(&VISUAL_READER)).await;
+    for group_by in [
+        "supplier",
+        "status",
+        "document_type",
+        "currency",
+        "item",
+        "month",
+    ] {
+        let res = visual_query(&full, json!({"source": "arconte", "groupBy": group_by})).await;
+        assert_eq!(res.status, 200, "{group_by}: {}", res.body);
+    }
+    // (group by / filter, the field whose `:read` is missing)
+    for (query, hidden) in [
+        (json!({"groupBy": "supplier"}), "supplierName"),
+        (json!({"groupBy": "month"}), "supplierName"),
+        (json!({"groupBy": "status"}), "totalAmount"),
+        (json!({"groupBy": "status"}), "currency"),
+        (json!({"groupBy": "status"}), "issueDate"),
+        (json!({"groupBy": "document_type"}), "documentType"),
+        (json!({"groupBy": "item"}), "lines"),
+        (
+            json!({"groupBy": "status", "supplier": "Norte"}),
+            "supplierTaxId",
+        ),
+        (
+            json!({"groupBy": "status", "supplier": "Norte"}),
+            "supplierName",
+        ),
+    ] {
+        let token = user_with_exact(&grants_hiding(&VISUAL_READER, &[hidden])).await;
+        let mut query = query;
+        query["source"] = json!("arconte");
+        let res = visual_query(&token, query.clone()).await;
+        assert_eq!(res.status, 400, "{query} without {hidden}: {}", res.body);
+        assert!(
+            res.body["detail"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("No tenés permiso para leer algunos campos"),
+            "{query} without {hidden}: {}",
+            res.body
+        );
+    }
+    // A field the report does not touch does not matter.
+    let token = user_with_exact(&grants_hiding(&VISUAL_READER, &["cae", "buyerName"])).await;
+    let res = visual_query(&token, json!({"source": "arconte", "groupBy": "supplier"})).await;
+    assert_eq!(res.status, 200, "{}", res.body);
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL and OPENROUTER_STUB_ADDR"]
+async fn the_approve_and_export_cards_show_only_what_the_person_may_read() {
+    let (doc, code) = review_doc("Proveedor reservado S.A.").await;
+
+    // Approve: the card keeps the document code and drops the supplier and the total it may not read.
+    let approver =
+        user_with_exact(&grants_hiding(&APPROVER, &["supplierName", "totalAmount"])).await;
+    let p = propose(&approver, doc).await;
+    assert!(!p.action.is_empty(), "{:?}", p.events);
+    let ask = &p.events[2].data;
+    assert_eq!(ask["title"], format!("Aprobar {code}"));
+    assert_eq!(ask["summary"], "", "{ask}");
+    assert_eq!(pending_row(&p.action).await.4, "");
+    // Only the supplier is hidden: the total still shows.
+    let approver = user_with_exact(&grants_hiding(&APPROVER, &["supplierName"])).await;
+    let p = propose(&approver, doc).await;
+    assert_eq!(p.events[2].data["summary"], "$ 412.500,00");
+
+    // Export: the file carries every field, so without `:read` on all of them the proposal (which
+    // shows the amounts) is refused and nothing is stored.
+    sqlx::query(
+        "UPDATE arconte_documents SET status = 'approved', approved_at = now() WHERE id = $1",
+    )
+    .bind(doc)
+    .execute(&sql().await)
+    .await
+    .unwrap();
+    let exporter_grants = [
+        "app.arconte:visible",
+        "arconte_documents:read",
+        "tool.arconte_export:execute",
+        "tool.vantios-arconte-export:execute",
+    ];
+    let args = json!({"ids": [doc]});
+    let propose_export = |token: String| {
+        let args = args.clone();
+        async move {
+            crate::reset_settings().await;
+            stub::ensure();
+            let base_url = env("TENANCY_BASE_URL");
+            let thread = new_thread(&base_url, ACME, &token, None).await;
+            let text = format!("[[S:tool|arconte.export_docs|{args}]] exportá");
+            let mut res = post_run(&base_url, ACME, &token, &thread, &text, None).await;
+            read_events(&mut res, |_| false).await
+        }
+    };
+    let blind = user_with_exact(&grants_hiding(&exporter_grants, &["totalAmount"])).await;
+    let events = propose_export(blind.clone()).await;
+    assert_eq!(events[1].data["status"], "error", "{events:?}");
+    assert_eq!(
+        events[1].data["summary"],
+        "No tenés permiso para leer todos los campos de los documentos y la exportación los incluye."
+    );
+    assert!(events.iter().all(|e| e.event != "ACTION_CONFIRM_REQUIRED"));
+    assert_eq!(pending_count(sub(&blind)).await, 0);
+    // Control: with every field readable the card shows the amount.
+    let sighted = user_with(&grants(&exporter_grants)).await;
+    let events = propose_export(sighted).await;
+    let ask = events
+        .iter()
+        .find(|e| e.event == "ACTION_CONFIRM_REQUIRED")
+        .expect("a card");
+    assert!(ask.data["summary"].as_str().unwrap().contains("412.500,00"));
+}

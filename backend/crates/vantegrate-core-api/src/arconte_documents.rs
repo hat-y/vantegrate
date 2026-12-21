@@ -348,6 +348,12 @@ pub(crate) fn require_field_read<'a>(
     require_fields(p, fields, Action::Read)
 }
 
+/// 403 `FIELD_PERMISSION` unless the principal may read every field of a document (what a file
+/// or a total over all of them carries); VantiOS' export proposal asks it before showing amounts.
+pub(crate) fn require_all_fields_readable(p: &Principal) -> Result<(), ApiError> {
+    require_field_read(p, all_fields())
+}
+
 fn require_fields<'a>(
     p: &Principal,
     fields: impl Iterator<Item = &'a str>,
@@ -1692,20 +1698,21 @@ fn not_editable(status: &str) -> ApiError {
     })
 }
 
-async fn patch_document(
-    State(state): State<AppState>,
-    ArconteAccess(principal): ArconteAccess,
-    Path(id): Path<String>,
-    body: Bytes,
-) -> Result<Json<ArconteDocument>, ApiError> {
-    require(&principal, Cap::Edit)?;
-    let id = doc_id(&id)?;
-    let body = object_body(&body)?;
+/// A PATCH body once parsed with the rules of the REST route: the editable fields it names (with
+/// their validated values) and the line items. VantiOS' proposal and its confirmation parse with
+/// this too, so a value is valid for Vanti exactly when it is valid for the screen.
+pub(crate) struct Patch {
+    edits: Vec<(&'static Spec, PatchValue)>,
+    lines: Option<Vec<ArconteLineRow>>,
+}
+
+/// Unknown members and invalid values are 422 with one pointer per problem; nothing is read.
+pub(crate) fn parse_patch(body: &Map<String, Value>) -> Result<Patch, ApiError> {
     let mut f = Fields::new();
     let mut allowed: Vec<&str> = FIELDS.iter().map(|s| s.api).collect();
     allowed.push("lines");
-    reject_unknown(&mut f, &body, &allowed);
-    let mut edits: Vec<(&Spec, PatchValue)> = Vec::new();
+    reject_unknown(&mut f, body, &allowed);
+    let mut edits: Vec<(&'static Spec, PatchValue)> = Vec::new();
     for s in &FIELDS {
         if let Some(v) = body.get(s.api)
             && let Some(parsed) = parse_value(s, v, &format!("/{}", s.api), &mut f)
@@ -1715,39 +1722,213 @@ async fn patch_document(
     }
     let lines = body.get("lines").and_then(|v| parse_lines(v, &mut f));
     f.finish()?;
+    Ok(Patch { edits, lines })
+}
 
-    let mut tx = begin(&state, &principal.tenant).await?;
+/// What a patch would change on a document as it is now.
+struct Plan {
+    changed: Vec<(&'static Spec, PatchValue)>,
+    lines_changed: bool,
+    stored_lines: usize,
+}
+
+/// The document states a patch can be applied to (the same ones the screen lets a person edit).
+fn editable_status(row: &ArconteDocumentRow) -> Result<(), ApiError> {
+    if matches!(row.status.as_str(), "review" | "validated" | "error") {
+        Ok(())
+    } else {
+        Err(not_editable(&row.status))
+    }
+}
+
+async fn plan_patch(
+    tx: &mut TenantTx,
+    row: &ArconteDocumentRow,
+    patch: &Patch,
+) -> Result<Plan, ApiError> {
+    let changed: Vec<(&'static Spec, PatchValue)> = patch
+        .edits
+        .iter()
+        .filter(|(s, v)| canonical(v) != current(row, s.api))
+        .cloned()
+        .collect();
+    let (lines_changed, stored_lines) = match &patch.lines {
+        Some(new) => {
+            let stored = tx
+                .arconte_document_lines(row.id)
+                .await
+                .map_err(|e| internal(&e))?;
+            (&stored != new, stored.len())
+        }
+        None => (false, 0),
+    };
+    Ok(Plan {
+        changed,
+        lines_changed,
+        stored_lines,
+    })
+}
+
+/// One field a patch changes, as VantiOS words it on the confirmation card (only fields the person
+/// may edit, hence read, ever get here).
+pub(crate) struct FieldChange {
+    pub label: &'static str,
+    pub old: String,
+    pub new: String,
+}
+
+/// What the document looks like to the person before the change is confirmed.
+pub(crate) struct PatchPreview {
+    pub code: String,
+    pub changes: Vec<FieldChange>,
+    /// The document's `updated_at` and the stored values of the changed fields, kept in the
+    /// pending action so the confirmation can tell the document moved since.
+    pub expected: Expected,
+}
+
+/// What a proposal saw: the confirmation refuses a document that is no longer that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Expected {
+    pub updated_at: chrono::DateTime<Utc>,
+    pub before: BTreeMap<String, Option<String>>,
+}
+
+fn field_label(api: &str) -> &'static str {
+    match api {
+        "documentType" => "Tipo de documento",
+        "letter" => "Letra",
+        "supplierName" => "Proveedor",
+        "supplierForeign" => "Proveedor del exterior",
+        "supplierTaxId" => "CUIT del proveedor",
+        "buyerName" => "Comprador",
+        "buyerTaxId" => "CUIT del comprador",
+        "pointOfSale" => "Punto de venta",
+        "documentNumber" => "Número",
+        "issueDate" => "Fecha de emisión",
+        "dueDate" => "Vencimiento",
+        "paymentTerms" => "Condición de pago",
+        "currency" => "Moneda",
+        "netAmount" => "Neto gravado",
+        "nonTaxedAmount" => "No gravado",
+        "vatAmount" => "IVA",
+        "perceptionsAmount" => "Percepciones",
+        "totalAmount" => "Total",
+        "cae" => "CAE",
+        "caeDueDate" => "Vencimiento del CAE",
+        LINES_FIELD => "Renglones",
+        _ => "Campo",
+    }
+}
+
+fn shown(api: &str, value: Option<&str>) -> String {
+    match (api, value) {
+        (_, None) => "(vacío)".to_string(),
+        ("supplierForeign", Some("true")) => "Sí".to_string(),
+        ("supplierForeign", Some(_)) => "No".to_string(),
+        (_, Some(v)) => v.to_string(),
+    }
+}
+
+fn lines_phrase(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "renglón" } else { "renglones" })
+}
+
+/// Checks a patch against the live document without writing: the document is in an editable
+/// state, the principal may edit every field it would change, and something does change. What a
+/// VantiOS proposal runs; the confirmation runs [`patch_in_tx`], which asks the same again.
+pub(crate) async fn preview_patch(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: Uuid,
+    body: &Map<String, Value>,
+) -> Result<PatchPreview, ApiError> {
+    let patch = parse_patch(body)?;
+    let row = tx
+        .find_arconte_document(id, false)
+        .await
+        .map_err(|e| internal(&e))?
+        .ok_or_else(not_found)?;
+    editable_status(&row)?;
+    let plan = plan_patch(tx, &row, &patch).await?;
+    require_field_edit(principal, plan.touched())?;
+    let mut changes: Vec<FieldChange> = plan
+        .changed
+        .iter()
+        .map(|(s, v)| FieldChange {
+            label: field_label(s.api),
+            old: shown(s.api, current(&row, s.api).as_deref()),
+            new: shown(s.api, canonical(v).as_deref()),
+        })
+        .collect();
+    if plan.lines_changed {
+        changes.push(FieldChange {
+            label: field_label(LINES_FIELD),
+            old: lines_phrase(plan.stored_lines),
+            new: lines_phrase(patch.lines.as_ref().map_or(0, Vec::len)),
+        });
+    }
+    let before = plan
+        .changed
+        .iter()
+        .map(|(s, _)| (s.api.to_string(), current(&row, s.api)))
+        .collect();
+    Ok(PatchPreview {
+        code: row.code.clone(),
+        changes,
+        expected: Expected {
+            updated_at: row.updated_at,
+            before,
+        },
+    })
+}
+
+impl Plan {
+    /// The fields (API names) this patch changes, `lines` included.
+    fn touched(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.changed
+            .iter()
+            .map(|(s, _)| s.api)
+            .chain(self.lines_changed.then_some(LINES_FIELD))
+    }
+}
+
+/// The one edit of a document, for the REST route and for VantiOS' confirmation: locks the live
+/// document, checks its state, asks `:edit` on every field that would change (one denied field
+/// refuses the whole call, nothing is written first), saves, recomputes validations and alerts.
+/// With `expected` (VantiOS) the document must still be what the proposal saw (409
+/// `ARCONTE_DOCUMENT_CHANGED` otherwise); with an `origin` it also leaves an audit row naming the
+/// fields (never their values). The caller commits. Returns the document as it was.
+pub(crate) async fn patch_in_tx(
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: Uuid,
+    patch: &Patch,
+    expected: Option<&Expected>,
+    origin: Option<Value>,
+) -> Result<ArconteDocumentRow, ApiError> {
     let row = tx
         .find_arconte_document(id, true)
         .await
         .map_err(|e| internal(&e))?
         .ok_or_else(not_found)?;
-    if !matches!(row.status.as_str(), "review" | "validated" | "error") {
-        return Err(not_editable(&row.status));
+    editable_status(&row)?;
+    if let Some(seen) = expected
+        && (row.updated_at != seen.updated_at
+            || seen
+                .before
+                .iter()
+                .any(|(api, old)| &current(&row, api) != old))
+    {
+        return Err(ApiError::conflict(
+            "ARCONTE_DOCUMENT_CHANGED",
+            "El documento cambió desde que se propuso la edición.",
+        ));
     }
-    let changed: Vec<(&Spec, PatchValue)> = edits
-        .into_iter()
-        .filter(|(s, v)| canonical(v) != current(&row, s.api))
-        .collect();
+    let plan = plan_patch(tx, &row, patch).await?;
     // Field-level security: every field this call would change needs its own `:edit`, checked
-    // before anything is written (one denied field refuses the whole call).
-    let lines_changed = match &lines {
-        Some(new) => {
-            let stored = tx
-                .arconte_document_lines(id)
-                .await
-                .map_err(|e| internal(&e))?;
-            &stored != new
-        }
-        None => false,
-    };
-    require_field_edit(
-        &principal,
-        changed
-            .iter()
-            .map(|(s, _)| s.api)
-            .chain(lines_changed.then_some(LINES_FIELD)),
-    )?;
+    // before anything is written.
+    require_field_edit(principal, plan.touched())?;
+    let changed = &plan.changed;
     if !changed.is_empty() {
         let value_of = |api: &str| -> Option<String> {
             changed
@@ -1770,7 +1951,7 @@ async fn patch_document(
         let mut corrected = row.corrected_fields.clone();
         let mut confidence: Map<String, Value> =
             serde_json::from_str(&row.field_confidence).unwrap_or_default();
-        for (s, v) in &changed {
+        for (s, v) in changed {
             if !corrected.iter().any(|c| c == s.api) {
                 corrected.push(s.api.to_string());
             }
@@ -1796,7 +1977,7 @@ async fn patch_document(
     }
     // Replacing the lines also records "lines" in `corrected_fields` and marks the document as
     // touched, so a lines-only correction leaves a trace like any field edit.
-    if let Some(lines) = &lines
+    if let Some(lines) = &patch.lines
         && !tx
             .replace_arconte_lines(id, lines)
             .await
@@ -1805,12 +1986,45 @@ async fn patch_document(
         return Err(not_editable(&row.status));
     }
     // Every edit recomputes the validations and alerts (and the status) on the saved data.
-    if !changed.is_empty() || lines.is_some() {
-        let settings = load_settings(&mut tx).await?;
-        crate::arconte_validation::assess(&mut tx, id, &settings)
+    if !changed.is_empty() || patch.lines.is_some() {
+        let settings = load_settings(tx).await?;
+        crate::arconte_validation::assess(tx, id, &settings)
             .await
             .map_err(|e| internal(&e))?;
     }
+    if let Some(origin) = origin {
+        let fields: Vec<&str> = plan.touched().collect();
+        let mut after = serde_json::json!({"fields": fields});
+        if let (Value::Object(extra), Some(members)) = (origin, after.as_object_mut()) {
+            members.extend(extra);
+        }
+        tx.insert_setup_audit(&SetupAuditEntry {
+            actor: principal.user.id,
+            action: "edit_document_fields",
+            section: "arconte",
+            target_type: "arconte_document",
+            target_key: &id.to_string(),
+            before: None,
+            after: Some(&after),
+        })
+        .await
+        .map_err(|e| internal(&e))?;
+    }
+    Ok(row)
+}
+
+async fn patch_document(
+    State(state): State<AppState>,
+    ArconteAccess(principal): ArconteAccess,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Json<ArconteDocument>, ApiError> {
+    require(&principal, Cap::Edit)?;
+    let id = doc_id(&id)?;
+    let body = object_body(&body)?;
+    let patch = parse_patch(&body)?;
+    let mut tx = begin(&state, &principal.tenant).await?;
+    patch_in_tx(&mut tx, &principal, id, &patch, None, None).await?;
     let out = detail(&mut tx, &principal, id).await?;
     tx.commit().await.map_err(|e| internal(&e))?;
     Ok(Json(out))

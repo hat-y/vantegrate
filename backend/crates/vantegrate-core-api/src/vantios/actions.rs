@@ -25,8 +25,8 @@ use super::actions_catalog;
 use super::tools::{APPROVE_DOC, require_arconte};
 use super::write_tools::{
     self, ASSIGN_THREAD, CANCEL_ORDER, CLOSE_THREAD, CONFIRM_ORDER, CREATE_RECORD, CREATE_USER,
-    DELETE_RECORD, DELIVER_ORDER, EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC, RESTORE_RECORD,
-    RETURN_CONTROL, ROLLBACK_ORDER, SHIP_ORDER, TAKE_CONTROL, UPDATE_RECORD,
+    DELETE_RECORD, DELIVER_ORDER, EDIT_FIELDS, EXPORT_DOCS, REOPEN_THREAD, REPROCESS_DOC,
+    RESTORE_RECORD, RETURN_CONTROL, ROLLBACK_ORDER, SHIP_ORDER, TAKE_CONTROL, UPDATE_RECORD,
 };
 use crate::app::AppState;
 use crate::arconte_documents::{Cap, approve_in_tx};
@@ -75,10 +75,12 @@ pub(super) fn write_allowed(principal: &Principal, tool: &str) -> Result<(), Api
     match tool {
         // The Arconte routes: licence, the visible app, the action's grant (`setup:manage` passes);
         // the document is read to word the card, so reading it is required too.
-        APPROVE_DOC | REPROCESS_DOC | EXPORT_DOCS => {
+        APPROVE_DOC | REPROCESS_DOC | EDIT_FIELDS | EXPORT_DOCS => {
             let cap = match tool {
                 APPROVE_DOC => Cap::Approve,
-                REPROCESS_DOC => Cap::Edit,
+                // Editing fields and re-reading both need the object `:edit`; the field grants
+                // are asked per field by the edit itself.
+                REPROCESS_DOC | EDIT_FIELDS => Cap::Edit,
                 _ => Cap::Export,
             };
             require_arconte(principal, cap)?;

@@ -90,6 +90,7 @@ const WRITE_TOOLS: &[&str] = &[
     "console.assign_thread",
     "arconte.reprocess_doc",
     "arconte.export_docs",
+    "arconte.edit_fields",
     "console.close_thread",
     "console.reopen_thread",
     "console.take_control",

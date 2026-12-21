@@ -728,10 +728,11 @@ async fn a_settings_change_is_stored_in_cents_audited_once_and_a_repeat_writes_n
 
 // ---- Actions are permissions (T18, S13) -----------------------------------------------------------
 
-const ALL_ACTIONS: [&str; 18] = [
+const ALL_ACTIONS: [&str; 19] = [
     "arconte.approve_doc",
     "arconte.reprocess_doc",
     "arconte.export_docs",
+    "arconte.edit_fields",
     "console.assign_thread",
     "console.close_thread",
     "console.reopen_thread",
@@ -798,6 +799,10 @@ async fn the_actions_catalogue_is_read_only_information_with_each_grant_and_the_
         (
             "arconte.approve_doc",
             "tool.vantios-arconte-approve:execute",
+        ),
+        (
+            "arconte.edit_fields",
+            "tool.vantios-arconte-edit-fields:execute",
         ),
         (
             "console.take_control",
