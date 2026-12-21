@@ -20,11 +20,11 @@ fn status_of<'a>(listing: &'a Value, kind: &str) -> &'a Value {
 async fn stored_row(slug: &str, kind: &str) -> (Vec<u8>, Vec<u8>, String, String) {
     let pool = sql().await;
     sqlx::query_as(
-        "SELECT ciphertext, nonce, key_id, fingerprint FROM channel_credentials \
-         WHERE tenant_id = $1 AND provider = 'meta_cloud' AND kind = $2",
+        "SELECT ciphertext, nonce, key_id, last4 FROM external_credentials \
+         WHERE tenant_id = $1 AND provider = $2",
     )
     .bind(tenant_id(&pool, slug).await)
-    .bind(kind)
+    .bind(format!("meta_cloud_{kind}"))
     .fetch_one(&pool)
     .await
     .unwrap()
@@ -132,7 +132,8 @@ async fn the_database_holds_ciphertext_with_a_fresh_nonce_never_the_plaintext() 
         "plaintext found in the ciphertext column"
     );
     let all_text: String = sqlx::query_scalar(
-        "SELECT t::text FROM channel_credentials t WHERE tenant_id = $1 AND kind = 'app_secret'",
+        "SELECT t::text FROM external_credentials t \
+         WHERE tenant_id = $1 AND provider = 'meta_cloud_app_secret'",
     )
     .bind(tenant_id(&sql().await, "acme").await)
     .fetch_one(&sql().await)
@@ -163,7 +164,7 @@ async fn the_database_holds_ciphertext_with_a_fresh_nonce_never_the_plaintext() 
 async fn audit_rows_carry_the_kind_and_fingerprint_but_never_the_value() {
     let h = host("acme");
     let t = admin(&h).await;
-    let n0 = audit("acme").await.len();
+    let n0 = credential_audit("acme").await.len();
     let first = format!("FAKE-verify-token-{}", unique("d"));
     let second = format!("FAKE-verify-token-{}", unique("e"));
     for v in [&first, &second] {
@@ -177,13 +178,13 @@ async fn audit_rows_carry_the_kind_and_fingerprint_but_never_the_value() {
         .await
         .assert_status(200);
     }
-    let rows = audit("acme").await;
+    let rows = credential_audit("acme").await;
     let mine = &rows[n0..];
     assert_eq!(mine.len(), 2);
     let (ct, ..) = stored_row("acme", "verify_token").await;
     let hex: String = ct.iter().map(|b| format!("{b:02x}")).collect();
     for (action, target, before, after) in mine {
-        assert_eq!(target, "channel_credential");
+        assert_eq!(target, "external_credential");
         for text in [before, after] {
             for secret in [&first, &second] {
                 assert!(
@@ -197,10 +198,7 @@ async fn audit_rows_carry_the_kind_and_fingerprint_but_never_the_value() {
             }
             assert!(!text.contains(&hex), "audit row contains the ciphertext");
         }
-        assert!(
-            after.contains("verify_token") && after.contains("fingerprint"),
-            "{action}: {after}"
-        );
+        assert!(after.contains("last4"), "{action}: {after}");
     }
     assert!(
         mine[1].2.contains(&first[first.len() - 4..]),
@@ -227,7 +225,7 @@ async fn invalid_credential_requests_are_rejected_without_echo_and_store_nothing
     .assert_status(200);
     let before = (
         stored_row("acme", "access_token").await,
-        audit("acme").await.len(),
+        credential_audit("acme").await.len(),
     );
 
     let leaky = "FAKE-leaky-secret-98765";
@@ -265,7 +263,7 @@ async fn invalid_credential_requests_are_rejected_without_echo_and_store_nothing
     .assert_problem(404, "NOT_FOUND");
     let after = (
         stored_row("acme", "access_token").await,
-        audit("acme").await.len(),
+        credential_audit("acme").await.len(),
     );
     assert_eq!(
         after, before,
@@ -324,13 +322,15 @@ async fn a_server_without_a_master_key_manages_lines_but_answers_503_for_credent
     let t = login_on(&base, fwd, &h).await;
     let pool = sql().await;
     let acme = tenant_id(&pool, "acme").await;
-    let rows_before: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM channel_credentials WHERE tenant_id = $1")
-            .bind(acme)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    let audit0 = audit("acme").await.len();
+    let rows_before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM external_credentials \
+             WHERE tenant_id = $1 AND provider LIKE 'meta\\_cloud\\_%'",
+    )
+    .bind(acme)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let audit0 = credential_audit("acme").await.len();
 
     let list = call_on(&base, fwd, Method::GET, &h, BASE, Some(&t), None).await;
     list.assert_status(200);
@@ -348,15 +348,17 @@ async fn a_server_without_a_master_key_manages_lines_but_answers_503_for_credent
     .await;
     put.assert_problem(503, "INTEGRATIONS_NOT_CONFIGURED");
     assert!(!put.text.contains(value));
-    let rows_after: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM channel_credentials WHERE tenant_id = $1")
-            .bind(acme)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let rows_after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM external_credentials \
+             WHERE tenant_id = $1 AND provider LIKE 'meta\\_cloud\\_%'",
+    )
+    .bind(acme)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(rows_after, rows_before, "nothing stored without a key");
     assert_eq!(
-        audit("acme").await.len(),
+        credential_audit("acme").await.len(),
         audit0,
         "nothing audited without a key"
     );
@@ -374,4 +376,255 @@ async fn a_server_without_a_master_key_manages_lines_but_answers_503_for_credent
     )
     .await
     .assert_status(201);
+}
+
+/// The setup-section audit rows of the Meta credentials (they live in `external_credentials`).
+async fn credential_audit(slug: &str) -> Vec<(String, String, String, String)> {
+    let pool = sql().await;
+    sqlx::query_as(
+        "SELECT action, target_type, coalesce(before::text, ''), coalesce(after::text, '') \
+         FROM setup_audit_trail WHERE tenant_id = $1 AND section = 'external_credentials' \
+           AND target_key LIKE 'meta\\_cloud\\_%' ORDER BY created_at, id",
+    )
+    .bind(tenant_id(&pool, slug).await)
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+}
+
+fn sub_of(token: &str) -> Uuid {
+    use base64::Engine;
+    let payload = token.split('.').nth(1).unwrap();
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .unwrap();
+    let claims: Value = serde_json::from_slice(&bytes).unwrap();
+    claims["sub"].as_str().unwrap().parse().unwrap()
+}
+
+/// A fresh user holding exactly `grants` (e.g. `setup:manage`), and its token.
+async fn user_with(host: &str, admin_token: &str, grants: &[&str]) -> String {
+    let user = plain_user(host, admin_token).await;
+    let key = unique("meta-set-");
+    let body = json!({ "key": key, "label": "Meta credentials", "grants": grants });
+    call(
+        Method::POST,
+        host,
+        "/api/v1/permission-sets",
+        Some(admin_token),
+        Some(body),
+    )
+    .await
+    .assert_status(201);
+    call(
+        Method::POST,
+        host,
+        &format!("/api/v1/users/{}/permission-sets/{key}", sub_of(&user)),
+        Some(admin_token),
+        Some(json!({})),
+    )
+    .await
+    .assert_status(201);
+    user
+}
+
+async fn meta_rows(slug: &str) -> i64 {
+    let pool = sql().await;
+    sqlx::query_scalar(
+        "SELECT count(*) FROM external_credentials \
+         WHERE tenant_id = $1 AND provider LIKE 'meta\\_cloud\\_%'",
+    )
+    .bind(tenant_id(&pool, slug).await)
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn writing_meta_credentials_needs_the_external_credentials_grant_and_stores_nothing_without_it()
+ {
+    let h = host("acme");
+    let t = admin(&h).await;
+    // `setup:manage` alone (the old gate) is not enough any more (AGENTS rule 8).
+    let manager = user_with(&h, &t, &["setup:manage"]).await;
+    let value = format!("FAKE-no-grant-{}", unique("n"));
+    let (rows, audits) = (
+        meta_rows("acme").await,
+        credential_audit("acme").await.len(),
+    );
+    let res = call(
+        Method::PUT,
+        &h,
+        &path("app_secret"),
+        Some(&manager),
+        Some(json!({ "value": value })),
+    )
+    .await;
+    res.assert_problem(403, "FORBIDDEN");
+    assert!(!res.text.contains(&value));
+    assert_eq!(meta_rows("acme").await, rows, "nothing stored");
+    assert_eq!(
+        credential_audit("acme").await.len(),
+        audits,
+        "nothing audited"
+    );
+
+    // With `tool.external-credentials:execute` (and the old capability) it is stored.
+    let granted = user_with(
+        &h,
+        &t,
+        &["setup:manage", "tool.external-credentials:execute"],
+    )
+    .await;
+    call(
+        Method::PUT,
+        &h,
+        &path("app_secret"),
+        Some(&granted),
+        Some(json!({ "value": value })),
+    )
+    .await
+    .assert_status(200);
+    assert_eq!(
+        stored_row("acme", "app_secret").await.3,
+        &value[value.len() - 4..]
+    );
+    let listing = call(Method::GET, &h, BASE, Some(&granted), None).await;
+    assert!(!listing.text.contains(&value));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn meta_credentials_live_in_external_credentials_and_never_come_back_in_clear() {
+    let h = host("acme");
+    let t = admin(&h).await;
+    let value = format!("FAKE-meta-secret-{}", unique("m"));
+    let old_rows = |slug: &'static str| async move {
+        let pool = sql().await;
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM channel_credentials WHERE tenant_id = $1 AND kind = 'app_secret' \
+               AND updated_at > now() - interval '1 minute'",
+        )
+        .bind(tenant_id(&pool, slug).await)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let legacy_before = old_rows("acme").await;
+    call(
+        Method::PUT,
+        &h,
+        &path("app_secret"),
+        Some(&t),
+        Some(json!({ "value": value })),
+    )
+    .await
+    .assert_status(200);
+    assert_eq!(
+        old_rows("acme").await,
+        legacy_before,
+        "nothing written to the old table"
+    );
+    let (ct, _, _, last4) = stored_row("acme", "app_secret").await;
+    assert_eq!(last4, &value[value.len() - 4..]);
+    assert!(!ct.windows(value.len()).any(|w| w == value.as_bytes()));
+    // The Credenciales externas page lists it, write-only like the others.
+    let ext = call(
+        Method::GET,
+        &h,
+        "/api/v1/admin/external-credentials",
+        Some(&t),
+        None,
+    )
+    .await;
+    ext.assert_status(200);
+    assert!(ext.text.contains("meta_cloud_app_secret"), "{}", ext.text);
+    assert!(!ext.text.contains(&value));
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn the_channel_listing_is_per_tenant_after_the_move() {
+    let (ha, hg) = (host("acme"), host("globex"));
+    let (ta, tg) = (admin(&ha).await, admin(&hg).await);
+    let value = format!("FAKE-iso-secret-{}", unique("i"));
+    call(
+        Method::PUT,
+        &ha,
+        &path("verify_token"),
+        Some(&ta),
+        Some(json!({ "value": value })),
+    )
+    .await
+    .assert_status(200);
+    let theirs = list(&hg, &tg).await;
+    assert_ne!(
+        status_of(&theirs, "verify_token")["fingerprint"],
+        &value[value.len() - 4..],
+        "globex does not see acme's credential"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL, TENANCY_ADMIN_DATABASE_URL, CONTRACT_USERNAME, CONTRACT_PASSWORD"]
+async fn the_generic_endpoints_refuse_the_reserved_meta_keys_and_change_nothing() {
+    let h = host("acme");
+    let t = admin(&h).await;
+    let value = format!("FAKE-reserved-{}", unique("z"));
+    call(
+        Method::PUT,
+        &h,
+        &path("app_secret"),
+        Some(&t),
+        Some(json!({ "value": value })),
+    )
+    .await
+    .assert_status(200);
+    let before = (
+        stored_row("acme", "app_secret").await,
+        meta_rows("acme").await,
+        credential_audit("acme").await.len(),
+    );
+    let generic = "/api/v1/admin/external-credentials";
+    let hostile = format!("FAKE-hostile-{}", unique("y"));
+    for key in [
+        "meta_cloud_app_secret",
+        "meta_cloud_access_token",
+        "meta_cloud_other",
+    ] {
+        let put = call(
+            Method::PUT,
+            &h,
+            &format!("{generic}/{key}"),
+            Some(&t),
+            Some(json!({ "secret": hostile })),
+        )
+        .await;
+        put.assert_problem(422, "CREDENTIAL_MANAGED_BY_CHANNEL");
+        assert!(!put.text.contains(&hostile) && !put.text.contains(&value));
+        let del = call(
+            Method::DELETE,
+            &h,
+            &format!("{generic}/{key}"),
+            Some(&t),
+            None,
+        )
+        .await;
+        del.assert_problem(422, "CREDENTIAL_MANAGED_BY_CHANNEL");
+    }
+    let after = (
+        stored_row("acme", "app_secret").await,
+        meta_rows("acme").await,
+        credential_audit("acme").await.len(),
+    );
+    assert_eq!(
+        after, before,
+        "nothing written, replaced, deleted or audited"
+    );
+
+    let listing = call(Method::GET, &h, generic, Some(&t), None).await;
+    listing.assert_status(200);
+    assert!(listing.text.contains("meta_cloud_app_secret"));
+    assert!(!listing.text.contains(&value) && !listing.text.contains("ciphertext"));
 }

@@ -171,6 +171,27 @@ responde 410; para volver a invitarla, corré `provision` de nuevo (si venció) 
 Usuarios › reenviar enlace. Los usuarios creados por versiones anteriores con contraseña de un solo
 uso no tienen enlaces: `provision` no los toca.
 
+## Credenciales de Meta (migración 0081) y marcha atrás
+
+Los secretos del canal de Meta (secreto de la app, token de acceso, token de verificación) viven
+solo en `external_credentials` (`meta_cloud_app_secret`, `meta_cloud_access_token`,
+`meta_cloud_verify_token`), cifrados, y se escriben con `setup:manage` más
+`tool.external-credentials:execute`. La migración 0081 copia el cifrado de `channel_credentials` sin
+descifrar (conserva `key_id` y el contexto con el que se selló) y aborta con error si algún tenant
+tiene credenciales y ningún usuario que las posea, o si `external_credentials` ya tenía otro valor en
+una de esas claves (hay que quitar la fila genérica y volver a desplegar).
+
+- `channel_credentials` se conserva solo lectura para el rol de la app; se elimina en una migración
+  posterior, cuando el traspaso esté verificado en producción.
+- **Marcha atrás:** la imagen anterior lee la tabla vieja. Un token rotado después del deploy solo
+  existe en `external_credentials`: tras volver a la imagen anterior hay que volver a cargarlo. Antes
+  hay que devolverle al rol de la app la escritura en la tabla vieja (`GRANT INSERT, UPDATE ON
+  channel_credentials TO vantegrate_app`), que 0081 le quita.
+- No rotes credenciales de Meta mientras el deploy está en curso: la imagen anterior no puede
+  guardarlas y sigue leyendo el valor viejo.
+- Los endpoints genéricos de Credenciales externas rechazan escribir o quitar claves `meta_cloud_*`
+  (422 `CREDENTIAL_MANAGED_BY_CHANNEL`); se cambian desde Integraciones de canales.
+
 ## Verificación
 
 `scripts/contracts/run-rust.sh` ejecuta la suite `provision_rust` contra un servidor SMTP de prueba

@@ -205,6 +205,24 @@ describe('ExternalCredentialsPage', () => {
     expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/erp_bravik'))).toBe(true);
   });
 
+  it('shows the Meta channel credentials as managed from the channel, without replace or remove', async () => {
+    entries = [
+      {
+        provider: 'meta_cloud_app_secret',
+        label: 'Meta WhatsApp: secreto de la app',
+        configured: true,
+        authType: 'bearer',
+        last4: 'abcd',
+        updatedAt: '2026-03-10T15:00:00Z',
+      },
+    ];
+    renderPage();
+    expect(await screen.findByText('Meta WhatsApp: secreto de la app')).toBeTruthy();
+    expect(screen.getAllByText('Se administra desde Integraciones de canales').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Reemplazar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Quitar' })).toBeNull();
+  });
+
   it('maps backend error codes to Spanish without echoing the secret', async () => {
     putReply = { status: 422, body: { code: 'CREDENTIAL_INVALID', detail: SECRET } };
     renderPage();

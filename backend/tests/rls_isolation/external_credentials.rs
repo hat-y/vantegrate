@@ -132,21 +132,24 @@ async fn the_key_is_stored_as_ciphertext_only_and_another_tenant_cannot_read_or_
     );
 
     // What the table holds: no plaintext anywhere in the row.
-    let (ciphertext, nonce, key_id): (Vec<u8>, Vec<u8>, String) =
-        sqlx::query_as("SELECT ciphertext, nonce, key_id FROM external_credentials")
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap();
+    let (ciphertext, nonce, key_id): (Vec<u8>, Vec<u8>, String) = sqlx::query_as(
+        "SELECT ciphertext, nonce, key_id FROM external_credentials WHERE provider = 'openrouter'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     assert!(
         !ciphertext
             .windows(FAKE_KEY.len())
             .any(|w| w == FAKE_KEY.as_bytes()),
         "ciphertext must not contain the key"
     );
-    let as_text: String = sqlx::query_scalar("SELECT t::text FROM external_credentials t")
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let as_text: String = sqlx::query_scalar(
+        "SELECT t::text FROM external_credentials t WHERE provider = 'openrouter'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     assert!(!as_text.contains("FAKE-tenant-key"), "{as_text}");
 
     // Globex: sees no row, cannot update or delete it, and cannot write a row naming acme.
@@ -155,17 +158,20 @@ async fn the_key_is_stored_as_ciphertext_only_and_another_tenant_cannot_read_or_
         .execute(&mut *tx)
         .await
         .unwrap();
-    let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM external_credentials")
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let seen: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM external_credentials WHERE provider = 'openrouter'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     assert_eq!(seen, 0, "globex does not see acme's key");
-    let updated = sqlx::query("UPDATE external_credentials SET last4 = 'ZZZZ'")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    let updated =
+        sqlx::query("UPDATE external_credentials SET last4 = 'ZZZZ' WHERE provider = 'openrouter'")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     assert_eq!(updated.rows_affected(), 0);
-    let deleted = sqlx::query("DELETE FROM external_credentials")
+    let deleted = sqlx::query("DELETE FROM external_credentials WHERE provider = 'openrouter'")
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -238,7 +244,7 @@ async fn replacing_and_removing_the_key_are_audited_with_the_last_four_character
     let actor = a_user(&store, &acme).await;
     let k = keys(KEY_A);
     let mut tx = store.begin_tenant(&acme).await.unwrap();
-    assert!(tx.external_credential_statuses().await.unwrap().is_empty());
+    assert!(openrouter_statuses(&mut tx).await.is_empty());
     assert!(
         tx.load_external_credential(&k, "openrouter")
             .await
@@ -260,10 +266,12 @@ async fn replacing_and_removing_the_key_are_audited_with_the_last_four_character
         .await
         .unwrap();
     assert_eq!(status.last4, "4321");
-    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM external_credentials")
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM external_credentials WHERE provider = 'openrouter'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     assert_eq!(rows, 1, "one key per tenant: replaced, not added");
     assert_eq!(
         tx.load_external_credential(&k, "openrouter")
@@ -278,16 +286,19 @@ async fn replacing_and_removing_the_key_are_audited_with_the_last_four_character
             .await
             .unwrap()
     );
-    assert!(tx.external_credential_statuses().await.unwrap().is_empty());
-    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM external_credentials")
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    assert!(openrouter_statuses(&mut tx).await.is_empty());
+    let rows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM external_credentials WHERE provider = 'openrouter'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     assert_eq!(rows, 0, "removing deletes the ciphertext");
 
     let audit: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT action, target_key, before::text, after::text FROM setup_audit_trail \
-         WHERE section = 'external_credentials' AND target_type = 'external_credential' ORDER BY created_at, id",
+         WHERE section = 'external_credentials' AND target_type = 'external_credential' \
+           AND target_key = 'openrouter' ORDER BY created_at, id",
     )
     .fetch_all(&mut *tx)
     .await
@@ -351,10 +362,21 @@ async fn the_app_role_cannot_move_a_credential_to_another_tenant_or_provider() {
     // The row is where it was.
     let (provider, owned): (String, bool) = sqlx::query_as(
         "SELECT provider, tenant_id = current_setting('app.tenant_id')::uuid \
-         FROM external_credentials",
+         FROM external_credentials WHERE provider = 'openrouter'",
     )
     .fetch_one(&mut *tx)
     .await
     .unwrap();
     assert_eq!((provider.as_str(), owned), ("openrouter", true));
+}
+
+async fn openrouter_statuses(
+    tx: &mut vantegrate_core_store::TenantTx,
+) -> Vec<vantegrate_core_store::external_credentials::ExternalCredentialStatus> {
+    tx.external_credential_statuses()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.provider == "openrouter")
+        .collect()
 }

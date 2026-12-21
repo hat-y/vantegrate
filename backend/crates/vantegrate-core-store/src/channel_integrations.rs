@@ -1,9 +1,10 @@
 //! Channel integrations (T69, migration 0027, ADR-0001 D53): the provider lines of a tenant and
-//! its encrypted provider credentials. Line and credential changes append one
-//! `setup_audit_trail` row in the change's own transaction; the audit of a credential carries only
-//! its kind and fingerprint (last 4 characters), never the value or the ciphertext.
+//! its provider credentials. Line changes append one `setup_audit_trail` row in the change's own
+//! transaction. The credentials are NOT stored here any more (AGENTS.md rule 8, migration 0081):
+//! they are `external_credentials` rows (`meta_cloud_access_token`, ...) and their audit is that
+//! table's (label and last 4, never the value or the ciphertext).
 //!
-//! [`TenantTx::load_channel_credentials`] is the only place secrets are decrypted (T63 verifies
+//! [`TenantTx::load_channel_credentials`] is the only place channel secrets are decrypted (T63 verifies
 //! webhook signatures with it, T66 sends with it). Callers must not log what it returns.
 //! [`Store::resolve_channel_line`] is the one lookup that runs before a tenant context exists.
 
@@ -12,7 +13,7 @@ use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use crate::secrets::{ChannelSecret, Sealed, SecretKeys, SecretsError, fingerprint};
+use crate::secrets::{ChannelSecret, SecretKeys, SecretsError};
 use crate::setup_audit::SetupAuditEntry;
 use crate::{Store, StoreError, TenantTx, new_id};
 
@@ -226,22 +227,42 @@ impl TenantTx {
         Ok(Some(after))
     }
 
-    /// Which credentials the tenant stored for `provider` (kind + fingerprint; never a value).
+    /// Which credentials the tenant stored for `provider` (kind + last 4; never a value). They live
+    /// in `external_credentials` under [`external_key`].
     pub async fn channel_credential_statuses(
         &mut self,
         provider: &str,
     ) -> Result<Vec<CredentialStatus>, StoreError> {
-        Ok(sqlx::query_as(
-            "SELECT kind, fingerprint, updated_at FROM channel_credentials \
-             WHERE provider = $1 ORDER BY kind",
+        let keys: Vec<String> = SECRET_KINDS
+            .iter()
+            .map(|k| external_key(provider, k))
+            .collect();
+        let rows: Vec<(String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT provider, last4, updated_at FROM external_credentials \
+             WHERE tenant_id = $1 AND provider = ANY($2)",
         )
-        .bind(provider)
+        .bind(self.tenant_id)
+        .bind(&keys)
         .fetch_all(&mut **self)
-        .await?)
+        .await?;
+        Ok(SECRET_KINDS
+            .iter()
+            .filter_map(|kind| {
+                let key = external_key(provider, kind);
+                rows.iter()
+                    .find(|(p, ..)| *p == key)
+                    .map(|(_, last4, updated_at)| CredentialStatus {
+                        kind: (*kind).to_string(),
+                        fingerprint: last4.clone(),
+                        updated_at: *updated_at,
+                    })
+            })
+            .collect())
     }
 
-    /// Seals and stores one credential (replacing the previous one) and audits it with the kind
-    /// and fingerprint only. Returns the stored status. `value` is validated by the caller.
+    /// Seals and stores one credential in `external_credentials` (replacing the previous one) and
+    /// audits it there (label and last 4 only). Returns the stored status. `value` is validated by
+    /// the caller; the caller also checks `tool.external-credentials:execute`.
     pub async fn put_channel_credential(
         &mut self,
         keys: &SecretKeys,
@@ -250,48 +271,15 @@ impl TenantTx {
         value: &str,
         actor: Uuid,
     ) -> Result<CredentialStatus, CredentialsError> {
-        let sealed = keys.seal(self.tenant_id, provider, kind, value)?;
-        let print = fingerprint(value);
-        self.lock_channel_integrations().await?;
-        let had: Option<String> = sqlx::query_scalar(
-            "SELECT fingerprint FROM channel_credentials WHERE provider = $1 AND kind = $2",
-        )
-        .bind(provider)
-        .bind(kind)
-        .fetch_optional(&mut **self)
-        .await?;
-        let status: CredentialStatus = sqlx::query_as(
-            "INSERT INTO channel_credentials \
-               (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7) \
-             ON CONFLICT (tenant_id, provider, kind) DO UPDATE SET \
-               ciphertext = EXCLUDED.ciphertext, nonce = EXCLUDED.nonce, \
-               key_id = EXCLUDED.key_id, fingerprint = EXCLUDED.fingerprint, \
-               updated_at = clock_timestamp() \
-             RETURNING kind, fingerprint, updated_at",
-        )
-        .bind(self.tenant_id)
-        .bind(provider)
-        .bind(kind)
-        .bind(&sealed.ciphertext)
-        .bind(&sealed.nonce)
-        .bind(&sealed.key_id)
-        .bind(&print)
-        .fetch_one(&mut **self)
-        .await?;
-        let before = had.map(|f| json!({ "kind": kind, "fingerprint": f }));
-        let after = json!({ "kind": kind, "fingerprint": print });
-        self.insert_setup_audit(&SetupAuditEntry {
-            actor,
-            action: if before.is_some() { "update" } else { "create" },
-            section: SECTION,
-            target_type: "channel_credential",
-            target_key: &format!("{provider}/{kind}"),
-            before: before.as_ref(),
-            after: Some(&after),
+        let key = external_key(provider, kind);
+        let status = self
+            .put_external_credential(keys, &key, external_label(kind), value, actor)
+            .await?;
+        Ok(CredentialStatus {
+            kind: kind.to_string(),
+            fingerprint: status.last4,
+            updated_at: status.updated_at,
         })
-        .await?;
-        Ok(status)
     }
 
     /// Decrypts every stored credential of `provider` for this tenant (T63/T66). A kind the
@@ -303,34 +291,30 @@ impl TenantTx {
         keys: &SecretKeys,
         provider: &str,
     ) -> Result<ChannelCredentials, CredentialsError> {
-        #[derive(FromRow)]
-        struct Row {
-            kind: String,
-            ciphertext: Vec<u8>,
-            nonce: Vec<u8>,
-            key_id: String,
-        }
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT kind, ciphertext, nonce, key_id FROM channel_credentials WHERE provider = $1",
-        )
-        .bind(provider)
-        .fetch_all(&mut **self)
-        .await?;
-        let mut out = ChannelCredentials::default();
-        for r in rows {
-            let sealed = Sealed {
-                ciphertext: r.ciphertext,
-                nonce: r.nonce,
-                key_id: r.key_id,
-            };
-            let secret = keys.open(self.tenant_id, provider, &r.kind, &sealed)?;
-            match r.kind.as_str() {
-                "access_token" => out.access_token = Some(secret),
-                "app_secret" => out.app_secret = Some(secret),
-                "verify_token" => out.verify_token = Some(secret),
-                _ => {}
-            }
-        }
-        Ok(out)
+        Ok(ChannelCredentials {
+            access_token: self
+                .load_external_credential(keys, &external_key(provider, "access_token"))
+                .await?,
+            app_secret: self
+                .load_external_credential(keys, &external_key(provider, "app_secret"))
+                .await?,
+            verify_token: self
+                .load_external_credential(keys, &external_key(provider, "verify_token"))
+                .await?,
+        })
+    }
+}
+
+/// The `external_credentials` key of one channel credential (`meta_cloud_app_secret`): how the
+/// channel integration references it (migration 0081).
+pub fn external_key(provider: &str, kind: &str) -> String {
+    format!("{provider}_{kind}")
+}
+
+fn external_label(kind: &str) -> &'static str {
+    match kind {
+        "access_token" => "Meta WhatsApp: token de acceso",
+        "app_secret" => "Meta WhatsApp: secreto de la app",
+        _ => "Meta WhatsApp: token de verificación",
     }
 }

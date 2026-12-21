@@ -1,13 +1,16 @@
 //! `/api/v1/admin/integrations/channels` (T69, S39, ADR-0001 D53): the provider lines of the
 //! tenant and the write-only credentials of the Meta Cloud API. Every route needs `setup:manage`
-//! (401 without a session, 403 without the capability).
+//! (401 without a session, 403 without the capability); writing a credential also needs
+//! `tool.external-credentials:execute` (AGENTS.md rule 8): the values are `external_credentials`
+//! rows (`meta_cloud_access_token`, `meta_cloud_app_secret`, `meta_cloud_verify_token`, migration
+//! 0081), so this route is a thin wrapper over that store.
 //!
 //! | Route | Success | Errors |
 //! |---|---|---|
 //! | `GET /` | 200 `{encryptionEnabled, lines, credentials}` | |
 //! | `POST /lines` | 201 line | 400, 409 `DUPLICATE_CHANNEL_LINE` |
 //! | `PATCH /lines/{id}` | 200 line | 400, 404 `CHANNEL_LINE_NOT_FOUND` |
-//! | `PUT /credentials/{kind}` | 200 `{kind, configured, fingerprint, updatedAt}` | 400, 404, 503 `INTEGRATIONS_NOT_CONFIGURED` |
+//! | `PUT /credentials/{kind}` | 200 `{kind, configured, fingerprint, updatedAt}` | 400, 403, 404, 503 `INTEGRATIONS_NOT_CONFIGURED` |
 //!
 //! `kind` is `access_token`, `app_secret` or `verify_token`. A credential is write-only: no
 //! response, audit row or log line ever carries its value; the API shows `configured` and the
@@ -35,8 +38,9 @@ use vantegrate_core_types::channel_integrations::{
 };
 
 use crate::app::AppState;
-use crate::capability::{RequireCapability, SetupManage};
+use crate::capability::{Principal, RequireCapability, SetupManage};
 use crate::error::{ApiError, code};
+use crate::external_credentials::{recheck_grant, require_grant};
 use crate::navigation_admin::parse_members;
 use crate::permission_sets::{begin, internal, iso};
 use crate::validation::Fields;
@@ -259,6 +263,8 @@ async fn put_credential(
     Path(kind): Path<String>,
     body: Bytes,
 ) -> Result<Json<ChannelCredentialStatusDto>, ApiError> {
+    let principal: &Principal = &guard.principal;
+    require_grant(&principal.capabilities)?;
     let Some(kind) = SECRET_KINDS.iter().find(|k| **k == kind) else {
         return Err(ApiError::not_found());
     };
@@ -271,6 +277,7 @@ async fn put_credential(
         ));
     };
     let mut tx = begin(&state, &guard.principal.tenant).await?;
+    recheck_grant(&mut tx, guard.principal.user.id).await?;
     let status = tx
         .put_channel_credential(
             &keys,
