@@ -95,7 +95,7 @@ async fn both_tables_force_rls_with_the_policy_pair_and_minimal_grants() {
         );
         for (privilege, expected) in [
             ("SELECT", true),
-            ("INSERT", true),
+            ("INSERT", table != "channel_credentials"),
             ("UPDATE", false),
             ("DELETE", false),
             ("TRUNCATE", false),
@@ -117,10 +117,10 @@ async fn both_tables_force_rls_with_the_policy_pair_and_minimal_grants() {
         ("channel_lines", "channel", false),
         ("channel_lines", "provider", false),
         ("channel_lines", "external_line_id", false),
-        ("channel_credentials", "ciphertext", true),
-        ("channel_credentials", "nonce", true),
-        ("channel_credentials", "key_id", true),
-        ("channel_credentials", "fingerprint", true),
+        ("channel_credentials", "ciphertext", false),
+        ("channel_credentials", "nonce", false),
+        ("channel_credentials", "key_id", false),
+        ("channel_credentials", "fingerprint", false),
         ("channel_credentials", "tenant_id", false),
         ("channel_credentials", "kind", false),
         ("channel_credentials", "provider", false),
@@ -291,104 +291,27 @@ async fn a_provider_line_belongs_to_one_tenant_and_values_are_checked() {
 
 #[tokio::test]
 #[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
-async fn credentials_are_isolated_constrained_and_never_deletable() {
+async fn the_retired_credentials_table_is_read_only_for_the_app_and_isolated() {
+    // Migration 0081: the Meta credentials live in `external_credentials`; the old table keeps its
+    // sealed rows (reversible move) but the app role can no longer write or delete them.
     let pool = pool(1).await;
-    let (a, g) = (
-        tenant_id(&pool, "acme").await,
-        tenant_id(&pool, "globex").await,
-    );
-    let insert = "INSERT INTO channel_credentials (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
-                  VALUES ($1, $2, $3, $4, $5, $6, $7)";
-    let bytes = vec![7u8; 30];
-    let nonce = vec![1u8; 12];
+    let a = tenant_id(&pool, "acme").await;
     let mut tx = tx_as(&pool, a).await;
-    let err = sqlx::query("DELETE FROM channel_credentials WHERE kind = 'app_secret'")
-        .execute(&mut *tx)
-        .await
-        .unwrap_err();
-    assert_eq!(
-        sqlstate(&err).as_deref(),
-        Some("42501"),
-        "no DELETE grant: {err}"
-    );
-    drop(tx);
-
-    // Rolled back: the CHECKs and the cross-tenant refusal (savepoints keep the tx usable).
-    let mut tx = tx_as(&pool, a).await;
-    sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
-    for (kind, ct, nn, key_id, fp, why) in [
-        ("password", &bytes, &nonce, "v1", "abcd", "unknown kind"),
-        (
-            "app_secret",
-            &bytes,
-            &vec![1u8; 11],
-            "v1",
-            "abcd",
-            "nonce length",
-        ),
-        (
-            "app_secret",
-            &vec![1u8; 4],
-            &nonce,
-            "v1",
-            "abcd",
-            "ciphertext too short",
-        ),
-        (
-            "app_secret",
-            &bytes,
-            &nonce,
-            "bad id!",
-            "abcd",
-            "key id charset",
-        ),
-        (
-            "app_secret",
-            &bytes,
-            &nonce,
-            "v1",
-            "abcde",
-            "fingerprint longer than 4",
-        ),
-        ("app_secret", &bytes, &nonce, "v1", "", "empty fingerprint"),
+    for sql in [
+        "INSERT INTO channel_credentials (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
+         VALUES (current_setting('app.tenant_id')::uuid, 'meta_cloud', 'app_secret', \
+                 '\\x0102030405060708090a0b0c0d0e0f1011'::bytea, '\\x000102030405060708090a0b'::bytea, 'v1', 'abcd')",
+        "UPDATE channel_credentials SET fingerprint = 'zzzz'",
+        "DELETE FROM channel_credentials WHERE kind = 'app_secret'",
     ] {
-        let err = sqlx::query(insert)
-            .bind(a)
-            .bind("meta_cloud")
-            .bind(kind)
-            .bind(ct)
-            .bind(nn)
-            .bind(key_id)
-            .bind(fp)
-            .execute(&mut *tx)
-            .await
-            .unwrap_err();
-        assert_eq!(sqlstate(&err).as_deref(), Some("23514"), "{why}: {err}");
+        sqlx::query("SAVEPOINT s").execute(&mut *tx).await.unwrap();
+        let err = sqlx::query(sql).execute(&mut *tx).await.unwrap_err();
+        assert_eq!(sqlstate(&err).as_deref(), Some("42501"), "{sql}: {err}");
         sqlx::query("ROLLBACK TO SAVEPOINT s")
             .execute(&mut *tx)
             .await
             .unwrap();
     }
-    let err = sqlx::query(insert)
-        .bind(g)
-        .bind("meta_cloud")
-        .bind("verify_token")
-        .bind(&bytes)
-        .bind(&nonce)
-        .bind("v1")
-        .bind("abcd")
-        .execute(&mut *tx)
-        .await
-        .unwrap_err();
-    assert_eq!(
-        sqlstate(&err).as_deref(),
-        Some("42501"),
-        "acme cannot write a globex credential: {err}"
-    );
-    sqlx::query("ROLLBACK TO SAVEPOINT s")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
     sqlx::query("SELECT set_config('app.tenant_id', '', true)")
         .execute(&mut *tx)
         .await
@@ -566,7 +489,7 @@ async fn credentials_roundtrip_through_postgres_and_stay_bound_to_tenant_and_key
     assert_eq!(loaded.app_secret.unwrap().expose(), app_secret);
     // The stored bytes are not the plaintext.
     let raw: Vec<u8> = sqlx::query_scalar(
-        "SELECT ciphertext FROM channel_credentials WHERE provider = 'meta_cloud' AND kind = 'access_token'",
+        "SELECT ciphertext FROM external_credentials WHERE provider = 'meta_cloud_access_token'",
     )
     .fetch_one(&mut *tx)
     .await
@@ -612,23 +535,26 @@ async fn credentials_roundtrip_through_postgres_and_stay_bound_to_tenant_and_key
     let sealed: (Vec<u8>, Vec<u8>) = {
         let mut tx = store.begin_tenant(&acme).await.unwrap();
         sqlx::query_as(
-            "SELECT ciphertext, nonce FROM channel_credentials \
-             WHERE provider = 'meta_cloud' AND kind = 'access_token'",
+            "SELECT ciphertext, nonce FROM external_credentials \
+             WHERE provider = 'meta_cloud_access_token'",
         )
         .fetch_one(&mut *tx)
         .await
         .unwrap()
     };
+    let globex_actor = a_user(&pool, globex.id()).await;
     let mut tx = store.begin_tenant(&globex).await.unwrap();
     sqlx::query(
-        "INSERT INTO channel_credentials (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
-         VALUES ($1, 'meta_cloud', 'access_token', $2, $3, 'v1', 'abcd') \
-         ON CONFLICT (tenant_id, provider, kind) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, \
+        "INSERT INTO external_credentials \
+           (tenant_id, provider, label, ciphertext, nonce, key_id, last4, created_by, updated_by) \
+         VALUES ($1, 'meta_cloud_access_token', 'FAKE', $2, $3, 'v1', 'abcd', $4, $4) \
+         ON CONFLICT (tenant_id, provider) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, \
            nonce = EXCLUDED.nonce, key_id = 'v1'",
     )
     .bind(globex.id())
     .bind(&sealed.0)
     .bind(&sealed.1)
+    .bind(globex_actor)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -668,29 +594,35 @@ async fn the_migrator_exemption_covers_lines_only_never_credentials() {
     .unwrap();
     tx.commit().await.unwrap();
     let mut tx = tx_as(&app, acme).await;
-    let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_credentials")
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
+    let visible: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM external_credentials WHERE provider LIKE 'meta\\_cloud\\_%'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     drop(tx);
     assert!(visible >= 1, "the tenant sees its own credentials");
 
     let migrator = migrator_pool(1).await;
-    let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_credentials")
-        .fetch_one(&migrator)
-        .await
-        .unwrap();
+    let seen: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM external_credentials WHERE provider LIKE 'meta\\_cloud\\_%'",
+    )
+    .fetch_one(&migrator)
+    .await
+    .unwrap();
     assert_eq!(
         seen, 0,
         "a migrator session without a tenant reads no credentials"
     );
     let err = sqlx::query(
-        "INSERT INTO channel_credentials (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
-         VALUES ($1, 'meta_cloud', 'app_secret', $2, $3, 'v1', 'fake')",
+        "INSERT INTO external_credentials \
+           (tenant_id, provider, label, ciphertext, nonce, key_id, last4, created_by, updated_by) \
+         VALUES ($1, 'meta_cloud_app_secret', 'FAKE', $2, $3, 'v1', 'fake', $4, $4)",
     )
     .bind(acme)
     .bind(vec![7u8; 30])
     .bind(vec![1u8; 12])
+    .bind(actor)
     .execute(&migrator)
     .await
     .unwrap_err();
@@ -705,4 +637,313 @@ async fn the_migrator_exemption_covers_lines_only_never_credentials() {
         .await
         .unwrap();
     assert!(lines >= 0);
+}
+
+// ── Migration 0081: Meta credentials move to `external_credentials` ─────────────────────────────
+
+fn move_sql() -> &'static str {
+    include_str!("../../migrations/0081_channel_credentials_to_external.sql")
+        .split("-- @backfill\n")
+        .nth(1)
+        .expect("marker in migration 0081")
+}
+
+async fn legacy_row(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    tenant: Uuid,
+    kind: &str,
+    value: &str,
+) -> Vec<u8> {
+    let sealed = keys(KEY_A, "v1")
+        .seal(tenant, PROVIDER_META_CLOUD, kind, value)
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO channel_credentials (tenant_id, provider, kind, ciphertext, nonce, key_id, fingerprint) \
+         VALUES ($1, 'meta_cloud', $2, $3, $4, 'v1', $5) \
+         ON CONFLICT (tenant_id, provider, kind) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, \
+           nonce = EXCLUDED.nonce, fingerprint = EXCLUDED.fingerprint",
+    )
+    .bind(tenant)
+    .bind(kind)
+    .bind(&sealed.ciphertext)
+    .bind(&sealed.nonce)
+    .bind(&value[value.len() - 4..])
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    sealed.ciphertext
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
+async fn migration_0081_moves_stored_values_per_tenant_verbatim() {
+    let migrator = migrator_pool(1).await;
+    let marker = format!("{:x}", Uuid::now_v7().as_u128() & 0xffff_ffff);
+    let (a_val, g_val) = (
+        format!("FAKE-acme-app-secret-{marker}"),
+        format!("FAKE-globex-app-secret-{marker}"),
+    );
+    // Two tenants of its own inside the transaction: other tests commit credentials of the seeded
+    // ones while this runs.
+    let mut tx = migrator.begin().await.unwrap();
+    let (acme, globex) = (Uuid::now_v7(), Uuid::now_v7());
+    let mut ciphertexts = Vec::new();
+    let mut actors = Vec::new();
+    for (tenant, value) in [(acme, &a_val), (globex, &g_val)] {
+        sqlx::query("INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'Moved')")
+            .bind(tenant)
+            .bind(format!("m{}", &tenant.simple().to_string()[20..]))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        super::vantios_grants::enter_tenant(&mut tx, tenant).await;
+        let actor = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO users (id, tenant_id, email, password_hash, display_name, is_active) \
+             VALUES ($1, $2, $3, 'x', 'Mover', true)",
+        )
+        .bind(actor)
+        .bind(tenant)
+        .bind(format!("mover-{}@example.test", actor.simple()))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        ciphertexts.push(legacy_row(&mut tx, tenant, "app_secret", value).await);
+        actors.push(actor);
+    }
+
+    for round in 0..2 {
+        sqlx::raw_sql(move_sql()).execute(&mut *tx).await.unwrap();
+        let a = keys(KEY_A, "v1");
+        for (idx, (tenant, value)) in [(acme, &a_val), (globex, &g_val)].into_iter().enumerate() {
+            super::vantios_grants::enter_tenant(&mut tx, tenant).await;
+            let row: (Vec<u8>, Vec<u8>, String, String, String, String, Uuid) = sqlx::query_as(
+                "SELECT ciphertext, nonce, last4, seal_provider, seal_kind, auth_type, created_by \
+                 FROM external_credentials WHERE provider = 'meta_cloud_app_secret'",
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!(
+                row.0, ciphertexts[idx],
+                "round {round}: the bytes are copied verbatim"
+            );
+            assert_eq!(row.2, value[value.len() - 4..]);
+            assert_eq!(
+                (row.3.as_str(), row.4.as_str(), row.5.as_str()),
+                ("meta_cloud", "app_secret", "bearer")
+            );
+            assert_eq!(row.6, actors[idx], "a user of the same tenant");
+            // It opens with the context it was sealed under, and only for its own tenant.
+            let sealed = vantegrate_core_store::secrets::Sealed {
+                ciphertext: row.0.clone(),
+                nonce: row.1.clone(),
+                key_id: "v1".into(),
+            };
+            assert_eq!(
+                a.open(tenant, &row.3, &row.4, &sealed).unwrap().expose(),
+                value
+            );
+            let other = if tenant == acme { globex } else { acme };
+            assert!(a.open(other, &row.3, &row.4, &sealed).is_err());
+            let foreign: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM external_credentials WHERE tenant_id = $1",
+            )
+            .bind(other)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!(
+                foreign, 0,
+                "round {round}: RLS hides the other tenant's rows"
+            );
+        }
+        super::vantios_grants::enter_tenant(&mut tx, acme).await;
+        let rows: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM external_credentials WHERE provider LIKE 'meta\\_cloud\\_%'",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(rows, 1, "round {round}: idempotent");
+    }
+    // The old rows stay (reversible path): nothing was deleted or changed.
+    let legacy: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_credentials")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(legacy, 1);
+    // Rolled back on drop.
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL (app role, migrated + seeded)"]
+async fn a_moved_value_opens_with_its_legacy_context_and_a_new_write_reseals_it() {
+    let (store, acme, _) = stores().await;
+    let pool = pool(1).await;
+    let actor = a_user(&pool, acme.id()).await;
+    let a = keys(KEY_A, "v1");
+    let value = format!(
+        "FAKE-moved-token-{:x}",
+        Uuid::now_v7().as_u128() & 0xffff_ffff
+    );
+    let legacy = a
+        .seal(acme.id(), PROVIDER_META_CLOUD, "access_token", &value)
+        .unwrap();
+    let mut tx = store.begin_tenant(&acme).await.unwrap();
+    sqlx::query(
+        "INSERT INTO external_credentials \
+           (tenant_id, provider, label, ciphertext, nonce, key_id, last4, created_by, updated_by, \
+            seal_provider, seal_kind) \
+         VALUES ($1, 'meta_cloud_access_token', 'FAKE', $2, $3, 'v1', $4, $5, $5, 'meta_cloud', 'access_token') \
+         ON CONFLICT (tenant_id, provider) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, \
+           nonce = EXCLUDED.nonce, last4 = EXCLUDED.last4, \
+           seal_provider = 'meta_cloud', seal_kind = 'access_token'",
+    )
+    .bind(acme.id())
+    .bind(&legacy.ciphertext)
+    .bind(&legacy.nonce)
+    .bind(&value[value.len() - 4..])
+    .bind(actor)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let loaded = tx
+        .load_channel_credentials(&a, PROVIDER_META_CLOUD)
+        .await
+        .unwrap();
+    assert_eq!(loaded.access_token.unwrap().expose(), value);
+
+    let next = format!(
+        "FAKE-new-token-{:x}",
+        Uuid::now_v7().as_u128() & 0xffff_ffff
+    );
+    tx.put_channel_credential(&a, PROVIDER_META_CLOUD, "access_token", &next, actor)
+        .await
+        .unwrap();
+    let seal: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT seal_provider, seal_kind FROM external_credentials WHERE provider = 'meta_cloud_access_token'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        seal,
+        (None, None),
+        "a new write seals with the usual context"
+    );
+    let loaded = tx
+        .load_channel_credentials(&a, PROVIDER_META_CLOUD)
+        .await
+        .unwrap();
+    assert_eq!(loaded.access_token.unwrap().expose(), next);
+    // Rolled back on drop.
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
+async fn migration_0081_aborts_instead_of_skipping_a_tenant_whose_credential_has_no_user_to_own_it()
+{
+    let migrator = migrator_pool(1).await;
+    let mut tx = migrator.begin().await.unwrap();
+    let orphan = Uuid::now_v7();
+    sqlx::query("INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'No users')")
+        .bind(orphan)
+        .bind(format!("t{}", &orphan.simple().to_string()[20..]))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    super::vantios_grants::enter_tenant(&mut tx, orphan).await;
+    legacy_row(&mut tx, orphan, "app_secret", "FAKE-orphan-app-secret-0001").await;
+
+    let err = sqlx::raw_sql(move_sql())
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    let text = err.to_string();
+    assert!(
+        text.contains(&orphan.to_string()) && text.contains("no user"),
+        "the migration names the tenant and the reason: {text}"
+    );
+    assert!(
+        !text.contains("FAKE-orphan"),
+        "the error never carries a secret"
+    );
+    // Rolled back on drop.
+}
+
+#[tokio::test]
+#[ignore = "requires RLS_DATABASE_URL and RLS_MIGRATOR_DATABASE_URL"]
+async fn migration_0081_aborts_when_another_credential_already_uses_the_key() {
+    let migrator = migrator_pool(1).await;
+    let mut tx = migrator.begin().await.unwrap();
+    let (tenant, actor) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query("INSERT INTO tenants (id, slug, name) VALUES ($1, $2, 'Taken key')")
+        .bind(tenant)
+        .bind(format!("k{}", &tenant.simple().to_string()[20..]))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    super::vantios_grants::enter_tenant(&mut tx, tenant).await;
+    sqlx::query(
+        "INSERT INTO users (id, tenant_id, email, password_hash, display_name, is_active) \
+         VALUES ($1, $2, $3, 'x', 'Owner', true)",
+    )
+    .bind(actor)
+    .bind(tenant)
+    .bind(format!("owner-{}@example.test", actor.simple()))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    legacy_row(
+        &mut tx,
+        tenant,
+        "verify_token",
+        "FAKE-old-verify-token-0001",
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO external_credentials \
+           (tenant_id, provider, label, ciphertext, nonce, key_id, last4, created_by, updated_by) \
+         VALUES ($1, 'meta_cloud_verify_token', 'FAKE', $2, $3, 'v1', 'abcd', $4, $4)",
+    )
+    .bind(tenant)
+    .bind(vec![9u8; 30])
+    .bind(vec![3u8; 12])
+    .bind(actor)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("SAVEPOINT before_move")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
+    let text = sqlx::raw_sql(move_sql())
+        .execute(&mut *tx)
+        .await
+        .expect_err("the channel value must not be dropped silently")
+        .to_string();
+    assert!(
+        text.contains(&tenant.to_string()) && text.contains("meta_cloud/verify_token"),
+        "the migration names the tenant and the credential: {text}"
+    );
+    assert!(
+        !text.contains("FAKE-old"),
+        "the error never carries a secret"
+    );
+
+    sqlx::query("ROLLBACK TO SAVEPOINT before_move")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    super::vantios_grants::enter_tenant(&mut tx, tenant).await;
+    let kept: Vec<u8> = sqlx::query_scalar(
+        "SELECT ciphertext FROM external_credentials WHERE provider = 'meta_cloud_verify_token'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(kept, vec![9u8; 30], "the existing credential is untouched");
+    // Rolled back on drop.
 }

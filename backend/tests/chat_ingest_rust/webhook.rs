@@ -565,3 +565,115 @@ async fn identical_text_with_different_wamids_is_two_messages() {
     want.sort();
     assert_eq!(ids, want);
 }
+
+/// Puts the tenant's Meta credential back in the shape migration 0081 leaves a legacy row: the
+/// ciphertext sealed under `meta_cloud|<kind>`, with that context recorded next to it.
+async fn make_legacy(host: &str, kind: &str, value: &str) {
+    let keys = vantegrate_core_store::secrets::SecretKeys::from_lookup(|k| match k {
+        "CHANNEL_SECRETS_KEY" => Some("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".to_string()),
+        _ => None,
+    })
+    .unwrap()
+    .unwrap();
+    let pool = sql().await;
+    let tenant = tenant_id(&pool, host).await;
+    let sealed = keys.seal(tenant, "meta_cloud", kind, value).unwrap();
+    let updated = sqlx::query(
+        "UPDATE external_credentials SET ciphertext = $3, nonce = $4, key_id = $5, \
+                seal_provider = 'meta_cloud', seal_kind = $6 \
+         WHERE tenant_id = $1 AND provider = $2",
+    )
+    .bind(tenant)
+    .bind(format!("meta_cloud_{kind}"))
+    .bind(&sealed.ciphertext)
+    .bind(&sealed.nonce)
+    .bind(&sealed.key_id)
+    .bind(kind)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(updated.rows_affected(), 1);
+}
+
+async fn seal_columns(host: &str, kind: &str) -> (Option<String>, Option<String>) {
+    let pool = sql().await;
+    sqlx::query_as(
+        "SELECT seal_provider, seal_kind FROM external_credentials \
+         WHERE tenant_id = $1 AND provider = $2",
+    )
+    .bind(tenant_id(&pool, host).await)
+    .bind(format!("meta_cloud_{kind}"))
+    .fetch_one(&pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires TENANCY_BASE_URL and TENANCY_ADMIN_DATABASE_URL"]
+async fn a_credential_moved_from_the_old_table_still_verifies_and_validates_until_it_is_rotated() {
+    ensure_credentials().await;
+    make_legacy(ACME, "app_secret", &app_secret(ACME)).await;
+    make_legacy(ACME, "verify_token", &verify_token(ACME)).await;
+
+    let ok = format!(
+        "hub.mode=subscribe&hub.verify_token={}&hub.challenge=77",
+        verify_token(ACME)
+    );
+    let res = verify(ACME, &ok).await;
+    res.assert_status(200);
+    assert_eq!(res.text, "77");
+    let line = new_line(ACME).await;
+    let (wa, id) = (wa_id(), wamid());
+    deliver(
+        ACME,
+        &inbound(&line, &wa, &id, "desde la tabla vieja", "Ana"),
+    )
+    .await
+    .assert_status(200);
+    assert!(conversation(ACME, &wa).await.is_some());
+    let body = serde_json::to_vec(&inbound(&line, &wa_id(), &wamid(), "x", "X")).unwrap();
+    post_raw(ACME, body.clone(), Some(signature("not-the-secret", &body)))
+        .await
+        .assert_status(401);
+    assert_eq!(
+        seal_columns(ACME, "app_secret").await,
+        (Some("meta_cloud".into()), Some("app_secret".into()))
+    );
+
+    // Rotating re-seals under the usual context and the new value is the one that counts.
+    let t = admin(ACME).await;
+    let rotated = format!("fake-rotated-secret-{}", unique("r"));
+    api(
+        Method::PUT,
+        ACME,
+        &format!("{CHANNELS}/credentials/app_secret"),
+        Some(&t),
+        Some(json!({ "value": rotated })),
+    )
+    .await
+    .assert_status(200);
+    assert_eq!(seal_columns(ACME, "app_secret").await, (None, None));
+    let (wa2, id2) = (wa_id(), wamid());
+    post_event(ACME, &inbound(&line, &wa2, &id2, "rotado", "Ana"), &rotated)
+        .await
+        .assert_status(200);
+    assert!(conversation(ACME, &wa2).await.is_some());
+    let body = serde_json::to_vec(&inbound(&line, &wa_id(), &wamid(), "y", "Y")).unwrap();
+    post_raw(
+        ACME,
+        body.clone(),
+        Some(signature(&app_secret(ACME), &body)),
+    )
+    .await
+    .assert_status(401);
+
+    api(
+        Method::PUT,
+        ACME,
+        &format!("{CHANNELS}/credentials/app_secret"),
+        Some(&t),
+        Some(json!({ "value": app_secret(ACME) })),
+    )
+    .await
+    .assert_status(200);
+}

@@ -22,6 +22,10 @@ import { SetupField, SetupPageHeader, setupBtn, setupBtnPrimary, setupInput } fr
 const OPENROUTER_KEY = 'openrouter';
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const HEADER_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+const CHANNEL_MANAGED_PREFIX = 'meta_cloud_';
+const MANAGED_NOTICE = 'Se administra desde Integraciones de canales';
+
+const isChannelManaged = (c: ExternalCredentialDto) => c.provider.startsWith(CHANNEL_MANAGED_PREFIX);
 
 const dateFormat = new Intl.DateTimeFormat('es-AR', {
   timeZone: 'America/Argentina/Buenos_Aires',
@@ -170,24 +174,27 @@ export function ExternalCredentialsPage() {
         header: 'Acciones',
         align: 'right',
         width: 196,
-        cell: (c) => (
-          <div className="inline-flex items-center justify-end gap-2">
-            <button
-              type="button"
-              className={`${setupBtn} min-h-8 px-2.5 py-1 text-xs`}
-              onClick={() => setModalState({ open: true, editing: c })}
-            >
-              Reemplazar
-            </button>
-            <button
-              type="button"
-              className={`${setupBtn} min-h-8 px-2.5 py-1 text-xs text-status-danger hover:bg-status-danger/10`}
-              onClick={() => setRemoving(c)}
-            >
-              Quitar
-            </button>
-          </div>
-        ),
+        cell: (c) =>
+          isChannelManaged(c) ? (
+            <span className="text-xs text-text-muted">{MANAGED_NOTICE}</span>
+          ) : (
+            <div className="inline-flex items-center justify-end gap-2">
+              <button
+                type="button"
+                className={`${setupBtn} min-h-8 px-2.5 py-1 text-xs`}
+                onClick={() => setModalState({ open: true, editing: c })}
+              >
+                Reemplazar
+              </button>
+              <button
+                type="button"
+                className={`${setupBtn} min-h-8 px-2.5 py-1 text-xs text-status-danger hover:bg-status-danger/10`}
+                onClick={() => setRemoving(c)}
+              >
+                Quitar
+              </button>
+            </div>
+          ),
       },
     ],
     [],
@@ -294,22 +301,28 @@ export function ExternalCredentialsPage() {
                     </span>
                   </div>
                 </div>
-                <div className="flex gap-2 border-t border-border-subtle pt-2.5">
-                  <button
-                    type="button"
-                    className={`${setupBtn} flex-1`}
-                    onClick={() => setModalState({ open: true, editing: c })}
-                  >
-                    Reemplazar
-                  </button>
-                  <button
-                    type="button"
-                    className={`${setupBtn} flex-1 text-status-danger hover:bg-status-danger/10`}
-                    onClick={() => setRemoving(c)}
-                  >
-                    Quitar
-                  </button>
-                </div>
+                {isChannelManaged(c) ? (
+                  <p className="border-t border-border-subtle pt-2.5 text-xs text-text-muted">
+                    {MANAGED_NOTICE}
+                  </p>
+                ) : (
+                  <div className="flex gap-2 border-t border-border-subtle pt-2.5">
+                    <button
+                      type="button"
+                      className={`${setupBtn} flex-1`}
+                      onClick={() => setModalState({ open: true, editing: c })}
+                    >
+                      Reemplazar
+                    </button>
+                    <button
+                      type="button"
+                      className={`${setupBtn} flex-1 text-status-danger hover:bg-status-danger/10`}
+                      onClick={() => setRemoving(c)}
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                )}
               </article>
             )}
           />

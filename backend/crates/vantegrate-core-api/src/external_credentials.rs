@@ -32,13 +32,14 @@ use vantegrate_core_types::FieldError;
 use vantegrate_core_types::external_credentials::{
     AUTH_TYPE_BASIC, AUTH_TYPE_BEARER, AUTH_TYPE_HEADER, ExternalCredentialDto,
     ExternalCredentialsDto, OPENROUTER_BASE_URL, PROVIDER_OPENROUTER, SUPPORTED_AUTH_TYPES,
-    TOOL_EXTERNAL_CREDENTIALS, default_label, is_valid_credential_key, is_valid_header_name,
+    TOOL_EXTERNAL_CREDENTIALS, default_label, is_channel_managed_key, is_valid_credential_key,
+    is_valid_header_name,
 };
 use vantegrate_core_types::grants::{Action, CapabilitySet, ResourceType};
 
 use crate::app::AppState;
 use crate::capability::Principal;
-use crate::error::ApiError;
+use crate::error::{ApiError, code};
 use crate::permission_sets::{begin, internal, iso};
 
 const MAX_SECRET_BYTES: usize = 4096;
@@ -66,7 +67,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{provider}", put(write).delete(remove))
 }
 
-fn require_grant(caps: &CapabilitySet) -> Result<(), ApiError> {
+pub(crate) fn require_grant(caps: &CapabilitySet) -> Result<(), ApiError> {
     if caps.allows(
         ResourceType::Tool,
         TOOL_EXTERNAL_CREDENTIALS,
@@ -80,7 +81,7 @@ fn require_grant(caps: &CapabilitySet) -> Result<(), ApiError> {
     }
 }
 
-async fn recheck_grant(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
+pub(crate) async fn recheck_grant(tx: &mut TenantTx, actor: Uuid) -> Result<(), ApiError> {
     let caps = tx
         .effective_capabilities(actor)
         .await
@@ -133,6 +134,21 @@ fn validate_provider_key(raw: &str) -> Result<String, ApiError> {
                 "El identificador solo admite minúsculas, números, '_' o '-' (1 a 48 caracteres)."
                     .into(),
         }]))
+    }
+}
+
+fn refuse_channel_managed(provider: &str) -> Result<(), ApiError> {
+    if is_channel_managed_key(provider) {
+        Err(ApiError::unprocessable(
+            code::CREDENTIAL_MANAGED_BY_CHANNEL,
+            "Esta credencial se administra desde la integración del canal; no se puede modificar acá.",
+            vec![FieldError {
+                pointer: "/provider".into(),
+                detail: "Esta credencial se administra desde la integración del canal.".into(),
+            }],
+        ))
+    } else {
+        Ok(())
     }
 }
 
@@ -392,6 +408,7 @@ async fn write(
         Action::Execute,
     )?;
     let provider = validate_provider_key(&provider)?;
+    refuse_channel_managed(&provider)?;
     let parsed = parse_request(&body, &provider)?;
     let Some(keys) = state.config.channel_keys.clone() else {
         return Err(ApiError::new(
@@ -439,6 +456,7 @@ async fn remove(
         Action::Execute,
     )?;
     let provider = validate_provider_key(&provider)?;
+    refuse_channel_managed(&provider)?;
     let actor = principal.user.id;
     let mut tx = begin(&state, &principal.tenant).await?;
     recheck_grant(&mut tx, actor).await?;
