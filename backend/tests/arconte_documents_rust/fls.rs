@@ -225,6 +225,7 @@ async fn reprocess_needs_edit_on_every_field() {
     let (id, _) = insert_doc(ACME, &Seed::new("review")).await;
     // Every field but `lines`.
     let mut grants: Vec<String> = OBJECT_EDIT.iter().map(ToString::to_string).collect();
+    grants.push("tool.arconte_reprocess:execute".to_string());
     grants.extend(
         field_grants("edit")
             .into_iter()
@@ -245,7 +246,9 @@ async fn reprocess_needs_edit_on_every_field() {
     assert_eq!(reading_jobs(id).await, jobs, "and enqueues no reading");
 
     // With every field, it works.
-    let all = user_with(ACME, &OBJECT_EDIT).await;
+    let mut releer = OBJECT_EDIT.to_vec();
+    releer.push("tool.arconte_reprocess:execute");
+    let all = user_with(ACME, &releer).await;
     post(ACME, &format!("{}/reprocess", doc_path(id)), &all, None)
         .await
         .ok(200);
@@ -679,7 +682,7 @@ async fn the_original_file_needs_read_on_every_field() {
     assert_eq!(res.status.as_u16(), 200, "{}", res.text());
     assert_eq!(res.bytes, bytes);
 
-    // setup:manage (the admin) passes.
+    // The fixture administrator holds every field read in its set (no setup:manage pass).
     let res = get(ACME, &path, &admin(ACME).await).await;
     assert_eq!(res.status.as_u16(), 200);
     assert_eq!(res.bytes, bytes);

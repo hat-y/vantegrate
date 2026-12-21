@@ -2258,10 +2258,7 @@ export interface VantiosActionDto {
 	/** Whether the action can be undone from the app. */
 	reversible: boolean;
 	riskNote: string;
-	/**
-	 * The sets that hold BOTH the grant and the capability (for Arconte, `setup:manage` counts
-	 * as the capability).
-	 */
+	/** The sets that hold BOTH the grant and the capability (`setup:manage` counts as neither). */
 	permissionSets: VantiosActionPermissionSet[];
 }
 

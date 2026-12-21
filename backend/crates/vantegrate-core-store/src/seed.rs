@@ -524,7 +524,7 @@ pub async fn provision_dry_run(
                 created: true,
                 managed: s.managed,
                 managed_changed: false,
-                added: grant_strings(grants_of(&with_arconte_field_grants(&s.grants))),
+                added: grant_strings(grants_of(&with_arconte_grants(&s.grants))),
                 removed: Vec::new(),
             })
             .collect());
@@ -645,7 +645,7 @@ async fn apply_tenant(
             let id = tx
                 .upsert_permission_set(&s.key, &s.label, &s.description)
                 .await?;
-            let declared = grants_of(&with_arconte_field_grants(&s.grants));
+            let declared = grants_of(&with_arconte_grants(&s.grants));
             if s.managed {
                 tx.sync_permission_set_grants(id, &declared).await?;
             } else {
@@ -866,6 +866,37 @@ pub fn with_arconte_field_grants(grants: &[String]) -> Vec<String> {
         if edit || read {
             out.push(format!("{OBJECT}.{field}:read"));
         }
+    }
+    out
+}
+
+/// Everything migration 0080 gave the sets that existed, for the sets a tenant file declares:
+/// the field grants of [`with_arconte_field_grants`], `tool.arconte_reprocess:execute` (Releer)
+/// for a set that edits Arconte documents, and `tool.arconte-settings:execute` (the Setup surface
+/// of the feature switches) for an administrator (`setup:manage`) set that manages Arconte
+/// documents. No `setup:manage` pass is left in the API, so an administrator's Arconte grants are
+/// ordinary, visible and revocable grants of its permission set.
+pub fn with_arconte_grants(grants: &[String]) -> Vec<String> {
+    let mut out = with_arconte_field_grants(grants);
+    let merged = grants_of(grants);
+    let holds = |ty: ResourceType, key: &str, action: Action| {
+        merged
+            .iter()
+            .any(|g| g.resource_type == ty && g.resource_key == key && g.actions.contains(action))
+    };
+    let mut add = |grant: &str| {
+        if !out.iter().any(|g| g == grant) {
+            out.push(grant.to_string());
+        }
+    };
+    let manages_documents = ["read", "edit", "delete"].iter().any(|a| {
+        Action::from_name(a).is_some_and(|a| holds(ResourceType::Object, "arconte_documents", a))
+    });
+    if holds(ResourceType::Object, "arconte_documents", Action::Edit) {
+        add("tool.arconte_reprocess:execute");
+    }
+    if manages_documents && holds(ResourceType::Setup, "setup", Action::Manage) {
+        add("tool.arconte-settings:execute");
     }
     out
 }

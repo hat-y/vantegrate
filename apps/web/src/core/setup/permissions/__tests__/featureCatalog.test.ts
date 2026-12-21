@@ -141,14 +141,16 @@ describe('featureCatalog', () => {
     expect(CONSOLE_FEATURE_CATALOG.some((f) => f.label.includes('Procesar'))).toBe(false);
   });
 
-  it('app-level actions of Arconte are exactly the five the backend checks, outside any tab feature', () => {
+  it('app-level actions of Arconte are exactly the seven the backend checks, outside any tab feature', () => {
     const arconte = APP_LEVEL_ACTIONS.filter((a) => a.appName === 'arconte');
     expect(arconte.map((a) => [a.key, a.label, a.sensitive])).toEqual([
       ['arconte_documents:read', 'Ver documentos', false],
-      ['arconte_documents:edit', 'Editar y reprocesar', false],
+      ['arconte_documents:edit', 'Editar documentos', false],
       ['arconte_documents:delete', 'Eliminar documentos', true],
+      ['tool.arconte_reprocess:execute', 'Releer documentos', true],
       ['tool.arconte_approve:execute', 'Aprobar facturas', true],
       ['tool.arconte_export:execute', 'Exportar facturas aprobadas', true],
+      ['tool.arconte-settings:execute', 'Configurar Arconte', true],
     ]);
     expect(APP_LEVEL_ACTIONS.some((a) => a.key.startsWith('tool.vantios-'))).toBe(false);
     expect(arconte.every((a) => a.hint.length > 0 && !a.hint.includes('_'))).toBe(true);

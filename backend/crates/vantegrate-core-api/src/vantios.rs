@@ -205,8 +205,7 @@ pub fn phase1_catalog(modules: &[String], caps: &CapabilitySet) -> Vec<&'static 
     let arconte_read = granted(TOOL_ARCONTE_READ)
         && has(ARCONTE)
         && arconte_visible
-        && (caps.allows(ResourceType::Object, "arconte_documents", Action::Read)
-            || caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage));
+        && caps.allows(ResourceType::Object, "arconte_documents", Action::Read);
     if arconte_read {
         tools.push("arconte.list_docs");
         tools.push("arconte.get_doc");

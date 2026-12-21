@@ -160,7 +160,7 @@ async fn the_app_grant_comes_before_the_capabilities_and_each_action_needs_its_o
         }
     }
 
-    // Settings: readable with the read grant, writable only with setup:manage.
+    // Settings: readable with the read grant, writable only with tool.arconte-settings:execute.
     let full = user_with(ACME, &ALL_GRANTS).await;
     get(ACME, &format!("{API}/settings"), &full).await.ok(200);
     let put = raw(
@@ -172,7 +172,12 @@ async fn the_app_grant_comes_before_the_capabilities_and_each_action_needs_its_o
     )
     .await;
     let body = put.problem(403, "FORBIDDEN", None);
-    assert!(body["detail"].as_str().unwrap().contains("setup:manage"));
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap()
+            .contains("tool.arconte-settings:execute")
+    );
 }
 
 #[tokio::test]

@@ -4,10 +4,12 @@
 //! validation / alerts (T8) fill the data this module stores and shows.
 //!
 //! Gate: the same as the pilot (`ArconteAccess`: module licence, then `app.arconte:visible`),
-//! plus one capability per action, each satisfied by its own grant or by `setup:manage`:
+//! plus one capability per action, each satisfied only by its own explicit grant (Salesforce
+//! style: `setup:manage` passes none of them, migration 0080 gave administrator sets every one):
 //! read `arconte_documents:read`, edit `arconte_documents:edit`, delete `arconte_documents:delete`,
-//! approve `tool.arconte_approve:execute`, export `tool.arconte_export:execute`; settings are
-//! read with the read capability and written only with `setup:manage`.
+//! approve `tool.arconte_approve:execute`, export `tool.arconte_export:execute`, re-read (Releer)
+//! edit plus `tool.arconte_reprocess:execute`; settings are read with the read capability (the
+//! screens use their thresholds) and written only with `tool.arconte-settings:execute`.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -35,7 +37,7 @@ use vantegrate_core_types::arconte_documents::{
     ArcontePurchasePrice, ArcontePurchasePrices, ArconteSettings, DOCUMENT_TYPES, EXPORT_FORMATS,
     SOURCES, STATUSES, UPLOAD_BODY_LIMIT,
 };
-use vantegrate_core_types::grants::{Action, ResourceType, SETUP_KEY};
+use vantegrate_core_types::grants::{Action, ResourceType};
 use vantegrate_core_types::modules;
 
 use crate::app::AppState;
@@ -83,21 +85,32 @@ pub(crate) enum Cap {
     Delete,
     Approve,
     Export,
+    /// Releer: the object `:edit` AND the user-run feature's grant.
+    Reprocess,
+    /// The Arconte feature settings (write).
+    Settings,
 }
 
-/// `setup:manage` always passes; otherwise the action's own grant is required (403 names it).
+/// Tool grant of the user-run feature «Releer» (the screen's capability; VantiOS has its own
+/// `tool.vantios-arconte-reprocess:execute` on top, like approve and export).
+pub(crate) const TOOL_REPROCESS: &str = "arconte_reprocess";
+/// Tool grant of the Setup surface of the Arconte feature switches and thresholds.
+pub(crate) const TOOL_SETTINGS: &str = "arconte-settings";
+
+/// The action's own explicit grant is required, whoever the person is (403 names it):
+/// `setup:manage` is not a pass.
 pub(crate) fn require(p: &Principal, cap: Cap) -> Result<(), ApiError> {
-    if p.require(ResourceType::Setup, SETUP_KEY, Action::Manage)
-        .is_ok()
-    {
-        return Ok(());
-    }
     match cap {
         Cap::Read => p.require(ResourceType::Object, "arconte_documents", Action::Read),
         Cap::Edit => p.require(ResourceType::Object, "arconte_documents", Action::Edit),
         Cap::Delete => p.require(ResourceType::Object, "arconte_documents", Action::Delete),
         Cap::Approve => p.require(ResourceType::Tool, "arconte_approve", Action::Execute),
         Cap::Export => p.require(ResourceType::Tool, "arconte_export", Action::Execute),
+        Cap::Reprocess => {
+            p.require(ResourceType::Object, "arconte_documents", Action::Edit)?;
+            p.require(ResourceType::Tool, TOOL_REPROCESS, Action::Execute)
+        }
+        Cap::Settings => p.require(ResourceType::Tool, TOOL_SETTINGS, Action::Execute),
     }
 }
 
@@ -318,12 +331,10 @@ const FIELD_RESOURCE: &str = "arconte_documents";
 const LINES_FIELD: &str = "lines";
 
 /// Field-level security of an Arconte document field, fail-closed (no grant, no access; read is
-/// implied by `:edit`, as for records). `setup:manage` passes like it does for the object
-/// capability in [`require`] (an administrator can grant it to themselves anyway).
+/// implied by `:edit`, as for records). `setup:manage` is no pass: an administrator holds the
+/// field grants in their permission set (migration 0080) like anyone, and revoking one hides it.
 pub(crate) fn field_allowed(p: &Principal, field: &str, action: Action) -> bool {
-    p.require(ResourceType::Setup, SETUP_KEY, Action::Manage)
-        .is_ok()
-        || crate::records::field_granted(&p.capabilities, FIELD_RESOURCE, field, action)
+    crate::records::field_granted(&p.capabilities, FIELD_RESOURCE, field, action)
 }
 
 /// Every field of a document that is editable by hand or rewritten by a re-read.
@@ -838,7 +849,7 @@ async fn put_settings(
     ArconteAccess(principal): ArconteAccess,
     body: Bytes,
 ) -> Result<Json<ArconteSettings>, ApiError> {
-    principal.require(ResourceType::Setup, SETUP_KEY, Action::Manage)?;
+    require(&principal, Cap::Settings)?;
     let body = object_body(&body)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     let current = load_settings(&mut tx).await?;
@@ -1415,7 +1426,7 @@ async fn get_document(
 /// `GET /documents/{id}/file`: the stored original (PDF or image) with its content type, inline,
 /// for the review page preview. Same gate as the detail; 404 for a missing, deleted or file-less
 /// document. The original shows every field, so it also needs `:read` on all of them (decision
-/// L9; `setup:manage` passes): 403 `FIELD_PERMISSION` and nothing is read from storage.
+/// L9): 403 `FIELD_PERMISSION` and nothing is read from storage.
 async fn get_document_file(
     State(state): State<AppState>,
     ArconteAccess(principal): ArconteAccess,
@@ -2140,7 +2151,7 @@ async fn reprocess_document(
     ArconteAccess(principal): ArconteAccess,
     Path(id): Path<String>,
 ) -> Result<Json<ArconteDocument>, ApiError> {
-    require(&principal, Cap::Edit)?;
+    require(&principal, Cap::Reprocess)?;
     let id = doc_id(&id)?;
     let mut tx = begin(&state, &principal.tenant).await?;
     reprocess_in_tx(&mut tx, &principal, id, None).await?;
@@ -2172,6 +2183,15 @@ pub(crate) async fn reprocess_in_tx(
     id: Uuid,
     origin: Option<Value>,
 ) -> Result<ArconteDocumentRow, ApiError> {
+    // The tenant switch decides whether the feature exists at all (the person's grant is asked by
+    // the caller): with `Reread` off there is no Releer, whoever holds the grant.
+    let settings = load_settings(tx).await?;
+    if !feature_on(&settings.features, "Reread") {
+        return Err(ApiError::conflict(
+            code::ARCONTE_FEATURE_OFF,
+            "Releer está desactivado para tu organización.",
+        ));
+    }
     let row = tx
         .find_arconte_document(id, true)
         .await

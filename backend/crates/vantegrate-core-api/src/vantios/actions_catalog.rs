@@ -29,8 +29,6 @@ pub(crate) struct RequiredCapability {
     /// A second action on the same resource the route also asks (`orders.rollback` needs
     /// `orders:edit` AND `orders:modify_all`); `None` for every other action.
     pub also: Option<Action>,
-    /// The Arconte routes let `setup:manage` through whatever the grant says.
-    pub setup_manage_bypasses: bool,
 }
 
 impl RequiredCapability {
@@ -54,10 +52,6 @@ impl RequiredCapability {
     /// `resource_key: None` means "on at least one object": an object grant, which has neither a
     /// `tool.`/`tab.`/`app.` prefix nor a `.` (field grants are `<object>.<field>`).
     pub fn held_by_caps(&self, caps: &CapabilitySet) -> bool {
-        if self.setup_manage_bypasses && caps.allows(ResourceType::Setup, SETUP_KEY, Action::Manage)
-        {
-            return true;
-        }
         match self.resource_key {
             Some(key) => {
                 caps.allows(self.resource_type, key, self.action)
@@ -87,13 +81,7 @@ impl RequiredCapability {
                     && g.actions.contains(action)
             })
         };
-        let manages = self.setup_manage_bypasses
-            && grants.iter().any(|g| {
-                g.resource_type == ResourceType::Setup
-                    && g.resource_key == SETUP_KEY
-                    && g.actions.contains(Action::Manage)
-            });
-        manages || (holds(self.action) && self.also.is_none_or(holds))
+        holds(self.action) && self.also.is_none_or(holds)
     }
 }
 
@@ -118,21 +106,6 @@ const fn cap(resource_type: ResourceType, key: &'static str, action: Action) -> 
         resource_key: Some(key),
         action,
         also: None,
-        setup_manage_bypasses: false,
-    }
-}
-
-const fn arconte(
-    resource_type: ResourceType,
-    key: &'static str,
-    action: Action,
-) -> RequiredCapability {
-    RequiredCapability {
-        resource_type,
-        resource_key: Some(key),
-        action,
-        also: None,
-        setup_manage_bypasses: true,
     }
 }
 
@@ -142,7 +115,6 @@ const ORDERS_ROLLBACK: RequiredCapability = RequiredCapability {
     resource_key: Some("orders"),
     action: Action::Edit,
     also: Some(Action::ModifyAll),
-    setup_manage_bypasses: false,
 };
 
 const ANY_OBJECT_CREATE: RequiredCapability = RequiredCapability {
@@ -150,7 +122,6 @@ const ANY_OBJECT_CREATE: RequiredCapability = RequiredCapability {
     resource_key: None,
     action: Action::Create,
     also: None,
-    setup_manage_bypasses: false,
 };
 
 const ANY_OBJECT_EDIT: RequiredCapability = RequiredCapability {
@@ -158,7 +129,6 @@ const ANY_OBJECT_EDIT: RequiredCapability = RequiredCapability {
     resource_key: None,
     action: Action::Edit,
     also: None,
-    setup_manage_bypasses: false,
 };
 
 const ANY_OBJECT_DELETE: RequiredCapability = RequiredCapability {
@@ -166,7 +136,6 @@ const ANY_OBJECT_DELETE: RequiredCapability = RequiredCapability {
     resource_key: None,
     action: Action::Delete,
     also: None,
-    setup_manage_bypasses: false,
 };
 
 const A: VantiosActionGroup = VantiosActionGroup::A;
@@ -182,7 +151,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         label: "Aprobar documento",
         description: "Aprueba un documento procesado de Arconte, con la misma validación que la pantalla.",
         group: A,
-        capability: arconte(ResourceType::Tool, "arconte_approve", Action::Execute),
+        capability: cap(ResourceType::Tool, "arconte_approve", Action::Execute),
         reversible: false,
         risk_note: "Un documento aprobado queda listo para exportar y no se puede volver a editar.",
     },
@@ -193,7 +162,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         label: "Reprocesar documento",
         description: "Vuelve a leer un documento de Arconte con el OCR y reemplaza los datos extraídos.",
         group: A,
-        capability: arconte(ResourceType::Object, "arconte_documents", Action::Edit),
+        capability: cap(ResourceType::Tool, "arconte_reprocess", Action::Execute),
         reversible: true,
         risk_note: "Pisa los datos extraídos; las correcciones manuales sobre el documento se pierden.",
     },
@@ -204,7 +173,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         label: "Exportar facturas aprobadas",
         description: "Genera la exportación de las facturas aprobadas de Arconte y las marca como exportadas.",
         group: C,
-        capability: arconte(ResourceType::Tool, "arconte_export", Action::Execute),
+        capability: cap(ResourceType::Tool, "arconte_export", Action::Execute),
         reversible: false,
         risk_note: "Las facturas quedan marcadas como exportadas y el archivo puede salir de la organización.",
     },
@@ -215,7 +184,7 @@ pub(crate) const CATALOG: [ActionSpec; 19] = [
         label: "Corregir campos de un documento",
         description: "Propone correcciones a los campos de un documento de Arconte; se guardan solo cuando la persona las confirma, y solo en los campos que ella puede editar.",
         group: A,
-        capability: arconte(ResourceType::Object, "arconte_documents", Action::Edit),
+        capability: cap(ResourceType::Object, "arconte_documents", Action::Edit),
         reversible: false,
         risk_note: "Pisa el valor de los campos corregidos y los marca como corregidos a mano; el valor anterior no se conserva.",
     },
@@ -480,22 +449,24 @@ mod tests {
         assert!(confirm.held_by_set(&[edit.clone(), own.clone()]));
         assert!(!confirm.held_by_set(&[edit]));
         assert!(!confirm.held_by_set(&[own]));
-        // setup:manage lets the Arconte screen through, but never grants the action itself.
+        // setup:manage passes neither the Arconte screen's capability nor the action's grant.
         let approve = find("arconte.approve_doc").unwrap();
         let manage = grant(ResourceType::Setup, SETUP_KEY, Action::Manage);
-        assert!(!approve.held_by_set(std::slice::from_ref(&manage)));
         let approve_grant = grant(ResourceType::Tool, TOOL_ARCONTE_APPROVE, Action::Execute);
-        assert!(approve.held_by_set(&[manage, approve_grant]));
+        let screen = grant(ResourceType::Tool, "arconte_approve", Action::Execute);
+        assert!(!approve.held_by_set(&[manage.clone(), approve_grant.clone()]));
+        assert!(!approve.held_by_set(&[manage, screen.clone()]));
+        assert!(approve.held_by_set(&[screen, approve_grant]));
     }
 
     #[test]
-    fn a_capability_is_held_by_its_grant_and_only_arconte_lets_setup_manage_through() {
+    fn a_capability_is_held_by_its_grant_and_setup_manage_passes_none() {
         let ship = find("orders.ship").unwrap().capability;
         assert!(ship.held_by(&[grant(ResourceType::Object, "orders", Action::Edit)]));
         assert!(!ship.held_by(&[grant(ResourceType::Object, "orders", Action::Read)]));
         assert!(!ship.held_by(&[grant(ResourceType::Setup, SETUP_KEY, Action::Manage)]));
         let approve = find("arconte.approve_doc").unwrap().capability;
-        assert!(approve.held_by(&[grant(ResourceType::Setup, SETUP_KEY, Action::Manage)]));
+        assert!(!approve.held_by(&[grant(ResourceType::Setup, SETUP_KEY, Action::Manage)]));
         assert!(approve.held_by(&[grant(
             ResourceType::Tool,
             "arconte_approve",

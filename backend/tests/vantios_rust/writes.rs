@@ -202,7 +202,7 @@ async fn scenario(tool: &'static str) -> Scenario {
                     format!("Documento {code} aprobado."),
                 ),
                 "arconte.reprocess_doc" => (
-                    "arconte_documents:edit",
+                    "tool.arconte_reprocess:execute",
                     json!({"id": id}),
                     format!("Reprocesar {code}"),
                     format!("{supplier} · {doc_money}"),
@@ -221,6 +221,10 @@ async fn scenario(tool: &'static str) -> Scenario {
             };
             let mut grants = strings(&VISIBLE_READ);
             grants.push(action_grant.to_string());
+            if tool == "arconte.reprocess_doc" {
+                // Releer also asks the object `:edit` (and every field's, added by `user_with`).
+                grants.push("arconte_documents:edit".to_string());
+            }
             let no_grant = grants.clone();
             grants.push(grant_of(tool));
             let mut without = strings(&VISIBLE_READ);
@@ -784,6 +788,7 @@ async fn arconte_tools_need_the_app_visible_not_only_the_read_grant() {
         "arconte_documents:edit",
         "tool.arconte_approve:execute",
         "tool.arconte_export:execute",
+        "tool.arconte_reprocess:execute",
         "tool.vantios-arconte-approve:execute",
         "tool.vantios-arconte-reprocess:execute",
         "tool.vantios-arconte-export:execute",

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import { vi } from 'vitest';
 import { ToastProvider } from '@/core/components/ui/Toast';
+import { ARCONTE_FIELD_KEYS } from '@/core/setup/permissions/arconteFields';
 import type {
   ArconteDocument,
   ArconteDocumentList,
@@ -126,6 +127,19 @@ export interface Call {
 
 type Handler = (call: Call) => Response | Promise<Response> | undefined;
 
+/** What an administrator permission set holds for Arconte: no `setup:manage` pass is left. */
+export const ADMIN_GRANTS: string[] = [
+  'setup:manage',
+  'arconte_documents:read',
+  'arconte_documents:edit',
+  'arconte_documents:delete',
+  'tool.arconte_approve:execute',
+  'tool.arconte_export:execute',
+  'tool.arconte_reprocess:execute',
+  'tool.arconte-settings:execute',
+  ...ARCONTE_FIELD_KEYS.flatMap((k) => [`arconte_documents.${k}:read`, `arconte_documents.${k}:edit`]),
+];
+
 /** `/api/auth/me` of a person holding exactly these grants. */
 export function me(...permissions: string[]): (call: Call) => Response | undefined {
   return (call) => (call.url.pathname === '/api/auth/me' ? json({ user: { permissions } }) : undefined);
@@ -147,8 +161,9 @@ export function installFetch(...handlers: Handler[]) {
       const res = await h(call);
       if (res) return res;
     }
-    // The person: an administrator unless the test answers `/api/auth/me` itself.
-    if (call.url.pathname === '/api/auth/me') return json({ user: { permissions: ['setup:manage'] } });
+    // The person: an administrator as migration 0080 leaves it (every Arconte grant, explicit)
+    // unless the test answers `/api/auth/me` itself.
+    if (call.url.pathname === '/api/auth/me') return json({ user: { permissions: ADMIN_GRANTS } });
     throw new Error(`Unexpected request: ${call.method} ${url.pathname}${url.search}`);
   });
   vi.stubGlobal('fetch', fetchMock);

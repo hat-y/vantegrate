@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // S5: the review screen locks every field by what the person's grants say
-// (`arconte_documents.<apiName>:read|edit`; closed by default, `setup:manage` passes),
+// (`arconte_documents.<apiName>:read|edit`; closed by default, `setup:manage` passes nothing),
 // «Releer» needs edit on all, and a refused save says which fields. Only fetch is faked.
 
 import React from 'react';
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ReviewPage from '../ReviewPage';
 import type { ArconteDocument } from '../../lib/contract';
-import { SETTINGS, installFetch, json, makeDoc, me, renderWithProviders } from './kit';
+import { ADMIN_GRANTS, SETTINGS, installFetch, json, makeDoc, me, renderWithProviders } from './kit';
 import { ARCONTE_FIELD_KEYS } from '@/core/setup/permissions/arconteFields';
 import { push, resetNav } from './navMock';
 
@@ -19,6 +19,7 @@ const OBJECT_EDIT = 'arconte_documents:edit';
 const edit = (...keys: string[]) => keys.map((k) => `arconte_documents.${k}:edit`);
 const read = (...keys: string[]) => keys.map((k) => `arconte_documents.${k}:read`);
 const ALL_EDIT = edit(...ARCONTE_FIELD_KEYS);
+const REREAD = 'tool.arconte_reprocess:execute';
 
 async function open(doc: ArconteDocument, ...grants: string[]) {
   const f = installFetch(
@@ -64,8 +65,15 @@ describe('fields locked by the person\'s grants', () => {
     expect(field('supplierName').disabled).toBe(true);
   });
 
-  it('setup:manage opens everything', async () => {
+  it('setup:manage alone opens nothing', async () => {
     await open(makeDoc(), 'setup:manage');
+    expect(document.querySelectorAll('input[value="Sin acceso"]').length).toBeGreaterThan(10);
+    expect(document.querySelectorAll('input:not([disabled]), select:not([disabled])')).toHaveLength(0);
+    expect(releer().disabled).toBe(true);
+  });
+
+  it('an administrator opens everything with the grants of its set', async () => {
+    await open(makeDoc(), ...ADMIN_GRANTS);
     expect(field('supplierName').disabled).toBe(false);
     expect(field('totalAmount').disabled).toBe(false);
     expect(releer().disabled).toBe(false);
@@ -111,15 +119,40 @@ describe('fields locked by the person\'s grants', () => {
 });
 
 describe('Releer', () => {
-  it('is disabled with the reason unless the person edits every field', async () => {
+  it('is disabled with the reason unless the person edits every field and holds Releer', async () => {
     await open(makeDoc(), OBJECT_EDIT, ...edit(...ARCONTE_FIELD_KEYS.filter((k) => k !== 'cae')));
     expect(releer().disabled).toBe(true);
-    expect(releer().getAttribute('title')).toBe('Releer reemplaza todos los campos: necesitás permiso de edición sobre todos.');
+    expect(releer().getAttribute('title')).toBe('Releer reemplaza todos los campos: necesitás el permiso de Releer y de edición sobre todos.');
   });
 
-  it('is enabled with :edit on all 21 fields and reprocesses', async () => {
+  it('stays disabled with :edit on all 21 fields but without the Releer grant', async () => {
+    await open(makeDoc(), OBJECT_EDIT, ...ALL_EDIT);
+    expect(releer().disabled).toBe(true);
+    expect(releer().getAttribute('title')).toBe('Releer reemplaza todos los campos: necesitás el permiso de Releer y de edición sobre todos.');
+  });
+
+  it('is disabled with the reason when the organization switched it off, whatever the grants', async () => {
     const f = installFetch(
-      me(OBJECT_EDIT, ...ALL_EDIT),
+      me(OBJECT_EDIT, REREAD, ...ALL_EDIT),
+      (c) =>
+        c.url.pathname === '/api/arconte/settings'
+          ? json({ ...SETTINGS, features: { Reread: false } })
+          : undefined,
+      (c) => (c.url.pathname === DOC_PATH && c.method === 'GET' ? json(makeDoc()) : undefined),
+    );
+    renderWithProviders(<ReviewPage id="doc-1" />);
+    await screen.findByRole('heading', { level: 1, name: 'ARC-000147' });
+    await waitFor(() =>
+      expect(releer().getAttribute('title')).toBe('Releer está desactivado para tu organización.'),
+    );
+    expect(releer().disabled).toBe(true);
+    fireEvent.click(releer());
+    expect(f.count('POST', `${DOC_PATH}/reprocess`)).toBe(0);
+  });
+
+  it('is enabled with :edit on all 21 fields and the Releer grant, and reprocesses', async () => {
+    const f = installFetch(
+      me(OBJECT_EDIT, REREAD, ...ALL_EDIT),
       (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
       (c) =>
         c.url.pathname === `${DOC_PATH}/reprocess` && c.method === 'POST'
@@ -143,7 +176,7 @@ describe('Releer', () => {
 describe('a refused save (403 FIELD_PERMISSION)', () => {
   it('names the fields that were refused, with their labels, not a generic error', async () => {
     const f = installFetch(
-      me('setup:manage'),
+      me(...ADMIN_GRANTS),
       (c) => (c.url.pathname === '/api/arconte/settings' ? json(SETTINGS) : undefined),
       (c) => (c.url.pathname === DOC_PATH && c.method === 'GET' ? json(makeDoc()) : undefined),
       (c) =>
@@ -199,8 +232,11 @@ describe('the original file (decision L9: only whoever reads all fields)', () =>
     expect(screen.getByRole('link', { name: /Abrir archivo/ })).toBeTruthy();
   });
 
-  it('setup:manage sees the viewer', async () => {
+  it('setup:manage alone does not see the viewer; an administrator with its grants does', async () => {
     await open(makeDoc(), 'setup:manage');
+    expect(screen.queryByTitle('Documento original ARC-000147')).toBeNull();
+    cleanup();
+    await open(makeDoc(), ...ADMIN_GRANTS);
     expect(screen.getByTitle('Documento original ARC-000147')).toBeTruthy();
   });
 });

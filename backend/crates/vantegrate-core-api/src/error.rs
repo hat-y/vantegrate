@@ -153,6 +153,8 @@ pub mod code {
     pub const ARCONTE_DOCUMENT_NOT_FOUND: &str = "ARCONTE_DOCUMENT_NOT_FOUND";
     /// The document's status does not allow the action (edit, approve, reprocess).
     pub const ARCONTE_INVALID_STATE: &str = "ARCONTE_INVALID_STATE";
+    /// The tenant switched the Arconte feature off (Setup › Arconte): 409.
+    pub const ARCONTE_FEATURE_OFF: &str = "ARCONTE_FEATURE_OFF";
     /// Approval refused: the stored validation has an ERROR.
     pub const ARCONTE_VALIDATION_ERRORS: &str = "ARCONTE_VALIDATION_ERRORS";
     /// Export with no approved document to take.

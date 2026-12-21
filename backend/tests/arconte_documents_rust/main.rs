@@ -16,6 +16,7 @@ mod licence_guard;
 mod arconte_fields;
 
 mod access;
+mod admins;
 mod export;
 mod fls;
 mod insights;
@@ -209,13 +210,14 @@ pub(crate) async fn user_with_exact<S: AsRef<str>>(host: &str, grants: &[S]) -> 
 }
 
 /// Grants of a full Arconte user without `setup:manage`.
-pub(crate) const ALL_GRANTS: [&str; 6] = [
+pub(crate) const ALL_GRANTS: [&str; 7] = [
     "app.arconte:visible",
     "arconte_documents:read",
     "arconte_documents:edit",
     "arconte_documents:delete",
     "tool.arconte_approve:execute",
     "tool.arconte_export:execute",
+    "tool.arconte_reprocess:execute",
 ];
 
 pub(crate) async fn sql() -> sqlx::PgPool {

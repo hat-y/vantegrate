@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 // Setup → Arconte, seen from the outside: the stored values load into the form, an edit saves only
 // the members of its page, the API's field errors appear under the fields, and a person without
-// setup:manage sees a read-only page.
+// tool.arconte-settings:execute (setup:manage alone is not enough) sees a read-only page.
 
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import ArconteSetupPage, { ARCONTE_SETUP_VIEWS, type ArconteSetupView } from '../ArconteSetupPage';
 import { ARCONTE_SETUP_SECTION } from '@/core/setup/arconteSection';
-import { SETTINGS, installFetch, json, renderWithProviders } from './kit';
+import { SETTINGS, installFetch, json, me, renderWithProviders } from './kit';
 import type { ArconteSettings } from '../../lib/contract';
 
 const STORED: ArconteSettings = {
@@ -32,8 +32,9 @@ function open(view: ArconteSetupView, canManage = true) {
   );
 }
 
-function api(put?: (body: unknown) => Response) {
+function api(put?: (body: unknown) => Response, ...grants: string[]) {
   return installFetch(
+    me(...(grants.length ? grants : ['setup:manage', 'tool.arconte-settings:execute'])),
     (c) => (c.url.pathname === '/api/arconte/settings' && c.method === 'GET' ? json(STORED) : undefined),
     (c) => (c.url.pathname === '/api/arconte/settings' && c.method === 'PUT' && put ? put(c.body) : undefined),
   );
@@ -141,7 +142,7 @@ describe('Setup de Arconte', () => {
     expect(screen.getByText('Siempre activo')).toBeTruthy();
   });
 
-  it('is read-only for a user without setup:manage: values visible, nothing editable, no Guardar', async () => {
+  it('is read-only when the route does not let the person manage: values visible, nothing editable, no Guardar', async () => {
     const fetch = api();
     open('lectura', false);
     const banner = await screen.findByRole('note');
@@ -153,8 +154,19 @@ describe('Setup de Arconte', () => {
     expect(fetch.count('PUT', '/api/arconte/settings')).toBe(0);
   });
 
+  it('is read-only with setup:manage alone: the switches need their own grant', async () => {
+    const fetch = api(undefined, 'setup:manage', 'arconte_documents:read');
+    open('lectura');
+    const banner = await screen.findByRole('note');
+    expect(banner.textContent).toContain('Solo lectura');
+    expect(((await screen.findByLabelText('Umbral de confianza (%)')) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('switch', { name: 'Releer lo que no cierra' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull();
+    expect(fetch.count('PUT', '/api/arconte/settings')).toBe(0);
+  });
+
   it('turns read-only when the API refuses the save with 403', async () => {
-    api(() => json({ message: 'Falta el permiso setup:manage.', code: 'FORBIDDEN' }, 403));
+    api(() => json({ message: 'Falta el permiso tool.arconte-settings:execute.', code: 'FORBIDDEN' }, 403));
     open('fiscal');
     fireEvent.click(await screen.findByRole('switch', { name: 'Cruzar con el código del documento' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));

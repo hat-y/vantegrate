@@ -6,7 +6,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import InboxPage from '../InboxPage';
-import { SETTINGS, installFetch, json, listOf, makeDoc, me, renderWithProviders } from './kit';
+import { ADMIN_GRANTS, SETTINGS, installFetch, json, listOf, makeDoc, me, renderWithProviders } from './kit';
 import { ARCONTE_FIELD_KEYS } from '@/core/setup/permissions/arconteFields';
 import { resetNav } from './navMock';
 
@@ -47,8 +47,11 @@ describe('Exportar gate', () => {
     await waitFor(() => expect(exportar().disabled).toBe(false));
   });
 
-  it('is enabled for setup:manage', async () => {
+  it('is disabled for setup:manage alone and enabled for an administrator with its grants', async () => {
     await open('setup:manage');
+    await waitFor(() => expect(exportar().disabled).toBe(true));
+    cleanup();
+    await open(...ADMIN_GRANTS);
     await waitFor(() => expect(exportar().disabled).toBe(false));
   });
 });

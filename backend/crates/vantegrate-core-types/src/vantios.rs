@@ -530,8 +530,7 @@ pub struct VantiosActionDto {
     /// Whether the action can be undone from the app.
     pub reversible: bool,
     pub risk_note: String,
-    /// The sets that hold BOTH the grant and the capability (for Arconte, `setup:manage` counts
-    /// as the capability).
+    /// The sets that hold BOTH the grant and the capability (`setup:manage` counts as neither).
     pub permission_sets: Vec<VantiosActionPermissionSet>,
 }
 

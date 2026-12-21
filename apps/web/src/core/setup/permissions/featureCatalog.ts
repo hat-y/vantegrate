@@ -80,6 +80,9 @@ export type AppActionDef = {
 
 const ARCONTE_READ = 'arconte_documents:read';
 
+/** Writes the Arconte feature switches and thresholds (Setup › Arconte). */
+export const ARCONTE_SETTINGS_GRANT = 'tool.arconte-settings:execute';
+
 /** Arconte: the grants checked by backend/crates/vantegrate-core-api/src/arconte_documents.rs. */
 export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
   {
@@ -93,8 +96,8 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
   {
     appName: 'arconte',
     key: 'arconte_documents:edit',
-    label: 'Editar y reprocesar',
-    hint: 'Corregir datos, subir y volver a leer documentos.',
+    label: 'Editar documentos',
+    hint: 'Corregir datos y subir documentos.',
     sensitive: false,
     dependsOn: [ARCONTE_READ],
   },
@@ -105,6 +108,14 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
     hint: 'Borra documentos. No se puede deshacer.',
     sensitive: true,
     dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'arconte',
+    key: 'tool.arconte_reprocess:execute',
+    label: 'Releer documentos',
+    hint: 'Vuelve a leer un documento y reemplaza sus datos. Requiere editar documentos y que Releer esté activado en Arconte.',
+    sensitive: true,
+    dependsOn: ['arconte_documents:edit'],
   },
   {
     appName: 'arconte',
@@ -119,6 +130,14 @@ export const APP_LEVEL_ACTIONS: ReadonlyArray<AppActionDef> = [
     key: 'tool.arconte_export:execute',
     label: 'Exportar facturas aprobadas',
     hint: 'Genera la exportación de las facturas aprobadas.',
+    sensitive: true,
+    dependsOn: [ARCONTE_READ],
+  },
+  {
+    appName: 'arconte',
+    key: ARCONTE_SETTINGS_GRANT,
+    label: 'Configurar Arconte',
+    hint: 'Activa y desactiva las funciones de Arconte y cambia sus umbrales en Setup.',
     sensitive: true,
     dependsOn: [ARCONTE_READ],
   },

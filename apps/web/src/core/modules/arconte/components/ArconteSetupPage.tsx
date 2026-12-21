@@ -4,8 +4,9 @@
  * Setup → Arconte: one page per section of the mockup (design/arconte-os/04-setup.html), all of
  * them views of `GET`/`PUT /api/v1/arconte/settings`. A save sends only the members of its own
  * view; the API answers every wrong member as `errors[]` with a JSON pointer (`/timeoutSec`,
- * `/features/Alerts`) and the Spanish message, shown under the field. Setup itself needs
- * `setup:manage`; without it (`canManage` false, or a 403 on save) the page is read-only.
+ * `/features/Alerts`) and the Spanish message, shown under the field. Writing
+ * them needs `tool.arconte-settings:execute`, not only `setup:manage`; without it (the route's
+ * `canManage` false, the grant missing from `/me`, or a 403 on save) the page is read-only.
  * The route mounts it with `key={view}`, so each page of the section starts with no pending edits.
  */
 
@@ -13,6 +14,8 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Info } from 'lucide-react';
 import { useToast } from '@/core/components/ui/Toast';
+import { useEffectivePermissions } from '@/core/auth/useEffectivePermissions';
+import { ARCONTE_SETTINGS_GRANT } from '@/core/setup/permissions/featureCatalog';
 import { SetupBreadcrumbs } from '@/core/setup/components/SetupBreadcrumbs';
 import { breadcrumbGroupLabel } from '@/core/setup/hierarchy';
 import type { SetupItem, SetupSection } from '@/core/setup/types';
@@ -192,7 +195,7 @@ export interface ArconteSetupPageProps {
   view: ArconteSetupView;
   section: SetupSection;
   item: SetupItem;
-  /** Holds `setup:manage`. Setup routes already require it; the page still degrades to read-only. */
+  /** The route lets the person into Setup; the page also asks `tool.arconte-settings:execute`. */
   canManage: boolean;
 }
 
@@ -207,7 +210,9 @@ export default function ArconteSetupPage({ view, section, item, canManage }: Arc
   const [edits, setEdits] = useState<Edits>(NO_EDITS);
   const [problems, setProblems] = useState<FieldProblem[]>([]);
   const [denied, setDenied] = useState(false);
-  const readOnly = !canManage || denied;
+  const { permissions, error: permissionsError } = useEffectivePermissions();
+  const holdsSettingsGrant = !permissionsError && permissions.has(ARCONTE_SETTINGS_GRANT);
+  const readOnly = !canManage || !holdsSettingsGrant || denied;
 
   const save = useMutation({
     mutationFn: (body: Record<string, unknown>) => arconteDocuments.saveSettings(body),

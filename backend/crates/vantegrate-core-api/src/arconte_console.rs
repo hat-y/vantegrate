@@ -6,7 +6,7 @@
 //! `GET /conversations/{id}/documents` -> 200 `{ documents }`, oldest first.
 //!
 //! Gates: the `arconte` licence and `app.arconte:visible` ([`ArconteAccess`], 403 first), then ONE
-//! of `arconte_documents:read` (or `setup:manage`), which is what the documents API asks, or the
+//! of `arconte_documents:read`, which is what the documents API asks, or the
 //! chat console's read tool `tool.chat-console-read:execute` (403 `FORBIDDEN` when neither). 404
 //! `CONVERSATION_NOT_FOUND` for an unknown, foreign or malformed id.
 
