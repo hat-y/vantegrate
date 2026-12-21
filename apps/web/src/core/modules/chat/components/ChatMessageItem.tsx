@@ -9,6 +9,7 @@ import { Bot } from 'lucide-react';
 import type { Message } from '@/core/modules/chat/lib/chatClient';
 import { formatMessageClock } from '@/core/modules/chat/lib/chatInterventionWindow';
 import { MESSAGE_ROLE_LABEL, messageRole } from './chatConsoleModel';
+import { isEmailChannel, splitEmailText } from '@/core/modules/chat/lib/emailMessage';
 import MarkdownText from './MarkdownText';
 
 const BUBBLE: Record<'client' | 'bot' | 'human', string> = {
@@ -17,7 +18,13 @@ const BUBBLE: Record<'client' | 'bot' | 'human', string> = {
   human: 'bg-text-main text-surface rounded-br',
 };
 
-export default function ChatMessageItem({ message: m }: { message: Message }) {
+export default function ChatMessageItem({
+  message: m,
+  channel,
+}: {
+  message: Message;
+  channel?: string | null;
+}) {
   const role = messageRole(m);
   const clock = formatMessageClock(m.sentDate);
 
@@ -62,8 +69,27 @@ export default function ChatMessageItem({ message: m }: { message: Message }) {
       <div
         className={`rounded-xl px-2.5 py-1.5 text-sm leading-5 [overflow-wrap:anywhere] ${BUBBLE[role]}`}
       >
-        <MarkdownText text={m.text} isOutbound={role === 'human'} />
+        {isEmailChannel(channel) && role === 'client' ? (
+          <EmailText text={m.text} />
+        ) : (
+          <MarkdownText text={m.text} isOutbound={role === 'human'} />
+        )}
       </div>
     </div>
+  );
+}
+
+/** A mail is plain text: the subject heads it and the body keeps its line breaks, no markdown. */
+function EmailText({ text }: { text: string }) {
+  const { subject, body } = splitEmailText(text);
+  return (
+    <>
+      <h3 className="font-semibold text-text-main [overflow-wrap:anywhere]">{subject}</h3>
+      {body ? (
+        <p data-testid="email-body" className="mt-1 whitespace-pre-wrap text-text-main">
+          {body}
+        </p>
+      ) : null}
+    </>
   );
 }

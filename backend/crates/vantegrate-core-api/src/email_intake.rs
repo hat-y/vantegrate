@@ -35,8 +35,10 @@ use mail_parser::MessageParser;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vantegrate_core_store::TenantContext;
+use vantegrate_core_store::chat::{ChatChannel, MessageSource, NewMessage as ChatNewMessage};
 use vantegrate_core_store::email_mailboxes::{MailboxRow, NewMessage};
 use vantegrate_core_types::FieldError;
+use vantegrate_core_types::chat::MAX_DISPLAY_NAME_CHARS;
 use vantegrate_core_types::email_mailbox::{
     DISCARD_TOO_MANY_ATTACHMENTS, EmailDiscardedDto, INBOUND_EMAIL_BODY_LIMIT,
     InboundEmailDocumentDto, InboundEmailRequest, InboundEmailResponse,
@@ -49,6 +51,7 @@ use vantegrate_core_types::modules;
 use crate::app::AppState;
 use crate::arconte_documents::{feature_on, load_settings};
 use crate::arconte_intake::{FILE_TOO_LARGE, Origin, clean_name, judge, store_document};
+use crate::email_console::console_text;
 use crate::error::ApiError;
 use crate::permission_sets::{begin, internal};
 use crate::provider_auth::ProviderAuth;
@@ -64,6 +67,10 @@ pub const SOURCE: &str = "email";
 const MAX_RECIPIENTS: usize = 50;
 const MAX_SUBJECT_CHARS: usize = 300;
 const MAX_FROM_CHARS: usize = 320;
+/// `console_conversations.subscriber_id` is `VARCHAR(100)`.
+const MAX_SUBSCRIBER_CHARS: usize = 100;
+/// Characters of a body read for the Console; far above what a message keeps (it is cut there).
+const MAX_BODY_CHARS: usize = 100_000;
 /// Longest message-id kept as is in a source reference; longer ones are replaced by their hash.
 const MAX_MESSAGE_ID_CHARS: usize = 300;
 
@@ -261,9 +268,11 @@ async fn deliver(
     drop(tx);
 
     let mut documents = Vec::with_capacity(accepted.len());
+    let mut document_ids = Vec::with_capacity(accepted.len());
     for file in &accepted {
         let reference = format!("{}:{}:{}", mailbox.id, mail.message_ref(), file.index);
         let id = create_document(state, tenant, file, &reference).await?;
+        document_ids.push(id);
         documents.push(InboundEmailDocumentDto {
             document_id: id.to_string(),
             file_name: file.name.clone(),
@@ -285,12 +294,79 @@ async fn deliver(
         },
     )
     .await?;
+    // Only a mail that brought a document reaches the Console (S2); the same transaction as its
+    // line in the list, and idempotent per Message-ID, so a retry adds nothing.
+    console_message(&mut tx, &mailbox, mail, &document_ids).await?;
     commit(tx).await?;
     Ok(Delivery {
         documents,
         discarded,
         ignored: None,
     })
+}
+
+/// The key of the sender's conversation in one mailbox: the mailbox and a hash of the lowercase
+/// address (an address can be longer than the column; the address itself is the display name).
+fn console_session_key(mailbox: Uuid, from: &str) -> String {
+    let hash: String = Sha256::digest(from.as_bytes())
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("{}:{hash}", mailbox.simple())
+}
+
+/// Writes the mail into the Console as one inbound message of the sender's `Email` conversation
+/// and links the documents it created to that conversation. A blocked sender is not written.
+async fn console_message(
+    tx: &mut vantegrate_core_store::TenantTx,
+    mailbox: &MailboxRow,
+    mail: &ParsedMail,
+    document_ids: &[Uuid],
+) -> Result<(), ApiError> {
+    if document_ids.is_empty() {
+        return Ok(());
+    }
+    let key = console_session_key(mailbox.id, &mail.from);
+    let channel = ChatChannel::Email;
+    if tx
+        .chat_contact_is_blocked(channel.as_str(), &key)
+        .await
+        .map_err(|e| internal(&e))?
+    {
+        return Ok(());
+    }
+    let now = chrono::Utc::now();
+    let name: Option<String> = Some(mail.from.chars().take(MAX_DISPLAY_NAME_CHARS).collect())
+        .filter(|n: &String| !n.is_empty());
+    let address: Option<String> = Some(mail.from.chars().take(MAX_SUBSCRIBER_CHARS).collect())
+        .filter(|n: &String| !n.is_empty());
+    let (conversation, _) = tx
+        .find_or_create_chat_conversation(channel, &key, address.as_deref(), name.as_deref(), now)
+        .await
+        .map_err(|e| internal(&e))?;
+    let message = ChatNewMessage {
+        text: console_text(&mail.subject, &mail.body),
+        is_inbound: true,
+        is_agent_message: false,
+        is_human_message: false,
+        display_name: None,
+        sent_date: now,
+        source: MessageSource::Channel,
+    };
+    let stored = tx
+        .append_inbound_idempotent(conversation.id, &mail.message_ref(), &message)
+        .await
+        .map_err(|e| internal(&e))?;
+    if matches!(stored, Some((_, true))) {
+        tx.apply_chat_folder_rules(conversation.id)
+            .await
+            .map_err(|e| internal(&e))?;
+    }
+    tx.link_arconte_documents_to_conversation(document_ids, conversation.id)
+        .await
+        .map_err(|e| internal(&e))?;
+    Ok(())
 }
 
 async fn commit(tx: vantegrate_core_store::TenantTx) -> Result<(), ApiError> {
@@ -518,6 +594,8 @@ struct ParsedMail {
     raw_hash: String,
     from: String,
     subject: String,
+    /// The readable body as plain text (`text/plain`, else the HTML converted), uncleaned.
+    body: String,
     confirmation: Option<Confirmation>,
     attachments: Vec<Attachment>,
 }
@@ -544,6 +622,7 @@ impl ParsedMail {
                 raw_hash,
                 from: String::new(),
                 subject: String::new(),
+                body: String::new(),
                 confirmation: None,
                 attachments: Vec::new(),
             };
@@ -554,11 +633,12 @@ impl ParsedMail {
             .and_then(|m| m.address().map(str::to_lowercase))
             .unwrap_or_default();
         let subject = message.subject().unwrap_or_default().to_string();
-        let body = message
-            .body_text(0)
-            .map(|b| b.chars().take(4000).collect::<String>())
-            .unwrap_or_default();
-        let confirmation = forwarding_confirmation(&from, &subject, &body);
+        let full_body: String = crate::email_console::mail_body_text(&message)
+            .chars()
+            .take(MAX_BODY_CHARS)
+            .collect();
+        let head: String = full_body.chars().take(4000).collect();
+        let confirmation = forwarding_confirmation(&from, &subject, &head);
         let attachments = if confirmation.is_some() {
             Vec::new()
         } else {
@@ -580,6 +660,7 @@ impl ParsedMail {
             raw_hash,
             from: cut(&from, MAX_FROM_CHARS),
             subject: cut(&subject, MAX_SUBJECT_CHARS),
+            body: full_body,
             confirmation,
             attachments,
         }

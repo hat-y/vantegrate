@@ -16,6 +16,8 @@ pub enum ChatChannel {
     Instagram,
     TikTok,
     Web,
+    /// Receive-only (migration 0079): mail that brought an Arconte document. Never delivered.
+    Email,
 }
 
 impl ChatChannel {
@@ -25,13 +27,25 @@ impl ChatChannel {
             ChatChannel::Instagram => "Instagram",
             ChatChannel::TikTok => "TikTok",
             ChatChannel::Web => "Web",
+            ChatChannel::Email => "Email",
         }
     }
 
+    /// Whether nothing can be sent through the channel: its conversations cannot be answered.
+    pub fn is_receive_only(self) -> bool {
+        matches!(self, ChatChannel::Email)
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::Whatsapp, Self::Instagram, Self::TikTok, Self::Web]
-            .into_iter()
-            .find(|c| c.as_str() == value)
+        [
+            Self::Whatsapp,
+            Self::Instagram,
+            Self::TikTok,
+            Self::Web,
+            Self::Email,
+        ]
+        .into_iter()
+        .find(|c| c.as_str() == value)
     }
 }
 
