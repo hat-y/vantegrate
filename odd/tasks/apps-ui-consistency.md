@@ -1,0 +1,29 @@
+# Sellium and Arconte on one UI
+
+Same look and pieces as Setup in every Sellium and Arconte screen, and every screen usable from a phone browser. Second of three PRs from the apps audit (errors shipped in #134; technical wording is next).
+Branch `feat/apps-ui-consistency`. Everything in `core`, web only: no API, grant or migration changes, nothing under `tenants/`.
+
+## Specs
+- S1: "ver sus coherencias visuales asi como hicimos aca" (Setup). One page header: `PageHeader` (core/components/ui), 24 px display font, same description and action row in Panel, Estadísticas, Mesa de entrada, record lists and Mi perfil.
+- S2: Arconte document on a phone: title, state and every action are visible and can be pressed; «Aprobar» is never outside the screen; no field label is cut («Punto de venta», «No gravado / exento»); the state path shows the current step.
+- S3: Record lists (Clientes, Productos, Pedidos, Categorías, any custom object) use `DataTable` and `DataTablePagination`, the platform default. No second table implementation. One count line, not two. Sorting, selection, bulk delete, row menu, saved views, column picker, filters and cursor paging keep working.
+- S4: Default columns are the useful ones and fit a 1280 px laptop: no internal identifiers (Slug), no long texts (Descripción, Resumen, Detalle, Notas); whoever wants them adds them with «Columnas». Saved views and `?fields=` are respected as they are. Rows are one line high: currency shows its code («ARS»); amounts align right.
+- S5: On a phone each record is a compact block: name, state, row menu and the two or three fields that have a value; empty fields are not listed.
+- S6: One number card (`MetricCard`) for Panel and Estadísticas.
+- S7: The console renders the same on server and browser (no hydration error) and its empty state is the same in Sellium and Arconte.
+- S8: "todo visual por ahora web nada es mobile pero debe de estar listo para por lo menos verse bien en celu". At 390 px: no sideways scroll, nothing cut or overlapped, page controls at least 44 px high. At 1280 and 1440 px: 36 px controls, as in Setup.
+- S9: Existing behaviour stays: grants, saves, deep links, shortcuts, tests ids others read. No technical wording change (next PR).
+
+## Tasks
+- [ ] T1 (S1) `PageHeader` — inline
+- [ ] T2 (S2, S8) Arconte document review on phones — worker A
+- [ ] T3 (S3, S4, S5, S8) Record lists on `DataTable` — worker B
+- [ ] T4 (S1, S6, S7, S8) Panel, Estadísticas, Mi perfil, console — worker C
+- [ ] T5 (S8, S9) Guard test, DESIGN.md, recapture at 390, 1280 and 1440 px, check.sh — inline
+
+## Log
+- L1 (user, verbatim): "Ahora podes ver las aplicaciones tipo Sellium y Arconte y ver sus coherencias visuales asi como hicimos aca? Acordate siempre tambien mobile y laptop. [...]"
+- L2 (user, verbatim): "Pero es todo visual por ahora web nada es mobile pero debe de estar listo para por lo menos verse bien en celu, eso esta bien?"
+- L3 (user, verbatim): "Claro igual todo esto va en core"
+- L4 Evidence before (demo, 390 and 1280 px): the four actions of a document cover its title and push «Aprobar» off screen; Productos shows 11 columns, five empty, and wraps the currency on three lines; list footers say the total twice; Mi perfil title is 30 px and Panel uses the body font; phone controls of 16-38 px; hydration error in `ChatViewBar` (server draws it open at 216 px, browser at 68 px).
+- L5 Decision: titles stay at 24 px, the size already approved in Setup, not the 28 px of DESIGN.md section 2.
