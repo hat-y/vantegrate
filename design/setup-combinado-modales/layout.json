@@ -1,0 +1,261 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": -1700,
+      "y": 0
+    },
+    "113-m-usuario-nuevo-escritorio.html": {
+      "x": 0,
+      "y": 0
+    },
+    "114-m-usuario-nuevo-laptop.html": {
+      "x": 1520,
+      "y": 0
+    },
+    "115-m-usuario-nuevo-celular.html": {
+      "x": 2880,
+      "y": 0
+    },
+    "116-m-usuario-nombre-laptop.html": {
+      "x": 3700,
+      "y": 0
+    },
+    "117-m-usuario-nombre-celular.html": {
+      "x": 5060,
+      "y": 0
+    },
+    "118-m-usuario-correo-escritorio.html": {
+      "x": 7400,
+      "y": 0
+    },
+    "119-m-usuario-correo-laptop.html": {
+      "x": 8920,
+      "y": 0
+    },
+    "120-m-usuario-correo-celular.html": {
+      "x": 10280,
+      "y": 0
+    },
+    "121-m-usuario-asignar-escritorio.html": {
+      "x": 0,
+      "y": 1250
+    },
+    "122-m-usuario-asignar-laptop.html": {
+      "x": 1520,
+      "y": 1250
+    },
+    "123-m-usuario-asignar-celular.html": {
+      "x": 2880,
+      "y": 1250
+    },
+    "124-m-usuario-quitar-laptop.html": {
+      "x": 3700,
+      "y": 1250
+    },
+    "125-m-usuario-quitar-celular.html": {
+      "x": 5060,
+      "y": 1250
+    },
+    "126-m-usuario-enlace-laptop.html": {
+      "x": 7400,
+      "y": 1250
+    },
+    "127-m-usuario-enlace-celular.html": {
+      "x": 8760,
+      "y": 1250
+    },
+    "128-m-usuario-sesiones-laptop.html": {
+      "x": 0,
+      "y": 2500
+    },
+    "129-m-usuario-sesiones-celular.html": {
+      "x": 1360,
+      "y": 2500
+    },
+    "130-m-usuario-vercomo-laptop.html": {
+      "x": 3700,
+      "y": 2500
+    },
+    "131-m-usuario-vercomo-celular.html": {
+      "x": 5060,
+      "y": 2500
+    },
+    "132-m-usuario-desactivar-laptop.html": {
+      "x": 7400,
+      "y": 2500
+    },
+    "133-m-usuario-desactivar-celular.html": {
+      "x": 8760,
+      "y": 2500
+    },
+    "134-m-conjunto-nuevo-escritorio.html": {
+      "x": 0,
+      "y": 3750
+    },
+    "135-m-conjunto-nuevo-laptop.html": {
+      "x": 1520,
+      "y": 3750
+    },
+    "136-m-conjunto-nuevo-celular.html": {
+      "x": 2880,
+      "y": 3750
+    },
+    "137-m-conjunto-clonar-escritorio.html": {
+      "x": 3700,
+      "y": 3750
+    },
+    "138-m-conjunto-clonar-laptop.html": {
+      "x": 5220,
+      "y": 3750
+    },
+    "139-m-conjunto-clonar-celular.html": {
+      "x": 6580,
+      "y": 3750
+    },
+    "140-m-conjunto-eliminar-escritorio.html": {
+      "x": 7400,
+      "y": 3750
+    },
+    "141-m-conjunto-eliminar-laptop.html": {
+      "x": 8920,
+      "y": 3750
+    },
+    "142-m-conjunto-eliminar-celular.html": {
+      "x": 10280,
+      "y": 3750
+    },
+    "143-m-conjunto-personas-escritorio.html": {
+      "x": 0,
+      "y": 5000
+    },
+    "144-m-conjunto-personas-laptop.html": {
+      "x": 1520,
+      "y": 5000
+    },
+    "145-m-conjunto-personas-celular.html": {
+      "x": 2880,
+      "y": 5000
+    },
+    "146-m-grupo-nuevo-escritorio.html": {
+      "x": 3700,
+      "y": 5000
+    },
+    "147-m-grupo-nuevo-laptop.html": {
+      "x": 5220,
+      "y": 5000
+    },
+    "148-m-grupo-nuevo-celular.html": {
+      "x": 6580,
+      "y": 5000
+    },
+    "149-m-grupo-conjunto-laptop.html": {
+      "x": 7400,
+      "y": 5000
+    },
+    "150-m-grupo-conjunto-celular.html": {
+      "x": 8760,
+      "y": 5000
+    },
+    "151-m-grupo-excepcion-laptop.html": {
+      "x": 0,
+      "y": 6250
+    },
+    "152-m-grupo-excepcion-celular.html": {
+      "x": 1360,
+      "y": 6250
+    },
+    "153-m-grupo-eliminar-laptop.html": {
+      "x": 3700,
+      "y": 6250
+    },
+    "154-m-grupo-eliminar-celular.html": {
+      "x": 5060,
+      "y": 6250
+    },
+    "155-m-casilla-nueva-escritorio.html": {
+      "x": 7400,
+      "y": 6250
+    },
+    "156-m-casilla-nueva-laptop.html": {
+      "x": 8920,
+      "y": 6250
+    },
+    "157-m-casilla-nueva-celular.html": {
+      "x": 10280,
+      "y": 6250
+    },
+    "158-m-casilla-eliminar-laptop.html": {
+      "x": 0,
+      "y": 7500
+    },
+    "159-m-casilla-eliminar-celular.html": {
+      "x": 1360,
+      "y": 7500
+    },
+    "160-m-clave-nueva-escritorio.html": {
+      "x": 3700,
+      "y": 7500
+    },
+    "161-m-clave-nueva-laptop.html": {
+      "x": 5220,
+      "y": 7500
+    },
+    "162-m-clave-nueva-celular.html": {
+      "x": 6580,
+      "y": 7500
+    },
+    "163-m-clave-quitar-laptop.html": {
+      "x": 7400,
+      "y": 7500
+    },
+    "164-m-clave-quitar-celular.html": {
+      "x": 8760,
+      "y": 7500
+    },
+    "165-m-salir-laptop.html": {
+      "x": 0,
+      "y": 8750
+    },
+    "166-m-salir-celular.html": {
+      "x": 1360,
+      "y": 8750
+    },
+    "167-m-perfil-foto-escritorio.html": {
+      "x": 3700,
+      "y": 8750
+    },
+    "168-m-perfil-foto-laptop.html": {
+      "x": 5220,
+      "y": 8750
+    },
+    "169-m-perfil-foto-celular.html": {
+      "x": 6580,
+      "y": 8750
+    },
+    "170-m-perfil-correo-escritorio.html": {
+      "x": 7400,
+      "y": 8750
+    },
+    "171-m-perfil-correo-laptop.html": {
+      "x": 8920,
+      "y": 8750
+    },
+    "172-m-perfil-correo-celular.html": {
+      "x": 10280,
+      "y": 8750
+    },
+    "173-m-perfil-clave-escritorio.html": {
+      "x": 0,
+      "y": 10000
+    },
+    "174-m-perfil-clave-laptop.html": {
+      "x": 1520,
+      "y": 10000
+    },
+    "175-m-perfil-clave-celular.html": {
+      "x": 2880,
+      "y": 10000
+    }
+  }
+}

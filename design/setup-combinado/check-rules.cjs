@@ -13,8 +13,8 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
     const page = await browser.newPage({ viewport: { width: w, height: h } });
     page.on('pageerror', (e) => add('sin errores', e.message));
     await page.goto('file://' + path.join(__dirname, file));
-    for (const id of await page.evaluate(() => Object.keys(P))) {
-      await page.evaluate((i) => go(i), id);
+    for (const id of await page.evaluate(() => [...Object.keys(P), ...Object.keys(M).map((k) => 'm:' + k)])) {
+      await page.evaluate((i) => { closeM(); if (i.startsWith('m:')) { go(M[i.slice(2)].p); openM(i.slice(2)); } else go(i); }, id);
       await page.waitForTimeout(260);
       screens++;
       const r = await page.evaluate(({ SCALE, phone }) => {
@@ -25,7 +25,7 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
         const rgb = (s) => { const m = s.match(/[\d.]+/g).map(Number); return m.length < 4 ? [...m, 1] : m; };
         const lum = (c) => { const a = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]; };
         const back = (e) => { const st = []; for (; e; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c[3] > 0) { st.push(c); if (c[3] === 1) break; } } let o = [255, 255, 255]; for (const c of st.reverse()) o = o.map((v, k) => v * (1 - c[3]) + c[k] * c[3]); return o; };
-        const all = [...document.querySelectorAll('.det *, .lst *')].filter(vis);
+        const all = [...document.querySelectorAll(document.querySelector('.mdl') ? '.mdl *' : '.det *, .lst *')].filter(vis);
         const text = all.filter((e) => !e.closest('svg') && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()));
         for (const e of text) {
           const c = getComputedStyle(e), fs = parseFloat(c.fontSize), t = e.textContent.trim().slice(0, 28);
@@ -56,6 +56,13 @@ const SCALE = { 12: 16, 14: 20, 16: 24, 20: 28, 24: 32, 30: 36 };
           if (Object.values(rows).some((x) => Math.max(...x) - Math.min(...x) > 1)) bad('filas parejas', JSON.stringify(rows));
         }
         for (const x of [...det.querySelectorAll('table')].filter(vis)) if (!x.closest('.lst2')) bad('tabla por defecto', x.textContent.slice(0, 30));
+        const dlg = document.querySelector('[role=dialog]');
+        if (dlg) {
+          const b = dlg.getBoundingClientRect();
+          if (b.top < 0 || b.bottom > innerHeight + 1) bad('ventana entera en pantalla', String(b.height));
+          if (!dlg.querySelector('#md')?.textContent.trim()) bad('ventana con descripción', '');
+          if (!dlg.querySelector('[aria-label=Cerrar]')) bad('ventana con cierre', '');
+        }
         const min = phone ? 44 : 24;
         for (const e of [...(document.querySelector('[role=dialog]') || det).querySelectorAll('button, input, a')].filter(vis)) {
           e.scrollIntoView({ block: 'center' });
