@@ -50,19 +50,19 @@ describe('Setup sidebar groups', () => {
   });
 
   it('opens only the group of the current page by default', () => {
-    nav.pathname = '/setup/administracion/moneda';
+    nav.pathname = '/setup/administracion/navegacion';
     mount();
     expect(expanded('Empresa')).toBe('true');
     expect(expanded('Personas y acceso')).toBe('false');
     expect(expanded('Aplicaciones')).toBe('false');
-    expect(screen.getByRole('link', { name: 'Moneda' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Apps de la empresa' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Usuarios' })).toBeNull();
   });
 
   it('hover, press and the current page share one warm tone, one weight and no side stripe', () => {
-    nav.pathname = '/setup/administracion/moneda';
+    nav.pathname = '/setup/administracion/navegacion';
     mount();
-    const current = screen.getByRole('link', { name: 'Moneda' });
+    const current = screen.getByRole('link', { name: 'Apps de la empresa' });
     const other = screen.getByRole('link', { name: 'Datos de la empresa' });
     expect(current.getAttribute('aria-current')).toBe('page');
     expect(current.className).toContain('bg-surface-workspace');
@@ -95,7 +95,7 @@ describe('Setup sidebar groups', () => {
   });
 
   it('opens and closes nested app groups under Aplicaciones', () => {
-    nav.pathname = '/setup/administracion/moneda';
+    nav.pathname = '/setup/administracion/navegacion';
     mount();
     fireEvent.click(header('Aplicaciones'));
     fireEvent.click(header('Sellium'));
@@ -121,7 +121,7 @@ describe('Setup sidebar groups', () => {
   });
 
   it('remembers what was opened and closed across visits', () => {
-    nav.pathname = '/setup/administracion/moneda';
+    nav.pathname = '/setup/administracion/navegacion';
     mount(['arconte']);
     fireEvent.click(header('Aplicaciones'));
     fireEvent.click(header('Sellium'));
@@ -137,7 +137,7 @@ describe('Setup sidebar groups', () => {
   });
 
   it('lets the group of the open page be closed during the visit, and opens it again on arriving', () => {
-    nav.pathname = '/setup/administracion/moneda';
+    nav.pathname = '/setup/administracion/navegacion';
     mount();
     fireEvent.click(header('Empresa'));
     expect(expanded('Empresa')).toBe('false');

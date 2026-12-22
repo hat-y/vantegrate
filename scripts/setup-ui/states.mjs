@@ -1,5 +1,11 @@
+import sellium from './states/sellium.mjs';
+import arconte from './states/arconte.mjs';
+import vantios from './states/vantios.mjs';
+import company from './states/company.mjs';
 import credentials from './states/credentials.mjs';
+import groups from './states/groups.mjs';
 import mail from './states/mail.mjs';
+import permissionSets from './states/permissionSets.mjs';
 import users from './states/users.mjs';
 
 // Extra states of a screen. The demo database has no VantiOS spend, so without them only the empty
@@ -66,6 +72,12 @@ export const STATES = {
   '/setup/arconte/modelo-ia': [{ name: 'modelo propio, con gasto', answers, act: own }],
   '/setup/administracion/vantios-consumo': [{ name: 'con gasto', answers }],
   ...users,
+  ...company,
+  ...vantios,
+  ...arconte,
+  ...sellium,
+  ...permissionSets,
+  ...groups,
   ...mail,
   ...credentials,
 };

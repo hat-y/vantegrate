@@ -119,9 +119,9 @@ describe('Setup home on a phone', () => {
     fireEvent.change(search, { target: { value: 'correo' } });
     expect(screen.queryByRole('link', { name: /^Correo/ })).toBeNull();
     fireEvent.change(search, { target: { value: 'moneda' } });
-    expect(screen.getByRole('link', { name: /Moneda/ }).getAttribute('href')).toBe('/setup/administracion/moneda');
+    expect(screen.getByRole('link', { name: /Datos de la empresa/ }).getAttribute('href')).toBe('/setup/administracion/empresa');
     fireEvent.keyDown(search, { key: 'Enter' });
-    expect(nav.push).toHaveBeenCalledWith('/setup/administracion/moneda');
+    expect(nav.push).toHaveBeenCalledWith('/setup/administracion/empresa');
     fireEvent.change(search, { target: { value: 'zzzz' } });
     expect(screen.getByText(/No hay elementos que coincidan con «zzzz»/)).toBeTruthy();
   });
@@ -230,10 +230,10 @@ describe('Summary of the company', () => {
 
   it('lists the Setup pages entered in this browser that the caller can still open', async () => {
     recordSetupVisit('/setup/administracion/correo', Date.now() - 2000);
-    recordSetupVisit('/setup/administracion/moneda', Date.now() - 1000);
+    recordSetupVisit('/setup/administracion/empresa', Date.now() - 1000);
     mount(<CompanySummary {...account()} />);
     const recent = await box('Entraste hace poco');
-    expect(hrefs(recent)).toEqual(['/setup/administracion/moneda']);
+    expect(hrefs(recent)).toEqual(['/setup/administracion/empresa']);
     expect(within(recent).getByText('Empresa')).toBeTruthy();
     expect(within(recent).getByText(/^(Hoy|Ayer), \d{2}:\d{2}$/)).toBeTruthy();
   });

@@ -5,11 +5,19 @@ import { VANTIOS_APP_MODELS_ITEM } from './vantiosSection';
 export const SELLIUM_MODULE_KEYS = ['sellium-chat', 'sellium-orders'] as const;
 
 /**
- * Setup → Sellium: the entries that are views of Sellium itself. Today only «Modelo de IA» (S13), which
- * needs the VantiOS licence and the models grant; the section is empty, so hidden, without them.
+ * Setup → Sellium: the entries that are views of Sellium itself. «Modelo de IA» also needs the VantiOS
+ * licence and the models grant (S13).
  */
 export const SELLIUM_SETUP_SECTION: SetupSection = {
   ID: 'sellium',
   LABEL: 'Sellium',
-  items: [VANTIOS_APP_MODELS_ITEM],
+  items: [
+    {
+      ID: 'resumen',
+      LABEL: 'Resumen',
+      DESCRIPTION: 'Cómo viene el chat: cuántos hay abiertos y quién los resuelve.',
+      KEYWORDS: 'sellium estadísticas números chat',
+    },
+    VANTIOS_APP_MODELS_ITEM,
+  ],
 };

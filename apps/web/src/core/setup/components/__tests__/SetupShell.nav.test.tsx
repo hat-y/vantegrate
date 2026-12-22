@@ -112,8 +112,8 @@ describe('Setup sidebar', () => {
   });
 
   it('finds items by label and description from the header', () => {
-    nav.pathname = '/setup/administracion/moneda';
-    mount([], [], <h1>Moneda</h1>);
+    nav.pathname = '/setup/administracion/empresa';
+    mount([], [], <h1>Datos de la empresa</h1>);
     const search = headerSearch();
     fireEvent.change(search, { target: { value: 'conversaciones' } });
     expect(resultHrefs()).toEqual(['/setup/administracion/carpetas']);

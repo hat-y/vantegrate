@@ -70,26 +70,30 @@ describe('setupSectionsFor and VantiOS', () => {
     const group = vantiosGroup(['vantios'], ['setup:manage']);
     expect(group?.LABEL).toBe('VantiOS');
     expect(group?.items.map((i) => [i.ID, i.LABEL])).toEqual([
+      ['vantios-resumen', 'Resumen'],
       ['vantios', 'General'],
       ['vantios-consumo', 'Consumo y topes'],
       ['vantios-instrucciones', 'Instrucciones por cliente'],
     ]);
   });
 
-  it('never lists Modelos as an entry of its own: the models grant does not add one (S7)', () => {
+  it('lists the general model only with the models grant', () => {
     const withGrant = vantiosGroup(['vantios'], ['setup:manage', MODELS_GRANT]);
     expect(withGrant?.items.map((i) => [i.ID, i.LABEL])).toEqual([
+      ['vantios-resumen', 'Resumen'],
       ['vantios', 'General'],
+      ['vantios-modelo', 'Modelo de IA'],
       ['vantios-consumo', 'Consumo y topes'],
       ['vantios-instrucciones', 'Instrucciones por cliente'],
     ]);
-    expect(setupSectionsFor(['vantios']).flatMap((s) => s.groups ?? []).flatMap((g) => g.items.map((i) => i.ID))).not.toContain('vantios-modelos');
+    expect(setupSectionsFor(['vantios']).flatMap((s) => s.groups ?? []).flatMap((g) => g.items.map((i) => i.ID))).not.toContain('vantios-modelo');
     expect(vantiosGroup([], [MODELS_GRANT])).toBeUndefined();
   });
 
   it('lists Conversaciones last and only when /me has the conversations grant (S27)', () => {
     const withGrant = vantiosGroup(['vantios'], ['setup:manage', CONVERSATIONS_GRANT]);
     expect(withGrant?.items.map((i) => [i.ID, i.LABEL])).toEqual([
+      ['vantios-resumen', 'Resumen'],
       ['vantios', 'General'],
       ['vantios-consumo', 'Consumo y topes'],
       ['vantios-instrucciones', 'Instrucciones por cliente'],
@@ -97,7 +101,9 @@ describe('setupSectionsFor and VantiOS', () => {
     ]);
     const both = vantiosGroup(['vantios'], ['setup:manage', MODELS_GRANT, CONVERSATIONS_GRANT]);
     expect(both?.items.map((i) => i.ID)).toEqual([
+      'vantios-resumen',
       'vantios',
+      'vantios-modelo',
       'vantios-consumo',
       'vantios-instrucciones',
       'vantios-conversaciones',
@@ -118,7 +124,7 @@ describe('setupSectionsFor and VantiOS', () => {
   });
 });
 
-const VANTIOS_ITEMS = ['vantios', 'vantios-consumo', 'vantios-instrucciones'];
+const VANTIOS_ITEMS = ['vantios-resumen', 'vantios', 'vantios-consumo', 'vantios-instrucciones'];
 
 describe('VantiOS Setup pages', () => {
   it('are not found without the licence', async () => {
@@ -134,15 +140,16 @@ describe('VantiOS Setup pages', () => {
       expect(page).toBeTruthy();
       pages.add(page.type);
     }
-    expect(pages.size).toBe(3);
+    expect(pages.size).toBe(VANTIOS_ITEMS.length);
   });
 
-  it('the old Modelos URL redirects to the Modelos section of Consumo y topes, with or without the grant', async () => {
+  it('the old Modelos URL redirects to the general model, which is a 404 without its grant', async () => {
     await start(['vantios'], ['setup:manage', MODELS_GRANT]);
-    await expect(item('vantios-modelos')).rejects.toThrow('REDIRECT:/setup/administracion/vantios-consumo#modelos');
+    await expect(item('vantios-modelos')).rejects.toThrow('REDIRECT:/setup/administracion/vantios-modelo');
+    expect(await item('vantios-modelo')).toBeTruthy();
     await stub.close();
     await start(['vantios'], ['setup:manage']);
-    await expect(item('vantios-modelos')).rejects.toThrow('REDIRECT:/setup/administracion/vantios-consumo#modelos');
+    await expect(item('vantios-modelo')).rejects.toThrow('NOT_FOUND');
   });
 
   it('Consumo y topes is told whether the account holds the models grant', async () => {

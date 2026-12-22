@@ -10,17 +10,10 @@ interface NavEntry {
   keywords?: string;
 }
 
-/** A row that does not exist yet: visible as «Próximamente», never a link or a search result. */
-interface SoonEntry {
-  soon: string;
-  label: string;
-  description: string;
-}
-
 interface NavGroupSpec {
   ID: string;
   LABEL: string;
-  entries: (NavEntry | SoonEntry)[];
+  entries: NavEntry[];
 }
 
 const NAV: NavGroupSpec[] = [
@@ -54,14 +47,8 @@ const NAV: NavGroupSpec[] = [
         keywords: 'empresa nombre logo marca cuit razon social contacto zona horaria',
       },
       {
-        ref: 'administracion/moneda',
-        label: 'Moneda',
-        keywords: 'pesos dólares ARS USD importes',
-      },
-      {
         ref: 'administracion/navegacion',
-        label: 'Apps y pestañas del menú',
-        keywords: 'ocultar mostrar pestaña menú',
+        keywords: 'mostrar pestaña pantalla menú orden nombre contratada',
       },
     ],
   },
@@ -86,6 +73,7 @@ const APP_NAV: NavGroupSpec[] = [
     ID: 'sellium',
     LABEL: 'Sellium',
     entries: [
+      { ref: 'sellium/resumen' },
       {
         ref: 'administracion/carpetas',
         label: 'Carpetas y reglas',
@@ -101,27 +89,12 @@ const APP_NAV: NavGroupSpec[] = [
         keywords: 'bot prompt chat',
       },
       { ref: 'sellium/modelo-ia' },
-      {
-        soon: 'modelos',
-        label: 'Modelos de lenguaje',
-        description: 'Qué modelo de IA usa cada agente y sus parámetros.',
-      },
-      {
-        soon: 'plantillas',
-        label: 'Plantillas de prompt',
-        description: 'Plantillas pre-armadas como punto de partida para un agente.',
-      },
-      {
-        soon: 'herramientas',
-        label: 'Herramientas',
-        description: 'Funciones que los agentes pueden invocar durante una conversación.',
-      },
     ],
   },
   {
     ID: 'arconte',
     LABEL: 'Arconte',
-    entries: ['canales', 'fiscal', 'lectura', 'alertas', 'pantallas', 'modelo-ia'].map((id) => ({
+    entries: ['resumen', 'canales', 'lectura', 'alertas', 'modelo-ia'].map((id) => ({
       ref: `arconte/${id}`,
     })),
   },
@@ -134,20 +107,11 @@ const APP_NAV: NavGroupSpec[] = [
 ];
 
 function resolveGroupItems(
-  entries: readonly (NavEntry | SoonEntry)[],
+  entries: readonly NavEntry[],
   leaves: ReadonlyMap<string, SetupItem>,
 ): SetupItem[] {
   const items: SetupItem[] = [];
   for (const entry of entries) {
-    if ('soon' in entry) {
-      items.push({
-        ID: entry.soon,
-        LABEL: entry.label,
-        DESCRIPTION: entry.description,
-        COMING_SOON: true,
-      });
-      continue;
-    }
     const leaf = leaves.get(entry.ref);
     if (!leaf) continue;
     items.push({
@@ -155,7 +119,7 @@ function resolveGroupItems(
       LABEL: entry.label ?? leaf.LABEL,
       DESCRIPTION: entry.description ?? leaf.DESCRIPTION,
       HINT: entry.hint,
-      KEYWORDS: entry.keywords,
+      KEYWORDS: entry.keywords ?? leaf.KEYWORDS,
     });
   }
   return items;
